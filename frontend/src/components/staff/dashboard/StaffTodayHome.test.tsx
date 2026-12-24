@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import StaffTodayHome, {
   type StaffTodayHomeLabels,
@@ -121,7 +121,7 @@ const labels: StaffTodayHomeLabels = {
   actionError: "Something went wrong.",
 };
 
-function renderHome() {
+function renderHome(onOpenSection = jest.fn()) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -133,7 +133,7 @@ function renderHome() {
         labels={labels}
         clockLabels={clockLabels}
         onOpenSchedule={jest.fn()}
-        onOpenSection={jest.fn()}
+        onOpenSection={onOpenSection}
       />
     </QueryClientProvider>,
   );
@@ -165,5 +165,28 @@ describe("StaffTodayHome layout priority", () => {
     );
     // Staff-facing guard: never a dollar amount.
     expect(document.body.textContent).not.toMatch(/\$\d/);
+  });
+});
+
+describe("StaffTodayHome pending requests", () => {
+  const { availabilityApi } = jest.requireMock("@/api/availability");
+  const { coverageApi } = jest.requireMock("@/api/coverage");
+
+  it.each([
+    ["timeoff", []],
+    ["coverage", [{ id: 1, shift_id: 2, status: "pending", created_at: "" }]],
+  ])("opens %s when that is where requests are waiting", async (section, claims) => {
+    availabilityApi.listTimeOff.mockResolvedValueOnce([
+      { id: 5, staff_id: 7, status: "pending" },
+    ]);
+    coverageApi.listMine.mockResolvedValueOnce({ claims, swaps: [] });
+    const onOpenSection = jest.fn();
+    renderHome(onOpenSection);
+    expect(await screen.findByText("1 time off")).toBeInTheDocument();
+    if (claims.length > 0) {
+      expect(await screen.findByText("1 coverage")).toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole("button", { name: /Manage requests/ }));
+    expect(onOpenSection).toHaveBeenCalledWith(section);
   });
 });

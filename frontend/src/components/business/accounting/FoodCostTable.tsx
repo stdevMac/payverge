@@ -23,8 +23,8 @@ export interface FoodCostTableProps {
 // <30% green, 30-35% amber, >35% red. Exported for boundary testing.
 export function pctClasses(pct: number): string {
   if (pct <= 0) return "text-ink-400";
-  if (pct < 0.3) return "text-emerald-600";
-  if (pct <= 0.35) return "text-amber-600";
+  if (pct < 0.3) return "text-emerald-700";
+  if (pct <= 0.35) return "text-amber-700";
   return "text-rose-600";
 }
 
@@ -43,7 +43,12 @@ export default function FoodCostTable({
       <p className="px-4 py-3 text-sm font-semibold text-ink-950">
         {labels.title}
       </p>
-      <div className="overflow-x-auto">
+      <div
+        role="region"
+        aria-label={labels.title}
+        tabIndex={0}
+        className="overflow-x-auto"
+      >
         <table className="w-full text-sm">
           <thead>
             <tr className="border-t border-warm-100 bg-warm-50/70 text-left text-[11px] uppercase tracking-wide text-ink-500">

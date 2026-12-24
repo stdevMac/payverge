@@ -45,6 +45,8 @@ func setupSummaryPerfDB(b *testing.B, targetRows int) (*Service, uint) {
 		&database.CustomerPreferences{},
 		&database.Business{},
 		&database.CustomerBusiness{},
+		&database.LoyaltyProgram{},
+		&database.LoyaltyTier{},
 	); err != nil {
 		b.Fatalf("automigrate: %v", err)
 	}
@@ -67,6 +69,13 @@ func setupSummaryPerfDB(b *testing.B, targetRows int) (*Service, uint) {
 
 	target := mkBusiness("target")
 	noise := mkBusiness("noise")
+	if err := gormDB.Create(&database.LoyaltyProgram{BusinessID: target.ID, Enabled: true, Tiers: []database.LoyaltyTier{
+		{Name: "Bronze"},
+		{Name: "Silver", MinLifetimeSpentCents: 25000, SortOrder: 1},
+		{Name: "Gold", MinLifetimeSpentCents: 100000, SortOrder: 2},
+	}}).Error; err != nil {
+		b.Fatalf("create loyalty program: %v", err)
+	}
 
 	now := time.Now().UTC()
 	recent := now.Add(-10 * 24 * time.Hour) // within 30-day window

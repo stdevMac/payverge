@@ -340,12 +340,33 @@ func (s *Service) EnsureForAdmin(ctx context.Context, adminUserID uint) (*databa
 		// The transaction rolled back, taking failRun's LastError with it.
 		// Persist the failure outside the tx so operators can see WHY the
 		// showroom is stale instead of a single startup log line.
-		s.db.WithContext(ctx).Model(&database.DemoInstance{}).
-			Where("admin_user_id = ?", adminUserID).
-			Updates(map[string]interface{}{"status": database.DemoInstanceStatusFailed, "last_error": err.Error()})
+		s.recordEnsureFailure(ctx, adminUserID, start, err)
 		return nil, err
 	}
 	return &instance, nil
+}
+
+// recordEnsureFailure persists why EnsureForAdmin failed. The caller's context may
+// be the reason for the failure (cancelled or timed out), so the write gets its
+// own. On a first run the instance row rolled back with the transaction; insert
+// it again as failed, with nothing simulated, so the next ensure starts over.
+func (s *Service) recordEnsureFailure(ctx context.Context, adminUserID uint, start time.Time, cause error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	failed := database.DemoInstance{
+		AdminUserID:       adminUserID,
+		Status:            database.DemoInstanceStatusFailed,
+		SeedVersion:       s.seedVersion,
+		BaselineStartDate: start,
+		Timezone:          defaultTimezone,
+		LastError:         cause.Error(),
+	}
+	if err := s.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "admin_user_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"status", "last_error", "updated_at"}),
+	}).Create(&failed).Error; err != nil {
+		logger.Logger.Warnf("demo: could not record ensure failure for admin %d: %v", adminUserID, err)
+	}
 }
 
 func (s *Service) EnsureAllAdmins(ctx context.Context) error {

@@ -11,6 +11,7 @@ import ScanError from "../scan/error";
 import VerifyEmailError from "../verify-email/error";
 import ForgotPasswordError from "../forgot-password/error";
 import ResetPasswordError from "../reset-password/error";
+import GuestResetPasswordError from "../guest/reset-password/error";
 
 const props = { error: new Error("boom"), reset: () => {} };
 
@@ -40,6 +41,13 @@ describe("utility/auth-recovery route boundaries", () => {
     render(<ResetPasswordError {...props} />);
     const link = screen.getByRole("link", { name: /request a new link/i });
     expect(link.getAttribute("href")).toBe("/forgot-password");
+  });
+
+  it("guest reset-password boundary offers a retry and a way home", () => {
+    render(<GuestResetPasswordError {...props} />);
+    expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument();
+    const homes = screen.getAllByRole("link");
+    expect(homes.some((link) => link.getAttribute("href") === "/")).toBe(true);
   });
 
   it("each boundary logs with its own tag", () => {

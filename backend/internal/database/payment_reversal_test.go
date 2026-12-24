@@ -213,7 +213,7 @@ func TestReversePluginPayment_AlreadyReversed_IsNoop(t *testing.T) {
 // TestReversePluginPayment_SkipsRefundPending locks F-REFUNDWEBHOOK-RACE: while
 // the manual refund flow holds a payment in refund_pending (it has called the
 // PSP and will finalize via RefundBillPayment), an inbound provider 'refunded'
-// webhook must be a no-op here. Otherwise the webhook reverses the row and the
+// webhook must change nothing here and ask to be retried. Otherwise the webhook reverses the row and the
 // manual finalize then 409s the operator after the PSP already moved the money
 // (and the audit/credit-note enrichment is skipped).
 func TestReversePluginPayment_SkipsRefundPending(t *testing.T) {
@@ -227,7 +227,10 @@ func TestReversePluginPayment_SkipsRefundPending(t *testing.T) {
 
 	p := helperPayment(t, bill, 50, 0, "plugin_refund_pending", PaymentStatusRefundPending)
 
-	require.NoError(t, ReversePluginPayment(p.TxHash))
+	require.ErrorIs(t, ReversePluginPayment(p.TxHash), ErrPaymentRefundInProgress)
+	require.ErrorIs(t, PartialReversePluginPayment(p.TxHash, 1000), ErrPaymentRefundInProgress)
+	_, err := ApplyPluginRefundCumulative(p.TxHash, 1000)
+	require.ErrorIs(t, err, ErrPaymentRefundInProgress)
 
 	var refreshedBill Bill
 	require.NoError(t, db.First(&refreshedBill, bill.ID).Error)
@@ -276,7 +279,7 @@ func TestReversePluginPayment_ReversesPaidAmounts(t *testing.T) {
 	assert.Equal(t, int64(0), aggregate.RecognizedBillCount)
 }
 
-func TestReversePluginPayment_ReopensPaidBill(t *testing.T) {
+func TestUndoPluginPayment_ReopensPaidBill(t *testing.T) {
 	setupReversalTestDB(t)
 	biz := helperBusiness(t, 0, 0)
 	bill := helperBill(t, biz, nil, 100)
@@ -289,7 +292,7 @@ func TestReversePluginPayment_ReopensPaidBill(t *testing.T) {
 
 	p := helperPayment(t, bill, 100, 0, "plugin_fullpay", PaymentStatusConfirmed)
 
-	err := ReversePluginPayment(p.TxHash)
+	err := UndoPluginPayment(p.TxHash)
 	require.NoError(t, err)
 
 	var refreshedBill Bill
@@ -316,7 +319,7 @@ func TestReversePluginPaymentSetsReversedAt(t *testing.T) {
 	require.NotNil(t, reloaded.ReversedAt)
 }
 
-func TestReversePluginPayment_PaidMultiPaymentBillBecomesPartialAndClearsClosure(t *testing.T) {
+func TestUndoPluginPayment_PaidMultiPaymentBillBecomesPartialAndClearsClosure(t *testing.T) {
 	setupReversalTestDB(t)
 	biz := helperBusiness(t, 0, 0)
 	bill := helperBill(t, biz, nil, 100)
@@ -332,7 +335,7 @@ func TestReversePluginPayment_PaidMultiPaymentBillBecomesPartialAndClearsClosure
 	helperPayment(t, bill, 40, 0, "plugin_partial_remaining", PaymentStatusConfirmed)
 	reversed := helperPayment(t, bill, 60, 0, "plugin_reversed_from_full", PaymentStatusConfirmed)
 
-	require.NoError(t, ReversePluginPayment(reversed.TxHash))
+	require.NoError(t, UndoPluginPayment(reversed.TxHash))
 
 	var refreshedBill Bill
 	require.NoError(t, db.First(&refreshedBill, bill.ID).Error)

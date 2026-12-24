@@ -165,10 +165,19 @@ async function interceptOpsAsk(
 
 /**
  * The dashboard hides the Ops Assistant FAB (DashboardLayout `hideFab`); its
- * entry point is "Ask assistant" inside the sidebar Help menu.
+ * entry point is "Ask assistant" inside the sidebar Help menu. At phone width
+ * the sidebar is a drawer that has to be opened first.
  */
 async function openOpsAssistant(page: Page) {
-  await page.getByRole("button", { name: "Help", exact: true }).click();
+  const help = page.getByRole("button", { name: "Help", exact: true });
+  const openNavigation = page.getByRole("button", {
+    name: "Open navigation menu",
+  });
+  await expect(
+    help.or(openNavigation).filter({ visible: true }).first(),
+  ).toBeVisible({ timeout: 30_000 });
+  if (await openNavigation.isVisible()) await openNavigation.click();
+  await help.click();
   await page.getByRole("menuitem", { name: "Ask assistant" }).click();
 }
 
@@ -421,6 +430,16 @@ test.describe("Assistant V2 seeded product journeys", () => {
     await expect(page).toHaveURL(new RegExp(`/t/${canonicalTableCode}/menu$`), {
       timeout: 20_000,
     });
+    // The menu page moves the pending item into the cart once it has hydrated;
+    // wait for that hand-over before looking for its button.
+    await page.waitForFunction(
+      (tableCode) =>
+        sessionStorage.getItem(
+          `payverge_pending_cart_v1:${tableCode}:consumed`,
+        ) !== null,
+      canonicalTableCode,
+      { timeout: 60_000 },
+    );
     await expect(
       page.getByRole("button", { name: /View cart with 1 items/i }),
     ).toBeVisible({ timeout: 20_000 });

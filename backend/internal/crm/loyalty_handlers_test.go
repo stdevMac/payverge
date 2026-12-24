@@ -609,3 +609,23 @@ func TestPreviewLoyaltyHandler_ReturnsDistribution(t *testing.T) {
 	require.Equal(t, 1, resp.TierDistribution["Silver"])
 	require.Equal(t, 1, resp.TierDistribution["Gold"])
 }
+
+// A venue without a program row has no tiers: the dashboard maps the list, so it
+// must be [] and never null.
+func TestGetLoyaltyHandler_NoProgramReturnsEmptyTierList(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, handler := setupLoyaltyHandlerDB(t)
+	seedLoyaltyTestBusiness(t, db, 44)
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Params = gin.Params{{Key: "id", Value: "44"}}
+	c.Request = httptest.NewRequest(http.MethodGet, "/businesses/44/crm/loyalty", nil)
+	handler.GetLoyalty(c)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var resp map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	require.JSONEq(t, "[]", string(resp["tiers"]))
+	require.Equal(t, "true", string(resp["valid"]))
+}

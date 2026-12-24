@@ -36,6 +36,7 @@ func BenchmarkGetMenuByBusinessCustomUrl_Storefront(b *testing.B) {
 		&database.Menu{},
 		&database.Table{},
 		&database.BusinessOperatingHours{},
+		&database.BusinessOperatingException{},
 		&database.Offer{},
 		&database.Bundle{},
 		&database.InventoryItem{},

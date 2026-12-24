@@ -9,5 +9,31 @@
     "clear": "Clear PIN",
     "backspace": "Backspace",
     "digit": "Digit {digit}"
+  },
+  "set": {
+    "title": "Set your PIN",
+    "titleChange": "Change your PIN",
+    "titleFor": "Set or reset the PIN for {name}",
+    "description": "Use it to clock in at the kiosk and to confirm bill quantity changes, voids and refunds. Choose {min} to {max} digits.",
+    "descriptionReset": "This replaces any PIN they already have and clears a lockout. They use it to clock in at the kiosk and to confirm bill quantity changes, voids and refunds. Choose {min} to {max} digits.",
+    "current": "Current PIN",
+    "new": "New PIN",
+    "confirm": "Repeat the new PIN",
+    "save": "Save PIN",
+    "cancel": "Cancel",
+    "saved": "Your PIN was saved",
+    "savedFor": "PIN saved for {name}",
+    "profileTitle": "Clock-in PIN",
+    "profileHint": "For the kiosk and to confirm bill quantity changes, voids and refunds.",
+    "profileSet": "Set PIN",
+    "profileChange": "Change PIN",
+    "errors": {
+      "mismatch": "The PINs don't match.",
+      "currentRequired": "Enter your current PIN to change it.",
+      "currentInvalid": "Your current PIN is incorrect. If you forgot it, ask a manager to reset it.",
+      "locked": "Too many incorrect attempts. Try again in a few minutes.",
+      "inactive": "This person is deactivated. Reactivate them first.",
+      "generic": "We couldn't save the PIN. Try again."
+    }
   }
 }

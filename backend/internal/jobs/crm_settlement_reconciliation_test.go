@@ -6,18 +6,16 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/testdb"
 )
 
-func setupCRMSettlementReconciliationTestDB(t *testing.T) *gorm.DB {
+func setupCRMSettlementReconciliationTestDB(t testing.TB) *gorm.DB {
 	t.Helper()
 
-	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
+	db := testdb.OpenSQLite(t, &gorm.Config{})
 
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
@@ -57,7 +55,7 @@ CREATE TABLE bill_items (
 )`).Error
 }
 
-func createCRMSettlementReconciliationBusiness(t *testing.T, db *gorm.DB) *database.Business {
+func createCRMSettlementReconciliationBusiness(t testing.TB, db *gorm.DB) *database.Business {
 	t.Helper()
 
 	business := &database.Business{
@@ -81,7 +79,7 @@ func createCRMSettlementReconciliationBusiness(t *testing.T, db *gorm.DB) *datab
 	return business
 }
 
-func createCRMSettlementReconciliationCustomer(t *testing.T, db *gorm.DB) *database.Customer {
+func createCRMSettlementReconciliationCustomer(t testing.TB, db *gorm.DB) *database.Customer {
 	t.Helper()
 
 	customer := &database.Customer{
@@ -94,7 +92,7 @@ func createCRMSettlementReconciliationCustomer(t *testing.T, db *gorm.DB) *datab
 	return customer
 }
 
-func createCRMSettlementReconciliationConnection(t *testing.T, db *gorm.DB, customerID, businessID uint) *database.CustomerBusiness {
+func createCRMSettlementReconciliationConnection(t testing.TB, db *gorm.DB, customerID, businessID uint) *database.CustomerBusiness {
 	t.Helper()
 
 	connection := &database.CustomerBusiness{
@@ -182,4 +180,79 @@ func TestReconcileCRMSettlementVisitsSkipsBillsWithVisitForDifferentConnection(t
 	require.Equal(t, 0, reloadedB.VisitCount)
 	require.InDelta(t, 0, reloadedB.TotalSpent, 0.001)
 	require.Equal(t, 0, reloadedB.LoyaltyPoints)
+}
+
+// Bills of a venue with the CRM off never get a visit. They must not use up the
+// limit of each run and keep other venues waiting for ever.
+func TestReconcileCRMSettlementVisitsIsNotBlockedByVenuesWithCRMOff(t *testing.T) {
+	db := setupCRMSettlementReconciliationTestDB(t)
+	customer := createCRMSettlementReconciliationCustomer(t, db)
+	paidBill := func(businessID uint, age time.Duration) uint {
+		bill := &database.Bill{
+			BusinessID: businessID, TableID: 7, Status: database.BillStatusPaid, Items: "[]",
+			BillNumber:  fmt.Sprintf("PV-CRM-%d-%d", businessID, age),
+			TotalAmount: 1000, PaidAmount: 1000, UpdatedAt: time.Now().Add(-age),
+			SettlementAddr: "0x2", TippingAddr: "0x3", CRMCustomerID: &customer.ID,
+		}
+		require.NoError(t, db.Create(bill).Error)
+		return bill.ID
+	}
+
+	off := createCRMSettlementReconciliationBusiness(t, db)
+	require.NoError(t, db.Model(off).Update("crm_enabled", false).Error)
+	createCRMSettlementReconciliationConnection(t, db, customer.ID, off.ID)
+	for i := 1; i <= 3; i++ {
+		paidBill(off.ID, time.Duration(24*i)*time.Hour)
+	}
+	on := createCRMSettlementReconciliationBusiness(t, db)
+	createCRMSettlementReconciliationConnection(t, db, customer.ID, on.ID)
+	want := paidBill(on.ID, time.Hour)
+
+	ReconcileCRMSettlementVisits(db, 3)
+
+	var visitedBillIDs []uint
+	require.NoError(t, db.Model(&database.CustomerVisit{}).Pluck("bill_id", &visitedBillIDs).Error)
+	require.Equal(t, []uint{want}, visitedBillIDs)
+}
+
+// BenchmarkReconcileCRMSettlementVisits measures an idle run: every bill of the
+// CRM venue has its visit, and 200 older bills belong to a venue with it off.
+func BenchmarkReconcileCRMSettlementVisits(b *testing.B) {
+	db := setupCRMSettlementReconciliationTestDB(b)
+	customer := createCRMSettlementReconciliationCustomer(b, db)
+	seed := func(crmEnabled bool, count int, age time.Duration) {
+		business := createCRMSettlementReconciliationBusiness(b, db)
+		require.NoError(b, db.Model(business).Update("crm_enabled", crmEnabled).Error)
+		connection := createCRMSettlementReconciliationConnection(b, db, customer.ID, business.ID)
+		bills := make([]database.Bill, count)
+		for i := range bills {
+			bills[i] = database.Bill{
+				BusinessID: business.ID, TableID: 7, Status: database.BillStatusPaid,
+				Items:       `[{"name":"Soup","quantity":1}]`,
+				BillNumber:  fmt.Sprintf("PV-BENCH-%d-%d", business.ID, i),
+				PublicToken: fmt.Sprintf("bench-%d-%d", business.ID, i),
+				TotalAmount: 1000, PaidAmount: 1000, UpdatedAt: time.Now().Add(-age),
+				SettlementAddr: "0x2", TippingAddr: "0x3", CRMCustomerID: &customer.ID,
+			}
+		}
+		require.NoError(b, db.CreateInBatches(&bills, 100).Error)
+		if !crmEnabled {
+			return
+		}
+		visits := make([]database.CustomerVisit, count)
+		for i := range visits {
+			visits[i] = database.CustomerVisit{
+				CustomerBusinessID: connection.ID, BillID: &bills[i].ID, ItemsPurchased: "[]", VisitDate: time.Now(),
+			}
+		}
+		require.NoError(b, db.CreateInBatches(&visits, 100).Error)
+	}
+	seed(false, 200, 48*time.Hour)
+	seed(true, 5000, time.Hour)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		ReconcileCRMSettlementVisits(db, 100)
+	}
 }

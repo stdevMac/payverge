@@ -1,5 +1,6 @@
 import { getPublicConfig } from "@/config/publicConfig";
 import { captureClientError } from "@/lib/sentry/reporting";
+import { timeoutSignal } from "@/utils/timeoutSignal";
 
 interface ErrorLogPayload {
   timestamp: string;
@@ -82,7 +83,7 @@ export const logError = async (
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
       body: JSON.stringify(errorPayload),
-      signal: AbortSignal.timeout(5000),
+      signal: timeoutSignal(5000),
     });
   } catch (loggingError) {
     // Fallback to console if logging fails — don't cascade

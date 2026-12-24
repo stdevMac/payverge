@@ -8,9 +8,9 @@ import {
   Button,
   Spinner,
   Chip,
-  Select,
   SelectItem,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { RefreshCw, Languages } from "lucide-react";
 import {
   getMissingTranslations,
@@ -242,7 +242,7 @@ export default function AdminTranslationsPage() {
             <p className="font-semibold">Missing translations</p>
           </div>
           <div className="grid w-full gap-3 sm:ml-auto sm:max-w-xl sm:grid-cols-2">
-            <Select
+            <LabelledSelect
               label="Status filter"
               selectedKeys={[status]}
               onChange={(e) => {
@@ -257,8 +257,8 @@ export default function AdminTranslationsPage() {
                   {option.label}
                 </SelectItem>
               ))}
-            </Select>
-            <Select
+            </LabelledSelect>
+            <LabelledSelect
               label="Locale filter"
               selectedKeys={[locale || "all"]}
               onChange={(e) => {
@@ -273,7 +273,7 @@ export default function AdminTranslationsPage() {
                   {loc === "all" ? "All locales" : loc}
                 </SelectItem>
               ))}
-            </Select>
+            </LabelledSelect>
           </div>
         </CardHeader>
         <CardBody>

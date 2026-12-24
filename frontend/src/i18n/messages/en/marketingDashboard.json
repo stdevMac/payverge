@@ -4,6 +4,7 @@
   "loading": "Loading marketing studio",
   "hero": {
     "eyebrow": "AI marketing studio",
+    "eyebrowNoAi": "Marketing studio",
     "ideas": "Post ideas",
     "ready": "Ready",
     "handledRecently": "Handled recently",
@@ -162,7 +163,9 @@
     "retry": "Try marking it again",
     "channelLabel": "Where did you post? (optional)",
     "channelPlaceholder": "e.g. Instagram, WhatsApp group",
-    "channelHint": "Freeform note only — Payverge never schedules or publishes for you."
+    "channelHint": "Freeform note only — Payverge never schedules or publishes for you.",
+    "approvalTitle": "This post needs the owner's approval",
+    "approvalBody": "Your files are ready. Send the post to the owner for review; once it is approved you can record it as published from the Library."
   },
   "preview": {
     "aspects": {
@@ -256,7 +259,8 @@
     "galleryEmpty": "No gallery photos yet.",
     "upload": "Upload",
     "ai": "AI",
-    "noneSelected": "Pick a photo above, or generate one with AI."
+    "noneSelected": "Pick a photo above, or generate one with AI.",
+    "noneSelectedNoAi": "Pick a photo above."
   },
   "photoReadiness": {
     "heading": "Your photo library",
@@ -648,7 +652,8 @@
     "dismiss_failed": "Couldn't hide that idea. It's back in your feed — try again.",
     "mark_posted_failed": "Couldn't mark that as posted. It's back in your feed — try again.",
     "mark_ready_failed": "Couldn't mark this creative as ready for review. Try again.",
-    "approve_failed": "Couldn't approve this creative. Try again."
+    "approve_failed": "Couldn't approve this creative. Try again.",
+    "approval_required": "The owner has to approve this post before you can mark it as published."
   },
   "handoff": {
     "markReady": "Mark ready for owner",

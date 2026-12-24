@@ -29,5 +29,7 @@
   "discardConfirmDescription": "Tienes cambios sin guardar en la configuración de horarios. Si cierras ahora se descartarán.",
   "discardConfirm": "Descartar",
   "discardKeep": "Seguir editando",
-  "numberInvalid": "Ingresa un número válido dentro del rango permitido."
+  "numberInvalid": "Ingresa un número válido dentro del rango permitido.",
+  "loadError": "No se pudo cargar la configuración de horarios.",
+  "retry": "Reintentar"
 }

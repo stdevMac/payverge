@@ -8,7 +8,6 @@ import {
   CardHeader,
   Button,
   Input,
-  Select,
   SelectItem,
   Chip,
   Modal,
@@ -19,6 +18,7 @@ import {
   useDisclosure,
   Progress,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { DecimalInput } from "@/components/ui/DecimalInput";
 import {
   PaymentMethod,
@@ -35,11 +35,14 @@ import {
 } from "@/lib/tenderOptions";
 import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
 import { useBusinessAlternativePayments } from "@/hooks/useAlternativePayments";
+import { useBillCapabilities } from "@/hooks/useBillCapabilities";
+import { PanelFailure } from "@/components/ui/AsyncState";
 import { toast } from "react-hot-toast";
 import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
+import { translatedErrorOr } from "@/utils/localizedError";
 import {
   alternativePaymentRequestIsExpired,
   formatAlternativePaymentRequestAge,
@@ -106,7 +109,9 @@ const AlternativePaymentManager = React.memo(
       paymentBreakdown,
       pendingPayments,
       loading,
-      error: _error,
+      isRefreshing,
+      error: loadError,
+      refresh,
       markPayment,
       rejectPayment,
     } = useBusinessAlternativePayments(billId);
@@ -124,6 +129,7 @@ const AlternativePaymentManager = React.memo(
       PaymentMethod.CASH,
     );
 
+    const { canRecordPayment } = useBillCapabilities();
     const { isOpen, onOpen, onClose } = useDisclosure();
 
     const handleMarkPayment = async (
@@ -161,7 +167,13 @@ const AlternativePaymentManager = React.memo(
             onClose();
           }
         } else {
-          toast.error(response.message || tString("messages.error"));
+          toast.error(
+            translatedErrorOr(
+              response.error,
+              currentLocale,
+              tString("messages.error"),
+            ),
+          );
         }
       } catch (error) {
         console.error("Error marking payment:", error);
@@ -253,6 +265,20 @@ const AlternativePaymentManager = React.memo(
             </div>
           </CardBody>
         </Card>
+      );
+    }
+
+    // Without the breakdown the remaining amount is unknown, so nothing may be
+    // recorded against it.
+    if (loadError && !paymentBreakdown) {
+      return (
+        <PanelFailure
+          title={tString("loadError.title")}
+          message={tString("loadError.message")}
+          retryLabel={tString("loadError.retry")}
+          onRetry={refresh}
+          isRetrying={isRefreshing}
+        />
       );
     }
 
@@ -391,6 +417,7 @@ const AlternativePaymentManager = React.memo(
                         ) : null}
                       </div>
                     </div>
+                    {canRecordPayment ? (
                     <div className="flex items-center gap-2">
                       <Button
                         variant="flat"
@@ -430,6 +457,7 @@ const AlternativePaymentManager = React.memo(
                         {tString("buttons.confirmPayment")}
                       </Button>
                     </div>
+                    ) : null}
                   </div>
                   );
                 })}
@@ -439,6 +467,7 @@ const AlternativePaymentManager = React.memo(
         )}
 
         {/* Manual Payment Entry */}
+        {canRecordPayment ? (
         <Card className="border border-warm-200 bg-white/95 shadow-sm shadow-warm-900/5">
           <CardHeader>
             <div className="flex justify-between items-center w-full">
@@ -456,6 +485,7 @@ const AlternativePaymentManager = React.memo(
             </p>
           </CardBody>
         </Card>
+        ) : null}
 
         {/* Manual Payment Modal */}
         <Modal isOpen={isOpen} onClose={onClose} size="lg">
@@ -493,7 +523,7 @@ const AlternativePaymentManager = React.memo(
                   data-testid="alt-payment-amount"
                 />
 
-                <Select
+                <LabelledSelect
                   label={tString("fields.paymentMethod.label")}
                   selectedKeys={[selectedMethod.toString()]}
                   onSelectionChange={(keys) => {
@@ -517,7 +547,7 @@ const AlternativePaymentManager = React.memo(
                       </SelectItem>
                     );
                   })}
-                </Select>
+                </LabelledSelect>
 
                 <div className="rounded-xl border border-brand/20 bg-brand/10 p-3">
                   <p className="text-sm text-brand-dark">

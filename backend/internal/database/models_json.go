@@ -278,11 +278,7 @@ func (b Bill) MarshalJSON() ([]byte, error) {
 	dst = appendJSONFloatField(dst, &first, "service_fee_amount", centsToDollars(b.ServiceFeeAmount))
 	dst = appendJSONFloatField(dst, &first, "total_amount", centsToDollars(b.TotalAmount))
 	dst = appendJSONFloatField(dst, &first, "paid_amount", centsToDollars(b.PaidAmount))
-	remainingCents := b.TotalAmount - b.PaidAmount
-	if remainingCents < 0 {
-		remainingCents = 0
-	}
-	dst = appendJSONFloatField(dst, &first, "remaining", centsToDollars(remainingCents))
+	dst = appendJSONFloatField(dst, &first, "remaining", centsToDollars(b.RemainingCents()))
 	dst = appendJSONFloatField(dst, &first, "tip_amount", centsToDollars(b.TipAmount))
 	if !listSummary || b.LoyaltyDiscountCents != 0 {
 		dst = appendJSONFloatField(dst, &first, "loyalty_discount", centsToDollars(b.LoyaltyDiscountCents))

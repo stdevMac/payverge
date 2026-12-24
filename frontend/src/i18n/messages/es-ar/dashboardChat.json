@@ -20,6 +20,7 @@
     "ackSummaryError": "No pudimos cargar las confirmaciones. Volvé a intentarlo en un momento.",
     "roles": {
       "server": "Mozos"
-    }
+    },
+    "deleteError": "No pudimos eliminarlo. Volvé a intentarlo en un momento."
   }
 }

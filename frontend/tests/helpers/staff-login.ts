@@ -2,6 +2,9 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 
 const API_BASE = process.env.PLAYWRIGHT_API_BASE || "http://localhost:8080/api/v1";
+const APP_ORIGIN = new URL(
+  process.env.PLAYWRIGHT_BASE_URL || "http://localhost:3000",
+).origin;
 const COMPOSE_FILE = path.resolve(__dirname, "..", "..", "..", "docker-compose.yml");
 const POSTGRES_USER = "payverge";
 const POSTGRES_DB = "payverge";
@@ -93,6 +96,8 @@ export async function loginStaff(
 ): Promise<string> {
   const code = seedStaffLoginCode(email);
   const res = await request.post(`${API_BASE}/staff/verify-login-code`, {
+    // Refused without a trusted Origin when the context already has a session.
+    headers: { Origin: APP_ORIGIN },
     data: { email, code },
   });
   if (!res.ok()) throw new Error(`staff login failed: ${res.status()} ${await res.text()}`);

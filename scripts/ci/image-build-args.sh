@@ -15,7 +15,7 @@
 # Only build metadata is emitted. Runtime settings (PUBLIC_URL, API_URL,
 # NETWORK, SUPPORT_EMAIL, ...) are read from the container environment at
 # request time (docs/self-hosting/frontend-config.md); a published image
-# must not carry one deployment's URLs. The backend takes no build arguments.
+# must not carry one deployment's URLs. The backend takes only its version.
 #
 # Run inside the checkout being built: the commit SHA and timestamp come
 # from HEAD.
@@ -36,7 +36,9 @@ if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
 fi
 
 case "$image" in
-  backend) ;;
+  backend)
+    printf 'VERSION=%s\n' "$version"
+    ;;
   frontend)
     sha="$(git rev-parse --verify HEAD)"
     # UTC with a literal Z: %cI renders UTC as +00:00 or Z depending on the git version.

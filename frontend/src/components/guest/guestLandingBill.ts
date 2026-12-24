@@ -4,13 +4,20 @@ export type GuestLandingBillInput = {
   status?: string;
 };
 
+/** What the guest still owes. A settled bill owes nothing, even after a refund. */
+export function guestBillAmountDue(bill: GuestLandingBillInput): number {
+  if (bill.status === "paid" || bill.status === "closed") return 0;
+  const paid = Number(bill.paid_amount ?? 0);
+  return Math.max(Number(bill.total_amount ?? 0) - paid, 0);
+}
+
 export function guestLandingBillPresentation(bill: GuestLandingBillInput): {
   amount: number;
   statusKey: string;
 } {
   const paid = Number(bill.paid_amount ?? 0);
   const total = Number(bill.total_amount ?? 0);
-  const remaining = Math.max(total - paid, 0);
+  const remaining = guestBillAmountDue(bill);
   if (bill.status === "partial" || (paid > 0 && remaining > 0)) {
     return { amount: remaining, statusKey: "partial" };
   }

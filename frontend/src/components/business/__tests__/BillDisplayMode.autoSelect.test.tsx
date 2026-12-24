@@ -17,7 +17,7 @@
  * so an aborted request rejects with a CanceledError instead of resolving.
  */
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const mockGetBill = jest.fn();
 
@@ -120,4 +120,58 @@ it("loads the default selection instead of aborting its own fetch", async () => 
   // And it must not have been torn down by the effect's own cleanup.
   const signal = mockGetBill.mock.calls[0][1] as AbortSignal;
   expect(signal.aborted).toBe(false);
+});
+
+it("leaves browser key combinations alone and keeps the plain shortcuts", async () => {
+  const onCloseBill = jest.fn();
+  const onCreateBill = jest.fn();
+  render(
+    <BillDisplayMode
+      bills={[openBill]}
+      orders={{}}
+      onExit={jest.fn()}
+      onCloseBill={onCloseBill}
+      onCreateBill={onCreateBill}
+      onBillUpdated={jest.fn()}
+      businessId={42}
+      tString={(key: string) => key}
+      currency="USD"
+    />,
+  );
+  await screen.findByLabelText("display.closeDetailPanelAria");
+
+  // fireEvent returns false when the handler called preventDefault.
+  expect(fireEvent.keyDown(document.body, { key: "c", ctrlKey: true })).toBe(true);
+  expect(fireEvent.keyDown(document.body, { key: "c", metaKey: true })).toBe(true);
+  expect(fireEvent.keyDown(document.body, { key: "n", metaKey: true })).toBe(true);
+  expect(onCloseBill).not.toHaveBeenCalled();
+  expect(onCreateBill).not.toHaveBeenCalled();
+
+  fireEvent.keyDown(document.body, { key: "n" });
+  expect(onCreateBill).toHaveBeenCalledTimes(1);
+  // The bill still has money left to pay, so C must not try to close it.
+  fireEvent.keyDown(document.body, { key: "c" });
+  expect(onCloseBill).not.toHaveBeenCalled();
+});
+
+it("closes a fully paid open bill with the C shortcut", async () => {
+  const onCloseBill = jest.fn();
+  const paidBill = { ...openBill, paid_amount: openBill.total_amount } as Bill;
+  mockGetBill.mockResolvedValue({ bill: paidBill, items: [], history: [] });
+  render(
+    <BillDisplayMode
+      bills={[paidBill]}
+      orders={{}}
+      onExit={jest.fn()}
+      onCloseBill={onCloseBill}
+      onCreateBill={jest.fn()}
+      onBillUpdated={jest.fn()}
+      businessId={42}
+      tString={(key: string) => key}
+      currency="USD"
+    />,
+  );
+  await screen.findByLabelText("display.closeDetailPanelAria");
+  fireEvent.keyDown(document.body, { key: "c" });
+  expect(onCloseBill).toHaveBeenCalledWith(paidBill.id);
 });

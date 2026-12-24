@@ -48,7 +48,7 @@ func TestCreateShiftAssignedNotifiesStaff(t *testing.T) {
 	r.POST("/b/:id/shifts", h.CreateShift)
 
 	// Seed: business, a published schedule, an active staffer with a matching User.
-	require.NoError(t, gormDB.Create(&database.Business{ID: 1, BusinessId: "biz-1", DefaultLanguage: "en"}).Error)
+	require.NoError(t, gormDB.Create(&database.Business{ID: 1, BusinessId: "biz-1", DefaultLanguage: "en", Timezone: "America/Argentina/Buenos_Aires"}).Error)
 	require.NoError(t, gormDB.Create(&database.Position{ID: 5, BusinessID: 1, Name: "Server", IsActive: true}).Error)
 	weekStart := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
 	require.NoError(t, gormDB.Create(&database.Schedule{ID: 10, BusinessID: 1, WeekStart: weekStart, Status: "published"}).Error)
@@ -57,8 +57,9 @@ func TestCreateShiftAssignedNotifiesStaff(t *testing.T) {
 	require.NoError(t, gormDB.Create(&database.User{Email: "s@b1.test", LanguageSelected: "en"}).Error)
 
 	// Act: POST a shift assigned to the staffer into the published schedule.
-	startsAt := time.Date(2026, 7, 3, 9, 0, 0, 0, time.UTC)
-	endsAt := time.Date(2026, 7, 3, 17, 0, 0, 0, time.UTC)
+	// 22:00 on 3 July at the venue, already 4 July in UTC.
+	startsAt := time.Date(2026, 7, 4, 1, 0, 0, 0, time.UTC)
+	endsAt := time.Date(2026, 7, 4, 5, 0, 0, 0, time.UTC)
 	body := map[string]interface{}{
 		"schedule_id": 10,
 		"position_id": 5,
@@ -81,6 +82,7 @@ func TestCreateShiftAssignedNotifiesStaff(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	require.Equal(t, "shift.assigned", rows[0].Kind)
+	require.Contains(t, rows[0].Body, "2026-07-03")
 	require.Equal(t, "/staff/home?tab=schedule", rows[0].URL)
 	require.NotContains(t, rows[0].Title+rows[0].Body, "$", "money-free")
 	_ = sqlDB.Close()

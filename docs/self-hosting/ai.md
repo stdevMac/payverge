@@ -162,8 +162,14 @@ Budget caps:
 
 | Variable | Default | Scope |
 |---|---|---|
-| `AI_DAILY_BUDGET_USD` | `$50` in production when unset; no cap in development | per business, per day |
+| `AI_DAILY_BUDGET_USD` | `$5` | per business, per day |
+| `AI_BUDGET_GLOBAL_USD_DAY` | `$20`, or twice the per-business cap if that is more | all businesses together, per day |
+| `AI_BUDGET_GUEST_POOL_USD_DAY` | half the global cap | all guest AI together, per day |
 | `AI_WAITER_DAILY_MESSAGE_BUDGET` | `2000` | guest waiter messages per business, per day |
+
+Guest AI at one business stops at the smaller of the per-business cap and a
+quarter of the guest pool: `$2.50` a day with the defaults. How the caps work
+together: [cost-and-budgets.md](../ai/cost-and-budgets.md).
 
 Leave a cap empty to use its default. Production preflight rejects a cap that
 is set but is not a positive decimal, even when no provider is configured.
@@ -194,11 +200,13 @@ classifier has a hard **2 second** timeout.
 
 `GUARDRAIL_STRICT` decides what happens when the classifier is slow or down:
 
-- `true`: fail closed. Borderline messages are redirected instead of answered.
+- `true`: fail closed. Messages that need the model are redirected instead of
+  answered. Menu questions that need no model are still answered.
 - `false`: fail open.
 - Unset: fail closed in production, fail open in development.
 
-A slow local model plus strict mode means guests see redirects. Use a small,
+A slow local model plus strict mode means guests see redirects on ordering
+messages. Use a small,
 fast guardrail model, or set `GUARDRAIL_STRICT=false` if you accept unscreened
 input.
 
@@ -261,8 +269,10 @@ own privacy policy says so; the defaults match
    - `AI privacy ZDR checks skipped: LLM_BASE_URL is a local endpoint`
    - `AI privacy ZDR not applicable: LLM_BASE_URL is a hosted third-party endpoint`
      (or the `OPENROUTER_ZDR_MODE=enforce cannot be honored` warning)
-2. Run `curl -s http://localhost:8080/api/v1/instance | jq .features.ai`. It
-   should print `true`.
+2. Run `curl -sS https://<your-domain>/api/v1/instance | jq .features.ai`. It
+   should print `true`. Add `-k` for a `localhost` trial. Port 8080 is
+   published only by the development stack
+   (`http://localhost:8080/api/v1/instance`).
 3. Open a table's guest page and ask the waiter about a dish.
 
 ## See also

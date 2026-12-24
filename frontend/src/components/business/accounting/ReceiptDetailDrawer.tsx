@@ -2,6 +2,7 @@
 
 import React, { useCallback, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import toast from "react-hot-toast";
 import {
   Button,
   Input,
@@ -22,6 +23,7 @@ import {
   useCreditNote,
   useResendReceipt,
   useRetryDelivery,
+  useRetryReceipt,
 } from "@/hooks/accounting/useAccountingQueries";
 import { formatMoney } from "@/components/business/accounting/format";
 import {
@@ -29,7 +31,9 @@ import {
   formatBusinessDateTime,
 } from "@/utils/businessTime";
 import { AnimatedNumberText } from "../premium";
+import { useReceiptPdf } from "../fiscal/useReceiptPdf";
 import DetailDrawer from "../shared/DetailDrawer";
+import { accountingActionError } from "./periodLockErrors";
 import StatusBadge, { type StatusTone } from "./StatusBadge";
 import {
   accountingPrimaryButtonClass,
@@ -44,6 +48,9 @@ export type ReceiptDetailDrawerProps = {
   currency: string;
   /** When false, hide Re-send / delivery Retry. */
   canWrite?: boolean;
+  /** fiscal:write and fiscal:retry. Each defaults to canWrite. */
+  canResend?: boolean;
+  canRetry?: boolean;
   /** Owner-gated credit notes (fiscal:credit). Defaults to canWrite. */
   canManageSensitive?: boolean;
   businessTimezone?: string | null;
@@ -133,6 +140,8 @@ export default function ReceiptDetailDrawer({
   locale,
   currency,
   canWrite = true,
+  canResend: mayResend = canWrite,
+  canRetry: mayRetry = canWrite,
   canManageSensitive,
   businessTimezone = null,
   onClose,
@@ -146,10 +155,19 @@ export default function ReceiptDetailDrawer({
   const resendMutation = useResendReceipt(businessId);
   const creditMutation = useCreditNote(businessId);
   const retryMutation = useRetryDelivery(businessId);
+  const retryReceiptMutation = useRetryReceipt(businessId);
+  const pdf = useReceiptPdf(businessId, {
+    downloadFailed: t("invoices.feedback.pdfFailed"),
+    printFailed: t("invoices.feedback.printFailed"),
+  });
 
   const [confirmCredit, setConfirmCredit] = useState(false);
   const [creditReason, setCreditReason] = useState("");
   const [creditAmountDollars, setCreditAmountDollars] = useState("");
+  const [creditAmountError, setCreditAmountError] = useState<string | null>(
+    null,
+  );
+  const [creditError, setCreditError] = useState<string | null>(null);
   const [retryingTaskId, setRetryingTaskId] = useState<number | null>(null);
 
   const interpolate = useCallback(
@@ -183,57 +201,137 @@ export default function ReceiptDetailDrawer({
 
   const handleRetry = useCallback(
     (taskId: number) => {
+      if (retryMutation.isPending) return;
       setRetryingTaskId(taskId);
       retryMutation.mutate(taskId, {
+        onSuccess: () =>
+          toast.success(t("receiptDetail.feedback.deliveryQueued")),
+        onError: (err) =>
+          toast.error(
+            accountingActionError(
+              err,
+              locale,
+              t,
+              t("receiptDetail.feedback.deliveryFailed"),
+            ),
+          ),
         onSettled: () => {
           setRetryingTaskId(null);
           void deliveryQuery.refetch();
         },
       });
     },
-    [retryMutation, deliveryQuery],
+    [retryMutation, deliveryQuery, locale, t],
   );
 
   const handleResend = useCallback(() => {
-    if (!receipt) return;
-    resendMutation.mutate(receipt.id);
-  }, [receipt, resendMutation]);
+    if (!receipt || resendMutation.isPending) return;
+    resendMutation.mutate(receipt.id, {
+      onSuccess: () => toast.success(t("invoices.feedback.resendQueued")),
+      onError: (err) =>
+        toast.error(
+          accountingActionError(
+            err,
+            locale,
+            t,
+            t("invoices.feedback.resendFailed"),
+          ),
+        ),
+    });
+  }, [receipt, resendMutation, locale, t]);
+
+  const handleRetryReceipt = useCallback(() => {
+    if (!receipt || retryReceiptMutation.isPending) return;
+    retryReceiptMutation.mutate(receipt.id, {
+      onSuccess: () => toast.success(t("invoices.feedback.retryQueued")),
+      onError: (err) =>
+        toast.error(
+          accountingActionError(
+            err,
+            locale,
+            t,
+            t("invoices.feedback.retryFailed"),
+          ),
+        ),
+    });
+  }, [receipt, retryReceiptMutation, locale, t]);
+
+  const closeCredit = useCallback(() => {
+    setConfirmCredit(false);
+    setCreditReason("");
+    setCreditAmountDollars("");
+    setCreditAmountError(null);
+    setCreditError(null);
+  }, []);
 
   const handleConfirmCredit = useCallback(() => {
-    if (!receipt) return;
+    if (!receipt || creditMutation.isPending) return;
     const reason = creditReason.trim();
     if (!reason) return;
-    const id = receipt.id;
     const maxDollars = (receipt.total_amount_cents || 0) / 100;
     let amountCents: number | undefined;
     if (creditAmountDollars.trim()) {
-      const parsed = Number.parseFloat(creditAmountDollars.replace(",", "."));
+      const parsed = Number(creditAmountDollars.trim().replace(",", "."));
       if (
         !Number.isFinite(parsed) ||
         parsed <= 0 ||
         parsed > maxDollars + 1e-9
       ) {
+        setCreditAmountError(
+          t("receiptDetail.creditAmountInvalid", {
+            max: formatMoney(maxDollars, receipt.currency || currency, locale),
+          }),
+        );
         return;
       }
       amountCents = Math.round(parsed * 100);
     }
-    setConfirmCredit(false);
-    setCreditReason("");
-    setCreditAmountDollars("");
+    setCreditError(null);
+    // The dialog stays open until the server accepts the credit note, so a
+    // refusal is shown next to the reason and amount that caused it.
     creditMutation.mutate(
-      { receiptId: id, reason, amountCents },
-      { onSuccess: () => onClose() },
+      { receiptId: receipt.id, reason, amountCents },
+      {
+        onSuccess: () => {
+          toast.success(t("receiptDetail.feedback.creditQueued"));
+          closeCredit();
+          onClose();
+        },
+        onError: (err) =>
+          setCreditError(
+            accountingActionError(
+              err,
+              locale,
+              t,
+              t("receiptDetail.feedback.creditFailed"),
+            ),
+          ),
+      },
     );
-  }, [receipt, creditMutation, onClose, creditReason, creditAmountDollars]);
+  }, [
+    receipt,
+    creditMutation,
+    onClose,
+    closeCredit,
+    creditReason,
+    creditAmountDollars,
+    currency,
+    locale,
+    t,
+  ]);
 
-  const canResend = canWrite && !!receipt && receipt.status === "authorized";
+  const canResend = mayResend && !!receipt && receipt.status === "authorized";
+  const canRetryReceipt = mayRetry && receipt?.status === "failed_retryable";
   const canCredit =
     sensitive &&
     !!receipt &&
     receipt.status === "authorized" &&
     receipt.action !== "credit_note";
 
-  const isActionPending = resendMutation.isPending || creditMutation.isPending;
+  const isActionPending =
+    resendMutation.isPending ||
+    creditMutation.isPending ||
+    retryReceiptMutation.isPending;
 
   const receiptCurrency = receipt?.currency || currency;
   const totalDollars = (receipt?.total_amount_cents || 0) / 100;
@@ -243,7 +341,7 @@ export default function ReceiptDetailDrawer({
 
   const footer = useMemo(() => {
     if (!receipt) return null;
-    if (!canResend && !canCredit && !canPdf) return null;
+    if (!canResend && !canRetryReceipt && !canCredit && !canPdf) return null;
     return (
       <div className="flex w-full flex-wrap items-center justify-end gap-2">
         {canPdf ? (
@@ -251,11 +349,8 @@ export default function ReceiptDetailDrawer({
             <button
               type="button"
               className={accountingSecondaryButtonClass}
-              onClick={() => {
-                if (receipt.pdf_path) {
-                  window.open(receipt.pdf_path, "_blank", "noopener,noreferrer");
-                }
-              }}
+              onClick={() => void pdf.download(receipt)}
+              disabled={pdf.busy}
               data-testid="receipt-detail-pdf"
             >
               {t("receiptDetail.actions.downloadPdf")}
@@ -263,23 +358,8 @@ export default function ReceiptDetailDrawer({
             <button
               type="button"
               className={accountingSecondaryButtonClass}
-              onClick={() => {
-                if (!receipt.pdf_path) return;
-                const w = window.open(
-                  receipt.pdf_path,
-                  "_blank",
-                  "noopener,noreferrer",
-                );
-                if (!w) return;
-                window.setTimeout(() => {
-                  try {
-                    w.focus();
-                    w.print();
-                  } catch {
-                    // Cross-origin PDF viewers may block print().
-                  }
-                }, 500);
-              }}
+              onClick={() => void pdf.print(receipt)}
+              disabled={pdf.busy}
               data-testid="receipt-detail-print"
             >
               {t("receiptDetail.actions.print")}
@@ -297,6 +377,17 @@ export default function ReceiptDetailDrawer({
             {t("receiptDetail.actions.resend")}
           </button>
         ) : null}
+        {canRetryReceipt ? (
+          <button
+            type="button"
+            className={accountingPrimaryButtonClass}
+            onClick={handleRetryReceipt}
+            disabled={isActionPending}
+            data-testid="receipt-detail-retry"
+          >
+            {t("invoices.menu.retry")}
+          </button>
+        ) : null}
         {canCredit ? (
           <button
             type="button"
@@ -310,7 +401,18 @@ export default function ReceiptDetailDrawer({
         ) : null}
       </div>
     );
-  }, [receipt, canResend, canCredit, canPdf, handleResend, isActionPending, t]);
+  }, [
+    receipt,
+    canResend,
+    canRetryReceipt,
+    canCredit,
+    canPdf,
+    pdf,
+    handleResend,
+    handleRetryReceipt,
+    isActionPending,
+    t,
+  ]);
 
   const subtitle = receipt
     ? receipt.receipt_number || t("invoices.unnumbered")
@@ -418,7 +520,7 @@ export default function ReceiptDetailDrawer({
                   {deliveryTasks.map((task) => {
                     const channelKey = channelLabelKey(task.channel);
                     const channelName = t(channelKey);
-                    const canRetryChannel = canWrite && task.status === "dead";
+                    const canRetryChannel = mayRetry && task.status === "dead";
                     const isRetrying =
                       retryingTaskId === task.id ||
                       (retryMutation.isPending && retryingTaskId === task.id);
@@ -506,12 +608,11 @@ export default function ReceiptDetailDrawer({
       <Modal
         isOpen={confirmCredit && !!receipt}
         onOpenChange={(open) => {
-          if (!open) {
-            setConfirmCredit(false);
-            setCreditReason("");
-            setCreditAmountDollars("");
-          }
+          if (!open && !creditMutation.isPending) closeCredit();
         }}
+        isDismissable={!creditMutation.isPending}
+        isKeyboardDismissDisabled={creditMutation.isPending}
+        hideCloseButton={creditMutation.isPending}
         size="md"
       >
         <ModalContent>
@@ -570,13 +671,31 @@ export default function ReceiptDetailDrawer({
                       ),
                     })}
                     value={creditAmountDollars}
-                    onValueChange={setCreditAmountDollars}
+                    onValueChange={(value) => {
+                      setCreditAmountDollars(value);
+                      setCreditAmountError(null);
+                    }}
+                    isInvalid={!!creditAmountError}
+                    errorMessage={creditAmountError}
                     variant="bordered"
                     data-testid="credit-amount"
                   />
+                  {creditError ? (
+                    <p
+                      role="alert"
+                      className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
+                      data-testid="credit-error"
+                    >
+                      {creditError}
+                    </p>
+                  ) : null}
                 </ModalBody>
                 <ModalFooter>
-                  <Button variant="light" onPress={onClose}>
+                  <Button
+                    variant="light"
+                    onPress={onClose}
+                    isDisabled={creditMutation.isPending}
+                  >
                     {t("actions.cancel")}
                   </Button>
                   <Button

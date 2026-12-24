@@ -244,7 +244,7 @@ export function PostCard({
   // "Too dark" / reshoot library grades cannot still show Ready to post.
   const photoQuality =
     previewState === "ready"
-      ? photoQualityGateForUrl(suggestion.image_url)
+      ? photoQualityGateForUrl(photoUrl)
       : "unknown";
   // A URL alone is not readiness: CORS-blocked or decode-failed photos leave an
   // empty/broken card. Never green "ready" or enable export on a failed preview.

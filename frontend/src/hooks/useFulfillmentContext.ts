@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DeliveryQuoteDto } from "@/api/delivery";
+import { safeSessionStorage } from "@/lib/safeStorage";
 
 interface FulfillmentDeliveryAddress {
   street: string;
@@ -91,7 +92,7 @@ export function useFulfillmentContext(businessId?: number) {
         saved_at: new Date().toISOString(),
       };
 
-      window.sessionStorage.setItem(getStorageKey(businessId), JSON.stringify(value));
+      safeSessionStorage.setItem(getStorageKey(businessId), JSON.stringify(value));
       setContextState(value);
     },
     [businessId],
@@ -103,7 +104,7 @@ export function useFulfillmentContext(businessId?: number) {
       return;
     }
 
-    window.sessionStorage.removeItem(getStorageKey(businessId));
+    safeSessionStorage.removeItem(getStorageKey(businessId));
     setContextState(null);
   }, [businessId]);
 

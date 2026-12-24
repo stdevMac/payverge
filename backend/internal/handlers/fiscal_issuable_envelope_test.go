@@ -120,3 +120,6 @@ func TestListIssuableBills_EmptyListStillHasBillsKey(t *testing.T) {
 	require.NoError(t, json.Unmarshal(body["bills"], &bills))
 	require.Empty(t, bills)
 }
+func (m *listIssuableMock) GetReceiptPDFSource(ctx context.Context, businessID, receiptID uint) (*database.FiscalReceipt, error) {
+	panic("unexpected GetReceiptPDFSource")
+}

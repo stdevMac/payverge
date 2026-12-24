@@ -4,6 +4,7 @@ import (
 	"log"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 )
@@ -145,13 +146,42 @@ func resolveDietaryTagID(v string) (string, bool) {
 // "what is vegetarian here?" filter.
 func CanonicalDietaryTagID(v string) (string, bool) { return resolveDietaryTagID(v) }
 
+// MaxMenuItemPriceExclusive is the upper bound (exclusive) of a menu item price,
+// in major currency units: the float64 menu contract, never cents. It has to fit
+// currencies such as ARS, CLP, COP and IDR, where one dish costs tens or hundreds of
+// thousands, and stay well under the 99,999,999.99 a bill_items numeric(10,2) holds.
+const MaxMenuItemPriceExclusive = 10_000_000
+
+// MaxMenuItemNameLength is the longest item, bundle or offer name in characters. Order
+// approval and guest checkout copy the name into bill_items.name, a
+// varchar(255): one longer name makes the whole order fail.
+const MaxMenuItemNameLength = 255
+
+// shortenMenuItemName cuts a name that bill_items cannot hold and reports it.
+func shortenMenuItemName(item *database.MenuItem, decision MenuSanitizeDecision, r *GeneratedMenuSanitizeReport) {
+	if utf8.RuneCountInString(item.Name) <= MaxMenuItemNameLength {
+		return
+	}
+	name := []rune(strings.TrimSpace(item.Name))
+	if len(name) > MaxMenuItemNameLength {
+		name = name[:MaxMenuItemNameLength]
+	}
+	item.Name = strings.TrimSpace(string(name))
+	decision.ItemName = item.Name
+	decision.Field = "name"
+	decision.CanonicalValue = item.Name
+	decision.Reason = "name_shortened"
+	r.Retained = append(r.Retained, decision)
+}
+
 // SanitizeMenuCategories is the shared menu-definition sanitizer used by both the
 // AI generation path (via sanitizeGeneratedMenu) and the AI import + wizard rails.
-// It drops items whose price is out of the (0, 10000) dollar range and rewrites
+// It drops items whose price is outside (0, MaxMenuItemPriceExclusive), shortens
+// names over MaxMenuItemNameLength and rewrites
 // allergen / dietary-tag IDs to the canonical frontend sets (with a small alias
 // map for near-miss extract IDs), returning the cleaned categories and a report
 // of values that could not be mapped and items that were dropped. Prices are
-// float64 DOLLARS (menu definitions), never cents — do not convert.
+// float64 major units (menu definitions), never cents — do not convert.
 func SanitizeMenuCategories(categories []database.MenuCategory) ([]database.MenuCategory, GeneratedMenuSanitizeReport) {
 	r := GeneratedMenuSanitizeReport{
 		Retained: make([]MenuSanitizeDecision, 0),
@@ -160,7 +190,7 @@ func SanitizeMenuCategories(categories []database.MenuCategory) ([]database.Menu
 	for ci := range categories {
 		kept := make([]database.MenuItem, 0, len(categories[ci].Items))
 		for ii, item := range categories[ci].Items {
-			if !(item.Price > 0 && item.Price < 10000) {
+			if !(item.Price > 0 && item.Price < MaxMenuItemPriceExclusive) {
 				r.DroppedItems++
 				r.Dropped = append(r.Dropped, MenuSanitizeDecision{
 					CategoryIndex: ci,
@@ -173,6 +203,12 @@ func SanitizeMenuCategories(categories []database.MenuCategory) ([]database.Menu
 				})
 				continue
 			}
+			shortenMenuItemName(&item, MenuSanitizeDecision{
+				CategoryIndex: ci,
+				CategoryName:  categories[ci].Name,
+				ItemIndex:     ii,
+				Value:         item.Name,
+			}, &r)
 			a, da := sanitizeEnumValues(item.Allergens, "allergens", ci, ii, categories[ci].Name, item.Name, resolveAllergenID, &r)
 			d, dd := sanitizeEnumValues(item.DietaryTags, "dietary_tags", ci, ii, categories[ci].Name, item.Name, resolveDietaryTagID, &r)
 			item.Allergens = a

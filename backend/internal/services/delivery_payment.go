@@ -73,6 +73,9 @@ func (s *DeliveryService) HandleDeliveryBillPaid(billID uint) error {
 	if errors.Is(err, errDeliveryPaymentNoop) {
 		if refundReviewBill != nil {
 			s.raiseDeliveryRefundReviewAlert(&delivery, refundReviewBill, string(delivery.Status))
+			if err := database.SettleBillAfterCancel(refundReviewBill.ID); err != nil {
+				log.Printf("delivery payment: bill settle failed (delivery=%d bill=%d): %v", delivery.ID, refundReviewBill.ID, err)
+			}
 		}
 		return nil
 	}
@@ -89,6 +92,15 @@ func (s *DeliveryService) HandleDeliveryBillPaid(billID uint) error {
 	return nil
 }
 
+// approvedOrderTicket prints the kitchen ticket of an order approved here. This
+// package cannot import print, so the handlers wire it at startup.
+var approvedOrderTicket func(order *database.Order)
+
+// SetApprovedOrderTicketPrinter wires the kitchen ticket of paid deliveries.
+func SetApprovedOrderTicketPrinter(fn func(order *database.Order)) {
+	approvedOrderTicket = fn
+}
+
 // ensureDeliveryLinkedOrderApproved approves the kitchen order for a paid
 // delivery. Safe to call when the order is already approved (idempotent).
 // Failures leave money intact but must be retried — without this, delivery
@@ -102,6 +114,9 @@ func (s *DeliveryService) ensureDeliveryLinkedOrderApproved(delivery *database.D
 		return fmt.Errorf("approve delivery-linked order %d: %w", *delivery.OrderID, err)
 	}
 	if order := s.emitOrderApproved(delivery); order != nil {
+		if approvedOrderTicket != nil {
+			approvedOrderTicket(order)
+		}
 		alertSvc := operational_alerts.NewService(database.GetDB())
 		if aerr := alertSvc.CreateKitchenReadyAlert(context.Background(), *order); aerr != nil {
 			log.Printf("delivery payment: kitchen alert failed (order=%d): %v", order.ID, aerr)

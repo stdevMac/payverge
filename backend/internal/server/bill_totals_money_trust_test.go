@@ -90,7 +90,7 @@ func TestUpdateBill_DoesNotInflateBundleChildrenOrStripOptions(t *testing.T) {
 		}
 		subtotalCents += money.CentsFromMajor(item.Subtotal)
 	}
-	tax, service, gross := money.BillTotalsCents(subtotalCents, business.TaxRate, business.ServiceFeeRate)
+	tax, service, gross := money.BillTotalsCents(subtotalCents, business.TaxRate, business.ServiceFeeRate, "USD")
 
 	bill := &database.Bill{
 		BusinessID:       business.ID,
@@ -147,7 +147,7 @@ func TestUpdateBill_DoesNotInflateBundleChildrenOrStripOptions(t *testing.T) {
 	require.NoError(t, database.GetDB().First(&updated, bill.ID).Error)
 
 	assert.Equal(t, int64(10700), updated.Subtotal, "80 + 27 = 107.00; child must not add")
-	wantTax, wantService, wantTotal := money.BillTotalsCents(10700, 8.875, 7.5)
+	wantTax, wantService, wantTotal := money.BillTotalsCents(10700, 8.875, 7.5, "USD")
 	assert.Equal(t, wantTax, updated.TaxAmount)
 	assert.Equal(t, wantService, updated.ServiceFeeAmount)
 	assert.Equal(t, wantTotal, updated.TotalAmount)

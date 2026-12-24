@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import Image from "next/image";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Accordion,
   AccordionItem,
@@ -13,11 +12,11 @@ import {
   ModalContent,
   ModalFooter,
   ModalHeader,
-  Select,
   SelectItem,
   Slider,
   useDisclosure,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import {
   CircleCheck,
   CircleAlert,
@@ -78,6 +77,8 @@ interface MercadoPagoConfigProps {
   onConfigChange: (config: Record<string, any>) => void;
   onSave: () => void;
   onCancel: () => void;
+  /** The plugin was switched off; close the editor and reload the list. */
+  onDisconnected?: () => void;
   businessId?: string;
   /** Test seam for same-window OAuth redirect (defaults to location.assign). */
   navigateTo?: (url: string) => void;
@@ -96,13 +97,11 @@ export default function MercadoPagoConfig({
   onConfigChange,
   onSave,
   onCancel,
+  onDisconnected,
   businessId,
   navigateTo,
 }: MercadoPagoConfigProps) {
   const { locale } = useSimpleLocale();
-  const searchParams = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
   const {
     isOpen: isDisconnectOpen,
     onOpen: onDisconnectOpen,
@@ -138,25 +137,6 @@ export default function MercadoPagoConfig({
   useEffect(() => {
     setFormData(buildMercadoPagoInitialConfig(config));
   }, [config]);
-
-  // Toast OAuth callback result once, then strip the query params.
-  useEffect(() => {
-    const status = searchParams?.get("mp_connect");
-    if (!status) return;
-
-    if (status === "success") {
-      toast.success(t("oauthConnectSuccess"));
-    } else if (status === "error") {
-      toast.error(t("oauthConnectError"));
-    }
-
-    if (!pathname) return;
-    const next = new URLSearchParams(searchParams?.toString() ?? "");
-    next.delete("mp_connect");
-    next.delete("reason");
-    const qs = next.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [searchParams, pathname, router, t]);
 
   const connectionMode = String(formData.connection_mode || "").toLowerCase();
   const oauthStatus = String(formData.oauth_status || "").toLowerCase();
@@ -284,7 +264,7 @@ export default function MercadoPagoConfig({
       await businessPluginAPI.disablePlugin(businessId, plugin.id);
       toast.success(t("disconnectSuccess"));
       onDisconnectClose();
-      onCancel();
+      (onDisconnected ?? onCancel)();
     } catch {
       toast.error(t("disconnectError"));
     } finally {
@@ -573,13 +553,15 @@ export default function MercadoPagoConfig({
           {t("apiConfiguration")}
         </h4>
         <div className="space-y-4">
-          <Select
+          <LabelledSelect
             label={
               <>
-                {t("country")} <span className="text-rose-500">*</span>
+                {t("country")}{" "}
+                <span className="text-rose-500" aria-hidden="true">
+                  *
+                </span>
               </>
             }
-            aria-label={t("country")}
             selectedKeys={[formData.country || "AR"]}
             onSelectionChange={(keys) => {
               const next = Array.from(keys)[0] as string | undefined;
@@ -602,7 +584,7 @@ export default function MercadoPagoConfig({
                 {t(`countries.${labelKey}`)}
               </SelectItem>
             ))}
-          </Select>
+          </LabelledSelect>
 
           <div className="space-y-2">
             <Slider

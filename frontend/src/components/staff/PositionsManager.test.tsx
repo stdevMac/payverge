@@ -81,6 +81,16 @@ beforeEach(() => {
 });
 
 describe("PositionsManager", () => {
+  it("is read-only without schedule:write", async () => {
+    mocked.list.mockResolvedValue([serverPosition]);
+    renderManager(
+      <PositionsManager businessId="42" labels={labels} canManage={false} />,
+    );
+    expect(await screen.findByText(serverPosition.name)).toBeInTheDocument();
+    expect(screen.queryByTestId("position-name-input")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
   it("offers quick-add chips on an empty list and creates on tap", async () => {
     mocked.list.mockResolvedValue([]);
     mocked.create.mockResolvedValue(serverPosition);

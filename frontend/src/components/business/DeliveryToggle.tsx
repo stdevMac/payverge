@@ -34,8 +34,15 @@ interface DeliveryToggleProps {
 // exposed so a toggle deeper in the tree can report back and keep the
 // consumer's status (e.g. the DeliveryAdmin header chip) in sync.
 export const useDeliveryStatus = (businessId: number, isLocked = false) => {
-  const [enabled, setEnabled] = useState(false);
+  const [enabled, setEnabledState] = useState(false);
   const [loading, setLoading] = useState(true);
+  // A failed read leaves the status unknown; it must not read as "off".
+  const [failed, setFailed] = useState(false);
+
+  const setEnabled = useCallback((value: boolean) => {
+    setEnabledState(value);
+    setFailed(false);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -48,6 +55,7 @@ export const useDeliveryStatus = (businessId: number, isLocked = false) => {
       } catch (error) {
         if (cancelled) return;
         console.error("Failed to load Delivery status:", error);
+        setFailed(true);
 
         // Fallback to localStorage
         const savedSettings = localStorage.getItem(
@@ -76,9 +84,9 @@ export const useDeliveryStatus = (businessId: number, isLocked = false) => {
     return () => {
       cancelled = true;
     };
-  }, [businessId, isLocked]);
+  }, [businessId, isLocked, setEnabled]);
 
-  return { enabled, loading, setEnabled };
+  return { enabled, loading, failed, setEnabled };
 };
 
 export const DeliveryToggle: React.FC<DeliveryToggleProps> = ({

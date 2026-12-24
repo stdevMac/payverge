@@ -10,6 +10,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/locales"
 	"github.com/stdevmac/payverge/backend/internal/money"
+	"github.com/stdevmac/payverge/backend/internal/services/print/formatters"
 )
 
 // RenderTelegramNotification renders an operator-facing Telegram notification in
@@ -32,7 +33,7 @@ func RenderTelegramNotification(event PluginNotificationEvent, businessTimezone 
 	case PluginEventOrderCreated:
 		return renderTelegramOrderCreated(payload, currency, t), nil
 	case PluginEventPaymentReceived:
-		return renderTelegramPaymentReceived(payload, currency, t), nil
+		return renderTelegramPaymentReceived(payload, currency, language, t), nil
 	case PluginEventReservationCreated:
 		return renderTelegramReservationCreated(payload, businessTimezone, t), nil
 	case PluginEventReservationStatusChanged:
@@ -66,13 +67,16 @@ func renderTelegramOrderCreated(payload map[string]interface{}, currency string,
 	}, "\n")
 }
 
-func renderTelegramPaymentReceived(payload map[string]interface{}, currency string, t telegramTemplates) string {
+func renderTelegramPaymentReceived(payload map[string]interface{}, currency, language string, t telegramTemplates) string {
+	// Outbox rows carry the raw method ("stripe", "plugin"); show the same
+	// localized label the printed receipt uses. Unknown methods pass through.
+	method := formatters.PaymentMethodLabel(language, telegramStringValue(payload, "payment_method", "unknown"))
 	return strings.Join([]string{
 		t.paymentTitle,
 		t.paymentBillLabel + escapeTelegramHTML(telegramStringValue(payload, "bill_number", "unknown")),
 		t.paymentAmountLabel + formatTelegramMoney(telegramInt64Value(payload, "amount_cents", 0), telegramStringValue(payload, "currency", currency)),
 		t.paymentTipLabel + formatTelegramMoney(telegramInt64Value(payload, "tip_cents", 0), telegramStringValue(payload, "currency", currency)),
-		t.paymentMethodLabel + escapeTelegramHTML(telegramStringValue(payload, "payment_method", "unknown")),
+		t.paymentMethodLabel + escapeTelegramHTML(method),
 	}, "\n")
 }
 

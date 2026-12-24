@@ -13,6 +13,8 @@ interface DispatchColumnProps {
   onRelease?: (o: DispatchOrder) => void | Promise<void>;
   myStaffId?: number | null;
   canSteal?: boolean;
+  /** False for read-only staff: hides every control that changes the order. */
+  canEdit?: boolean;
   drivers?: DeliveryDriver[];
   tString?: (key: string) => string;
   currency?: string;
@@ -33,6 +35,7 @@ export default function DispatchColumn({
   onRelease,
   myStaffId = null,
   canSteal = false,
+  canEdit = true,
   drivers,
   tString,
   currency,
@@ -65,6 +68,7 @@ export default function DispatchColumn({
             onRelease={onRelease}
             myStaffId={myStaffId}
             canSteal={canSteal}
+            canEdit={canEdit}
             drivers={drivers}
             tString={tString}
             currency={currency}

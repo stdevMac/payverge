@@ -67,11 +67,16 @@ export function useReservationStatus(businessId: number, isLocked: boolean) {
   // enabled=false + loading=false as "paused" before that paint (the unlock
   // frame after a access-gate, or a businessId swap) flashed "Reservas pausadas".
   const [knownForId, setKnownForId] = useState<number | null>(null);
+  // A failed read is its own state: reporting it as enabled=false told staff
+  // that bookings were paused and hid every reservation.
+  const [failedForId, setFailedForId] = useState<number | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   const setEnabled = useCallback(
     (value: boolean) => {
       setEnabledState(value);
       setKnownForId(businessId);
+      setFailedForId(null);
     },
     [businessId],
   );
@@ -80,10 +85,12 @@ export function useReservationStatus(businessId: number, isLocked: boolean) {
     if (isLocked) {
       setEnabledState(false);
       setKnownForId(null);
+      setFailedForId(null);
       return;
     }
 
     let cancelled = false;
+    setFailedForId(null);
     const loadSettings = async () => {
       try {
         const settings = await readReservationSettings(businessId);
@@ -94,8 +101,7 @@ export function useReservationStatus(businessId: number, isLocked: boolean) {
       } catch (error) {
         console.error("Failed to load reservation settings:", error);
         if (!cancelled) {
-          setEnabledState(false);
-          setKnownForId(businessId);
+          setFailedForId(businessId);
         }
       }
     };
@@ -104,17 +110,22 @@ export function useReservationStatus(businessId: number, isLocked: boolean) {
     return () => {
       cancelled = true;
     };
-  }, [businessId, isLocked]);
+  }, [businessId, isLocked, attempt]);
+
+  const retry = useCallback(() => setAttempt((current) => current + 1), []);
 
   if (isLocked) {
-    return { enabled: false, loading: false, setEnabled };
+    return { enabled: false, loading: false, failed: false, setEnabled, retry };
   }
 
-  const loading = knownForId !== businessId;
+  const known = knownForId === businessId;
+  const failed = !known && failedForId === businessId;
   return {
-    enabled: loading ? false : enabled,
-    loading,
+    enabled: known && enabled,
+    loading: !known && !failed,
+    failed,
     setEnabled,
+    retry,
   };
 }
 

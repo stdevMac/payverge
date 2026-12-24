@@ -175,3 +175,28 @@ func TestProcessDue_PeriodLockLookupErrorFailsClosed(t *testing.T) {
 	require.Equal(t, int64(1), countEntries())
 	require.False(t, reload().NextRunOn.Equal(due))
 }
+
+// The generated entry must fall on the run day in the venue's own calendar, or a
+// monthly entry due on the 1st is reported in the previous month. The ledger and
+// the CSV export show the UTC date, so that must be the run day too.
+func TestProcessDue_OccurredAtIsRunDayInVenueTimezone(t *testing.T) {
+	for i, zone := range []string{"America/Argentina/Buenos_Aires", "America/Los_Angeles", "Pacific/Pago_Pago", "Pacific/Auckland", "Pacific/Kiritimati", ""} {
+		t.Run("zone="+zone, func(t *testing.T) {
+			db := setupRecurringSchedulerDB(t)
+			biz := &database.Business{BusinessId: fmt.Sprintf("rent-%d", i), Name: "Rent", OwnerAddress: "0xR", Timezone: zone}
+			require.NoError(t, db.GetGorm().Create(biz).Error)
+			require.NoError(t, db.GetGorm().Create(&database.RecurringEntryTemplate{
+				BusinessID: biz.ID, EntryType: "expense", Category: "rent", AmountCents: 150000, Currency: "USD",
+				Description: "Rent", Cadence: "monthly", AnchorDay: 1, Active: true,
+				NextRunOn: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+			}).Error)
+
+			require.NoError(t, NewRecurringEntriesScheduler(db).ProcessDue(time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC)))
+
+			var entry database.ManualLedgerEntry
+			require.NoError(t, db.GetGorm().Where("business_id = ?", biz.ID).First(&entry).Error)
+			require.Equal(t, "2026-12-01", entry.OccurredAt.In(database.ResolveLocation(zone)).Format("2006-01-02"), "venue day")
+			require.Equal(t, "2026-12-01", entry.OccurredAt.UTC().Format("2006-01-02"), "UTC day")
+		})
+	}
+}

@@ -21,7 +21,8 @@ func respondGuestOrderValidationError(c *gin.Context, err error) {
 		status := http.StatusBadRequest
 		if ve.Code == services.OrderErrCodeBusinessClosed ||
 			ve.Code == services.OrderErrCodeOrderingDisabled ||
-			ve.Code == services.OrderErrCodeBillNotOpen {
+			ve.Code == services.OrderErrCodeBillNotOpen ||
+			ve.Code == services.OrderErrCodeBillPaymentInProgress {
 			status = http.StatusConflict
 		}
 		c.JSON(status, gin.H{"error": ve.Message, "code": ve.Code})

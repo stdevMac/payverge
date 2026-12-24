@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { prepareGuestPage } from "./helpers/guest-page";
 import {
   authenticatedPrintAPI,
   ensureBrowserPrinter,
@@ -34,6 +35,8 @@ test.describe("recent alerts with browser print station", () => {
     context,
     playwright,
   }) => {
+    test.setTimeout(90_000);
+    await prepareGuestPage(page);
     const api = await authenticatedPrintAPI(
       playwright,
       context,
@@ -59,7 +62,12 @@ test.describe("recent alerts with browser print station", () => {
         }),
       );
       await page.goto(`/business/${businessId}/dashboard`);
-      await expect(page.getByTestId("print-station-tray")).toBeVisible();
+      // The tray only shows with a job or an error, and a station that is not
+      // the leader yet asks for jobs after 30 s.
+      await expect(page.getByTestId("print-station-tray")).toContainText(
+        "synthetic print outage",
+        { timeout: 60_000 },
+      );
 
       // DashboardLayout renders desktop sidebar and mobile header controls;
       // exercise whichever trigger is actually pointer-visible at this viewport.

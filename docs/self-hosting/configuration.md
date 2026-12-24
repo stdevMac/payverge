@@ -161,14 +161,15 @@ Details in [admin.md](admin.md).
 | `LEGAL_TERMS_URL` | empty | | yes | Absolute `https://` URL of your own terms. When set, `/terms-and-conditions` redirects there instead of rendering the generic template. |
 | `LEGAL_PRIVACY_URL` | empty | | yes | Absolute `https://` URL of your own privacy policy. When set, `/privacy-policy` redirects there. |
 | `LOGO_URL` | built-in logo | | yes | Absolute `https://` URL of the logo used in email. |
-| `BRAND_COLOR` | built-in teal | | yes | Hex color (`#1a6b6a`) for email buttons and accents. |
+| `BRAND_COLOR` | built-in teal | | yes | Hex color (`#1a6b6a`) for buttons, links and accents in the web app and for share cards. Buttons put white text on it, so use a color with at least 4.5:1 contrast against white; startup logs a warning for a lighter one. |
 | `SUPPORT_EMAIL` | none | | yes | Contact shown to guests and operators. Also passed to the frontend. |
 | `SECURITY_EMAIL` | `SUPPORT_EMAIL` | | yes | Contact in `/.well-known/security.txt`. |
 
 ## Email
 
-Full guide: [email.md](email.md). With no provider configured, mail is
-written to the backend log.
+Full guide: [email.md](email.md). With no provider configured,
+no mail is sent: the backend log only records that a message existed, without
+its recipient, links or codes.
 
 | Variable | Default | Req. | Compose | Effect |
 |---|---|---|---|---|
@@ -193,7 +194,7 @@ written to the backend log.
 | `EMAIL_RETURN_PATH_DOMAIN` | none | | yes | Bounce domain the preflight checks. |
 | `EMAIL_DMARC_POLICY` | none | | yes | Expected DMARC policy (`quarantine`, `reject`). |
 | `EMAIL_OUTBOX_ENABLED` | `true` | | no | `false` sends synchronously instead of through the retrying outbox. |
-| `EMAIL_OUTBOX_TTL_HOURS` | `24` | | no | How long a failing message is retried before it is dropped. |
+| `EMAIL_OUTBOX_TTL_HOURS` | `24` | | no | How long a message is retried while the mail server is unreachable or answers with a temporary error. A message that expires sooner (a code, a link, a reservation reminder) is retried only until then. |
 | `EMAIL_OUTBOX_RETENTION_DAYS` | `14` | | no | How long sent and dead outbox rows are kept. |
 | `EMAIL_TENANT_DAILY_CAP` | `1000` | | yes | Mail a single restaurant may send per day. |
 | `EMAIL_TENANT_DEMO_DAILY_CAP` | `20` | | yes | Same, for a demo restaurant. |
@@ -241,13 +242,12 @@ platform-level values. Guide: [payments.md](payments.md).
 |---|---|---|---|---|
 | `PAYMENT_PROVIDER_STRIPE_ENABLED` | production: off; otherwise on | | yes | `true` lets restaurants enable Stripe in production. Unset keeps it off in production; any value other than `true` turns it off everywhere. See [payments.md](payments.md#production-activation). |
 | `PAYMENT_PROVIDER_PAYPAL_ENABLED` | production: off; otherwise on | | yes | Same, for PayPal. |
-| `PAYMENT_PROVIDER_MERCADOPAGO_ENABLED` | none | | yes | Declared for MercadoPago, but the current release does not read it: MercadoPago is always available. See [payments.md](payments.md#production-activation). |
+| `PAYMENT_PROVIDER_MERCADOPAGO_ENABLED` | on, production included | | yes | Unset or empty keeps MercadoPago available in every mode; any value other than `true` turns it off. See [payments.md](payments.md#production-activation). |
 | `STRIPE_SECRET_KEY` | none | | yes | Platform key for Stripe Connect OAuth and connected-account calls. |
 | `STRIPE_CONNECT_CLIENT_ID` | none | | yes | Stripe Connect client id (`ca_...`) for the "Connect Stripe" button. |
 | `STRIPE_WEBHOOK_SECRET` | none | | yes | Signing secret for `/api/v1/webhooks/stripe`. |
 | `STRIPE_PLUGIN_WEBHOOK_SECRET` | none | | yes | Signing secret of the per-plugin Stripe webhook. |
 | `STRIPE_CONNECT_WEBHOOK_SECRET` | none | | yes | Signing secret of the Connect webhook. Any of the three Stripe secrets is accepted on the plugin route. |
-| `PAYPAL_WEBHOOK_SECRET` | none | | yes | Shared secret checked on PayPal webhooks. |
 | `MERCADOPAGO_CLIENT_ID` | none | | yes | MercadoPago app for the OAuth "connect" button and token refresh. |
 | `MERCADOPAGO_CLIENT_SECRET` | none | | yes | Secret for the app above. |
 | `MERCADOPAGO_WEBHOOK_SECRET` | none | | yes | Signature secret for MercadoPago webhooks. |
@@ -353,7 +353,7 @@ Per client IP, so they rely on the proxy trust in
 | `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` | `300` | | yes | All API requests. |
 | `AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE` | `10` | | yes | Login and token routes. |
 | `AUTH_RATE_LIMIT_BURST` | `3` | | yes | Burst for the above. |
-| `STAFF_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE` | `5` | | no | Staff PIN login. |
+| `STAFF_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE` | `5` | | no | Staff invitations, login codes and sign-in links. |
 | `STAFF_AUTH_RATE_LIMIT_BURST` | `2` | | no | Burst for the above. |
 | `PUBLIC_FORM_RATE_LIMIT_REQUESTS_PER_MINUTE` | `5` | | no | Public forms (contact, reservations). |
 | `PUBLIC_FORM_RATE_LIMIT_BURST` | `2` | | no | Burst for the above. |
@@ -373,6 +373,7 @@ quotas and the email caps are in their own sections.
 |---|---|---|---|---|
 | `AI_TRANSCRIPT_RETENTION_DAYS` | `90` | | yes | AI waiter transcripts are deleted after this. |
 | `OPS_ASSISTANT_RETENTION_DAYS` | `30` | | yes | Ops assistant threads with no new message for this long are deleted. |
+| `ANALYTICS_RETENTION_DAYS` | `90` | | yes | Page views (with IP address and user agent), page interactions, session summaries and error logs older than this are deleted every hour, in batches. `0` keeps them forever. |
 | `SPACE_SCAN_RAW_RETENTION_DAYS` | `7` | | no | Raw floor-plan scan frames. |
 | `WEBHOOK_EVENT_RETENTION_DAYS` | `60` | | no | Stored provider webhook events. |
 | `PLUGIN_NOTIFICATION_TTL_HOURS` | `24` | | no | Plugin notifications. |
@@ -409,7 +410,7 @@ All off by default; nothing leaves the server. See
 | `PAYVERGE_ADMIN_MCP_TOKEN` | none | | yes | The token in clear text. Prefer the hash. |
 | `PAYVERGE_ADMIN_MCP_ALLOWED_IPS` | none (any) | | yes | Comma-separated IPs or CIDRs allowed to call the admin MCP API. |
 | `PPROF_TOKEN` | none (off) | | no | Enables a token-protected pprof snapshot route. Leave unset. |
-| `CLIENT_IP_DEBUG` | `false` | | no | `true` logs how the client IP of each sign-up attempt (`POST /api/v1/auth/register`) was resolved. Only that route logs it. For proxy setup only; see [reverse-proxies.md](reverse-proxies.md#checking-it). |
+| `CLIENT_IP_DEBUG` | `false` | | yes | `true` logs how the client IP of each sign-up attempt (`POST /api/v1/auth/register`) was resolved. Only that route logs it. For proxy setup only; see [reverse-proxies.md](reverse-proxies.md#checking-it). |
 | `PORT` | `8080` | | set (`8080`) | Backend listen port. |
 | `APP_ENV` | none; compose: `production` | | set (`production`) | `production` turns on production mode; also the Sentry environment. |
 | `ENV` | none | | no | Same as `APP_ENV` (`production` or `prod`). |

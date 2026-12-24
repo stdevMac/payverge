@@ -193,7 +193,7 @@ function RecentAlertsPanel({
 
       {isLoading ? (
         <div className="flex justify-center py-8">
-          <Spinner size="sm" aria-label={t("recentAlerts.title")} />
+          <Spinner role="status" size="sm" aria-label={t("recentAlerts.title")} />
         </div>
       ) : visible.length === 0 ? (
         <EmptyState

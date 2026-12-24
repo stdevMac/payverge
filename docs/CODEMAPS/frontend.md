@@ -26,7 +26,7 @@ src/app/
 ├── business/[businessId]/     Slug redirect to /b/<custom_url>, plus alternative-payments and settings/printers
 ├── delivery/[deliveryNumber]/track    Public delivery tracking
 ├── forgot-password/  reset-password/  verify-email/
-├── reservations/  scan/  space-scan/  t/   Guest flows
+├── guest/reset-password/  reservations/  scan/  space-scan/  t/   Guest flows
 └── error.tsx  not-found.tsx  globals.css  sitemap.ts  robots.ts
 ```
 
@@ -70,7 +70,7 @@ Tab routing: `?tab=` is read with `useSearchParams` in `(shop)/business/[busines
 | Global client state | Zustand | `src/store/` (`useUserStore.ts`, `store.tsx`, `ui/`) |
 | Auth | React Context (Wagmi-backed) | `src/providers/HybridAuthProvider.tsx` |
 | i18n | React Context | `src/i18n/` (GuestTranslationProvider, SimpleTranslationProvider) |
-| Form state | React Hook Form + Yup/Zod | per-component |
+| Form state | React component state (`useState`); no form library | per-component |
 
 ## API Client Layer
 `src/api/` has 71 files — one per domain, each paired with `<name>.test.ts`. Examples: `accounting.ts`, `admin.ts`, `analytics.ts`, `auth/`, `bills.ts`, `crm.ts`, `currency.ts`, `customerTable.ts`, `delivery.ts`, `directorConsole.ts`, `errorLogs.ts`, `print.ts`, …

@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import {
   OPERATOR_LOCALE_COOKIE,
+  REWRITTEN_PATH_LOCALE_PARAM,
   hasDedicatedLocalePage,
+  isUnprefixedPublicPagePath,
   resolveOperatorRequestLocale,
   stripOperatorLocalePrefix,
   type OperatorRequestLocale,
@@ -17,6 +19,7 @@ import {
   EDGE_PUBLIC_PREFIXES,
   matchesPublicPrefix,
 } from "@/utils/publicPaths";
+import { randomUUID } from "@/lib/randomUUID";
 import { contentSecurityPolicyFor } from "@/lib/security/csp";
 import {
   lookupGuestTable,
@@ -246,6 +249,9 @@ export async function middleware(
     ? guestLocale ?? "en"
     : resolveOperatorRequestLocale({
         pathname,
+        rewrittenPathLocale: request.nextUrl.searchParams.get(
+          REWRITTEN_PATH_LOCALE_PARAM,
+        ),
         explicitLocale: request.nextUrl.searchParams.get("lang"),
         persistedLocale: request.cookies.get(OPERATOR_LOCALE_COOKIE)?.value,
         acceptLanguage: request.headers.get("accept-language"),
@@ -400,7 +406,7 @@ function finishMiddleware(
   // Per-request nonce for CSP script-src. The policy itself is built from
   // the live runtime config (PUBLIC_URL, API_URL, MEDIA_ORIGINS, ...), see
   // src/lib/security/csp.ts; nothing deployment-specific is baked in.
-  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+  const nonce = Buffer.from(randomUUID()).toString("base64");
   const cspHeader = contentSecurityPolicyFor(nonce);
 
   const requestHeaders = new Headers(request.headers);
@@ -432,6 +438,17 @@ function finishMiddleware(
       // both paths; an explicit ?lang= on the original URL still wins.
       if (!url.searchParams.has("lang")) {
         url.searchParams.set("lang", pathLocale.toLowerCase());
+      }
+      // Public pages ignore ?lang= on purpose (#37), so the second run needs
+      // its own marker to know the visitor asked for /es or /es-ar.
+      if (
+        isUnprefixedPublicPagePath(unprefixed) &&
+        !isGuestProviderPath(unprefixed)
+      ) {
+        url.searchParams.set(
+          REWRITTEN_PATH_LOCALE_PARAM,
+          pathLocale.toLowerCase(),
+        );
       }
       const response = NextResponse.rewrite(url, {
         request: { headers: requestHeaders },

@@ -58,7 +58,7 @@ way.
 | `RPC_URL` | `PUBLIC_RPC_URL`, `NEXT_PUBLIC_RPC_URL` | public RPC for the chain | Deliberately **not** `RPC_URL`: the backend's `RPC_URL` may embed a paid provider key. |
 | `MAINTENANCE_MODE` | `MAINTENANCE_MODE`, `NEXT_PUBLIC_MAINTENANCE_MODE` | `false` | |
 | `VAPID_PUBLIC_KEY` | `VAPID_PUBLIC_KEY`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | empty | Web-push public key (public by design). |
-| `MEDIA_ORIGINS` | `MEDIA_ORIGINS`, `NEXT_PUBLIC_MEDIA_ORIGINS` | empty | Comma-separated https origins for uploads served from S3/CDN. Feeds the CSP `img-src`, AI-image trust and the marketing media proxy allowlist. |
+| `MEDIA_ORIGINS` | `MEDIA_ORIGINS`, `NEXT_PUBLIC_MEDIA_ORIGINS` | empty | Comma-separated https origins for uploads served from S3/CDN. Feeds the CSP `img-src` and AI-image trust. These hosts must also send CORS headers, see [storage](storage.md). |
 | `LOGO_URL` | `LOGO_URL` (server-only) | empty | The same value the backend serves as `/api/v1/instance` `logo_url`. The frontend reads it only to add the logo's origin to the CSP `img-src`; give the frontend container the same value as the backend. |
 | `SENTRY_DSN` | `FRONTEND_SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN` | empty (off) | `FRONTEND_` prefix so the backend's `SENTRY_DSN` is never published. |
 | `SENTRY_ENVIRONMENT`, `SENTRY_ENABLED`, `SENTRY_TRACES_SAMPLE_RATE`, `SENTRY_REPLAYS_SESSION_SAMPLE_RATE`, `SENTRY_REPLAYS_ON_ERROR_SAMPLE_RATE` | `FRONTEND_SENTRY_*`, `NEXT_PUBLIC_SENTRY_*` | empty | |
@@ -182,7 +182,6 @@ of `/api/*`. The frontend serves its own routes under `/api`:
 
 - `/api/health`: the offline banner (`ConnectivityContext`) polls it with
   `HEAD`. Sent to the backend it answers 404 and the banner never clears.
-- `/api/marketing-media`: the marketing image redirector.
 
 `/.well-known/security.txt` is also a frontend route (see below), so it
 belongs with everything else on the frontend.
@@ -289,10 +288,16 @@ from:
 | `script-src` | `'self'`, the nonce, `'strict-dynamic'`; plus `'unsafe-eval'` in dev only, and `static.cloudflareinsights.com` when Cloudflare Insights is enabled |
 | `img-src` | `'self' data: blob:`, the hosts in `src/config/imageOrigins.json`, `MEDIA_ORIGINS`, the `LOGO_URL` origin, and the `API_URL` origin when the API is split-origin |
 | `connect-src` | `'self'`, the `API_URL` origin (plus both loopback spellings when it is local), the RPC origins for both chains, the Sentry DSN host, `POSTHOG_HOST`, and the Cloudflare beacon when enabled |
+| `frame-src` | `'self'`, `blob:` for the hidden frame that prints an invoice PDF, and `https://www.google.com` for the map on a venue's contact tab |
 | everything else | static: `default-src 'self'`, `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `worker-src 'self' blob:`; `style-src 'self' 'unsafe-inline'` (NextUI) |
 
 No deployment-specific host is baked into the policy. Cloudflare Insights is
 off unless configured.
+
+`Permissions-Policy` comes from `src/config/permissionsPolicyHeaders.cjs`:
+the camera is allowed for the app's own origin on `/scan` and `/space-scan/*`
+only. A proxy that replaces this header must keep `camera=(self)` on those
+paths, or the QR scanner and the phone room scan stop working.
 
 ## Images
 

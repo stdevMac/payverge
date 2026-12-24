@@ -10,6 +10,7 @@ import { Toaster } from "react-hot-toast";
 import { SimpleTranslationProvider } from "@/i18n/OperatorLocaleProvider";
 import FloatingLanguageSwitcherLazy from "@/components/FloatingLanguageSwitcherLazy";
 import { SkipToMainLink } from "@/components/SkipToMainLink";
+import { OfflineToastGuard } from "@/components/ui/OfflineToastGuard";
 import { CookieConsentProvider } from "@/contexts/CookieConsentContext";
 import { CookieConsent } from "@/components/CookieConsent";
 import WithMaintenance from "@/components/WithMaintenance";
@@ -308,6 +309,7 @@ export default async function RootLayout({
           }}
         />
         {/* eslint-enable no-restricted-syntax */}
+        <OfflineToastGuard />
         <InstanceProvider value={instance}>
           <SimpleTranslationProvider initialLocale={locale}>
             <SkipToMainLink />

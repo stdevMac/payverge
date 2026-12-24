@@ -60,7 +60,9 @@ export default function TableCustomerProfilePage() {
         data-testid="guest-profile-shell"
         className="min-h-[100dvh] bg-warm-50 pb-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom))]"
       >
-        <CustomerProfile />
+        <CustomerProfile
+          signOutPath={`/t/${encodeURIComponent(tableCode)}`}
+        />
       </div>
       <PersistentGuestNav
         tableCode={tableCode}

@@ -67,7 +67,7 @@ jest.mock("framer-motion", () => {
     };
 });
 
-jest.mock("@/utils/apiError", () => ({ errMessage: (e: unknown) => (e as Error)?.message ?? "" }));
+jest.mock("@/utils/apiError", () => ({ ...jest.requireActual("@/utils/apiError"), errMessage: (e: unknown) => (e as Error)?.message ?? "" }));
 
 jest.mock("@/api/business", () => ({
     startMenuExtraction: jest.fn(),
@@ -274,6 +274,83 @@ describe("PDFDigitizer (L8)", () => {
 
         // No additional poll calls after unmount.
         expect(mockJob.mock.calls.length).toBe(callsBeforeUnmount);
+    });
+
+    it("keeps polling while the server will retry, and translates the final error code", async () => {
+        jest.useFakeTimers();
+        mockStart.mockResolvedValue({ job_id: "job-1" });
+        mockUpload.mockResolvedValue({});
+        mockProcess.mockResolvedValue({});
+        mockJob
+            .mockResolvedValueOnce({
+                status: "failed",
+                error_message: "provider_failed",
+                next_attempt_at: "2026-12-01T00:00:30Z",
+            })
+            .mockResolvedValue({ status: "failed", error_message: "empty_result" });
+
+        renderDigitizer();
+        const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+        await act(async () => {
+            fireEvent.change(input, { target: { files: [makeFile("menu.png", "image/png", 1024)] } });
+        });
+        fireEvent.click(
+            await screen.findByText(/aiMenuOnboarding\.pdfDigitizer\.extractButton/),
+        );
+        await waitFor(() => expect(mockProcess).toHaveBeenCalled());
+        const tick = () =>
+            act(async () => {
+                jest.advanceTimersByTime(2000);
+                await Promise.resolve();
+                await Promise.resolve();
+            });
+
+        await waitFor(async () => {
+            await tick();
+            expect(mockJob).toHaveBeenCalledTimes(1);
+        });
+        expect(screen.queryByText(/pdfDigitizer\.error\./)).not.toBeInTheDocument();
+        await tick();
+        expect(
+            await screen.findByText("aiMenuOnboarding.pdfDigitizer.error.emptyResult"),
+        ).toBeInTheDocument();
+        expect(screen.queryByText("empty_result")).not.toBeInTheDocument();
+        jest.useRealTimers();
+    });
+
+    it.each([
+        ["the worker's reason when a retry is still scheduled",
+            { status: "failed", error_message: "provider_failed", next_attempt_at: "2026-12-01T00:00:30Z" },
+            "error.providerFailed"],
+        ["a timeout when the job is still running", { status: "processing" }, "error.timeout"],
+    ])("stops at the poll limit and shows %s", async (_name, job, message) => {
+        jest.useFakeTimers();
+        mockStart.mockResolvedValue({ job_id: "job-1" });
+        mockUpload.mockResolvedValue({});
+        mockProcess.mockResolvedValue({});
+        mockJob.mockResolvedValue(job);
+
+        renderDigitizer();
+        const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+        await act(async () => {
+            fireEvent.change(input, { target: { files: [makeFile("menu.png", "image/png", 1024)] } });
+        });
+        fireEvent.click(
+            await screen.findByText(/aiMenuOnboarding\.pdfDigitizer\.extractButton/),
+        );
+        await waitFor(() => expect(mockProcess).toHaveBeenCalled());
+        await act(async () => {
+            await jest.advanceTimersByTimeAsync(290_000);
+        });
+        expect(screen.queryByText(/pdfDigitizer\.error\./)).not.toBeInTheDocument();
+        await act(async () => {
+            await jest.advanceTimersByTimeAsync(20_000);
+        });
+        expect(
+            screen.getByText(`aiMenuOnboarding.pdfDigitizer.${message}`),
+        ).toBeInTheDocument();
+        expect(mockJob).toHaveBeenCalledTimes(150);
+        jest.useRealTimers();
     });
 
     it("handles a rejected extraction initiation before polling begins", async () => {
@@ -860,5 +937,54 @@ describe("PDFDigitizer file snapshot (#576)", () => {
         expect(screen.queryByText(/NotFoundError/)).not.toBeInTheDocument();
         expect(screen.queryByText(/La IA está extrayendo/)).not.toBeInTheDocument();
         expect(mockStart).not.toHaveBeenCalled();
+    });
+});
+
+describe("PDFDigitizer when status checks fail", () => {
+    const startExtraction = async (error: unknown) => {
+        jest.clearAllMocks();
+        (globalThis as { __pdfDigitizerI18n?: { locale: string; useRealTranslations: boolean } })
+            .__pdfDigitizerI18n = { locale: "en", useRealTranslations: false };
+        jest.spyOn(console, "error").mockImplementation(() => {});
+        mockStart.mockResolvedValue({ job_id: "job-1" });
+        mockUpload.mockResolvedValue({});
+        mockProcess.mockResolvedValue({});
+        mockJob.mockRejectedValue(error);
+        jest.useFakeTimers();
+        renderDigitizer();
+        const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+        await act(async () => {
+            fireEvent.change(input, { target: { files: [makeFile("menu.png", "image/png", 1024)] } });
+        });
+        fireEvent.click(await screen.findByText(/pdfDigitizer\.extractButton/));
+        await waitFor(() => expect(mockProcess).toHaveBeenCalled());
+    };
+    afterEach(() => {
+        jest.useRealTimers();
+        (console.error as jest.Mock).mockRestore?.();
+    });
+
+    it("ends with the timeout error instead of polling forever", async () => {
+        await startExtraction(new Error("Network Error"));
+        await act(async () => {
+            await jest.advanceTimersByTimeAsync(310_000);
+        });
+        expect(screen.getByText("aiMenuOnboarding.pdfDigitizer.error.timeout")).toBeInTheDocument();
+        const calls = mockJob.mock.calls.length;
+        await act(async () => {
+            await jest.advanceTimersByTimeAsync(20_000);
+        });
+        expect(mockJob.mock.calls.length).toBe(calls);
+    });
+
+    it("stops at once when the job is gone", async () => {
+        await startExtraction({ response: { status: 404 } });
+        await act(async () => {
+            await jest.advanceTimersByTimeAsync(6_000);
+        });
+        expect(
+            screen.getByText("aiMenuOnboarding.pdfDigitizer.error.extractionFailed"),
+        ).toBeInTheDocument();
+        expect(mockJob).toHaveBeenCalledTimes(1);
     });
 });

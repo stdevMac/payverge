@@ -242,6 +242,43 @@ describe("operationalAlertCopy — crypto payment review reasons", () => {
     );
   });
 
+  it.each(["en", "es", "es-AR"] as const)(
+    "%s names the amount to refund for a cancelled order",
+    (locale) => {
+      const copy = localizeAlert(
+        base({
+          alert_type: "payment_refund_review",
+          metadata: {
+            reason: "cancelled_order_refund",
+            bill_number: "B-7",
+            overpaid_cents: 2050,
+          },
+        }),
+        locale,
+      );
+      expect(copy.body).toContain("#B-7");
+      expect(copy.body).toContain("20.50");
+      expect(copy.body).not.toMatch(/partial|parcial/i);
+    },
+  );
+
+  it("does not ask for a refund the provider already made", () => {
+    expect(localizeAlert(review("provider_change_recorded"), "en").body).toContain(
+      "do not refund it again",
+    );
+    expect(localizeAlert(review("provider_change_recorded"), "es").body).toContain(
+      "no hace falta reembolsar otra vez",
+    );
+  });
+
+  it("says how to finish an interrupted refund", () => {
+    const body = (locale: "en" | "es" | "es-AR") =>
+      localizeAlert(review("refund_interrupted"), locale).body;
+    expect(body("en")).toContain("Refund the payment again from the bill");
+    expect(body("es")).toContain("Reembolsa el pago otra vez");
+    expect(body("es-AR")).toContain("Reembolsá el pago otra vez");
+  });
+
   it("keeps the partial-refund copy for other reasons", () => {
     expect(localizeAlert(review(undefined), "en").title).toBe(
       "Partial refund needs manual reconciliation",

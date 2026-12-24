@@ -81,6 +81,9 @@ func (g *GooglePlacesService) SearchBusinesses(query string) ([]PlaceSearchResul
 		return nil, fmt.Errorf("failed to decode google Places API response: %v", err)
 	}
 
+	if searchResponse.Status == "ZERO_RESULTS" {
+		return []PlaceSearchResult{}, nil
+	}
 	if searchResponse.Status != "OK" {
 		if searchResponse.ErrorMessage != "" {
 			return nil, fmt.Errorf("google Places API error: %s", searchResponse.ErrorMessage)

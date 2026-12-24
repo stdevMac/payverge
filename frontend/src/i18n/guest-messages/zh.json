@@ -12,7 +12,6 @@
     "openItem": "打开 {name}",
     "previousImage": "上一张图片",
     "removeItem": "从购物车中移除菜品",
-    "addItemToCart": "将 {name} 加入购物车",
     "addItemToOrder": "将 {name} 加入订单",
     "addNamedBundle": "添加 {name} 套餐",
     "decreaseItemQuantity": "减少 {name} 的数量",
@@ -723,7 +722,10 @@
         "viewReservation": "查看预订",
         "invalidEmail": "请输入有效的电子邮箱地址。",
         "invalidPhone": "请输入有效的电话号码。",
-        "fillAllFields": "请先填写所有必填字段再继续。"
+        "fillAllFields": "请先填写所有必填字段再继续。",
+        "availabilityErrorTitle": "无法加载可选时段",
+        "availabilityErrorDesc": "可能仍有空桌，请重试。",
+        "availabilityRetry": "重试"
       }
     },
     "infoTab": "信息",
@@ -895,7 +897,8 @@
     "validation": {
       "emailRequired": "请填写电子邮件。",
       "emailInvalid": "请输入有效的电子邮件地址。",
-      "passwordRequired": "请填写密码。"
+      "passwordRequired": "请填写密码。",
+      "passwordTooLong": "密码过长，请使用较短的密码。"
     },
     "login": {
       "title": "欢迎回来",
@@ -912,7 +915,8 @@
       "register": "立即创建",
       "cancel": "取消",
       "errorOccurred": "发生错误",
-      "joinRewards": "加入以下商家的奖励计划："
+      "joinRewards": "加入以下商家的奖励计划：",
+      "forgotPassword": "忘记密码？"
     },
     "register": {
       "title": "创建您的账户",
@@ -933,6 +937,28 @@
       "cancel": "取消",
       "errorOccurred": "发生错误",
       "joinRewards": "加入以下商家的奖励计划："
+    },
+    "forgot": {
+      "title": "重置密码",
+      "subtitle": "请输入您的邮箱，我们会发送链接供您设置新密码。",
+      "button": "发送链接",
+      "backToLogin": "返回登录",
+      "sent": "如果该邮箱已有账户，重置链接即将送达。链接只能使用一次，一小时后失效。",
+      "emailOff": "此服务器无法发送邮件，因此您不会收到链接。您仍可申请，但只有服务器管理员可能将链接转交给您，请咨询餐厅。",
+      "sentEmailOff": "此服务器无法发送邮件，因此未发送任何链接。请咨询餐厅，服务器管理员能否为您提供重置链接。",
+      "registerHint": "您已有账户，或餐厅已为您登记？请通过邮箱设置密码。"
+    },
+    "reset": {
+      "title": "设置新密码",
+      "subtitle": "请为您的顾客账户选择新密码。",
+      "newPassword": "新密码",
+      "button": "保存新密码",
+      "invalidTitle": "此链接已失效",
+      "invalidBody": "链接只能使用一次，一小时后失效。请在餐厅页面打开登录窗口，重新申请链接。",
+      "doneTitle": "密码已保存",
+      "doneBody": "您已在所有设备上退出登录。请返回餐厅页面，使用新密码登录。",
+      "home": "前往首页",
+      "signOutPartial": "新密码已保存，但部分设备可能仍处于登录状态。请重新登录，如发现陌生活动，请联系餐厅。"
     }
   },
   "customerProfile": {
@@ -972,7 +998,8 @@
     "updateError": "无法保存更改。请重试。",
     "updateSuccess": "个人资料已更新",
     "visits": "光顾次数",
-    "wallet": "钱包"
+    "wallet": "钱包",
+    "signOut": "退出登录"
   },
   "deliveryTracking": {
     "autoRefreshActive": "自动刷新中…",
@@ -1107,7 +1134,7 @@
     "addToCartWithPrice": "将 {quantity} 件加入购物车 - {price}",
     "addToCartWithQuantity": "将 {quantity} 件加入购物车",
     "added": "已添加",
-    "additionalApprovalWarning": "菜品已添加到账单，但未能发送审批。请通知工作人员。",
+    "additionalApprovalWarning": "我们无法确认加点的菜品是否已收到。再次下单前请先向工作人员确认。",
     "additionalItemsSubmitted": "附加菜品已发送至厨房等待确认。请查看您的账单以获取更新。",
     "allItems": "全部菜品",
     "allergenInformation": "过敏原信息",
@@ -1212,7 +1239,7 @@
       "badge": "优惠"
     },
     "optionsAndAddons": "选项和附加",
-    "orderApprovalWarning": "订单已提交，但未能发送审批。请通知工作人员。",
+    "orderApprovalWarning": "我们无法确认您的订单是否已收到。再次下单前请先向工作人员确认。",
     "orderInstructions": "将菜品添加到购物车，然后点击购物车图标下单。您的订单将发送给员工确认。",
     "orderPlaced": "订单已提交！",
     "orderPlacedDescription": "您的订单已发送到厨房",
@@ -1278,6 +1305,7 @@
     },
     "yourOrder": "您的订单",
     "orderErrorBillClosed": "您的订单未提交 — 此账单已关闭。请向工作人员寻求帮助。",
+    "orderErrorPaymentInProgress": "您的订单未提交 — 此账单正在付款中。请几分钟后重试，或询问工作人员。",
     "orderErrorItemUnavailable": "{name} 已不再供应。请从购物车中移除并重试。",
     "orderErrorItemUnavailableGeneric": "您购物车中的某件商品已不再供应。请检查购物车并重试。",
     "orderErrorOptionNotFound": "所选的一项附加选项已不再可用。请移除并重试。",
@@ -1346,9 +1374,7 @@
     "profile": "个人资料",
     "settings": "设置",
     "table": "桌位",
-    "viewDetails": "查看详情",
-    "billWithSummary": "账单，{count} 件，应付 {amount}",
-    "billWithSummaryOne": "账单，1 件，应付 {amount}"
+    "viewDetails": "查看详情"
   },
   "notifications": {
     "billUpdate": {
@@ -1401,6 +1427,9 @@
       "payAtCounter": "在柜台付款"
     },
     "errors": {
+      "amountNotRepresentable": "该货币没有小数单位，因此无法在线支付此金额。请将小费设为整数，或向工作人员付款。",
+      "rateLimited": "当前付款尝试过多。请等待约10秒后重试。",
+      "onlineCheckoutInProgress": "您同桌有人正在在线付款。请约5分钟后重试，或向工作人员询问。",
       "generic": "出了点问题。请重试。",
       "awaitingConfirmations": "您的付款正在网络上确认。请稍候。",
       "paymentFailed": "无法完成付款。请重试。",
@@ -1474,7 +1503,16 @@
     "connectedWallet": "已连接的钱包",
     "network": "网络",
     "exactUsdcAmount": "确切的 USDC 金额",
-    "exactUsdcHint": "此金额的最后几位数字会将您的转账与此账单关联。"
+    "exactUsdcHint": "此金额的最后几位数字会将您的转账与此账单关联。",
+    "transferUnconfirmedTitle": "转账尚未确认",
+    "transferUnconfirmedBody": "您已发送此笔转账，但我们暂时无法在网络上确认。请勿重复付款。请稍后再次检查，或向工作人员出示交易哈希。",
+    "checkAgain": "再次检查",
+    "checkingTransfer": "正在网络上检查您的转账，可能需要几分钟。请勿重复付款。",
+    "transferNeedsStaffTitle": "请向工作人员出示此页面",
+    "transferNeedsStaffBody": "我们无法自动将此笔转账计入账单。请向工作人员出示下方的交易哈希。请勿重复付款。",
+    "noBrowserWallet": "此浏览器中未找到钱包。请在钱包应用的浏览器中打开此页面，或选择其他付款方式。",
+    "walletConnectRejected": "钱包连接已被拒绝。准备好后请重试。",
+    "walletConnectFailed": "无法连接到您的钱包，请重试。"
   },
   "paymentStatus": {
     "cancelledBody": "您的 {method} 付款已取消。",
@@ -1539,6 +1577,8 @@
     "emailMyReceipt": "将此收据发送到我的邮箱",
     "emailPlaceholder": "you@example.com",
     "emailSent": "收据已发送。请查看收件箱。",
+    "emailNotOnBill": "此邮箱未与该账单关联。请下载收据或咨询店员。",
+    "emailLimit": "收据邮件发送次数已达上限。请下载收据或稍后再试。",
     "emailFailed": "无法发送收据。请重试。",
     "emailInvalid": "请输入有效的电子邮箱地址。"
   },

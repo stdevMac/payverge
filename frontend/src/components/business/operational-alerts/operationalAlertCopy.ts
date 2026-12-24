@@ -105,19 +105,26 @@ function paymentBody(prefix: string, v: Params): string {
 
 /**
  * payment_refund_review is shared by several backend producers. The crypto
- * ones (operational_alerts.CryptoReviewReason*) set metadata.reason; any other
- * reason keeps the partial-refund copy.
+ * ones (operational_alerts.CryptoReviewReason*), a cancelled order on a paid
+ * bill, a provider refund that is already recorded and an interrupted refund
+ * set metadata.reason; any other reason keeps the partial-refund copy.
  */
-type CryptoReviewReason =
+type ReviewReason =
   | "crypto_settlement_failed"
   | "tx_hash_conflict"
-  | "amount_mismatch";
+  | "amount_mismatch"
+  | "cancelled_order_refund"
+  | "provider_change_recorded"
+  | "refund_interrupted";
 
-function cryptoReviewReason(v: Params): CryptoReviewReason | null {
+function reviewReason(v: Params): ReviewReason | null {
   switch (v.reason) {
     case "crypto_settlement_failed":
     case "tx_hash_conflict":
     case "amount_mismatch":
+    case "cancelled_order_refund":
+    case "provider_change_recorded":
+    case "refund_interrupted":
       return v.reason;
     default:
       return null;
@@ -148,7 +155,11 @@ function recordedHolder(
   return { kind: same ? "same" : "other", ref: `#${number}` };
 }
 
-const CRYPTO_REVIEW_EN: Record<CryptoReviewReason, AlertCopy> = {
+function refundAmount(v: Params): string {
+  return (Number(v.overpaid_cents ?? 0) / 100).toFixed(2);
+}
+
+const REVIEW_EN: Record<ReviewReason, AlertCopy> = {
   crypto_settlement_failed: {
     title: () => "Verified crypto payment failed to settle",
     body: (v) =>
@@ -175,9 +186,24 @@ const CRYPTO_REVIEW_EN: Record<CryptoReviewReason, AlertCopy> = {
     body: (v) =>
       `A USDC transfer for bill${billRef(v)} did not carry the quoted amount, so it was not recorded. It may belong to another guest. Before settling or refunding anything by hand, check that the guest's own wallet sent it and that no other bill has recorded it.`,
   },
+  cancelled_order_refund: {
+    title: () => "Cancelled order: refund the guest",
+    body: (v) =>
+      `An order on bill${billRef(v)} was cancelled after the guest paid. Refund ${refundAmount(v)}.`,
+  },
+  provider_change_recorded: {
+    title: () => "Provider refund or dispute recorded",
+    body: (v) =>
+      `A refund or dispute at the payment provider changed a payment on bill${billRef(v)}. The bill is already up to date, so do not refund it again. If it was invoiced, check whether it needs a credit note.`,
+  },
+  refund_interrupted: {
+    title: () => "Refund was not finished",
+    body: (v) =>
+      `A refund on bill${billRef(v)} was interrupted, so the guest may not have the money back yet. Refund the payment again from the bill: Payverge asks the provider first, so the guest is not refunded twice. If that does not work, check the payment in the provider's dashboard and refund it there.`,
+  },
 };
 
-const CRYPTO_REVIEW_ES: Record<CryptoReviewReason, AlertCopy> = {
+const REVIEW_ES: Record<ReviewReason, AlertCopy> = {
   crypto_settlement_failed: {
     title: () => "Un pago cripto verificado no se pudo registrar",
     body: (v) =>
@@ -204,16 +230,31 @@ const CRYPTO_REVIEW_ES: Record<CryptoReviewReason, AlertCopy> = {
     body: (v) =>
       `Una transferencia USDC para la cuenta${billRef(v)} no tenía el monto cotizado, así que no se registró. Puede ser de otro cliente. Antes de saldar o reembolsar algo a mano, revisa que la haya enviado la billetera del propio cliente y que ninguna otra cuenta la tenga registrada.`,
   },
+  cancelled_order_refund: {
+    title: () => "Pedido cancelado: hay que reembolsar al cliente",
+    body: (v) =>
+      `Un pedido de la cuenta${billRef(v)} se canceló después de que el cliente pagara. Hay que reembolsar ${refundAmount(v)}.`,
+  },
+  provider_change_recorded: {
+    title: () => "Reembolso o disputa del proveedor registrado",
+    body: (v) =>
+      `Un reembolso o una disputa en el proveedor de pagos cambió un pago de la cuenta${billRef(v)}. La cuenta ya está actualizada: no hace falta reembolsar otra vez. Si se facturó, conviene revisar si necesita una nota de crédito.`,
+  },
+  refund_interrupted: {
+    title: () => "Un reembolso no se terminó",
+    body: (v) =>
+      `Un reembolso de la cuenta${billRef(v)} se interrumpió, así que puede que el cliente aún no tenga su dinero. Reembolsa el pago otra vez desde la cuenta: Payverge pregunta primero al proveedor, así que no se reembolsa dos veces. Si no funciona, revisa el pago en el panel del proveedor y reembólsalo allí.`,
+  },
 };
 
-const CRYPTO_REVIEW_ES_AR: Record<CryptoReviewReason, AlertCopy> = {
+const REVIEW_ES_AR: Record<ReviewReason, AlertCopy> = {
   crypto_settlement_failed: {
-    title: CRYPTO_REVIEW_ES.crypto_settlement_failed.title,
+    title: REVIEW_ES.crypto_settlement_failed.title,
     body: (v) =>
       `Una transferencia USDC verificada para la cuenta${billRef(v)} no se pudo registrar como pago. Conciliala antes de cerrar la cuenta.`,
   },
   tx_hash_conflict: {
-    title: CRYPTO_REVIEW_ES.tx_hash_conflict.title,
+    title: REVIEW_ES.tx_hash_conflict.title,
     body: (v) => {
       const holder = recordedHolder(v);
       if (holder?.kind === "same") {
@@ -226,9 +267,16 @@ const CRYPTO_REVIEW_ES_AR: Record<CryptoReviewReason, AlertCopy> = {
     },
   },
   amount_mismatch: {
-    title: CRYPTO_REVIEW_ES.amount_mismatch.title,
+    title: REVIEW_ES.amount_mismatch.title,
     body: (v) =>
       `Una transferencia USDC para la cuenta${billRef(v)} no tenía el monto cotizado, así que no se registró. Puede ser de otro cliente. Antes de saldar o reembolsar algo a mano, revisá que la haya enviado la billetera del propio cliente y que ninguna otra cuenta la tenga registrada.`,
+  },
+  cancelled_order_refund: REVIEW_ES.cancelled_order_refund,
+  provider_change_recorded: REVIEW_ES.provider_change_recorded,
+  refund_interrupted: {
+    title: REVIEW_ES.refund_interrupted.title,
+    body: (v) =>
+      `Un reembolso de la cuenta${billRef(v)} se interrumpió, así que puede que el cliente todavía no tenga su plata. Reembolsá el pago otra vez desde la cuenta: Payverge le pregunta primero al proveedor, así que no se reembolsa dos veces. Si no funciona, revisá el pago en el panel del proveedor y reembolsalo ahí.`,
   },
 };
 
@@ -238,19 +286,19 @@ const PARTIAL_REFUND_ES: AlertCopy = {
     `Se recibió un reembolso parcial para la cuenta #${v.bill_number ?? ""}. Concílialo manualmente.`,
 };
 
-/** payment_refund_review copy: crypto reasons first, partial refund otherwise. */
+/** payment_refund_review copy: known reasons first, partial refund otherwise. */
 function refundReviewCopy(
-  crypto: Record<CryptoReviewReason, AlertCopy>,
+  known: Record<ReviewReason, AlertCopy>,
   partialRefund: AlertCopy,
 ): AlertCopy {
   return {
     title: (v) => {
-      const reason = cryptoReviewReason(v);
-      return reason ? crypto[reason].title(v) : partialRefund.title(v);
+      const reason = reviewReason(v);
+      return reason ? known[reason].title(v) : partialRefund.title(v);
     },
     body: (v) => {
-      const reason = cryptoReviewReason(v);
-      const template = reason ? crypto[reason].body : partialRefund.body;
+      const reason = reviewReason(v);
+      const template = reason ? known[reason].body : partialRefund.body;
       return template ? template(v) : "";
     },
   };
@@ -314,7 +362,7 @@ const EN: Partial<Record<OperationalAlertType, AlertCopy>> = {
     title: () => "Payment received",
     body: (v) => paymentBody("Payment received for bill", v),
   },
-  payment_refund_review: refundReviewCopy(CRYPTO_REVIEW_EN, {
+  payment_refund_review: refundReviewCopy(REVIEW_EN, {
     title: () => "Partial refund needs manual reconciliation",
     body: (v) =>
       `A partial provider refund was received for bill #${v.bill_number ?? ""}. Reconcile it manually.`,
@@ -397,7 +445,7 @@ const ES: Partial<Record<OperationalAlertType, AlertCopy>> = {
     title: () => "Pago recibido",
     body: (v) => paymentBody("Pago recibido para la cuenta", v),
   },
-  payment_refund_review: refundReviewCopy(CRYPTO_REVIEW_ES, PARTIAL_REFUND_ES),
+  payment_refund_review: refundReviewCopy(REVIEW_ES, PARTIAL_REFUND_ES),
   report_delivery_failed: {
     title: () => "Falló la entrega del informe programado",
     body: () =>
@@ -436,7 +484,7 @@ const ES: Partial<Record<OperationalAlertType, AlertCopy>> = {
 const ES_AR: Partial<Record<OperationalAlertType, AlertCopy>> = {
   // Crypto review bodies need voseo; the partial-refund copy is shared with es.
   payment_refund_review: refundReviewCopy(
-    CRYPTO_REVIEW_ES_AR,
+    REVIEW_ES_AR,
     PARTIAL_REFUND_ES,
   ),
   ai_takeover: {

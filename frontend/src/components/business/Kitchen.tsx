@@ -24,6 +24,7 @@ import toast from "react-hot-toast";
 import {
   getAllActiveOrders,
   cancelOrder,
+  keepOrdersOfFailedStatuses,
   Order,
 } from "../../api/orders";
 import { physicalItemQuantity, toFulfillmentLines } from "@/utils/orderFulfillment";
@@ -43,6 +44,7 @@ import {
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
 import { useSessionTabState } from "@/hooks/useSessionTabState";
 import DashboardLockedTabView from "./DashboardLockedTabView";
+import { getApiErrorStatus } from "@/utils/apiError";
 import { localizedErrorMessage } from "@/utils/localizedError";
 import { sortOrdersFifo } from "@/utils/orderSorting";
 import { useSSEEvents, SSEEvent } from "@/hooks/useSSEEvents";
@@ -70,6 +72,7 @@ import {
   btnPrimaryNextUI,
 } from "@/components/ui/buttonStyles";
 import { PremiumPanel } from "./premium";
+import { deliveryPaymentState } from "./deliveryPaymentState";
 import { orderStatusTranslationKey } from "./kitchenStatusLabels";
 import { KITCHEN_TICKET_IDENTITY_SEP } from "./kitchenTicketIdentity";
 import { menuItemManualAvailable } from "./MenuBuilder/menuAvailabilityFilter";
@@ -107,6 +110,8 @@ interface KitchenProps {
   globalOrdersCapped?: boolean;
   /** K-1: true once the dashboard's first global-orders poll completed. */
   globalOrdersLoaded?: boolean;
+  /** True when the dashboard's last poll could not load every live status. */
+  globalOrdersFailed?: boolean;
   /** null = status not resolved yet — never treat as disabled. */
   kitchenEnabled: boolean | null;
   kitchenStatusLoading: boolean;
@@ -117,6 +122,8 @@ interface KitchenProps {
     approvedBy?: string,
     reason?: string,
   ) => Promise<void>;
+  /** Reloads globalOrders; required for Refresh when the parent owns them. */
+  onRefreshOrders?: () => Promise<{ ok: boolean }>;
   /** Venue IANA zone from the already-loaded business row. */
   businessTimezone?: string | null;
 }
@@ -130,10 +137,12 @@ const Kitchen: React.FC<KitchenProps> = ({
   globalOrders,
   globalOrdersCapped: _globalOrdersCapped = false,
   globalOrdersLoaded = false,
+  globalOrdersFailed = false,
   kitchenEnabled: kitchenOrdersEnabled,
   kitchenStatusLoading: kitchenOrdersLoading,
   onKitchenStatusChange,
   onOrderStatusChange,
+  onRefreshOrders,
   businessTimezone: businessTimezoneProp = null,
 }) => {
   // Translation setup
@@ -190,6 +199,8 @@ const Kitchen: React.FC<KitchenProps> = ({
   // Bills. Surfaced in a "Needs approval" strip at the top of the board.
   const [pendingOrders, setPendingOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [showOrderModal, setShowOrderModal] = useState(false);
   // M6: queue tab + list/KDS view survive rail switches for the browser-tab
@@ -306,57 +317,63 @@ const Kitchen: React.FC<KitchenProps> = ({
     };
   }, [businessId, businessTimezoneProp, onKitchenStatusChange]);
 
-  useEffect(() => {
-    let cancelled = false;
-    if (!businessId) return;
-    getMenu(businessId)
-      .then((menu) => {
-        if (cancelled) return;
-        const raw = menu?.parsed_categories ?? menu?.categories;
-        const cats: MenuCategory[] = Array.isArray(raw)
-          ? raw
-          : typeof raw === "string"
-            ? (() => {
-                try {
-                  return JSON.parse(raw) as MenuCategory[];
-                } catch {
-                  return [];
-                }
-              })()
-            : [];
-        const map: Record<string, string[]> = {};
-        const index: Record<string, MenuItemRef> = {};
-        cats.forEach((cat, categoryIndex) => {
-          (cat.items || []).forEach((item, itemIndex) => {
-            if (item.id && item.allergens && item.allergens.length > 0) {
-              map[item.id] = item.allergens;
-            }
-            if (!item.id) return;
-            index[item.id] = {
-              categoryId: (cat as { id?: string }).id ?? "",
-              categoryIndex,
-              itemIndex,
-              itemId: item.id,
-              item,
-              // #727: the operator menu reports is_available as the effective
-              // flag, so an out-of-stock dish reads false there while the
-              // operator's own 86 switch is still on. The Kitchen control
-              // writes that switch, so it has to read the switch.
-              available: menuItemManualAvailable(item),
-            };
-          });
+  const loadMenuIndex = useCallback(
+    async (isCurrent: () => boolean = () => true) => {
+      const menu = await getMenu(businessId);
+      const raw = menu?.parsed_categories ?? menu?.categories;
+      const cats: MenuCategory[] = Array.isArray(raw)
+        ? raw
+        : typeof raw === "string"
+          ? (() => {
+              try {
+                return JSON.parse(raw) as MenuCategory[];
+              } catch {
+                return [];
+              }
+            })()
+          : [];
+      const map: Record<string, string[]> = {};
+      const index: Record<string, MenuItemRef> = {};
+      cats.forEach((cat, categoryIndex) => {
+        (cat.items || []).forEach((item, itemIndex) => {
+          if (item.id && item.allergens && item.allergens.length > 0) {
+            map[item.id] = item.allergens;
+          }
+          if (!item.id) return;
+          index[item.id] = {
+            categoryId: (cat as { id?: string }).id ?? "",
+            categoryIndex,
+            itemIndex,
+            itemId: item.id,
+            item,
+            // #727: the operator menu reports is_available as the effective
+            // flag, so an out-of-stock dish reads false there while the
+            // operator's own 86 switch is still on. The Kitchen control
+            // writes that switch, so it has to read the switch.
+            available: menuItemManualAvailable(item),
+          };
         });
+      });
+      if (isCurrent()) {
         setAllergensByItemId(map);
         setMenuItemIndex(index);
         setMenuVersion(menu?.version);
-      })
-      .catch(() => {
-        // Fail-open: kitchen still functions without allergen pills / 86.
-      });
+      }
+      return { index, version: menu?.version };
+    },
+    [businessId],
+  );
+
+  useEffect(() => {
+    if (!businessId) return;
+    let cancelled = false;
+    loadMenuIndex(() => !cancelled).catch(() => {
+      // Fail-open: kitchen still functions without allergen pills / 86.
+    });
     return () => {
       cancelled = true;
     };
-  }, [businessId]);
+  }, [businessId, loadMenuIndex]);
 
   // Coarse 30s tick — keeps elapsed labels + age-urgency colors moving between
   // data refreshes so a threshold crossing (>15m / >30m) doesn't freeze until
@@ -379,21 +396,38 @@ const Kitchen: React.FC<KitchenProps> = ({
     if (!pending86) return;
     setEightySixBusy(true);
     const nextAvailable = !pending86.available;
-    try {
+    const save = async (target: MenuItemRef, version: number | undefined) => {
       const response = await updateMenuItem(
         businessId,
-        pending86.categoryIndex,
-        pending86.itemIndex,
-        { ...pending86.item, is_available: nextAvailable, manual_available: nextAvailable },
-        menuVersion,
-        pending86.categoryId,
-        pending86.itemId,
+        target.categoryIndex,
+        target.itemIndex,
+        {
+          ...target.item,
+          is_available: nextAvailable,
+          manual_available: nextAvailable,
+        },
+        version,
+        target.categoryId,
+        target.itemId,
       );
       setMenuVersion(response.version);
       setMenuItemIndex((prev) => ({
         ...prev,
-        [pending86.itemId]: { ...pending86, available: nextAvailable },
+        [target.itemId]: { ...target, available: nextAvailable },
       }));
+    };
+    try {
+      try {
+        await save(pending86, menuVersion);
+      } catch (error) {
+        // 409 = someone edited the menu meanwhile. Repeat the change once on
+        // the fresh item, so their edit is kept.
+        if (getApiErrorStatus(error) !== 409) throw error;
+        const { index, version } = await loadMenuIndex();
+        const fresh = index[pending86.itemId];
+        if (!fresh) throw error;
+        if (fresh.available !== nextAvailable) await save(fresh, version);
+      }
       toast.success(
         tString(nextAvailable ? "eightySix.restoreSuccess" : "eightySix.success").replace(
           "{name}",
@@ -401,8 +435,6 @@ const Kitchen: React.FC<KitchenProps> = ({
         ),
       );
     } catch (error) {
-      // 409 = menu version drifted (someone edited in Menu Builder); refetch
-      // resolves the index+version on the next load — surface and move on.
       toast.error(
         tString("eightySix.error").replace(
           "{message}",
@@ -435,7 +467,7 @@ const Kitchen: React.FC<KitchenProps> = ({
   const hasLoadedOnceRef = useRef(false);
 
   const loadOrders = useCallback(
-    async (isInitialLoad = false) => {
+    async (isInitialLoad = false): Promise<boolean> => {
       // Embedded mode: trust the parent's data once its first poll completed —
       // INCLUDING "loaded and empty". The old code fell through to a redundant
       // per-tick API call whenever the map was empty, and that path flipped
@@ -461,8 +493,9 @@ const Kitchen: React.FC<KitchenProps> = ({
         setPendingOrders(
           allOrders.filter((order) => order.status === "pending"),
         );
+        setLoadFailed(false);
         setLoading(false);
-        return;
+        return true;
       }
 
       // Standalone fallback (no parent data). `loading` may only flip before
@@ -483,24 +516,30 @@ const Kitchen: React.FC<KitchenProps> = ({
           ],
           activeBillsOnly: true,
         });
-        const ordersData = data.items;
-        if (data.capped) {
+        const { failure } = data;
+        if (data.capped && !failure) {
           console.warn("Kitchen order live data cap reached", data.warning);
         }
-        setFallbackOrdersCapped(data.capped);
+        setFallbackOrdersCapped(data.capped && !failure);
 
-        setOrders(
-          ordersData.filter((order) =>
+        const merge = (previous: Order[]) =>
+          failure ? keepOrdersOfFailedStatuses(previous, data) : data.items;
+        setOrders((prev) =>
+          merge(prev).filter((order) =>
             ["approved", "in_kitchen", "ready", "delivered", "cancelled"].includes(
               order.status,
             ),
           ),
         );
-        setPendingOrders(
-          ordersData.filter((order) => order.status === "pending"),
+        setPendingOrders((prev) =>
+          merge(prev).filter((order) => order.status === "pending"),
         );
+        setLoadFailed(Boolean(failure));
+        return !failure;
       } catch (error) {
         console.error("❌ [Kitchen] Error loading orders:", error);
+        setLoadFailed(true);
+        return false;
       } finally {
         if (isInitialLoad) {
           setLoading(false);
@@ -509,6 +548,20 @@ const Kitchen: React.FC<KitchenProps> = ({
     },
     [businessId, globalOrders, globalOrdersLoaded],
   );
+
+  const refreshOrders = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      const ok =
+        globalOrders && onRefreshOrders
+          ? (await onRefreshOrders()).ok
+          : await loadOrders();
+      if (!ok) toast.error(tString("loadFailed.title"));
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   // Derive displayed orders from the active tab filter. Memoized so the parent's
   // 1s clock tick (and other unrelated re-renders) don't re-filter + re-sort the
@@ -732,7 +785,7 @@ const Kitchen: React.FC<KitchenProps> = ({
     const tone = kdsElapsedUrgency(diffMins);
     if (tone === "critical")
       return "text-rose-600 font-bold motion-safe:animate-pulse";
-    if (tone === "warn") return "text-amber-600 font-bold";
+    if (tone === "warn") return "text-amber-700 font-bold";
     if (tone === "stale") return "text-ink-500";
     return "";
   };
@@ -861,13 +914,24 @@ const Kitchen: React.FC<KitchenProps> = ({
     );
   }
 
-  // Render KDS Mode if active
-  if (viewMode === "kds" && canUpdateOrderStatus) {
+  // The dashboard has some orders (say, only delivered ones), but its live
+  // queue never loaded: what is on the board is not the whole queue.
+  const liveQueueUnknown =
+    !!globalOrders &&
+    Object.keys(globalOrders).length > 0 &&
+    globalOrdersFailed &&
+    !globalOrdersLoaded;
+  const showLoadFailed = loadFailed || liveQueueUnknown;
+
+  // Render KDS Mode if active. It has no error state, so a board that never
+  // loaded falls through to the list with its retry.
+  const boardMissing = liveQueueUnknown || (loadFailed && orders.length === 0);
+  if (viewMode === "kds" && canUpdateOrderStatus && !boardMissing) {
     return (
       <KitchenDisplayMode
         orders={orders}
         onExit={() => setViewMode("list")}
-        onRefresh={() => loadOrders()}
+        onRefresh={() => void refreshOrders()}
         businessId={businessId}
         locale={currentLocale}
         onOrderStatusChange={onOrderStatusChange}
@@ -886,8 +950,36 @@ const Kitchen: React.FC<KitchenProps> = ({
     </div>
   ) : null;
 
+  // With no order to show, the board's own error state says this instead.
+  const loadFailedBanner =
+    liveQueueUnknown && filteredOrders.length > 0 ? (
+      <div
+        role="alert"
+        data-testid="kitchen-load-failed-banner"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900"
+      >
+        <span>
+          {tString("loadFailed.title")}. {tString("loadFailed.description")}
+        </span>
+        <Button
+          size="sm"
+          radius="full"
+          variant="bordered"
+          isLoading={refreshing}
+          onPress={() => void refreshOrders()}
+        >
+          {getTranslation("common.retry", currentLocale) as string}
+        </Button>
+      </div>
+    ) : null;
+
+  // An accepted delivery order waiting for its online payment is still pending
+  // but cannot be approved; its card in All Orders says so.
+  const approvableOrders = pendingOrders.filter(
+    (order) => deliveryPaymentState(order, now) === null,
+  );
   const needsApprovalBanner =
-    canUpdateOrderStatus && pendingOrders.length > 0 ? (
+    canUpdateOrderStatus && approvableOrders.length > 0 ? (
       <section
         aria-label={tString("needsApproval.title")}
         data-testid="needs-approval-banner"
@@ -902,14 +994,14 @@ const Kitchen: React.FC<KitchenProps> = ({
             data-testid="needs-approval-count"
             className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-amber-600 px-1.5 text-[11px] font-semibold text-white"
           >
-            {pendingOrders.length}
+            {approvableOrders.length}
           </span>
         </div>
         <p className="mb-3 text-xs text-amber-800">
           {tString("needsApproval.description")}
         </p>
         <ul className="space-y-2">
-          {sortOrdersFifo(pendingOrders).map((order) => (
+          {sortOrdersFifo(approvableOrders).map((order) => (
             <li
               key={order.id}
               className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-white px-3 py-2"
@@ -973,12 +1065,17 @@ const Kitchen: React.FC<KitchenProps> = ({
           <>
             <button
               type="button"
-              onClick={() => loadOrders()}
+              onClick={() => void refreshOrders()}
+              disabled={refreshing}
+              aria-busy={refreshing}
               className={btnGhostIcon}
               aria-label={tString("buttons.refresh")}
               title={tString("buttons.refresh")}
             >
-              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              <RefreshCw
+                className={`h-4 w-4 ${refreshing ? "motion-safe:animate-spin" : ""}`}
+                aria-hidden="true"
+              />
             </button>
             {canUpdateOrderStatus ? (
               <Button
@@ -1001,8 +1098,9 @@ const Kitchen: React.FC<KitchenProps> = ({
       // Board-level strips ABOVE the stage tabs so Ready/All empty states
       // don't read as if the pending ticket "belongs" to that queue.
       banner={
-        orderCapBanner || needsApprovalBanner ? (
+        loadFailedBanner || orderCapBanner || needsApprovalBanner ? (
           <div className="space-y-3">
+            {loadFailedBanner}
             {orderCapBanner}
             {needsApprovalBanner}
           </div>
@@ -1041,7 +1139,17 @@ const Kitchen: React.FC<KitchenProps> = ({
       }}
     >
       <div className="space-y-4">
-        {filteredOrders.length === 0 ? (
+        {filteredOrders.length === 0 && showLoadFailed ? (
+          <EmptyState
+            panel
+            icon={ChefHat}
+            title={tString("loadFailed.title")}
+            subtitle={tString("loadFailed.description")}
+            actionLabel={getTranslation("common.retry", currentLocale) as string}
+            onAction={() => void refreshOrders()}
+            data-testid="kitchen-board-load-failed"
+          />
+        ) : filteredOrders.length === 0 ? (
           <EmptyState
             panel
             icon={ChefHat}
@@ -1056,6 +1164,10 @@ const Kitchen: React.FC<KitchenProps> = ({
                 fulfillmentByOrderId.get(order.id) ??
                 toFulfillmentLines(order.items);
               const isTerminal = isTerminalKitchenOrder(order.status);
+              const paymentState =
+                order.status === "pending"
+                  ? deliveryPaymentState(order, now)
+                  : null;
               const displayNote = order.notes
                 ? formatKitchenNote(order.notes)
                 : "";
@@ -1259,7 +1371,17 @@ const Kitchen: React.FC<KitchenProps> = ({
                     className="flex gap-2 mt-3 pt-3 border-t border-warm-200"
                     onClick={(event) => event.stopPropagation()}
                   >
-                    {order.status === "pending" && (
+                    {paymentState && (
+                      <span className="flex-1 self-center text-sm text-amber-700">
+                        {getTranslation(
+                          paymentState === "awaiting"
+                            ? "billManager.pendingOrders.awaitingPayment"
+                            : "billManager.pendingOrders.expired",
+                          currentLocale,
+                        )}
+                      </span>
+                    )}
+                    {order.status === "pending" && !paymentState && (
                       <Button
                         size="sm"
                         radius="full"
@@ -1507,7 +1629,7 @@ const Kitchen: React.FC<KitchenProps> = ({
                               </div>
                             )}
                             {item.special_requests && (
-                              <p className="mt-1 text-sm text-amber-600">
+                              <p className="mt-1 text-sm text-amber-700">
                                 {tString("modal.special")}{" "}
                                 {item.special_requests}
                               </p>

@@ -502,6 +502,25 @@ describe("pending cart non-secret session binding", () => {
     expect(JSON.stringify(sessionStorage)).not.toContain("bearer-token");
   });
 
+  it("creates a binding on a plain-http install, where crypto.randomUUID is missing", () => {
+    const native = globalThis.crypto.randomUUID;
+    Object.defineProperty(globalThis.crypto, "randomUUID", {
+      configurable: true,
+      value: undefined,
+    });
+    try {
+      expect(getOrCreatePendingCartSessionBinding("T1")).toMatchObject({
+        ok: true,
+      });
+    } finally {
+      Object.defineProperty(globalThis.crypto, "randomUUID", {
+        configurable: true,
+        writable: true,
+        value: native,
+      });
+    }
+  });
+
   it("isolates bindings by table", () => {
     const ids = [BINDING_ID, "018f99f8-4f0d-74ac-bbee-91b2f7b57e05"];
     const randomUUID = () => ids.shift() ?? "";

@@ -9,11 +9,9 @@ import (
 )
 
 // TestBillRefundIsOwnerOnly locks F-REFUND-RBAC: void/refund move/cancel money,
-// and the handler (authorizeBillManagement) already restricts them to the
-// business owner. The route permission must match that reality — bills:refund
-// is owner-only and held by NO staff role — so the route gate can't drift to
-// silently grant a Server refund power. Operational bill ops (close) stay with
-// staff.
+// so only the owner may do it unless they grant bills:refund to one staff
+// member. NO staff role may hold it, or a whole role would silently gain refund
+// power. Operational bill ops (close) stay with staff.
 func TestBillRefundIsOwnerOnly(t *testing.T) {
 	require.Equal(t, Permission("bills:refund"), PermBillsRefund)
 

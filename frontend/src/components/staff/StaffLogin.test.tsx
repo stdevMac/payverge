@@ -11,6 +11,7 @@ import { render, screen, fireEvent, waitFor, act } from "@testing-library/react"
 jest.mock("../../api/staff", () => ({
   requestLoginCode: jest.fn(),
   verifyLoginCode: jest.fn(),
+  redeemStaffSignInLink: jest.fn(),
   getStaffGoogleAuthURL: jest.fn(),
   isMembershipSelectionResponse: (response: { membership_selection_required?: boolean }) =>
     response.membership_selection_required === true,
@@ -499,5 +500,64 @@ describe("StaffLogin Google button follows the instance", () => {
     render(<StaffLogin />);
     expect(screen.queryByText("staffLogin.steps.email.googleButton")).toBeNull();
     expect(document.querySelector("input[type='email']")).toBeInTheDocument();
+  });
+});
+
+describe("StaffLogin one-time sign-in link", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (getTranslation as jest.Mock).mockImplementation((key: string) => key);
+    window.history.replaceState({}, "", "/staff/login#staff_sign_in=3.abc");
+  });
+
+  const signIn = () =>
+    fireEvent.click(
+      screen.getByRole("button", { name: "staffLogin.steps.link.button" }),
+    );
+
+  it("scrubs the token, waits for the button, then signs in", async () => {
+    const staff = { id: 7, name: "Dana" };
+    (StaffAPI.redeemStaffSignInLink as jest.Mock).mockResolvedValue({ staff });
+    const onLoginSuccess = jest.fn();
+    render(<StaffLogin onLoginSuccess={onLoginSuccess} />);
+
+    expect(window.location.hash).toBe("");
+    expect(StaffAPI.redeemStaffSignInLink).not.toHaveBeenCalled();
+    signIn();
+    await waitFor(() => expect(onLoginSuccess).toHaveBeenCalledWith(staff));
+    expect(StaffAPI.redeemStaffSignInLink).toHaveBeenCalledWith("3.abc");
+  });
+
+  it("explains a spent link and returns to the email step", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    (StaffAPI.redeemStaffSignInLink as jest.Mock).mockRejectedValue(
+      Object.assign(new Error("x"), {
+        response: { status: 400, data: { error: "x", code: "SIGN_IN_LINK_INVALID" } },
+      }),
+    );
+    render(<StaffLogin />);
+    signIn();
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("staffLogin.messages.linkInvalid"),
+    );
+    expect(document.querySelector("input[type='email']")).toBeInTheDocument();
+  });
+
+  it("points staff at their manager before they ask for a code when email is off", () => {
+    window.history.replaceState({}, "", "/staff/login");
+    setInstanceForTests(
+      parseInstanceInfo({
+        registration_mode: "invite",
+        features: { email: false },
+      }),
+    );
+    try {
+      render(<StaffLogin />);
+      expect(
+        screen.getByText("staffLogin.steps.email.subtitleNoEmail"),
+      ).toBeInTheDocument();
+    } finally {
+      resetInstanceCacheForTests();
+    }
   });
 });

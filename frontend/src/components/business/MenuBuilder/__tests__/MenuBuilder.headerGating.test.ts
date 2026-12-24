@@ -20,7 +20,7 @@ describe("MenuBuilder header gating (F14 / #186)", () => {
 
   it("gates LanguagesPopover to the Menu tab", () => {
     expect(source).toMatch(
-      /\{selectedTab === "menu" \? \(\s*<LanguagesPopover/,
+      /\{selectedTab === "menu" && can\("languages:write"\) \? \(\s*<LanguagesPopover/,
     );
   });
 

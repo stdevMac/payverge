@@ -189,5 +189,6 @@
     "stepProgress": "Step {current} of {total}",
     "complete": "Complete",
     "tryAgain": "Try Again"
-  }
+  },
+  "publishNotice": "Your public page goes live as soon as you create the business. You can turn it off in the Storefront tab of your dashboard; table QR codes stop working while it is off."
 }

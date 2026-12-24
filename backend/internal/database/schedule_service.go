@@ -2,6 +2,7 @@ package database
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -270,23 +271,23 @@ type CopyWeekResult struct {
 // CopyScheduleWeek copies every shift from fromWeek into toWeek in ONE
 // transaction — the server-side replacement for the client's N serial per-shift
 // POSTs (which lost the copy button on any partial failure). Each source shift's
-// start/end is shifted by the exact fromWeek→toWeek delta (a whole number of
-// days, preserving the local time-of-day across the week boundary), and its
+// start/end is moved by the whole number of days between the weeks on the venue's
+// local wall clock (so 09:00 stays 09:00 across a clock change), and its
 // staff/position/break/notes are preserved. The destination draft is
 // get-or-created. Copied shifts inherit the fresh-shift defaults
 // (private_draft/unpublished) so they are staged in a draft until the operator
 // publishes — the copy never silently goes live.
 //
 // When onlyEmptyDays is true, a source shift is SKIPPED if the destination
-// already has any shift on that weekday (the "copy into empty days" idempotent
+// already has any shift on that venue-local weekday (the "copy into empty days" idempotent
 // path): re-running is safe and never duplicates. Both weeks are floored to their
-// UTC calendar day by the handler before this is called; the delta is computed
-// from those floors so it is a clean multiple of 24h.
+// UTC calendar day by the handler before this is called; the day count is computed
+// from those floors so it is exact.
 func (d *DB) CopyScheduleWeek(businessID uint, fromWeek, toWeek time.Time, byStaffID uint, onlyEmptyDays bool) (*CopyWeekResult, error) {
 	result := &CopyWeekResult{}
 	fromWeek = NormalizeWeekStart(fromWeek)
 	toWeek = NormalizeWeekStart(toWeek)
-	delta := toWeek.Sub(fromWeek)
+	days := int(toWeek.Sub(fromWeek) / (24 * time.Hour))
 
 	// Source shifts (tenant-scoped read; a missing source schedule yields none).
 	_, srcShifts, err := d.GetScheduleForWeek(businessID, fromWeek)
@@ -295,6 +296,16 @@ func (d *DB) CopyScheduleWeek(businessID uint, fromWeek, toWeek time.Time, bySta
 	}
 	if len(srcShifts) == 0 {
 		return result, nil
+	}
+
+	var timezones []string
+	if err := d.GetGorm().Model(&Business{}).Where("id = ?", businessID).
+		Limit(1).Pluck("timezone", &timezones).Error; err != nil {
+		return nil, err
+	}
+	loc := time.UTC
+	if len(timezones) > 0 {
+		loc = ResolveLocation(strings.TrimSpace(timezones[0]))
 	}
 
 	err = d.GetGorm().Transaction(func(tx *gorm.DB) error {
@@ -311,7 +322,7 @@ func (d *DB) CopyScheduleWeek(businessID uint, fromWeek, toWeek time.Time, bySta
 		}
 
 		// Which destination weekdays already have a shift (only-empty-days mode).
-		filledDays := map[int]bool{}
+		filledDays := map[time.Weekday]bool{}
 		if onlyEmptyDays {
 			var existing []Shift
 			if lerr := tx.Select("starts_at").
@@ -320,14 +331,19 @@ func (d *DB) CopyScheduleWeek(businessID uint, fromWeek, toWeek time.Time, bySta
 				return lerr
 			}
 			for _, s := range existing {
-				filledDays[dayOfWeekUTC(s.StartsAt)] = true
+				filledDays[s.StartsAt.In(loc).Weekday()] = true
 			}
 		}
 
 		toCreate := make([]Shift, 0, len(srcShifts))
 		for _, s := range srcShifts {
-			newStart := s.StartsAt.Add(delta)
-			if onlyEmptyDays && filledDays[dayOfWeekUTC(newStart)] {
+			newStart := s.StartsAt.In(loc).AddDate(0, 0, days)
+			newEnd := s.EndsAt.In(loc).AddDate(0, 0, days)
+			if !newEnd.After(newStart) {
+				// An end inside the skipped spring hour can resolve to the start.
+				newEnd = newStart.Add(s.EndsAt.Sub(s.StartsAt))
+			}
+			if onlyEmptyDays && filledDays[newStart.Weekday()] {
 				result.Skipped++
 				continue
 			}
@@ -336,8 +352,8 @@ func (d *DB) CopyScheduleWeek(businessID uint, fromWeek, toWeek time.Time, bySta
 				ScheduleID:       dest.ID,
 				StaffID:          s.StaffID,
 				PositionID:       s.PositionID,
-				StartsAt:         newStart,
-				EndsAt:           s.EndsAt.Add(delta),
+				StartsAt:         newStart.UTC(),
+				EndsAt:           newEnd.UTC(),
 				BreakMinutes:     s.BreakMinutes,
 				Notes:            s.Notes,
 				Status:           ShiftStatusPrivateDraft,
@@ -358,12 +374,6 @@ func (d *DB) CopyScheduleWeek(businessID uint, fromWeek, toWeek time.Time, bySta
 		return nil, err
 	}
 	return result, nil
-}
-
-// dayOfWeekUTC returns the weekday (0=Sunday..6=Saturday) of t in UTC — the
-// grouping key for the only-empty-days copy filter.
-func dayOfWeekUTC(t time.Time) int {
-	return int(t.UTC().Weekday())
 }
 
 // shiftUpdatable whitelists the columns UpdateShiftFields may patch. Identity,

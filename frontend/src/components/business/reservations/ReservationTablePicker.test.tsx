@@ -93,4 +93,29 @@ describe("ReservationTablePicker", () => {
       screen.getByRole("button", { name: /Table 2/i }),
     ).not.toBeDisabled();
   });
+
+  // tests/release/operator-accessibility.spec.ts finds the tables by this name.
+  it("names a table by its visible text, bill age included", () => {
+    render(
+      <ReservationTablePicker
+        options={[
+          option({
+            id: 1,
+            name: "Accessibility-1",
+            occupancy_state: "occupied",
+            active_bill_age_minutes: 120,
+          }),
+        ]}
+        overrideAcknowledged={false}
+        labels={{ ...labels, occupied: "Occupied — active bill" }}
+        onSelect={jest.fn()}
+        onOverrideChange={jest.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("button", {
+        name: /^Accessibility-1 \(4\) · Occupied — active bill · 2h/,
+      }),
+    ).toBeInTheDocument();
+  });
 });

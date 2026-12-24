@@ -115,7 +115,7 @@ export default function VenueDirectory({
                 </span>
                 <span
                   aria-hidden="true"
-                  className="text-sm font-medium text-brand opacity-70 transition group-hover:opacity-100"
+                  className="text-sm font-medium text-brand opacity-90 transition group-hover:opacity-100"
                 >
                   {copy.open} →
                 </span>

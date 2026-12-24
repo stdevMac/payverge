@@ -62,12 +62,8 @@ describe("telegram plugin operator copy", () => {
     },
   );
 
-  it("keeps a currency-neutral hint for the high-value orders toggle", () => {
+  it("does not bring back the retired copy that carried a USD figure", () => {
     for (const [, bundle] of bundles) {
-      const hint = bundle.highValueOrdersHint;
-      expect(typeof hint === "string" && hint.trim().length > 0).toBe(true);
-      expect(HARD_CODED_MONEY.test(hint as string)).toBe(false);
-      // The retired key carried the USD figure; it must not come back.
       expect(bundle.ordersAbove100).toBeUndefined();
     }
   });

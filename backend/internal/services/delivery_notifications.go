@@ -235,6 +235,17 @@ func localizedAcceptedCODMessage(deliveryNumber, totalDisplay string, locale Not
 		fmt.Sprintf("Your order %s was accepted and the kitchen is preparing it. Pay %s in cash on delivery.", deliveryNumber, totalDisplay)
 }
 
+// localizedAcceptedNothingDueMessage is sent on acceptance of an order with
+// nothing left to pay: the kitchen starts now.
+func localizedAcceptedNothingDueMessage(deliveryNumber string, locale NotificationLocale) (string, string) {
+	if locale == LocaleES {
+		return "Pedido aceptado",
+			fmt.Sprintf("Tu pedido %s fue aceptado y la cocina ya lo está preparando. No tienes nada que pagar.", deliveryNumber)
+	}
+	return "Order accepted",
+		fmt.Sprintf("Your order %s was accepted and the kitchen is preparing it. There is nothing to pay.", deliveryNumber)
+}
+
 // localizedPaymentReceivedMessage is sent after a prepay payment is confirmed
 // and the kitchen starts the order.
 func localizedPaymentReceivedMessage(deliveryNumber string, locale NotificationLocale) (string, string) {

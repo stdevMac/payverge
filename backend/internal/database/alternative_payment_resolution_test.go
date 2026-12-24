@@ -142,7 +142,7 @@ func TestResolvePendingAlternativePaymentRejectsWrongBillAndCommitsExpiry(t *tes
 // pending alternative requests − held split shares. Crypto quotes must use
 // this so a reserved cash request cannot be double-committed as USDC (#529).
 func PayableRemainingCents(bill Bill, now time.Time) (int64, error) {
-	available, err := payableRemainingAfterReservations(bill, 0, now)
+	available, err := payableRemainingAfterReservations(bill, 0, nil, now)
 	if err != nil {
 		return 0, err
 	}
@@ -175,11 +175,11 @@ func TestPayableRemainingCents_SubtractsPendingCashLikeCreatePendingRequest(t *t
 	require.NoError(t, err)
 	require.Equal(t, int64(1749), remaining)
 
-	exceedsFull, err := CryptoQuoteExceedsRemaining(*bill, 1750, 0, now)
+	exceedsFull, err := CryptoQuoteExceedsRemaining(*bill, 1750, 0, nil, now)
 	require.NoError(t, err)
 	require.True(t, exceedsFull, "$17.50 quote must be refused while $0.01 cash is reserved")
 
-	exceedsExact, err := CryptoQuoteExceedsRemaining(*bill, 1749, 0, now)
+	exceedsExact, err := CryptoQuoteExceedsRemaining(*bill, 1749, 0, nil, now)
 	require.NoError(t, err)
 	require.False(t, exceedsExact)
 }

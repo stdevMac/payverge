@@ -1,14 +1,17 @@
 package handlers
 
 import (
+	"fmt"
 	"math"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/server"
+	"github.com/stdevmac/payverge/backend/internal/services"
 
 	"github.com/gin-gonic/gin"
 )
@@ -22,9 +25,11 @@ type recurringTemplateRequest struct {
 	Notes       string  `json:"notes"`
 	Reference   string  `json:"reference"`
 	Cadence     string  `json:"cadence" binding:"required"` // monthly|weekly
-	AnchorDay   int     `json:"anchor_day" binding:"required"`
-	NextRunOn   string  `json:"next_run_on" binding:"required"` // YYYY-MM-DD
-	Active      *bool   `json:"active"`
+	// Pointer: weekly templates anchored on Sunday send 0, which "required"
+	// would treat as missing on a plain int.
+	AnchorDay *int   `json:"anchor_day" binding:"required"`
+	NextRunOn string `json:"next_run_on" binding:"required"` // YYYY-MM-DD
+	Active    *bool  `json:"active"`
 }
 
 func templateToJSON(t database.RecurringEntryTemplate) gin.H {
@@ -133,8 +138,24 @@ func (h *AccountingHandler) UpdateRecurringTemplate(c *gin.Context) {
 	existing.Reference = built.Reference
 	existing.Cadence = built.Cadence
 	existing.AnchorDay = built.AnchorDay
-	existing.NextRunOn = built.NextRunOn
+	// Pausing and resuming keep the stored date: the panel sends the one it
+	// loaded, which may have been posted since.
+	if req.Active == nil || *req.Active == existing.Active {
+		existing.NextRunOn = built.NextRunOn
+	}
 	if req.Active != nil {
+		// Resuming a paused template starts from today: without this the
+		// scheduler would back-post every period missed while it was paused.
+		// Only the paused-to-active transition moves the date, so catch-up after
+		// server downtime still posts what was due.
+		if *req.Active && !existing.Active {
+			local := time.Now().In(resolveBusinessLocation(business))
+			next := services.NextRecurringRunOnOrAfter(existing.NextRunOn, local, existing.Cadence, existing.AnchorDay)
+			if !next.Equal(existing.NextRunOn) {
+				existing.NextRunOn = next
+				existing.NeedsAttention = false
+			}
+		}
 		existing.Active = *req.Active
 	}
 	if err := h.db.GetGorm().Save(&existing).Error; err != nil {
@@ -176,10 +197,14 @@ func buildTemplateFromRequest(businessID uint, business *database.Business, req 
 	if cadence != "monthly" && cadence != "weekly" {
 		return nil, errStr("cadence must be monthly or weekly")
 	}
-	if cadence == "monthly" && (req.AnchorDay < 1 || req.AnchorDay > 28) {
+	if req.AnchorDay == nil {
+		return nil, errStr("anchor_day is required")
+	}
+	anchorDay := *req.AnchorDay
+	if cadence == "monthly" && (anchorDay < 1 || anchorDay > 28) {
 		return nil, errStr("anchor_day for monthly must be 1-28")
 	}
-	if cadence == "weekly" && (req.AnchorDay < 0 || req.AnchorDay > 6) {
+	if cadence == "weekly" && (anchorDay < 0 || anchorDay > 6) {
 		return nil, errStr("anchor_day for weekly must be 0-6 (weekday)")
 	}
 	day, err := time.Parse("2006-01-02", strings.TrimSpace(req.NextRunOn))
@@ -193,6 +218,17 @@ func buildTemplateFromRequest(businessID uint, business *database.Business, req 
 	if cur == "" {
 		cur = "USD"
 	}
+	category := strings.ToLower(strings.TrimSpace(req.Category))
+	reference := strings.TrimSpace(req.Reference)
+	// Column sizes of recurring_entry_templates; PostgreSQL rejects longer text.
+	for _, field := range []struct {
+		name, value string
+		max         int
+	}{{"category", category, 64}, {"currency", cur, 8}, {"reference", reference, 160}} {
+		if utf8.RuneCountInString(field.value) > field.max {
+			return nil, errStr(fmt.Sprintf("%s must be at most %d characters", field.name, field.max))
+		}
+	}
 	cents := int64(math.Round(req.Amount * 100))
 	active := true
 	if req.Active != nil {
@@ -201,14 +237,14 @@ func buildTemplateFromRequest(businessID uint, business *database.Business, req 
 	return &database.RecurringEntryTemplate{
 		BusinessID:  businessID,
 		EntryType:   et,
-		Category:    strings.ToLower(strings.TrimSpace(req.Category)),
+		Category:    category,
 		AmountCents: cents,
 		Currency:    cur,
 		Description: strings.TrimSpace(req.Description),
 		Notes:       strings.TrimSpace(req.Notes),
-		Reference:   strings.TrimSpace(req.Reference),
+		Reference:   reference,
 		Cadence:     cadence,
-		AnchorDay:   req.AnchorDay,
+		AnchorDay:   anchorDay,
 		NextRunOn:   day,
 		Active:      active,
 	}, nil

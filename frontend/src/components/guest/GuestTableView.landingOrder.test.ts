@@ -12,6 +12,19 @@ describe("GuestTableView landing task priority", () => {
     expect(source).toContain("filterGuestSellableBundles");
   });
 
+  it("opens /scan with a full page load so its camera policy applies", () => {
+    expect(source).toMatch(/<a\s+href="\/scan"/);
+    expect(source).not.toMatch(/<Link\s+href="\/scan"/);
+  });
+
+  it("mirrors every forward chevron in right-to-left languages", () => {
+    const chevrons = source.match(/<ChevronRight[\s\S]*?\/>/g) ?? [];
+    expect(chevrons.length).toBeGreaterThan(0);
+    for (const chevron of chevrons) {
+      expect(chevron).toContain("rtl:rotate-180");
+    }
+  });
+
   it("places service actions (menu/bill) before CRM rewards in the source DOM order", () => {
     const serviceIdx = source.indexOf('data-testid="landing-service-actions"');
     const menuIdx = source.indexOf('data-testid="landing-browse-menu"');

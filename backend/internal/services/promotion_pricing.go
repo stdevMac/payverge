@@ -10,6 +10,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/money"
 )
@@ -235,7 +237,7 @@ func PriceOrderInputsByBusinessIDWithPromo(businessID uint, input []PromotionInp
 
 	offers := database.FilterOffersActiveAt(snap.offers, database.ScheduleNow(), snap.business.Timezone)
 	offers = filterOffersForPromoCode(offers, promoCode)
-	result, err := ApplyPromotionsToOrder(snap.categories, snap.bundles, offers, input)
+	result, err := ApplyPromotionsToOrderInCurrency(snap.categories, snap.bundles, offers, input, snap.business.DefaultCurrency)
 	if err != nil {
 		return PromotionResult{}, nil, err
 	}
@@ -263,6 +265,12 @@ func filterOffersForPromoCode(offers []database.Offer, promoCode string) []datab
 		filtered = append(filtered, offer)
 	}
 	return filtered
+}
+
+// AutoApplyOffers drops offers that need a promo code. Callers that price an
+// order or advertise offers without a guest-entered code must use it.
+func AutoApplyOffers(offers []database.Offer) []database.Offer {
+	return filterOffersForPromoCode(offers, "")
 }
 
 // errNoValidPricedLines is the shared post-pricing reject used when every
@@ -303,12 +311,10 @@ func PromotionLinesToBillItems(lines []database.OrderItem) []database.BillItem {
 		}
 
 		billItems = append(billItems, database.BillItem{
-			// Assign a real UUID NOW so the JSON snapshot stored on
-			// bills.items matches the relational bill_items row. The
-			// synthetic order-line ID ("item-foo-1234") is not a valid UUID;
-			// leaving it empty makes Postgres backfill the row but leaves
-			// "" in the JSON, which breaks itemized splitting downstream.
-			ID:                 database.NormalizeBillItemUUID(""),
+			// The bill line keeps the order line's id: voiding it finds the
+			// line on the kitchen ticket by that id, and the JSON snapshot
+			// on bills.items matches the bill_items row.
+			ID:                 database.NormalizeBillItemUUID(line.ID),
 			MenuItemID:         menuItemID,
 			Name:               line.MenuItemName,
 			Price:              line.Price,
@@ -361,12 +367,26 @@ func resolveMenuItemOptions(itemName string, selected []database.MenuItemOption,
 	return resolved, nil
 }
 
-// ApplyPromotionsToOrder expands bundle lines and appends discount lines from eligible offers.
+// ApplyPromotionsToOrder is ApplyPromotionsToOrderInCurrency for a currency
+// with cents. Anything that prices a real order must pass the venue currency.
 func ApplyPromotionsToOrder(
 	categories []database.MenuCategory,
 	bundles []database.Bundle,
 	offers []database.Offer,
 	input []PromotionInputLine,
+) (PromotionResult, error) {
+	return ApplyPromotionsToOrderInCurrency(categories, bundles, offers, input, "")
+}
+
+// ApplyPromotionsToOrderInCurrency expands bundle lines and appends discount
+// lines from eligible offers. currency is the billing currency: percentage
+// discounts round to an amount it can be charged in.
+func ApplyPromotionsToOrderInCurrency(
+	categories []database.MenuCategory,
+	bundles []database.Bundle,
+	offers []database.Offer,
+	input []PromotionInputLine,
+	currency string,
 ) (PromotionResult, error) {
 	byID, byName := buildMenuLookups(categories)
 	bundlesByID, bundlesByName := bundleMapByIDAndName(bundles)
@@ -426,7 +446,7 @@ func ApplyPromotionsToOrder(
 			bundleID := bundle.ID
 			parentSubtotalCents := majorToMinor(bundle.Price) * int64(quantity)
 			parent := database.OrderItem{
-				ID:            fmt.Sprintf("bundle-%d-%d", bundle.ID, time.Now().UnixNano()),
+				ID:            uuid.NewString(),
 				ItemType:      OrderItemTypeBundle,
 				MenuItemID:    fmt.Sprintf("bundle:%d", bundle.ID),
 				BundleID:      &bundleID,
@@ -474,7 +494,7 @@ func ApplyPromotionsToOrder(
 
 				childQty := refQty * quantity
 				child := database.OrderItem{
-					ID:           fmt.Sprintf("bundle-item-%d-%s-%d", bundle.ID, resolved.ID, time.Now().UnixNano()),
+					ID:           uuid.NewString(),
 					ItemType:     OrderItemTypeBundleItem,
 					MenuItemID:   resolved.ID,
 					MenuItemName: resolved.Name,
@@ -546,7 +566,7 @@ func ApplyPromotionsToOrder(
 		unitPriceCents := majorToMinor(unitPrice)
 		subtotalCents := (unitPriceCents + optionTotalCents(resolvedOptions)) * int64(quantity)
 		item := database.OrderItem{
-			ID:              fmt.Sprintf("item-%s-%d", strings.ToLower(strings.ReplaceAll(name, " ", "-")), time.Now().UnixNano()),
+			ID:              uuid.NewString(),
 			ItemType:        OrderItemTypeMenuItem,
 			MenuItemID:      menuItemID,
 			MenuItemName:    name,
@@ -656,7 +676,7 @@ func ApplyPromotionsToOrder(
 			if basisPoints > 10000 {
 				basisPoints = 10000
 			}
-			rawDiscountCents = percentageDiscount(eligibleSubtotalCents, basisPoints)
+			rawDiscountCents = money.BasisPointsCents(eligibleSubtotalCents, basisPoints, currency)
 		case "fixed":
 			// A check-wide offer ("all", or the legacy empty scope the offer
 			// form persisted by default) is "$X off the check" — one discount
@@ -689,7 +709,7 @@ func ApplyPromotionsToOrder(
 		appliedDiscount := minorToMajor(appliedDiscountCents)
 		offerID := offer.ID
 		discountLine := database.OrderItem{
-			ID:         fmt.Sprintf("discount-%d-%d", offer.ID, time.Now().UnixNano()),
+			ID:         uuid.NewString(),
 			ItemType:   OrderItemTypeDiscount,
 			MenuItemID: fmt.Sprintf("offer:%d", offer.ID),
 			// Store plain offer name — localized "OFERTAS APLICADAS" heading
@@ -724,17 +744,18 @@ func ApplyPromotionsToOrder(
 }
 
 // ComputeBillTotals calculates tax/service/total from a post-discount subtotal.
-func ComputeBillTotals(subtotal, taxRate, serviceFeeRate float64) (float64, float64, float64) {
+func ComputeBillTotals(subtotal, taxRate, serviceFeeRate float64, currency string) (float64, float64, float64) {
 	taxCents, serviceFeeCents, totalCents := BillTotalsCents(
 		majorToMinor(subtotal),
 		taxRate,
 		serviceFeeRate,
+		currency,
 	)
 	return minorToMajor(taxCents), minorToMajor(serviceFeeCents), minorToMajor(totalCents)
 }
 
 // BillTotalsCents is the cent-exact companion to ComputeBillTotals for callers
 // that already hold a canonical subtotal.
-func BillTotalsCents(subtotalCents int64, taxRate, serviceFeeRate float64) (int64, int64, int64) {
-	return money.BillTotalsCents(subtotalCents, taxRate, serviceFeeRate)
+func BillTotalsCents(subtotalCents int64, taxRate, serviceFeeRate float64, currency string) (int64, int64, int64) {
+	return money.BillTotalsCents(subtotalCents, taxRate, serviceFeeRate, currency)
 }

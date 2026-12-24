@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
 )
 
 // ManagerPIN errors.
@@ -53,6 +54,10 @@ func validateRawPin(pin string) error {
 // stamping `pin_set_at` with the current time. Validation errors are returned
 // before any DB write.
 func SetStaffPin(staffID uint, pin string) error {
+	return setStaffPin(GetDB(), staffID, pin)
+}
+
+func setStaffPin(db *gorm.DB, staffID uint, pin string) error {
 	if err := validateRawPin(pin); err != nil {
 		return err
 	}
@@ -61,12 +66,26 @@ func SetStaffPin(staffID uint, pin string) error {
 		return err
 	}
 	now := time.Now()
-	return GetDB().Model(&Staff{}).
+	return db.Model(&Staff{}).
 		Where("id = ?", staffID).
 		Updates(map[string]interface{}{
 			"pin_hash":   string(hash),
 			"pin_set_at": &now,
 		}).Error
+}
+
+// SetStaffPinAudited is SetStaffPin for a person acting on an account: the new
+// hash and its audit entry commit together. audit carries the actor and action;
+// the PIN itself is never recorded.
+func SetStaffPinAudited(staff *Staff, pin string, audit RBACAuditLog) error {
+	return GetDB().Transaction(func(tx *gorm.DB) error {
+		if err := setStaffPin(tx, staff.ID, pin); err != nil {
+			return err
+		}
+		audit.StaffID = staff.ID
+		audit.BusinessID = staff.BusinessID
+		return tx.Create(&audit).Error
+	})
 }
 
 // VerifyStaffPin compares a supplied PIN against the stored bcrypt hash for

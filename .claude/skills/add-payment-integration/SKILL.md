@@ -83,6 +83,9 @@ Create `backend/internal/plugins/<name>/<name>.go`.
 3. In `Initialize`, check the credentials with one cheap provider call, so a
    bad key fails when the owner saves the form, not at the first payment.
    See `backend/internal/plugins/paypal/test_connection.go`.
+   In `CreateBillPayment`, send `plugins.CheckoutIdempotencyKey(...)` as the
+   provider's idempotency key. A key made from the bill and amount alone gives
+   two guests with equal split shares the same checkout.
 4. `IsActive` returns
    `plugins.PaymentProviderStartsEnabled(p.GetName(), appconfig.IsProductionMode(false))`,
    as PayPal and Stripe do. Production then stays closed until the operator
@@ -91,6 +94,11 @@ Create `backend/internal/plugins/<name>/<name>.go`.
    them:
    - `WebhookRequestVerifier`, when one header and the body are not enough;
    - `PaymentReturnCapturer`, for a capture after the buyer returns;
+   - `PaymentReconciler`, whenever the checkout id differs from the id of the
+     captured payment. The sweep for lost webhooks uses it. Its `PaymentID` must
+     be the capture id that webhooks and refunds use, never the checkout id;
+     without it the sweep settles under the checkout id and a late webhook
+     credits the payment again;
    - `ConfigNormalizer`, to encrypt secrets before they are stored;
    - `PublicConfigProvider`, to mask secrets in dashboard responses;
    - `AlternativePaymentTracker` and `DetailedPaymentStatusProvider`.
@@ -201,7 +209,7 @@ npm run lint
   refund and a signed webhook have all passed. The compose file must forward
   the variable to the backend's `environment`. A value that sits only in
   `.env` never reaches the container. In your fork, add
-  `PAYMENT_PROVIDER_<NAME>_ENABLED=${PAYMENT_PROVIDER_<NAME>_ENABLED:-false}`
+  `PAYMENT_PROVIDER_<NAME>_ENABLED=${PAYMENT_PROVIDER_<NAME>_ENABLED:-}`
   to the backend `environment` of every compose file you ship
   (`docker-compose.yml`, and `deploy/docker-compose.yml` once it exists),
   and a commented example to the matching `.env.example`. For an existing

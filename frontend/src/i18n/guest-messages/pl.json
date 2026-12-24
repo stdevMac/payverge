@@ -12,7 +12,6 @@
     "openItem": "Otwórz {name}",
     "previousImage": "Poprzednie zdjęcie",
     "removeItem": "Usuń pozycję z koszyka",
-    "addItemToCart": "Dodaj {name} do koszyka",
     "addItemToOrder": "Dodaj {name} do zamówienia",
     "addNamedBundle": "Dodaj zestaw {name}",
     "decreaseItemQuantity": "Zmniejsz ilość {name}",
@@ -723,7 +722,10 @@
         "viewReservation": "Zobacz rezerwację",
         "invalidEmail": "Wprowadź prawidłowy adres e-mail.",
         "invalidPhone": "Wprowadź prawidłowy numer telefonu.",
-        "fillAllFields": "Wypełnij wszystkie wymagane pola, zanim przejdziesz dalej."
+        "fillAllFields": "Wypełnij wszystkie wymagane pola, zanim przejdziesz dalej.",
+        "availabilityErrorTitle": "Nie udało się załadować dostępnych godzin",
+        "availabilityErrorDesc": "Stoliki mogą być nadal dostępne. Spróbuj ponownie.",
+        "availabilityRetry": "Spróbuj ponownie"
       }
     },
     "infoTab": "Info",
@@ -895,7 +897,8 @@
     "validation": {
       "emailRequired": "Adres e-mail jest wymagany.",
       "emailInvalid": "Podaj prawidłowy adres e-mail.",
-      "passwordRequired": "Hasło jest wymagane."
+      "passwordRequired": "Hasło jest wymagane.",
+      "passwordTooLong": "To hasło jest za długie. Użyj krótszego."
     },
     "login": {
       "title": "Witaj ponownie",
@@ -912,7 +915,8 @@
       "register": "Utwórz konto",
       "cancel": "Anuluj",
       "errorOccurred": "Wystąpił błąd",
-      "joinRewards": "Dołącz do programu lojalnościowego w"
+      "joinRewards": "Dołącz do programu lojalnościowego w",
+      "forgotPassword": "Nie pamiętasz hasła?"
     },
     "register": {
       "title": "Utwórz konto",
@@ -933,6 +937,28 @@
       "cancel": "Anuluj",
       "errorOccurred": "Wystąpił błąd",
       "joinRewards": "Dołącz do programu lojalnościowego w"
+    },
+    "forgot": {
+      "title": "Zresetuj hasło",
+      "subtitle": "Podaj swój e-mail, a wyślemy link do ustawienia nowego hasła.",
+      "button": "Wyślij link",
+      "backToLogin": "Wróć do logowania",
+      "sent": "Jeśli istnieje konto z tym adresem e-mail, link jest już w drodze. Działa tylko raz i wygasa po godzinie.",
+      "emailOff": "Ten serwer nie może wysyłać e-maili, więc nie otrzymasz linku. Możesz mimo to o niego poprosić, ale przekazać go może co najwyżej osoba zarządzająca serwerem: zapytaj w restauracji.",
+      "sentEmailOff": "Ten serwer nie może wysyłać e-maili, więc żaden link nie został wysłany. Zapytaj w restauracji, czy osoba zarządzająca serwerem może Ci go przekazać.",
+      "registerHint": "Masz już tutaj konto albo dodała Cię restauracja? Ustaw hasło przez e-mail."
+    },
+    "reset": {
+      "title": "Ustaw nowe hasło",
+      "subtitle": "Wybierz nowe hasło do swojego konta gościa.",
+      "newPassword": "Nowe hasło",
+      "button": "Zapisz nowe hasło",
+      "invalidTitle": "Ten link już nie działa",
+      "invalidBody": "Linki działają tylko raz i wygasają po godzinie. Otwórz logowanie na stronie restauracji i poproś o nowy link.",
+      "doneTitle": "Hasło zapisane",
+      "doneBody": "Nastąpiło wylogowanie na wszystkich urządzeniach. Wróć na stronę restauracji i zaloguj się nowym hasłem.",
+      "home": "Przejdź do strony głównej",
+      "signOutPartial": "Nowe hasło zostało zapisane, ale niektóre urządzenia mogą być nadal zalogowane. Zaloguj się ponownie i skontaktuj się z restauracją, jeśli zauważysz nieznaną aktywność."
     }
   },
   "customerProfile": {
@@ -972,7 +998,8 @@
     "updateError": "Nie można zapisać zmian. Spróbuj ponownie.",
     "updateSuccess": "Profil zaktualizowany",
     "visits": "Wizyty",
-    "wallet": "Portfel"
+    "wallet": "Portfel",
+    "signOut": "Wyloguj się"
   },
   "deliveryTracking": {
     "autoRefreshActive": "Automatyczne odświeżanie…",
@@ -1107,7 +1134,7 @@
     "addToCartWithPrice": "Dodaj {quantity} do koszyka - {price}",
     "addToCartWithQuantity": "Dodaj {quantity} do koszyka",
     "added": "Dodano",
-    "additionalApprovalWarning": "Pozycje dodane do rachunku, ale nie udało się wysłać do zatwierdzenia. Poinformuj obsługę.",
+    "additionalApprovalWarning": "Nie udało się potwierdzić, że dodatkowe pozycje dotarły. Zapytaj obsługę, zanim zamówisz ponownie.",
     "additionalItemsSubmitted": "Dodatkowe pozycje wysłane do zatwierdzenia. Sprawdź rachunek, aby uzyskać aktualizacje.",
     "allItems": "Wszystkie pozycje",
     "allergenInformation": "Informacja o alergenach",
@@ -1212,7 +1239,7 @@
       "badge": "Oferta"
     },
     "optionsAndAddons": "Opcje i dodatki",
-    "orderApprovalWarning": "Zamówienie złożone, ale nie udało się wysłać do zatwierdzenia. Poinformuj obsługę.",
+    "orderApprovalWarning": "Nie udało się potwierdzić, że Twoje zamówienie dotarło. Zapytaj obsługę, zanim zamówisz ponownie.",
     "orderInstructions": "Dodaj pozycje do koszyka, a następnie kliknij ikonę koszyka, aby złożyć zamówienie. Twoje zamówienie zostanie wysłane do zatwierdzenia.",
     "orderPlaced": "Zamówienie złożone!",
     "orderPlacedDescription": "Twoje zamówienie zostało wysłane do kuchni",
@@ -1278,6 +1305,7 @@
     },
     "yourOrder": "Twoje zamówienie",
     "orderErrorBillClosed": "Twoje zamówienie nie zostało złożone — ten rachunek nie jest już otwarty. Poproś personel o pomoc.",
+    "orderErrorPaymentInProgress": "Twoje zamówienie nie zostało złożone — ten rachunek jest właśnie opłacany. Spróbuj ponownie za kilka minut lub zapytaj personel.",
     "orderErrorItemUnavailable": "{name} nie jest już dostępny. Usuń go z koszyka i spróbuj ponownie.",
     "orderErrorItemUnavailableGeneric": "Produkt w koszyku nie jest już dostępny. Sprawdź koszyk i spróbuj ponownie.",
     "orderErrorOptionNotFound": "Jedna z wybranych opcji nie jest już dostępna. Usuń ją i spróbuj ponownie.",
@@ -1346,9 +1374,7 @@
     "profile": "Profil",
     "settings": "Ustawienia",
     "table": "Stolik",
-    "viewDetails": "Zobacz szczegóły",
-    "billWithSummary": "Rachunek, {count} pozycji, do zapłaty {amount}",
-    "billWithSummaryOne": "Rachunek, 1 pozycja, do zapłaty {amount}"
+    "viewDetails": "Zobacz szczegóły"
   },
   "notifications": {
     "billUpdate": {
@@ -1401,6 +1427,9 @@
       "payAtCounter": "Zapłać przy kasie"
     },
     "errors": {
+      "amountNotRepresentable": "Tej kwoty nie można zapłacić online, ponieważ ta waluta nie ma części dziesiętnych. Wybierz napiwek bez miejsc po przecinku lub zapłać u obsługi.",
+      "rateLimited": "W tej chwili jest zbyt wiele prób płatności. Poczekaj około 10 sekund i spróbuj ponownie.",
+      "onlineCheckoutInProgress": "Ktoś przy Twoim stoliku płaci teraz online. Spróbuj ponownie za około 5 minut lub zapytaj personel.",
       "generic": "Coś poszło nie tak. Spróbuj ponownie.",
       "awaitingConfirmations": "Twoja płatność jest potwierdzana w sieci. Poczekaj chwilę.",
       "paymentFailed": "Nie udało się dokończyć płatności. Spróbuj ponownie.",
@@ -1474,7 +1503,16 @@
     "connectedWallet": "Połączony portfel",
     "network": "Sieć",
     "exactUsdcAmount": "Dokładna kwota USDC",
-    "exactUsdcHint": "Ostatnie cyfry tej kwoty wiążą Twój przelew z tym rachunkiem."
+    "exactUsdcHint": "Ostatnie cyfry tej kwoty wiążą Twój przelew z tym rachunkiem.",
+    "transferUnconfirmedTitle": "Przelew jeszcze niepotwierdzony",
+    "transferUnconfirmedBody": "Ten przelew został wysłany, ale nie udało się go jeszcze potwierdzić w sieci. Nie płać ponownie. Sprawdź jeszcze raz za chwilę albo pokaż obsłudze hash transakcji.",
+    "checkAgain": "Sprawdź ponownie",
+    "checkingTransfer": "Sprawdzamy Twój przelew w sieci. Może to potrwać kilka minut. Nie płać ponownie.",
+    "transferNeedsStaffTitle": "Pokaż to obsłudze",
+    "transferNeedsStaffBody": "Nie udało się automatycznie dodać tego przelewu do rachunku. Pokaż obsłudze poniższy hash transakcji. Nie płać ponownie.",
+    "noBrowserWallet": "W tej przeglądarce nie znaleziono portfela. Otwórz tę stronę w przeglądarce aplikacji portfela lub wybierz inną metodę płatności.",
+    "walletConnectRejected": "Połączenie z portfelem zostało odrzucone. Spróbuj ponownie, gdy zechcesz.",
+    "walletConnectFailed": "Nie udało się połączyć z portfelem. Spróbuj ponownie."
   },
   "paymentStatus": {
     "cancelledBody": "Twoja płatność {method} została anulowana.",
@@ -1539,6 +1577,8 @@
     "emailMyReceipt": "Wyślij mi ten paragon e-mailem",
     "emailPlaceholder": "you@example.com",
     "emailSent": "Paragon wysłany. Sprawdź skrzynkę odbiorczą.",
+    "emailNotOnBill": "Ten adres e-mail nie jest przypisany do tego rachunku. Pobierz potwierdzenie lub zapytaj obsługę.",
+    "emailLimit": "Osiągnięto limit wysyłki potwierdzeń e-mailem. Pobierz potwierdzenie lub spróbuj później.",
     "emailFailed": "Nie udało się wysłać paragonu. Spróbuj ponownie.",
     "emailInvalid": "Podaj prawidłowy adres e-mail."
   },

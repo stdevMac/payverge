@@ -6,6 +6,11 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/database"
 )
 
+// SourceTypeBillEvent marks a job whose SourceID is a BillHistoryEvent.ID. Order
+// change tickets use it: the event identifies the change and holds what the
+// order no longer does.
+const SourceTypeBillEvent = "bill_event"
+
 // EnqueueParams is the input to print.Service.Enqueue.
 type EnqueueParams struct {
 	BusinessID uint
@@ -16,7 +21,8 @@ type EnqueueParams struct {
 	Language   string
 	CreatedBy  string
 	// OrderID lets the IMP-04 self-healing sweep correlate kitchen tickets
-	// back to their order. Set to nil for non-order print jobs.
+	// back to their order. Required for void and modify tickets; nil for
+	// non-order print jobs.
 	OrderID *uint
 }
 
@@ -37,6 +43,9 @@ func (p EnqueueParams) Validate() error {
 	if !sourceTypeMatchesKind(p.Kind, p.SourceType) {
 		return errors.New("source_type does not match print job kind")
 	}
+	if isOrderChangeKind(p.Kind) && (p.OrderID == nil || *p.OrderID == 0) {
+		return errors.New("order_id is required for void and modify tickets")
+	}
 	return nil
 }
 
@@ -48,20 +57,22 @@ func sourceTypeMatchesKind(kind database.PrintJobKind, sourceType string) bool {
 		return sourceType == "bill" || sourceType == "reprint"
 	case database.PrintJobKindKitchen, database.PrintJobKindBar:
 		return sourceType == "order"
+	case database.PrintJobKindVoid, database.PrintJobKindModify:
+		return sourceType == SourceTypeBillEvent
 	default:
 		return false
 	}
 }
 
 // isRenderableKind is the allowlist of print kinds that renderHTML can actually
-// produce. PrintJobKind.IsValid() still accepts void/modify for forward-compat,
-// but a job whose HTML cannot be rendered must never be queued — otherwise it
-// inserts, routes, fails render, and burns the full retry budget into a
+// produce. A job whose HTML cannot be rendered must never be queued: it would
+// insert, route, fail render, and burn the full retry budget into a
 // dead-letter. Add a kind here only when its formatter ships.
 func isRenderableKind(k database.PrintJobKind) bool {
 	switch k {
 	case database.PrintJobKindBill, database.PrintJobKindReceipt,
-		database.PrintJobKindKitchen, database.PrintJobKindBar:
+		database.PrintJobKindKitchen, database.PrintJobKindBar,
+		database.PrintJobKindVoid, database.PrintJobKindModify:
 		return true
 	}
 	return false

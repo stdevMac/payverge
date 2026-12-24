@@ -21,28 +21,28 @@ an override from `scripts/licenses/go-overrides.tsv` (reasons below).
 | cloud.google.com/go/compute/metadata | v0.9.0 | Apache-2.0 | [link](https://github.com/googleapis/google-cloud-go/blob/compute/metadata/v0.9.0/compute/metadata/LICENSE) |
 | github.com/SherClockHolmes/webpush-go | v1.4.0 | MIT | [link](https://github.com/SherClockHolmes/webpush-go/blob/v1.4.0/LICENSE) |
 | github.com/andybalholm/brotli | v1.1.1 | MIT | [link](https://github.com/andybalholm/brotli/blob/v1.1.1/LICENSE) |
-| github.com/aws/aws-sdk-go-v2 | v1.48.0 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/v1.48.0/LICENSE.txt) |
-| github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream | v1.7.27 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/aws/protocol/eventstream/v1.7.27/aws/protocol/eventstream/LICENSE.txt) |
-| github.com/aws/aws-sdk-go-v2/config | v1.33.21 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/config/v1.33.21/config/LICENSE.txt) |
-| github.com/aws/aws-sdk-go-v2/credentials | v1.21.3 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/credentials/v1.21.3/credentials/LICENSE.txt) |
-| github.com/aws/aws-sdk-go-v2/feature/ec2/imds | v1.20.9 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/feature/ec2/imds/v1.20.9/feature/ec2/imds/LICENSE.txt) |
-| github.com/aws/aws-sdk-go-v2/feature/s3/manager | v1.23.28 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/feature/s3/manager/v1.23.28/feature/s3/manager/LICENSE.txt) |
-| github.com/aws/aws-sdk-go-v2/internal/configsources | v1.5.12 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/internal/configsources/v1.5.12/internal/configsources/LICENSE.txt) |
-| github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 | v2.8.12 | Apache-2.0 | [link](https://pkg.go.dev/github.com/aws/aws-sdk-go-v2/internal/endpoints/v2@v2.8.12?tab=licenses) |
-| github.com/aws/aws-sdk-go-v2/internal/sync/singleflight | v1.48.0 | BSD-3-Clause | [link](https://github.com/aws/aws-sdk-go-v2/blob/v1.48.0/internal/sync/singleflight/LICENSE) |
-| github.com/aws/aws-sdk-go-v2/internal/v4a | v1.5.12 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/internal/v4a/v1.5.12/internal/v4a/LICENSE.txt) |
-| github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding | v1.13.25 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/service/internal/accept-encoding/v1.13.25/service/internal/accept-encoding/LICENSE.txt) |
-| github.com/aws/aws-sdk-go-v2/service/internal/checksum | v1.11.13 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/service/internal/checksum/v1.11.13/service/internal/checksum/LICENSE.txt) |
-| github.com/aws/aws-sdk-go-v2/service/internal/presigned-url | v1.14.12 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/service/internal/presigned-url/v1.14.12/service/internal/presigned-url/LICENSE.txt) |
-| github.com/aws/aws-sdk-go-v2/service/internal/s3shared | v1.20.12 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/service/internal/s3shared/v1.20.12/service/internal/s3shared/LICENSE.txt) |
-| github.com/aws/aws-sdk-go-v2/service/s3 | v1.116.0 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/service/s3/v1.116.0/service/s3/LICENSE.txt) |
-| github.com/aws/aws-sdk-go-v2/service/signin | v1.14.0 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/service/signin/v1.14.0/service/signin/LICENSE.txt) |
-| github.com/aws/aws-sdk-go-v2/service/sso | v1.39.5 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/service/sso/v1.39.5/service/sso/LICENSE.txt) |
-| github.com/aws/aws-sdk-go-v2/service/ssooidc | v1.44.5 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/service/ssooidc/v1.44.5/service/ssooidc/LICENSE.txt) |
-| github.com/aws/aws-sdk-go-v2/service/sts | v1.53.0 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/service/sts/v1.53.0/service/sts/LICENSE.txt) |
-| github.com/aws/smithy-go | v1.28.9 | Apache-2.0 | [link](https://github.com/aws/smithy-go/blob/v1.28.9/LICENSE) |
-| github.com/aws/smithy-go/internal/sync/singleflight | v1.28.9 | BSD-3-Clause | [link](https://github.com/aws/smithy-go/blob/v1.28.9/internal/sync/singleflight/LICENSE) |
-| github.com/aws/smithy-go/transport/http/protocol/internal/json/internal/stdlib | v1.28.9 | BSD-3-Clause | [link](https://github.com/aws/smithy-go/blob/v1.28.9/transport/http/protocol/internal/json/internal/stdlib/LICENSE) |
+| github.com/aws/aws-sdk-go-v2 | v1.49.1 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/v1.49.1/LICENSE.txt) |
+| github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream | v1.7.30 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/aws/protocol/eventstream/v1.7.30/aws/protocol/eventstream/LICENSE.txt) |
+| github.com/aws/aws-sdk-go-v2/config | v1.33.30 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/config/v1.33.30/config/LICENSE.txt) |
+| github.com/aws/aws-sdk-go-v2/credentials | v1.21.11 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/credentials/v1.21.11/credentials/LICENSE.txt) |
+| github.com/aws/aws-sdk-go-v2/feature/ec2/imds | v1.20.13 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/feature/ec2/imds/v1.20.13/feature/ec2/imds/LICENSE.txt) |
+| github.com/aws/aws-sdk-go-v2/feature/s3/manager | v1.23.38 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/feature/s3/manager/v1.23.38/feature/s3/manager/LICENSE.txt) |
+| github.com/aws/aws-sdk-go-v2/internal/configsources | v1.5.16 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/internal/configsources/v1.5.16/internal/configsources/LICENSE.txt) |
+| github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 | v2.8.16 | Apache-2.0 | [link](https://pkg.go.dev/github.com/aws/aws-sdk-go-v2/internal/endpoints/v2@v2.8.16?tab=licenses) |
+| github.com/aws/aws-sdk-go-v2/internal/sync/singleflight | v1.49.1 | BSD-3-Clause | [link](https://github.com/aws/aws-sdk-go-v2/blob/v1.49.1/internal/sync/singleflight/LICENSE) |
+| github.com/aws/aws-sdk-go-v2/internal/v4a | v1.5.16 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/internal/v4a/v1.5.16/internal/v4a/LICENSE.txt) |
+| github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding | v1.13.28 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/service/internal/accept-encoding/v1.13.28/service/internal/accept-encoding/LICENSE.txt) |
+| github.com/aws/aws-sdk-go-v2/service/internal/checksum | v1.11.17 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/service/internal/checksum/v1.11.17/service/internal/checksum/LICENSE.txt) |
+| github.com/aws/aws-sdk-go-v2/service/internal/presigned-url | v1.14.16 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/service/internal/presigned-url/v1.14.16/service/internal/presigned-url/LICENSE.txt) |
+| github.com/aws/aws-sdk-go-v2/service/internal/s3shared | v1.20.16 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/service/internal/s3shared/v1.20.16/service/internal/s3shared/LICENSE.txt) |
+| github.com/aws/aws-sdk-go-v2/service/s3 | v1.118.1 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/service/s3/v1.118.1/service/s3/LICENSE.txt) |
+| github.com/aws/aws-sdk-go-v2/service/signin | v1.15.0 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/service/signin/v1.15.0/service/signin/LICENSE.txt) |
+| github.com/aws/aws-sdk-go-v2/service/sso | v1.40.0 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/service/sso/v1.40.0/service/sso/LICENSE.txt) |
+| github.com/aws/aws-sdk-go-v2/service/ssooidc | v1.45.0 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/service/ssooidc/v1.45.0/service/ssooidc/LICENSE.txt) |
+| github.com/aws/aws-sdk-go-v2/service/sts | v1.56.1 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/service/sts/v1.56.1/service/sts/LICENSE.txt) |
+| github.com/aws/smithy-go | v1.29.0 | Apache-2.0 | [link](https://github.com/aws/smithy-go/blob/v1.29.0/LICENSE) |
+| github.com/aws/smithy-go/internal/sync/singleflight | v1.29.0 | BSD-3-Clause | [link](https://github.com/aws/smithy-go/blob/v1.29.0/internal/sync/singleflight/LICENSE) |
+| github.com/aws/smithy-go/transport/http/protocol/internal/json/internal/stdlib | v1.29.0 | BSD-3-Clause | [link](https://github.com/aws/smithy-go/blob/v1.29.0/transport/http/protocol/internal/json/internal/stdlib/LICENSE) |
 | github.com/beorn7/perks/quantile | v1.0.1 | MIT | [link](https://github.com/beorn7/perks/blob/v1.0.1/LICENSE) |
 | github.com/bits-and-blooms/bitset | v1.20.0 | BSD-3-Clause | [link](https://github.com/bits-and-blooms/bitset/blob/v1.20.0/LICENSE) |
 | github.com/cespare/xxhash/v2 | v2.3.0 | MIT | [link](https://github.com/cespare/xxhash/blob/v2.3.0/LICENSE.txt) |
@@ -50,15 +50,15 @@ an override from `scripts/licenses/go-overrides.tsv` (reasons below).
 | github.com/crate-crypto/go-eth-kzg | v1.5.0 | Apache-2.0 | [link](https://github.com/crate-crypto/go-eth-kzg/blob/v1.5.0/LICENSE) |
 | github.com/deckarep/golang-set/v2 | v2.6.0 | MIT | [link](https://github.com/deckarep/golang-set/blob/v2.6.0/LICENSE) |
 | github.com/decred/dcrd/dcrec/secp256k1/v4 | v4.0.1 | ISC | [link](https://github.com/decred/dcrd/blob/dcrec/secp256k1/v4.0.1/dcrec/secp256k1/LICENSE) |
-| github.com/ethereum/go-ethereum | v1.17.10 | LGPL-3.0-or-later * | [link](https://pkg.go.dev/github.com/ethereum/go-ethereum@v1.17.10?tab=licenses) |
-| github.com/ethereum/go-ethereum/crypto/keccak | v1.17.10 | BSD-3-Clause | [link](https://github.com/ethereum/go-ethereum/blob/v1.17.10/crypto/keccak/LICENSE) |
-| github.com/ethereum/go-ethereum/metrics | v1.17.10 | BSD-2-Clause | [link](https://github.com/ethereum/go-ethereum/blob/v1.17.10/metrics/LICENSE) |
+| github.com/ethereum/go-ethereum | v1.17.11 | LGPL-3.0-or-later * | [link](https://pkg.go.dev/github.com/ethereum/go-ethereum@v1.17.11?tab=licenses) |
+| github.com/ethereum/go-ethereum/crypto/keccak | v1.17.11 | BSD-3-Clause | [link](https://github.com/ethereum/go-ethereum/blob/v1.17.11/crypto/keccak/LICENSE) |
+| github.com/ethereum/go-ethereum/metrics | v1.17.11 | BSD-2-Clause | [link](https://github.com/ethereum/go-ethereum/blob/v1.17.11/metrics/LICENSE) |
 | github.com/fjl/jsonw | v0.1.0 | MIT | [link](https://github.com/fjl/jsonw/blob/v0.1.0/LICENSE) |
 | github.com/fogleman/gg | v1.3.0 | MIT | [link](https://github.com/fogleman/gg/blob/v1.3.0/LICENSE.md) |
 | github.com/gabriel-vasile/mimetype | v1.4.12 | MIT | [link](https://github.com/gabriel-vasile/mimetype/blob/v1.4.12/LICENSE) |
-| github.com/getsentry/sentry-go | v0.50.0 | MIT | [link](https://github.com/getsentry/sentry-go/blob/v0.50.0/LICENSE) |
-| github.com/getsentry/sentry-go/gin | v0.50.0 | MIT | [link](https://github.com/getsentry/sentry-go/blob/gin/v0.50.0/gin/LICENSE) |
-| github.com/getsentry/sentry-go/logrus | v0.50.0 | MIT | [link](https://github.com/getsentry/sentry-go/blob/logrus/v0.50.0/logrus/LICENSE) |
+| github.com/getsentry/sentry-go | v0.50.1 | MIT | [link](https://github.com/getsentry/sentry-go/blob/v0.50.1/LICENSE) |
+| github.com/getsentry/sentry-go/gin | v0.50.1 | MIT | [link](https://github.com/getsentry/sentry-go/blob/gin/v0.50.1/gin/LICENSE) |
+| github.com/getsentry/sentry-go/logrus | v0.50.1 | MIT | [link](https://github.com/getsentry/sentry-go/blob/logrus/v0.50.1/logrus/LICENSE) |
 | github.com/gin-contrib/sse | v1.1.0 | MIT | [link](https://github.com/gin-contrib/sse/blob/v1.1.0/LICENSE) |
 | github.com/gin-gonic/gin | v1.12.0 | MIT | [link](https://github.com/gin-gonic/gin/blob/v1.12.0/LICENSE) |
 | github.com/go-logr/logr | v1.4.4 | Apache-2.0 | [link](https://github.com/go-logr/logr/blob/v1.4.4/LICENSE) |
@@ -104,14 +104,11 @@ an override from `scripts/licenses/go-overrides.tsv` (reasons below).
 | github.com/prometheus/common | v0.72.0 | Apache-2.0 | [link](https://github.com/prometheus/common/blob/v0.72.0/LICENSE) |
 | github.com/prometheus/procfs | v0.22.0 | Apache-2.0 | [link](https://github.com/prometheus/procfs/blob/v0.22.0/LICENSE) |
 | github.com/quic-go/qpack | v0.6.0 | MIT | [link](https://github.com/quic-go/qpack/blob/v0.6.0/LICENSE.md) |
-| github.com/quic-go/quic-go | v0.59.1 | MIT | [link](https://github.com/quic-go/quic-go/blob/v0.59.1/LICENSE) |
+| github.com/quic-go/quic-go | v0.60.0 | MIT | [link](https://github.com/quic-go/quic-go/blob/v0.60.0/LICENSE) |
 | github.com/resend/resend-go/v3 | v3.17.0 | MIT | [link](https://github.com/resend/resend-go/blob/v3.17.0/LICENSE.md) |
 | github.com/robfig/cron/v3 | v3.0.1 | MIT | [link](https://github.com/robfig/cron/blob/v3.0.1/LICENSE) |
-| github.com/shirou/gopsutil | v3.21.4-0.20210419000835-c7a38de76ee5 | BSD-3-Clause | [link](https://github.com/shirou/gopsutil/blob/c7a38de76ee5/LICENSE) |
 | github.com/sirupsen/logrus | v1.10.2 | MIT | [link](https://github.com/sirupsen/logrus/blob/v1.10.2/LICENSE) |
 | github.com/skip2/go-qrcode | v0.0.0-20200617195104-da1b6568686e | MIT | [link](https://github.com/skip2/go-qrcode/blob/da1b6568686e/LICENSE) |
-| github.com/tklauser/go-sysconf | v0.4.0 | BSD-3-Clause | [link](https://github.com/tklauser/go-sysconf/blob/v0.4.0/LICENSE) |
-| github.com/tklauser/numcpus | v0.12.0 | Apache-2.0 | [link](https://github.com/tklauser/numcpus/blob/v0.12.0/LICENSE) |
 | github.com/ugorji/go/codec | v1.3.1 | MIT | [link](https://github.com/ugorji/go/blob/codec/v1.3.1/codec/LICENSE) |
 | go.mongodb.org/mongo-driver/v2 | v2.5.0 | Apache-2.0 | [link](https://github.com/mongodb/mongo-go-driver/blob/v2.5.0/LICENSE) |
 | go.mozilla.org/pkcs7 | v0.10.0 | MIT | [link](https://github.com/mozilla-services/pkcs7/blob/v0.10.0/LICENSE) |
@@ -124,13 +121,13 @@ an override from `scripts/licenses/go-overrides.tsv` (reasons below).
 | go.opentelemetry.io/otel/metric | v1.47.0 | BSD-3-Clause | [link](https://github.com/open-telemetry/opentelemetry-go/blob/metric/v1.47.0/metric/LICENSE) |
 | go.opentelemetry.io/otel/trace | v1.47.0 | Apache-2.0 | [link](https://github.com/open-telemetry/opentelemetry-go/blob/trace/v1.47.0/trace/LICENSE) |
 | go.opentelemetry.io/otel/trace | v1.47.0 | BSD-3-Clause | [link](https://github.com/open-telemetry/opentelemetry-go/blob/trace/v1.47.0/trace/LICENSE) |
-| golang.org/x/crypto | v0.59.0 | BSD-3-Clause | [link](https://cs.opensource.google/go/x/crypto/+/v0.59.0:LICENSE) |
-| golang.org/x/image | v0.48.0 | BSD-3-Clause | [link](https://cs.opensource.google/go/x/image/+/v0.48.0:LICENSE) |
-| golang.org/x/net | v0.62.0 | BSD-3-Clause | [link](https://cs.opensource.google/go/x/net/+/v0.62.0:LICENSE) |
+| golang.org/x/crypto | v0.61.0 | BSD-3-Clause | [link](https://cs.opensource.google/go/x/crypto/+/v0.61.0:LICENSE) |
+| golang.org/x/image | v0.49.0 | BSD-3-Clause | [link](https://cs.opensource.google/go/x/image/+/v0.49.0:LICENSE) |
+| golang.org/x/net | v0.64.0 | BSD-3-Clause | [link](https://cs.opensource.google/go/x/net/+/v0.64.0:LICENSE) |
 | golang.org/x/oauth2 | v0.38.0 | BSD-3-Clause | [link](https://cs.opensource.google/go/x/oauth2/+/v0.38.0:LICENSE) |
 | golang.org/x/sync | v0.25.0 | BSD-3-Clause | [link](https://cs.opensource.google/go/x/sync/+/v0.25.0:LICENSE) |
-| golang.org/x/sys | v0.50.0 | BSD-3-Clause | [link](https://cs.opensource.google/go/x/sys/+/v0.50.0:LICENSE) |
-| golang.org/x/text | v0.44.0 | BSD-3-Clause | [link](https://cs.opensource.google/go/x/text/+/v0.44.0:LICENSE) |
+| golang.org/x/sys | v0.51.0 | BSD-3-Clause | [link](https://cs.opensource.google/go/x/sys/+/v0.51.0:LICENSE) |
+| golang.org/x/text | v0.45.0 | BSD-3-Clause | [link](https://cs.opensource.google/go/x/text/+/v0.45.0:LICENSE) |
 | golang.org/x/time/rate | v0.16.0 | BSD-3-Clause | [link](https://cs.opensource.google/go/x/time/+/v0.16.0:LICENSE) |
 | google.golang.org/protobuf | v1.36.12 | BSD-3-Clause | [link](https://github.com/protocolbuffers/protobuf-go/blob/v1.36.12/LICENSE) |
 | gorm.io/driver/postgres | v1.6.1 | MIT | [link](https://github.com/go-gorm/postgres/blob/v1.6.1/License) |
@@ -151,7 +148,7 @@ A deployment installs only the ones for its own platform. Licences come from
 the lockfile, then the installed `package.json`, then
 `scripts/licenses/npm-overrides.tsv`.
 
-694 distinct packages (name@version).
+696 distinct packages (name@version).
 
 | Package | Version | License |
 | --- | --- | --- |
@@ -202,14 +199,15 @@ the lockfile, then the installed `package.json`, then
 | [@internationalized/message](https://www.npmjs.com/package/@internationalized/message/v/3.1.6) | 3.1.6 | Apache-2.0 |
 | [@internationalized/number](https://www.npmjs.com/package/@internationalized/number/v/3.6.8) | 3.6.8 | Apache-2.0 |
 | [@internationalized/string](https://www.npmjs.com/package/@internationalized/string/v/3.2.10) | 3.2.10 | Apache-2.0 |
+| [@isaacs/nonrecursive-glob-match](https://www.npmjs.com/package/@isaacs/nonrecursive-glob-match/v/1.1.10) | 1.1.10 | BlueOak-1.0.0 |
 | [@jridgewell/gen-mapping](https://www.npmjs.com/package/@jridgewell/gen-mapping/v/0.3.13) | 0.3.13 | MIT |
 | [@jridgewell/resolve-uri](https://www.npmjs.com/package/@jridgewell/resolve-uri/v/3.1.2) | 3.1.2 | MIT |
 | [@jridgewell/sourcemap-codec](https://www.npmjs.com/package/@jridgewell/sourcemap-codec/v/1.5.5) | 1.5.5 | MIT |
 | [@jridgewell/trace-mapping](https://www.npmjs.com/package/@jridgewell/trace-mapping/v/0.3.31) | 0.3.31 | MIT |
-| [@kurkle/color](https://www.npmjs.com/package/@kurkle/color/v/0.3.4) | 0.3.4 | MIT |
-| [@lifi/sdk](https://www.npmjs.com/package/@lifi/sdk/v/4.13.0) | 4.13.0 | Apache-2.0 |
-| [@lifi/sdk-provider-ethereum](https://www.npmjs.com/package/@lifi/sdk-provider-ethereum/v/4.3.1) | 4.3.1 | Apache-2.0 |
-| [@lifi/types](https://www.npmjs.com/package/@lifi/types/v/19.1.0) | 19.1.0 | Apache-2.0 |
+| [@kurkle/color](https://www.npmjs.com/package/@kurkle/color/v/0.6.6) | 0.6.6 | MIT |
+| [@lifi/sdk](https://www.npmjs.com/package/@lifi/sdk/v/4.17.0) | 4.17.0 | Apache-2.0 |
+| [@lifi/sdk-provider-ethereum](https://www.npmjs.com/package/@lifi/sdk-provider-ethereum/v/4.6.0) | 4.6.0 | Apache-2.0 |
+| [@lifi/types](https://www.npmjs.com/package/@lifi/types/v/20.5.0) | 20.5.0 | Apache-2.0 |
 | [@napi-rs/canvas](https://www.npmjs.com/package/@napi-rs/canvas/v/1.2.0) | 1.2.0 | MIT |
 | [@napi-rs/canvas-android-arm64](https://www.npmjs.com/package/@napi-rs/canvas-android-arm64/v/1.2.0) | 1.2.0 | MIT |
 | [@napi-rs/canvas-darwin-arm64](https://www.npmjs.com/package/@napi-rs/canvas-darwin-arm64/v/1.2.0) | 1.2.0 | MIT |
@@ -308,6 +306,7 @@ the lockfile, then the installed `package.json`, then
 | [@noble/ciphers](https://www.npmjs.com/package/@noble/ciphers/v/1.3.0) | 1.3.0 | MIT |
 | [@noble/curves](https://www.npmjs.com/package/@noble/curves/v/1.9.1) | 1.9.1 | MIT |
 | [@noble/hashes](https://www.npmjs.com/package/@noble/hashes/v/1.8.0) | 1.8.0 | MIT |
+| [@noble/post-quantum](https://www.npmjs.com/package/@noble/post-quantum/v/0.4.1) | 0.4.1 | MIT |
 | [@nodelib/fs.scandir](https://www.npmjs.com/package/@nodelib/fs.scandir/v/2.1.5) | 2.1.5 | MIT |
 | [@nodelib/fs.stat](https://www.npmjs.com/package/@nodelib/fs.stat/v/2.0.5) | 2.0.5 | MIT |
 | [@nodelib/fs.walk](https://www.npmjs.com/package/@nodelib/fs.walk/v/1.2.8) | 1.2.8 | MIT |
@@ -453,28 +452,28 @@ the lockfile, then the installed `package.json`, then
 | [@scure/base](https://www.npmjs.com/package/@scure/base/v/1.2.6) | 1.2.6 | MIT |
 | [@scure/bip32](https://www.npmjs.com/package/@scure/bip32/v/1.7.0) | 1.7.0 | MIT |
 | [@scure/bip39](https://www.npmjs.com/package/@scure/bip39/v/1.6.0) | 1.6.0 | MIT |
-| [@sentry/browser](https://www.npmjs.com/package/@sentry/browser/v/11.17.0) | 11.17.0 | MIT |
-| [@sentry/browser-utils](https://www.npmjs.com/package/@sentry/browser-utils/v/11.17.0) | 11.17.0 | MIT |
-| [@sentry/bundler-plugins](https://www.npmjs.com/package/@sentry/bundler-plugins/v/11.17.0) | 11.17.0 | MIT |
-| [@sentry/cloudflare](https://www.npmjs.com/package/@sentry/cloudflare/v/11.17.0) | 11.17.0 | MIT |
-| [@sentry/conventions](https://www.npmjs.com/package/@sentry/conventions/v/0.35.0) | 0.35.0 | MIT |
-| [@sentry/core](https://www.npmjs.com/package/@sentry/core/v/11.17.0) | 11.17.0 | MIT |
-| [@sentry/feedback](https://www.npmjs.com/package/@sentry/feedback/v/11.17.0) | 11.17.0 | MIT |
-| [@sentry/nextjs](https://www.npmjs.com/package/@sentry/nextjs/v/11.17.0) | 11.17.0 | MIT |
-| [@sentry/node](https://www.npmjs.com/package/@sentry/node/v/11.17.0) | 11.17.0 | MIT |
-| [@sentry/opentelemetry](https://www.npmjs.com/package/@sentry/opentelemetry/v/11.17.0) | 11.17.0 | MIT |
-| [@sentry/react](https://www.npmjs.com/package/@sentry/react/v/11.17.0) | 11.17.0 | MIT |
-| [@sentry/replay](https://www.npmjs.com/package/@sentry/replay/v/11.17.0) | 11.17.0 | MIT |
-| [@sentry/replay-canvas](https://www.npmjs.com/package/@sentry/replay-canvas/v/11.17.0) | 11.17.0 | MIT |
-| [@sentry/server-runtime-injection](https://www.npmjs.com/package/@sentry/server-runtime-injection/v/11.17.0) | 11.17.0 | MIT |
-| [@sentry/server-utils](https://www.npmjs.com/package/@sentry/server-utils/v/11.17.0) | 11.17.0 | MIT |
-| [@sentry/vercel-edge](https://www.npmjs.com/package/@sentry/vercel-edge/v/11.17.0) | 11.17.0 | MIT |
+| [@sentry/browser](https://www.npmjs.com/package/@sentry/browser/v/11.29.0) | 11.29.0 | MIT |
+| [@sentry/browser-utils](https://www.npmjs.com/package/@sentry/browser-utils/v/11.29.0) | 11.29.0 | MIT |
+| [@sentry/bundler-plugins](https://www.npmjs.com/package/@sentry/bundler-plugins/v/11.29.0) | 11.29.0 | MIT |
+| [@sentry/cloudflare](https://www.npmjs.com/package/@sentry/cloudflare/v/11.29.0) | 11.29.0 | MIT |
+| [@sentry/conventions](https://www.npmjs.com/package/@sentry/conventions/v/0.38.0) | 0.38.0 | MIT |
+| [@sentry/core](https://www.npmjs.com/package/@sentry/core/v/11.29.0) | 11.29.0 | MIT |
+| [@sentry/feedback](https://www.npmjs.com/package/@sentry/feedback/v/11.29.0) | 11.29.0 | MIT |
+| [@sentry/nextjs](https://www.npmjs.com/package/@sentry/nextjs/v/11.29.0) | 11.29.0 | MIT |
+| [@sentry/node](https://www.npmjs.com/package/@sentry/node/v/11.29.0) | 11.29.0 | MIT |
+| [@sentry/opentelemetry](https://www.npmjs.com/package/@sentry/opentelemetry/v/11.29.0) | 11.29.0 | MIT |
+| [@sentry/react](https://www.npmjs.com/package/@sentry/react/v/11.29.0) | 11.29.0 | MIT |
+| [@sentry/replay](https://www.npmjs.com/package/@sentry/replay/v/11.29.0) | 11.29.0 | MIT |
+| [@sentry/replay-canvas](https://www.npmjs.com/package/@sentry/replay-canvas/v/11.29.0) | 11.29.0 | MIT |
+| [@sentry/server-runtime-injection](https://www.npmjs.com/package/@sentry/server-runtime-injection/v/11.29.0) | 11.29.0 | MIT |
+| [@sentry/server-utils](https://www.npmjs.com/package/@sentry/server-utils/v/11.29.0) | 11.29.0 | MIT |
+| [@sentry/vercel-edge](https://www.npmjs.com/package/@sentry/vercel-edge/v/11.29.0) | 11.29.0 | MIT |
 | [@spectrum-icons/ui](https://www.npmjs.com/package/@spectrum-icons/ui/v/3.7.2) | 3.7.2 | Apache-2.0 |
 | [@spectrum-icons/workflow](https://www.npmjs.com/package/@spectrum-icons/workflow/v/4.3.2) | 4.3.2 | Apache-2.0 |
 | [@swc/helpers](https://www.npmjs.com/package/@swc/helpers/v/0.5.15) | 0.5.15 | Apache-2.0 |
 | [@swc/helpers](https://www.npmjs.com/package/@swc/helpers/v/0.5.18) | 0.5.18 | Apache-2.0 |
-| [@tanstack/query-core](https://www.npmjs.com/package/@tanstack/query-core/v/5.108.2) | 5.108.2 | MIT |
-| [@tanstack/react-query](https://www.npmjs.com/package/@tanstack/react-query/v/5.108.2) | 5.108.2 | MIT |
+| [@tanstack/query-core](https://www.npmjs.com/package/@tanstack/query-core/v/5.108.9) | 5.108.9 | MIT |
+| [@tanstack/react-query](https://www.npmjs.com/package/@tanstack/react-query/v/5.108.9) | 5.108.9 | MIT |
 | [@tanstack/react-virtual](https://www.npmjs.com/package/@tanstack/react-virtual/v/3.11.2) | 3.11.2 | MIT |
 | [@tanstack/virtual-core](https://www.npmjs.com/package/@tanstack/virtual-core/v/3.11.2) | 3.11.2 | MIT |
 | [@types/debug](https://www.npmjs.com/package/@types/debug/v/4.1.12) | 4.1.12 | MIT |
@@ -482,20 +481,20 @@ the lockfile, then the installed `package.json`, then
 | [@types/estree](https://www.npmjs.com/package/@types/estree/v/1.0.8) | 1.0.8 | MIT |
 | [@types/estree-jsx](https://www.npmjs.com/package/@types/estree-jsx/v/1.0.5) | 1.0.5 | MIT |
 | [@types/hast](https://www.npmjs.com/package/@types/hast/v/3.0.4) | 3.0.4 | MIT |
-| [@types/lodash](https://www.npmjs.com/package/@types/lodash/v/4.17.27) | 4.17.27 | MIT |
+| [@types/lodash](https://www.npmjs.com/package/@types/lodash/v/4.17.28) | 4.17.28 | MIT |
 | [@types/lodash.debounce](https://www.npmjs.com/package/@types/lodash.debounce/v/4.0.9) | 4.0.9 | MIT |
 | [@types/mdast](https://www.npmjs.com/package/@types/mdast/v/4.0.4) | 4.0.4 | MIT |
 | [@types/ms](https://www.npmjs.com/package/@types/ms/v/2.1.0) | 2.1.0 | MIT |
 | [@types/pako](https://www.npmjs.com/package/@types/pako/v/2.0.4) | 2.0.4 | MIT |
 | [@types/raf](https://www.npmjs.com/package/@types/raf/v/3.4.3) | 3.4.3 | MIT |
-| [@types/react](https://www.npmjs.com/package/@types/react/v/19.3.0) | 19.3.0 | MIT |
+| [@types/react](https://www.npmjs.com/package/@types/react/v/19.3.4) | 19.3.4 | MIT |
 | [@types/trusted-types](https://www.npmjs.com/package/@types/trusted-types/v/2.0.7) | 2.0.7 | MIT |
 | [@types/unist](https://www.npmjs.com/package/@types/unist/v/2.0.11) | 2.0.11 | MIT |
 | [@types/unist](https://www.npmjs.com/package/@types/unist/v/3.0.3) | 3.0.3 | MIT |
 | [@types/wicg-file-system-access](https://www.npmjs.com/package/@types/wicg-file-system-access/v/2020.9.8) | 2020.9.8 | MIT |
 | [@ungap/structured-clone](https://www.npmjs.com/package/@ungap/structured-clone/v/1.3.0) | 1.3.0 | ISC |
-| [@wagmi/connectors](https://www.npmjs.com/package/@wagmi/connectors/v/8.2.4) | 8.2.4 | MIT |
-| [@wagmi/core](https://www.npmjs.com/package/@wagmi/core/v/3.6.9) | 3.6.9 | MIT |
+| [@wagmi/connectors](https://www.npmjs.com/package/@wagmi/connectors/v/8.2.5) | 8.2.5 | MIT |
+| [@wagmi/core](https://www.npmjs.com/package/@wagmi/core/v/3.6.10) | 3.6.10 | MIT |
 | [abitype](https://www.npmjs.com/package/abitype/v/1.2.3) | 1.2.3 | MIT |
 | [agent-base](https://www.npmjs.com/package/agent-base/v/6.0.2) | 6.0.2 | MIT |
 | [ansi-regex](https://www.npmjs.com/package/ansi-regex/v/5.0.1) | 5.0.1 | MIT |
@@ -506,13 +505,13 @@ the lockfile, then the installed `package.json`, then
 | [aria-hidden](https://www.npmjs.com/package/aria-hidden/v/1.2.6) | 1.2.6 | MIT |
 | [asynckit](https://www.npmjs.com/package/asynckit/v/0.4.0) | 0.4.0 | MIT |
 | [atomic-sleep](https://www.npmjs.com/package/atomic-sleep/v/1.0.0) | 1.0.0 | MIT |
-| [axios](https://www.npmjs.com/package/axios/v/1.21.1) | 1.21.1 | MIT |
+| [axios](https://www.npmjs.com/package/axios/v/1.23.0) | 1.23.0 | MIT |
 | [bail](https://www.npmjs.com/package/bail/v/2.0.2) | 2.0.2 | MIT |
 | [balanced-match](https://www.npmjs.com/package/balanced-match/v/4.0.4) | 4.0.4 | MIT |
 | [base64-arraybuffer](https://www.npmjs.com/package/base64-arraybuffer/v/1.0.2) | 1.0.2 | MIT |
 | [binary-extensions](https://www.npmjs.com/package/binary-extensions/v/2.3.0) | 2.3.0 | MIT |
-| [boolbase](https://www.npmjs.com/package/boolbase/v/1.0.0) | 1.0.0 | ISC |
-| [brace-expansion](https://www.npmjs.com/package/brace-expansion/v/5.0.12) | 5.0.12 | MIT |
+| [boolbase](https://www.npmjs.com/package/boolbase/v/2.0.0) | 2.0.0 | ISC |
+| [brace-expansion](https://www.npmjs.com/package/brace-expansion/v/5.1.6) | 5.1.6 | MIT |
 | [braces](https://www.npmjs.com/package/braces/v/3.0.3) | 3.0.3 | MIT |
 | [call-bind-apply-helpers](https://www.npmjs.com/package/call-bind-apply-helpers/v/1.0.2) | 1.0.2 | MIT |
 | [camelcase](https://www.npmjs.com/package/camelcase/v/5.3.1) | 5.3.1 | MIT |
@@ -525,7 +524,7 @@ the lockfile, then the installed `package.json`, then
 | [character-entities-html4](https://www.npmjs.com/package/character-entities-html4/v/2.1.0) | 2.1.0 | MIT |
 | [character-entities-legacy](https://www.npmjs.com/package/character-entities-legacy/v/3.0.0) | 3.0.0 | MIT |
 | [character-reference-invalid](https://www.npmjs.com/package/character-reference-invalid/v/2.0.1) | 2.0.1 | MIT |
-| [chart.js](https://www.npmjs.com/package/chart.js/v/4.6.1) | 4.6.1 | MIT |
+| [chart.js](https://www.npmjs.com/package/chart.js/v/4.6.3) | 4.6.3 | MIT |
 | [chokidar](https://www.npmjs.com/package/chokidar/v/3.6.0) | 3.6.0 | MIT |
 | [client-only](https://www.npmjs.com/package/client-only/v/0.0.1) | 0.0.1 | MIT |
 | [cliui](https://www.npmjs.com/package/cliui/v/6.0.0) | 6.0.0 | ISC |
@@ -545,8 +544,8 @@ the lockfile, then the installed `package.json`, then
 | [core-js](https://www.npmjs.com/package/core-js/v/3.48.0) | 3.48.0 | MIT |
 | [critters](https://www.npmjs.com/package/critters/v/0.0.25) | 0.0.25 | Apache-2.0 |
 | [css-line-break](https://www.npmjs.com/package/css-line-break/v/2.1.0) | 2.1.0 | MIT |
-| [css-select](https://www.npmjs.com/package/css-select/v/5.2.2) | 5.2.2 | BSD-2-Clause |
-| [css-what](https://www.npmjs.com/package/css-what/v/6.2.2) | 6.2.2 | BSD-2-Clause |
+| [css-select](https://www.npmjs.com/package/css-select/v/7.0.0) | 7.0.0 | BSD-2-Clause |
+| [css-what](https://www.npmjs.com/package/css-what/v/8.1.0) | 8.1.0 | BSD-2-Clause |
 | [csstype](https://www.npmjs.com/package/csstype/v/3.2.3) | 3.2.3 | MIT |
 | [date-fns](https://www.npmjs.com/package/date-fns/v/3.6.0) | 3.6.0 | MIT |
 | [date-fns-tz](https://www.npmjs.com/package/date-fns-tz/v/3.2.0) | 3.2.0 | MIT |
@@ -565,16 +564,19 @@ the lockfile, then the installed `package.json`, then
 | [dlv](https://www.npmjs.com/package/dlv/v/1.1.3) | 1.1.3 | MIT |
 | [dom-helpers](https://www.npmjs.com/package/dom-helpers/v/5.2.1) | 5.2.1 | MIT |
 | [dom-serializer](https://www.npmjs.com/package/dom-serializer/v/2.0.0) | 2.0.0 | MIT |
+| [dom-serializer](https://www.npmjs.com/package/dom-serializer/v/3.2.0) | 3.2.0 | MIT |
 | [domelementtype](https://www.npmjs.com/package/domelementtype/v/2.3.0) | 2.3.0 | BSD-2-Clause |
+| [domelementtype](https://www.npmjs.com/package/domelementtype/v/3.0.0) | 3.0.0 | BSD-2-Clause |
 | [domhandler](https://www.npmjs.com/package/domhandler/v/5.0.3) | 5.0.3 | BSD-2-Clause |
-| [dompurify](https://www.npmjs.com/package/dompurify/v/3.4.17) | 3.4.17 | (MPL-2.0 OR Apache-2.0) |
-| [domutils](https://www.npmjs.com/package/domutils/v/3.2.2) | 3.2.2 | BSD-2-Clause |
-| [dotenv](https://www.npmjs.com/package/dotenv/v/17.4.2) | 17.4.2 | BSD-2-Clause |
+| [domhandler](https://www.npmjs.com/package/domhandler/v/6.0.1) | 6.0.1 | BSD-2-Clause |
+| [dompurify](https://www.npmjs.com/package/dompurify/v/3.5.2) | 3.5.2 | (MPL-2.0 OR Apache-2.0) |
+| [domutils](https://www.npmjs.com/package/domutils/v/4.1.2) | 4.1.2 | BSD-2-Clause |
 | [dunder-proto](https://www.npmjs.com/package/dunder-proto/v/1.0.1) | 1.0.1 | MIT |
 | [emoji-regex](https://www.npmjs.com/package/emoji-regex/v/8.0.0) | 8.0.0 | MIT |
 | [encoding](https://www.npmjs.com/package/encoding/v/0.1.14) | 0.1.14 | MIT |
 | [end-of-stream](https://www.npmjs.com/package/end-of-stream/v/1.4.5) | 1.4.5 | MIT |
 | [entities](https://www.npmjs.com/package/entities/v/4.5.0) | 4.5.0 | BSD-2-Clause |
+| [entities](https://www.npmjs.com/package/entities/v/9.0.0) | 9.0.0 | BSD-2-Clause |
 | [es-define-property](https://www.npmjs.com/package/es-define-property/v/1.0.1) | 1.0.1 | MIT |
 | [es-errors](https://www.npmjs.com/package/es-errors/v/1.3.0) | 1.3.0 | MIT |
 | [es-object-atoms](https://www.npmjs.com/package/es-object-atoms/v/1.1.2) | 1.1.2 | MIT |
@@ -590,7 +592,7 @@ the lockfile, then the installed `package.json`, then
 | [fast-safe-stringify](https://www.npmjs.com/package/fast-safe-stringify/v/2.1.1) | 2.1.1 | MIT |
 | [fastq](https://www.npmjs.com/package/fastq/v/1.19.0) | 1.19.0 | ISC |
 | [fdir](https://www.npmjs.com/package/fdir/v/6.5.0) | 6.5.0 | MIT |
-| [fflate](https://www.npmjs.com/package/fflate/v/0.8.3) | 0.8.3 | MIT |
+| [fflate](https://www.npmjs.com/package/fflate/v/0.8.4) | 0.8.4 | MIT |
 | [fill-range](https://www.npmjs.com/package/fill-range/v/7.1.1) | 7.1.1 | MIT |
 | [find-up](https://www.npmjs.com/package/find-up/v/4.1.0) | 4.1.0 | MIT |
 | [flat](https://www.npmjs.com/package/flat/v/5.0.2) | 5.0.2 | BSD-3-Clause |
@@ -602,7 +604,7 @@ the lockfile, then the installed `package.json`, then
 | [get-caller-file](https://www.npmjs.com/package/get-caller-file/v/2.0.5) | 2.0.5 | ISC |
 | [get-intrinsic](https://www.npmjs.com/package/get-intrinsic/v/1.3.0) | 1.3.0 | MIT |
 | [get-proto](https://www.npmjs.com/package/get-proto/v/1.0.1) | 1.0.1 | MIT |
-| [glob](https://www.npmjs.com/package/glob/v/13.0.7) | 13.0.7 | BlueOak-1.0.0 |
+| [glob](https://www.npmjs.com/package/glob/v/14.0.9) | 14.0.9 | BlueOak-1.0.0 |
 | [glob-parent](https://www.npmjs.com/package/glob-parent/v/5.1.2) | 5.1.2 | ISC |
 | [glob-parent](https://www.npmjs.com/package/glob-parent/v/6.0.2) | 6.0.2 | ISC |
 | [goober](https://www.npmjs.com/package/goober/v/2.1.16) | 2.1.16 | MIT |
@@ -648,8 +650,8 @@ the lockfile, then the installed `package.json`, then
 | [lodash](https://www.npmjs.com/package/lodash/v/4.18.1) | 4.18.1 | MIT |
 | [longest-streak](https://www.npmjs.com/package/longest-streak/v/3.1.0) | 3.1.0 | MIT |
 | [loose-envify](https://www.npmjs.com/package/loose-envify/v/1.4.0) | 1.4.0 | MIT |
-| [lru-cache](https://www.npmjs.com/package/lru-cache/v/11.5.2) | 11.5.2 | BlueOak-1.0.0 |
-| [lucide-react](https://www.npmjs.com/package/lucide-react/v/1.77.0) | 1.77.0 | ISC |
+| [lru-cache](https://www.npmjs.com/package/lru-cache/v/11.6.6) | 11.6.6 | BlueOak-1.0.0 |
+| [lucide-react](https://www.npmjs.com/package/lucide-react/v/1.95.0) | 1.95.0 | ISC |
 | [magic-string](https://www.npmjs.com/package/magic-string/v/0.30.21) | 0.30.21 | MIT |
 | [markdown-table](https://www.npmjs.com/package/markdown-table/v/3.0.4) | 3.0.4 | MIT |
 | [math-intrinsics](https://www.npmjs.com/package/math-intrinsics/v/1.1.0) | 1.1.0 | MIT |
@@ -700,7 +702,7 @@ the lockfile, then the installed `package.json`, then
 | [micromatch](https://www.npmjs.com/package/micromatch/v/4.0.8) | 4.0.8 | MIT |
 | [mime-db](https://www.npmjs.com/package/mime-db/v/1.52.0) | 1.52.0 | MIT |
 | [mime-types](https://www.npmjs.com/package/mime-types/v/2.1.35) | 2.1.35 | MIT |
-| [minimatch](https://www.npmjs.com/package/minimatch/v/10.2.6) | 10.2.6 | BlueOak-1.0.0 |
+| [minimatch](https://www.npmjs.com/package/minimatch/v/11.0.22) | 11.0.22 | BlueOak-1.0.0 |
 | [minimist](https://www.npmjs.com/package/minimist/v/1.2.8) | 1.2.8 | MIT |
 | [minipass](https://www.npmjs.com/package/minipass/v/7.1.3) | 7.1.3 | BlueOak-1.0.0 |
 | [mipd](https://www.npmjs.com/package/mipd/v/0.0.7) | 0.0.7 | MIT |
@@ -712,12 +714,12 @@ the lockfile, then the installed `package.json`, then
 | [nanoid](https://www.npmjs.com/package/nanoid/v/3.3.18) | 3.3.18 | MIT |
 | [next](https://www.npmjs.com/package/next/v/15.5.29) | 15.5.29 | MIT |
 | [normalize-path](https://www.npmjs.com/package/normalize-path/v/3.0.0) | 3.0.0 | MIT |
-| [nth-check](https://www.npmjs.com/package/nth-check/v/2.1.1) | 2.1.1 | BSD-2-Clause |
+| [nth-check](https://www.npmjs.com/package/nth-check/v/3.0.1) | 3.0.1 | BSD-2-Clause |
 | [object-assign](https://www.npmjs.com/package/object-assign/v/4.1.1) | 4.1.1 | MIT |
 | [object-hash](https://www.npmjs.com/package/object-hash/v/3.0.0) | 3.0.0 | MIT |
 | [on-exit-leak-free](https://www.npmjs.com/package/on-exit-leak-free/v/2.1.2) | 2.1.2 | MIT |
 | [once](https://www.npmjs.com/package/once/v/1.4.0) | 1.4.0 | ISC |
-| [ox](https://www.npmjs.com/package/ox/v/0.14.67) | 0.14.67 | MIT |
+| [ox](https://www.npmjs.com/package/ox/v/0.16.9) | 0.16.9 | MIT |
 | [oxc-parser](https://www.npmjs.com/package/oxc-parser/v/0.152.0) | 0.152.0 | MIT |
 | [p-limit](https://www.npmjs.com/package/p-limit/v/2.3.0) | 2.3.0 | MIT |
 | [p-locate](https://www.npmjs.com/package/p-locate/v/4.1.0) | 4.1.0 | MIT |
@@ -726,7 +728,7 @@ the lockfile, then the installed `package.json`, then
 | [parse-entities](https://www.npmjs.com/package/parse-entities/v/4.0.2) | 4.0.2 | MIT |
 | [path-exists](https://www.npmjs.com/package/path-exists/v/4.0.0) | 4.0.0 | MIT |
 | [path-parse](https://www.npmjs.com/package/path-parse/v/1.0.7) | 1.0.7 | MIT |
-| [path-scurry](https://www.npmjs.com/package/path-scurry/v/2.0.2) | 2.0.2 | BlueOak-1.0.0 |
+| [path-scurry](https://www.npmjs.com/package/path-scurry/v/3.0.3) | 3.0.3 | BlueOak-1.0.0 |
 | [pdfjs-dist](https://www.npmjs.com/package/pdfjs-dist/v/6.5.438) | 6.5.438 | Apache-2.0 |
 | [performance-now](https://www.npmjs.com/package/performance-now/v/2.1.0) | 2.1.0 | MIT |
 | [picocolors](https://www.npmjs.com/package/picocolors/v/1.1.1) | 1.1.1 | ISC |
@@ -747,7 +749,6 @@ the lockfile, then the installed `package.json`, then
 | [postcss-value-parser](https://www.npmjs.com/package/postcss-value-parser/v/4.2.0) | 4.2.0 | MIT |
 | [prop-types](https://www.npmjs.com/package/prop-types/v/15.8.1) | 15.8.1 | MIT |
 | [property-information](https://www.npmjs.com/package/property-information/v/7.1.0) | 7.1.0 | MIT |
-| [proxy-from-env](https://www.npmjs.com/package/proxy-from-env/v/2.1.0) | 2.1.0 | MIT |
 | [pump](https://www.npmjs.com/package/pump/v/3.0.4) | 3.0.4 | MIT |
 | [qrcode](https://www.npmjs.com/package/qrcode/v/1.5.4) | 1.5.4 | MIT |
 | [queue-microtask](https://www.npmjs.com/package/queue-microtask/v/1.2.3) | 1.2.3 | MIT |
@@ -757,7 +758,7 @@ the lockfile, then the installed `package.json`, then
 | [react-aria-components](https://www.npmjs.com/package/react-aria-components/v/1.21.1) | 1.21.1 | Apache-2.0 |
 | [react-chartjs-2](https://www.npmjs.com/package/react-chartjs-2/v/5.3.1) | 5.3.1 | MIT |
 | [react-dom](https://www.npmjs.com/package/react-dom/v/19.3.1) | 19.3.1 | MIT |
-| [react-error-boundary](https://www.npmjs.com/package/react-error-boundary/v/6.1.6) | 6.1.6 | MIT |
+| [react-error-boundary](https://www.npmjs.com/package/react-error-boundary/v/6.1.7) | 6.1.7 | MIT |
 | [react-hot-toast](https://www.npmjs.com/package/react-hot-toast/v/2.6.1) | 2.6.1 | MIT |
 | [react-is](https://www.npmjs.com/package/react-is/v/16.13.1) | 16.13.1 | MIT |
 | [react-markdown](https://www.npmjs.com/package/react-markdown/v/10.1.0) | 10.1.0 | MIT |
@@ -782,7 +783,7 @@ the lockfile, then the installed `package.json`, then
 | [scheduler](https://www.npmjs.com/package/scheduler/v/0.28.0) | 0.28.0 | MIT |
 | [scroll-into-view-if-needed](https://www.npmjs.com/package/scroll-into-view-if-needed/v/3.0.10) | 3.0.10 | MIT |
 | [secure-json-parse](https://www.npmjs.com/package/secure-json-parse/v/4.1.0) | 4.1.0 | BSD-3-Clause |
-| [semver](https://www.npmjs.com/package/semver/v/7.8.5) | 7.8.5 | ISC |
+| [semver](https://www.npmjs.com/package/semver/v/7.8.6) | 7.8.6 | ISC |
 | [sentry](https://www.npmjs.com/package/sentry/v/0.50.0) | 0.50.0 | FSL-1.1-Apache-2.0 |
 | [set-blocking](https://www.npmjs.com/package/set-blocking/v/2.0.0) | 2.0.0 | ISC |
 | [sharp](https://www.npmjs.com/package/sharp/v/0.35.5) | 0.35.5 | Apache-2.0 |
@@ -792,7 +793,6 @@ the lockfile, then the installed `package.json`, then
 | [space-separated-tokens](https://www.npmjs.com/package/space-separated-tokens/v/2.0.2) | 2.0.2 | MIT |
 | [split2](https://www.npmjs.com/package/split2/v/4.2.0) | 4.2.0 | ISC |
 | [stackblur-canvas](https://www.npmjs.com/package/stackblur-canvas/v/2.7.0) | 2.7.0 | MIT |
-| [stacktrace-parser](https://www.npmjs.com/package/stacktrace-parser/v/0.1.11) | 0.1.11 | MIT |
 | [string-width](https://www.npmjs.com/package/string-width/v/4.2.3) | 4.2.3 | MIT |
 | [stringify-entities](https://www.npmjs.com/package/stringify-entities/v/4.0.4) | 4.0.4 | MIT |
 | [strip-ansi](https://www.npmjs.com/package/strip-ansi/v/6.0.1) | 6.0.1 | MIT |
@@ -818,7 +818,6 @@ the lockfile, then the installed `package.json`, then
 | [trough](https://www.npmjs.com/package/trough/v/2.2.0) | 2.2.0 | MIT |
 | [ts-interface-checker](https://www.npmjs.com/package/ts-interface-checker/v/0.1.13) | 0.1.13 | Apache-2.0 |
 | [tslib](https://www.npmjs.com/package/tslib/v/2.8.1) | 2.8.1 | 0BSD |
-| [type-fest](https://www.npmjs.com/package/type-fest/v/0.7.1) | 0.7.1 | (MIT OR CC0-1.0) |
 | [unified](https://www.npmjs.com/package/unified/v/11.0.5) | 11.0.5 | MIT |
 | [unist-util-is](https://www.npmjs.com/package/unist-util-is/v/6.0.1) | 6.0.1 | MIT |
 | [unist-util-position](https://www.npmjs.com/package/unist-util-position/v/5.0.0) | 5.0.0 | MIT |
@@ -834,13 +833,13 @@ the lockfile, then the installed `package.json`, then
 | [utrie](https://www.npmjs.com/package/utrie/v/1.0.2) | 1.0.2 | MIT |
 | [vfile](https://www.npmjs.com/package/vfile/v/6.0.3) | 6.0.3 | MIT |
 | [vfile-message](https://www.npmjs.com/package/vfile-message/v/4.0.3) | 4.0.3 | MIT |
-| [viem](https://www.npmjs.com/package/viem/v/2.58.4) | 2.58.4 | MIT |
-| [wagmi](https://www.npmjs.com/package/wagmi/v/3.7.11) | 3.7.11 | MIT |
+| [viem](https://www.npmjs.com/package/viem/v/2.58.15) | 2.58.15 | MIT |
+| [wagmi](https://www.npmjs.com/package/wagmi/v/3.7.12) | 3.7.12 | MIT |
 | [web-vitals](https://www.npmjs.com/package/web-vitals/v/6.2.3) | 6.2.3 | Apache-2.0 |
 | [which-module](https://www.npmjs.com/package/which-module/v/2.0.1) | 2.0.1 | ISC |
 | [wrap-ansi](https://www.npmjs.com/package/wrap-ansi/v/6.2.0) | 6.2.0 | MIT |
 | [wrappy](https://www.npmjs.com/package/wrappy/v/1.0.2) | 1.0.2 | ISC |
-| [ws](https://www.npmjs.com/package/ws/v/8.21.0) | 8.21.0 | MIT |
+| [ws](https://www.npmjs.com/package/ws/v/8.23.4) | 8.23.4 | MIT |
 | [y18n](https://www.npmjs.com/package/y18n/v/4.0.3) | 4.0.3 | ISC |
 | [yaml](https://www.npmjs.com/package/yaml/v/2.8.4) | 2.8.4 | ISC |
 | [yargs](https://www.npmjs.com/package/yargs/v/15.4.1) | 15.4.1 | MIT |

@@ -22,7 +22,7 @@ describe("BusinessSettings — split profile/payments payloads (Stream 9 #5)", (
     expect(profileBranch).not.toBeNull();
     const body = profileBranch![1];
     expect(body).toContain("name:");
-    expect(body).toContain("logo:");
+    expect(body).toContain('"logo"');
     expect(body).toContain("business_type:");
     expect(body).not.toContain("tax_rate");
     expect(body).not.toContain("phone");

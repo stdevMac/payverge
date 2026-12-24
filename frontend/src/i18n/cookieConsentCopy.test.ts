@@ -13,6 +13,8 @@ describe("cookieConsentCopy (NEW-3)", () => {
     expect(isGuestSurfacePath("/t/ABC/menu")).toBe(true);
     expect(isGuestSurfacePath("/b/demo")).toBe(true);
     expect(isGuestSurfacePath("/scan")).toBe(true);
+    expect(isGuestSurfacePath("/guest/reset-password")).toBe(true);
+    expect(isGuestSurfacePath("/reset-password")).toBe(false);
     expect(isGuestSurfacePath("/pricing")).toBe(false);
     expect(isGuestSurfacePath("/business/register")).toBe(false);
   });

@@ -32,7 +32,8 @@ import (
 //
 //   - the signed token names a persisted quote row (QuoteID) that matches the
 //     bill, business, chain, wallet, rail and exact amount it was signed for;
-//   - the quote is still active and unexpired;
+//   - the quote was not used, and the transfer was mined while it was open
+//     (the report itself may come later: the transfer is irreversible);
 //   - the on-chain transfer carries exactly that amount (no "at least");
 //   - the transfer was mined after the quote was issued; and
 //   - the quote is consumed in the same transaction as the payment insert.
@@ -119,10 +120,13 @@ func issueGuestCryptoQuote(c *gin.Context, bill *database.Bill, settlement guest
 // quote's issue time, so the transfer-after-quote check below it uses the
 // persisted value.
 //
+// An expired quote is returned too: the caller must then require the transfer
+// to have been mined while the quote was open (requireTransferWithinQuote).
+//
 // A quote that was already consumed by this same transaction is returned with
 // ok=true so an idempotent retry reaches the settlement layer, which answers
 // "already processed" without consuming anything.
-func loadBoundGuestCryptoQuote(c *gin.Context, claims *cryptoQuoteClaims, bill *database.Bill, txHash string, now time.Time) (*database.CryptoPaymentQuote, bool) {
+func loadBoundGuestCryptoQuote(c *gin.Context, claims *cryptoQuoteClaims, bill *database.Bill, txHash string) (*database.CryptoPaymentQuote, bool) {
 	if claims.QuoteID == 0 {
 		// Signed before payer binding shipped: its amount was never reserved,
 		// so it cannot prove which transfer is this guest's. The guest
@@ -158,15 +162,89 @@ func loadBoundGuestCryptoQuote(c *gin.Context, claims *cryptoQuoteClaims, bill *
 		}
 		respondGuestCryptoQuoteUsed(c)
 		return nil, false
-	case database.CryptoPaymentQuoteStatusActive:
-		if !quote.ExpiresAt.After(now) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Payment quote expired. Please start the payment again.", "code": "crypto_quote_expired"})
-			return nil, false
-		}
+	case database.CryptoPaymentQuoteStatusActive, database.CryptoPaymentQuoteStatusExpired:
 		return quote, true
 	default:
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Payment quote expired. Please start the payment again.", "code": "crypto_quote_expired"})
 		return nil, false
+	}
+}
+
+// requireTransferWithinQuote accepts a verified transfer only if it was mined
+// while its quote was open, however late the guest reports it. The bound is
+// what keeps a late report safe: an exact amount can be reserved again after
+// its quote lapsed, so a later transfer of the same amount may be somebody
+// else's. Such a transfer is real money for this wallet all the same, so it
+// goes to the operator instead of being dropped. The returned block time (nil
+// from a verifier without block evidence) goes to the ledger, which repeats
+// the check when it consumes the quote.
+func requireTransferWithinQuote(c *gin.Context, bill *database.Bill, quote *database.CryptoPaymentQuote, txHash string, ev blockchain.USDCTransferEvidence, now time.Time) (*time.Time, bool) {
+	if ev.BlockTimestamp != 0 {
+		minedAt := time.Unix(int64(ev.BlockTimestamp), 0).UTC()
+		if quote.Status == database.CryptoPaymentQuoteStatusConsumed || quote.AcceptsTransferMinedAt(minedAt) {
+			return &minedAt, true
+		}
+	} else if quote.Status == database.CryptoPaymentQuoteStatusConsumed ||
+		(quote.Status == database.CryptoPaymentQuoteStatusActive && quote.ExpiresAt.After(now)) {
+		return nil, true
+	}
+	if respondIfGuestTransferAlreadyRecorded(c, bill, quote.ID, txHash, guestPaymentMethodUSDC) {
+		return nil, false
+	}
+	alertGuestTransferNeedsReview(c, bill, quote.ID, txHash, "quote_expired_before_transfer")
+	server.RespondWithError(c, http.StatusConflict, "crypto_transfer_review", "Your transfer was received after its payment quote expired, so staff must apply it to the bill. Do not pay again.")
+	return nil, false
+}
+
+// isFinalGuestRefusal reports a response that retrying the same report will
+// not change by itself (as opposed to 425 awaiting confirmations and 5xx).
+func isFinalGuestRefusal(status int) bool {
+	switch status {
+	case http.StatusBadRequest, http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity:
+		return true
+	}
+	return false
+}
+
+// reviewRefusedGuestTransfer raises the settlement-review alert when a report
+// that was refused before verification names a transfer that really paid one of
+// this bill's signed quotes and is not in the ledger. It never settles and
+// never changes the response. Anything it cannot prove (bad signature, another
+// bill, no such transfer, chain unreachable) is left alone, so an invented
+// hash cannot page staff.
+func (h *PaymentHandler) reviewRefusedGuestTransfer(c *gin.Context, bill *database.Bill, quoteToken, txHash string) {
+	claims, err := parseCryptoQuote(quoteToken, h.quoteSecret, time.Now())
+	if err != nil && !errors.Is(err, errQuoteExpired) {
+		return
+	}
+	provider, ok := h.verifier.(guestSettlementContractProvider)
+	if !ok || claims.QuoteID == 0 || claims.BillID != bill.ID || claims.BusinessID != bill.BusinessID ||
+		claims.PaymentMethod != guestPaymentMethodUSDC || claims.ChainID != provider.ChainID() {
+		return
+	}
+	ev, err := h.verifyGuestSettlementWithEvidence(c.Request.Context(), txHash, claims.SettlementAddr, claims.USDMicrounits, false)
+	if err != nil || ev.BlockTimestamp == 0 || transferPredatesQuote(claims, ev.BlockTimestamp) {
+		return
+	}
+	holder, err := database.FindPaymentTxHashHolder(txHash)
+	if err != nil {
+		log.Printf("refused crypto transfer %s (bill %d): ledger lookup failed: %v", txHash, bill.ID, err)
+	}
+	if holder != nil {
+		return
+	}
+	alertGuestTransferNeedsReview(c, bill, claims.QuoteID, txHash, "refused_before_settlement")
+}
+
+func alertGuestTransferNeedsReview(c *gin.Context, bill *database.Bill, quoteID uint, txHash, cause string) {
+	slog.Warn("crypto_payment_needs_review",
+		"bill_id", bill.ID, "business_id", bill.BusinessID, "quote_id", quoteID, "tx_hash", txHash, "cause", cause)
+	alertSvc := operational_alerts.NewService(database.GetDB())
+	if err := alertSvc.CreateCryptoSettlementReviewAlert(c.Request.Context(), *bill, txHash, map[string]any{
+		"quote_id": quoteID,
+		"cause":    cause,
+	}); err != nil {
+		log.Printf("failed to create crypto settlement review alert for bill %d: %v", bill.ID, err)
 	}
 }
 

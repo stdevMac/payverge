@@ -456,6 +456,10 @@ func (h *PrintJobHandlers) Reroute(c *gin.Context) {
 			c.JSON(http.StatusConflict, gin.H{"error": "job is not waiting for a printer"})
 			return
 		}
+		if errors.Is(err, print.ErrOrderCancelled) {
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+			return
+		}
 		if errors.Is(err, print.ErrNoPrinterForRole) {
 			c.JSON(http.StatusConflict, gin.H{"error": "no printer registered for role"})
 			return

@@ -129,7 +129,7 @@ var (
 )
 
 // MarketingActivity is one durable row per (business, suggestion). A row
-// transitions status (posted <-> dismissed) rather than duplicating. It is
+// transitions status (see Status) rather than duplicating. It is
 // SQL-only (defined in the genesis schema)
 // and is intentionally NOT in the AutoMigrate list.
 type MarketingActivity struct {
@@ -144,7 +144,7 @@ type MarketingActivity struct {
 	Title        string `gorm:"column:title" json:"title"`
 	TargetName   string `gorm:"column:target_name" json:"target_name"`
 	// Status: posted | dismissed | ready | approved (S2-E handoff; no schedule).
-	Status           string                     `gorm:"column:status" json:"status"`
+	Status           string                     `gorm:"column:status;check:marketing_activities_status_check,status IN ('posted','dismissed','ready','approved')" json:"status"`
 	ImageURL         string                     `gorm:"column:image_url" json:"image_url"`
 	Caption          string                     `gorm:"column:caption" json:"caption"`
 	CreativeSnapshot *MarketingCreativeSnapshot `gorm:"column:creative_snapshot;type:jsonb" json:"creative_snapshot"`
@@ -169,6 +169,7 @@ type MarketingActivityQuery struct {
 	Play        string // "", or a play key
 	From        *time.Time
 	To          *time.Time
+	ToBefore    *time.Time // exclusive upper bound, for whole-day filters
 	HandledFrom *time.Time
 	Page        int
 	PerPage     int
@@ -324,6 +325,9 @@ func (d *DB) ListMarketingActivities(q MarketingActivityQuery) ([]MarketingActiv
 	}
 	if q.To != nil {
 		base = base.Where("created_at <= ?", *q.To)
+	}
+	if q.ToBefore != nil {
+		base = base.Where("created_at < ?", *q.ToBefore)
 	}
 	if q.HandledFrom != nil {
 		base = base.Where(`(

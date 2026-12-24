@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Users, Download, Plus } from "lucide-react";
+import { AlertTriangle, Users, Download, Plus } from "lucide-react";
+import toast from "react-hot-toast";
 import type { Locale } from "@/i18n/localeRegistry";
 import {
   accountingApi,
@@ -23,6 +24,7 @@ import RowActionsMenu, { type RowActionItem } from "../shared/RowActionsMenu";
 import SegmentedTabs from "../shared/SegmentedTabs";
 import ConfirmationModal from "../modals/ConfirmationModal";
 import StatusBadge, { type StatusTone } from "./StatusBadge";
+import { accountingActionError } from "./periodLockErrors";
 import PayrollRunDetailDrawer from "./PayrollRunDetailDrawer";
 import PayrollRunFormDrawer from "./PayrollRunFormDrawer";
 import {
@@ -120,13 +122,18 @@ export default function PayrollTab({
     [start, end, page, statusFilter],
   );
 
-  const { data, isLoading, isFetching } = usePayrollRuns(
+  const { data, isLoading, isFetching, isError, refetch } = usePayrollRuns(
     businessId,
     listParams,
   );
   const markPaidMutation = useMarkPayrollRunPaid(businessId);
   const voidMutation = useVoidPayrollRun(businessId);
   const deleteMutation = useDeletePayrollRun(businessId);
+
+  const isMutating =
+    markPaidMutation.isPending ||
+    voidMutation.isPending ||
+    deleteMutation.isPending;
 
   const runs = useMemo(() => data?.runs ?? [], [data?.runs]);
   const total = data?.total ?? 0;
@@ -198,11 +205,16 @@ export default function PayrollTab({
       if (!canWrite) return [];
       if (run.status === "draft") {
         return [
-          { key: "markPaid", label: t("payrollRuns.markPaid") },
+          {
+            key: "markPaid",
+            label: t("payrollRuns.markPaid"),
+            disabled: isMutating,
+          },
           {
             key: "delete",
             label: t("payrollRuns.delete"),
             tone: "danger",
+            disabled: isMutating,
           },
         ];
       }
@@ -212,12 +224,13 @@ export default function PayrollTab({
             key: "void",
             label: t("payrollRuns.voidAction"),
             tone: "danger",
+            disabled: isMutating,
           },
         ];
       }
       return [];
     },
-    [canWrite, t],
+    [canWrite, isMutating, t],
   );
 
   const columns: DataTableColumn<PayrollRunWithCount>[] = useMemo(
@@ -359,17 +372,38 @@ export default function PayrollTab({
         </div>
 
         <div className="px-2 py-3 sm:px-4">
+          {isError ? (
+            <div className="mb-3">
+              <button
+                type="button"
+                className={accountingSecondaryButtonClass}
+                onClick={() => void refetch()}
+                disabled={isFetching}
+                data-testid="payroll-retry"
+              >
+                {t("payroll.retry")}
+              </button>
+            </div>
+          ) : null}
           <DataTable<PayrollRunWithCount>
             aria-label={t("payroll.title")}
             columns={columns}
             rows={runs}
             rowKey={(row) => row.id}
             loading={isLoading || (isFetching && runs.length === 0)}
-            emptyState={{
-              icon: Users,
-              title: t("payroll.empty.title"),
-              subtitle: t("payroll.empty.subtitle"),
-            }}
+            emptyState={
+              isError
+                ? {
+                    icon: AlertTriangle,
+                    title: t("payroll.loadError.title"),
+                    subtitle: t("payroll.loadError.subtitle"),
+                  }
+                : {
+                    icon: Users,
+                    title: t("payroll.empty.title"),
+                    subtitle: t("payroll.empty.subtitle"),
+                  }
+            }
             pagination={{
               page,
               pageSize: PAGE_SIZE,
@@ -423,18 +457,38 @@ export default function PayrollTab({
         confirmLabel={confirmCopy.confirmLabel}
         isDanger={confirmCopy.isDanger}
         onConfirm={() => {
-          if (!confirm) return;
+          if (!confirm || isMutating) return;
           const { kind, runId } = confirm;
           setConfirm(null);
+          const feedback = (done: string, failed: string) => ({
+            onSuccess: () => toast.success(done),
+            onError: (err: unknown) =>
+              toast.error(accountingActionError(err, locale, t, failed)),
+          });
           if (kind === "markPaid") {
-            markPaidMutation.mutate(runId);
+            markPaidMutation.mutate(
+              runId,
+              feedback(t("payroll.feedback.markedPaid"), t("errors.markPaid")),
+            );
             return;
           }
           if (kind === "delete") {
-            deleteMutation.mutate(runId);
+            deleteMutation.mutate(
+              runId,
+              feedback(
+                t("payroll.feedback.deleted"),
+                t("payroll.feedback.deleteFailed"),
+              ),
+            );
             return;
           }
-          voidMutation.mutate(runId);
+          voidMutation.mutate(
+            runId,
+            feedback(
+              t("payroll.feedback.voided"),
+              t("payroll.feedback.voidFailed"),
+            ),
+          );
         }}
       />
     </>

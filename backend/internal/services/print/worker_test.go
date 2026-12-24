@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/stdevmac/payverge/backend/internal/database"
 )
 
@@ -37,6 +39,7 @@ func TestRetryWorker_RetriesWithBackoff(t *testing.T) {
 
 	job := &database.PrintJob{
 		BusinessID:    business.ID,
+		PrinterID:     pushPrinter(t, db, business.ID),
 		Kind:          database.PrintJobKindBill,
 		SourceType:    "bill",
 		SourceID:      1,
@@ -118,7 +121,7 @@ func TestRetryWorker_RetriesWithBackoff(t *testing.T) {
 // mark-printed), so claiming one would churn it through
 // printing->failed_retryable->failed_permanent and lose the kitchen ticket while
 // the tab was briefly closed. A job routed to a non-browser printer, and a
-// pre-routing job with no printer, must still be claimable.
+// pre-routing job with no printer has nothing to send yet.
 func TestClaimRetryable_SkipsBrowserTransportJobs(t *testing.T) {
 	db := setupTestDB(t)
 	business := mustCreateBusiness(t, db)
@@ -178,8 +181,8 @@ func TestClaimRetryable_SkipsBrowserTransportJobs(t *testing.T) {
 	if !got[routedPush.ID] {
 		t.Errorf("server-push routed job %d was NOT claimed; the worker must still drain it", routedPush.ID)
 	}
-	if !got[unrouted.ID] {
-		t.Errorf("unrouted pending job %d (NULL printer) was NOT claimed; pre-routing rows must stay bounded by max_attempts", unrouted.ID)
+	if got[unrouted.ID] {
+		t.Errorf("job %d without a printer was claimed for sending; it must be routed first", unrouted.ID)
 	}
 
 	// The browser job must be untouched (still routed), not bumped to printing.
@@ -198,6 +201,7 @@ func TestRetryWorker_MarksPermanentFailureAfterMaxAttempts(t *testing.T) {
 
 	job := &database.PrintJob{
 		BusinessID:    business.ID,
+		PrinterID:     pushPrinter(t, db, business.ID),
 		Kind:          database.PrintJobKindBill,
 		SourceType:    "bill",
 		SourceID:      2,
@@ -239,6 +243,7 @@ func TestRetryWorker_SkipsJobsScheduledInTheFuture(t *testing.T) {
 	future := time.Now().Add(10 * time.Minute)
 	job := &database.PrintJob{
 		BusinessID:    business.ID,
+		PrinterID:     pushPrinter(t, db, business.ID),
 		Kind:          database.PrintJobKindBill,
 		SourceType:    "bill",
 		SourceID:      3,
@@ -276,6 +281,14 @@ func TestRetryWorker_StartStopIsIdempotent(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	worker.Stop()
 	worker.Stop() // no-op
+}
+
+// pushPrinter creates a printer the server sends to itself.
+func pushPrinter(t *testing.T, db *gorm.DB, businessID uint) *uint {
+	t.Helper()
+	printer := database.Printer{BusinessID: businessID, Name: "push", Role: "bill", Transport: "cloudprnt", Enabled: true}
+	requireNoErr(t, db.Create(&printer).Error)
+	return &printer.ID
 }
 
 func ptrTime(t time.Time) *time.Time { return &t }

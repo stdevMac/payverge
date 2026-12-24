@@ -100,7 +100,9 @@ func newPayPalContractWebhookDriver(t *testing.T) providerContractWebhookDriver 
 				case "/v1/oauth2/token":
 					return providerContractHTTPResponse(http.StatusOK, `{"access_token":"contract-reconciliation-token"}`), nil
 				case "/v2/checkout/orders/" + paymentID:
-					return providerContractHTTPResponse(http.StatusOK, `{"status":"COMPLETED"}`), nil
+					return providerContractHTTPResponse(http.StatusOK, fmt.Sprintf(
+						`{"status":"COMPLETED","purchase_units":[{"custom_id":"bill_%d_business_%d","payments":{"captures":[{"id":%q,"status":"COMPLETED","amount":{"value":"10.00","currency_code":"USD"}}]}}]}`,
+						billID, businessID, paymentID)), nil
 				default:
 					return nil, fmt.Errorf("unexpected PayPal reconciliation request %s", request.URL.String())
 				}

@@ -62,132 +62,115 @@ function isActivityInfiniteData(
 }
 
 /**
- * Upsert a recorded activity into every cached activity page set without
- * refetching. Matching suggestion_id rows are replaced in place; otherwise the
- * row is prepended to page 1 when the query's status filter accepts it, and
- * totals are adjusted.
+ * Bring every cached activity list in line with one recorded row, without
+ * refetching the family. Each list is judged by its own filters: the row is
+ * updated, added or removed, and the total follows.
+ *
+ * A list whose cached pages cannot settle the question is refetched on its own:
+ * date bounds are venue days the client does not resolve, and a row missing from
+ * a partly loaded list may already be counted in its total.
  */
 function patchActivityCachesWithRecord(
   qc: QueryClient,
   businessId: string,
   activity: MarketingActivity,
 ): void {
-  qc.setQueriesData<ActivityInfiniteData>(
-    { queryKey: marketingActivityKeyPrefix(businessId) },
-    (current) => {
-      if (!isActivityInfiniteData(current) || current.pages.length === 0) {
-        return current;
-      }
-      // queryKey: ["business", id, "marketing", "activity", status, play, from, to, handled_from]
-      // We cannot read the queryKey inside setQueriesData updater, so apply a
-      // conservative patch: update matching rows everywhere; prepend only when
-      // the first page already has rows of the same status or is empty with
-      // total 0; always bump totals when inserting a new suggestion_id.
-      const hasRow = current.pages.some((page) =>
-        page.activity.some(
-          (row) =>
-            row.suggestion_id === activity.suggestion_id ||
-            row.id === activity.id,
-        ),
-      );
+  const isSameRow = (row: MarketingActivity) =>
+    row.suggestion_id === activity.suggestion_id || row.id === activity.id;
 
-      if (hasRow) {
-        return {
-          ...current,
-          pages: current.pages.map((page) => ({
-            ...page,
-            activity: page.activity.map((row) =>
-              row.suggestion_id === activity.suggestion_id ||
-              row.id === activity.id
-                ? { ...row, ...activity }
-                : row,
-            ),
-          })),
-        };
-      }
+  for (const [queryKey, current] of qc.getQueriesData<ActivityInfiniteData>({
+    queryKey: marketingActivityKeyPrefix(businessId),
+  })) {
+    if (!isActivityInfiniteData(current) || current.pages.length === 0) {
+      continue;
+    }
+    const [, , , , status, play, from, to, handledFrom] =
+      queryKey as ReturnType<typeof marketingActivityKey>;
+    const belongs =
+      (!status || status === activity.status) &&
+      (!play || play === activity.play) &&
+      (!handledFrom ||
+        activity.status === "posted" ||
+        activity.status === "dismissed");
+    const cachedRows = current.pages.flatMap((page) => page.activity);
+    const isCached = cachedRows.some(isSameRow);
+    if (!isCached && !belongs) continue;
+    if (
+      !isCached &&
+      (from || to || cachedRows.length < current.pages[0].total)
+    ) {
+      void qc.invalidateQueries({ queryKey, exact: true });
+      continue;
+    }
 
-      // New row: prepend onto page 1 and increment totals on every page.
-      const [first, ...rest] = current.pages;
-      const nextFirst: MarketingActivityPage = {
-        ...first,
-        total: first.total + 1,
-        activity: [activity, ...first.activity],
-      };
-      return {
+    const totalChange = isCached ? (belongs ? 0 : -1) : 1;
+    qc.setQueriesData<ActivityInfiniteData>(
+      { queryKey, exact: true },
+      {
         ...current,
-        pages: [
-          nextFirst,
-          ...rest.map((page) => ({ ...page, total: page.total + 1 })),
-        ],
-      };
-    },
-  );
+        pages: current.pages.map((page, index) => ({
+          ...page,
+          total: Math.max(0, page.total + totalChange),
+          activity: isCached
+            ? belongs
+              ? page.activity.map((row) =>
+                  isSameRow(row) ? { ...row, ...activity } : row,
+                )
+              : page.activity.filter((row) => !isSameRow(row))
+            : index === 0
+              ? [activity, ...page.activity]
+              : page.activity,
+        })),
+      },
+    );
+  }
 }
 
 /**
- * Apply a successful restore: dismissed→posted if the row was previously
- * posted, otherwise remove a pure-dismissal row. Adjusts totals.
+ * Apply a successful restore: a previously posted row goes back to posted, a
+ * pure dismissal is deleted server-side and leaves every list.
  */
 function patchActivityCachesWithRestore(
   qc: QueryClient,
   businessId: string,
   suggestionId: string,
 ): void {
-  qc.setQueriesData<ActivityInfiniteData>(
-    { queryKey: marketingActivityKeyPrefix(businessId) },
-    (current) => {
-      if (!isActivityInfiniteData(current) || current.pages.length === 0) {
-        return current;
-      }
+  const queryKey = marketingActivityKeyPrefix(businessId);
+  const row = qc
+    .getQueriesData<ActivityInfiniteData>({ queryKey })
+    .flatMap(([, data]) =>
+      isActivityInfiniteData(data) ? data.pages.flatMap((p) => p.activity) : [],
+    )
+    .find((candidate) => candidate.suggestion_id === suggestionId);
+  if (row?.status !== "dismissed") return;
 
-      let mode: "none" | "revive" | "delete" = "none";
-      for (const page of current.pages) {
-        const row = page.activity.find((r) => r.suggestion_id === suggestionId);
-        if (!row) continue;
-        if (row.status !== "dismissed") {
-          mode = "none";
-          break;
-        }
-        mode = row.posted_at ? "revive" : "delete";
-        break;
-      }
-      if (mode === "none") return current;
+  if (row.posted_at) {
+    patchActivityCachesWithRecord(qc, businessId, {
+      ...row,
+      status: "posted",
+      dismissed_at: undefined,
+    });
+    return;
+  }
 
-      if (mode === "revive") {
-        return {
-          ...current,
-          pages: current.pages.map((page) => ({
-            ...page,
-            activity: page.activity.map((row) =>
-              row.suggestion_id === suggestionId
-                ? {
-                    ...row,
-                    status: "posted" as const,
-                    dismissed_at: undefined,
-                  }
-                : row,
-            ),
-          })),
-        };
-      }
-
-      // Pure dismissal deleted server-side — drop the row and decrement total.
-      const removedFromAny = current.pages.some((page) =>
-        page.activity.some((row) => row.suggestion_id === suggestionId),
-      );
-      if (!removedFromAny) return current;
-      return {
-        ...current,
-        pages: current.pages.map((page) => ({
-          ...page,
-          activity: page.activity.filter(
-            (row) => row.suggestion_id !== suggestionId,
-          ),
-          total: Math.max(0, page.total - 1),
-        })),
-      };
-    },
-  );
+  qc.setQueriesData<ActivityInfiniteData>({ queryKey }, (current) => {
+    if (
+      !isActivityInfiniteData(current) ||
+      !current.pages.some((page) =>
+        page.activity.some((r) => r.suggestion_id === suggestionId),
+      )
+    ) {
+      return current;
+    }
+    return {
+      ...current,
+      pages: current.pages.map((page) => ({
+        ...page,
+        activity: page.activity.filter((r) => r.suggestion_id !== suggestionId),
+        total: Math.max(0, page.total - 1),
+      })),
+    };
+  });
 }
 
 export function useMarketingActivity(

@@ -12,6 +12,9 @@ export interface NotificationBellLabels {
   title: string;
   empty: string;
   markAll: string;
+  loadError: string;
+  retry: string;
+  markAllError: string;
 }
 
 interface NotificationBellProps {

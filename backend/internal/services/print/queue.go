@@ -80,23 +80,51 @@ func (q *Queue) TransitionGuarded(ctx context.Context, id uint, want database.Pr
 }
 
 // SetPrinterAndPayload assigns a printer and HTML payload to a job and
-// transitions it to the Routed status in a single UPDATE.
-func (q *Queue) SetPrinterAndPayload(ctx context.Context, id uint, printerID uint, html string) error {
+// transitions it to the Routed status in a single UPDATE. Returns
+// ErrJobNotReroutable when the job has a printer or is not in one of the from
+// states.
+func (q *Queue) SetPrinterAndPayload(ctx context.Context, id uint, printerID uint, html string, from []database.PrintJobStatus) error {
 	res := q.db.WithContext(ctx).Model(&database.PrintJob{}).
-		Where("id = ?", id).
+		Where("id = ? AND printer_id IS NULL AND status IN ?", id, from).
 		Updates(map[string]interface{}{
 			"printer_id":   printerID,
 			"payload_html": html,
 			"status":       database.PrintJobStatusRouted,
+			"last_error":   nil,
 			"updated_at":   time.Now(),
 		})
 	if res.Error != nil {
 		return res.Error
 	}
 	if res.RowsAffected == 0 {
-		return errors.New("print job not found for routing")
+		return ErrJobNotReroutable
 	}
 	return nil
+}
+
+// WaitingForPrinter returns due jobs that never got a printer. It takes no
+// claim: routing is one guarded UPDATE, so if two workers, or a worker and the
+// request that queued the job, render the same ticket, only one of them routes
+// it.
+func (q *Queue) WaitingForPrinter(ctx context.Context, now time.Time, limit int) ([]database.PrintJob, error) {
+	var jobs []database.PrintJob
+	err := q.db.WithContext(ctx).
+		Where("status IN ? AND printer_id IS NULL", waitingForPrinter).
+		Where("(next_attempt_at IS NULL OR next_attempt_at <= ?)", now).
+		Order("next_attempt_at, id").
+		Limit(limit).
+		Find(&jobs).Error
+	return jobs, err
+}
+
+// UpdateWaiting updates a job that still waits for a printer. It reports false,
+// and changes nothing, when the job was routed or cancelled in the meantime.
+func (q *Queue) UpdateWaiting(ctx context.Context, id uint, updates map[string]interface{}) (bool, error) {
+	updates["updated_at"] = time.Now()
+	res := q.db.WithContext(ctx).Model(&database.PrintJob{}).
+		Where("id = ? AND printer_id IS NULL AND status IN ?", id, waitingForPrinter).
+		Updates(updates)
+	return res.RowsAffected > 0, res.Error
 }
 
 // ScheduleRetry bumps the attempt counter, records the failure, and schedules
@@ -166,17 +194,16 @@ func (q *Queue) ClaimRetryable(ctx context.Context, now time.Time, limit int) ([
 		// "routed" through those callbacks. If the worker claimed it, it would
 		// churn the job through printing->failed_retryable->failed_permanent
 		// while the tab was merely briefly closed, losing the kitchen ticket.
-		// Jobs with no printer yet (NULL printer_id, pre-routing) stay claimable
-		// so genuinely-orphaned pending rows are still bounded by max_attempts.
+		// Jobs with no printer yet have nothing to send: see WaitingForPrinter.
 		browserPrinterIDs := tx.Model(&database.Printer{}).
 			Select("id").
 			Where("transport = ?", "browser")
 		query := tx.Model(&database.PrintJob{}).
 			Where("status IN ?", statuses).
-			Where("(printer_id IS NULL OR printer_id NOT IN (?))", browserPrinterIDs).
+			Where("printer_id IS NOT NULL AND printer_id NOT IN (?)", browserPrinterIDs).
 			Where("(next_attempt_at IS NULL OR next_attempt_at <= ?)", now).
 			Where("attempt_count < max_attempts").
-			Order("printer_id NULLS FIRST, id ASC").
+			Order("printer_id ASC, id ASC").
 			Limit(limit)
 
 		// Best-effort row-level lock for Postgres. SQLite ignores the clause

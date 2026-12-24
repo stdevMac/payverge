@@ -33,7 +33,6 @@ var saveAssociationsAllowlist = map[string]string{
 	"internal/auth/service.go:LinkWallet":                                 "UserAuth has no association struct fields",
 	"internal/auth/service.go:issuePasswordResetToken":                    "UserAuth has no association struct fields",
 	"internal/auth/service.go:SaveAuth":                                   "UserAuth has no association struct fields",
-	"internal/auththrottle/auththrottle.go:Record":                        "AuthAttempt has no association struct fields",
 	"internal/llm/budget_store.go:RecordConsumed":                         "aiSpendReservation has no association struct fields",
 	"internal/llm/budget_store.go:RecordUnpricedConsumed":                 "aiSpendReservation has no association struct fields",
 	"internal/llm/budget_store.go:ReconcileConsumed":                      "aiDailySpend / aiSpendReservation have no association struct fields",

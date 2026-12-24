@@ -624,11 +624,54 @@ func TestGetBusinessPaymentPlugins_ExposesEnabledFirstPartyGuestPaymentProviders
 	assert.ElementsMatch(t, []string{"stripe", "paypal", "mercadopago"}, names)
 }
 
+func setTestSettlementWallet(t *testing.T, businessID uint, wallet string) {
+	t.Helper()
+	require.NoError(t, database.GetDB().Model(&database.Business{}).
+		Where("id = ?", businessID).Update("settlement_addr", wallet).Error)
+}
+
+// Without a settlement wallet a crypto quote is always refused, so clearing the
+// wallet must take the crypto rail off the guest list and leave the others.
+func TestGetBusinessPaymentPlugins_HidesCryptoWithoutSettlementWallet(t *testing.T) {
+	setupHandlerTestDB(t)
+	require.NoError(t, database.GetDB().AutoMigrate(&database.Plugin{}, &database.BusinessPlugin{}))
+	business := createTestBusiness(t)
+	for name, cfg := range map[string]map[string]interface{}{
+		"usdc_payment": {"enabled": true},
+		"paypal":       {"enabled": true, "client_id": "paypal-public-id"},
+	} {
+		plugin := &database.Plugin{Name: name, DisplayName: name, Category: database.PluginCategoryPayment, IsActive: true}
+		require.NoError(t, database.GetDB().Create(plugin).Error)
+		require.NoError(t, database.EnableBusinessPlugin(business.ID, plugin.ID, cfg))
+	}
+	list := func() []string {
+		w := performPaymentPluginsRequest(NewPluginHandlers(nil, nil), business.ID)
+		require.Equal(t, http.StatusOK, w.Code)
+		var resp struct {
+			Plugins []struct {
+				Name string `json:"name"`
+			} `json:"plugins"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		names := []string{}
+		for _, p := range resp.Plugins {
+			names = append(names, p.Name)
+		}
+		return names
+	}
+
+	setTestSettlementWallet(t, business.ID, "0x1111111111111111111111111111111111111111")
+	assert.ElementsMatch(t, []string{"paypal", "usdc_payment"}, list())
+	setTestSettlementWallet(t, business.ID, "")
+	assert.Equal(t, []string{"paypal"}, list())
+}
+
 func TestGetBusinessPaymentPlugins_ExposesEnabledCryptoPlugins(t *testing.T) {
 	setupHandlerTestDB(t)
 	require.NoError(t, database.GetDB().AutoMigrate(&database.Plugin{}, &database.BusinessPlugin{}))
 
 	business := createTestBusiness(t)
+	setTestSettlementWallet(t, business.ID, "0x1111111111111111111111111111111111111111")
 	usdcPlugin := &database.Plugin{
 		Name:        "usdc_payment",
 		DisplayName: "USDC",
@@ -682,6 +725,7 @@ func TestGetBusinessPaymentPlugins_OrdersMercadoPagoBeforeCrypto(t *testing.T) {
 	require.NoError(t, database.GetDB().AutoMigrate(&database.Plugin{}, &database.BusinessPlugin{}))
 
 	business := createTestBusiness(t)
+	setTestSettlementWallet(t, business.ID, "0x1111111111111111111111111111111111111111")
 	usdcPlugin := &database.Plugin{
 		Name:        "usdc_payment",
 		DisplayName: "USDC",
@@ -725,6 +769,7 @@ func TestGetBusinessPaymentPlugins_HidesCryptoPluginWhenConfigDisabled(t *testin
 	require.NoError(t, database.GetDB().AutoMigrate(&database.Plugin{}, &database.BusinessPlugin{}))
 
 	business := createTestBusiness(t)
+	setTestSettlementWallet(t, business.ID, "0x1111111111111111111111111111111111111111")
 	plugin := &database.Plugin{
 		Name:        "usdc_payment",
 		DisplayName: "USDC",
@@ -755,6 +800,7 @@ func TestGetBusinessPaymentPlugins_ExposesEnabledPayPal(t *testing.T) {
 	require.NoError(t, database.GetDB().AutoMigrate(&database.Plugin{}, &database.BusinessPlugin{}))
 
 	business := createTestBusiness(t)
+	setTestSettlementWallet(t, business.ID, "0x1111111111111111111111111111111111111111")
 	plugin := &database.Plugin{
 		Name:        "paypal",
 		DisplayName: "PayPal",
@@ -796,6 +842,7 @@ func TestGetBusinessPaymentPlugins_LangQueryReturnsTranslatedDisplayName(t *test
 	))
 
 	business := createTestBusiness(t)
+	setTestSettlementWallet(t, business.ID, "0x1111111111111111111111111111111111111111")
 	plugin := &database.Plugin{
 		Name:        "usdc_payment",
 		DisplayName: "USDC Payment",
@@ -859,6 +906,7 @@ func TestGetBusinessPaymentPlugins_LangQueryFallsBackToBaseLanguage(t *testing.T
 	))
 
 	business := createTestBusiness(t)
+	setTestSettlementWallet(t, business.ID, "0x1111111111111111111111111111111111111111")
 	plugin := &database.Plugin{
 		Name:        "cross_chain_payment",
 		DisplayName: "Pay with Any Token",
@@ -3118,6 +3166,7 @@ func TestGetPluginPaymentStatus_RejectsPaymentIDsFromOtherBills(t *testing.T) {
 
 func TestCreatePluginPayment_FailsWhenPaymentTrackingCannotBeStored(t *testing.T) {
 	setupHandlerTestDB(t)
+	require.NoError(t, database.GetDB().Migrator().DropTable(&database.AlternativePayment{}))
 	require.NoError(t, database.GetDB().AutoMigrate(&database.Plugin{}, &database.BusinessPlugin{}))
 
 	business := createTestBusiness(t)
@@ -3238,7 +3287,7 @@ func TestUpdateBillPaymentStatus_MarksTrackedPluginPaymentConfirmed(t *testing.T
 
 func TestHandlePayPalReturn_RedirectsToGuestBillRoute(t *testing.T) {
 	setupHandlerTestDB(t)
-	require.NoError(t, database.GetDB().AutoMigrate(&database.Table{}, &database.Bill{}))
+	require.NoError(t, database.GetDB().AutoMigrate(&database.Table{}, &database.Bill{}, &database.AlternativePayment{}))
 
 	business := createTestBusiness(t)
 	table := &database.Table{
@@ -3256,6 +3305,7 @@ func TestHandlePayPalReturn_RedirectsToGuestBillRoute(t *testing.T) {
 		Items:      "[]",
 	}
 	require.NoError(t, database.GetDB().Create(bill).Error)
+	seedPluginTracker(t, bill.ID, "paypal", "order-token-1", "paypal", database.AltPaymentStatusConfirmed)
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -3275,7 +3325,9 @@ func TestHandlePayPalReturn_RedirectsToGuestBillRoute(t *testing.T) {
 	assert.Equal(t, "paypal", location.Query().Get("method"))
 	assert.Equal(t, "order-token-1", location.Query().Get("payment_id"))
 	assert.Equal(t, "paypal", location.Query().Get("payment_method"))
-	assert.Equal(t, bill.BillNumber, location.Query().Get("bill_number"))
+	require.NotEmpty(t, bill.PublicToken)
+	assert.Equal(t, bill.PublicToken, location.Query().Get("bill_token"))
+	assert.Empty(t, location.Query().Get("bill_number"))
 }
 
 func TestHandlePayPalReturn_CapturesOrderAndSettlesBill(t *testing.T) {
@@ -3478,7 +3530,7 @@ func TestHandlePayPalReturn_SettlesTrackedSplitShareAfterCaptureIDSwap(t *testin
 	var tracker database.AlternativePayment
 	require.NoError(t, database.GetDB().Where("bill_id = ? AND participant_addr = ?", bill.ID, "CAPTURE-SPLIT-1").First(&tracker).Error)
 	require.Equal(t, database.AltPaymentStatusConfirmed, tracker.Status)
-	require.Equal(t, pluginTrackerParticipantName("paypal", &share.ID), tracker.ParticipantName)
+	require.Equal(t, pluginTrackerParticipantName("paypal", &share.ID)+"|provider_tracker_id=ORDER-SPLIT-1", tracker.ParticipantName)
 }
 
 func TestHandleMercadoPagoWebhook_SettlesTrackedSplitShareAfterTrackerIDSwap(t *testing.T) {
@@ -3674,7 +3726,7 @@ func TestGetPluginPaymentStatus_ReturnsLocalPendingForMercadoPagoTracker(t *test
 
 func TestHandlePayPalCancel_RedirectsToGuestBillRoute(t *testing.T) {
 	setupHandlerTestDB(t)
-	require.NoError(t, database.GetDB().AutoMigrate(&database.Table{}, &database.Bill{}))
+	require.NoError(t, database.GetDB().AutoMigrate(&database.Table{}, &database.Bill{}, &database.AlternativePayment{}))
 
 	business := createTestBusiness(t)
 	table := &database.Table{
@@ -3692,12 +3744,13 @@ func TestHandlePayPalCancel_RedirectsToGuestBillRoute(t *testing.T) {
 		Items:      "[]",
 	}
 	require.NoError(t, database.GetDB().Create(bill).Error)
+	seedPluginTracker(t, bill.ID, "paypal", "ORDER-CANCEL", "paypal", database.AltPaymentStatusCancelled)
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(
 		http.MethodGet,
-		fmt.Sprintf("/paypal/cancel?bill_id=%d", bill.ID),
+		fmt.Sprintf("/paypal/cancel?bill_id=%d&token=ORDER-CANCEL", bill.ID),
 		nil,
 	)
 
@@ -3709,7 +3762,9 @@ func TestHandlePayPalCancel_RedirectsToGuestBillRoute(t *testing.T) {
 	assert.Equal(t, fmt.Sprintf("/t/%s/bill", table.TableCode), location.Path)
 	assert.Equal(t, "cancelled", location.Query().Get("payment"))
 	assert.Equal(t, "paypal", location.Query().Get("method"))
-	assert.Equal(t, bill.BillNumber, location.Query().Get("bill_number"))
+	require.NotEmpty(t, bill.PublicToken)
+	assert.Equal(t, bill.PublicToken, location.Query().Get("bill_token"))
+	assert.Empty(t, location.Query().Get("bill_number"))
 }
 
 func TestHandlePaymentWebhook_SettlesTipSeparatelyAndAllowsPartialBill(t *testing.T) {
@@ -4260,12 +4315,12 @@ func TestHandlePaymentWebhook_ReversesAppliedAmountsOnRefundOrProviderReversal(t
 			// Reversal succeeded → 200 OK.
 			assert.Equal(t, http.StatusOK, w.Code)
 
-			// Bill amounts reversed to zero; status recomputed to open.
+			// Bill amounts reversed to zero; a settled bill stays settled.
 			updatedBill, _, err := database.GetBillByID(bill.ID)
 			require.NoError(t, err)
 			assert.Equal(t, int64(0), updatedBill.PaidAmount)
 			assert.Equal(t, int64(0), updatedBill.TipAmount)
-			assert.Equal(t, database.BillStatusOpen, updatedBill.Status)
+			assert.Equal(t, database.BillStatusPaid, updatedBill.Status)
 
 			// Payment row marked reversed.
 			var reloaded database.Payment

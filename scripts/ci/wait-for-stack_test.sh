@@ -186,13 +186,14 @@ else
   pass "no payverge.io production endpoints in ci.env.fixture"
 fi
 
-# All http(s) URLs and origins should be localhost / 127.0.0.1 / docker service names
+# All http(s) URLs and origins should be localhost / 127.0.0.1 / docker service
+# names, or the CI host itself (the stub RPC)
 while IFS= read -r url; do
   host_part="${url#*://}"
   host_part="${host_part%%/*}"
   host_part="${host_part%%:*}"
   case "$host_part" in
-    localhost|127.0.0.1|minio|postgres|backend|frontend)
+    localhost|127.0.0.1|host.docker.internal|minio|postgres|backend|frontend)
       ;;
     *)
       fail "non-local URL host in ci.env.fixture: ${url} (host=${host_part})"

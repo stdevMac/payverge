@@ -4,8 +4,10 @@ import { Clock, CheckCircle, XCircle, AlertCircle, Truck } from "lucide-react";
 import { Order, OrderItem, parseOrderItems } from "../../api/orders";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import OperationalAlertClaimStatus from "./operational-alerts/OperationalAlertClaimStatus";
+import { useBillCapabilities } from "@/hooks/useBillCapabilities";
 import { DATE_TIME_SHORT, formatBusinessDateTime } from "@/utils/businessTime";
 import { formatCountdownLabel } from "@/utils/formatCountdownLabel";
+import { deliveryPaymentState } from "./deliveryPaymentState";
 
 // Re-export for existing import sites / tests.
 export { formatCountdownLabel } from "@/utils/formatCountdownLabel";
@@ -94,6 +96,7 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
   compact = false,
 }) => {
   const { locale } = useSimpleLocale();
+  const { canUpdateOrders } = useBillCapabilities();
   const [showAllPending, setShowAllPending] = useState(false);
 
   // Dedupe by order id in a SINGLE Map pass (was O(n²): Array.findIndex inside
@@ -355,24 +358,13 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
                 )}
 
                 {(() => {
-                  const deliveryStatus = order.delivery?.delivery_status;
                   const expiresAt = order.delivery?.payment_expires_at;
-                  const expiresMs = expiresAt
-                    ? new Date(expiresAt).getTime()
-                    : NaN;
-                  const awaitingPayment =
-                    deliveryStatus === "confirmed" &&
-                    !!expiresAt &&
-                    Number.isFinite(expiresMs) &&
-                    expiresMs > Date.now();
-                  // confirmed + past expiry: Accept is invalid (backend only
-                  // accepts delivery.status === pending). Keep Cancel so the
-                  // card is never a dead end while the sweeper catches up.
-                  const paymentExpired =
-                    deliveryStatus === "confirmed" &&
-                    !!expiresAt &&
-                    Number.isFinite(expiresMs) &&
-                    expiresMs <= Date.now();
+                  // Expired: Accept is invalid (backend only accepts
+                  // delivery.status === pending). Keep Cancel so the card is
+                  // never a dead end while the sweeper catches up.
+                  const paymentState = deliveryPaymentState(order, Date.now());
+                  const awaitingPayment = paymentState === "awaiting";
+                  const paymentExpired = paymentState === "expired";
                   const showApprove = !awaitingPayment && !paymentExpired;
 
                   return (
@@ -393,6 +385,7 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
                           )}
                         </div>
                       )}
+                      {canUpdateOrders ? (
                       <div className="flex gap-2">
                         {showApprove && (
                           <Button
@@ -418,6 +411,7 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
                           {tString("cancelOrder")}
                         </Button>
                       </div>
+                      ) : null}
                     </div>
                   );
                 })()}

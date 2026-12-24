@@ -101,6 +101,11 @@ func renderReceiptPDFWithCompression(receipt database.FiscalReceipt, business da
 		pdf.Ln(2)
 		writeTransparencyLegend(pdf, tr, contentWidth, vat)
 	}
+	if display.RequiresMonotributoCreditLegend(receipt.ReceiptType, deref(receipt.CustomerTaxCondition)) {
+		pdf.Ln(2)
+		pdf.SetFont("Helvetica", "", 9)
+		pdf.MultiCell(contentWidth, 5, tr(display.MonotributoCreditLegend), "", "L", false)
+	}
 	pdf.Ln(3)
 
 	// --- CAE block ---
@@ -152,10 +157,14 @@ func receiptTitle(receiptType string) string { return display.ReceiptTitle(recei
 
 // receiptNumberDisplay renders the AFIP "0003-00000043" form when both the point
 // of sale and receipt number are available, otherwise the receipt number alone.
+// The point of sale is the one that issued the receipt, not the current setting.
 func receiptNumberDisplay(receipt database.FiscalReceipt, settings database.BusinessFiscalSettings) string {
 	number := strings.TrimSpace(deref(receipt.ReceiptNumber))
 	if number == "" {
 		return "—"
+	}
+	if pos, ok := display.IssuedPointOfSale(deref(receipt.ProviderReceiptID), number); ok {
+		return fmt.Sprintf("%04d-%s", pos, number)
 	}
 	if settings.PointOfSale != nil {
 		return fmt.Sprintf("%04d-%s", *settings.PointOfSale, number)
@@ -206,7 +215,8 @@ func writeCustomerBlock(pdf *fpdf.Fpdf, tr func(string) string, width float64, r
 	docType := strings.TrimSpace(deref(receipt.CustomerDocType))
 	docNumber := strings.TrimSpace(deref(receipt.CustomerDocNumber))
 	name := strings.TrimSpace(deref(receipt.CustomerName))
-	cond := strings.TrimSpace(deref(receipt.CustomerTaxCondition))
+	hasCUIT := strings.EqualFold(docType, "CUIT") || strings.EqualFold(docType, "CUIL")
+	cond := display.DeclaredTaxCondition(receipt.ReceiptType, strings.TrimSpace(deref(receipt.CustomerTaxCondition)), hasCUIT)
 
 	if name != "" {
 		writeLabeled(pdf, tr, width, "Razon social", name)

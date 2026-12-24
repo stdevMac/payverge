@@ -101,6 +101,8 @@ func TestGuardNamedAccountActionsAreRefused(t *testing.T) {
 		{http.MethodPost, biz + "/fiscal/settings", "ARCA"},
 		{http.MethodPost, "/api/v1/admin/users/:id/role", "platform users"},
 		{http.MethodPost, "/api/v1/crm/register", "creating customer accounts"},
+		{http.MethodPost, "/api/v1/crm/password/reset-request", "changing passwords"},
+		{http.MethodPost, "/api/v1/crm/password/reset", "changing passwords"},
 		{http.MethodPut, biz + "/gallery-images", "gallery images"},
 		{http.MethodPost, biz + "/uploads/logo", "Uploads are disabled"},
 		{http.MethodPut, biz + "/google", "Google Business"},

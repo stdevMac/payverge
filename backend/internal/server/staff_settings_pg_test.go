@@ -51,6 +51,7 @@ func TestManagerUpdatesOperatingHours_PostgresIntegration(t *testing.T) {
 	require.NoError(t, gormDB.AutoMigrate(
 		&database.Business{},
 		&database.Staff{},
+		&database.StaffPermissionDeny{},
 		&database.BusinessOperatingHours{},
 	), "automigrate operating-hours tables")
 	useIntegrationSessionStore(t, gormDB)
@@ -157,7 +158,8 @@ func TestUpdateBusiness_StripsWalletForStaff_PostgresIntegration(t *testing.T) {
 	require.NoError(t, gormDB.AutoMigrate(
 		&database.Business{},
 		&database.Staff{},
-	), "automigrate business+staff")
+		&database.StaffPermissionDeny{},
+	), "automigrate business+staff tables")
 	useIntegrationSessionStore(t, gormDB)
 
 	bizID := time.Now().UnixNano()

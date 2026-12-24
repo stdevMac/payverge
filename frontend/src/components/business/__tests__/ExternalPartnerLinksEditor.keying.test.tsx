@@ -1,9 +1,11 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import ExternalPartnerLinksEditor, {
   type ExternalPartnerLink,
 } from "@/components/business/ExternalPartnerLinksEditor";
+
+import { uploadFile } from "@/api/uploads";
 
 jest.mock("@/api/uploads", () => ({ uploadFile: jest.fn() }));
 
@@ -21,6 +23,10 @@ const labels = {
   uploadIcon: "Upload",
   removeProvider: "Remove",
   maxReached: "Max {max}",
+  nameRequired: "Name required",
+  urlInvalid: "Bad URL",
+  urlWrongProvider: "Not a {provider} link",
+  iconRequired: "Icon required",
 };
 
 function Harness({ initial }: { initial: ExternalPartnerLink[] }) {
@@ -75,5 +81,36 @@ describe("ExternalPartnerLinksEditor — stable row keys", () => {
     // so transient UI state (focus / IME / upload target) would attach wrong.
     expect(remaining[1]).toBe(thirdRowNode);
     expect(remaining).not.toContain(rows[1]); // the removed middle node is gone
+  });
+});
+
+describe("ExternalPartnerLinksEditor — edits during an icon upload", () => {
+  it("patches only the icon of its own row, wherever that row is now", async () => {
+    let finish!: (v: { location: string }) => void;
+    (uploadFile as jest.Mock).mockReturnValue(new Promise((r) => (finish = r)));
+    const { container } = render(
+      <Harness
+        initial={[
+          { name: "First", url: "https://a.test", icon_url: "https://i/a.png" },
+          { name: "Second", url: "https://b.test", icon_url: "https://i/b.png" },
+          { name: "Third", url: "https://c.test", icon_url: "https://i/c.png" },
+        ]}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: "Upload" })[1]);
+    fireEvent.change(container.querySelector('input[type="file"]')!, {
+      target: { files: [new File(["x"], "i.png", { type: "image/png" })] },
+    });
+
+    fireEvent.change(screen.getAllByLabelText("URL")[2], {
+      target: { value: "https://edited.test" },
+    });
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
+    await act(async () => finish({ location: "https://i/new.png" }));
+
+    const values = (label: string) =>
+      (screen.getAllByLabelText(label) as HTMLInputElement[]).map((i) => i.value);
+    expect(values("URL")).toEqual(["https://b.test", "https://edited.test"]);
+    expect(values("Icon URL")).toEqual(["https://i/new.png", "https://i/c.png"]);
   });
 });

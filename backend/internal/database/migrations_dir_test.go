@@ -14,7 +14,7 @@ import (
 
 // migrationsDir returns the absolute path to backend/migrations, resolved from
 // this test file's location so it is independent of the test working directory.
-func migrationsDir(t *testing.T) string {
+func migrationsDir(t testing.TB) string {
 	t.Helper()
 	_, thisFile, _, ok := runtime.Caller(0)
 	require.True(t, ok, "runtime.Caller failed")
@@ -27,7 +27,7 @@ func migrationsDir(t *testing.T) string {
 // genesis baseline, then any pending numbered migrations. Tests that exercise
 // SQL-only invariants (partial unique indexes, CHECKs, triggers) run against
 // it instead of hand-built tables.
-func startGenesisPostgres(t *testing.T) *testperf.Pg {
+func startGenesisPostgres(t testing.TB) *testperf.Pg {
 	t.Helper()
 	ctx := context.Background()
 	pg, err := testperf.StartIsolatedPostgres(ctx)
@@ -44,7 +44,7 @@ func startGenesisPostgres(t *testing.T) *testperf.Pg {
 
 // seedGenesisBusiness inserts a minimal business so rows with a business FK
 // can be created on a genesis database.
-func seedGenesisBusiness(t *testing.T, gdb *gorm.DB, slug string) uint {
+func seedGenesisBusiness(t testing.TB, gdb *gorm.DB, slug string) uint {
 	t.Helper()
 	business := Business{
 		BusinessId:   slug,

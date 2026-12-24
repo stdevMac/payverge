@@ -107,7 +107,6 @@ export function ReservationTablePicker({
     return (
       <Button
         key={option.id}
-        aria-label={`${option.name}, ${status}`}
         color={pendingSelection === option.id ? "primary" : "default"}
         variant={pendingSelection === option.id ? "solid" : "bordered"}
         isDisabled={

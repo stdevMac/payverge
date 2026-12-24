@@ -423,7 +423,7 @@ export default function DeliveryAvailableCard({
             style={{
               background: `linear-gradient(135deg, ${designSettings.primary_color}, ${designSettings.secondary_color})`,
             }}
-            endContent={<ChevronRight className="w-5 h-5 shrink-0" />}
+            endContent={<ChevronRight className="w-5 h-5 shrink-0 rtl:rotate-180" />}
             onPress={() => setShowOrderModal(true)}
           >
             <span className="max-w-full whitespace-normal break-words text-center leading-snug line-clamp-2">

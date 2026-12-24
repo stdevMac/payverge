@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Button, Chip, Select, SelectItem, useDisclosure } from "@nextui-org/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button, Chip, SelectItem, useDisclosure } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import {
   Printer as PrinterIcon,
   RefreshCw,
@@ -43,9 +44,12 @@ import { useBrowserPrintStation } from "./useBrowserPrintStation";
 interface Props {
   businessId: number;
   printers: Printer[];
+  /** Effective staff permissions; null (the owner) allows every action. */
+  permissions?: readonly string[] | null;
 }
 
 const PAGE_SIZE = 20;
+const REFRESH_MS = 30_000;
 
 /** L3-45: age via humanizeDurationMinutes; tone via elapsedUrgency. */
 export function printJobAgeMinutes(iso: string, nowMs: number): number {
@@ -148,10 +152,30 @@ function canReprint(job: PrintJob): boolean {
   );
 }
 
+/**
+ * Printer roles that take a job kind, mirroring the backend router: kitchen and
+ * bar stand in for each other, bills and receipts only go to a bill printer.
+ */
+function rolesForKind(kind: PrintJob["kind"]): readonly string[] {
+  return kind === "bill" || kind === "receipt" ? ["bill"] : ["kitchen", "bar"];
+}
+
+/** Permission the backend requires to print, reprint or reroute a job kind. */
+function permissionForKind(kind: PrintJob["kind"]): string {
+  if (kind === "bill") return "print:bill";
+  if (kind === "receipt") return "print:receipt";
+  return "orders:kitchen";
+}
+
 function isUnassignedJob(job: PrintJob): boolean {
+  if (job.printer_id != null) return false;
+  if (job.status === "pending" || job.status === "failed_retryable") return true;
+  // A bill or receipt that failed for good has Reprint; a kitchen ticket can
+  // only still be sent to a printer.
   return (
-    job.printer_id == null &&
-    (job.status === "pending" || job.status === "failed_retryable")
+    job.status === "failed_permanent" &&
+    job.kind !== "bill" &&
+    job.kind !== "receipt"
   );
 }
 
@@ -161,7 +185,14 @@ function dayKey(iso: string): string {
   return localDateKey(date);
 }
 
-export default function RecentPrintJobs({ businessId, printers }: Props) {
+export default function RecentPrintJobs({
+  businessId,
+  printers,
+  permissions = null,
+}: Props) {
+  const allows = (permission: string) =>
+    permissions === null || permissions.includes(permission);
+  const canManagePrinters = allows("printers:write");
   const { locale } = useSimpleLocale();
   const t = useCallback(
     (key: string, params?: Record<string, string | number>): string => {
@@ -188,10 +219,6 @@ export default function RecentPrintJobs({ businessId, printers }: Props) {
 
   const { printerId: stationPrinterId } = useBrowserPrintStation(businessId);
 
-  const hasBillPrinter = printers.some(
-    (printer) => printer.enabled && printer.role === "bill",
-  );
-
   const [jobs, setJobs] = useState<PrintJob[] | null>(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
@@ -208,8 +235,11 @@ export default function RecentPrintJobs({ businessId, printers }: Props) {
     onOpenChange: onCancelOpenChange,
   } = useDisclosure();
 
+  // Only the newest request may write: a slow poll must not overwrite the
+  // result of a filter or page change made after it started.
+  const requestSeqRef = useRef(0);
   const load = useCallback(async () => {
-    setError(null);
+    const seq = ++requestSeqRef.current;
     try {
       const query: Parameters<typeof fetchJobs>[1] = {
         limit: PAGE_SIZE,
@@ -218,16 +248,23 @@ export default function RecentPrintJobs({ businessId, printers }: Props) {
       if (statusFilter !== "all") query.status = statusFilter;
       if (kindFilter !== "all") query.kind = kindFilter;
       const { items, total: nextTotal } = await fetchJobs(businessId, query);
+      if (seq !== requestSeqRef.current) return;
+      setError(null);
       setJobs(items);
       setTotal(typeof nextTotal === "number" ? nextTotal : items.length);
       setNowMs(Date.now());
     } catch (e) {
+      if (seq !== requestSeqRef.current) return;
       setError((e as Error).message);
     }
   }, [businessId, kindFilter, page, statusFilter]);
 
   useEffect(() => {
     void load();
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "hidden") void load();
+    }, REFRESH_MS);
+    return () => clearInterval(timer);
   }, [load]);
 
   useEffect(() => {
@@ -402,8 +439,7 @@ export default function RecentPrintJobs({ businessId, printers }: Props) {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <Select
-          aria-label={t("jobs.filterStatus")}
+        <LabelledSelect
           label={t("jobs.filterStatus")}
           size="sm"
           selectedKeys={new Set([statusFilter])}
@@ -428,9 +464,8 @@ export default function RecentPrintJobs({ businessId, printers }: Props) {
             {t("status.failedPermanent")}
           </SelectItem>
           <SelectItem key="cancelled">{t("status.cancelled")}</SelectItem>
-        </Select>
-        <Select
-          aria-label={t("jobs.filterKind")}
+        </LabelledSelect>
+        <LabelledSelect
           label={t("jobs.filterKind")}
           size="sm"
           selectedKeys={new Set([kindFilter])}
@@ -444,7 +479,9 @@ export default function RecentPrintJobs({ businessId, printers }: Props) {
           <SelectItem key="bill">{t("kindLabels.bill")}</SelectItem>
           <SelectItem key="kitchen">{t("kindLabels.kitchen")}</SelectItem>
           <SelectItem key="bar">{t("kindLabels.bar")}</SelectItem>
-        </Select>
+          <SelectItem key="void">{t("kindLabels.void")}</SelectItem>
+          <SelectItem key="modify">{t("kindLabels.modify")}</SelectItem>
+        </LabelledSelect>
       </div>
 
       {staleUnarmedPrinterNames.length > 0 && (
@@ -459,12 +496,20 @@ export default function RecentPrintJobs({ businessId, printers }: Props) {
         </div>
       )}
 
-      {(error || actionError) && (
+      {error && (
         <div
           role="alert"
           className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
         >
-          {t("loadError", { error: error ?? actionError ?? "" })}
+          {t("jobs.loadError", { error })}
+        </div>
+      )}
+      {actionError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+        >
+          {t("actionError", { error: actionError })}
         </div>
       )}
 
@@ -497,6 +542,12 @@ export default function RecentPrintJobs({ businessId, printers }: Props) {
                 {group.jobs.map((job) => {
                   const statusKey = formatPrintJobStatus(job.status);
                   const unassigned = isUnassignedJob(job);
+                  const hasPrinterForJob = printers.some(
+                    (printer) =>
+                      printer.enabled &&
+                      rolesForKind(job.kind).includes(printer.role),
+                  );
+                  const canPrintKind = allows(permissionForKind(job.kind));
                   const staleQueued = isStaleQueuedJob(
                     job,
                     browserPrinterIds,
@@ -557,9 +608,10 @@ export default function RecentPrintJobs({ businessId, printers }: Props) {
                             {printJobAgeLabel(job.created_at, nowMs)}
                           </Chip>
                         </div>
-                        {unassigned ? (
+                        {unassigned &&
+                        (hasPrinterForJob ? canPrintKind : canManagePrinters) ? (
                           <p className="text-sm text-amber-800">
-                            {hasBillPrinter
+                            {hasPrinterForJob
                               ? t("jobs.unassignedRecoveryHint")
                               : t("jobs.unassignedAddPrinterHint")}
                           </p>
@@ -571,7 +623,7 @@ export default function RecentPrintJobs({ businessId, printers }: Props) {
                         ) : null}
                       </div>
                       <div className="flex flex-wrap gap-2 sm:justify-end">
-                        {unassigned && hasBillPrinter ? (
+                        {unassigned && hasPrinterForJob && canPrintKind ? (
                           <Button
                             size="sm"
                             color="primary"
@@ -586,7 +638,7 @@ export default function RecentPrintJobs({ businessId, printers }: Props) {
                             {t("jobs.assignPrinter")}
                           </Button>
                         ) : null}
-                        {unassigned && !hasBillPrinter ? (
+                        {unassigned && !hasPrinterForJob && canManagePrinters ? (
                           <Button
                             size="sm"
                             variant="bordered"
@@ -601,7 +653,7 @@ export default function RecentPrintJobs({ businessId, printers }: Props) {
                             {t("jobs.addPrinterCta")}
                           </Button>
                         ) : null}
-                        {canCancel(job.status) && (
+                        {canManagePrinters && canCancel(job.status) && (
                           <Button
                             size="sm"
                             variant="flat"
@@ -619,7 +671,7 @@ export default function RecentPrintJobs({ businessId, printers }: Props) {
                             {t("jobs.cancel")}
                           </Button>
                         )}
-                        {canReprint(job) && (
+                        {canPrintKind && canReprint(job) && (
                           <Button
                             size="sm"
                             variant="flat"

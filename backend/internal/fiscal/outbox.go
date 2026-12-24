@@ -34,7 +34,7 @@ import (
 // success condition, so it is swallowed as a no-op rather than allowed to
 // abort the settlement.
 func EnqueueIssueJobInTx(tx *gorm.DB, bill *database.Bill, paymentID, alternativePaymentID *uint, actor string) error {
-	if bill == nil || bill.Status != database.BillStatusPaid || bill.PaidAmount <= 0 {
+	if bill == nil || bill.Status != database.BillStatusPaid || bill.PaidAmount <= 0 || nothingSold(*bill) {
 		return nil
 	}
 	enabled, controlErr := automaticFiscalEnabled(context.Background(), tx)
@@ -85,7 +85,9 @@ func EnqueueIssueJobInTx(tx *gorm.DB, bill *database.Bill, paymentID, alternativ
 // reversal because the process crashed before a post-commit enqueue.
 //
 // When the original issue receipt is not authorized yet, the existing deferred
-// credit-note path is used. Fiscal-off businesses remain a no-op. Any database
+// credit-note path is used. The amount is limited as for refunds in the app
+// (RefundCreditCents), so tx must already have the refund on the bill.
+// Fiscal-off businesses remain a no-op. Any database
 // failure is returned so the ledger transaction rolls back and the already
 // verified on-chain transaction is reconciled on the next worker tick without
 // sending money again.
@@ -98,7 +100,7 @@ func EnqueueRefundCreditNoteInTx(tx *gorm.DB, bill *database.Bill, payment *data
 	}
 
 	var receipt database.FiscalReceipt
-	err := tx.Select("id", "status", "total_amount_cents").
+	err := tx.Select("id", "business_id", "bill_id", "status", "total_amount_cents").
 		Where("bill_id = ? AND business_id = ? AND action = ? AND status IN ?",
 			bill.ID, bill.BusinessID, ActionIssueReceipt,
 			[]database.FiscalStatus{database.FiscalStatusAuthorized, database.FiscalStatusCredited}).
@@ -111,60 +113,36 @@ func EnqueueRefundCreditNoteInTx(tx *gorm.DB, bill *database.Bill, payment *data
 	if err != nil {
 		return fmt.Errorf("load authorized fiscal receipt for refund: %w", err)
 	}
-	if receipt.Status == database.FiscalStatusCredited {
-		return recordRefundFiscalSkipInTx(tx, bill, payment, &receipt, actor,
-			"original fiscal receipt was already fully credited; no duplicate credit note was enqueued")
-	}
-	if err := svc.IssueCreditNote(context.Background(), bill.BusinessID, receipt.ID, payment.Amount, discriminator, "refund", actor); err != nil {
-		if errors.Is(err, ErrCreditNoteExceedsReceipt) {
-			fullyCredited, sumErr := fiscalReceiptFullyCreditedInTx(tx, &receipt)
-			if sumErr != nil {
-				return fmt.Errorf("check existing fiscal credits for refund: %w", sumErr)
-			}
-			if fullyCredited {
-				return recordRefundFiscalSkipInTx(tx, bill, payment, &receipt, actor,
-					"original fiscal receipt was already fully credited; no duplicate credit note was enqueued")
-			}
+	// The USDC already left, so the refund must reach the books whatever was
+	// credited before: credit what the invoice still has above the bill.
+	amountCents := int64(0)
+	if receipt.Status == database.FiscalStatusAuthorized {
+		if amountCents, err = svc.RefundCreditCents(context.Background(), receipt, payment.Amount); err != nil {
+			return fmt.Errorf("compute fiscal credit for refund: %w", err)
 		}
+	}
+	if amountCents == 0 {
+		return RecordRefundFiscalSkip(tx, &receipt, actor, map[string]interface{}{
+			"bill_id":    bill.ID,
+			"payment_id": payment.ID,
+		})
+	}
+	if err := svc.IssueCreditNote(context.Background(), bill.BusinessID, receipt.ID, amountCents, discriminator, "refund", actor); err != nil {
 		return fmt.Errorf("enqueue fiscal credit note for refund: %w", err)
 	}
 	return nil
 }
 
-func fiscalReceiptFullyCreditedInTx(tx *gorm.DB, receipt *database.FiscalReceipt) (bool, error) {
-	if receipt == nil || receipt.TotalAmountCents <= 0 {
-		return false, nil
-	}
-	var jobs []database.FiscalJob
-	if err := tx.Select("credit_amount_cents").
-		Where("receipt_id = ? AND action = ? AND status <> ? AND status <> ?",
-			receipt.ID, ActionCreditNote, database.FiscalStatusFailedPermanent, database.FiscalStatusRejected).
-		Find(&jobs).Error; err != nil {
-		return false, err
-	}
-	credited := int64(0)
-	for _, job := range jobs {
-		if job.CreditAmountCents == nil {
-			credited += receipt.TotalAmountCents
-		} else {
-			credited += *job.CreditAmountCents
-		}
-	}
-	return credited >= receipt.TotalAmountCents, nil
-}
-
-func recordRefundFiscalSkipInTx(tx *gorm.DB, bill *database.Bill, payment *database.Payment, receipt *database.FiscalReceipt, actor, message string) error {
+// RecordRefundFiscalSkip audits a refund that needed no credit note.
+func RecordRefundFiscalSkip(tx *gorm.DB, receipt *database.FiscalReceipt, actor string, metadata map[string]interface{}) error {
 	receiptID := receipt.ID
 	return tx.Create(&database.FiscalAuditEvent{
-		BusinessID: bill.BusinessID,
+		BusinessID: receipt.BusinessID,
 		ReceiptID:  &receiptID,
 		Actor:      defaultActor(actor),
 		EventType:  "refund_credit_note_not_enqueued",
-		Message:    message,
-		Metadata: map[string]interface{}{
-			"bill_id":    bill.ID,
-			"payment_id": payment.ID,
-		},
+		Message:    "original fiscal receipt was already fully credited, or does not exceed what the bill still holds; no credit note was enqueued",
+		Metadata:   metadata,
 	}).Error
 }
 

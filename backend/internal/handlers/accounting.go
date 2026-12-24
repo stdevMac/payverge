@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -61,9 +63,35 @@ type CreatePayrollLineItemRequest struct {
 	Notes           string  `json:"notes"`
 }
 
+// payrollDate is a payroll period bound: a calendar date, not an instant. It
+// accepts YYYY-MM-DD (what the dashboard's date inputs send) and RFC3339, and
+// keeps the date as written at UTC midnight, which is the form the overlap and
+// period-lock checks compare.
+type payrollDate struct{ time.Time }
+
+func (d *payrollDate) UnmarshalJSON(raw []byte) error {
+	var value string
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return errors.New("payroll period dates must be YYYY-MM-DD strings")
+	}
+	value = strings.TrimSpace(value)
+	if value == "" {
+		d.Time = time.Time{}
+		return nil
+	}
+	parsed, err := time.Parse(time.DateOnly, value)
+	if err != nil {
+		if parsed, err = time.Parse(time.RFC3339, value); err != nil {
+			return fmt.Errorf("invalid payroll period date %q: use YYYY-MM-DD", value)
+		}
+	}
+	d.Time = time.Date(parsed.Year(), parsed.Month(), parsed.Day(), 0, 0, 0, 0, time.UTC)
+	return nil
+}
+
 type CreatePayrollRunRequest struct {
-	PeriodStart time.Time                      `json:"period_start" binding:"required"`
-	PeriodEnd   time.Time                      `json:"period_end" binding:"required"`
+	PeriodStart payrollDate                    `json:"period_start"`
+	PeriodEnd   payrollDate                    `json:"period_end"`
 	Notes       string                         `json:"notes"`
 	LineItems   []CreatePayrollLineItemRequest `json:"line_items" binding:"required"`
 }
@@ -133,13 +161,13 @@ func parseDateRange(c *gin.Context, business *database.Business) (time.Time, tim
 		return time.Time{}, time.Time{}, false
 	}
 
-	start, err := time.ParseInLocation("2006-01-02", startStr, loc)
+	start, err := reporting.ParseDay(startStr, loc)
 	if err != nil {
 		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidDateRange, "Invalid start date")
 		return time.Time{}, time.Time{}, false
 	}
 
-	end, err := time.ParseInLocation("2006-01-02", endStr, loc)
+	end, err := reporting.ParseDay(endStr, loc)
 	if err != nil {
 		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidDateRange, "Invalid end date")
 		return time.Time{}, time.Time{}, false
@@ -161,7 +189,7 @@ func parseDateRange(c *gin.Context, business *database.Business) (time.Time, tim
 
 	// End boundary is exclusive: add one day in the same timezone so DST
 	// transitions produce the correct wall-clock "next midnight".
-	return start.UTC(), end.AddDate(0, 0, 1).UTC(), true
+	return start.UTC(), reporting.AddDays(end, 1).UTC(), true
 }
 
 func actorIDs(c *gin.Context) (*uint, *uint) {
@@ -438,7 +466,7 @@ func (h *AccountingHandler) GetLaborCost(c *gin.Context) {
 	}
 
 	laborCalc := labor.NewCalculator(h.db, an, an)
-	rep, err := laborCalc.AnalyzeWindow(businessID, win.Start, win.End, win.Label)
+	rep, err := laborCalc.AnalyzeWindow(businessID, win.Start, win.End, win.Label, loc)
 	if err != nil {
 		if errors.Is(err, labor.ErrUnsupportedPeriod) {
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, err.Error())
@@ -749,7 +777,6 @@ func (h *AccountingHandler) ListPayrollRuns(c *gin.Context) {
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid start date")
 			return
 		}
-		start = start.UTC()
 		startDate = &start
 	}
 
@@ -760,7 +787,7 @@ func (h *AccountingHandler) ListPayrollRuns(c *gin.Context) {
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid end date")
 			return
 		}
-		end = end.AddDate(0, 0, 1).UTC()
+		end = end.AddDate(0, 0, 1)
 		endDate = &end
 	}
 
@@ -806,9 +833,13 @@ func (h *AccountingHandler) CreatePayrollRun(c *gin.Context) {
 		server.RespondBindError(c, err)
 		return
 	}
+	if req.PeriodStart.IsZero() || req.PeriodEnd.IsZero() {
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "period_start and period_end are required")
+		return
+	}
 	// Period lock gates on the run's period end (Wave 5).
 	// period_end is a calendar date, not an instant: compare it as-is.
-	if err := accounting.CheckDateUnlocked(h.db.GetGorm(), businessID, req.PeriodEnd); err != nil {
+	if err := accounting.CheckDateUnlocked(h.db.GetGorm(), businessID, req.PeriodEnd.Time); err != nil {
 		if respondPeriodLocked(c, err) {
 			return
 		}
@@ -830,8 +861,8 @@ func (h *AccountingHandler) CreatePayrollRun(c *gin.Context) {
 	userID, staffID := actorIDs(c)
 	run, err := h.accounting.CreatePayrollRun(accounting.CreatePayrollRunInput{
 		BusinessID:       businessID,
-		PeriodStart:      req.PeriodStart,
-		PeriodEnd:        req.PeriodEnd,
+		PeriodStart:      req.PeriodStart.Time,
+		PeriodEnd:        req.PeriodEnd.Time,
 		Notes:            req.Notes,
 		LineItems:        lineItems,
 		CreatedByUserID:  userID,

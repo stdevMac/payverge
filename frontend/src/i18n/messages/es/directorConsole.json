@@ -19,7 +19,9 @@
     "pulseToday": "Hoy hasta ahora: {revenue} cobrado en {orders} cuentas cerradas (ticket promedio {avgTicket}).",
     "pulseRemaining": "{remaining} restante en cuentas abiertas.",
     "asOf": "a las {time}",
-    "openAnalytics": "Abrir analítica"
+    "openAnalytics": "Abrir analítica",
+    "loadFailed": "No pudimos cargar tu resumen.",
+    "retry": "Reintentar"
   },
   "honesty": {
     "notEnoughData": "No hay datos suficientes",

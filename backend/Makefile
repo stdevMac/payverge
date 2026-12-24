@@ -3,7 +3,7 @@
 # Lint baseline. Set LINT_BASE= for the full report.
 LINT_BASE ?= origin/main
 
-.PHONY: test test-docker test-coverage test-unit test-integration clean build run help quick-test
+.PHONY: test test-docker test-coverage test-unit test-integration clean build run dev-db run-dev help quick-test
 
 # Default target
 help:
@@ -18,7 +18,9 @@ help:
 	@echo "  test-middleware - Run middleware tests only"
 	@echo "  test-auth      - Run authentication tests only"
 	@echo "  build          - Build the application"
-	@echo "  run            - Run the application"
+	@echo "  dev-db         - Start PostgreSQL in Docker on 127.0.0.1:$(DEV_DB_PORT), for run-dev"
+	@echo "  run-dev        - Run the application on dev-db with development defaults"
+	@echo "  run            - Run the application, configured only by your environment"
 	@echo "  clean          - Clean build artifacts and test coverage"
 	@echo "  eval-offline   - Run hermetic LLM eval suites (fixture replay)"
 
@@ -63,6 +65,42 @@ build:
 run:
 	@echo "🚀 Running application..."
 	go run ./cmd/app
+
+# dev-db and run-dev need no .env file. They use the development defaults of the
+# root docker-compose.yml, whose own PostgreSQL has no host port. Production mode
+# refuses that published JWT secret.
+DEV_DB_PORT ?= 5432
+DEV_DB_PASSWORD ?= payverge_password
+DEV_JWT_SECRET_KEY ?= payverge_local_dev_jwt_secret_2026
+DEV_DB_IMAGE = $(shell sed -n 's/^ *image: \(postgres:[^ ]*\).*/\1/p' ../docker-compose.yml)
+
+# The container keeps the port it was created with. When docker run fails, for
+# example on a busy port, the unstarted container it leaves behind is removed.
+# An existing container holds data and is never removed here.
+dev-db:
+	@if port=$$(docker container inspect -f '{{(index (index .HostConfig.PortBindings "5432/tcp") 0).HostPort}}' payverge-dev-db 2>/dev/null); then \
+		if [ "$$port" != "$(DEV_DB_PORT)" ]; then \
+			echo "payverge-dev-db already exists on port $$port, not $(DEV_DB_PORT)." >&2; \
+			echo "Use DEV_DB_PORT=$$port, or delete the container and its data: docker rm -fv payverge-dev-db" >&2; \
+			exit 1; \
+		fi; \
+		docker start payverge-dev-db >/dev/null; \
+	else \
+		docker run -d --name payverge-dev-db \
+			-e POSTGRES_USER=payverge -e POSTGRES_PASSWORD=$(DEV_DB_PASSWORD) -e POSTGRES_DB=payverge \
+			-p 127.0.0.1:$(DEV_DB_PORT):5432 $(DEV_DB_IMAGE) >/dev/null || \
+			{ docker rm -v payverge-dev-db >/dev/null 2>&1; exit 1; }; \
+	fi
+	@for _ in $$(seq 60); do \
+		docker exec payverge-dev-db pg_isready -q -h 127.0.0.1 -U payverge && \
+			echo "PostgreSQL is ready on 127.0.0.1:$(DEV_DB_PORT)" && exit 0; \
+		sleep 1; \
+	done; echo "PostgreSQL did not start; see: docker logs payverge-dev-db" >&2; exit 1
+
+run-dev:
+	DB_HOST=localhost DB_PORT=$(DEV_DB_PORT) DB_USER=payverge DB_NAME=payverge \
+	DB_PASSWORD=$(DEV_DB_PASSWORD) DB_SSLMODE=disable \
+	JWT_SECRET_KEY=$(DEV_JWT_SECRET_KEY) go run ./cmd/app
 
 # Utility targets
 clean:

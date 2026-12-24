@@ -32,6 +32,7 @@ import {
   PostPreview,
 } from "./PostPreview";
 import { brandLogoUrl, resolveBrandPalette } from "./brandLock";
+import { browserReadablePhotoUrl } from "./generatedImageAcceptance";
 import { DEFAULT_CROP } from "./templates/renderPost";
 import { TEMPLATES } from "./templates/templates";
 import { useMarketingActivity } from "./hooks/useMarketingActivity";
@@ -106,7 +107,13 @@ function statusLabelKey(status: MarketingActivityStatus): string {
 export function creativeForActivity(
   row: MarketingActivity,
 ): MarketingCreativeSnapshot {
-  if (row.creative_snapshot) return row.creative_snapshot;
+  if (row.creative_snapshot) {
+    const { image_url } = row.creative_snapshot;
+    const readable = browserReadablePhotoUrl(image_url);
+    return readable === image_url
+      ? row.creative_snapshot
+      : { ...row.creative_snapshot, image_url: readable };
+  }
   return {
     caption: row.caption || "",
     image_url: row.image_url || "",

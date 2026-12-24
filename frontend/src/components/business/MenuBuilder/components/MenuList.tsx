@@ -38,6 +38,11 @@ interface MenuListProps {
     // (drag-reorder) are disabled so translated text can't be written back into
     // the canonical menu (R3-MB-2).
     canMutate?: boolean;
+    // What the signed-in role may do, mirroring the backend route permissions.
+    canEditItems?: boolean;
+    canEditCategories?: boolean;
+    /** Reordering and AI import write the whole menu (menu:write). */
+    canWriteMenu?: boolean;
     /**
      * L3-41: native name of the default (editable) language. Threaded down so
      * the blocked-edit tooltips can interpolate `{language}`.
@@ -71,6 +76,9 @@ export function MenuList({
     loadFailed = false,
     currentViewLanguage,
     canMutate = true,
+    canEditItems = true,
+    canEditCategories = true,
+    canWriteMenu = true,
     editLanguageName,
 }: MenuListProps) {
     const { sensors, handleDragEnd } = useMenuDragDrop({
@@ -163,6 +171,8 @@ export function MenuList({
                 tString={tString}
                 onAddCategoryOpen={onAddCategoryOpen}
                 onOpenAIFeature={onOpenAIFeature}
+                canAddCategory={canEditCategories}
+                canImport={canWriteMenu}
             />
         );
     }
@@ -213,7 +223,10 @@ export function MenuList({
                         // (canMutate=false) so translated text can't be dragged
                         // back into the canonical menu (R3-MB-2).
                         const isDraggable =
-                            !searchQuery && searchFilter === "all" && canMutate;
+                            !searchQuery &&
+                            searchFilter === "all" &&
+                            canMutate &&
+                            canWriteMenu;
 
                         return (
                             <CategoryCard
@@ -238,6 +251,8 @@ export function MenuList({
                                 menu={menu}
                                 inventoryStatuses={inventoryStatuses}
                                 canMutate={canMutate}
+                                canEditItems={canEditItems}
+                                canEditCategories={canEditCategories}
                                 editLanguageName={editLanguageName}
                             />
                         )

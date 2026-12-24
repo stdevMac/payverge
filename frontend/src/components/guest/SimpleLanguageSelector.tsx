@@ -19,6 +19,7 @@ import {
   normalizeGuestLangParam,
   resolveGuestInitialLanguage,
 } from "../../i18n/localeRegistry";
+import { safeLocalStorage } from "@/lib/safeStorage";
 
 interface SimpleLanguageSelectorProps {
   tableCode: string;
@@ -105,7 +106,7 @@ export function SimpleLanguageSelector({
           // the business's menu languages) so /t matches /b's 21-locale surface.
           const resolved = resolveGuestInitialLanguage({
             saved: loadedBusinessId
-              ? localStorage.getItem(`guest-language-${loadedBusinessId}`) ??
+              ? safeLocalStorage.getItem(`guest-language-${loadedBusinessId}`) ??
                 readGuestLocaleCookie()
               : readGuestLocaleCookie(),
             browserLanguages,
@@ -157,7 +158,7 @@ export function SimpleLanguageSelector({
 
   const handleLanguageChange = (languageCode: string) => {
     if (businessId) {
-      localStorage.setItem(`guest-language-${businessId}`, languageCode);
+      safeLocalStorage.setItem(`guest-language-${businessId}`, languageCode);
     }
 
     if (languageCode in GUEST_SUPPORTED_LANGUAGES) {
@@ -211,7 +212,7 @@ export function SimpleLanguageSelector({
         type="button"
         onClick={() => setShowModal(true)}
         className="group flex flex-1 basis-0 flex-col items-center justify-center gap-1 rounded-2xl px-2 py-2.5 min-h-12 text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-500 transition-colors hover:bg-ink-50 hover:text-ink-900"
-        aria-label={t("languageSelector.changeLanguage") || "Change language"}
+        aria-label={`${t("languageSelector.changeLanguage") || "Change language"}: ${pillCode}`}
       >
         <span className="flex h-6 w-6 items-center justify-center">
           <Globe className="h-5 w-5" strokeWidth={1.75} />

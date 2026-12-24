@@ -100,7 +100,7 @@ describe("SimpleLanguageSelector es-AR pill", () => {
     await waitFor(() => {
       expect(
         screen.getByRole("button", {
-          name: /languageSelector\.changeLanguage|change language/i,
+          name: /change.?language: EN$/i,
         }),
       ).toBeInTheDocument();
     });

@@ -74,6 +74,10 @@ jest.mock("@/contexts/ToastContext", () => ({
   useToast: () => ({ showSuccess: jest.fn(), showError: jest.fn() }),
 }));
 
+jest.mock("@/providers/HybridAuthProvider", () => ({
+  useAuth: () => ({ isStaffUser: false }),
+}));
+
 jest.mock("@/hooks/useBusinessAccess", () => ({
   useBusinessAccess: () => ({
     access: null,

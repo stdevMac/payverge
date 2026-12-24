@@ -560,7 +560,7 @@ func (wm *WhatsAppManager) nextRetryAt(attempt int64) *time.Time {
 	if attempt < 1 {
 		attempt = 1
 	}
-	backoff := time.Duration(30*(1<<min64(attempt-1, 5))) * time.Second
+	backoff := time.Duration(30*(1<<min(attempt-1, 5))) * time.Second
 	if backoff > whatsAppMaxRetryBackoff {
 		backoff = whatsAppMaxRetryBackoff
 	}

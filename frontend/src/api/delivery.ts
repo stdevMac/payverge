@@ -445,6 +445,8 @@ export const deliveryApi = {
       limit?: number;
       offset?: number;
       since?: string;
+      /** RFC3339, exclusive. Bounds the total and paging as well as the rows. */
+      until?: string;
       signal?: AbortSignal;
     }
   ): Promise<DeliveryListResult> => {
@@ -457,6 +459,7 @@ export const deliveryApi = {
     if (options?.limit !== undefined) params.limit = options.limit;
     if (options?.offset !== undefined) params.offset = options.offset;
     if (options?.since) params.since = options.since;
+    if (options?.until) params.until = options.until;
     const response = await axiosInstance.get<DeliveryListResult>(
       `/inside/businesses/${businessId}/deliveries`,
       { params, signal: options?.signal }

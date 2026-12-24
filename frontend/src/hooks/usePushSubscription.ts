@@ -1,5 +1,5 @@
 import { getPublicConfig } from "@/config/publicConfig";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { axiosInstance } from "@/api/index";
 
 // Runtime public config (window.__PAYVERGE_ENV__), read lazily.
@@ -20,9 +20,16 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
 export function usePushSubscription(businessId: number) {
   const [isSubscribed, setIsSubscribed] = useState(false);
   const [isSupported, setIsSupported] = useState(false);
+  const [isSubscribing, setIsSubscribing] = useState(false);
+  const inFlight = useRef(false);
 
   useEffect(() => {
-    setIsSupported("serviceWorker" in navigator && "PushManager" in window);
+    // An install without VAPID keys cannot send pushes, so it offers none.
+    setIsSupported(
+      Boolean(vapidPublicKey()) &&
+        "serviceWorker" in navigator &&
+        "PushManager" in window,
+    );
   }, []);
 
   useEffect(() => {
@@ -34,22 +41,37 @@ export function usePushSubscription(businessId: number) {
     });
   }, [isSupported]);
 
+  /** Rejects when the browser or the server refuses; callers show the error. */
   const subscribe = useCallback(async () => {
-    if (!isSupported || !vapidPublicKey()) return;
-    const reg = await navigator.serviceWorker.register("/sw.js");
-    const sub = await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(vapidPublicKey()),
-    });
-    const key = sub.toJSON();
-    await axiosInstance.post("/inside/push-subscriptions", {
-      business_id: businessId,
-      endpoint: key.endpoint,
-      p256dh_key: key.keys?.p256dh,
-      auth_key: key.keys?.auth,
-      user_agent: navigator.userAgent,
-    });
-    setIsSubscribed(true);
+    if (!isSupported || inFlight.current) return;
+    inFlight.current = true;
+    setIsSubscribing(true);
+    try {
+      const reg = await navigator.serviceWorker.register("/sw.js");
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidPublicKey()),
+      });
+      const key = sub.toJSON();
+      try {
+        await axiosInstance.post("/inside/push-subscriptions", {
+          business_id: businessId,
+          endpoint: key.endpoint,
+          p256dh_key: key.keys?.p256dh,
+          auth_key: key.keys?.auth,
+          user_agent: navigator.userAgent,
+        });
+      } catch (error) {
+        // The server does not know this device. Drop the browser side too, or
+        // the next visit reads it as subscribed and never offers a retry.
+        await sub.unsubscribe().catch(() => false);
+        throw error;
+      }
+      setIsSubscribed(true);
+    } finally {
+      inFlight.current = false;
+      setIsSubscribing(false);
+    }
   }, [isSupported, businessId]);
 
   const unsubscribe = useCallback(async () => {
@@ -61,5 +83,5 @@ export function usePushSubscription(businessId: number) {
     }
   }, []);
 
-  return { isSupported, isSubscribed, subscribe, unsubscribe };
+  return { isSupported, isSubscribed, isSubscribing, subscribe, unsubscribe };
 }

@@ -12,7 +12,6 @@
     "openItem": "{name} aç",
     "previousImage": "Önceki görsel",
     "removeItem": "Ürünü sepetten kaldır",
-    "addItemToCart": "{name} ürününü sepete ekle",
     "addItemToOrder": "{name} ürününü siparişe ekle",
     "addNamedBundle": "{name} paketini ekle",
     "decreaseItemQuantity": "{name} miktarını azalt",
@@ -723,7 +722,10 @@
         "viewReservation": "Rezervasyonu görüntüle",
         "invalidEmail": "Geçerli bir e-posta adresi girin.",
         "invalidPhone": "Geçerli bir telefon numarası girin.",
-        "fillAllFields": "Devam etmeden önce tüm zorunlu alanları doldurun."
+        "fillAllFields": "Devam etmeden önce tüm zorunlu alanları doldurun.",
+        "availabilityErrorTitle": "Uygun saatler yüklenemedi",
+        "availabilityErrorDesc": "Hâlâ boş masa olabilir. Lütfen tekrar deneyin.",
+        "availabilityRetry": "Tekrar dene"
       }
     },
     "infoTab": "Bilgi",
@@ -895,7 +897,8 @@
     "validation": {
       "emailRequired": "E-posta zorunludur.",
       "emailInvalid": "Geçerli bir e-posta adresi girin.",
-      "passwordRequired": "Şifre zorunludur."
+      "passwordRequired": "Şifre zorunludur.",
+      "passwordTooLong": "Bu şifre çok uzun. Daha kısa bir şifre kullanın."
     },
     "login": {
       "title": "Tekrar Hoş Geldiniz",
@@ -912,7 +915,8 @@
       "register": "Bir tane oluşturun",
       "cancel": "İptal",
       "errorOccurred": "Bir hata oluştu",
-      "joinRewards": "Sadakat programına katılın:"
+      "joinRewards": "Sadakat programına katılın:",
+      "forgotPassword": "Şifrenizi mi unuttunuz?"
     },
     "register": {
       "title": "Hesabınızı Oluşturun",
@@ -933,6 +937,28 @@
       "cancel": "İptal",
       "errorOccurred": "Bir hata oluştu",
       "joinRewards": "Sadakat programına katılın:"
+    },
+    "forgot": {
+      "title": "Şifrenizi sıfırlayın",
+      "subtitle": "E-posta adresinizi girin, yeni şifre belirlemeniz için size bir bağlantı gönderelim.",
+      "button": "Bağlantı gönder",
+      "backToLogin": "Girişe dön",
+      "sent": "Bu e-posta için bir hesap varsa bağlantı yolda. Bağlantı bir kez çalışır ve bir saat sonra geçersiz olur.",
+      "emailOff": "Bu sunucu e-posta gönderemiyor, bu nedenle size bağlantı ulaşmayacak. Yine de isteyebilirsiniz, ancak bağlantıyı size yalnızca sunucuyu yöneten kişi iletebilir: restorana sorun.",
+      "sentEmailOff": "Bu sunucu e-posta gönderemiyor, bu nedenle bağlantı gönderilmedi. Sunucuyu yöneten kişinin size bir bağlantı sağlayıp sağlayamayacağını restorana sorun.",
+      "registerHint": "Burada zaten hesabınız mı var veya sizi restoran mı ekledi? E-posta ile şifre belirleyin."
+    },
+    "reset": {
+      "title": "Yeni şifre belirleyin",
+      "subtitle": "Misafir hesabınız için yeni bir şifre seçin.",
+      "newPassword": "Yeni şifre",
+      "button": "Yeni şifreyi kaydet",
+      "invalidTitle": "Bu bağlantı artık çalışmıyor",
+      "invalidBody": "Bağlantılar bir kez çalışır ve bir saat sonra geçersiz olur. Restoranın sayfasında giriş formunu açıp yeni bir bağlantı isteyin.",
+      "doneTitle": "Şifre kaydedildi",
+      "doneBody": "Tüm cihazlardaki oturumlarınız kapatıldı. Restoranın sayfasına dönün ve yeni şifrenizle giriş yapın.",
+      "home": "Ana sayfaya git",
+      "signOutPartial": "Yeni şifreniz kaydedildi ancak bazı cihazlarda oturumunuz hâlâ açık olabilir. Tekrar giriş yapın ve tanımadığınız bir etkinlik görürseniz restoranla iletişime geçin."
     }
   },
   "customerProfile": {
@@ -972,7 +998,8 @@
     "updateError": "Değişiklikler kaydedilemedi. Lütfen tekrar deneyin.",
     "updateSuccess": "Profil güncellendi",
     "visits": "Ziyaretler",
-    "wallet": "Cüzdan"
+    "wallet": "Cüzdan",
+    "signOut": "Oturumu kapat"
   },
   "deliveryTracking": {
     "autoRefreshActive": "Otomatik yenileniyor…",
@@ -1107,7 +1134,7 @@
     "addToCartWithPrice": "{quantity} Sepete Ekle - {price}",
     "addToCartWithQuantity": "{quantity} Sepete Ekle",
     "added": "Eklendi",
-    "additionalApprovalWarning": "Ürünler hesaba eklendi, ancak onaya gönderilemedi. Lütfen personele haber verin.",
+    "additionalApprovalWarning": "Ek ürünlerin alındığını doğrulayamadık. Yeniden sipariş vermeden önce lütfen personele danışın.",
     "additionalItemsSubmitted": "Ek öğeler onay için mutfağa gönderildi. Güncellemeler için hesabınızı kontrol edin.",
     "allItems": "Tüm Ürünler",
     "allergenInformation": "Alerjen bilgileri",
@@ -1212,7 +1239,7 @@
       "badge": "Teklif"
     },
     "optionsAndAddons": "Seçenekler ve ekstralar",
-    "orderApprovalWarning": "Sipariş verildi, ancak onaya gönderilemedi. Lütfen personele haber verin.",
+    "orderApprovalWarning": "Siparişinizin alındığını doğrulayamadık. Yeniden sipariş vermeden önce lütfen personele danışın.",
     "orderInstructions": "Ürünleri sepete ekleyin, ardından sipariş vermek için sepet simgesine tıklayın. Siparişiniz onay için personele gönderilecektir.",
     "orderPlaced": "Sipariş Verildi!",
     "orderPlacedDescription": "Siparişiniz mutfağa gönderildi",
@@ -1278,6 +1305,7 @@
     },
     "yourOrder": "Siparişiniz",
     "orderErrorBillClosed": "Siparişiniz gönderilmedi — bu hesap artık açık değil. Personelden yardım isteyin.",
+    "orderErrorPaymentInProgress": "Siparişiniz gönderilmedi — bu hesap şu anda ödeniyor. Birkaç dakika sonra tekrar deneyin veya personele sorun.",
     "orderErrorItemUnavailable": "{name} artık mevcut değil. Sepetinizden çıkarın ve tekrar deneyin.",
     "orderErrorItemUnavailableGeneric": "Sepetinizdeki bir ürün artık mevcut değil. Sepetinizi kontrol edin ve tekrar deneyin.",
     "orderErrorOptionNotFound": "Seçilen eklentilerden biri artık mevcut değil. Kaldırın ve tekrar deneyin.",
@@ -1346,9 +1374,7 @@
     "profile": "Profil",
     "settings": "Ayarlar",
     "table": "Masa",
-    "viewDetails": "Detayları Gör",
-    "billWithSummary": "Hesap, {count} ürün, {amount} ödenecek",
-    "billWithSummaryOne": "Hesap, 1 ürün, {amount} ödenecek"
+    "viewDetails": "Detayları Gör"
   },
   "notifications": {
     "billUpdate": {
@@ -1401,6 +1427,9 @@
       "payAtCounter": "Kasada öde"
     },
     "errors": {
+      "amountNotRepresentable": "Bu para biriminde kuruş olmadığı için bu tutar çevrimiçi ödenemez. Tam sayı bir bahşiş girin veya ödemeyi personele yapın.",
+      "rateLimited": "Şu anda çok fazla ödeme denemesi var. Lütfen yaklaşık 10 saniye bekleyip tekrar deneyin.",
+      "onlineCheckoutInProgress": "Masanızdan biri şu anda çevrimiçi ödeme yapıyor. Yaklaşık 5 dakika sonra tekrar deneyin veya personele sorun.",
       "generic": "Bir şeyler ters gitti. Lütfen tekrar deneyin.",
       "awaitingConfirmations": "Ödemeniz ağda onaylanıyor. Lütfen bir süre bekleyin.",
       "paymentFailed": "Ödeme tamamlanamadı. Lütfen tekrar deneyin.",
@@ -1474,7 +1503,16 @@
     "connectedWallet": "Bağlı cüzdan",
     "network": "Ağ",
     "exactUsdcAmount": "Tam USDC tutarı",
-    "exactUsdcHint": "Bu tutarın son basamakları transferinizi bu hesapla eşleştirir."
+    "exactUsdcHint": "Bu tutarın son basamakları transferinizi bu hesapla eşleştirir.",
+    "transferUnconfirmedTitle": "Transfer henüz onaylanmadı",
+    "transferUnconfirmedBody": "Bu transferi gönderdiniz ancak ağda henüz onaylayamadık. Tekrar ödeme yapmayın. Biraz sonra yeniden kontrol edin veya işlem karmasını personele gösterin.",
+    "checkAgain": "Yeniden kontrol et",
+    "checkingTransfer": "Transferiniz ağda kontrol ediliyor. Bu birkaç dakika sürebilir. Tekrar ödeme yapmayın.",
+    "transferNeedsStaffTitle": "Bunu personele gösterin",
+    "transferNeedsStaffBody": "Bu transferi hesaba otomatik olarak ekleyemedik. Aşağıdaki işlem karmasını personele gösterin. Tekrar ödeme yapmayın.",
+    "noBrowserWallet": "Bu tarayıcıda cüzdan bulunamadı. Bu sayfayı cüzdan uygulamanızın tarayıcısında açın veya başka bir ödeme yöntemi seçin.",
+    "walletConnectRejected": "Cüzdan bağlantısı reddedildi. Hazır olduğunuzda tekrar deneyin.",
+    "walletConnectFailed": "Cüzdanınıza bağlanılamadı. Lütfen tekrar deneyin."
   },
   "paymentStatus": {
     "cancelledBody": "{method} ödemeniz iptal edildi.",
@@ -1539,6 +1577,8 @@
     "emailMyReceipt": "Bu fişi bana e-posta ile gönder",
     "emailPlaceholder": "you@example.com",
     "emailSent": "Fiş gönderildi. Gelen kutunuzu kontrol edin.",
+    "emailNotOnBill": "Bu e-posta bu hesaba kayıtlı değil. Fişi indirin veya personele sorun.",
+    "emailLimit": "Fiş e-postası sınırına ulaşıldı. Fişi indirin veya daha sonra tekrar deneyin.",
     "emailFailed": "Fiş gönderilemedi. Lütfen tekrar deneyin.",
     "emailInvalid": "Geçerli bir e-posta adresi girin."
   },

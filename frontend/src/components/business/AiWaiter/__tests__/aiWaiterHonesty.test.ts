@@ -1,6 +1,7 @@
 import en from "@/i18n/messages/en/aiWaiterDashboard.json";
 import es from "@/i18n/messages/es/aiWaiterDashboard.json";
 import {
+  claimHolder,
   liveChatsHeaderValue,
   metricsHaveConversationData,
   planAiPriorityChange,
@@ -93,5 +94,34 @@ describe("operator copy does not loosen allergen / 86 guards", () => {
     expect(es.shell.serviceOnIdle).toMatch(/conversaciones/i);
     expect(es.settings.upsellingConfirmDescription).toMatch(/86/);
     expect(es.settings.upsellingConfirmDescription).toMatch(/alérgenos/i);
+  });
+});
+
+describe("claimHolder", () => {
+  const ownerHeld = {
+    claimed_by_staff_id: null,
+    claimed_by_role: "owner",
+    claimed_at: "2026-04-15T12:05:00Z",
+  };
+  const staffHeld = {
+    claimed_by_staff_id: 5,
+    claimed_by_role: "server",
+    claimed_at: "2026-04-15T12:05:00Z",
+  };
+
+  it("recognises an owner claim, which has no staff id", () => {
+    expect(claimHolder(ownerHeld, undefined)).toBe("me");
+    expect(claimHolder(ownerHeld, 5)).toBe("other");
+  });
+  it("compares staff claims by id", () => {
+    expect(claimHolder(staffHeld, 5)).toBe("me");
+    expect(claimHolder(staffHeld, 6)).toBe("other");
+    expect(claimHolder(staffHeld, undefined)).toBe("other");
+  });
+  it("treats an unclaimed or released chat as free", () => {
+    expect(claimHolder({}, 5)).toBe("none");
+    expect(
+      claimHolder({ ...ownerHeld, claimed_by_role: "", claimed_at: null }, undefined),
+    ).toBe("none");
   });
 });

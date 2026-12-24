@@ -215,3 +215,13 @@ h6 {
 html[data-cookie-banner="1"] body {
   padding-bottom: var(--cookie-banner-height, 7rem);
 }
+
+/* iPhone browsers zoom the page when a focused field has text under 16px, and
+   stay zoomed. The @supports test matches iOS only. */
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 767px), (max-height: 500px) {
+    :is(input, textarea, select):is(.text-xs, .text-sm, .text-tiny, .text-small) {
+      font-size: 1rem;
+    }
+  }
+}

@@ -13,10 +13,10 @@ import {
   Button,
   Divider,
   Input,
-  Select,
   SelectItem,
   Spinner,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import {
   DollarSign,
   Check,
@@ -41,6 +41,7 @@ import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
+import { PanelFailure } from "@/components/ui/AsyncState";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { TIMEZONE_OPTIONS } from "@/utils/timezones";
 import {
@@ -58,7 +59,6 @@ interface VenueTimeSettings {
 
 interface CurrencySettingsProps {
   businessId: number;
-  onSave?: () => void;
   /**
    * Notifies the parent when the local dirty state of the Currency
    * or Language section changes. The page-header "Save All Changes"
@@ -89,7 +89,7 @@ interface SectionStatus {
 const CurrencySettings = forwardRef<
   CurrencySettingsHandle,
   CurrencySettingsProps
->(function CurrencySettings({ businessId, onSave, onDirtyChange }, ref) {
+>(function CurrencySettings({ businessId, onDirtyChange }, ref) {
   const { locale: currentLocale } = useSimpleLocale();
 
   // Translation helper
@@ -355,7 +355,6 @@ const CurrencySettings = forwardRef<
         type: "success",
         message: tString("currency.savedMessage"),
       });
-      onSave?.();
     } catch (err: unknown) {
       console.error("Error saving currency settings:", err);
       setCurrencyStatus({
@@ -365,7 +364,7 @@ const CurrencySettings = forwardRef<
     } finally {
       setSavingCurrency(false);
     }
-  }, [businessId, onSave, settings, tString]);
+  }, [businessId, settings, tString]);
 
   const handleSaveVenue = useCallback(async () => {
     if (!venueSettings) {
@@ -383,7 +382,6 @@ const CurrencySettings = forwardRef<
         type: "success",
         message: tString("venue.savedMessage"),
       });
-      onSave?.();
     } catch (err: unknown) {
       console.error("Error saving venue time settings:", err);
       setVenueStatus({
@@ -393,7 +391,7 @@ const CurrencySettings = forwardRef<
     } finally {
       setSavingVenue(false);
     }
-  }, [businessId, onSave, tString, venueSettings]);
+  }, [businessId, tString, venueSettings]);
 
   const handleSaveLanguage = useCallback(async () => {
     try {
@@ -437,7 +435,6 @@ const CurrencySettings = forwardRef<
         type: "success",
         message: tString("language.savedMessage"),
       });
-      onSave?.();
     } catch (err: unknown) {
       console.error("Error saving language settings:", err);
       setLanguageStatus({
@@ -447,7 +444,7 @@ const CurrencySettings = forwardRef<
     } finally {
       setSavingLanguage(false);
     }
-  }, [businessId, defaultLanguage, onSave, selectedLanguages, tString]);
+  }, [businessId, defaultLanguage, selectedLanguages, tString]);
 
   const handleLanguageToggle = (languageCode: string) => {
     if (
@@ -674,11 +671,21 @@ const CurrencySettings = forwardRef<
   // Load resolved but settings never arrived (e.g. getBusiness failed): surface
   // the load error instead of rendering the form against null settings.
   if (!settings) {
+    const retry = getTranslation(
+      "businessSettings.businessPage.retryLoad",
+      currentLocale,
+    ) as string;
+    const title = getTranslation(
+      "businessSettings.messages.error",
+      currentLocale,
+    ) as string;
     return (
-      <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 flex items-center gap-2 text-rose-700 text-sm">
-        <X className="w-4 h-4" />
-        <span>{loadError ?? tString("errors.loadFailed")}</span>
-      </div>
+      <PanelFailure
+        title={title}
+        message={loadError ?? tString("errors.loadFailed")}
+        retryLabel={retry}
+        onRetry={() => void loadData()}
+      />
     );
   }
 
@@ -707,7 +714,7 @@ const CurrencySettings = forwardRef<
           </div>
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <div className="space-y-2">
-              <Select
+              <LabelledSelect
                 label={tString("venue.timezoneLabel")}
                 placeholder={tString("venue.timezonePlaceholder")}
                 selectedKeys={
@@ -728,11 +735,11 @@ const CurrencySettings = forwardRef<
                     {tz.label}
                   </SelectItem>
                 ))}
-              </Select>
+              </LabelledSelect>
               <p className={fieldCopyClass}>{tString("venue.timezoneHelp")}</p>
             </div>
             <div className="space-y-2">
-              <Select
+              <LabelledSelect
                 label={tString("venue.serviceDayLabel")}
                 selectedKeys={[String(venueSettings.service_day_start_minute)]}
                 onSelectionChange={(keys) => {
@@ -752,7 +759,7 @@ const CurrencySettings = forwardRef<
                     {tString(`venue.serviceDayOptions.${minute}`)}
                   </SelectItem>
                 ))}
-              </Select>
+              </LabelledSelect>
               <p className={fieldCopyClass}>
                 {tString("venue.serviceDayHelp")}
               </p>
@@ -825,7 +832,7 @@ const CurrencySettings = forwardRef<
                   {tString("currency.defaultDescription")}
                 </p>
               </div>
-              <Select
+              <LabelledSelect
                 label={tString("currency.defaultLabel")}
                 placeholder={tString("currency.defaultPlaceholder")}
                 selectedKeys={
@@ -857,7 +864,7 @@ const CurrencySettings = forwardRef<
                     {currency.symbol} {currency.code} - {currency.name}
                   </SelectItem>
                 ))}
-              </Select>
+              </LabelledSelect>
             </div>
 
             <div className="space-y-2">
@@ -869,7 +876,7 @@ const CurrencySettings = forwardRef<
                   {tString("currency.displayDescription")}
                 </p>
               </div>
-              <Select
+              <LabelledSelect
                 label={tString("currency.displayLabel")}
                 placeholder={tString("currency.displayPlaceholder")}
                 selectedKeys={
@@ -901,7 +908,7 @@ const CurrencySettings = forwardRef<
                     {currency.symbol} {currency.code} - {currency.name}
                   </SelectItem>
                 ))}
-              </Select>
+              </LabelledSelect>
             </div>
           </div>
 
@@ -1234,7 +1241,7 @@ const CurrencySettings = forwardRef<
                   {tString("language.defaultDescription")}
                 </p>
               </div>
-              <Select
+              <LabelledSelect
                 label={tString("language.defaultLabel")}
                 placeholder={tString("language.defaultPlaceholder")}
                 selectedKeys={defaultLanguage ? [defaultLanguage] : undefined}
@@ -1259,7 +1266,7 @@ const CurrencySettings = forwardRef<
                     {language.native_name} ({language.name})
                   </SelectItem>
                 ))}
-              </Select>
+              </LabelledSelect>
             </div>
           )}
 

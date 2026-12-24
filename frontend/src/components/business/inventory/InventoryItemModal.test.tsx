@@ -190,3 +190,68 @@ describe("InventoryItemModal – L5-37 unit default + L5-42 edit subtitle", () =
     expect(screen.queryByText("Add a new ingredient")).not.toBeInTheDocument();
   });
 });
+
+describe("InventoryItemModal – precision, oversold stock and clearing", () => {
+  beforeEach(() => {
+    mockUpdateItem.mockClear();
+    mockCreateItem.mockClear();
+  });
+  const save = async () => {
+    fireEvent.click(screen.getByText("itemForm.updateButton"));
+    await waitFor(() => expect(mockUpdateItem).toHaveBeenCalledTimes(1));
+    return mockUpdateItem.mock.calls[0][2] as Record<string, unknown>;
+  };
+
+  it("keeps more than two decimals in quantity, threshold and cost", async () => {
+    setup({ initial: { ...existingItem, cost_per_unit: 0.0035 } });
+    fireEvent.blur(screen.getByTestId("inventory-cost-per-unit"));
+    expect(screen.getByTestId("inventory-cost-per-unit")).toHaveValue("0.0035");
+    for (const [id, value] of [
+      ["inventory-current-quantity", "1,375"],
+      ["inventory-reorder-threshold", "0.125"],
+    ]) {
+      const input = screen.getByTestId(id);
+      fireEvent.change(input, { target: { value } });
+      fireEvent.blur(input);
+      expect(input).toHaveValue(value);
+    }
+    expect(await save()).toMatchObject({
+      current_quantity: 1.375,
+      reorder_threshold: 0.125,
+      cost_per_unit: 0.0035,
+    });
+  });
+
+  it("edits an oversold item without touching its negative quantity", async () => {
+    setup({ initial: { ...existingItem, current_quantity: -0.35 } });
+    const quantity = screen.getByTestId("inventory-current-quantity");
+    fireEvent.focus(quantity);
+    fireEvent.blur(quantity);
+    expect(quantity).toHaveValue("-0.35");
+    fireEvent.change(screen.getByDisplayValue("Tomatoes"), {
+      target: { value: "Plum tomatoes" },
+    });
+    const payload = await save();
+    expect(payload.name).toBe("Plum tomatoes");
+    expect(payload.current_quantity).toBeUndefined();
+  });
+
+  it("sends empty strings when the SKU and category are cleared", async () => {
+    setup();
+    fireEvent.change(screen.getByDisplayValue("TOM-01"), { target: { value: "" } });
+    fireEvent.change(screen.getByDisplayValue("Produce"), { target: { value: "" } });
+    expect(await save()).toMatchObject({ sku: "", category: "" });
+  });
+
+  it("has no Active switch: Delete is the one way to retire an item", async () => {
+    setup();
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(await save()).not.toHaveProperty("is_active");
+  });
+
+  it("locks the quantity without inventory:adjust", () => {
+    setup({ canAdjust: false });
+    expect(screen.getByTestId("inventory-current-quantity")).toBeDisabled();
+    expect(screen.getByTestId("inventory-cost-per-unit")).not.toBeDisabled();
+  });
+});

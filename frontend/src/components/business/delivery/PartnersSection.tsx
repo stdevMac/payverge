@@ -9,6 +9,8 @@ interface PartnersSectionProps {
   businessId: number;
   links: ExternalPartnerLink[];
   onChange: (links: ExternalPartnerLink[]) => void;
+  /** Marks incomplete rows after a refused save. */
+  showErrors?: boolean;
   tString: (key: string) => string;
 }
 
@@ -16,6 +18,7 @@ export function PartnersSection({
   businessId,
   links,
   onChange,
+  showErrors,
   tString,
 }: PartnersSectionProps) {
   return (
@@ -36,6 +39,7 @@ export function PartnersSection({
           businessId={businessId}
           links={links}
           onChange={onChange}
+          showErrors={showErrors}
           // #829: delivery partners are couriers — no OpenTable/Resy here.
           catalog={DELIVERY_PROVIDER_CATALOG}
           labels={{
@@ -52,6 +56,10 @@ export function PartnersSection({
             uploadIcon: tString("focused.providers.uploadIcon"),
             removeProvider: tString("focused.providers.removeProvider"),
             maxReached: tString("focused.providers.maxReached"),
+            nameRequired: tString("focused.providers.nameRequired"),
+            urlInvalid: tString("focused.providers.urlInvalid"),
+            urlWrongProvider: tString("focused.providers.urlWrongProvider"),
+            iconRequired: tString("focused.providers.iconRequired"),
           }}
         />
       </CardBody>

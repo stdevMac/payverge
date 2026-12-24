@@ -51,7 +51,8 @@ flowchart TD
   S --> F[build menu snapshot<br/>+ server bill context]
   F --> G{guardrail verdict}
   G -->|blocked| R[off-topic redirect<br/>or abuse decline]
-  G -->|ok| N{waiterNeedsModel?}
+  G -->|classifier failed<br/>and model needed| R
+  G -->|ok, or classifier failed<br/>and no model needed| N{waiterNeedsModel?}
   N -->|no| Z[FinalizeWaiterV2<br/>from snapshot]
   N -->|yes| M[ChatWithWaiter<br/>20s timeout]
   M -->|error/timeout/no provider| Z
@@ -110,7 +111,9 @@ The handler is long because it is explicit. In order:
 9. **Guardrail.** The last user message is classified with a 2-second
    timeout. A blocked turn gets a fixed, localized redirect
    (`WaiterOffTopicRedirect`), or `WaiterAbuseDecline` for abuse, and never
-   reaches the model.
+   reaches the model. If the classifier fails in strict mode, turns that need
+   no model go on to the snapshot answer, and only model turns get the
+   redirect.
 10. **Model or no model.** See [When the model is called](#when-the-model-is-called).
 11. **Finalize, persist, publish.** The answer always goes through
     `FinalizeWaiterV2`. The result is stored and pushed to the guest's SSE
@@ -164,7 +167,12 @@ raw rows.
 - **Ordering is a server decision.** `OrderingOpen` is true only when the
   mode is `ordering`, the business is open now, and the kitchen toggle,
   the orders toggle are on, and the business is not suspended or closed. Every orderable flag in the
-  snapshot derives from it.
+  snapshot derives from it. "Open now" is
+  [`BusinessOpenAt`](../../backend/internal/services/opening_hours.go), the
+  same check guest checkout uses: all of today's periods, last night's service
+  until it ends, and special dates in place of the weekly hours.
+  While only last night's service is running, the answer about opening hours
+  quotes that service (`SetOpeningHours` in the same file).
 - **Images are sanitized.** Image URLs that do not point at the trusted
   public storage host are dropped from the prompt projection.
 - **Prices are the menu's own.** Menu item prices are `float64` values in

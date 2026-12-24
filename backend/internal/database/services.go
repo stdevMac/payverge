@@ -1,6 +1,8 @@
 package database
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -443,7 +445,13 @@ func (s *StaffService) GetByBusinessID(businessID uint) ([]Staff, error) {
 // reactivation. Operational callers should keep using GetByBusinessID, whose
 // active-only semantics prevent inactive staff from entering live workflows.
 func (s *StaffService) GetAllByBusinessID(businessID uint) ([]Staff, error) {
-	return s.repo.GetWhere("business_id = ?", businessID)
+	var staff []Staff
+	if err := s.repo.db.Where("business_id = ?", businessID).
+		Order("created_at, id").
+		Find(&staff).Error; err != nil {
+		return nil, fmt.Errorf("failed to get staff: %w", err)
+	}
+	return staff, nil
 }
 
 func (s *StaffService) Update(staff *Staff) error {
@@ -762,6 +770,7 @@ func (s *StaffService) BurnCodesIfLoginLocked(staffIDs []uint) error {
 		Where("id IN ? AND login_code_locked_until > ?", staffIDs, now)
 	return s.repo.db.Model(&StaffLoginCode{}).
 		Where("staff_id IN (?) AND used = ? AND expires_at > ?", locked, false, now).
+		Where("code NOT LIKE ?", staffSignInLinkPrefix+"%").
 		Update("used", true).Error
 }
 
@@ -798,7 +807,13 @@ func (s *StaffInvitationService) GetByToken(token string) (*StaffInvitation, err
 }
 
 func (s *StaffInvitationService) GetByBusinessID(businessID uint) ([]StaffInvitation, error) {
-	return s.repo.GetWhere("business_id = ?", businessID)
+	var invitations []StaffInvitation
+	if err := s.repo.db.Where("business_id = ?", businessID).
+		Order("created_at, id").
+		Find(&invitations).Error; err != nil {
+		return nil, fmt.Errorf("failed to get staff invitations: %w", err)
+	}
+	return invitations, nil
 }
 
 func (s *StaffInvitationService) Update(invitation *StaffInvitation) error {
@@ -825,6 +840,9 @@ func (s *StaffLoginCodeService) Create(loginCode *StaffLoginCode) error {
 }
 
 func (s *StaffLoginCodeService) GetByStaffAndCode(staffID uint, code string) (*StaffLoginCode, error) {
+	if strings.HasPrefix(code, staffSignInLinkPrefix) {
+		return nil, gorm.ErrRecordNotFound
+	}
 	return s.repo.GetFirstWhere("staff_id = ? AND code = ? AND used = ? AND expires_at > ?", staffID, code, false, time.Now())
 }
 
@@ -837,6 +855,9 @@ func (s *StaffLoginCodeService) ActivateCodeForStaff(staffID, loginCodeID uint) 
 
 		if err := tx.Model(&StaffLoginCode{}).
 			Where("staff_id = ? AND id <> ? AND used = ? AND expires_at > ?", staffID, loginCodeID, false, time.Now()).
+			// Anyone can request a code for a known email; that must not void
+			// a link the manager has just handed over.
+			Where("code NOT LIKE ?", staffSignInLinkPrefix+"%").
 			Updates(map[string]interface{}{"used": true}).Error; err != nil {
 			return err
 		}
@@ -863,6 +884,64 @@ func (s *StaffLoginCodeService) ConsumeActiveCodesByStaffAndCode(staffID uint, c
 		return false, result.Error
 	}
 	return result.RowsAffected > 0, nil
+}
+
+// staffSignInLinkPrefix marks a staff_login_codes row that holds the hash of a
+// manager-issued sign-in link instead of an emailed 6-digit code.
+const staffSignInLinkPrefix = "link:"
+
+func staffSignInLinkCode(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return staffSignInLinkPrefix + hex.EncodeToString(sum[:])
+}
+
+// CreateSignInLink stores a sign-in link for staff, voids that member's earlier
+// links and writes the audit entry, all in one transaction. audit carries the
+// actor fields; the rest is filled in here.
+func (s *StaffLoginCodeService) CreateSignInLink(staff *Staff, token string, expiresAt time.Time, audit RBACAuditLog) error {
+	return s.repo.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").First(&Staff{}, staff.ID).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&StaffLoginCode{}).
+			Where("staff_id = ? AND used = ? AND code LIKE ?", staff.ID, false, staffSignInLinkPrefix+"%").
+			Update("used", true).Error; err != nil {
+			return err
+		}
+		if err := tx.Create(&StaffLoginCode{
+			StaffID:   staff.ID,
+			Code:      staffSignInLinkCode(token),
+			ExpiresAt: expiresAt,
+		}).Error; err != nil {
+			return err
+		}
+		audit.StaffID = staff.ID
+		audit.BusinessID = staff.BusinessID
+		audit.Action = RBACActionSignInLinkIssued
+		audit.CreatedAt = time.Now()
+		return tx.Create(&audit).Error
+	})
+}
+
+// GetActiveSignInLink returns the unused, unexpired link for token with its
+// staff row, or gorm.ErrRecordNotFound.
+func (s *StaffLoginCodeService) GetActiveSignInLink(token string) (*StaffLoginCode, error) {
+	var link StaffLoginCode
+	if err := s.repo.db.Preload("Staff").
+		Where("code = ? AND used = ? AND expires_at > ?", staffSignInLinkCode(token), false, time.Now()).
+		First(&link).Error; err != nil {
+		return nil, err
+	}
+	return &link, nil
+}
+
+// ConsumeByID marks one unused, unexpired row used. It returns false when
+// another request got there first.
+func (s *StaffLoginCodeService) ConsumeByID(id uint) (bool, error) {
+	result := s.repo.db.Model(&StaffLoginCode{}).
+		Where("id = ? AND used = ? AND expires_at > ?", id, false, time.Now()).
+		Update("used", true)
+	return result.RowsAffected > 0, result.Error
 }
 
 func (s *StaffLoginCodeService) Delete(id uint) error {

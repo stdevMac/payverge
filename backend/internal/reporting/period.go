@@ -55,6 +55,35 @@ type RevenueComponents struct {
 	Currency          string
 }
 
+// DayStart returns the first instant of day's calendar date in loc. Zones that
+// change clocks at midnight (Chile, Cuba, Lebanon, Egypt) skip 00:00 once a
+// year, and time.Date then lands an hour back on the previous date.
+func DayStart(day time.Time, loc *time.Location) time.Time {
+	return dayClock(day, 0, loc)
+}
+
+// AddDays returns the first instant of the calendar date n days from day's.
+func AddDays(day time.Time, n int) time.Time {
+	return DayStart(time.Date(day.Year(), day.Month(), day.Day()+n, 0, 0, 0, 0, time.UTC), day.Location())
+}
+
+// ParseDay reads YYYY-MM-DD as the first instant of that date in loc.
+func ParseDay(value string, loc *time.Location) (time.Time, error) {
+	day, err := time.Parse(time.DateOnly, value)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return DayStart(day, loc), nil
+}
+
+func dayClock(day time.Time, minute int, loc *time.Location) time.Time {
+	at := time.Date(day.Year(), day.Month(), day.Day(), minute/60, minute%60, 0, 0, loc)
+	if at.Day() != day.Day() {
+		at = at.Add(time.Hour)
+	}
+	return at
+}
+
 // ResolveWindow replaces the three prior period paths (analytics
 // ParsePeriodWindow, accounting parseDateRange, costHealthHasCustomRange).
 //
@@ -79,6 +108,9 @@ func ResolveWindowAt(period string, start, end *time.Time, loc *time.Location, n
 	dayStartMin := 0
 	if len(serviceDayStartMinute) > 0 {
 		dayStartMin = serviceDayStartMinute[0]
+	}
+	if dayStartMin < 0 || dayStartMin >= 24*60 {
+		dayStartMin = 0
 	}
 
 	hasStart := start != nil
@@ -110,10 +142,10 @@ func ResolveWindowAt(period string, start, end *time.Time, loc *time.Location, n
 	case "today", "day":
 		// "day" is the foodcost/director alias for the business service day.
 		winStart = serviceDayStart(now, loc, dayStartMin)
-		winEnd = winStart.AddDate(0, 0, 1) // next service-day boundary (DST-safe)
+		winEnd = dayClock(AddDays(winStart, 1), dayStartMin, loc) // next service-day boundary (DST-safe)
 	case "yesterday":
 		todayStart := serviceDayStart(now, loc, dayStartMin)
-		winStart = todayStart.AddDate(0, 0, -1)
+		winStart = dayClock(AddDays(todayStart, -1), dayStartMin, loc)
 		winEnd = todayStart
 	case "week":
 		// ISO-style calendar week: Monday 00:00 local → now.
@@ -124,8 +156,7 @@ func ResolveWindowAt(period string, start, end *time.Time, loc *time.Location, n
 		// (today-6 00:00 → now). Distinct from ISO week-to-date.
 		label = "7d"
 		winEnd = now
-		todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
-		winStart = todayStart.AddDate(0, 0, -6)
+		winStart = AddDays(now, -6)
 	case "month":
 		winEnd = now
 		winStart = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, loc)
@@ -150,15 +181,10 @@ func ResolveWindowAt(period string, start, end *time.Time, loc *time.Location, n
 // serviceDayStart returns the start of the venue service day containing now.
 // startMinute 0 is local midnight; 240 is a 04:00 cutoff.
 func serviceDayStart(now time.Time, loc *time.Location, startMinute int) time.Time {
-	if startMinute < 0 || startMinute >= 24*60 {
-		startMinute = 0
-	}
 	local := now.In(loc)
-	hour := startMinute / 60
-	min := startMinute % 60
-	start := time.Date(local.Year(), local.Month(), local.Day(), hour, min, 0, 0, loc)
+	start := dayClock(local, startMinute, loc)
 	if local.Before(start) {
-		start = start.AddDate(0, 0, -1)
+		start = dayClock(AddDays(local, -1), startMinute, loc)
 	}
 	return start
 }
@@ -212,19 +238,18 @@ func PriorWindow(w Window) Window {
 		prevStart = startLocal.AddDate(0, 0, -7)
 		prevEnd = endLocal.AddDate(0, 0, -7)
 	case "7d", "last_7_days", "last7d":
-		prevStart = startLocal.AddDate(0, 0, -7)
-		prevEnd = endLocal.AddDate(0, 0, -7)
+		prevStart = shiftDays(startLocal, -7)
+		prevEnd = shiftDays(endLocal, -7)
 	case "today", "day", "yesterday":
-		prevStart = startLocal.AddDate(0, 0, -1)
-		prevEnd = endLocal.AddDate(0, 0, -1)
+		prevStart = shiftDays(startLocal, -1)
+		prevEnd = shiftDays(endLocal, -1)
 	default:
 		// custom / unknown: equal local calendar-day length ending at start
 		days := calendarDaysBetweenLocal(startLocal, endLocal)
 		if days < 1 {
 			days = 1
 		}
-		dayStart := time.Date(startLocal.Year(), startLocal.Month(), startLocal.Day(), 0, 0, 0, 0, loc)
-		prevStart = dayStart.AddDate(0, 0, -days)
+		prevStart = AddDays(startLocal, -days)
 		prevEnd = startLocal
 	}
 
@@ -242,6 +267,15 @@ func PriorWindow(w Window) Window {
 		Label: "prior:" + w.Label,
 		Loc:   loc,
 	}
+}
+
+// shiftDays moves a boundary by whole days. The start of a day stays the start of
+// a day, also when that is not 00:00.
+func shiftDays(t time.Time, n int) time.Time {
+	if t.Equal(DayStart(t, t.Location())) {
+		return AddDays(t, n)
+	}
+	return t.AddDate(0, 0, n)
 }
 
 // calendarDaysBetweenLocal counts local calendar days from a's date to b's date.

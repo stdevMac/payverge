@@ -134,6 +134,10 @@ func setupOrderCreateBench(b *testing.B, telegramEnabled bool) orderCreateBenchT
 	h := handlers.NewOrderHandler(nil)
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("staff_email", "bench-staff@example.test")
+		c.Next()
+	})
 	r.POST("/api/v1/businesses/:id/orders", h.CreateOrder)
 
 	body := []byte(fmt.Sprintf(`{
@@ -188,7 +192,52 @@ func BenchmarkOrderCreateWithTelegramEnabled(b *testing.B) {
 	}
 }
 
-func setupOrderStatusApproveBench(b *testing.B) orderStatusBenchTarget {
+// BenchmarkOrderCreateForBilledItems is the order that follows "Create bill":
+// "separate" is the request without items_on_bill, as a 1.0.3 tab sends it, and
+// "linked" ties the order to the bill's own lines. Every iteration orders on its own bill.
+func BenchmarkOrderCreateForBilledItems(b *testing.B) {
+	for _, mode := range []struct {
+		name string
+		flag string
+	}{{"separate", ""}, {"linked", `"items_on_bill":true,`}} {
+		b.Run(mode.name, func(b *testing.B) {
+			target := setupOrderCreateBench(b, false)
+			var bizID uint
+			if err := database.GetDB().Raw("SELECT id FROM businesses WHERE business_id = ?", "perf-bench-001").Scan(&bizID).Error; err != nil {
+				b.Fatalf("biz lookup: %v", err)
+			}
+			bodies := make([][]byte, b.N)
+			for i := range bodies {
+				bill := &database.Bill{
+					BusinessID: bizID, Status: database.BillStatusOpen, Subtotal: 500, TotalAmount: 500,
+					SettlementAddr: "0x000000000000000000000000000000000000bEEF",
+					TippingAddr:    "0x000000000000000000000000000000000000bEEF",
+				}
+				if err := database.CreateBill(bill, []database.BillItem{{
+					MenuItemID: "perf-bench-001-item-001", Name: "Item 1", ItemType: "menu_item",
+					Quantity: 1, Price: 5, Subtotal: 5,
+				}}); err != nil {
+					b.Fatalf("create bill: %v", err)
+				}
+				bodies[i] = []byte(fmt.Sprintf(`{"bill_id":%d,%s"items":[{"menu_item_id":"perf-bench-001-item-001","menu_item_name":"Item 1","quantity":1,"price":5}]}`, bill.ID, mode.flag))
+			}
+
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				w := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodPost, target.url, bytes.NewReader(bodies[i]))
+				req.Header.Set("Content-Type", "application/json")
+				target.router.ServeHTTP(w, req)
+				if w.Code >= 400 {
+					b.Fatalf("got %d, body=%s", w.Code, w.Body.String())
+				}
+			}
+		})
+	}
+}
+
+func setupOrderStatusApproveBench(b *testing.B, createdBy string) orderStatusBenchTarget {
 	b.Helper()
 	if testing.Short() {
 		b.Skip("skipping container bench in -short")
@@ -260,7 +309,7 @@ func setupOrderStatusApproveBench(b *testing.B) orderStatusBenchTarget {
 			BillID:      bills[i].ID,
 			OrderNumber: fmt.Sprintf("PERF-STATUS-ORDER-%06d", i),
 			Status:      database.OrderStatusPending,
-			CreatedBy:   "guest",
+			CreatedBy:   createdBy,
 			Items:       string(itemsJSON),
 			Notes:       "bench approval",
 		}
@@ -290,19 +339,24 @@ func setupOrderStatusApproveBench(b *testing.B) orderStatusBenchTarget {
 }
 
 // BenchmarkOrderStatusApprove measures the staff approval path that folds a
-// pending guest order into a bill and emits the normal status side effects.
+// pending order into a bill and emits the normal status side effects. A staff
+// order also looks for lines the bill already charges.
 func BenchmarkOrderStatusApprove(b *testing.B) {
-	target := setupOrderStatusApproveBench(b)
+	for _, createdBy := range []string{"guest", "staff"} {
+		b.Run(createdBy, func(b *testing.B) {
+			target := setupOrderStatusApproveBench(b, createdBy)
 
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		w := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPatch, target.urls[i], bytes.NewReader(target.body))
-		req.Header.Set("Content-Type", "application/json")
-		target.router.ServeHTTP(w, req)
-		if w.Code >= 400 {
-			b.Fatalf("business %d got %d, body=%s", target.business, w.Code, w.Body.String())
-		}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				w := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodPatch, target.urls[i], bytes.NewReader(target.body))
+				req.Header.Set("Content-Type", "application/json")
+				target.router.ServeHTTP(w, req)
+				if w.Code >= 400 {
+					b.Fatalf("business %d got %d, body=%s", target.business, w.Code, w.Body.String())
+				}
+			}
+		})
 	}
 }

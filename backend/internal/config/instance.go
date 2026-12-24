@@ -30,10 +30,12 @@ package config
 import (
 	"fmt"
 	"log"
+	"math"
 	"net/mail"
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -305,6 +307,31 @@ func BrandColor() string {
 	return strings.ToLower(raw)
 }
 
+// minTextContrast is the WCAG AA contrast ratio for normal text.
+const minTextContrast = 4.5
+
+// contrastWithWhite returns the WCAG contrast ratio between white and a
+// normalized #rgb or #rrggbb color.
+func contrastWithWhite(hex string) float64 {
+	digits := strings.TrimPrefix(hex, "#")
+	if len(digits) == 3 {
+		digits = string([]byte{digits[0], digits[0], digits[1], digits[1], digits[2], digits[2]})
+	}
+	rgb, err := strconv.ParseUint(digits, 16, 32)
+	if err != nil {
+		return 1
+	}
+	linear := func(channel uint64) float64 {
+		v := float64(channel&0xff) / 255
+		if v <= 0.04045 {
+			return v / 12.92
+		}
+		return math.Pow((v+0.055)/1.055, 2.4)
+	}
+	luminance := 0.2126*linear(rgb>>16) + 0.7152*linear(rgb>>8) + 0.0722*linear(rgb)
+	return 1.05 / (luminance + 0.05)
+}
+
 // ValidateInstance checks the instance identity env. errors block startup in
 // production; warnings are logged. Production requires PUBLIC_URL. Outside
 // production a malformed PUBLIC_URL is still an error (it
@@ -327,6 +354,10 @@ func ValidateInstance(productionFlag bool) (errs []ValidationError, warnings []V
 
 	if raw := strings.TrimSpace(os.Getenv("BRAND_COLOR")); raw != "" && !brandColorPattern.MatchString(ensureHash(raw)) {
 		warnings = append(warnings, ValidationError{Field: "BRAND_COLOR", Message: "must be a #rgb or #rrggbb hex color; using the default"})
+	} else if raw != "" {
+		if ratio := contrastWithWhite(BrandColor()); ratio < minTextContrast {
+			warnings = append(warnings, ValidationError{Field: "BRAND_COLOR", Message: fmt.Sprintf("has a contrast of %.1f:1 with white; buttons put white text on it and links use it on white, so pick a darker color (at least 4.5:1)", ratio)})
+		}
 	}
 	if raw := strings.TrimSpace(os.Getenv("LOGO_URL")); raw != "" && !validLogoURL(raw) {
 		warnings = append(warnings, ValidationError{Field: "LOGO_URL", Message: "must be an absolute http(s) URL or a root-relative path; ignoring it"})

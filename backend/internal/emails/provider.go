@@ -2,7 +2,10 @@ package emails
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"strings"
+	"time"
 )
 
 // MessageType is a provider-agnostic classification of an outgoing message.
@@ -48,6 +51,24 @@ type EmailMessage struct {
 	// (e.g. reservation_confirmation). It is not sent to the provider; it
 	// is recorded on the outbound send so a later bounce can be attributed.
 	TemplateName string
+	// ExpiresAt is when the message becomes useless: its code or link stops
+	// working, or the moment it reminds of has come. The outbox does not send the
+	// message after it.
+	ExpiresAt *time.Time `json:",omitempty"`
+}
+
+// errProviderRejected marks a message the provider refuses, or that no provider
+// would take. Sending the same message again cannot succeed.
+var errProviderRejected = errors.New("email rejected")
+
+// rejectedStatus reports whether an HTTP email API refused the message itself.
+// 409 is Resend still working on the same idempotency key.
+func rejectedStatus(code int) bool {
+	switch code {
+	case http.StatusRequestTimeout, http.StatusConflict, http.StatusTooEarly, http.StatusTooManyRequests:
+		return false
+	}
+	return code >= 400 && code < 500
 }
 
 // SendResult is the provider acknowledgement for a successful send.

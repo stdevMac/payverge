@@ -20,7 +20,6 @@ import {
   TableBody,
   TableRow,
   TableCell,
-  Pagination,
   useDisclosure,
   Modal,
   ModalContent,
@@ -29,6 +28,8 @@ import {
   ModalFooter,
   Switch,
 } from "@nextui-org/react";
+import { Pagination } from "@/components/ui/Pagination";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { EmptyState } from "@/components/ui/EmptyState";
 import {
   Bot,
@@ -79,6 +80,7 @@ import { resolveAiWaiterSandboxLocale } from "./resolveAiWaiterSandboxLocale";
 import WhatsAppChannelStatus from "./WhatsAppChannelStatus";
 import { AI_NAME_MAX_LEN, isAiNameTooLong } from "./aiNameValidation";
 import {
+  claimHolder,
   liveChatsHeaderValue,
   metricsHaveConversationData,
   planAiPriorityChange,
@@ -380,13 +382,13 @@ export default function AiWaiterDashboard({
   const myStaffId = staffData?.id;
 
   // 1-second tick driving the claim-expiry countdown chip while a takeover is
-  // held. Only runs while the modal is open and this staffer holds the claim,
+  // held. Only runs while the modal is open and this viewer holds the claim,
   // so it never spins idly. (R3-AI-5)
   const [nowTick, setNowTick] = useState(() => Date.now());
   const claimHeldByMe =
-    selectedConversation?.claimed_by_staff_id != null &&
-    selectedConversation?.claimed_by_staff_id === myStaffId &&
-    !!selectedConversation?.claimed_at;
+    selectedConversation != null &&
+    claimHolder(selectedConversation, myStaffId) === "me" &&
+    !!selectedConversation.claimed_at;
   useEffect(() => {
     if (!isOpen || !claimHeldByMe) return;
     setNowTick(Date.now());
@@ -441,25 +443,20 @@ export default function AiWaiterDashboard({
   // Replying requires holding a fresh claim — including managers/owners
   // (decision #4: no silent bypass; steal via Claim with confirm first).
   const selectedClaimedByMe =
-    (selectedConversation?.claimed_by_staff_id === myStaffId &&
-      selectedConversation?.claimed_by_staff_id != null) ||
-    (myStaffId == null &&
-      selectedConversation?.claimed_by_staff_id == null &&
-      selectedConversation?.claimed_by_role === "owner" &&
-      !!selectedConversation?.claimed_at);
+    selectedConversation != null &&
+    claimHolder(selectedConversation, myStaffId) === "me";
   const canReplyNow = selectedClaimedByMe;
 
   // AI Toggle status change handler
   const handleAiStatusChange = (enabled: boolean) => {
-    // Restriction: AI Waiter for Business Page requires Business Page to be enabled
+    // The toggle has already saved: the AI answers QR/table chats from now on,
+    // so the workspace must follow the server whatever the business page says.
+    setAiEnabled(enabled);
+    refreshBusiness();
+    // Only the public business page chat needs that page; offer to enable it.
     if (enabled && !business.business_page_enabled) {
       setShowBusinessPageRedirectConfirm(true);
-      return;
     }
-
-    setAiEnabled(enabled);
-    // Refresh business data
-    refreshBusiness();
   };
 
   // Use refreshBusiness from onUpdateBusiness
@@ -668,10 +665,12 @@ export default function AiWaiterDashboard({
             ? {
                 ...prev,
                 is_paused: true,
+                // An owner claim carries a null staff id: keep that null, never
+                // the previous holder's id.
                 claimed_by_staff_id:
-                  data.claimed_by_staff_id ??
-                  myStaffId ??
-                  prev.claimed_by_staff_id,
+                  "claimed_by_staff_id" in data
+                    ? (data.claimed_by_staff_id ?? null)
+                    : (myStaffId ?? null),
                 claimed_by_name: data.claimed_by_name ?? prev.claimed_by_name,
                 claimed_by_role: data.claimed_by_role ?? prev.claimed_by_role,
                 claimed_at: data.claimed_at ?? new Date().toISOString(),
@@ -1016,14 +1015,6 @@ export default function AiWaiterDashboard({
           content: staffReply,
         },
       );
-      // Refresh transcript
-      const response = await axiosInstance.get(
-        `/inside/businesses/${business.id}/ai/conversations/${selectedConversation.id}/messages`,
-      );
-      setTranscript(response.data);
-      setStaffReply("");
-      // Refresh conversation list to show latest message in table
-      await fetchConversations(page);
     } catch (error) {
       console.error("Failed to send reply:", error);
       const ax = error as { response?: { status?: number } };
@@ -1056,9 +1047,17 @@ export default function AiWaiterDashboard({
       } else {
         toast.error(t("errors.sendReplyFailed"));
       }
-    } finally {
       setIsSendingReply(false);
+      return;
     }
+
+    // The guest has the reply. A failed refresh below must not read as a failed
+    // send, or the operator sends it twice; transcript polling catches up.
+    // (neither refresh throws).
+    setStaffReply("");
+    await pollTranscript();
+    await fetchConversations(page);
+    setIsSendingReply(false);
   };
 
   const handleCloseConversation = async () => {
@@ -1203,7 +1202,7 @@ export default function AiWaiterDashboard({
                       }
                     />
 
-                    <Select
+                    <LabelledSelect
                       label={t("settings.priorityMode")}
                       selectedKeys={[aiPriority]}
                       onChange={(e) => handlePriorityChange(e.target.value)}
@@ -1232,7 +1231,7 @@ export default function AiWaiterDashboard({
                       >
                         {t("settings.priorities.upselling")}
                       </SelectItem>
-                    </Select>
+                    </LabelledSelect>
                     {aiPriority === "upselling" ? (
                       <p
                         className="-mt-2 text-[12px] leading-snug text-amber-700"
@@ -1340,6 +1339,7 @@ export default function AiWaiterDashboard({
                       </div>
                     </div>
                     <Switch
+                      aria-label={t("visibility.publicBusinessPage")}
                       isSelected={businessPageAiEnabled}
                       onValueChange={setBusinessPageAiEnabled}
                       isDisabled={!aiEnabled}
@@ -1591,14 +1591,9 @@ export default function AiWaiterDashboard({
                                   if (item.status === "closed") {
                                     return null;
                                   }
-                                  const claimedByOther =
-                                    item.claimed_by_staff_id != null &&
-                                    item.claimed_by_staff_id !== myStaffId;
-                                  const claimedByMe =
-                                    item.claimed_by_staff_id != null &&
-                                    item.claimed_by_staff_id === myStaffId;
+                                  const holder = claimHolder(item, myStaffId);
                                   if (
-                                    claimedByOther &&
+                                    holder === "other" &&
                                     !aiCaps.canForceRelease
                                   ) {
                                     return (
@@ -1613,7 +1608,7 @@ export default function AiWaiterDashboard({
                                       </Chip>
                                     );
                                   }
-                                  if (claimedByMe) {
+                                  if (holder === "me") {
                                     return (
                                       <Button
                                         size="sm"

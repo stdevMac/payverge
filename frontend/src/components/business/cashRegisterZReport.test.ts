@@ -75,6 +75,7 @@ describe("cashRegisterZReport", () => {
         ],
       },
       labels,
+      statusLabel: "Cerrada",
       movementTypeLabels: { cash_sale: "Cash sale" },
       formatMoney: (value) => `$${Number(value ?? 0).toFixed(2)}`,
       formatDateTime: (value) => value ?? "-",
@@ -83,6 +84,7 @@ describe("cashRegisterZReport", () => {
 
     expect(text).toContain("Z-Report");
     expect(text).toContain("Session: #42");
+    expect(text).toContain("Status: Cerrada");
     expect(text).toContain("Counted cash: $150.00");
     expect(text).toContain("Cash sale · $50.00 · Table 4");
   });

@@ -3,7 +3,8 @@ import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
 import ReceiptGenerator from "@/components/receipt/ReceiptGenerator";
-import { emailBillReceipt } from "@/api/bills";
+import { emailBillReceipt, getBillByNumber } from "@/api/bills";
+import toast from "react-hot-toast";
 
 jest.mock("@/i18n/GuestTranslationProvider", () => ({
   useGuestTranslation: () => ({
@@ -18,6 +19,7 @@ jest.mock("jspdf", () => ({ __esModule: true, default: jest.fn() }));
 jest.mock("@/api/bills", () => ({
   ...jest.requireActual("@/api/bills"),
   emailBillReceipt: jest.fn(),
+  getBillByNumber: jest.fn(),
 }));
 
 jest.mock("@nextui-org/react", () => ({
@@ -65,6 +67,55 @@ const receiptData = {
 describe("ReceiptGenerator email-my-receipt", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    (getBillByNumber as jest.Mock).mockResolvedValue({
+      bill: { receipt_email_available: true },
+      items: [],
+    });
+  });
+
+  const renderReceipt = () =>
+    render(
+      <ReceiptGenerator
+        data={receiptData as any}
+        currency="USD"
+        emailReceipt={{ billToken: "tok-100" }}
+      />,
+    );
+
+  it("does not offer the form when the bill has no email to send to", async () => {
+    (getBillByNumber as jest.Mock).mockResolvedValue({
+      bill: { receipt_email_available: false },
+      items: [],
+    });
+    renderReceipt();
+    await act(async () => {});
+    expect(getBillByNumber).toHaveBeenCalledWith(
+      "tok-100",
+      expect.any(AbortSignal),
+    );
+    expect(screen.queryByLabelText("receipt.emailPlaceholder")).toBeNull();
+  });
+
+  it.each([
+    ["receipt_recipient_unbound", "receipt.emailNotOnBill"],
+    ["receipt_send_limit", "receipt.emailLimit"],
+    ["email_budget_exceeded", "receipt.emailLimit"],
+    ["INTERNAL", "receipt.emailFailed"],
+  ])("explains a %s refusal", async (code, message) => {
+    (emailBillReceipt as jest.Mock).mockRejectedValue({
+      response: { status: 403, data: { code, error: "refused" } },
+    });
+    renderReceipt();
+    fireEvent.change(
+      await screen.findByLabelText("receipt.emailPlaceholder"),
+      { target: { value: "guest@example.com" } },
+    );
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "receipt.emailMyReceipt" }),
+      );
+    });
+    expect(toast.error).toHaveBeenCalledWith(message);
   });
 
   it("sends the receipt to a typed email on the guest surface", async () => {
@@ -76,7 +127,7 @@ describe("ReceiptGenerator email-my-receipt", () => {
         emailReceipt={{ billToken: "tok-100" }}
       />,
     );
-    fireEvent.change(screen.getByLabelText("receipt.emailPlaceholder"), {
+    fireEvent.change(await screen.findByLabelText("receipt.emailPlaceholder"), {
       target: { value: "guest@example.com" },
     });
     await act(async () => {

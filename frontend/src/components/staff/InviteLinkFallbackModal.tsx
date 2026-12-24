@@ -10,11 +10,14 @@ import {
   Button,
   Input,
 } from "@nextui-org/react";
-import { Copy, MailWarning } from "lucide-react";
+import { Copy, KeyRound, MailWarning } from "lucide-react";
 import { toast } from "react-hot-toast";
 
 interface InviteLinkFallbackModalProps {
   isOpen: boolean;
+  /** Which message group to show: the invite link, or a member's sign-in link. */
+  copyKey?: "inviteFallback" | "signInLink";
+  minutes?: number;
   email: string;
   invitationUrl: string;
   onClose: () => void;
@@ -27,6 +30,8 @@ interface InviteLinkFallbackModalProps {
 // grants no new privilege — it just makes delivery possible out-of-band.
 export default function InviteLinkFallbackModal({
   isOpen,
+  copyKey = "inviteFallback",
+  minutes,
   email,
   invitationUrl,
   onClose,
@@ -35,9 +40,9 @@ export default function InviteLinkFallbackModal({
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(invitationUrl);
-      toast.success(tString("inviteFallback.copied"));
+      toast.success(tString(`${copyKey}.copied`));
     } catch {
-      toast.error(tString("inviteFallback.copyFailed"));
+      toast.error(tString(`${copyKey}.copyFailed`));
     }
   };
 
@@ -45,24 +50,30 @@ export default function InviteLinkFallbackModal({
     <Modal isOpen={isOpen} onClose={onClose} size="lg">
       <ModalContent>
         <ModalHeader className="flex items-center gap-2">
-          <MailWarning className="w-5 h-5 text-amber-600" />
-          {tString("inviteFallback.title")}
+          {copyKey === "signInLink" ? (
+            <KeyRound className="w-5 h-5 text-brand" />
+          ) : (
+            <MailWarning className="w-5 h-5 text-amber-600" />
+          )}
+          {tString(`${copyKey}.title`)}
         </ModalHeader>
         <ModalBody>
           <p className="text-sm text-ink-600">
-            {tString("inviteFallback.description").replace("{email}", email)}
+            {tString(`${copyKey}.description`)
+              .replace("{email}", email)
+              .replace("{minutes}", String(minutes ?? ""))}
           </p>
           <Input
             isReadOnly
             value={invitationUrl}
             variant="bordered"
-            aria-label={tString("inviteFallback.linkLabel")}
+            aria-label={tString(`${copyKey}.linkLabel`)}
             endContent={
               <Button
                 isIconOnly
                 size="sm"
                 variant="light"
-                aria-label={tString("inviteFallback.copy")}
+                aria-label={tString(`${copyKey}.copy`)}
                 onPress={handleCopy}
               >
                 <Copy className="w-4 h-4" />
@@ -72,7 +83,7 @@ export default function InviteLinkFallbackModal({
         </ModalBody>
         <ModalFooter>
           <Button color="primary" onPress={onClose}>
-            {tString("inviteFallback.done")}
+            {tString(`${copyKey}.done`)}
           </Button>
         </ModalFooter>
       </ModalContent>

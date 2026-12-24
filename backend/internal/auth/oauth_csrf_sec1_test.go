@@ -200,7 +200,7 @@ func TestGoogleCallback_SEC1_AttackerStartedOAuth_DoesNotLinkVictimAccount(t *te
 	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/auth/google/callback?code=authcode&state="+attackerState, nil)
 	c.Request.AddCookie(&http.Cookie{Name: "session_token", Value: victimToken})
 	h.GoogleCallback(c)
-	assert.Equal(t, http.StatusBadRequest, w.Code, "missing oauth_state cookie must reject callback")
+	assertGoogleAuthErrorRedirect(t, w, "state_expired")
 	assertNoGoogleAuthRow(t, db, "attacker-google-id")
 	assertOnlyEmailAuth(t, db, victim.ID)
 
@@ -443,7 +443,7 @@ func TestGoogleCallback_RejectsStateCookieMismatch(t *testing.T) {
 
 	h.GoogleCallback(c)
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assertGoogleAuthErrorRedirect(t, w, "state_expired")
 	assert.False(t, hasExpiredSetCookie(w, "staff_token"), "failed Google owner callback must not destroy an existing staff session")
 	// Mismatched cookie must not consume the server-side state.
 	_, stillPresent := h.stateStore.Consume("real-state")

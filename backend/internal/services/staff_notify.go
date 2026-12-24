@@ -42,11 +42,7 @@ func NotifyStaff(db *database.DB, wp *WebPushService, businessID uint, targets [
 	}
 
 	rows := make([]database.StaffNotification, 0, len(resolved))
-	type pushTarget struct {
-		userID      uint
-		title, body string
-	}
-	pushes := make([]pushTarget, 0, len(resolved))
+	pushes := make([]StaffPush, 0, len(resolved))
 	staffIDs := make([]uint, 0, len(resolved))
 	for _, t := range resolved {
 		lang := t.Language
@@ -59,9 +55,7 @@ func NotifyStaff(db *database.DB, wp *WebPushService, businessID uint, targets [
 			Kind: kind, Title: title, Body: body, URL: url,
 		})
 		staffIDs = append(staffIDs, t.StaffID)
-		if t.UserID != 0 {
-			pushes = append(pushes, pushTarget{userID: t.UserID, title: title, body: body})
-		}
+		pushes = append(pushes, StaffPush{StaffID: t.StaffID, UserID: t.UserID, Title: title, Body: body})
 	}
 
 	if err := db.CreateStaffNotifications(rows); err != nil {
@@ -74,10 +68,8 @@ func NotifyStaff(db *database.DB, wp *WebPushService, businessID uint, targets [
 
 	if wp != nil && len(pushes) > 0 {
 		logger.SafeGo(func() {
-			for _, p := range pushes {
-				if err := wp.SendPush(p.userID, p.title, p.body, url); err != nil {
-					log.Printf("[NotifyStaff] push failed: user_id=%d kind=%s err=%v", p.userID, kind, err)
-				}
+			if err := wp.SendStaffPushes(businessID, pushes, url); err != nil {
+				log.Printf("[NotifyStaff] push failed: business_id=%d kind=%s err=%v", businessID, kind, err)
 			}
 		})
 	}

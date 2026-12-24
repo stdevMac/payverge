@@ -7,6 +7,9 @@ import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
+import { useAuth } from "@/providers/HybridAuthProvider";
+import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
+import { hasPerm } from "@/constants/permissions";
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
 import { useOptionalUrlState, useSetUrlParams } from "@/hooks/useUrlState";
 import type { UrlParamPatch } from "@/hooks/urlState";
@@ -15,6 +18,7 @@ import { runWithFeedback } from "@/lib/runWithFeedback";
 import { localDateKey } from "@/lib/localDate";
 import DashboardLockedTabView from "./DashboardLockedTabView";
 import CRMToggle, { useCRMStatus } from "./CRMToggle";
+import CRMLoadError from "./crm/CRMLoadError";
 import CustomersTab from "./crm/CustomersTab";
 import { CRMCustomersSkeleton } from "./crm/CRMCustomersSkeleton";
 import SegmentsTab from "./crm/SegmentsTab";
@@ -127,6 +131,15 @@ const CRMManager = React.memo(function CRMManager({
     [applyCustomersFocus],
   );
 
+  // Same permissions the backend routes require; the owner has them all.
+  const { staffData } = useAuth();
+  const { permissions } = useStaffPermissionsContext();
+  const can = (permission: string) =>
+    !staffData || hasPerm(permissions, permission);
+  const canWrite = can("crm:write");
+  const canExport = can("crm:export");
+  const canToggle = can("settings:write");
+
   // Operational lock (admin suspend/close) and RBAC access
   const {
     hasAccess,
@@ -154,6 +167,8 @@ const CRMManager = React.memo(function CRMManager({
   const {
     enabled: crmEnabled,
     loading: crmStatusLoading,
+    error: crmStatusError,
+    reload: reloadCrmStatus,
     setEnabled: setCrmEnabled,
   } = useCRMStatus(businessId, isLocked);
 
@@ -196,34 +211,40 @@ const CRMManager = React.memo(function CRMManager({
         subtitle: t("description"),
         // The shell short-circuits to `loading` while the status fetch is in
         // flight, so the header (and tabs below) only ever render resolved.
-        status: {
-          label: crmEnabled ? t("shell.activeMode") : t("shell.pausedMode"),
-          tone: crmEnabled ? "positive" : "attention",
-        },
+        status: crmStatusError
+          ? undefined
+          : {
+              label: crmEnabled ? t("shell.activeMode") : t("shell.pausedMode"),
+              tone: crmEnabled ? "positive" : "attention",
+            },
         actions:
           tab === "customers" && crmEnabled ? (
             <>
-              <Button
-                onPress={() => setAddCustomerOpen(true)}
-                radius="full"
-                className={btnPrimaryNextUI}
-                startContent={<UserPlus size={16} />}
-                data-testid="crm-add-customer"
-              >
-                {t("addCustomer")}
-              </Button>
-              <Button
-                onPress={handleExport}
-                radius="full"
-                variant="bordered"
-                className={btnSecondaryNextUI}
-                startContent={!isExporting && <Download size={16} />}
-                isLoading={isExporting}
-                isDisabled={isExporting}
-                data-testid="crm-export-customers"
-              >
-                {t("export")} (CSV)
-              </Button>
+              {canWrite && (
+                <Button
+                  onPress={() => setAddCustomerOpen(true)}
+                  radius="full"
+                  className={btnPrimaryNextUI}
+                  startContent={<UserPlus size={16} />}
+                  data-testid="crm-add-customer"
+                >
+                  {t("addCustomer")}
+                </Button>
+              )}
+              {canExport && (
+                <Button
+                  onPress={handleExport}
+                  radius="full"
+                  variant="bordered"
+                  className={btnSecondaryNextUI}
+                  startContent={!isExporting && <Download size={16} />}
+                  isLoading={isExporting}
+                  isDisabled={isExporting}
+                  data-testid="crm-export-customers"
+                >
+                  {t("export")} (CSV)
+                </Button>
+              )}
             </>
           ) : undefined,
       }}
@@ -243,7 +264,13 @@ const CRMManager = React.memo(function CRMManager({
           : undefined
       }
     >
-      {crmEnabled ? (
+      {crmStatusError ? (
+        <CRMLoadError
+          message={t("statusLoadError")}
+          retryLabel={t("retry")}
+          onRetry={reloadCrmStatus}
+        />
+      ) : crmEnabled ? (
         <>
           <PremiumPanel className="p-4 sm:p-6" withTexture={false}>
             <DashboardTabTransition tabKey={tab}>
@@ -257,6 +284,9 @@ const CRMManager = React.memo(function CRMManager({
                   addModalOpen={addCustomerOpen}
                   onAddModalOpenChange={setAddCustomerOpen}
                   hideListAddButton
+                  canWrite={canWrite}
+                  // Only staff adjustments have a place to record the reason.
+                  showPointsReason={Boolean(staffData)}
                 />
               )}
               {tab === "segments" && (
@@ -268,18 +298,22 @@ const CRMManager = React.memo(function CRMManager({
                   }
                 />
               )}
-              {tab === "loyalty" && <LoyaltyTab businessId={businessId} />}
+              {tab === "loyalty" && (
+                <LoyaltyTab businessId={businessId} readOnly={!canWrite} />
+              )}
             </DashboardTabTransition>
           </PremiumPanel>
-          <div className="mt-12 border-t border-warm-200/80 pt-6">
-            <CRMToggle
-              businessId={businessId}
-              isLocked={isLocked}
-              enabled={crmEnabled}
-              onStatusChange={setCrmEnabled}
-              variant="button"
-            />
-          </div>
+          {canToggle && (
+            <div className="mt-12 border-t border-warm-200/80 pt-6">
+              <CRMToggle
+                businessId={businessId}
+                isLocked={isLocked}
+                enabled={crmEnabled}
+                onStatusChange={setCrmEnabled}
+                variant="button"
+              />
+            </div>
+          )}
         </>
       ) : (
         <CRMToggle
@@ -288,6 +322,7 @@ const CRMManager = React.memo(function CRMManager({
           enabled={crmEnabled}
           onStatusChange={setCrmEnabled}
           variant="card"
+          canToggle={canToggle}
         />
       )}
     </DashboardTabShell>

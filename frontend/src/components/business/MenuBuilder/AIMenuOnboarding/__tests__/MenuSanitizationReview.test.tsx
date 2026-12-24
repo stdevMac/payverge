@@ -87,6 +87,33 @@ describe("MenuSanitizationReview", () => {
     expect(screen.getByRole("button", { name: "Confirm and import" })).toBeEnabled();
   });
 
+  it("lists an item name that was shortened", () => {
+    render(
+      <MenuSanitizationReview
+        report={{
+          ...report,
+          retained: [
+            {
+              ...report.retained[0],
+              field: "name",
+              value: "Very long name",
+              canonical_value: "Very long",
+              reason: "name_shortened",
+            },
+          ],
+        }}
+        translate={translate}
+        onConfirm={jest.fn()}
+        onBack={jest.fn()}
+        isConfirming={false}
+      />,
+    );
+
+    expect(screen.getByText(/Very long name/)).toHaveTextContent(
+      "Very long name → Very long",
+    );
+  });
+
   it("only confirms through the explicit confirmation action", () => {
     const onConfirm = jest.fn();
     render(
@@ -102,5 +129,35 @@ describe("MenuSanitizationReview", () => {
     expect(onConfirm).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Confirm and import" }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("scrolls only the list, so a long import keeps the actions reachable", () => {
+    const long = {
+      ...report,
+      dropped: Array.from({ length: 200 }, (_, i) => ({
+        ...report.dropped[0],
+        item_index: i,
+      })),
+    };
+    render(
+      <MenuSanitizationReview
+        report={long}
+        translate={translate}
+        onConfirm={jest.fn()}
+        onBack={jest.fn()}
+        isConfirming={false}
+      />,
+    );
+
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog.className).toContain("max-h-[calc(100dvh-2rem)]");
+    expect(dialog.className).toContain("flex-col");
+    const list = screen.getByRole("group", { name: "Review menu changes" });
+    expect(list.className).toContain("overflow-y-auto");
+    expect(list.className).toContain("min-h-0");
+    expect(list).toHaveAttribute("tabindex", "0");
+    expect(list).not.toContainElement(
+      screen.getByRole("button", { name: "Confirm and import" }),
+    );
   });
 });

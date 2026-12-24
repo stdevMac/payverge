@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	"gorm.io/driver/postgres"
@@ -86,10 +87,21 @@ func newGORMLogger(writer logger.Writer, level logger.LogLevel, slowThreshold ti
 	})
 }
 
+// dsnValueEscaper escapes a single-quoted value of a keyword/value DSN.
+var dsnValueEscaper = strings.NewReplacer(`\`, `\\`, `'`, `\'`)
+
+// dsn builds the PostgreSQL connection string. Values are quoted, because an
+// operator's password can hold spaces, quotes or backslashes: unquoted, those
+// change the password or the settings after it, and the parse error that
+// follows prints part of the password.
+func (c *DbConfig) dsn() string {
+	quote := func(v string) string { return "'" + dsnValueEscaper.Replace(v) + "'" }
+	return fmt.Sprintf("host=%s user=%s password=%s dbname=%s port=%s sslmode=%s TimeZone=UTC",
+		quote(c.Host), quote(c.User), quote(c.Password), quote(c.DBName), quote(c.Port), quote(c.SSLMode))
+}
+
 func InitDB(config *DbConfig) {
-	// Build PostgreSQL connection string
-	dsn := fmt.Sprintf("host=%s user=%s password=%s dbname=%s port=%s sslmode=%s TimeZone=UTC",
-		config.Host, config.User, config.Password, config.DBName, config.Port, config.SSLMode)
+	dsn := config.dsn()
 
 	// Logger selection: default is unchanged Info-mode. Opt-in via DB_SLOW_QUERY_LOG=true
 	// switches to a slow-query logger that warns on queries above 100ms, useful for

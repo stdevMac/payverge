@@ -357,7 +357,7 @@ export default function AnnouncementComposer({ businessId }: AnnouncementCompose
             aria-live="polite"
             className="flex min-h-[12vh] items-center justify-center"
           >
-            <Spinner aria-label={t("announce.feedLoading")} />
+            <Spinner role="status" aria-label={t("announce.feedLoading")} />
           </div>
         ) : announcements.length === 0 ? (
           <EmptyState

@@ -261,11 +261,14 @@ export default function MenuReviewEditor({
             </AnimatePresence>
 
             {/* L3-3: portal above the parent AI modal so Esc / focus stay on
-                the review; parent is non-dismissable while this is mounted. */}
+                the review; parent is non-dismissable while this is mounted.
+                Marked as top layer: without it the parent modal hides the
+                review from screen readers and pulls focus back into itself. */}
             {sanitizationReview &&
                 typeof document !== "undefined" &&
                 createPortal(
                     <div
+                        data-react-aria-top-layer="true"
                         className="fixed inset-0 z-[200] flex items-center justify-center bg-ink-950/60 p-4 backdrop-blur-sm"
                         data-testid="menu-sanitization-portal"
                     >

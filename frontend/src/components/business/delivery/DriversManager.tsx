@@ -114,7 +114,14 @@ export default function DriversManager({ businessId }: DriversManagerProps) {
       prev.map((d) => (d.id === driver.id ? { ...d, is_available: next } : d))
     );
     try {
-      await deliveryApi.updateDriver(businessId, driver.id, { is_available: next });
+      // The server also moves the online/offline status, which the row's chip
+      // shows, so take its copy of the driver.
+      const updated = await deliveryApi.updateDriver(businessId, driver.id, {
+        is_available: next,
+      });
+      setDrivers((prev) =>
+        prev.map((d) => (d.id === updated.id ? updated : d)),
+      );
     } catch {
       // Roll back
       setDrivers((prev) =>
@@ -193,7 +200,7 @@ export default function DriversManager({ businessId }: DriversManagerProps) {
           <p className="text-sm text-ink-600">{tString("drivers.empty")}</p>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-3" role="list">
           {drivers.map((driver) => (
             <DriverRow
               key={driver.id}

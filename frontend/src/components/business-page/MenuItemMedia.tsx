@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import NextImage from "next/image";
 import { canOptimizeImageSrc } from "@/config/imageOrigins";
 import MenuItemNoMediaHeader from "./MenuItemNoMediaHeader";
@@ -13,7 +13,8 @@ interface MenuItemMediaProps {
 }
 
 export default function MenuItemMedia({ images, alt, noMediaLabel = "No image" }: MenuItemMediaProps) {
-  const [errored, setErrored] = useState<Record<number, boolean>>({});
+  // Keyed by src: positions shift as soon as one broken image is dropped.
+  const [erroredSrcs, setErroredSrcs] = useState<Record<string, boolean>>({});
   const [index, setIndex] = useState(0);
   // Srcs whose bitmap has painted. Keyed by src (not index) so switching
   // carousel dots back to an already-loaded image never re-shows a skeleton.
@@ -23,7 +24,26 @@ export default function MenuItemMedia({ images, alt, noMediaLabel = "No image" }
     setLoadedSrcs((prev) => (prev[src] ? prev : { ...prev, [src]: true }));
   }, []);
 
-  const visible = images.filter((_, i) => !errored[i]);
+  // onError and the ref callback are stable and read the src from a ref:
+  // next/image re-requests the picture whenever either changes identity.
+  const currentSrcRef = useRef("");
+  const markErrored = useCallback(() => {
+    const failed = currentSrcRef.current;
+    setErroredSrcs((prev) =>
+      prev[failed] ? prev : { ...prev, [failed]: true },
+    );
+  }, []);
+
+  // Cached images can be complete before onLoad is wired, so mark them
+  // immediately and there is no skeleton flash.
+  const imageRef = useCallback(
+    (node: HTMLImageElement | null) => {
+      if (isImageAlreadyLoaded(node)) markLoaded(currentSrcRef.current);
+    },
+    [markLoaded],
+  );
+
+  const visible = images.filter((image) => !erroredSrcs[image]);
 
   if (visible.length === 0) {
     return <MenuItemNoMediaHeader label={noMediaLabel} />;
@@ -31,6 +51,7 @@ export default function MenuItemMedia({ images, alt, noMediaLabel = "No image" }
 
   const safeIndex = Math.min(index, visible.length - 1);
   const src = visible[safeIndex];
+  currentSrcRef.current = src;
 
   return (
     <div className="relative w-full aspect-[4/3] overflow-hidden bg-gray-50">
@@ -41,15 +62,9 @@ export default function MenuItemMedia({ images, alt, noMediaLabel = "No image" }
         fill
         sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
         className="object-cover transition-transform duration-500 group-hover:scale-[1.04] motion-reduce:transform-none"
-        ref={(node) => {
-          // Cached images can be complete before onLoad is wired — mark them
-          // immediately so there is no skeleton flash.
-          if (isImageAlreadyLoaded(node)) markLoaded(src);
-        }}
+        ref={imageRef}
         onLoad={() => markLoaded(src)}
-        onError={() => {
-          setErrored((prev) => ({ ...prev, [safeIndex]: true }));
-        }}
+        onError={markErrored}
       />
       {!loadedSrcs[src] && <ImageLoadingSkeleton className="bg-warm-100" />}
       {visible.length > 1 && (

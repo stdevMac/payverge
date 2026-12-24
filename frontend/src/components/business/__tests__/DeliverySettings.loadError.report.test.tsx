@@ -22,7 +22,7 @@
  */
 
 import React from "react";
-import { render, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const mockCaptureClientError = jest.fn();
 const mockShowError = jest.fn();
@@ -148,5 +148,44 @@ describe("DeliverySettings load failure reports its cause", () => {
 
     await waitFor(() => expect(mockCaptureClientError).toHaveBeenCalled());
     expect(mockCaptureClientError.mock.calls[0][0].error).toBe("string rejection");
+  });
+
+  it("offers a retry instead of presenting delivery as switched off", async () => {
+    const onStatus = jest.fn();
+    mockGetDeliverySettings.mockRejectedValueOnce(new Error("offline"));
+
+    render(<DeliverySettings businessId={1} onDeliveryStatusChange={onStatus} />);
+
+    expect(
+      await screen.findByTestId("delivery-settings-load-error"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("deliveryToggle.activationCard.title")).toBeNull();
+    expect(onStatus).not.toHaveBeenCalled();
+
+    mockGetDeliverySettings.mockResolvedValueOnce({
+      delivery_enabled: true,
+      zones: [],
+      external_partner_links: [],
+    });
+    fireEvent.click(screen.getByText("deliverySettings.dispatch.retry"));
+
+    await waitFor(() => expect(onStatus).toHaveBeenCalledWith(true));
+    expect(screen.queryByTestId("delivery-settings-load-error")).toBeNull();
+  });
+
+  it("shows settings without any way to change them when read-only", async () => {
+    mockGetDeliverySettings.mockResolvedValue({
+      delivery_enabled: true,
+      zones: [],
+      external_partner_links: [],
+    });
+    const { container } = render(
+      <DeliverySettings businessId={1} canEdit={false} />,
+    );
+    expect(await screen.findByRole("note")).toHaveTextContent(
+      "deliverySettings.focused.readOnly",
+    );
+    expect(container.querySelector("fieldset")).toBeDisabled();
+    expect(screen.queryByText("deliveryToggle.button.disable")).toBeNull();
   });
 });

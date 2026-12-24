@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import {
@@ -28,7 +28,7 @@ import {
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
 import { PLUGIN } from "@/constants/plugins";
-import { Business, businessApi, getMenu, Table } from "@/api/business";
+import { Business, businessApi, getMenu, Table, TableWithStatus } from "@/api/business";
 import { analyticsApi, DashboardSummary } from "@/api/analytics";
 import { InventorySummary, inventoryApi } from "@/api/inventory";
 import { useProactiveInsights } from "@/hooks/useProactiveInsights";
@@ -115,6 +115,8 @@ export default function BusinessOverview({
   );
   const [tableCount, setTableCount] = useState<number>(0);
   const [tables, setTables] = useState<Table[]>([]);
+  /** Floor status rows — only loaded for the server floor view. */
+  const [floorRows, setFloorRows] = useState<TableWithStatus[]>([]);
   const [inventorySummary, setInventorySummary] =
     useState<InventorySummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -191,6 +193,23 @@ export default function BusinessOverview({
     !isStaffUser || hasStaffPermission(permissions, "bills");
   const canSeeInventory =
     !isStaffUser || hasStaffPermission(permissions, "inventory");
+  // Servers have no analytics summary, so occupancy comes from the floor board.
+  const showServerFloor = staffRole === "server" && canSeeTables;
+  const loadTables = useCallback(
+    async (businessId: number, signal?: AbortSignal) => {
+      if (!showServerFloor) {
+        return businessApi.getBusinessTables(businessId, signal);
+      }
+      const { tables: rows } = await businessApi.getTablesWithStatus(
+        businessId,
+        false,
+        signal,
+      );
+      setFloorRows(rows);
+      return { tables: rows.map((row) => row.table) };
+    },
+    [showServerFloor],
+  );
   // Mirror the sidebar's gate: owners always see Reservations; staff only when
   // their effective permissions resolve the reservations tab.
   const canSeeReservations =
@@ -220,7 +239,7 @@ export default function BusinessOverview({
           signal: controller.signal,
           deps: {
             getDashboardSummary: analyticsApi.getDashboardSummary,
-            getBusinessTables: businessApi.getBusinessTables,
+            getBusinessTables: loadTables,
           },
         });
         if (controller.signal.aborted) return;
@@ -351,6 +370,7 @@ export default function BusinessOverview({
     isStaffUser,
     accessLoading,
     isRestricted,
+    loadTables,
   ]);
 
   // Refresh function - role-aware
@@ -372,7 +392,7 @@ export default function BusinessOverview({
         signal: controller.signal,
         deps: {
           getDashboardSummary: analyticsApi.getDashboardSummary,
-          getBusinessTables: businessApi.getBusinessTables,
+          getBusinessTables: loadTables,
         },
       });
 
@@ -427,8 +447,39 @@ export default function BusinessOverview({
     return value;
   };
 
-  const activeBillsByTableId = (dashboardData?.live?.active_bills_by_table ??
-    {}) as Record<number, ActiveBillInfo>;
+  const tTableGrid = (
+    key: string,
+    params?: Record<string, string | number>,
+  ): string => {
+    const result = getTranslation(
+      `businessDashboard.${key}`,
+      currentLocale,
+      params,
+    );
+    return Array.isArray(result) ? result[0] || key : (result as string);
+  };
+
+  const floorStatusByTableId = Object.fromEntries(
+    floorRows.map((row) => [row.table.id, row.status]),
+  );
+  const floorBillsByTableId = Object.fromEntries(
+    floorRows.flatMap((row): [number, ActiveBillInfo][] => {
+      const oldest = row.active_bills[0];
+      if (!oldest || !row.seated_at) return [];
+      const seatedMs = Date.now() - new Date(row.seated_at).getTime();
+      if (!Number.isFinite(seatedMs)) return [];
+      return [
+        [
+          row.table.id,
+          {
+            count: row.active_bills_count,
+            oldest_bill_id: oldest.id,
+            oldest_minutes: Math.max(0, Math.floor(seatedMs / 60_000)),
+          },
+        ],
+      ];
+    }),
+  );
 
   const visibleLowStockCount =
     inventorySummary?.settings?.low_stock_warnings_enabled === false
@@ -908,7 +959,7 @@ export default function BusinessOverview({
           />
         ) : null}
 
-        {staffRole === "server" && canSeeTables ? (
+        {showServerFloor ? (
           <div>
             <PremiumPanel
                 as="section"
@@ -934,14 +985,19 @@ export default function BusinessOverview({
                     {tString("roleSpecific.server.counterShortcut")}
                   </button>
                 </div>
-                <LiveTableGrid
-                  tables={tables}
-                  activeBillsByTableId={activeBillsByTableId}
-                  onStartNewOrder={(tableId) =>
-                    onNavigateToTab?.(`bills?tableId=${tableId}`)
-                  }
-                  t={tString}
-                />
+                {tablesError ? (
+                  <StaleWidgetBanner onRetry={() => void handleRefresh()} />
+                ) : (
+                  <LiveTableGrid
+                    tables={tables}
+                    activeBillsByTableId={floorBillsByTableId}
+                    statusByTableId={floorStatusByTableId}
+                    onStartNewOrder={(tableId) =>
+                      onNavigateToTab?.(`bills?tableId=${tableId}`)
+                    }
+                    t={tTableGrid}
+                  />
+                )}
               </PremiumPanel>
             </div>
           ) : (
@@ -999,8 +1055,19 @@ export default function BusinessOverview({
                             ),
                           })
                         : todayHint;
+                  // Every tile below reads the same summary: when it failed, a
+                  // zero would be a made-up number.
+                  const summaryValue = (value: React.ReactNode) =>
+                    analyticsError ? "—" : value;
+                  const summaryHint = (hint: string) =>
+                    analyticsError ? errorHint : hint;
                   return (
                     <div className="space-y-3">
+                      {analyticsError ? (
+                        <StaleWidgetBanner
+                          onRetry={() => void handleRefresh()}
+                        />
+                      ) : null}
                       <div
                         data-testid="overview-secondary-strip"
                         role="list"
@@ -1017,7 +1084,7 @@ export default function BusinessOverview({
                                 size="card"
                                 variant="accent"
                                 label={tString("todaySales")}
-                                value={
+                                value={summaryValue(
                                   <CurrencyPrice
                                     amount={todayRevenue}
                                     fromCurrency={
@@ -1027,8 +1094,8 @@ export default function BusinessOverview({
                                       business.display_currency || "USD"
                                     }
                                     locale={intlLocale}
-                                  />
-                                }
+                                  />,
+                                )}
                                 hint={todaySalesHint}
                                 loading={loading}
                                 onClick={() => onNavigateToTab?.("analytics")}
@@ -1039,10 +1106,12 @@ export default function BusinessOverview({
                                 <Metric
                                   size="card"
                                   label={tString("activeBills")}
-                                  value={String(
-                                    dashboardData?.live?.active_bills ?? 0,
+                                  value={summaryValue(
+                                    String(
+                                      dashboardData?.live?.active_bills ?? 0,
+                                    ),
                                   )}
-                                  hint={activeBillsHint}
+                                  hint={summaryHint(activeBillsHint)}
                                   loading={loading}
                                   onClick={() => onNavigateToTab?.("bills")}
                                 />
@@ -1052,10 +1121,12 @@ export default function BusinessOverview({
                               <Metric
                                 size="card"
                                 label={tString("todayOrders")}
-                                value={String(
-                                  dashboardData?.today?.order_count ?? todayBills,
+                                value={summaryValue(
+                                  String(
+                                    dashboardData?.today?.order_count ?? todayBills,
+                                  ),
                                 )}
-                                hint={todayHint}
+                                hint={summaryHint(todayHint)}
                                 loading={loading}
                                 onClick={() => onNavigateToTab?.("analytics")}
                               />
@@ -1133,27 +1204,17 @@ export default function BusinessOverview({
                                 <Metric
                                   size="card"
                                   label={tString("inventory.title")}
-                                  value={String(
-                                    (inventorySummary?.out_of_stock_items ?? 0) +
-                                      visibleLowStockCount,
-                                  )}
+                                  value={
+                                    inventorySummary
+                                      ? String(
+                                          (inventorySummary.out_of_stock_items ??
+                                            0) + visibleLowStockCount,
+                                        )
+                                      : "—"
+                                  }
                                   hint={tString("hintLive") || "Live"}
                                   loading={loading}
                                   onClick={() => onNavigateToTab?.("inventory")}
-                                />
-                              </div>
-                            ) : staffRole === "kitchen" ? (
-                              <div role="listitem" className="min-w-0">
-                                <Metric
-                                  size="card"
-                                  label={tString(
-                                    "roleSpecific.kitchen.stats.kitchenStatus",
-                                  )}
-                                  value={tString(
-                                    "roleSpecific.kitchen.stats.statusReady",
-                                  )}
-                                  hint={tString("hintLive") || "Live"}
-                                  loading={loading}
                                 />
                               </div>
                             ) : null}
@@ -1173,7 +1234,7 @@ export default function BusinessOverview({
                               <Metric
                                 size="card"
                                 label={tString("avgTicket") || "Avg Ticket"}
-                                value={
+                                value={summaryValue(
                                   <CurrencyPrice
                                     amount={
                                       dashboardData?.week?.average_ticket ?? 0
@@ -1185,9 +1246,9 @@ export default function BusinessOverview({
                                       business.display_currency || "USD"
                                     }
                                     locale={intlLocale}
-                                  />
-                                }
-                                hint={weekHint}
+                                  />,
+                                )}
+                                hint={summaryHint(weekHint)}
                                 loading={loading}
                                 onClick={() => onNavigateToTab?.("analytics")}
                               />
@@ -1211,7 +1272,7 @@ export default function BusinessOverview({
                         key="tables"
                         size="inline"
                         label={tString("tables")}
-                        value={String(tableCount)}
+                        value={tablesError ? "—" : String(tableCount)}
                         icon={<Users className="w-4 h-4" />}
                         loading={loading}
                         onClick={() => onNavigateToTab?.("tables")}
@@ -1224,10 +1285,14 @@ export default function BusinessOverview({
                         key="inventory"
                         size="inline"
                         label={tString("inventory.title")}
-                        value={String(
-                          (inventorySummary?.out_of_stock_items ?? 0) +
-                            visibleLowStockCount,
-                        )}
+                        value={
+                          inventorySummary
+                            ? String(
+                                (inventorySummary.out_of_stock_items ?? 0) +
+                                  visibleLowStockCount,
+                              )
+                            : "—"
+                        }
                         icon={<Boxes className="w-4 h-4" />}
                         loading={loading}
                         onClick={() => onNavigateToTab?.("inventory")}

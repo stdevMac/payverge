@@ -3,6 +3,7 @@ package database
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -278,14 +279,31 @@ func GetNextWaitlistPositionTx(tx *gorm.DB, businessID uint, reservationTime tim
 	return maxPosition + 1, nil
 }
 
+// reservationClaimsNewSlot reports whether next takes a table slot that the
+// stored row does not hold already. Rows that keep their slot must stay
+// editable even if they no longer satisfy the current settings: a longer
+// service buffer makes existing back-to-back bookings overlap.
+func reservationClaimsNewSlot(stored, next *TableReservation) bool {
+	sameTable := stored.TableID != nil && next.TableID != nil && *stored.TableID == *next.TableID
+	return !sameTable ||
+		!stored.ReservationTime.Equal(next.ReservationTime) ||
+		stored.Duration != next.Duration ||
+		(!reservationStatusIsActive(stored.Status) && reservationStatusIsActive(next.Status))
+}
+
+func reservationStatusIsActive(status string) bool {
+	return slices.Contains(activeReservationStatuses, status)
+}
+
 // UpdateReservationTx updates a reservation inside a transaction with row
 // locking. It MUST be called within a transaction (e.g. database.GetDB().
 // Transaction(...)) for the locks to hold across the read/validate/save.
 //
-// When a table is assigned, it locks the table row and re-validates the slot
-// under that lock (excluding this reservation itself) so that reassigning a
-// reservation's table/time cannot double-book a table that a concurrent
-// booking just claimed — the same protection CreateReservationTx applies.
+// When a table is assigned, it locks the table row and, if the write claims a
+// slot the stored row does not hold yet, re-validates it under that lock
+// (excluding this reservation itself) so that reassigning a reservation's
+// table/time cannot double-book a table that a concurrent booking just
+// claimed — the same protection CreateReservationTx applies.
 func UpdateReservationTx(tx *gorm.DB, reservation *TableReservation, bufferMinutes int, guardOptions ...ReservationWriteGuards) error {
 	reservation.UpdatedAt = time.Now()
 	guards := ReservationWriteGuards{}
@@ -296,19 +314,24 @@ func UpdateReservationTx(tx *gorm.DB, reservation *TableReservation, bufferMinut
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&Table{}, *reservation.TableID).Error; err != nil {
 			return fmt.Errorf("failed to lock table: %w", err)
 		}
-		available, err := checkTableAvailabilityWithBufferTx(tx, *reservation.TableID, reservation.ReservationTime, reservation.Duration, bufferMinutes, reservation.ID)
-		if err != nil {
-			return err
-		}
-		if !available {
-			return ErrReservationSlotUnavailable
+	}
+	var current TableReservation
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&current, reservation.ID).Error; err != nil {
+		return fmt.Errorf("failed to lock reservation: %w", err)
+	}
+	if reservation.TableID != nil && *reservation.TableID > 0 {
+		if reservationClaimsNewSlot(&current, reservation) {
+			available, err := checkTableAvailabilityWithBufferTx(tx, *reservation.TableID, reservation.ReservationTime, reservation.Duration, bufferMinutes, reservation.ID)
+			if err != nil {
+				return err
+			}
+			if !available {
+				return ErrReservationSlotUnavailable
+			}
 		}
 		if err := guardReservationTableOccupancyTx(tx, *reservation.TableID, guards); err != nil {
 			return err
 		}
-	}
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&TableReservation{}, reservation.ID).Error; err != nil {
-		return fmt.Errorf("failed to lock reservation: %w", err)
 	}
 	// Omit associations: the aggregate carries the partial-projection Business
 	// preload (no owner_address/user_id), and letting Save upsert it emits an
@@ -440,9 +463,10 @@ func GetReservationByConfirmationCode(confirmationCode string) (*TableReservatio
 var ErrReservationStatusConflict = errors.New("reservation status changed concurrently")
 
 // UpdateReservationStatusGuardedTx protects a transition with a consistent
-// lock order: table, slot/occupancy checks, then reservation status. This keeps
-// table assignment transitions from bypassing the same race checks used by
-// create/update writes.
+// lock order: table, then reservation status, then slot/occupancy checks. This
+// keeps table assignment transitions from bypassing the same race checks used
+// by create/update writes. Transitions that release the slot (cancel, complete,
+// no-show) skip those checks: nothing can conflict with giving a table back.
 func UpdateReservationStatusGuardedTx(
 	tx *gorm.DB,
 	reservation *TableReservation,
@@ -455,23 +479,6 @@ func UpdateReservationStatusGuardedTx(
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&Table{}, *reservation.TableID).Error; err != nil {
 			return fmt.Errorf("failed to lock table: %w", err)
 		}
-		available, err := checkTableAvailabilityWithBufferTx(
-			tx,
-			*reservation.TableID,
-			reservation.ReservationTime,
-			reservation.Duration,
-			bufferMinutes,
-			reservation.ID,
-		)
-		if err != nil {
-			return err
-		}
-		if !available {
-			return ErrReservationSlotUnavailable
-		}
-		if err := guardReservationTableOccupancyTx(tx, *reservation.TableID, guards); err != nil {
-			return err
-		}
 	}
 
 	var current TableReservation
@@ -481,6 +488,27 @@ func UpdateReservationStatusGuardedTx(
 	}
 	if current.Status != expectedStatus {
 		return ErrReservationStatusConflict
+	}
+	if reservation.TableID != nil && *reservation.TableID > 0 && reservationStatusIsActive(reservation.Status) {
+		if reservationClaimsNewSlot(&current, reservation) {
+			available, err := checkTableAvailabilityWithBufferTx(
+				tx,
+				*reservation.TableID,
+				reservation.ReservationTime,
+				reservation.Duration,
+				bufferMinutes,
+				reservation.ID,
+			)
+			if err != nil {
+				return err
+			}
+			if !available {
+				return ErrReservationSlotUnavailable
+			}
+		}
+		if err := guardReservationTableOccupancyTx(tx, *reservation.TableID, guards); err != nil {
+			return err
+		}
 	}
 	// Omit associations for the same reason as UpdateReservationTx.
 	return tx.Omit(clause.Associations).Save(reservation).Error

@@ -3,16 +3,15 @@ package reorgwatch
 import (
 	"context"
 	"errors"
-	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	glog "gorm.io/gorm/logger"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/testdb"
 )
 
 // --- fakes ---------------------------------------------------------------
@@ -51,9 +50,7 @@ func (a *fakeAlerter) ReorgSuspected(_ context.Context, ev ReorgAlert) {
 
 func setupDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	dsn := fmt.Sprintf("file:reorg_%s?mode=memory&cache=shared", t.Name())
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: glog.Default.LogMode(glog.Silent)})
-	require.NoError(t, err)
+	db := testdb.OpenSQLite(t, &gorm.Config{Logger: glog.Default.LogMode(glog.Silent)})
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)

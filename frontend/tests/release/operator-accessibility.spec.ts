@@ -11,6 +11,11 @@ import {
   type Page,
   type Route,
 } from "@playwright/test";
+import { prepareGuestPage } from "../helpers/guest-page";
+import {
+  openVenueAllDay,
+  registerVerifiedOwner,
+} from "../helpers/release-owner";
 
 const APP_BASE_URL = process.env.PLAYWRIGHT_BASE_URL || "http://localhost:3000";
 const API_BASE =
@@ -134,16 +139,11 @@ function moveReservationToUiToday(id: number): void {
   if (!Number.isSafeInteger(id) || id <= 0) {
     throw new Error(`refusing to move invalid reservation id: ${id}`);
   }
-  // "UI today" is whatever day the dashboard asks the API for, and
-  // ReservationManager derives that from the BROWSER clock
-  // (localDateKey(new Date())) — which this suite pins to DEVICE_TIMEZONE via
-  // test.use({ timezoneId }). Deriving it from the runner clock instead (UTC on
-  // CI) writes tomorrow's reservation whenever the two dates disagree, i.e.
-  // every run between 00:00 and 03:00 UTC, and the "Today" filter then returns
-  // nothing. Must stay DEVICE_TIMEZONE, not BUSINESS_TIMEZONE: the date key is
-  // device-derived, and only the 19:30 wall time below is business-anchored.
+  // The "Today" filter asks for the venue's day, whatever the device clock says,
+  // so the date must come from BUSINESS_TIMEZONE. The two days differ for a few
+  // hours around midnight.
   const uiTodayKey = new Intl.DateTimeFormat("en-CA", {
-    timeZone: DEVICE_TIMEZONE,
+    timeZone: BUSINESS_TIMEZONE,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -180,6 +180,8 @@ async function expectNoSeriousViolations(page: Page) {
   // NextUI modals fade/slide in; axe samples blended colors if we analyze
   // during that transition.
   await page.waitForTimeout(350);
+  // Next streams the title after the first paint.
+  await expect(page).toHaveTitle(/\S/);
   const result = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
@@ -199,6 +201,7 @@ async function expectNoSeriousViolations(page: Page) {
 }
 
 async function authenticateOperator(page: Page, context: BrowserContext) {
+  await prepareGuestPage(page);
   const login = await postWithRateLimitRetry(`${API_BASE}/auth/login`, {
     headers: { Origin: ORIGIN },
     data: { email: ownerEmail, password: ownerPassword },
@@ -270,19 +273,11 @@ test.describe.serial("operator accessibility release gate", () => {
     api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
     const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     ownerEmail = `operator-a11y-owner-${stamp}@payverge.test`;
-    const register = await postWithRateLimitRetry(`${API_BASE}/auth/register`, {
-      headers: { Origin: ORIGIN },
-      data: {
-        email: ownerEmail,
-        password: ownerPassword,
-        name: "Operator Accessibility Owner",
-      },
+    ownerToken = await registerVerifiedOwner(api, {
+      email: ownerEmail,
+      password: ownerPassword,
+      name: "Operator Accessibility Owner",
     });
-    expect(register.status(), await register.text()).toBe(201);
-    ownerToken = String((await register.json()).token);
-    executeDatabaseSQL(
-      `UPDATE user_auths SET email_verified = true, updated_at = NOW() WHERE provider = 'email' AND provider_user_id = $$${ownerEmail}$$;`,
-    );
 
     const business = await api.post(`${API_BASE}/inside/businesses`, {
       headers: ownerHeaders(),
@@ -299,6 +294,7 @@ test.describe.serial("operator accessibility release gate", () => {
     });
     expect(business.status(), await business.text()).toBe(201);
     businessID = Number((await business.json()).id);
+    await openVenueAllDay(api, businessID, ownerToken);
 
     const ordering = await api.post(
       `${API_BASE}/inside/businesses/${businessID}/toggle-kitchen-orders`,
@@ -474,47 +470,78 @@ test.describe.serial("operator accessibility release gate", () => {
   test("onboarding setup status recovers from a failed first request and stays axe-clean", async ({
     page,
   }) => {
-    let setupStatusAttempts = 0;
-    let releaseFirstRequest: (() => void) | undefined;
-    const firstRequestHeld = new Promise<void>((resolve) => {
-      releaseFirstRequest = resolve;
+    // The checklist only shows on a venue that is still being set up.
+    const draft = await api.post(`${API_BASE}/inside/businesses`, {
+      headers: ownerHeaders(),
+      data: {
+        name: "Unfinished Accessibility Bistro",
+        owner_name: "Operator Accessibility Owner",
+        email: ownerEmail,
+        business_type: "restaurant",
+        address: { country: "US" },
+        custom_url: `operator-a11y-draft-${Date.now()}`,
+        timezone: BUSINESS_TIMEZONE,
+      },
+    });
+    expect(draft.status(), await draft.text()).toBe(201);
+    const draftID = Number((await draft.json()).id);
+    // The checklist and the assistant nudge both read this status, so every
+    // read fails until the operator retries.
+    let setupStatusFails = true;
+    let retriedReads = 0;
+    let lastFailureAt = Infinity;
+    let releaseFirstReads: (() => void) | undefined;
+    const firstReadsHeld = new Promise<void>((resolve) => {
+      releaseFirstReads = resolve;
     });
     const setupStatusPattern = new RegExp(
-      `/api/v1/inside/businesses/${businessID}/setup-status(?:\\?.*)?$`,
+      `/api/v1/inside/businesses/${draftID}/setup-status(?:\\?.*)?$`,
     );
 
     await page.route(setupStatusPattern, async (route: Route) => {
-      setupStatusAttempts += 1;
-      if (setupStatusAttempts === 1) {
-        await firstRequestHeld;
+      if (setupStatusFails) {
+        await firstReadsHeld;
         await route.fulfill({
           status: 503,
           contentType: "application/json",
           body: JSON.stringify({ error: "temporary setup-status failure" }),
         });
+        lastFailureAt = Date.now();
         return;
       }
+      retriedReads += 1;
       await route.continue();
     });
 
-    await page.goto(`/business/${businessID}/dashboard`);
+    await page.goto(`/business/${draftID}/dashboard`);
     const loading = page.getByRole("status", {
       name: "Loading your setup checklist",
     });
     await expect(loading).toBeVisible({ timeout: 30_000 });
     await expectNoSeriousViolations(page);
 
-    releaseFirstRequest?.();
+    releaseFirstReads?.();
+    // The checklist retries by itself after 0.5 s and 1 s. Let those attempts
+    // fail too, so that only the operator's click can recover it.
+    await expect
+      .poll(() => Date.now() - lastFailureAt, { timeout: 30_000 })
+      .toBeGreaterThan(2_500);
     const retry = page.getByRole("button", { name: "Try again" });
     await expect(retry).toBeVisible();
     await expectNoSeriousViolations(page);
+    setupStatusFails = false;
     await retry.click();
 
     await expect
-      .poll(() => setupStatusAttempts, { timeout: 30_000 })
-      .toBeGreaterThanOrEqual(2);
+      .poll(() => retriedReads, { timeout: 30_000 })
+      .toBeGreaterThanOrEqual(1);
     await expect(retry).toBeHidden();
     await expectNoSeriousViolations(page);
+    const removed = await api.delete(
+      `${API_BASE}/inside/businesses/${draftID}`,
+      { headers: ownerHeaders() },
+    );
+    expect(removed.ok(), await removed.text()).toBe(true);
   });
 
   test("Recent Alerts opens by keyboard, closes with Escape, and restores focus", async ({
@@ -738,12 +765,10 @@ test.describe.serial("operator accessibility release gate", () => {
     await expect(conversion).toContainText(DEVICE_TIMEZONE);
 
     const occupied = dialog.getByRole("button", {
-      name: "Accessibility-1, Occupied — active bill",
-      exact: true,
+      name: /^Accessibility-1 \(4\) · Occupied — active bill/,
     });
     const staleOccupied = dialog.getByRole("button", {
-      name: "Accessibility-Stale, Stale occupied — old active bill",
-      exact: true,
+      name: /^Accessibility-Stale \(4\) · Stale occupied — old active bill/,
     });
     await expect(occupied).toBeVisible();
     await expect(staleOccupied).toBeVisible();
@@ -769,7 +794,7 @@ test.describe.serial("operator accessibility release gate", () => {
     await expectNoSeriousViolations(page);
 
     const add = page
-      .getByRole("button", { name: /^(Add|Add to order|Add to Cart)$/ })
+      .getByRole("button", { name: /^Add\b.*\bAccessible Burger\b/ })
       .filter({ visible: true })
       .first();
     await expect(add).toBeVisible();
@@ -789,14 +814,34 @@ test.describe.serial("operator accessibility release gate", () => {
     await page.goto(`/t/${tableCode}`);
     await expect(page.getByText("Current Bill", { exact: true })).toBeVisible();
 
-    const close = await api.post(`${API_BASE}/inside/bills/${billID}/close`, {
-      headers: {
-        ...ownerHeaders(),
-        "Idempotency-Key": `release-close-bill-${billID}`,
+    // A bill with a balance cannot be closed, and paying it in full ends it, so
+    // the operator settles it instead of calling the close route.
+    const breakdown = await api.get(
+      `${API_BASE}/inside/bills/${billID}/payment-breakdown`,
+      { headers: ownerHeaders() },
+    );
+    expect(breakdown.status(), await breakdown.text()).toBe(200);
+    const settle = await api.post(
+      `${API_BASE}/inside/bills/${billID}/alternative-payment`,
+      {
+        headers: {
+          ...ownerHeaders(),
+          "Idempotency-Key": `release-settle-bill-${billID}`,
+        },
+        data: {
+          amount: Number((await breakdown.json()).breakdown.remaining).toFixed(2),
+          payment_method: "card",
+          business_confirmation: true,
+        },
       },
-      data: {},
+    );
+    expect(settle.status(), await settle.text()).toBe(200);
+
+    const settled = await api.get(`${API_BASE}/inside/bills/${billID}`, {
+      headers: ownerHeaders(),
     });
-    expect(close.status(), await close.text()).toBe(200);
+    expect(settled.status(), await settled.text()).toBe(200);
+    expect((await settled.json()).bill.status).toBe("paid");
 
     // The SSE event should update immediately; the 15-second recovery poll is
     // still inside this timeout so a dropped event cannot leave stale bill UI.

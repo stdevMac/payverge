@@ -17,6 +17,7 @@ export interface PrintStationTrayProps {
   statusLabel: string;
   onDismissError: () => void;
   onReconnect: () => void;
+  /** Asks to stop; the agent shows the confirmation. */
   onStopStation: () => void;
 }
 

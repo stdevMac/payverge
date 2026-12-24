@@ -126,4 +126,22 @@ describe("AdminFiscalPage — Task 15 operable queue", () => {
     expect(call.kind).not.toBe("demo");
     expect(call.kind).not.toBe("test");
   });
+
+  it("says the queue could not load, and retries", async () => {
+    mockGetJobs.mockRejectedValueOnce(new Error("offline"));
+    render(<AdminFiscalPage />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Could not load/);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Real Bistro")).toBeInTheDocument();
+  });
+
+  it("does not call a requeue failed when only the refresh failed", async () => {
+    mockRequeue.mockResolvedValue({});
+    render(<AdminFiscalPage />);
+    const requeue = await screen.findByTestId("fiscal-job-requeue-42");
+    mockGetJobs.mockRejectedValue(new Error("offline"));
+    fireEvent.click(requeue);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Could not load/);
+    expect(screen.queryByText("Failed to requeue fiscal job")).toBeNull();
+  });
 });

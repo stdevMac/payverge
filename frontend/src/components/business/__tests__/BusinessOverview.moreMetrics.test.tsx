@@ -205,4 +205,27 @@ describe("BusinessOverview — more metrics (#70 / #229)", () => {
       document.getElementById(more.getAttribute("aria-controls")!),
     ).toBeNull();
   });
+
+  it("shows no zeros when the summary failed, and offers a retry", async () => {
+    primeMocks(baseDashboard);
+    (analyticsApi.getDashboardSummary as jest.Mock).mockRejectedValueOnce(
+      new Error("down"),
+    );
+    renderWithQuery(<BusinessOverview business={fakeBusiness as never} />);
+    const banner = await screen.findByTestId("stale-widget-banner");
+    const strip = screen.getByTestId("overview-secondary-strip");
+    expect(strip.textContent).toContain("—");
+    expect(strip.textContent).not.toMatch(/\b0\b|\$0/);
+    expect(
+      screen.getByTestId("overview-week-metrics").textContent,
+    ).not.toMatch(/\$0/);
+
+    fireEvent.click(banner.querySelector("button")!);
+    await waitFor(() =>
+      expect(screen.getByTestId("overview-secondary-strip")).toHaveTextContent(
+        "$1234.00",
+      ),
+    );
+    expect(screen.queryByTestId("stale-widget-banner")).toBeNull();
+  });
 });

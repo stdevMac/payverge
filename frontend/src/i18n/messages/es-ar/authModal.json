@@ -12,6 +12,7 @@
   "enterEmail": "Ingresá tu correo",
   "enterPassword": "Ingresá tu contraseña",
   "createPasswordPlaceholder": "Creá una contraseña (mínimo 8 caracteres)",
+  "passwordTooLong": "Esa contraseña es demasiado larga. Usá una más corta.",
   "passwordRequirement": "Usá al menos 8 caracteres",
   "accountCreatedVerify": "Cuenta creada. Revisá tu correo para verificarla.",
   "emailNotVerified": "Tu correo todavía no está verificado. Revisá tu bandeja de entrada y usá el enlace de verificación antes de iniciar sesión.",
@@ -22,5 +23,25 @@
   "sessionExpired": {
     "body": "Por seguridad cerramos la sesión tras un periodo de inactividad. Iniciá sesión de nuevo para continuar."
   },
-  "networkError": "No pudimos contactar al servidor. Revisá tu conexión e intentá de nuevo."
+  "walletRejected": "Se rechazó la solicitud en tu billetera. Intentá de nuevo cuando quieras.",
+  "walletNotFound": "No encontramos una billetera en este navegador. Instalá una extensión de billetera o abrí esta página en la app de tu billetera.",
+  "walletFailed": "No se pudo iniciar sesión con la billetera. Intentá de nuevo.",
+  "networkError": "No pudimos contactar al servidor. Revisá tu conexión e intentá de nuevo.",
+  "googleErrors": {
+    "cancelled": "Se canceló el acceso con Google. Intentá de nuevo o usá tu correo y contraseña.",
+    "stateExpired": "El acceso con Google tardó demasiado o se abrió en otro navegador. Intentá de nuevo.",
+    "providerError": "Google no pudo completar el inicio de sesión. Intentá de nuevo.",
+    "registrationClosed": "No hay una cuenta con ese correo de Google y esta instancia no acepta cuentas nuevas. Pedile acceso al administrador de esta instancia.",
+    "inviteRequired": "No hay una cuenta con ese correo de Google. Las cuentas nuevas necesitan un enlace de invitación válido: pedíselo al administrador de esta instancia.",
+    "inviteUnavailable": "Esa invitación ya se usó o no tiene lugares disponibles. Pedile una nueva al administrador de esta instancia.",
+    "accountArchived": "Esta cuenta se cerró. Pedile ayuda al administrador de esta instancia.",
+    "emailUnproven": "Ya existe una cuenta con este correo. Iniciá sesión con tu contraseña en lugar de Google.",
+    "emailUnprovenVerify": "Ya existe una cuenta con este correo, pero nunca se verificó. Iniciá sesión con tu contraseña para recibir un enlace de verificación y después probá Google de nuevo.",
+    "emailUnverified": "Google no verificó ese correo. Verificalo con Google o iniciá sesión con tu contraseña.",
+    "serverError": "Algo salió mal de nuestro lado durante el acceso con Google. Intentá de nuevo."
+  },
+  "verifyBannerResent": "Enlace de verificación enviado — revisá tu bandeja de entrada.",
+  "verifyBannerResendFailed": "No se pudo enviar el enlace. Intentalo de nuevo.",
+  "genericAuthError": "Algo salió mal. Intentalo de nuevo.",
+  "tooManySignInAttempts": "Demasiados intentos de acceso. Esperá un minuto e intentalo de nuevo."
 }

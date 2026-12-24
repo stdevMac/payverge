@@ -66,10 +66,16 @@ does not parse. What happens next is set by `GUARDRAIL_STRICT`, resolved in
 Fail-closed costs some false refusals while the guardrail model is down. It
 avoids forwarding unscreened public input to the answering model.
 
+A fail-closed block carries `Verdict.Failed`, which tells an outage apart from
+a real verdict. The AI waiter uses it to keep answering the turns that never
+reach a model.
+
 ### What each surface does with a block
 
 - **AI waiter**: a fixed, localized redirect (`WaiterOffTopicRedirect`), or
-  `WaiterAbuseDecline` for abuse. See [ai-waiter.md](ai-waiter.md).
+  `WaiterAbuseDecline` for abuse. When the classifier itself failed, only turns
+  that need the model are redirected; menu questions are still answered from
+  the snapshot. See [ai-waiter.md](ai-waiter.md).
 - **Director**: a fixed block message for abuse or injection, a scope
   redirect for off-topic. The check runs before any business data loads.
 - **Ops assistant**: abuse and injection are refused. Off-topic gets a scope

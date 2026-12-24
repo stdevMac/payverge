@@ -194,16 +194,59 @@ func TestGetBusinessPaymentPluginsBatchesConfigLookup(t *testing.T) {
 	assert.NotContains(t, rawBody, "must_not_leak", "no plugin secret may reach the guest response")
 }
 
+// enableUSDCForPerf adds an enabled USDC rail and the wallet it settles to.
+func enableUSDCForPerf(t testing.TB, businessID uint) {
+	t.Helper()
+	db := database.GetDB()
+	plugin := &database.Plugin{Name: "usdc_payment", DisplayName: "usdc_payment", Category: database.PluginCategoryPayment, IsActive: true}
+	require.NoError(t, db.Create(plugin).Error)
+	require.NoError(t, db.Create(&database.BusinessPlugin{BusinessID: businessID, PluginID: plugin.ID, IsEnabled: true, Config: `{"enabled":true}`}).Error)
+	require.NoError(t, db.Model(&database.Business{}).Where("id = ?", businessID).
+		Update("settlement_addr", "0x1111111111111111111111111111111111111111").Error)
+}
+
+// The settlement wallet gate costs one single-column read, and only for venues
+// with a crypto rail.
+func TestGetBusinessPaymentPluginsReadsWalletOnlyForCryptoRails(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	recorder := &paymentPluginSQLRecorder{Interface: logger.Default.LogMode(logger.Silent)}
+	handler, business := setupPaymentPluginsPerfDB(t, recorder)
+	walletReads := func() []string {
+		recorder.statements = nil
+		require.Equal(t, http.StatusOK, performPaymentPluginsRequest(handler, business.ID).Code)
+		var reads []string
+		for _, sql := range recorder.normalized() {
+			if strings.Contains(sql, "settlement_addr") {
+				reads = append(reads, sql)
+			}
+		}
+		return reads
+	}
+
+	assert.Empty(t, walletReads())
+	enableUSDCForPerf(t, business.ID)
+	reads := walletReads()
+	require.Len(t, reads, 1)
+	assert.True(t, strings.HasPrefix(reads[0], "select `settlement_addr` from `businesses`"), reads[0])
+}
+
 func BenchmarkGetBusinessPaymentPluginsSQLite(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	handler, business := setupPaymentPluginsPerfDB(b, logger.Default.LogMode(logger.Silent))
+	for _, withUSDC := range []bool{false, true} {
+		b.Run(fmt.Sprintf("usdc=%t", withUSDC), func(b *testing.B) {
+			handler, business := setupPaymentPluginsPerfDB(b, logger.Default.LogMode(logger.Silent))
+			if withUSDC {
+				enableUSDCForPerf(b, business.ID)
+			}
 
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		w := performPaymentPluginsRequest(handler, business.ID)
-		if w.Code != http.StatusOK {
-			b.Fatalf("expected status 200, got %d: %s", w.Code, w.Body.String())
-		}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				w := performPaymentPluginsRequest(handler, business.ID)
+				if w.Code != http.StatusOK {
+					b.Fatalf("expected status 200, got %d: %s", w.Code, w.Body.String())
+				}
+			}
+		})
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/events"
@@ -501,9 +502,22 @@ func (s *Service) GetSettings(ctx context.Context, businessID uint) (*database.B
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
+	// Two first reads can race to insert the default row (business_id is
+	// unique). Let the loser skip its insert and return the winner's row.
 	settings = database.DefaultBusinessAlertSettings(businessID)
-	if err := s.db.WithContext(ctx).Create(&settings).Error; err != nil {
-		return nil, err
+	result := s.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "business_id"}},
+		DoNothing: true,
+	}).Create(&settings)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	if result.RowsAffected == 0 {
+		var existing database.BusinessAlertSettings
+		if err := s.db.WithContext(ctx).Where("business_id = ?", businessID).First(&existing).Error; err != nil {
+			return nil, err
+		}
+		return &existing, nil
 	}
 	return &settings, nil
 }
@@ -692,14 +706,45 @@ func (s *Service) CreatePaymentRefundReviewAlert(ctx context.Context, bill datab
 	}
 	metadata["bill_id"] = bill.ID
 	metadata["bill_number"] = bill.BillNumber
+	title := "Partial refund needs manual reconciliation"
+	body := fmt.Sprintf("A partial provider refund was received for bill #%s. Reconcile it manually (manual ledger entry / PSP dashboard) — automatic reversal was skipped to avoid over-reversing the books.", bill.BillNumber)
+	if applied, _ := metadata["ledger_applied"].(bool); applied {
+		// Asking for a manual reversal here would get the guest refunded twice.
+		metadata["reason"] = "provider_change_recorded"
+		title = "Provider refund or dispute recorded"
+		body = fmt.Sprintf("A refund or dispute at the payment provider changed a payment on bill #%s. The bill is already up to date, so do not refund it again. If the bill was invoiced, check whether it needs a credit note.", bill.BillNumber)
+	}
 	_, err := s.UpsertAlert(ctx, UpsertAlertInput{
 		BusinessID:   bill.BusinessID,
 		AlertType:    database.OperationalAlertTypePaymentRefundReview,
 		ResourceType: database.OperationalAlertResourceTypePayment,
 		ResourceID:   resourceID,
 		Priority:     database.OperationalAlertPriorityHigh,
-		Title:        "Partial refund needs manual reconciliation",
-		Body:         fmt.Sprintf("A partial provider refund was received for bill #%s. Reconcile it manually (manual ledger entry / PSP dashboard) — automatic reversal was skipped to avoid over-reversing the books.", bill.BillNumber),
+		Title:        title,
+		Body:         body,
+		Metadata:     metadata,
+	})
+	return err
+}
+
+// CreateInterruptedRefundAlert flags a card refund that staff started and
+// Payverge never finished: the provider may or may not have returned the money.
+func (s *Service) CreateInterruptedRefundAlert(ctx context.Context, bill database.Bill, paymentID uint, metadata map[string]any) error {
+	if metadata == nil {
+		metadata = map[string]any{}
+	}
+	metadata["bill_id"] = bill.ID
+	metadata["bill_number"] = bill.BillNumber
+	metadata["payment_id"] = paymentID
+	metadata["reason"] = "refund_interrupted"
+	_, err := s.UpsertAlert(ctx, UpsertAlertInput{
+		BusinessID:   bill.BusinessID,
+		AlertType:    database.OperationalAlertTypePaymentRefundReview,
+		ResourceType: database.OperationalAlertResourceTypePayment,
+		ResourceID:   paymentID,
+		Priority:     database.OperationalAlertPriorityHigh,
+		Title:        "Refund was not finished",
+		Body:         fmt.Sprintf("A refund on bill #%s was interrupted, so the guest may not have the money back yet. Refund the payment again from the bill: Payverge asks the provider first, so the guest is not refunded twice. If that does not work, check the payment in the provider's dashboard and refund it there.", bill.BillNumber),
 		Metadata:     metadata,
 	})
 	return err

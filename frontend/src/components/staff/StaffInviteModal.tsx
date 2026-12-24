@@ -9,9 +9,9 @@ import {
   ModalFooter,
   Button,
   Input,
-  Select,
   SelectItem,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { UserPlus } from "lucide-react";
 import * as StaffAPI from "../../api/staff";
 import { isValidEmail } from "@/lib/fieldValidation";
@@ -145,7 +145,7 @@ export default function StaffInviteModal({
               data-testid="staff-invite-email"
             />
 
-            <Select
+            <LabelledSelect
               label={tString("modals.invite.role")}
               placeholder={tString("modals.invite.rolePlaceholder")}
               selectedKeys={[inviteForm.role]}
@@ -175,7 +175,7 @@ export default function StaffInviteModal({
                   </div>
                 </SelectItem>
               ))}
-            </Select>
+            </LabelledSelect>
 
             <div className="bg-brand/10 p-4 rounded-lg">
               <p className="text-sm text-brand-dark">

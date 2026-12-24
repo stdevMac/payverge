@@ -4,6 +4,7 @@ import { formatCurrency } from "@/api/currency";
 import OperationalAlertClaimStatus from "../../operational-alerts/OperationalAlertClaimStatus";
 import { getOperatorNextStatus } from "./OrderRow";
 import { DriverAssignment } from "./DriverAssignment";
+import { ClaimControls, type ClaimableOrder } from "./ClaimControls";
 import { formatBusinessTime } from "@/utils/businessTime";
 import type { DeliveryDriver } from "@/api/delivery";
 
@@ -15,8 +16,7 @@ function humanizeStatus(status: string): string {
     .join(" ");
 }
 
-export interface DispatchOrder {
-  id: number;
+export interface DispatchOrder extends ClaimableOrder {
   code: string;
   status: string;
   customer_name: string;
@@ -32,11 +32,6 @@ export interface DispatchOrder {
   /** Bag size when known from quote metadata. */
   item_count?: number;
   driver?: { name: string; live: boolean; eta?: string } | null;
-  /** Dispatcher claim holder (one operator at a time). */
-  claimed_by_staff_id?: number | null;
-  claimed_by_name?: string;
-  claimed_by_role?: string;
-  claimed_at?: string | null;
   /** Prepay window still open (confirmed + future payment_expires_at). */
   awaiting_payment?: boolean;
   payment_expires_at?: string;
@@ -59,6 +54,8 @@ interface DispatchCardProps {
   myStaffId?: number | null;
   /** When true, show take-over for claims held by someone else. */
   canSteal?: boolean;
+  /** False for read-only staff: hides every control that changes the order. */
+  canEdit?: boolean;
   /** Available drivers list for inline assignment (reuses DriverAssignment). */
   drivers?: DeliveryDriver[];
   /** Translation helper from the dispatch namespace (parent passes one in). */
@@ -81,6 +78,7 @@ export default function DispatchCard({
   onRelease,
   myStaffId = null,
   canSteal = false,
+  canEdit = true,
   drivers = [],
   tString,
   currency = "USD",
@@ -117,7 +115,7 @@ export default function DispatchCard({
   // ready WITH a driver → advance button (which will move to picked_up directly).
   const isReady = order.status === "ready";
   const hasDriver = Boolean(order.driver);
-  const showAssignPrimary = isReady && !hasDriver && onAssignDriver != null;
+  const showAssignPrimary = canEdit && isReady && !hasDriver && onAssignDriver != null;
 
   // Operator advance skips pending/confirmed (Accept lives in Bills; payment
   // advance is system-owned). Using getNextStatus here would offer a broken
@@ -135,7 +133,6 @@ export default function DispatchCard({
     : "";
 
   const [showAssignPanel, setShowAssignPanel] = useState(false);
-  const [claimBusy, setClaimBusy] = useState(false);
   // In-flight guard: a double-click (or slow request) must not fire the advance
   // twice. The guard MUST reset when the advance settles: the board keys cards
   // by id and collapses the driver-leg statuses into one column, so in-column
@@ -143,17 +140,6 @@ export default function DispatchCard({
   // disable the button after one advance or any failed request (DEL-OP-1).
   const [advancing, setAdvancing] = useState(false);
 
-  const claimFresh =
-    !!order.claimed_at &&
-    Date.now() - new Date(order.claimed_at).getTime() < 5 * 60 * 1000;
-  const heldByMe =
-    claimFresh &&
-    ((myStaffId != null && order.claimed_by_staff_id === myStaffId) ||
-      (myStaffId == null &&
-        order.claimed_by_staff_id == null &&
-        order.claimed_by_role === "owner"));
-  const heldByOther =
-    claimFresh && !heldByMe && Boolean(order.claimed_by_name || order.claimed_at);
   // Belt-and-braces: a status change from any source (SSE refresh, polling)
   // also clears the guard, covering parents whose onAdvance returns void.
   useEffect(() => {
@@ -198,7 +184,7 @@ export default function DispatchCard({
         <span className="min-w-0 truncate font-mono text-sm text-ink-700">{order.code}</span>
         {/* shrink-0 + nowrap: long delivery codes otherwise squeeze the cutoff
             time until it wraps mid-token off the card edge. */}
-        <span data-testid="dispatch-eta" className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs ${urgent ? "text-rose-500" : "text-ink-500"} tabular-nums`}>
+        <span data-testid="dispatch-eta" className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs ${urgent ? "text-rose-700" : "text-ink-500"} tabular-nums`}>
           {urgent ? <AlertTriangle className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
           {hasEta
             ? `${t("card.eta", "ETA")} ${formatEta(order.eta)}`
@@ -236,84 +222,15 @@ export default function DispatchCard({
           {t("card.awaitingAcceptance", "Awaiting acceptance in Bills")}
         </p>
       )}
-      {/* Multi-operator dispatch claim lock (L4-8). */}
-      {!isTerminal && !isIntake && (onClaim || onRelease) && (
-        <div
-          data-testid="dispatch-claim-row"
-          className="flex flex-wrap items-center gap-2 text-xs"
-        >
-          {heldByMe ? (
-            <>
-              <span className="rounded-full bg-brand/10 px-2 py-0.5 text-brand">
-                {t("claim.heldByYou", "You hold this order")}
-              </span>
-              {onRelease && (
-                <button
-                  type="button"
-                  data-testid="dispatch-release-btn"
-                  disabled={claimBusy}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (claimBusy) return;
-                    setClaimBusy(true);
-                    void Promise.resolve(onRelease(order))
-                      .catch(() => {})
-                      .finally(() => setClaimBusy(false));
-                  }}
-                  className="text-ink-600 underline-offset-2 hover:underline disabled:opacity-50"
-                >
-                  {t("claim.release", "Release")}
-                </button>
-              )}
-            </>
-          ) : heldByOther ? (
-            <>
-              <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-800">
-                {t("claim.heldBy", "Held by {name}").replace(
-                  "{name}",
-                  order.claimed_by_name || t("claim.unclaimed", "Unclaimed"),
-                )}
-              </span>
-              {canSteal && onClaim && (
-                <button
-                  type="button"
-                  data-testid="dispatch-steal-btn"
-                  disabled={claimBusy}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (claimBusy) return;
-                    setClaimBusy(true);
-                    void Promise.resolve(onClaim(order, { steal: true }))
-                      .catch(() => {})
-                      .finally(() => setClaimBusy(false));
-                  }}
-                  className="text-amber-800 underline-offset-2 hover:underline disabled:opacity-50"
-                >
-                  {t("claim.steal", "Take over")}
-                </button>
-              )}
-            </>
-          ) : (
-            onClaim && (
-              <button
-                type="button"
-                data-testid="dispatch-claim-btn"
-                disabled={claimBusy}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (claimBusy) return;
-                  setClaimBusy(true);
-                  void Promise.resolve(onClaim(order))
-                    .catch(() => {})
-                    .finally(() => setClaimBusy(false));
-                }}
-                className="rounded-lg border border-warm-200 px-2 py-0.5 text-ink-700 hover:bg-warm-50 disabled:opacity-50"
-              >
-                {t("claim.claim", "Claim")}
-              </button>
-            )
-          )}
-        </div>
+      {canEdit && !isTerminal && (onClaim || onRelease) && (
+        <ClaimControls
+          order={order}
+          onClaim={onClaim ? (opts) => onClaim(order, opts) : undefined}
+          onRelease={onRelease ? () => onRelease(order) : undefined}
+          myStaffId={myStaffId}
+          canSteal={canSteal}
+          t={t}
+        />
       )}
       {order.driver && (
         <p className="text-xs text-ink-600">
@@ -380,7 +297,7 @@ export default function DispatchCard({
       )}
 
       {/* Advance button: shown when there is a next status AND it's not a ready-no-driver case */}
-      {nextStatus && !showAssignPrimary && (
+      {canEdit && nextStatus && !showAssignPrimary && (
         <button
           onClick={handleAdvance}
           disabled={advancing}
@@ -392,7 +309,8 @@ export default function DispatchCard({
 
       {/* Cancel only for non-terminal orders; a delivered/cancelled/failed order
           can't be cancelled. Only one cancel rendered (hidden while assigning). */}
-      {!showAssignPanel &&
+      {canEdit &&
+        !showAssignPanel &&
         !["delivered", "cancelled", "failed"].includes(order.status) && (
           <button onClick={() => onCancel(order)} className="w-full text-sm text-rose-600">{t("card.cancel", "Cancel")}</button>
         )}

@@ -2,6 +2,7 @@ import React from "react";
 import { Languages, RefreshCw, X, AlertTriangle } from "lucide-react";
 import { Tooltip } from "@nextui-org/react";
 import { BusinessLanguage, SupportedLanguage } from "../../../../api/currency";
+import { formatControlName } from "@/components/ui/namedControl";
 
 interface ActiveLanguagePillsProps {
   tString: (key: string) => string;
@@ -17,6 +18,8 @@ interface ActiveLanguagePillsProps {
   syncProgress: { done: number; total: number } | null;
   syncError: string | null;
   defaultLanguage: string;
+  /** Translating needs menu:translate; switching the viewed language does not. */
+  canTranslate?: boolean;
 }
 
 export function ActiveLanguagePills({
@@ -32,6 +35,7 @@ export function ActiveLanguagePills({
   syncProgress,
   syncError,
   defaultLanguage,
+  canTranslate = true,
 }: ActiveLanguagePillsProps) {
   if (businessLanguages.length <= 1) return null;
 
@@ -92,6 +96,7 @@ export function ActiveLanguagePills({
           );
         })}
 
+        {canTranslate ? (
         <div className="ml-auto flex items-center gap-2">
           {currentViewLanguage !== defaultLanguage && !syncBusy && (
             <button
@@ -117,7 +122,10 @@ export function ActiveLanguagePills({
               type="button"
               onClick={handleSyncAllTranslations}
               disabled={isTranslating}
-              aria-label={tString("languages.syncTranslationsAria")}
+              aria-label={formatControlName(
+                syncLabel,
+                tString("languages.syncTranslationsAria"),
+              )}
               className="inline-flex items-center gap-1.5 px-3 h-7 text-xs rounded-full font-semibold border border-brand/30 bg-brand/10 text-brand-dark hover:bg-brand/15 hover:border-brand/50 transition-colors disabled:opacity-60 disabled:cursor-wait"
             >
               <RefreshCw
@@ -137,6 +145,7 @@ export function ActiveLanguagePills({
             </button>
           )}
         </div>
+        ) : null}
       </div>
 
       {/* Real progress bar driven by the async translate job's done/total. */}

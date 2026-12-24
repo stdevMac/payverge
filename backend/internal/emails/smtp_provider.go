@@ -191,21 +191,21 @@ func (p *SMTPProvider) SendWithReceipt(ctx context.Context, msg EmailMessage) (S
 	}
 	from, err := mail.ParseAddress(sanitizeHeaderValue(fromRaw))
 	if err != nil {
-		return SendResult{}, fmt.Errorf("smtp: invalid sender %q: %w", fromRaw, err)
+		return SendResult{}, fmt.Errorf("%w: smtp: invalid sender %q: %w", errProviderRejected, fromRaw, err)
 	}
 	recipients := make([]*mail.Address, 0, len(msg.To))
 	for _, raw := range msg.To {
 		if strings.ContainsAny(raw, "\r\n") {
-			return SendResult{}, errors.New("smtp: recipient contains a line break")
+			return SendResult{}, fmt.Errorf("%w: smtp: recipient contains a line break", errProviderRejected)
 		}
 		addr, err := mail.ParseAddress(raw)
 		if err != nil {
-			return SendResult{}, fmt.Errorf("smtp: invalid recipient: %w", err)
+			return SendResult{}, fmt.Errorf("%w: smtp: invalid recipient: %w", errProviderRejected, err)
 		}
 		recipients = append(recipients, addr)
 	}
 	if len(recipients) == 0 {
-		return SendResult{}, errors.New("smtp: no recipients")
+		return SendResult{}, fmt.Errorf("%w: smtp: no recipients", errProviderRejected)
 	}
 
 	messageID := smtpMessageID(msg.IdempotencyKey, from.Address)

@@ -687,6 +687,17 @@ export default function DirectorConsoleDashboard({
     });
   }, []);
 
+  // The card keeps showing its "undone" note until the next question; dropping
+  // the id here stops it from being pinned (and restored as applied) after that.
+  const handleProposalUndone = (proposalId: string) => {
+    setAppliedProposalIds((prev) => {
+      const next = new Set(prev);
+      next.delete(proposalId);
+      return next;
+    });
+    if (showApplied) void loadAppliedActions();
+  };
+
   const handleRenameThread = React.useCallback(
     async (threadId: number, next: string) => {
       // L4-14: clear-before-retry + surfaceBackendError (see runDirectorRename).
@@ -767,6 +778,8 @@ export default function DirectorConsoleDashboard({
       setUndoingId(proposalId);
       try {
         await undoDirectorAction(business.id, proposalId);
+        // Its card in the transcript would still offer Undo.
+        handleDismissProposal(proposalId);
         await loadAppliedActions();
       } catch (err) {
         console.error("Failed to undo applied action:", err);
@@ -778,7 +791,7 @@ export default function DirectorConsoleDashboard({
         setUndoingId(null);
       }
     },
-    [business.id, loadAppliedActions, t],
+    [business.id, handleDismissProposal, loadAppliedActions, t],
   );
 
   // Loading reserves the loaded geometry so the tab does not snap width AND
@@ -807,6 +820,126 @@ export default function DirectorConsoleDashboard({
     );
   }
 
+  // Applied / archived sit outside the thread scroller so they never compete
+  // with chat geometry or clip under short viewports. Toggle labels stay
+  // overflow-visible + nowrap so "APPLIED CHANGES" / "SHOW ARCHIVED" cannot be
+  // sliced by the chat column. Shared by the sidebar and the narrow layout:
+  // on a phone it is the only way back to an applied change.
+  const historyPanel = (
+    <div
+      className="mt-2 shrink-0 space-y-1 overflow-visible border-t border-warm-100 pt-2"
+      data-testid="dc-applied-panel"
+    >
+      <button
+        type="button"
+        data-testid="dc-applied-toggle"
+        onClick={() => setShowApplied((v) => !v)}
+        className="flex w-full items-center gap-1.5 whitespace-nowrap px-1 py-1 text-label font-semibold uppercase tracking-wide text-ink-500 hover:text-ink-800"
+      >
+        <History className="h-3 w-3 shrink-0" />
+        {t("threads.appliedTitle")}
+      </button>
+      {showApplied ? (
+        <div className="mt-1 max-h-32 space-y-1 overflow-y-auto">
+          {loadingApplied ? (
+            <div className="px-1 py-1">
+              <Spinner size="sm" />
+            </div>
+          ) : appliedActions.length === 0 ? (
+            <p className="px-1 py-1 text-xs text-ink-500">
+              {t("applied.empty")}
+            </p>
+          ) : (
+            appliedActions.map((action) => (
+              <div
+                key={action.proposal_id}
+                className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-warm-100/60"
+              >
+                <div className="min-w-0">
+                  <div className="truncate text-xs font-medium text-ink-800">
+                    {action.title}
+                  </div>
+                  <div className="text-[10px] text-ink-500">
+                    {formatThreadTimestamp(
+                      action.applied_at,
+                      t,
+                      locale,
+                    )}
+                  </div>
+                </div>
+                {action.undone_at ? (
+                  <span className="shrink-0 text-[10px] text-ink-400">
+                    {t("applied.undone")}
+                  </span>
+                ) : action.can_undo ? (
+                  <Button
+                    size="sm"
+                    variant="light"
+                    className="h-6 min-w-0 px-2 text-xs"
+                    isLoading={undoingId === action.proposal_id}
+                    onPress={() =>
+                      handleUndoApplied(action.proposal_id)
+                    }
+                  >
+                    {t("applied.undo")}
+                  </Button>
+                ) : (
+                  <span className="shrink-0 text-[10px] text-ink-400">
+                    {t("applied.expired")}
+                  </span>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      ) : null}
+
+      <button
+        type="button"
+        data-testid="dc-archived-toggle"
+        onClick={() => setShowArchived((v) => !v)}
+        className="flex w-full items-center gap-1.5 whitespace-nowrap px-1 py-1 text-label font-semibold uppercase tracking-wide text-ink-500 hover:text-ink-800"
+      >
+        {showArchived
+          ? t("threads.hideArchived")
+          : t("threads.showArchived")}
+      </button>
+      {showArchived ? (
+        <div className="mt-1 max-h-32 space-y-1 overflow-y-auto">
+          {loadingArchived ? (
+            <div className="px-1 py-1">
+              <Spinner size="sm" />
+            </div>
+          ) : archivedThreads.length === 0 ? (
+            <p className="px-1 py-1 text-xs text-ink-500">
+              {t("threads.archivedEmpty")}
+            </p>
+          ) : (
+            archivedThreads.map((thread) => (
+              <div
+                key={thread.id}
+                className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-warm-100/60"
+              >
+                <div className="min-w-0 truncate text-xs text-ink-600">
+                  {thread.title}
+                </div>
+                <Button
+                  size="sm"
+                  variant="light"
+                  className="h-6 min-w-0 px-2 text-xs"
+                  startContent={<RotateCcw className="h-3 w-3" />}
+                  onPress={() => handleRestoreThread(thread.id)}
+                >
+                  {t("threads.restore")}
+                </Button>
+              </div>
+            ))
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+
   return (
     <div className={`${CONSOLE_GEOMETRY} gap-4`}>
       <AiProviderNotice businessId={business.id} />
@@ -820,40 +953,42 @@ export default function DirectorConsoleDashboard({
 
       <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] items-stretch gap-4 overflow-hidden xl:grid-cols-[minmax(16rem,18rem)_minmax(0,1fr)] xl:grid-rows-[minmax(0,1fr)]">
         {isNarrow ? (
-          <div className="flex items-center gap-2">
-            <label htmlFor="dc-thread-select" className="sr-only">
-              {t("threadsAria") || "Threads"}
-            </label>
-            <select
-              id="dc-thread-select"
-              role="combobox"
-              aria-label={t("threadsAria") || "Threads"}
-              className="flex-1 rounded-lg border border-warm-200 bg-white px-3 py-2 text-body-sm text-ink-800"
-              value={selectedThreadId ?? ""}
-              onChange={(e) => {
-                const value = e.target.value;
-                if (!value) {
-                  handleStartNewChat();
-                  return;
-                }
-                handleSelectThread(Number(value));
-              }}
-            >
-              <option value="">{t("chat.newConversation")}</option>
-              {threads.map((thread) => (
-                <option key={thread.id} value={thread.id}>
-                  {thread.title}
-                </option>
-              ))}
-            </select>
-            <Button
-              size="sm"
-              variant="flat"
-              startContent={<Plus className="w-3 h-3" />}
-              onPress={handleStartNewChat}
-            >
-              {t("threads.new")}
-            </Button>
+          <div>
+            <div className="flex items-center gap-2">
+              <label htmlFor="dc-thread-select" className="sr-only">
+                {t("threadsAria") || "Threads"}
+              </label>
+              <select
+                id="dc-thread-select"
+                aria-label={t("threadsAria") || "Threads"}
+                className="flex-1 rounded-lg border border-warm-200 bg-white px-3 py-2 text-body-sm text-ink-800"
+                value={selectedThreadId ?? ""}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  if (!value) {
+                    handleStartNewChat();
+                    return;
+                  }
+                  handleSelectThread(Number(value));
+                }}
+              >
+                <option value="">{t("chat.newConversation")}</option>
+                {threads.map((thread) => (
+                  <option key={thread.id} value={thread.id}>
+                    {thread.title}
+                  </option>
+                ))}
+              </select>
+              <Button
+                size="sm"
+                variant="flat"
+                startContent={<Plus className="w-3 h-3" />}
+                onPress={handleStartNewChat}
+              >
+                {t("threads.new")}
+              </Button>
+            </div>
+            {historyPanel}
           </div>
         ) : (
           <aside
@@ -925,122 +1060,7 @@ export default function DirectorConsoleDashboard({
               })}
             </div>
 
-            {/* Applied / archived sit outside the thread scroller so they
-                never compete with chat geometry or clip under short viewports.
-                Toggle labels stay overflow-visible + nowrap so "APPLIED CHANGES"
-                / "SHOW ARCHIVED" cannot be sliced by the chat column. */}
-            <div
-              className="mt-2 shrink-0 space-y-1 overflow-visible border-t border-warm-100 pt-2"
-              data-testid="dc-applied-panel"
-            >
-              <button
-                type="button"
-                data-testid="dc-applied-toggle"
-                onClick={() => setShowApplied((v) => !v)}
-                className="flex w-full items-center gap-1.5 whitespace-nowrap px-1 py-1 text-label font-semibold uppercase tracking-wide text-ink-500 hover:text-ink-800"
-              >
-                <History className="h-3 w-3 shrink-0" />
-                {t("threads.appliedTitle")}
-              </button>
-              {showApplied ? (
-                <div className="mt-1 max-h-32 space-y-1 overflow-y-auto">
-                  {loadingApplied ? (
-                    <div className="px-1 py-1">
-                      <Spinner size="sm" />
-                    </div>
-                  ) : appliedActions.length === 0 ? (
-                    <p className="px-1 py-1 text-xs text-ink-500">
-                      {t("applied.empty")}
-                    </p>
-                  ) : (
-                    appliedActions.map((action) => (
-                      <div
-                        key={action.proposal_id}
-                        className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-warm-100/60"
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate text-xs font-medium text-ink-800">
-                            {action.title}
-                          </div>
-                          <div className="text-[10px] text-ink-500">
-                            {formatThreadTimestamp(
-                              action.applied_at,
-                              t,
-                              locale,
-                            )}
-                          </div>
-                        </div>
-                        {action.undone_at ? (
-                          <span className="shrink-0 text-[10px] text-ink-400">
-                            {t("applied.undone")}
-                          </span>
-                        ) : action.can_undo ? (
-                          <Button
-                            size="sm"
-                            variant="light"
-                            className="h-6 min-w-0 px-2 text-xs"
-                            isLoading={undoingId === action.proposal_id}
-                            onPress={() =>
-                              handleUndoApplied(action.proposal_id)
-                            }
-                          >
-                            {t("applied.undo")}
-                          </Button>
-                        ) : (
-                          <span className="shrink-0 text-[10px] text-ink-400">
-                            {t("applied.expired")}
-                          </span>
-                        )}
-                      </div>
-                    ))
-                  )}
-                </div>
-              ) : null}
-
-              <button
-                type="button"
-                data-testid="dc-archived-toggle"
-                onClick={() => setShowArchived((v) => !v)}
-                className="flex w-full items-center gap-1.5 whitespace-nowrap px-1 py-1 text-label font-semibold uppercase tracking-wide text-ink-500 hover:text-ink-800"
-              >
-                {showArchived
-                  ? t("threads.hideArchived")
-                  : t("threads.showArchived")}
-              </button>
-              {showArchived ? (
-                <div className="mt-1 max-h-32 space-y-1 overflow-y-auto">
-                  {loadingArchived ? (
-                    <div className="px-1 py-1">
-                      <Spinner size="sm" />
-                    </div>
-                  ) : archivedThreads.length === 0 ? (
-                    <p className="px-1 py-1 text-xs text-ink-500">
-                      {t("threads.archivedEmpty")}
-                    </p>
-                  ) : (
-                    archivedThreads.map((thread) => (
-                      <div
-                        key={thread.id}
-                        className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-warm-100/60"
-                      >
-                        <div className="min-w-0 truncate text-xs text-ink-600">
-                          {thread.title}
-                        </div>
-                        <Button
-                          size="sm"
-                          variant="light"
-                          className="h-6 min-w-0 px-2 text-xs"
-                          startContent={<RotateCcw className="h-3 w-3" />}
-                          onPress={() => handleRestoreThread(thread.id)}
-                        >
-                          {t("threads.restore")}
-                        </Button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              ) : null}
-            </div>
+            {historyPanel}
           </aside>
         )}
 
@@ -1177,6 +1197,8 @@ export default function DirectorConsoleDashboard({
                       locale={locale}
                       onViewInMenu={() => openTab("menu")}
                       onDismiss={handleDismissProposal}
+                      initiallyApplied={appliedProposalIds.has(proposal.id)}
+                      onUndone={handleProposalUndone}
                       onApplied={(proposalId) => {
                         // Remember the applied card so it stays pinned on its
                         // origin thread (Undo is the only way back). (L4-19)
@@ -1191,6 +1213,7 @@ export default function DirectorConsoleDashboard({
                             [proposalId]: selectedThreadId,
                           }));
                         }
+                        if (showApplied) void loadAppliedActions();
                         trackClick(
                           "director-console-proposal-applied",
                           "director_console",

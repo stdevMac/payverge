@@ -100,8 +100,10 @@ interface PluginConfigFactoryProps {
   plugin: Plugin;
   config: Record<string, any>;
   onConfigChange: (config: Record<string, any>) => void;
-  onSave: () => void;
+  /** Resolves to false when the save was refused. */
+  onSave: () => void | Promise<boolean>;
   onCancel: () => void;
+  onDisconnected?: () => void;
   businessId?: string;
   businessProfile?: any;
 }
@@ -112,6 +114,7 @@ export default function PluginConfigFactory({
   onConfigChange,
   onSave,
   onCancel,
+  onDisconnected,
   businessId,
   businessProfile,
 }: PluginConfigFactoryProps) {
@@ -168,6 +171,7 @@ export default function PluginConfigFactory({
           onConfigChange={onConfigChange}
           onSave={onSave}
           onCancel={onCancel}
+          onDisconnected={onDisconnected}
           businessId={businessId}
         />
       );
@@ -180,6 +184,7 @@ export default function PluginConfigFactory({
           onConfigChange={onConfigChange}
           onSave={onSave}
           onCancel={onCancel}
+          onDisconnected={onDisconnected}
           businessId={businessId}
         />
       );

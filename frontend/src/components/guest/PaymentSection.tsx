@@ -16,9 +16,18 @@ import { isUsableGuestSettlementAddress } from "@/lib/isEvmAddress";
 import { useInstance } from "@/hooks/useInstance";
 import { paymentMethodLabel } from "@/lib/paymentMethodLabels";
 import { CurrencyPrice } from "../common/CurrencyConverter";
-import { normalizeGuestLocale } from "@/utils/guestCurrencyFormatter";
+import {
+  chargesWholeUnits,
+  normalizeGuestLocale,
+} from "@/utils/guestCurrencyFormatter";
+import {
+  guestPaymentErrorInfo,
+  presentGuestPaymentError,
+} from "@/lib/guestPaymentErrors";
 import { deriveCurrencyPrefix } from "@/components/business/delivery/currencyPrefix";
+import { readCryptoInflight } from "@/lib/cryptoPaymentResume";
 import PaymentStatusChecker from "../payment/PaymentStatusChecker";
+import { storePendingProviderPayment } from "@/lib/pendingProviderPayment";
 
 // @lifi/sdk (34 MB) is pulled in transitively by CrossChainPayment and by
 // PaymentProcessor (viem wallet client + LI.FI wallet provider). Load each
@@ -234,6 +243,16 @@ export default function PaymentSection({
     loadPlugins().catch((err) => console.error("loadPlugins failed:", err));
   }, [loadPlugins]);
 
+  // A USDC transfer was sent from here and never settled (reload, closed
+  // browser): go straight back to checking it instead of offering to pay.
+  useEffect(() => {
+    const sent = readCryptoInflight(billToken);
+    // LI.FI routes are resumed by CrossChainPayment.
+    if (sent && !sent.lifiRouteId && sent.splitShareId === splitShareId) {
+      setIsUSDCPaymentOpen(true);
+    }
+  }, [billToken, splitShareId]);
+
   // When hideTip is set, a gratuity has already been collected upstream and
   // baked into `amount` (e.g. the delivery driver tip in bill.total_amount).
   // Force the tip to 0 so the charge equals the bill amount exactly — the tip
@@ -397,8 +416,10 @@ export default function PaymentSection({
         method: selectedMethod,
         bill_token: billToken,
       });
-      const returnURL = `${currentURL}${basePath}?${returnParams.toString()}`;
-      const cancelURL = `${currentURL}${basePath}?${cancelParams.toString()}`;
+      // The delivery pay path may already carry ?lang=.
+      const separator = basePath.includes("?") ? "&" : "?";
+      const returnURL = `${currentURL}${basePath}${separator}${returnParams.toString()}`;
+      const cancelURL = `${currentURL}${basePath}${separator}${cancelParams.toString()}`;
 
       const response = await paymentPluginAPI.createPluginPayment(billToken, {
         plugin_id: selectedMethod,
@@ -424,15 +445,12 @@ export default function PaymentSection({
           // so the return handler can resume status polling. Amounts, bill_id, and
           // tip data stay server-side to limit XSS exfiltration surface.
           if (response.payment_id) {
-            sessionStorage.setItem(
-              "payverge_payment",
-              JSON.stringify({
-                paymentId: response.payment_id,
-                method: selectedMethod,
-                billToken,
-                ...(splitShareId ? { splitShareId } : {}),
-              }),
-            );
+            storePendingProviderPayment({
+              paymentId: response.payment_id,
+              method: selectedMethod,
+              billToken,
+              ...(splitShareId ? { splitShareId } : {}),
+            });
           }
           window.location.href = redirectURL;
         }
@@ -457,8 +475,12 @@ export default function PaymentSection({
       }
     } catch (error) {
       console.error("Error processing plugin payment:", error);
+      const info = guestPaymentErrorInfo(error);
+      // Say what has to change before a retry can work: the amount, or the wait.
       toast.error(
-        pluginErrorMessage(selectedMethod),
+        info.code === "amount_not_representable" || info.code === "rate_limited"
+          ? t(presentGuestPaymentError(info).messageKey)
+          : pluginErrorMessage(selectedMethod),
       );
     } finally {
       // Re-enable on error/immediate-complete. On the redirect path the page
@@ -551,11 +573,16 @@ export default function PaymentSection({
     }
   }, [pluginsReady, firstMethodId, methodIdsKey, selectedMethod]);
   // Tip preset buttons
+  // A yen or peso tip with cents cannot be charged, so tips in those currencies
+  // are whole amounts, on the buttons and in the custom field.
+  const wholeUnits = chargesWholeUnits(defaultCurrency);
+  const toChargeableTip = (value: number) =>
+    wholeUnits ? Math.round(value) : value;
   const tipPresets = [
-    { label: "10%", value: tipPresetBase * 0.1 },
-    { label: "15%", value: tipPresetBase * 0.15 },
-    { label: "20%", value: tipPresetBase * 0.2 },
-    { label: "25%", value: tipPresetBase * 0.25 },
+    { label: "10%", value: toChargeableTip(tipPresetBase * 0.1) },
+    { label: "15%", value: toChargeableTip(tipPresetBase * 0.15) },
+    { label: "20%", value: toChargeableTip(tipPresetBase * 0.2) },
+    { label: "25%", value: toChargeableTip(tipPresetBase * 0.25) },
   ];
 
   const handleTipPreset = (value: number) => {
@@ -563,7 +590,7 @@ export default function PaymentSection({
     // 2-dp value compares equal under the cent-tolerant preset highlight check.
     const rounded = Math.round(value * 100) / 100;
     setTipAmount(rounded);
-    setCustomTipInput(rounded.toFixed(2));
+    setCustomTipInput(rounded.toFixed(wholeUnits ? 0 : 2));
   };
 
   const handleCustomTipChange = (value: string) => {
@@ -571,7 +598,7 @@ export default function PaymentSection({
     // parseLocaleDecimal normalizes comma-decimal separators (es/fr/de/...) so
     // "5,50" tips 5.50, not a truncated 5; clamp to >= 0 so a negative tip can
     // never lower the total below the bill amount.
-    setTipAmount(Math.max(0, parseLocaleDecimal(value)));
+    setTipAmount(toChargeableTip(Math.max(0, parseLocaleDecimal(value))));
   };
 
   return (
@@ -770,7 +797,7 @@ export default function PaymentSection({
                 }
                 placeholder={t("bill.customTipPlaceholder")}
                 value={customTipInput}
-                inputMode="decimal"
+                inputMode={wholeUnits ? "numeric" : "decimal"}
                 onChange={(e) => handleCustomTipChange(e.target.value)}
                 startContent={
                   <div className="pointer-events-none flex items-center">

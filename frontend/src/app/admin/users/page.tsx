@@ -6,7 +6,6 @@ import {
   CardBody,
   CardHeader,
   Input,
-  Select,
   SelectItem,
   Table,
   TableHeader,
@@ -28,6 +27,7 @@ import {
   Textarea,
   useDisclosure,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import {
   getUserList,
   adminUserAPI,
@@ -36,6 +36,7 @@ import {
   type AdminUserBusinessSummary,
 } from "@/api/admin";
 import { useUrlBackedDetailId } from "../useUrlBackedDetailId";
+import AdminLoadError from "@/components/admin/AdminLoadError";
 import { formatAdminActionType } from "@/utils/adminActionLabel";
 import { apiErrorDetail } from "@/utils/apiError";
 import { Search, Key, Ban, User, Building2, History, Settings } from "lucide-react";
@@ -109,13 +110,15 @@ function OverviewTab({ detail }: { detail: AdminUserDetail }) {
 
 // ─── Actions Tab ─────────────────────────────────────────────────────────────
 function ActionsTab({
+  detail,
   userId,
   businessId,
   onRefresh,
 }: {
+  detail: AdminUserDetail;
   userId: number;
   businessId?: number;
-  onRefresh: () => void | Promise<void>;
+  onRefresh: (opts?: { stayOnTab?: boolean }) => void | Promise<void>;
 }) {
   const [resetLoading, setResetLoading] = useState(false);
   const resetModal = useDisclosure();
@@ -125,16 +128,47 @@ function ActionsTab({
   const closeModal = useDisclosure();
 
   const [actionError, setActionError] = useState("");
+  const [resetError, setResetError] = useState("");
+  const [resetNotice, setResetNotice] = useState("");
+
+  // The server refuses these cases, so say why instead of offering them.
+  const { user, business } = detail;
+  const resetBlocked = !user.email
+    ? "This user has no email address."
+    : user.auth_method !== "email"
+      ? "This user does not sign in with a password."
+      : null;
+  const closeBlocked = !business
+    ? "This user has no business account to close."
+    : business.closed_at
+      ? "This account is already closed."
+      : null;
+
+  const openReset = () => {
+    setResetError("");
+    resetModal.onOpen();
+  };
+  const openClose = () => {
+    setActionError("");
+    closeModal.onOpen();
+  };
 
   const handleResetPassword = async () => {
     setResetLoading(true);
-    setActionError("");
+    setResetError("");
+    setResetNotice("");
     try {
-      await adminUserAPI.resetPassword(userId);
+      const result = await adminUserAPI.resetPassword(userId);
+      setResetNotice(
+        result?.email_enabled === false
+          ? "Email is off on this server, so the reset link was not delivered. Set a password with the server command: admin reset-password."
+          : "Reset email queued. The link is valid for a limited time.",
+      );
       resetModal.onClose();
-      onRefresh();
+      // Leaving this tab would unmount the notice before anyone reads it.
+      onRefresh({ stayOnTab: true });
     } catch (err: unknown) {
-      setActionError(apiErrorDetail(err) || "Failed to reset password");
+      setResetError(apiErrorDetail(err) || "Failed to reset password");
     } finally {
       setResetLoading(false);
     }
@@ -161,8 +195,6 @@ function ActionsTab({
 
   return (
     <div className="space-y-6">
-      {actionError && <p className="text-danger text-sm">{actionError}</p>}
-
       {/* Account Actions */}
       <Card shadow="sm">
         <CardHeader className="pb-2">
@@ -175,13 +207,17 @@ function ActionsTab({
           <div className="flex items-center justify-between">
             <div>
               <p className="font-medium text-sm">Reset Password</p>
-              <p className="text-xs text-default-400">Send a password reset email to this user</p>
+              <p className="text-xs text-default-400">{resetBlocked ?? "Send a password reset email to this user"}</p>
+              {resetNotice && (
+                <p role="status" className="text-xs text-default-600">{resetNotice}</p>
+              )}
             </div>
             <Button
               size="sm"
               variant="flat"
               startContent={<Key size={16} />}
-              onPress={resetModal.onOpen}
+              onPress={openReset}
+              isDisabled={resetBlocked !== null}
             >
               Reset
             </Button>
@@ -190,14 +226,15 @@ function ActionsTab({
           <div className="flex items-center justify-between">
             <div>
               <p className="font-medium text-sm">Close Account</p>
-              <p className="text-xs text-default-400">Permanently close this user&apos;s account</p>
+              <p className="text-xs text-default-400">{closeBlocked ?? "Permanently close this user's account"}</p>
             </div>
             <Button
               size="sm"
               color="danger"
               variant="flat"
               startContent={<Ban size={16} />}
-              onPress={closeModal.onOpen}
+              onPress={openClose}
+              isDisabled={closeBlocked !== null}
             >
               Close
             </Button>
@@ -211,6 +248,9 @@ function ActionsTab({
           <ModalHeader>Reset Password</ModalHeader>
           <ModalBody>
             <p className="text-sm">Are you sure you want to send a password reset email to this user?</p>
+            {resetError && (
+              <p role="alert" className="text-sm text-danger">{resetError}</p>
+            )}
           </ModalBody>
           <ModalFooter>
             <Button variant="flat" onPress={resetModal.onClose}>Cancel</Button>
@@ -233,6 +273,9 @@ function ActionsTab({
               value={closeReason}
               onValueChange={setCloseReason}
             />
+            {actionError && (
+              <p role="alert" className="text-sm text-danger">{actionError}</p>
+            )}
           </ModalBody>
           <ModalFooter>
             <Button variant="flat" onPress={closeModal.onClose}>Cancel</Button>
@@ -319,10 +362,10 @@ function UserDetailModal({
     }
   }, [userId]);
 
-  const handleActionRefresh = useCallback(async () => {
+  const handleActionRefresh = useCallback(async (opts?: { stayOnTab?: boolean }) => {
     await fetchDetail({ silent: true, businessId: selectedBusinessId });
     onListRefresh?.();
-    setActiveTab("overview");
+    if (!opts?.stayOnTab) setActiveTab("overview");
   }, [fetchDetail, onListRefresh, selectedBusinessId]);
 
   useEffect(() => {
@@ -367,7 +410,7 @@ function UserDetailModal({
                 )}
               </div>
               {!loading && businesses.length > 1 && (
-                <Select
+                <LabelledSelect
                   label="Business context"
                   size="sm"
                   className="max-w-md"
@@ -383,7 +426,7 @@ function UserDetailModal({
                       {b.name} ({formatAdminLifecycleStatus(lifecycleOf(b))})
                     </SelectItem>
                   ))}
-                </Select>
+                </LabelledSelect>
               )}
             </ModalHeader>
             <ModalBody className="pb-6">
@@ -438,6 +481,7 @@ function UserDetailModal({
                   >
                     <div className="pt-4">
                       <ActionsTab
+                        detail={detail}
                         userId={userId!}
                         businessId={activeBusinessId}
                         onRefresh={handleActionRefresh}
@@ -476,23 +520,13 @@ export default function AdminUsersPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<AdminPageSize>(20);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search);
   const [statusFilter, setStatusFilter] = useState("");
 
-  const refreshUserList = useCallback(() => {
-    getUserList({
-      page,
-      limit: pageSize,
-      search: debouncedSearch || undefined,
-      status: statusFilter || undefined,
-    })
-      .then((data) => {
-        setUsers(data.users || []);
-        setTotal(data.total || 0);
-      })
-      .catch(() => {});
-  }, [page, pageSize, debouncedSearch, statusFilter]);
+  const refreshUserList = useCallback(() => setReloadKey((key) => key + 1), []);
 
   useEffect(() => {
     setPage(1);
@@ -501,6 +535,7 @@ export default function AdminUsersPage() {
   useEffect(() => {
     let stale = false;
     setLoading(true);
+    setLoadError(false);
     getUserList({
       page,
       limit: pageSize,
@@ -516,6 +551,7 @@ export default function AdminUsersPage() {
         if (stale) return;
         setUsers([]);
         setTotal(0);
+        setLoadError(true);
       })
       .finally(() => {
         if (!stale) setLoading(false);
@@ -523,7 +559,7 @@ export default function AdminUsersPage() {
     return () => {
       stale = true;
     };
-  }, [page, pageSize, debouncedSearch, statusFilter]);
+  }, [page, pageSize, debouncedSearch, statusFilter, reloadKey]);
 
   const handleStatusFilter = (value: string) => {
     // Filter options use key "all" for the empty/all sentinel (NextUI rejects "").
@@ -586,7 +622,7 @@ export default function AdminUsersPage() {
               isClearable
               onClear={() => setSearch("")}
             />
-            <Select
+            <LabelledSelect
               className="w-full sm:w-40"
               label="Status"
               size="sm"
@@ -598,7 +634,7 @@ export default function AdminUsersPage() {
                   {opt.label}
                 </SelectItem>
               ))}
-            </Select>
+            </LabelledSelect>
           </div>
         </CardBody>
       </Card>
@@ -642,7 +678,16 @@ export default function AdminUsersPage() {
             <TableBody
               isLoading={loading}
               loadingContent={<Spinner color="primary" />}
-              emptyContent="No users found."
+              emptyContent={
+                loadError ? (
+                  <AdminLoadError
+                    noun="users"
+                    onRetry={refreshUserList}
+                  />
+                ) : (
+                  "No users found."
+                )
+              }
               items={users}
             >
               {(user) => (

@@ -36,6 +36,7 @@ const QRCodeScanner: React.FC<QRCodeScannerProps> = ({
   const [isScanning, setIsScanning] = useState(false);
   const [hasPermission, setHasPermission] = useState<boolean | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const mountedRef = useRef(true);
 
   useDialogBehavior({
     isOpen: true,
@@ -104,19 +105,35 @@ const QRCodeScanner: React.FC<QRCodeScannerProps> = ({
         },
       });
 
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
+      if (!mountedRef.current) {
+        // Closed while the permission prompt was open: the unmount cleanup has
+        // already run, so release the camera here.
+        stream.getTracks().forEach((track) => track.stop());
+        return;
       }
+
+      streamRef.current = stream;
       setHasPermission(true);
       setIsScanning(true);
     } catch (error) {
+      if (!mountedRef.current) return;
       console.error("Camera access denied:", error);
       setHasPermission(false);
       onError(tString("cameraDeniedError"));
     }
   };
+
+  // The <video> only mounts once permission is granted, so the stream can only
+  // be attached after that render.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!hasPermission || !isScanning || !video || !streamRef.current) return;
+    video.srcObject = streamRef.current;
+    video.play()?.catch((error: unknown) => {
+      // AbortError when the scanner closes mid-start; not a permission problem.
+      console.warn("Camera preview did not start:", error);
+    });
+  }, [hasPermission, isScanning]);
 
   const stopCamera = () => {
     if (streamRef.current) {
@@ -187,7 +204,9 @@ const QRCodeScanner: React.FC<QRCodeScannerProps> = ({
   }, [isScanning, scanQRCode]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       stopCamera();
     };
   }, []);

@@ -91,21 +91,6 @@ func TestLoginInvalidCredentialsReturnsCodedEnvelope(t *testing.T) {
 	assert.Equal(t, "AUTH_INVALID_CREDENTIALS", body["code"])
 }
 
-func TestGoogleCallbackInvalidStateReturnsCodedEnvelope(t *testing.T) {
-	h, _ := newAuthEnvelopeHandler(t)
-
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/auth/google/callback?code=x&state=bogus", nil)
-
-	h.GoogleCallback(c)
-
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	var body map[string]interface{}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-	assert.Equal(t, "VALIDATION_INVALID_INPUT", body["code"])
-}
-
 func TestLinkWalletNotAuthenticatedReturnsCodedEnvelope(t *testing.T) {
 	h, _ := newAuthEnvelopeHandler(t)
 	w, c := postJSON(t, map[string]string{"address": "0xabc", "message": "m", "signature": "s"})

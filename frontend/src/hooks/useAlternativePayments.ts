@@ -35,6 +35,7 @@ function useBusinessAlternativePaymentsData(billId: string) {
   const {
     data,
     isLoading,
+    isFetching,
     error: queryError,
     refetch,
   } = useQuery({
@@ -61,6 +62,7 @@ function useBusinessAlternativePaymentsData(billId: string) {
     alternativePayments: data?.alternativePayments ?? [],
     pendingPayments: data?.pendingPayments ?? [],
     loading: isLoading,
+    isRefreshing: isFetching,
     error,
     refresh,
   };

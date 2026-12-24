@@ -155,6 +155,7 @@
       "openFailed": "No se pudo abrir la caja.",
       "movementFailed": "No se pudo registrar el movimiento.",
       "closeFailed": "No se pudo cerrar la caja.",
+      "changedElsewhere": "La caja se abrió o se cerró en otro dispositivo. Se cargó el estado actual.",
       "amountInvalid": "Ingresa un monto válido.",
       "loadFailed": "No se pudo cargar esta sesión"
     },
@@ -162,7 +163,6 @@
     "historyRange": "Mostrando {from}–{to} de {total}",
     "showMoreMovements": "Mostrar {count} más",
     "inspect": "Inspeccionar",
-    "inspectUnassigned": "Inspeccionar efectivo sin asignar",
     "emptyUnassigned": "No hay pagos en efectivo sin asignar"
   },
   "crm": {
@@ -288,7 +288,8 @@
         "errorDuplicateName": "Dos niveles no pueden compartir el nombre \"{name}\".",
         "errorDuplicateThreshold": "Dos niveles no pueden tener el mismo umbral. Asigna a cada nivel un monto de gasto distinto.",
         "errorThresholdOrder": "Los umbrales de los niveles deben aumentar a medida que suben."
-      }
+      },
+      "readOnly": "Puedes ver el programa de lealtad, pero no modificarlo."
     },
     "searchPlaceholder": "Buscar por nombre, email o teléfono...",
     "addCustomer": "Añadir cliente",
@@ -354,7 +355,9 @@
       "rule": "Puntos: {rate} por cada {amount} gastado. El saldo se puede ajustar y no define el nivel del cliente.",
       "fallbackRule": "Los puntos salen de la tasa de lealtad y de compensaciones opcionales; no definen el nivel del cliente.",
       "independentHint": "El saldo de puntos es independiente del gasto acumulado y no define el nivel del cliente."
-    }
+    },
+    "statusLoadError": "No se pudo comprobar si el CRM está activo.",
+    "retry": "Reintentar"
   },
   "reservations": {
     "title": "Reservaciones",
@@ -563,6 +566,8 @@
       "saveSuccess": "¡Configuración guardada exitosamente!",
       "saveError": "Error al guardar la configuración. Por favor intenta de nuevo.",
       "saveSettings": "Guardar Configuración",
+      "openingHoursMissing": "Tu horario semanal no tiene ningún día abierto. Los clientes solo pueden reservar dentro de tu horario de apertura.",
+      "openingHoursLink": "Configura el horario de apertura",
       "capacity": "Límites de Tamaño de Grupo",
       "minPartySize": "Tamaño Mínimo de Grupo",
       "minPartySizeDesc": "Tamaño de grupo más pequeño que puedes aceptar",
@@ -635,6 +640,11 @@
         "maxReached": "Máximo {max} proveedores",
         "uploadError": "No se pudo subir el ícono.",
         "imageOnlyError": "Elige un archivo de imagen.",
+        "nameRequired": "Escribe el nombre del proveedor.",
+        "urlInvalid": "Escribe un enlace completo que empiece con https://.",
+        "urlWrongProvider": "Escribe un enlace de {provider}. Para otro sitio, elige un ícono personalizado.",
+        "iconRequired": "Elige un proveedor o agrega un ícono.",
+        "incomplete": "Completa los enlaces de socios marcados antes de guardar.",
         "fallbackNote": "Las reservas directas siguen siendo la opción principal. Los socios externos se muestran como respaldo cuando no podemos atender la solicitud."
       },
       "loadError": "No se pudo cargar la configuración de reservas.",
@@ -645,7 +655,7 @@
       "label": "Reservaciones",
       "title": "Habilitar Reservaciones de Mesas",
       "description": "Acepta y gestiona reservaciones de mesas para tu restaurante",
-      "activationHint": "Empieza con reservas directas y luego ajusta disponibilidad y confirmaciones.",
+      "activationHint": "Los clientes solo pueden reservar dentro de tu horario de apertura, así que configúralo primero. Luego ajusta disponibilidad y confirmaciones.",
       "enable": "Habilitar Reservaciones",
       "disable": "Deshabilitar Reservaciones",
       "updateError": "No se pudieron actualizar los ajustes. Inténtalo de nuevo.",
@@ -778,6 +788,15 @@
       "noShowManager": "Marcada como no presentado desde el gestor de reservas",
       "promotedFromManager": "Promovida desde el gestor de reservas",
       "statusChanged": "Estado cambiado de {from} a {to}"
+    },
+    "loadError": {
+      "title": "No se pudieron cargar las reservas",
+      "subtitle": "Puede haber reservas que no podemos mostrar ahora.",
+      "stale": "No se pudieron actualizar las reservas. Esta lista puede estar desactualizada.",
+      "requests": "No se pudieron cargar las solicitudes de reserva. Puede haber algunas esperando tu aprobación.",
+      "settings": "No se pudo comprobar si las reservas están activas",
+      "settingsSubtitle": "Tus reservas están a salvo. Inténtalo de nuevo para cargarlas.",
+      "retry": "Reintentar"
     }
   },
   "goToBusinesses": "Ver todos los negocios",
@@ -839,6 +858,7 @@
     "subtitle": "Nos enfocaremos en una pestaña clave a la vez para que veas lo que puedes lograr allí.",
     "supportTitle": "¿Necesitas ayuda? Estamos aquí",
     "supportDescription": "Abre Ayuda al final de la barra lateral para preguntarle al asistente, repetir este recorrido o contactar con soporte.",
+    "supportDescriptionNoAi": "Abre Ayuda al final de la barra lateral para repetir este recorrido o contactar con soporte.",
     "stepHint": "Usa esta sección para completar tareas operativas clave rápidamente.",
     "stepOf": "Paso {{current}} de {{total}}",
     "comingSoonImage": "Imagen próximamente",
@@ -968,9 +988,7 @@
           "subtitle": "Gestiona pedidos, rastrea el estado de preparación y coordina las operaciones de cocina."
         },
         "stats": {
-          "activeOrders": "Pedidos Activos",
-          "kitchenStatus": "Estado de Cocina",
-          "statusReady": "Listo"
+          "activeOrders": "Pedidos Activos"
         }
       },
       "host": {
@@ -1405,7 +1423,8 @@
         "bills": "cuentas"
       },
       "trend": {
-        "title": "Tendencia diaria"
+        "title": "Tendencia diaria",
+        "loadError": "La tendencia diaria no cargó."
       },
       "exportFailed": "No se pudieron exportar los datos de ventas. Prueba un período más corto."
     },
@@ -1506,6 +1525,7 @@
         "confirmed": "Confirmado",
         "pending": "Pendiente",
         "failed": "Fallido",
+        "refund_pending": "Reembolso sin terminar",
         "refunded": "Reembolsado",
         "reversed": "Revertido"
       },
@@ -1550,7 +1570,8 @@
       "viewBill": "Ver cuenta",
       "viewBillError": "No se pudo abrir la cuenta. Intenta de nuevo.",
       "copyBillNumber": "Copiar número de cuenta para soporte",
-      "copiedBillNumber": "Copiado"
+      "copiedBillNumber": "Copiado",
+      "exportFailed": "No se pudieron exportar los pagos. Inténtalo de nuevo."
     },
     "itemAnalytics": {
       "title": "Analíticas de Artículos",
@@ -1650,7 +1671,8 @@
         "title": "Rendimiento de Propinas por Hora"
       },
       "trend": {
-        "title": "Tendencia diaria de propinas"
+        "title": "Tendencia diaria de propinas",
+        "loadError": "La tendencia diaria no cargó."
       },
       "topTippers": {
         "title": "Mejores Propineros",
@@ -1674,13 +1696,15 @@
         "fields": {
           "allergens": "Alérgeno",
           "dietary_tags": "Etiqueta dietética",
-          "price": "Artículo"
+          "price": "Artículo",
+          "name": "Nombre del artículo"
         },
         "reasons": {
           "unknown_enum_value": "Valor no compatible",
           "price_out_of_range": "Precio fuera del rango permitido",
           "alias_normalized": "Coincide con un valor compatible",
-          "canonical_value": "Valor compatible"
+          "canonical_value": "Valor compatible",
+          "name_shortened": "Acortado a 255 caracteres"
         },
         "confirm": "Confirmar y guardar",
         "confirming": "Guardando...",
@@ -1746,7 +1770,9 @@
           "showWiderPeriod": "Ver {period}",
           "sparse": "Solo algunos platos tienen costo y ventas suficientes — las posiciones son orientativas",
           "needsCost": "Faltan datos de costo — agrega costo por plato o de receta para ubicarlos",
-          "loading": "Cargando rendimiento del menú…"
+          "loading": "Cargando rendimiento del menú…",
+          "loadFailed": "No se pudo cargar el rendimiento del menú. Es un problema de carga, no falta de ventas.",
+          "noAccess": "Tu rol no puede ver el rendimiento del menú. Pide al propietario acceso a los informes financieros."
         },
         "suggest": "Considera",
         "propose": "Proponer nuevo precio",
@@ -2007,6 +2033,7 @@
           "weekdayRequired": "Selecciona al menos un día activo.",
           "timePairError": "Define una hora de inicio y fin, o deja ambas vacías.",
           "saveSuccess": "Oferta guardada",
+          "codeTaken": "Otra oferta ya usa este código. Elige uno diferente o quítalo de la otra oferta, aunque esté inactiva o haya terminado.",
           "saveError": "No se pudo guardar la oferta. Inténtalo de nuevo.",
           "deleteSuccess": "Oferta eliminada",
           "deleteError": "No se pudo eliminar la oferta. Inténtalo de nuevo.",
@@ -2075,7 +2102,9 @@
           "deleteError": "No se pudo eliminar el combo. Inténtalo de nuevo.",
           "fetchError": "No se pudieron cargar los combos. Actualiza la página.",
           "generateImageError": "No se pudo generar la imagen del combo. Inténtalo de nuevo.",
-          "noSavingsWarning": "El precio del combo es igual o mayor al total regular — los clientes no ahorrarán."
+          "noSavingsWarning": "El precio del combo debe ser menor que el total regular. Baja el precio o agrega elementos para guardar.",
+          "itemUnavailable": "{{name}} ya no está en el menú. Quítalo del combo y guarda de nuevo.",
+          "itemUnavailableGeneric": "Un elemento de este combo ya no está en el menú. Quítalo y guarda de nuevo."
         },
         "itemsCount": "{{count}} elementos",
         "summary": {
@@ -2222,7 +2251,6 @@
         "options": "Opciones del Elemento",
         "optionsHelp": "Agrega opciones que cambian el precio — tamaños, extras, adicionales (ej. Grande +$3). Omítelo si este elemento no tiene.",
         "optionsLabel": "Opciones:",
-        "sortOrder": "Orden de Clasificación",
         "itemNamePlaceholder": "Ingresa nombre del elemento",
         "itemDescriptionPlaceholder": "Ingresa descripción del elemento",
         "itemPricePlaceholder": "Ingresa precio",
@@ -2821,6 +2849,7 @@
         "title": "Buscar y Filtrar",
         "subtitle": "Busca y filtra a los miembros de tu personal",
         "placeholder": "Buscar por nombre, email o rol...",
+        "clear": "Limpiar búsqueda",
         "filterByRole": "Filtrar por rol",
         "allRoles": "Todos los Roles",
         "showing": "Mostrando",
@@ -2853,6 +2882,7 @@
         "updateRoleTooltip": "Actualizar rol",
         "removeStaffTooltip": "Remover personal",
         "removeStaffNamed": "Eliminar a {name}",
+        "signInLinkNamed": "Crear un enlace de acceso para {name}",
         "columns": {
           "name": "NOMBRE",
           "email": "EMAIL",
@@ -2860,7 +2890,8 @@
           "lastLogin": "ÚLTIMO ACCESO",
           "joined": "SE UNIÓ",
           "actions": "ACCIONES"
-        }
+        },
+        "setPinNamed": "Crear o restablecer el PIN de {name}"
       },
       "invitations": {
         "title": "Invitaciones",
@@ -2992,7 +3023,11 @@
             "permission_denied": "Permiso denegado",
             "permission_deny_removed": "Denegación quitada",
             "claim_stolen": "Reclamo tomado",
-            "claim_force_released": "Reclamo liberado a la fuerza"
+            "claim_force_released": "Reclamo liberado a la fuerza",
+            "sign_in_link_issued": "Enlace de acceso creado",
+            "pin_set": "PIN creado",
+            "pin_reset": "PIN restablecido",
+            "loyalty_points_adjusted": "Puntos de fidelidad ajustados"
           },
           "messages": {
             "roleChanged": "Rol cambiado de {oldRole} a {newRole}",
@@ -3108,6 +3143,18 @@
           "engagement": "Engagement"
         }
       },
+      "signInLink": {
+        "confirmTitle": "¿Crear un enlace de acceso?",
+        "confirmDescription": "Se creará un enlace de un solo uso para que {name} inicie sesión. Cualquier enlace de acceso anterior dejará de funcionar.",
+        "confirmButton": "Crear enlace",
+        "title": "Compartir el enlace de acceso",
+        "description": "Envía este enlace directamente a {email}. Permite iniciar sesión una vez y vence en {minutes} minutos. Quien lo tenga puede entrar con esa cuenta.",
+        "linkLabel": "Enlace de acceso",
+        "copy": "Copiar enlace",
+        "copied": "Enlace de acceso copiado",
+        "copyFailed": "No se pudo copiar — selecciona el enlace y cópialo manualmente",
+        "done": "Listo"
+      },
       "inviteFallback": {
         "title": "Compartir el enlace de invitación",
         "description": "La invitación se creó pero el correo a {email} no se pudo enviar. Copia este enlace y envíaselo directamente — vence en 7 días.",
@@ -3126,6 +3173,10 @@
       }
     },
     "kitchenManager": {
+      "loadFailed": {
+        "title": "No se pudieron cargar los pedidos de cocina",
+        "description": "Revisa la conexión e inténtalo de nuevo."
+      },
       "title": "Cocina",
       "subtitle": "Gestiona pedidos y rastrea el progreso de cocción",
       "shell": {
@@ -3561,7 +3612,10 @@
           "walkInHint": "Abre una cuenta en {name} para una mesa sin reserva.",
           "reservationHint": "Registra a {name} · {covers} cubiertos y abre su cuenta.",
           "coversLabel": "Cubiertos",
-          "coversPlaceholder": "Cantidad de personas (opcional)"
+          "coversPlaceholder": "Cantidad de personas (opcional)",
+          "bookedWarning": "{name} ({covers} cubiertos) tiene una reserva en esta mesa para {time}. La reserva se mantiene.",
+          "useWalkIn": "Sentar a clientes sin reserva",
+          "useReservation": "Sentar la reserva de {name}"
         },
         "transferModal": {
           "title": "Transferir cuenta",
@@ -3589,7 +3643,8 @@
           "reservationClaimed": "Otro compañero está trabajando esta reserva.",
           "sameTable": "Elige otra mesa.",
           "pickTarget": "Elige una mesa de destino.",
-          "noTargets": "No hay otras mesas activas disponibles ahora."
+          "noTargets": "No hay otras mesas activas disponibles ahora.",
+          "reservationTooEarly": "Es demasiado pronto para sentar esta reserva. Sienta a clientes sin reserva o prueba más cerca de la hora."
         }
       }
     },
@@ -3938,10 +3993,6 @@
           "testConnection": "Probar Conexión",
           "sandboxNote": "Usa sandbox para probar pagos",
           "productionNote": "Usa producción para pagos reales",
-          "returnUrl": "URL de Retorno",
-          "returnUrlPlaceholder": "https://tudominio.com/pago/exitoso",
-          "cancelUrl": "URL de Cancelación",
-          "cancelUrlPlaceholder": "https://tudominio.com/pago/cancelado",
           "webhookId": "ID de Webhook",
           "webhookIdPlaceholder": "Tu ID de Webhook de PayPal",
           "webhookIdDescription": "Usa el ID de Webhook alfanumérico de tu app de PayPal",
@@ -3953,18 +4004,11 @@
           "credentialsHelpCreateApp": "Crea una nueva aplicación o selecciona una existente",
           "credentialsHelpCopyKeys": "Copia tu \"Client ID\" y \"Client Secret\"",
           "credentialsHelpSandbox": "Usa credenciales sandbox para pruebas",
-          "paymentUrls": "URLs de Pago",
           "advancedSettings": "Configuración Avanzada",
-          "optional": "Opcional",
           "required": "Requerido",
-          "paymentUrlsInfo": "Información de URLs de Pago:",
-          "returnUrlInfo": "URL de Retorno: A donde van los clientes después de un pago exitoso",
-          "cancelUrlInfo": "URL de Cancelación: A donde van los clientes si cancelan el pago",
-          "defaultBehaviorInfo": "Deja vacío para usar el comportamiento predeterminado de PayPal",
           "advancedFeaturesInfo": "Características Avanzadas:",
           "webhookInfo": "El ID de Webhook habilita notificaciones de pago en tiempo real",
           "brandNameInfo": "El nombre de marca personaliza la experiencia de checkout",
-          "enhancementInfo": "Estas configuraciones mejoran la funcionalidad pero no son requeridas",
           "setupGuideTitle": "Guía de configuración de PayPal",
           "setupGuideDescription": "Abre el panel de desarrolladores de PayPal en una nueva pestaña, crea una app y pega las credenciales generadas en este formulario.",
           "setupGuideStep1": "Ir al panel de PayPal Developer.",
@@ -3980,10 +4024,6 @@
           "formatInvalid": "Las credenciales no parecen correctas. Revisar el formato e intentar de nuevo.",
           "validFormat": "Formato válido",
           "secretSavedHint": "Guardado. Dejar vacío para conservar el valor almacenado.",
-          "baseUrl": "URL base pública de la API",
-          "baseUrlPlaceholder": "https://api.tudominio.com",
-          "baseUrlDescription": "URL pública del backend de Payverge, usada para los enlaces de retorno y cancelación de PayPal.",
-          "baseUrlInvalid": "Ingresar una URL válida (que empiece con https://).",
           "openPayPalDashboard": "Abrir el panel de PayPal"
         },
         "mercadopago": {
@@ -4173,15 +4213,9 @@
           "getNotifiedForNewOrders": "Recibe notificaciones cuando se realicen nuevos pedidos",
           "paymentNotifications": "Notificaciones de Pagos",
           "getNotifiedForPayments": "Recibe notificaciones cuando se reciban pagos",
-          "highValueOrders": "Pedidos de Alto Valor",
-          "highValueOrdersHint": "Notificaciones de pedidos inusualmente grandes",
           "businessSummaries": "Resúmenes del Negocio",
           "dailySummary": "Resumen Diario",
           "dailyBusinessOverview": "Resumen diario del negocio y estadísticas",
-          "weeklySummary": "Resumen Semanal",
-          "weeklyBusinessOverview": "Resumen semanal del negocio y estadísticas",
-          "monthlySummary": "Resumen Mensual",
-          "monthlyBusinessOverview": "Resumen mensual del negocio y estadísticas",
           "inventoryAlerts": "Alertas de Inventario",
           "lowStockAlerts": "Alertas de Stock Bajo",
           "getNotifiedForLowStock": "Recibe avisos cuando el inventario llegue al umbral de reposición",
@@ -4371,7 +4405,8 @@
       "selectAdjustmentItem": "Selecciona un artículo de inventario para ajustar.",
       "nonZeroQuantity": "Ingresa un cambio de cantidad distinto de cero.",
       "adjustmentBelowZero": "Este ajuste dejaría a {item} por debajo de cero.",
-      "saveAdjustment": "No se pudo crear el ajuste de stock."
+      "saveAdjustment": "No se pudo crear el ajuste de stock.",
+      "loadHint": "Revisa tu conexión e inténtalo de nuevo. Tu inventario no ha cambiado."
     },
     "stats": {
       "trackedItems": "Artículos rastreados",
@@ -4414,10 +4449,6 @@
         "currentQuantity": "Cantidad actual",
         "reorderThreshold": "Umbral de reposición",
         "costPerUnit": "Costo por unidad"
-      },
-      "active": {
-        "title": "Activo",
-        "description": "Los artículos inactivos quedan en el historial pero se eliminan de las recetas."
       },
       "updateButton": "Actualizar artículo",
       "createButton": "Crear artículo",
@@ -4629,7 +4660,9 @@
       "addFirstItem": "Añade tu primer artículo",
       "filteredEmptyTitle": "Ningún artículo coincide con estos filtros",
       "filteredEmptyBody": "Prueba con otra búsqueda o estado.",
-      "clearFilters": "Limpiar filtros"
+      "clearFilters": "Limpiar filtros",
+      "inventoryOffTitle": "El inventario está desactivado",
+      "inventoryOffBody": "Primero debe activarlo alguien con permiso para gestionar el inventario."
     },
     "activityFilter": {
       "allItems": "Todos los artículos",
@@ -4907,6 +4940,15 @@
         "notes": "Notas",
         "reference": "Referencia",
         "status": "Estado"
+      },
+      "retry": "Reintentar",
+      "loadError": {
+        "title": "No se pudieron cargar las entradas",
+        "subtitle": "La lista de entradas no cargó. Reintenta antes de dar por vacío el periodo."
+      },
+      "feedback": {
+        "voided": "Entrada anulada.",
+        "voidFailed": "No se pudo anular la entrada."
       }
     },
     "entryDetail": {
@@ -4953,7 +4995,10 @@
       "makeRecurring": "Hacer recurrente",
       "recurringCadence": "Frecuencia",
       "cadenceMonthly": "Mensual",
-      "cadenceWeekly": "Semanal"
+      "cadenceWeekly": "Semanal",
+      "close": "Cerrar",
+      "retryRecurring": "Reintentar recurrencia",
+      "recurringNotSaved": "La entrada se guardó, pero todavía no es recurrente. Reintenta para crear la recurrencia, o cierra y configúrala después."
     },
     "payroll": {
       "title": "Nóminas",
@@ -4976,7 +5021,19 @@
       },
       "newRun": "Nueva nómina",
       "exportCsv": "Exportar CSV",
-      "payeeCount": "{count} beneficiarios"
+      "payeeCount": "{count} beneficiarios",
+      "retry": "Reintentar",
+      "loadError": {
+        "title": "No se pudieron cargar las nóminas",
+        "subtitle": "La lista de nóminas no cargó. Reintenta antes de dar por vacío el periodo."
+      },
+      "feedback": {
+        "markedPaid": "Nómina marcada como pagada.",
+        "deleted": "Borrador de nómina eliminado.",
+        "deleteFailed": "No se pudo eliminar la nómina.",
+        "voided": "Nómina anulada.",
+        "voidFailed": "No se pudo anular la nómina."
+      }
     },
     "payrollForm": {
       "title": "Nueva nómina",
@@ -5005,7 +5062,9 @@
         "linesRequired": "Agrega al menos una línea con un monto bruto mayor que cero.",
         "staffRequired": "Selecciona un miembro del personal o ingresa el nombre del contratista en cada línea con pago.",
         "grossRequired": "Ingresa un monto bruto mayor que cero."
-      }
+      },
+      "keepDraft": "Cerrar y conservar borrador",
+      "draftSaved": "La nómina quedó guardada como borrador. Vuelve a marcarla como pagada, o cierra y termina después."
     },
     "payrollDetail": {
       "title": "Nómina",
@@ -5128,7 +5187,16 @@
         "issuedAt": "Emitida el",
         "error": "Error"
       },
-      "searchPlaceholder": "Buscar por cliente, mesa, cuenta o factura…"
+      "searchPlaceholder": "Buscar por cliente, mesa, cuenta o factura…",
+      "feedback": {
+        "resendQueued": "Factura en cola para reenviarse.",
+        "resendFailed": "No se pudo reenviar la factura.",
+        "retryQueued": "Reintento en cola. El estado se actualiza al terminar.",
+        "retryFailed": "No se pudo reintentar la factura.",
+        "pdfFailed": "No se pudo descargar el PDF de la factura. Inténtalo de nuevo.",
+        "printFailed": "No se pudo imprimir la factura. Descarga el PDF e imprímelo desde ahí.",
+        "exportFailed": "No se pudieron exportar las facturas."
+      }
     },
     "receiptDetail": {
       "title": "Detalle de factura",
@@ -5156,7 +5224,14 @@
       "creditReason": "Motivo",
       "creditAmount": "Monto (opcional)",
       "creditAmountHint": "Dejar vacío para el total completo ({max}). El parcial no puede superar el original.",
-      "ncLetter": "Se emitirá nota de crédito {letter}"
+      "ncLetter": "Se emitirá nota de crédito {letter}",
+      "creditAmountInvalid": "Ingresa un monto mayor que cero y de hasta {max}.",
+      "feedback": {
+        "creditQueued": "Nota de crédito en cola.",
+        "creditFailed": "No se pudo emitir la nota de crédito.",
+        "deliveryQueued": "Entrega en cola otra vez.",
+        "deliveryFailed": "No se pudo reintentar la entrega."
+      }
     },
     "issueInvoice": {
       "title": "Emitir factura",
@@ -5340,7 +5415,9 @@
         "category": "Categoría",
         "cadence": "Frecuencia",
         "nextRun": "Próxima ejecución"
-      }
+      },
+      "retry": "Reintentar",
+      "deleteError": "No se pudo eliminar la plantilla."
     },
     "outstanding": {
       "title": "Pendientes de cobro",
@@ -5447,13 +5524,14 @@
   "tableGrid": {
     "emptyLabel": "Sin mesas aún",
     "emptyTitle": "Agrega una mesa para empezar a tomar pedidos",
-    "emptyHelp": "Pide al dueño o gerente que agregue mesas en Ajustes.",
+    "emptyHelp": "Pide al dueño o gerente que agregue mesas en la pestaña Mesas.",
     "occupied": "Ocupada",
     "available": "Libre",
     "startOrder": "Empezar pedido",
     "addItems": "Agregar ítems",
     "minutesOpen": "{{n}}",
-    "multipleBills": "{{count}} cuentas · la más antigua {{oldest}}"
+    "multipleBills": "{{count}} cuentas · la más antigua {{oldest}}",
+    "reserved": "Reservada"
   },
   "setupProgress": {
     "recovery": {
@@ -5495,15 +5573,17 @@
     "paymentChooser": {
       "title": "¿Cómo quieres cobrar?",
       "cashTitle": "Registra pagos en efectivo — funciona hoy",
-      "cashBody": "Sin configuración. Crea una cuenta y registra un pago en efectivo desde la pestaña Cuentas; los totales y reportes se mantienen al día.",
+      "cashBody": "Abre la caja al inicio del turno y registra los pagos en efectivo desde la pestaña Cuentas. Los totales y reportes se mantienen al día.",
       "cashCta": "Ir a Cuentas",
       "stripeTitle": "Cobra con tarjeta en línea",
-      "stripeBody": "Conecta tus propias claves de Stripe en la pestaña Plugins para que los clientes paguen desde su teléfono.",
+      "stripeBody": "Conecta tus propias claves de Stripe en Pagos y apps para que los clientes paguen desde su teléfono.",
       "stripeCta": "Conectar Stripe",
       "walletTitle": "Recibe pagos en USDC",
-      "walletBody": "Agrega una billetera de cobro en Ajustes para aceptar pagos cripto.",
+      "walletBody": "Dos pasos: agrega una billetera de cobro en Configuración y activa USDC en Pagos y apps.",
       "walletDone": "Billetera de cobro agregada",
-      "walletCta": "Agregar billetera de cobro"
+      "walletCta": "Agregar billetera de cobro",
+      "walletEnable": "Ahora activa USDC para que los clientes puedan pagar con él.",
+      "walletEnableCta": "Activar USDC"
     }
   },
   "help": {
@@ -5544,9 +5624,10 @@
     }
   },
   "connectivity": {
-    "offline": "Sin conexión — los cambios se sincronizarán al reconectar",
-    "backOnline": "De vuelta en línea — sincronizando…",
-    "pendingChanges": "{count} pendiente(s)"
+    "offline": "Sin conexión. No se pueden guardar cambios hasta reconectar",
+    "backOnline": "De vuelta en línea",
+    "legacyQueueTitle": "Acciones sin conexión que no se enviaron ({count})",
+    "legacyQueueBody": "Una versión anterior las guardó en este dispositivo para enviarlas después. Se han descartado. Revisa las cuentas, los pagos y los movimientos de caja recientes, y registra lo que falte."
   },
   "recentAlerts": {
     "title": "Alertas recientes",

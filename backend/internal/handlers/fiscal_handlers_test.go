@@ -13,6 +13,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/fiscal"
+	"github.com/stdevmac/payverge/backend/internal/s3"
 	"github.com/stdevmac/payverge/backend/internal/server"
 
 	"github.com/gin-gonic/gin"
@@ -739,6 +740,9 @@ func TestFiscalHandlersListReceiptsPageMasksAndEmbeds(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, migrateFiscalHandlerDB(db))
+	prev := database.GetDB()
+	database.SetTestDB(db) // the page reads the venue's timezone through it
+	t.Cleanup(func() { database.SetTestDB(prev) })
 
 	docType := "CUIT"
 	docNumber := "20123456789"
@@ -916,6 +920,10 @@ func (s *credentialsErrStub) RetryDeliveryTask(ctx context.Context, businessID, 
 	return nil
 }
 
+func (s *credentialsErrStub) GetReceiptPDFSource(ctx context.Context, businessID, receiptID uint) (*database.FiscalReceipt, error) {
+	return nil, s.err
+}
+
 func postCredentialUpload(t *testing.T, svc fiscalService) *httptest.ResponseRecorder {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -953,4 +961,59 @@ func TestFiscalHandlersUploadCredentials_HidesInternalErrors(t *testing.T) {
 		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 		require.Contains(t, w.Body.String(), fiscal.ErrNoFiscalSettings.Error())
 	})
+}
+
+// pdf_path is a protected storage key, so the operator reads the PDF through
+// this route: scoped to the business, 404 when there is nothing to stream.
+func TestFiscalHandlersGetReceiptPDF(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	public, err := s3.NewLocalStore(t.TempDir())
+	require.NoError(t, err)
+	protected, err := s3.NewLocalStore(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(s3.SetStores(public, protected))
+
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, migrateFiscalHandlerDB(db))
+
+	pdf := []byte("%PDF-1.4 receipt")
+	loc, err := s3.UploadBytesProtected(pdf, "receipt-20.pdf", "fiscal-receipts/1", "application/pdf")
+	require.NoError(t, err)
+	missing := "fiscal-receipts/1/receipt-22.pdf"
+	for id, path := range map[uint]*string{20: &loc, 21: nil, 22: &missing} {
+		require.NoError(t, db.Create(&database.FiscalReceipt{
+			ID: id, BusinessID: 1, SettingsID: 1, BillID: id,
+			Country: "AR", Provider: "arca", Action: fiscal.ActionIssueReceipt,
+			ReceiptType: "factura_c", TotalAmountCents: 1000, Currency: "ARS",
+			Status: database.FiscalStatusAuthorized, PDFPath: path,
+		}).Error)
+	}
+
+	h := NewFiscalHandlers(fiscal.NewService(db, fiscal.NewProviderRegistry()))
+	r := gin.New()
+	r.GET("/businesses/:id/fiscal/receipts/:receiptId/pdf", h.GetReceiptPDF)
+	get := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		return w
+	}
+
+	w := get("/businesses/1/fiscal/receipts/20/pdf")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, "application/pdf", w.Header().Get("Content-Type"))
+	require.Equal(t, "private, no-store", w.Header().Get("Cache-Control"))
+	require.Equal(t, pdf, w.Body.Bytes())
+
+	for _, path := range []string{
+		"/businesses/2/fiscal/receipts/20/pdf", // another business's receipt
+		"/businesses/1/fiscal/receipts/21/pdf", // no PDF yet
+		"/businesses/1/fiscal/receipts/22/pdf", // object gone
+		"/businesses/1/fiscal/receipts/99/pdf",
+	} {
+		w := get(path)
+		require.Equal(t, http.StatusNotFound, w.Code, path)
+		require.NotContains(t, w.Body.String(), "fiscal-receipts/", "the storage key must not leak")
+	}
+	require.Equal(t, http.StatusBadRequest, get("/businesses/1/fiscal/receipts/abc/pdf").Code)
 }

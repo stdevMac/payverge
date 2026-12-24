@@ -30,6 +30,9 @@ import {
 // --- Mocks -----------------------------------------------------------------
 
 // i18n: echo keys verbatim so assertions stay deterministic.
+jest.mock("@/providers/HybridAuthProvider", () => ({
+  useAuth: () => ({ isStaffUser: false }),
+}));
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   useSimpleLocale: () => ({ locale: "en", setLocale: jest.fn() }),
   getTranslation: (key: string) => key,

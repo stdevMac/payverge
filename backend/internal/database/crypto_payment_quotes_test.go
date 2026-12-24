@@ -390,6 +390,56 @@ func TestApplyConfirmedPayment_ExpiredQuoteRollsBack(t *testing.T) {
 	require.ErrorIs(t, err, ErrCryptoQuoteExpired)
 }
 
+// A transfer mined while the quote was open settles it even when the guest
+// reports it after the expiry (or after the row was swept to expired); one
+// mined later never does, and a used quote stays used.
+func TestApplyConfirmedPayment_LateReportOfTransferMinedInTime(t *testing.T) {
+	db := setupCryptoQuoteTestDB(t)
+	issued := time.Now().Add(-5 * time.Hour)
+	for name, swept := range map[string]bool{"active": false, "swept": true} {
+		t.Run(name, func(t *testing.T) {
+			bill := createBillSplitBill(t, db, "quote-late-"+name, 3000)
+			q, err := IssueCryptoPaymentQuote(quoteInput(bill, quoteTestWallet, 30_000_000, issued))
+			require.NoError(t, err)
+			if swept {
+				require.NoError(t, db.GetGorm().Model(&CryptoPaymentQuote{}).Where("id = ?", q.ID).
+					Update("status", CryptoPaymentQuoteStatusExpired).Error)
+			}
+			hash := "0x" + strings.Repeat(map[bool]string{false: "c1", true: "c2"}[swept], 32)
+
+			late := quotedPayment(bill, q, hash)
+			tooLate := q.ExpiresAt.Add(CryptoQuoteLateTransferGrace)
+			late.CryptoTransferMinedAt = &tooLate
+			_, _, err = ApplyConfirmedPayment(late, nil)
+			require.ErrorIs(t, err, ErrCryptoQuoteExpired)
+
+			inTime := q.ExpiresAt.Add(-time.Minute)
+			late.CryptoTransferMinedAt = &inTime
+			settled, applied, err := ApplyConfirmedPayment(late, nil)
+			require.NoError(t, err)
+			require.True(t, applied)
+			require.Equal(t, int64(3000), settled.PaidAmount)
+
+			_, applied, err = ApplyConfirmedPayment(late, nil)
+			require.NoError(t, err)
+			require.False(t, applied, "the same transfer is counted once")
+
+			again := quotedPayment(createBillSplitBill(t, db, "quote-late-again-"+name, 3000), q, quoteTxB)
+			again.BillID = bill.ID
+			again.CryptoTransferMinedAt = &inTime
+			_, _, err = ApplyConfirmedPayment(again, nil)
+			require.Error(t, err)
+		})
+	}
+}
+
+// The windows of two quotes that reuse one exact amount must never overlap,
+// or a single late transfer could be claimed by either.
+func TestCryptoQuoteLateGraceStaysInsideReuseCooldown(t *testing.T) {
+	const handlerBlockTimeSkew = 2 * time.Minute
+	require.Less(t, CryptoQuoteLateTransferGrace+handlerBlockTimeSkew, CryptoQuoteAmountReuseCooldown)
+}
+
 func TestApplyConfirmedPayment_QuoteBoundToBillAndAmount(t *testing.T) {
 	db := setupCryptoQuoteTestDB(t)
 	bill := createBillSplitBill(t, db, "quote-bound", 3000)

@@ -70,7 +70,10 @@
       "startExtractionFailed": "No se pudo iniciar la extracción del menú. Inténtalo de nuevo.",
       "timeout": "Tiempo de procesamiento agotado. El servidor tardó demasiado en responder.",
       "processFileFailed": "No se pudo procesar el archivo",
-      "fileUnreadable": "No pudimos leer este archivo. Vuelve a seleccionarlo desde tu computadora."
+      "fileUnreadable": "No pudimos leer este archivo. Vuelve a seleccionarlo desde tu computadora.",
+      "loadInputsFailed": "No pudimos leer las páginas subidas. Vuelve a seleccionar el archivo.",
+      "providerFailed": "El servicio de IA no pudo procesar este menú. Inténtalo de nuevo en unos minutos o pide a tu administrador que revise la configuración de IA.",
+      "emptyResult": "No se encontraron platos en este archivo. Prueba con una foto más nítida o un PDF con texto legible."
     },
     "success": {
       "title": "¡Menú extraído con éxito!",
@@ -113,13 +116,15 @@
       "fields": {
         "allergens": "Alérgeno",
         "dietary_tags": "Etiqueta dietética",
-        "price": "Artículo"
+        "price": "Artículo",
+        "name": "Nombre del artículo"
       },
       "reasons": {
         "unknown_enum_value": "Valor no compatible",
         "price_out_of_range": "Precio fuera del rango permitido",
         "alias_normalized": "Coincide con un valor compatible",
-        "canonical_value": "Valor compatible"
+        "canonical_value": "Valor compatible",
+        "name_shortened": "Acortado a 255 caracteres"
       },
       "confirm": "Confirmar e importar",
       "confirming": "Importando...",

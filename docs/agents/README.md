@@ -9,7 +9,7 @@ them needs a code change to turn on.
    environment variables.
 2. **MCP configuration tools.** [`tools/payverge-admin-mcp`](../../tools/payverge-admin-mcp/README.md)
    is a dependency-free MCP server. It gives an AI agent (Claude Code, Claude
-   Desktop, Codex, Cursor or any MCP client) 34 tools. The tools set up a
+   Desktop, Codex, Cursor or any MCP client) 33 tools (24 without a platform admin token). The tools set up a
    restaurant and diagnose a platform through HTTP endpoints the backend
    already serves.
 3. **Coding-agent skills.** Seven Markdown playbooks in

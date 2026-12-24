@@ -163,3 +163,12 @@ test("fieldset sections use flex gap pt-1 spacing (L5-34)", async () => {
     expect(el).toHaveClass("flex", "flex-col", "gap-4", "pt-1");
   }
 });
+
+test("a failed load offers a retry instead of an endless skeleton", async () => {
+  mockedApi.get.mockRejectedValueOnce(new Error("offline"));
+  renderModal();
+  expect(await screen.findByRole("alert")).toHaveTextContent("loadError");
+
+  fireEvent.click(screen.getByRole("button", { name: /retry/ }));
+  expect(await screen.findByDisplayValue("3")).toBeInTheDocument();
+});

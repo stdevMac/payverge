@@ -43,7 +43,7 @@ The boot is idempotent:
 | Account exists and is already a platform admin | Left alone. **The password is never overwritten**, so a password you changed later survives restarts. The log says `ADMIN_PASSWORD ignored`. |
 | Account exists but is not an admin | **Taken over** (see below), then promoted. The log says `took it over`. |
 | Account exists, is not an admin, and has a wallet linked | Refused. Nothing is changed and the log says so. Pick an email no account uses yet. |
-| A deleted account (or a leftover login with no account) still holds this email | Its old email/password login is removed, then the row above that matches applies. The log says `removed … login(s) … left by a deleted account`. The deleted account itself stays in place for deletion review. |
+| A deleted account (or a leftover login with no account) still holds this email | Its old email/password login is removed, then the row above that matches applies. The log says `removed … login(s) … left by a deleted account`. The deleted account itself stays in place until its personal data is erased, 30 days after the deletion; if you restore it before then, set a new password for it. |
 | A different, active account holds an email/password login for this email | Refused. Nothing is changed, because removing that login would lock its owner out. Pick another email. |
 | Password fails the policy | Not created. The log names the rule that failed. The server still starts. |
 
@@ -135,11 +135,29 @@ The command refuses to run (exit code 2) when:
 - a password is passed as an argument. This is so it does not end up in
   `/proc` or in shell history.
 
+## Restoring a deleted account
+
+When someone deletes their account, it is disabled at once and its personal
+data is erased automatically 30 days later. No one reviews it in between. Until
+then you can undo the deletion:
+
+```bash
+docker compose exec -T backend /app/server admin restore-account --email you@example.com
+# an account that only has a wallet
+docker compose exec -T backend /app/server admin restore-account --address 0xabc...
+```
+
+The person then signs in as before. The command changes nothing when an active
+account already uses the same email or wallet. If several deleted accounts
+match, it lists their ids; run it again with `--user-id`. After the 30 days the
+data is gone and the account cannot be restored.
+
 ## 3. Command reference
 
 ```text
 /app/server admin create          --email EMAIL --password-stdin
 /app/server admin reset-password  --email EMAIL --password-stdin
+/app/server admin restore-account (--email EMAIL | --address WALLET) [--user-id ID]
 /app/server invite create         [--uses N] [--days D] [--name TEXT]
 /app/server demo seed             [--owner-email EMAIL]
 /app/server demo reset            (--owner-email EMAIL | --all)

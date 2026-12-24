@@ -9,6 +9,7 @@ import {
 } from "react";
 import { useAccount } from "wagmi";
 import { useUserStore } from "@/store/useUserStore";
+import toast from "react-hot-toast";
 import { useAuth } from "@/providers/HybridAuthProvider";
 
 import { Business, getMyBusinesses } from "@/api/business";
@@ -42,8 +43,21 @@ import { isPublicDemo } from "@/lib/instance/instanceInfo";
 import { useCookieConsent } from "@/contexts/CookieConsentContext";
 import { readConsent } from "@/lib/analytics/consentGate";
 
+const GOOGLE_ERROR_KEYS: Record<string, string> = {
+  cancelled: "cancelled",
+  state_expired: "stateExpired",
+  provider_error: "providerError",
+  registration_closed: "registrationClosed",
+  invite_required: "inviteRequired",
+  invite_unavailable: "inviteUnavailable",
+  account_archived: "accountArchived",
+  email_unproven: "emailUnproven",
+  email_unproven_verify: "emailUnprovenVerify",
+  email_unverified: "emailUnverified",
+};
+
 function DashboardInner() {
-  const { isConnected } = useAccount();
+  const { isConnected, status: walletStatus } = useAccount();
   const { user } = useUserStore();
   const {
     isOAuthUser,
@@ -72,6 +86,17 @@ function DashboardInner() {
   const [showAuthModal, setShowAuthModal] = useState(
     Boolean(linkedInvite) || authParam === "signin" || authParam === "signup",
   );
+  // The Google callback sends every failure here as `?auth_error=<code>`.
+  const [googleError, setGoogleError] = useState(
+    () => searchParams?.get("auth_error") || "",
+  );
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("auth_error")) return;
+    url.searchParams.delete("auth_error");
+    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+    setShowAuthModal(true);
+  }, []);
   // On the public demo (DEMO_MODE) the dialog opens straight away, once: its
   // one-click owner/staff buttons are the way in. The instance can arrive
   // after the first render, so this follows it rather than the initial state.
@@ -362,6 +387,10 @@ function DashboardInner() {
     }
 
     if (isWeb3User) {
+      // Right after a load wagmi is still restoring the wallet.
+      if (walletStatus === "reconnecting" || walletStatus === "connecting") {
+        return;
+      }
       if (!isConnected) {
         setError(tString("errors.connectWallet"));
         setNeedsSignIn(true);
@@ -388,6 +417,7 @@ function DashboardInner() {
   }, [
     isInitialized,
     isConnected,
+    walletStatus,
     user,
     authChecked,
     isOAuthUser,
@@ -429,6 +459,20 @@ function DashboardInner() {
     searchParams,
     router,
   ]);
+  const googleErrorText = googleError
+    ? (getTranslation(
+        `authModal.googleErrors.${GOOGLE_ERROR_KEYS[googleError] ?? "serverError"}`,
+        locale,
+      ) as string)
+    : "";
+  // Already signed in (Google was started again from another tab): there is no
+  // sign-in dialog to carry the message.
+  useEffect(() => {
+    if (!googleErrorText || !isInitialized || !hasAuthSurface) return;
+    toast.error(googleErrorText);
+    setGoogleError("");
+    setShowAuthModal(false);
+  }, [googleErrorText, isInitialized, hasAuthSurface]);
   const showSignIn =
     authError || needsSignIn || (isInitialized && !hasAuthSurface);
 
@@ -568,11 +612,16 @@ function DashboardInner() {
                   </div>
                   <AuthModal
                     isOpen={showAuthModal}
-                    onClose={() => setShowAuthModal(false)}
+                    onClose={() => {
+                      setShowAuthModal(false);
+                      setGoogleError("");
+                    }}
                     defaultTab={authModalTab}
+                    initialError={googleErrorText}
                     redirectUrl={searchParams?.get("redirect") ?? undefined}
                     onSuccess={() => {
                       setShowAuthModal(false);
+                      setGoogleError("");
                       const dest = resolvePostLoginRedirect(
                         searchParams?.get("redirect") ?? null,
                       );

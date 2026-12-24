@@ -9,6 +9,8 @@ import {
 } from "@/i18n/SimpleTranslationProvider";
 import { axiosInstance } from "@/api/tools/instance";
 import { formatBusinessDateTime } from "@/utils/businessTime";
+import { resolvePluginImageSrc } from "@/utils/pluginImages";
+import { PanelFailure } from "@/components/ui/AsyncState";
 import { PluginConfigFooter } from "./PluginConfigFooter";
 
 interface Plugin {
@@ -58,26 +60,33 @@ interface ConnectionStatus {
   error?: string;
 }
 
-interface NotificationSettings {
-  order_notifications: boolean;
-  payment_notifications: boolean;
-  daily_summary: boolean;
-  weekly_summary: boolean;
-  monthly_summary: boolean;
-  low_stock_alerts: boolean;
-  new_customer_alerts: boolean;
-  high_value_orders: boolean;
-}
+// The backend gate (telegramEventPreferenceKeys) reads `notifications` first and
+// falls back to the older `notification_settings` for the four events that had a
+// key there. The switches follow the same order, so they show what is really
+// sent, and always save to `notifications`.
+const NOTIFICATION_KEYS = {
+  order_created: { legacy: "order_notifications", fallback: true },
+  payment_received: { legacy: "payment_notifications", fallback: true },
+  daily_summary: { legacy: "daily_summary", fallback: false },
+  low_inventory: { legacy: "low_stock_alerts", fallback: false },
+  schedule_published: { legacy: undefined, fallback: false },
+  shift_reminder: { legacy: undefined, fallback: false },
+  coverage_decided: { legacy: undefined, fallback: false },
+} as const;
 
-// Workforce alerts live in the primary `notifications` preference map read by
-// the backend notification gate (telegramEventPreferenceKeys). They have no
-// legacy `notification_settings` fallback, so they must be persisted under
-// `notifications` to reach the gate. Opt-in (default off).
-interface WorkforceNotifications {
-  schedule_published: boolean;
-  shift_reminder: boolean;
-  coverage_decided: boolean;
-  [key: string]: boolean;
+type NotificationKey = keyof typeof NOTIFICATION_KEYS;
+
+function readNotifications(
+  config: Record<string, any>,
+): Record<string, boolean> {
+  const notifications: Record<string, boolean> = { ...config.notifications };
+  for (const [key, { legacy, fallback }] of Object.entries(NOTIFICATION_KEYS)) {
+    notifications[key] =
+      config.notifications?.[key] ??
+      (legacy ? config.notification_settings?.[legacy] : undefined) ??
+      fallback;
+  }
+  return notifications;
 }
 
 const telegramPanelClass =
@@ -131,6 +140,7 @@ export default function TelegramConfig({
     plugin_enabled: false,
   });
   const [isLoading, setIsLoading] = useState(false);
+  const [statusFailed, setStatusFailed] = useState(false);
   const [connectionUrl, setConnectionUrl] = useState("");
   const [connectionExpiresAt, setConnectionExpiresAt] = useState("");
   const [connectionExpiryCountdown, setConnectionExpiryCountdown] =
@@ -162,26 +172,10 @@ export default function TelegramConfig({
 
   const [formData, setFormData] = useState({
     business_name: derivedBusinessName,
-    notification_settings: {
-      order_notifications: true,
-      payment_notifications: true,
-      daily_summary: true,
-      weekly_summary: false,
-      monthly_summary: false,
-      low_stock_alerts: false,
-      new_customer_alerts: false,
-      high_value_orders: false,
-      ...config.notification_settings,
-    } as NotificationSettings,
-    // Preserve any existing primary `notifications` keys (e.g. order_created
-    // seeded at connect time) and layer the workforce opt-ins on top.
-    notifications: {
-      ...config.notifications,
-      schedule_published: config.notifications?.schedule_published ?? false,
-      shift_reminder: config.notifications?.shift_reminder ?? false,
-      coverage_decided: config.notifications?.coverage_decided ?? false,
-    } as WorkforceNotifications,
+    notifications: readNotifications(config),
   });
+  // Kept as saved for older keys; the switches no longer write to it.
+  const [notificationSettings] = useState(config.notification_settings);
   const pluginEnabled = plugin.is_enabled || connectionStatus.plugin_enabled;
 
   const clearConnectionPolling = useCallback(() => {
@@ -234,17 +228,19 @@ export default function TelegramConfig({
   }, [businessName, config.business_name]);
 
   useEffect(() => {
-    // Update parent config when form data changes
+    // Update parent config when form data changes. The chat link belongs to the
+    // server, which ignores it here, so the form does not send it.
     onConfigChange({
+      ...(notificationSettings
+        ? { notification_settings: notificationSettings }
+        : {}),
       ...formData,
       business_name:
         formData.business_name.trim() ||
         String(businessName || "").trim() ||
         "",
-      chat_id: connectionStatus.chat_id || "",
-      is_connected: connectionStatus.connected,
     });
-  }, [formData, connectionStatus, onConfigChange, businessName]);
+  }, [formData, notificationSettings, onConfigChange, businessName]);
 
   const loadConnectionStatus = useCallback(async (
     showSpinner = true,
@@ -261,29 +257,23 @@ export default function TelegramConfig({
         `/inside/businesses/${businessId}/plugins/telegram/status`,
       );
       setConnectionStatus(response.data);
+      setStatusFailed(false);
       return response.data as ConnectionStatus;
     } catch (error) {
       console.error("Failed to load connection status:", error);
-      const fallbackStatus = {
-        connected: false,
-        plugin_enabled: false,
-        error: t("loadStatusError"),
-      };
-      setConnectionStatus(fallbackStatus);
-      return fallbackStatus;
+      // An unknown status is not "not connected". A background refresh keeps
+      // the last known one; anything else shows the error with a retry.
+      if (showSpinner) setStatusFailed(true);
+      return null;
     } finally {
       if (showSpinner) {
         setIsLoading(false);
       }
     }
-  }, [businessId, t]);
+  }, [businessId]);
 
   const generateConnectionToken = useCallback(async () => {
-    if (!businessId || !pluginEnabled) {
-      setConnectionUrl("");
-      setConnectionExpiresAt("");
-      return;
-    }
+    if (!businessId) return;
 
     setIsGeneratingToken(true);
     try {
@@ -298,26 +288,30 @@ export default function TelegramConfig({
     } finally {
       setIsGeneratingToken(false);
     }
-  }, [businessId, pluginEnabled, t]);
+  }, [businessId, t]);
+
+  // A new link revokes the previous one. Create it only when the chat is known
+  // to be unlinked and no link is still waiting to be opened.
+  const loadStatusAndLink = useCallback(async () => {
+    setConnectionUrl("");
+    setConnectionExpiresAt("");
+    const status = await loadConnectionStatus();
+    if (!status || status.connected) return;
+    if (!plugin.is_enabled && !status.plugin_enabled) return;
+    const pendingUntil = status.pending_token_expires_at;
+    if (pendingUntil && new Date(pendingUntil).getTime() > Date.now()) return;
+    await generateConnectionToken();
+  }, [generateConnectionToken, loadConnectionStatus, plugin.is_enabled]);
 
   useEffect(() => {
-    if (!businessId) {
-      return;
-    }
+    void loadStatusAndLink();
+  }, [loadStatusAndLink]);
 
-    void loadConnectionStatus();
-    if (pluginEnabled) {
-      void generateConnectionToken();
-    } else {
-      setConnectionUrl("");
-      setConnectionExpiresAt("");
+  const refreshStatus = async () => {
+    if (!(await loadConnectionStatus(false))) {
+      toast.error(t("loadStatusError"));
     }
-  }, [
-    businessId,
-    generateConnectionToken,
-    loadConnectionStatus,
-    pluginEnabled,
-  ]);
+  };
 
   const startConnectionPolling = () => {
     if (!businessId) {
@@ -405,30 +399,10 @@ export default function TelegramConfig({
     }
   };
 
-  const handleNotificationChange = (
-    setting: keyof NotificationSettings,
-    value: boolean,
-  ) => {
-    const newSettings = {
-      ...formData.notification_settings,
-      [setting]: value,
-    };
+  const handleNotificationChange = (key: NotificationKey, value: boolean) => {
     setFormData({
       ...formData,
-      notification_settings: newSettings,
-    });
-  };
-
-  const handleWorkforceNotificationChange = (
-    setting: keyof WorkforceNotifications,
-    value: boolean,
-  ) => {
-    setFormData({
-      ...formData,
-      notifications: {
-        ...formData.notifications,
-        [setting]: value,
-      },
+      notifications: { ...formData.notifications, [key]: value },
     });
   };
 
@@ -505,7 +479,9 @@ export default function TelegramConfig({
       <div className="flex items-center gap-3">
         <div className={telegramIconTileClass}>
           <Image
-            src={plugin.image || "/images/plugins/telegram.png"}
+            src={
+              resolvePluginImageSrc(plugin) ?? "/images/plugins/telegram-logo.png"
+            }
             alt={plugin.display_name}
             width={24}
             height={24}
@@ -521,6 +497,14 @@ export default function TelegramConfig({
       </div>
 
       {/* Connection Status */}
+      {statusFailed ? (
+        <PanelFailure
+          title={tCommon("connectionStatus")}
+          message={t("loadStatusError")}
+          retryLabel={t("refreshStatus")}
+          onRetry={() => void loadStatusAndLink()}
+        />
+      ) : (
       <div className={telegramPanelClass}>
         <div className="mb-4 flex w-full items-center justify-between">
           <h4 className={telegramSectionTitleClass}>{tCommon("connectionStatus")}</h4>
@@ -636,7 +620,7 @@ export default function TelegramConfig({
                 <Button
                   variant="light"
                   size="sm"
-                  onPress={() => void loadConnectionStatus(false)}
+                  onPress={() => void refreshStatus()}
                 >
                   {t("refreshStatus")}
                 </Button>
@@ -682,6 +666,17 @@ export default function TelegramConfig({
                 <div className="text-xs text-amber-700 bg-amber-50 p-3 rounded-lg border border-amber-200">
                   {t("enableBeforeConnectNotice")}
                 </div>
+              ) : null}
+
+              {pluginEnabled && !connectionUrl ? (
+                <Button
+                  size="sm"
+                  variant="flat"
+                  onPress={() => void generateConnectionToken()}
+                  isLoading={isGeneratingToken}
+                >
+                  {t("regenerateLink")}
+                </Button>
               ) : null}
 
               {pluginEnabled && connectionUrl && (
@@ -785,7 +780,7 @@ export default function TelegramConfig({
                   <Button
                     variant="light"
                     size="sm"
-                    onPress={() => void loadConnectionStatus(false)}
+                    onPress={() => void refreshStatus()}
                   >
                     {t("refreshStatus")}
                   </Button>
@@ -795,6 +790,7 @@ export default function TelegramConfig({
           )}
         </div>
       </div>
+      )}
 
       <div className="border-t border-warm-200/80" />
 
@@ -823,11 +819,12 @@ export default function TelegramConfig({
                   </p>
                 </div>
                 <Switch
+                  aria-label={t("orderNotifications")}
                   isSelected={
-                    formData.notification_settings.order_notifications
+                    formData.notifications.order_created
                   }
                   onValueChange={(value) =>
-                    handleNotificationChange("order_notifications", value)
+                    handleNotificationChange("order_created", value)
                   }
                 />
               </div>
@@ -842,24 +839,12 @@ export default function TelegramConfig({
                   </p>
                 </div>
                 <Switch
+                  aria-label={t("paymentNotifications")}
                   isSelected={
-                    formData.notification_settings.payment_notifications
+                    formData.notifications.payment_received
                   }
                   onValueChange={(value) =>
-                    handleNotificationChange("payment_notifications", value)
-                  }
-                />
-              </div>
-
-              <div className={telegramSwitchRowClass}>
-                <div>
-                  <p className="text-sm font-medium text-ink-950">{t("highValueOrders")}</p>
-                  <p className={telegramMutedCopyClass}>{t("highValueOrdersHint")}</p>
-                </div>
-                <Switch
-                  isSelected={formData.notification_settings.high_value_orders}
-                  onValueChange={(value) =>
-                    handleNotificationChange("high_value_orders", value)
+                    handleNotificationChange("payment_received", value)
                   }
                 />
               </div>
@@ -878,39 +863,10 @@ export default function TelegramConfig({
                   </p>
                 </div>
                 <Switch
-                  isSelected={formData.notification_settings.daily_summary}
+                  aria-label={t("dailySummary")}
+                  isSelected={formData.notifications.daily_summary}
                   onValueChange={(value) =>
                     handleNotificationChange("daily_summary", value)
-                  }
-                />
-              </div>
-
-              <div className={telegramSwitchRowClass}>
-                <div>
-                  <p className="text-sm font-medium text-ink-950">{t("weeklySummary")}</p>
-                  <p className={telegramMutedCopyClass}>
-                    {t("weeklyBusinessOverview")}
-                  </p>
-                </div>
-                <Switch
-                  isSelected={formData.notification_settings.weekly_summary}
-                  onValueChange={(value) =>
-                    handleNotificationChange("weekly_summary", value)
-                  }
-                />
-              </div>
-
-              <div className={telegramSwitchRowClass}>
-                <div>
-                  <p className="text-sm font-medium text-ink-950">{t("monthlySummary")}</p>
-                  <p className={telegramMutedCopyClass}>
-                    {t("monthlyBusinessOverview")}
-                  </p>
-                </div>
-                <Switch
-                  isSelected={formData.notification_settings.monthly_summary}
-                  onValueChange={(value) =>
-                    handleNotificationChange("monthly_summary", value)
                   }
                 />
               </div>
@@ -933,9 +889,10 @@ export default function TelegramConfig({
                   </p>
                 </div>
                 <Switch
-                  isSelected={formData.notification_settings.low_stock_alerts}
+                  aria-label={t("lowStockAlerts")}
+                  isSelected={formData.notifications.low_inventory}
                   onValueChange={(value) =>
-                    handleNotificationChange("low_stock_alerts", value)
+                    handleNotificationChange("low_inventory", value)
                   }
                 />
               </div>
@@ -956,9 +913,10 @@ export default function TelegramConfig({
                   </p>
                 </div>
                 <Switch
+                  aria-label={t("schedulePublished")}
                   isSelected={formData.notifications.schedule_published}
                   onValueChange={(value) =>
-                    handleWorkforceNotificationChange("schedule_published", value)
+                    handleNotificationChange("schedule_published", value)
                   }
                 />
               </div>
@@ -973,9 +931,10 @@ export default function TelegramConfig({
                   </p>
                 </div>
                 <Switch
+                  aria-label={t("shiftReminders")}
                   isSelected={formData.notifications.shift_reminder}
                   onValueChange={(value) =>
-                    handleWorkforceNotificationChange("shift_reminder", value)
+                    handleNotificationChange("shift_reminder", value)
                   }
                 />
               </div>
@@ -990,9 +949,10 @@ export default function TelegramConfig({
                   </p>
                 </div>
                 <Switch
+                  aria-label={t("coverageDecisions")}
                   isSelected={formData.notifications.coverage_decided}
                   onValueChange={(value) =>
-                    handleWorkforceNotificationChange("coverage_decided", value)
+                    handleNotificationChange("coverage_decided", value)
                   }
                 />
               </div>

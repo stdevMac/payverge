@@ -81,11 +81,11 @@ const DEFAULT_COPY: AccountPrivacyCopy = {
     "We couldn't prepare your export. Please try again or contact support if the issue persists.",
   deleteTitle: "Delete my account",
   deleteDescription:
-    "Disables your account and starts a 30-day review window. Some tax, fiscal, billing, fraud, security, or legal records may need to be retained.",
+    "Disables your account now and erases your personal data automatically after 30 days. Businesses you own are not closed, and some tax, fiscal, billing, fraud, security, or legal records may be retained.",
   deleteButton: "Request account deletion",
   modalTitle: "Delete your Payverge account?",
   modalIntro:
-    "This disables your account and sets a deletion-review date 30 days from now. Final deletion is reviewed because some records may need to be retained. Type the value below to confirm.",
+    "This disables your account and signs you out now. After 30 days your name, email, wallet and sign-in details are erased automatically and cannot be recovered. Until then, the administrator of this server can restore the account. Businesses you own stay open: close them first if you no longer need them. Type the value below to confirm.",
   modalConfirmLabel: "Type your account email to confirm",
   modalReasonLabel: "Reason (optional)",
   modalReasonPlaceholder: "What's prompting you to delete? (helps us improve)",
@@ -95,7 +95,7 @@ const DEFAULT_COPY: AccountPrivacyCopy = {
   modalError:
     "Account deletion failed. Make sure the confirmation matches and try again.",
   modalSuccess:
-    "Account disabled and deletion review scheduled. Signing you out…",
+    "Account disabled. Your personal data will be erased in 30 days. Signing you out…",
 };
 
 function mergeCopy(override?: Partial<AccountPrivacyCopy>): AccountPrivacyCopy {

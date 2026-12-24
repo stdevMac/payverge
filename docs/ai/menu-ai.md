@@ -80,7 +80,8 @@ sequenceDiagram
 - **Import.** `POST /ai/import-extracted-menu` runs the draft through
   `SanitizeMenuCategories` in
   [menu_enum_validation.go](../../backend/internal/services/menu_enum_validation.go).
-  It drops items priced outside the (0, 10000) range and maps allergen and
+  It drops items with a price of zero or less, or of 10,000,000 or more in the
+  menu currency (`MaxMenuItemPriceExclusive`), and maps allergen and
   dietary-tag IDs to the canonical sets. If anything was dropped or could
   not be mapped, the handler answers `requires_confirmation: true` with a
   report, and imports only when the owner resends with

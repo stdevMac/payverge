@@ -5,6 +5,7 @@ import {
   DISPATCH_TERMINAL_STATUSES,
   isDispatchLoadCanceled,
   mergeDispatchBoardResults,
+  businessDayStartISO,
   startOfBusinessDayISO,
 } from "../dispatchBoardLoad";
 import type { DeliveryListResult, DeliveryOrder } from "@/api/delivery";
@@ -104,5 +105,27 @@ describe("isDispatchLoadCanceled", () => {
     ac.abort();
     expect(isDispatchLoadCanceled(new Error("network"), ac.signal)).toBe(true);
     expect(isDispatchLoadCanceled(new Error("network"))).toBe(false);
+  });
+});
+
+describe("businessDayStartISO", () => {
+  it.each([
+    ["2026-07-01", "UTC", 0, "2026-07-01T00:00:00.000Z"],
+    ["2026-07-01", null, 1, "2026-07-02T00:00:00.000Z"],
+    ["2026-12-31", "America/Argentina/Buenos_Aires", 1, "2027-01-01T03:00:00.000Z"],
+    ["2026-07-01", "Asia/Tokyo", 0, "2026-06-30T15:00:00.000Z"],
+    // New York: midnight is still EST on the day clocks go forward, EDT the next.
+    ["2026-03-08", "America/New_York", 0, "2026-03-08T05:00:00.000Z"],
+    ["2026-03-08", "America/New_York", 1, "2026-03-09T04:00:00.000Z"],
+    // Santiago skips 00:00 on 6 September 2026: the day starts at 01:00 (-03).
+    ["2026-09-06", "America/Santiago", 0, "2026-09-06T04:00:00.000Z"],
+  ])("%s in %s plus %i days", (day, zone, add, expected) => {
+    expect(businessDayStartISO(day, zone, add)).toBe(expected);
+  });
+
+  it("rejects dates that are not real or still being typed", () => {
+    for (const day of ["", "2026-02-31", "0002-01"]) {
+      expect(businessDayStartISO(day, "UTC")).toBeNull();
+    }
   });
 });

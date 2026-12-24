@@ -1,6 +1,11 @@
 {
+  "inbox": {
+    "markAllError": "No pudimos marcarlas como leídas. Intentá de nuevo."
+  },
   "push": {
     "prompt": "Activá las alertas para enterarte al instante cuando cambien tu horario, tus turnos o los anuncios del equipo.",
-    "enable": "Activar alertas"
+    "enable": "Activar alertas",
+    "error": "No pudimos activar las alertas. Intentá de nuevo.",
+    "denied": "Las notificaciones están bloqueadas para este sitio. Permitilas en la configuración del navegador e intentá de nuevo."
   }
 }

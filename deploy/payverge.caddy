@@ -21,8 +21,9 @@
 # (trusted_proxies_strict), so a client cannot prepend a fake one. The other
 # client-identity headers (X-Real-IP, CF-Connecting-IP, True-Client-IP,
 # X-Client-IP, Forwarded) are removed, so the apps see one verified address.
-# The backend trusts X-Forwarded-For only from private peers (TRUSTED_PROXIES,
-# default: the private ranges), and Caddy is its only peer.
+# The backend trusts X-Forwarded-For only from TRUSTED_PROXIES
+# (docker-compose.yml sets it to EDGE_SUBNET plus 127.0.0.1; unset, it is
+# loopback only). Its peers are Caddy and the frontend, both on that subnet.
 #
 # Rate limiting happens in the backend (per client IP, per route group); this
 # edge does not add its own. Put a CDN or WAF in front for volumetric limits.
@@ -119,8 +120,8 @@
 	import /etc/caddy/site.d/*.caddy
 
 	# AI routes (menu wizard, menu extraction, director, ops assistant, AI
-	# waiter) can take minutes on a slow or self-hosted model.
-	@payverge_ai path_regexp ^/api/v1/(?:.*/)?(?:ai|ai-waiter|assistant)(?:/|$)
+	# waiter, menu images) can take minutes on a slow or self-hosted model.
+	@payverge_ai path_regexp ^/api/v1/(?:.*/)?(?:ai|ai-waiter|assistant|generate-menu-image)(?:/|$)
 	handle @payverge_ai {
 		import payverge_backend 300s
 	}

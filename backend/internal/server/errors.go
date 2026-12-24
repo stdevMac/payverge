@@ -78,6 +78,12 @@ const (
 	// not in the guest apiErrors.json tree — voiding is manager-PIN only.
 	ErrCodeBillVoidKitchenTicketsLive = "bill_void_kitchen_tickets_live"
 
+	// Operator refund codes, localized next to it (voidRefund.errors.*): another
+	// refund of the payment is still running, or the provider could not say
+	// whether an interrupted refund went through.
+	ErrCodeRefundInProgress   = "refund_in_progress"
+	ErrCodeRefundStateUnknown = "refund_state_unknown"
+
 	// Operator fiscal code: the bill already carries a live fiscal receipt, so a
 	// second issue would be a duplicate factura. Localized operator-tier under
 	// messages/*/fiscal.json and accounting.json — the fiscal console is en/es/

@@ -1284,19 +1284,57 @@ func (s *AnalyticsService) ExportSalesDataRange(businessID uint, period string, 
 		return nil, fmt.Errorf("invalid period: %w", err)
 	}
 
-	events, err := database.GetRecognizedPaymentEvents(businessID, startDate, endDate)
+	events, err := recognizedPaymentEventsForExport(businessID, startDate, endDate)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get recognized payment events: %w", err)
 	}
 
 	switch format {
 	case "csv":
-		return s.exportEventsToCSV(events, lang, s.businessCurrency(businessID))
+		return s.exportEventsToCSV(events, lang, s.businessCurrency(businessID), loc)
 	case "json":
 		return s.exportEventsToJSON(events)
 	default:
 		return nil, fmt.Errorf("unsupported format: %s", format)
 	}
+}
+
+const (
+	// exportEventWindow matches the ledger's own per-call range guard.
+	exportEventWindow = 31 * 24 * time.Hour
+	// maxExportRange admits a full leap year; the hour absorbs a DST change
+	// between the two ends.
+	maxExportRange = 366*24*time.Hour + time.Hour
+)
+
+// maxExportRows bounds one export's memory across all of its windows. The
+// ledger separately caps each window. Variable so tests can lower it.
+var maxExportRows = 100_000
+
+// recognizedPaymentEventsForExport reads [start, end) in consecutive half-open
+// windows no longer than the ledger allows, so quarter and year exports work
+// while the ledger's guard still protects every other caller. Windows are read
+// oldest first and each is sorted, so the result stays in recognition order.
+func recognizedPaymentEventsForExport(businessID uint, start, end time.Time) ([]database.RecognizedPaymentEvent, error) {
+	if end.Sub(start) > maxExportRange {
+		return nil, database.ErrRecognizedPaymentEventRangeTooLarge
+	}
+	events := []database.RecognizedPaymentEvent{}
+	for from := start; from.Before(end); from = from.Add(exportEventWindow) {
+		to := from.Add(exportEventWindow)
+		if to.After(end) {
+			to = end
+		}
+		batch, err := database.GetRecognizedPaymentEvents(businessID, from, to)
+		if err != nil {
+			return nil, err
+		}
+		if len(events)+len(batch) > maxExportRows {
+			return nil, database.ErrRecognizedPaymentEventLimitExceeded
+		}
+		events = append(events, batch...)
+	}
+	return events, nil
 }
 
 // businessCurrency reads the venue's currency columns with a narrow projection
@@ -1370,14 +1408,16 @@ func (s *AnalyticsService) resolveWindow(period string, start, end *time.Time, l
 // exportEventsToCSV writes the recognized-payment rows. currency names the
 // venue's own currency and trails every money column, matching the payments
 // and accounting exports — without it an ARS carta downloads bare numbers and
-// the operator has to assume dollars (#926).
-func (s *AnalyticsService) exportEventsToCSV(events []database.RecognizedPaymentEvent, lang string, currency string) ([]byte, error) {
+// the operator has to assume dollars (#926). Times are in the venue's timezone,
+// which the last column names.
+func (s *AnalyticsService) exportEventsToCSV(events []database.RecognizedPaymentEvent, lang string, currency string, loc *time.Location) ([]byte, error) {
+	loc = locOrUTC(loc)
 	var buf bytes.Buffer
 	writer := csv.NewWriter(&buf)
 
-	headers := []string{"Recognized At", "Bill Number", "Bill ID", "Source", "Payment Method", "Amount", "Tip", "Bill Status", "Bill Total", "Currency"}
+	headers := []string{"Recognized At", "Bill Number", "Bill ID", "Source", "Payment Method", "Amount", "Tip", "Bill Status", "Bill Total", "Currency", "Timezone"}
 	if utils.NormalizeOperatorLang(lang) == "es" {
-		headers = []string{"Reconocido el", "Número de cuenta", "ID de cuenta", "Fuente", "Método de pago", "Monto", "Propina", "Estado de cuenta", "Total de cuenta", "Moneda"}
+		headers = []string{"Reconocido el", "Número de cuenta", "ID de cuenta", "Fuente", "Método de pago", "Monto", "Propina", "Estado de cuenta", "Total de cuenta", "Moneda", "Zona horaria"}
 	}
 	if err := writer.Write(headers); err != nil {
 		return nil, err
@@ -1387,7 +1427,7 @@ func (s *AnalyticsService) exportEventsToCSV(events []database.RecognizedPayment
 		// free-text columns against CSV formula injection (CWE-1236). Generated
 		// bill numbers, enums, and code-formatted numerics are left as-is.
 		if err := writer.Write([]string{
-			event.RecognizedAt.Format("2006-01-02 15:04:05"),
+			event.RecognizedAt.In(loc).Format("2006-01-02 15:04:05"),
 			event.BillNumber,
 			fmt.Sprintf("%d", event.BillID),
 			utils.SanitizeCSVField(event.Source),
@@ -1397,6 +1437,7 @@ func (s *AnalyticsService) exportEventsToCSV(events []database.RecognizedPayment
 			string(event.BillStatus),
 			fmt.Sprintf("%.2f", centsToDollars(event.BillTotalCents)),
 			currency,
+			loc.String(),
 		}); err != nil {
 			return nil, err
 		}

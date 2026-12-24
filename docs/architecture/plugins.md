@@ -117,18 +117,35 @@ switch, `PAYMENT_PROVIDER_STRIPE_ENABLED`, `PAYMENT_PROVIDER_PAYPAL_ENABLED`
 or `PAYMENT_PROVIDER_MERCADOPAGO_ENABLED`:
 
 - in **production** a provider is off unless its switch is exactly `true`;
-- in **development** it is on unless its switch is `false`;
+- in **development** it is on while its switch is unset; any value other than
+  `true` turns it off;
+- **MercadoPago** is the exception: with its switch unset it is on in
+  production too, and any value other than `true` turns it off;
 - **reconciliation** of payments already started runs even when the switch
   is off, so a kill switch stops new money without stranding old payments.
 
-`PaymentRequestIdempotencyKey` derives the idempotency key sent to the
-provider from server-side fields, as a hash, so retries never create a second
-charge and provider logs never see internal IDs.
+`CheckoutIdempotencyKey` derives the idempotency key for creating a bill
+checkout, as a hash, so provider logs never see internal IDs. It covers the
+checkout attempt, the split share, the bill and tip amounts and the request
+itself: a retry replays the same checkout, while two guests paying equal
+amounts on one bill get separate ones. Never key a checkout by bill and amount
+alone. `PaymentRequestIdempotencyKey` is the lower-level helper for other
+provider calls, such as captures.
+
+`PaymentReconciler` lets the reconciliation sweep repair a payment whose
+webhook was lost. It resolves the stored checkout ID to the provider's current
+view of the money. The `PaymentID` it returns must be the **capture ID** that
+webhooks and refunds use, never the checkout ID, or a late webhook credits the
+payment twice. Without this interface the sweep falls back to
+`GetPaymentStatus` and settles under the stored checkout ID, which is only safe
+when the provider uses one ID for both.
 
 ## Adding a payment provider
 
 1. Create `backend/internal/plugins/<name>/` implementing `PaymentPlugin` and
-   any optional interfaces you need.
+   any optional interfaces you need. Create checkouts with
+   `CheckoutIdempotencyKey`, and implement `PaymentReconciler` when the
+   checkout ID and the captured payment's ID differ.
 2. Register it in `init()` with `RegisterPluginInitializer`, and import the
    package in `main.go`.
 3. Convert amounts with `money.MinorUnits` and `money.FromMinorUnits` at the

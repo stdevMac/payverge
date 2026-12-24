@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Button, Input, Select, SelectItem, Spinner } from "@nextui-org/react";
+import { Button, Input, SelectItem, Spinner } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { Search } from "lucide-react";
 import type { Locale } from "@/i18n/localeRegistry";
 import type { IssuableBill, IssueReceiverOverride } from "@/api/fiscal";
@@ -405,7 +406,7 @@ export default function IssueInvoiceDrawer({
               {t("issueInvoice.receiver.title")}
             </p>
 
-            <Select
+            <LabelledSelect
               label={t("issueInvoice.receiver.docTypeLabel")}
               labelPlacement="outside"
               placeholder=" "
@@ -424,7 +425,7 @@ export default function IssueInvoiceDrawer({
               {DOC_TYPES.map((d) => (
                 <SelectItem key={d.key}>{t(d.labelKey)}</SelectItem>
               ))}
-            </Select>
+            </LabelledSelect>
 
             {docType !== "CF" ? (
               <Input
@@ -462,7 +463,7 @@ export default function IssueInvoiceDrawer({
               }}
             />
 
-            <Select
+            <LabelledSelect
               label={t("issueInvoice.receiver.conditionLabel")}
               labelPlacement="outside"
               placeholder=" "
@@ -481,7 +482,7 @@ export default function IssueInvoiceDrawer({
               {TAX_CONDITIONS.map((c) => (
                 <SelectItem key={c.key}>{t(c.labelKey)}</SelectItem>
               ))}
-            </Select>
+            </LabelledSelect>
 
             <div className="flex flex-wrap gap-2 pt-1">
               <Button

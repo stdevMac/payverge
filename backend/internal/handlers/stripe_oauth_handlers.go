@@ -162,6 +162,17 @@ func (h *StripeOAuthHandlers) HandleOAuthCallback(c *gin.Context) {
 		return
 	}
 
+	// Consume the state first: it is what names the dashboard to return to,
+	// also when the owner declined.
+	state := strings.TrimSpace(c.Query("state"))
+	var entry stripeOAuthState
+	ok := false
+	if state != "" {
+		if entry, ok = h.stateStore.Consume(state); ok {
+			redirectBusinessID = entry.businessID
+		}
+	}
+
 	// User denied consent.
 	if errParam := strings.TrimSpace(c.Query("error")); errParam != "" {
 		redirect("error", "denied")
@@ -169,17 +180,14 @@ func (h *StripeOAuthHandlers) HandleOAuthCallback(c *gin.Context) {
 	}
 
 	code := strings.TrimSpace(c.Query("code"))
-	state := strings.TrimSpace(c.Query("state"))
 	if code == "" || state == "" {
 		redirect("error", "missing")
 		return
 	}
-	entry, ok := h.stateStore.Consume(state)
 	if !ok {
 		redirect("error", "state")
 		return
 	}
-	redirectBusinessID = entry.businessID
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 20*time.Second)
 	defer cancel()

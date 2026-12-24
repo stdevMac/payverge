@@ -11,6 +11,7 @@ interface AddCategoryModalProps {
   categoryDescription: string;
   setCategoryDescription: (description: string) => void;
   onAddCategory: () => void;
+  isSaving?: boolean;
   onResetForm: () => void;
   tString: (key: string) => string;
 }
@@ -23,6 +24,7 @@ export default function AddCategoryModal({
   categoryDescription,
   setCategoryDescription,
   onAddCategory,
+  isSaving = false,
   onResetForm,
   tString,
 }: AddCategoryModalProps) {
@@ -78,7 +80,8 @@ export default function AddCategoryModal({
               <button
                 type="button"
                 onClick={onAddCategory}
-                disabled={!categoryName.trim()}
+                disabled={!categoryName.trim() || isSaving}
+                aria-busy={isSaving}
                 className="bg-brand text-white px-4 py-2 text-sm font-medium hover:bg-brand-dark transition-colors rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {tString("buttons.createCategory")}

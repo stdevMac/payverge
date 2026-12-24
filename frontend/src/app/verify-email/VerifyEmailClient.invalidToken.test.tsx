@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
 jest.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams("token=invalid-qa"),
@@ -59,6 +59,29 @@ describe("VerifyEmailClient invalid token (#457)", () => {
     ).not.toBeInTheDocument();
     expect(
       screen.getByRole("textbox", { name: /correo electrónico/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the resend form and says so when the request failed", async () => {
+    (authAPI.verifyEmail as jest.Mock).mockRejectedValue(new Error("bad"));
+    (authAPI.resendVerification as jest.Mock)
+      .mockRejectedValueOnce({ response: { status: 429 } })
+      .mockResolvedValue({});
+    render(<VerifyEmailClient />);
+    const submit = await screen.findByRole("button", {
+      name: "Reenviar correo de verificación",
+    });
+    const form = submit.closest("form")!;
+
+    fireEvent.submit(form);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "verifyEmail.resend.error",
+    );
+    expect(screen.queryByText("verifyEmail.resend.sent")).toBeNull();
+
+    fireEvent.submit(form);
+    expect(
+      await screen.findByText("verifyEmail.resend.sent"),
     ).toBeInTheDocument();
   });
 });

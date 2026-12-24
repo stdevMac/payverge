@@ -4,9 +4,9 @@ import React from "react";
 import {
   Button,
   Chip,
-  Select,
   SelectItem,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { Edit, Mail, Phone, Users, XCircle } from "lucide-react";
 import type { Reservation, ReservationStatus } from "@/api/reservations";
 import type { Table as TableType } from "@/api/business";
@@ -214,7 +214,7 @@ export function ReservationDetailDrawer({
                       selectedReservation,
                       selectedReservation.id,
                     )}
-                    <Select
+                    <LabelledSelect
                       label={t("form.assignFromAllTables")}
                       selectedKeys={[]}
                       onChange={(e) => {
@@ -235,7 +235,7 @@ export function ReservationDetailDrawer({
                           {table.name} ({table.capacity} {t("seats")})
                         </SelectItem>
                       ))}
-                    </Select>
+                    </LabelledSelect>
                   </div>
                 </PremiumPanel>
               ) : null}

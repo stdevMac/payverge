@@ -68,3 +68,28 @@ func TestGetInventorySummary_TotalItemsMatchesDistinctSKUs(t *testing.T) {
 	require.Equal(t, int64(len(skus)), distinctSKUs)
 	require.Equal(t, len(skus), summary.TotalItems, "TotalItems must equal distinct SKU count — no duplicate inflation")
 }
+
+// A deleted item's SKU is taken by nobody the operator can see, so creating or
+// renaming another item to it must work.
+func TestInventoryItems_DeletedItemSKUCanBeReused(t *testing.T) {
+	setupOrderTestDB(t)
+	require.NoError(t, db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_inventory_items_biz_sku ON inventory_items (business_id, sku) WHERE sku <> ''`).Error)
+	business := helperBusiness(t, 0, 0)
+
+	first := &InventoryItem{BusinessID: business.ID, Name: "Greens", SKU: "GREENS", Unit: "kg", IsActive: true}
+	require.NoError(t, CreateInventoryItem(first, "owner"))
+	require.NoError(t, DeactivateInventoryItem(business.ID, first.ID))
+
+	second := &InventoryItem{BusinessID: business.ID, Name: "Greens again", SKU: "GREENS", Unit: "kg", IsActive: true}
+	require.NoError(t, CreateInventoryItem(second, "owner"))
+	require.Error(t, CreateInventoryItem(&InventoryItem{
+		BusinessID: business.ID, Name: "Clash", SKU: "GREENS", Unit: "kg", IsActive: true,
+	}, "owner"), "an active item still owns its SKU")
+
+	require.NoError(t, DeactivateInventoryItem(business.ID, second.ID))
+	third := &InventoryItem{BusinessID: business.ID, Name: "Leaves", SKU: "LEAVES", Unit: "kg", IsActive: true}
+	require.NoError(t, CreateInventoryItem(third, "owner"))
+	previous := *third
+	third.SKU = "GREENS"
+	require.NoError(t, UpdateInventoryItem(third, previous, "owner"))
+}

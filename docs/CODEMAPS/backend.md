@@ -90,7 +90,7 @@ Then blank-import in `main.go`. Active: `stripe`, `paypal`, `mercadopago`, `tele
 
 ## Background Workers
 - `internal/jobs/` — cron schedules via `robfig/cron/v3`
-- `internal/fiscal/` — idempotent issuance jobs (Argentina ARCA + UAE shape)
+- `internal/fiscal/` — idempotent issuance jobs (Argentina ARCA; other countries plug in through `provider.go`)
 - `internal/services/print/` — print queue + router + formatters
 - Translation jobs in `internal/server/translation_jobs.go`
 

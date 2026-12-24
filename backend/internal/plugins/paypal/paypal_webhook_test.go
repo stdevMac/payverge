@@ -364,20 +364,15 @@ func TestBuildPayPalCallbackURL_RequiresBaseURL(t *testing.T) {
 	}
 }
 
-func TestPayPalCallbackBaseURL_PrefersRuntimeOrigin(t *testing.T) {
+func TestPayPalCallbackBaseURL_IsRuntimeOrigin(t *testing.T) {
 	prev := callbackBaseURL
 	t.Cleanup(func() { callbackBaseURL = prev })
 
-	// Runtime origin wins even when the per-business base_url points at prod.
 	callbackBaseURL = func() string { return "https://api.staging.example" }
-	got := paypalCallbackBaseURL(&PayPalConfig{BaseURL: "https://api.payverge.io"})
-	require.Equal(t, "https://api.staging.example", got)
+	require.Equal(t, "https://api.staging.example", paypalCallbackBaseURL())
 
-	// The per-business base_url is never used, even with no runtime origin:
-	// a tenant must not be able to redirect its guests to another host.
 	callbackBaseURL = func() string { return "" }
-	got = paypalCallbackBaseURL(&PayPalConfig{BaseURL: "https://attacker.example"})
-	require.Equal(t, "", got)
+	require.Equal(t, "", paypalCallbackBaseURL())
 }
 
 func TestPayPalHandleWebhook_CaptureCompletedCarriesOrderTrackerMetadata(t *testing.T) {

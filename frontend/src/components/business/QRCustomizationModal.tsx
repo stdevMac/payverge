@@ -351,6 +351,7 @@ export default function QRCustomizationModal({
                       </label>
                       <Select
                         size="sm"
+                        aria-label={t("textFont")}
                         selectedKeys={[textFont]}
                         onChange={(e) => setTextFont(e.target.value)}
                         classNames={{

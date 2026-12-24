@@ -450,6 +450,13 @@ func ProcessMenuExtraction(c *gin.Context) {
 			"already_running": true,
 		})
 		return
+	case database.ExtractionStatusFailed:
+		// The owner asked for a retry now; do not wait for the scheduled one.
+		if err := database.ClearMenuExtractionBackoff(job.ID); err != nil {
+			log.Printf("ERROR: clear extraction backoff for job %d: %v", job.ID, err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to start extraction"})
+			return
+		}
 	}
 
 	if err := services.EnqueueMenuExtraction(job.ID); err != nil {

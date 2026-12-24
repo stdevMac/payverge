@@ -94,6 +94,24 @@ Without steps 3 and 4, WSAA login or `FECAESolicitar` will reject — validation
 
 `setup_status` progression: `draft → credentials_set → ready`.
 
+### Invoice letter
+
+| Emitter | Customer | Letter |
+|---|---|---|
+| monotributo / exento | any | C |
+| responsable inscripto | responsable inscripto or monotributo, with a CUIT/CUIL | A |
+| responsable inscripto | anyone else, or no CUIT/CUIL | B |
+
+Class A for monotributo customers comes from
+[RG 5003/2021](https://biblioteca.afip.gob.ar/dcp/REAG01005003_2021_05_31), art. 20,
+which replaced art. 15 inc. a of RG 1415. The same article requires a legend about
+the fiscal credit on those documents; the PDF and the printed ticket carry it.
+
+ARCA's receptor table (annex 3.1 of the
+[WSBFEv1 developer manual](https://www.arca.gob.ar/ws/documentacion/manuales/WSBFEV1-ManualParaElDesarrollador.pdf))
+allows conditions 1 (responsable inscripto) and 6 (monotributo) on class A only, so
+a B to such a customer without a CUIT/CUIL is sent as consumidor final (5).
+
 ---
 
 ## Deployment / configuration (engineer)
@@ -115,10 +133,33 @@ AFIP endpoints resolved automatically from the per‑business `environment`:
 | WSAA | `wsaahomo.afip.gov.ar` | `wsaa.afip.gov.ar` |
 | WSFEv1 | `wswhomo.afip.gov.ar` | `servicios1.afip.gov.ar` |
 
+### Turn fiscal on for the server
+
+A fresh install ships with the `fiscal_enabled`
+[runtime control](../runbooks/runtime-launch-controls.md) **off**. Until a
+platform administrator turns it on, every fiscal change (saving settings,
+uploading credentials, validating, issuing) answers 503 and the dashboard says
+invoicing is switched off on this server. Reading existing data keeps working.
+
+Signed in as a platform administrator, call
+`PUT /api/v1/admin/runtime-controls/fiscal_enabled` from your own `PUBLIC_URL`
+origin:
+
+```json
+{
+  "enabled": true,
+  "owner": "your-name",
+  "reason": "Set up ARCA invoicing",
+  "expires_at": "2100-01-01T00:00:00Z"
+}
+```
+
+After `expires_at` the control counts as off again.
+
 ### Rollout order (important)
 
 1. Provision `PLUGIN_SECRET_KEY` (production: a real 32‑byte secret, not the dev
-   fallback).
+   fallback), and [turn fiscal on](#turn-fiscal-on-for-the-server).
 2. Deploy the **backend first** (the worker + routes), then the frontend.
 3. The worker always runs — gate the rollout **per business** instead: keep each
    business's fiscal `environment` on **homologación** until the e2e (below) is
@@ -166,6 +207,9 @@ suite, so CI never needs AFIP connectivity.
 
 ## Troubleshooting
 
+- **"Electronic invoicing is switched off on this server"** (503
+  `RUNTIME_CONTROL_DISABLED`) → the `fiscal_enabled` runtime control is off or
+  expired. See [Turn fiscal on for the server](#turn-fiscal-on-for-the-server).
 - **Validation fails with a WSAA error** → the certificate isn't authorized for
   `wsfe`, or clock skew, or wrong CUIT. Re‑check AFIP steps 2–3.
 - **`FECAESolicitar` rejects (e.g. 10016)** → the point of sale isn't registered for

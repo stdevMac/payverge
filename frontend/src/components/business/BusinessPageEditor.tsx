@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useId, useMemo } from "react";
-import { Textarea, Switch, Divider, Button, Select, SelectItem } from "@nextui-org/react";
+import React, { useState, useEffect, useCallback, useId, useMemo, useRef } from "react";
+import { Textarea, Switch, Divider, Button, SelectItem } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { NamedSwitch } from "@/components/ui/NamedSwitch";
 import {
     Globe,
@@ -38,7 +39,7 @@ import BannerImageUploader from "./BannerImageUploader";
 import SimpleImageUpload from "./SimpleImageUpload";
 import CustomURLInput from "./CustomURLInput";
 import GalleryImageUploader from "./GalleryImageUploader";
-import OperatingHoursEditor from "./OperatingHoursEditor";
+import OperatingHoursEditor, { hasRepeatedExceptionDates } from "./OperatingHoursEditor";
 import SpecialFeaturesEditor from "./SpecialFeaturesEditor";
 import GoogleBusinessSearch from "./GoogleBusinessSearch";
 import { TIMEZONE_OPTIONS } from "@/utils/timezones";
@@ -62,6 +63,7 @@ import {
     type BusinessPageSection,
 } from "@/utils/businessUrl";
 import { useUrlState } from "@/hooks/useUrlState";
+import { clearableBusinessField } from "@/utils/clearableBusinessField";
 
 interface BusinessPageEditorProps {
     businessId: number;
@@ -268,6 +270,21 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
     });
     /* eslint-enable no-restricted-syntax */
 
+    /**
+     * Translated copy shown in place of the source text for operators whose
+     * language differs (#694). A field still equal to its translation was not
+     * edited, so saving must leave the source text alone. Once a field has been
+     * saved from here its entry is dropped: the text shown is the source text.
+     */
+    const localizedCopyRef = useRef<{
+        description?: string;
+        welcome_message?: string;
+        about_story?: string;
+    }>({});
+
+    /** Logo as last loaded or saved; only a change to it is sent. */
+    const savedLogoRef = useRef("");
+
     // Operational lock (admin suspend/close) and RBAC access
     const { hasAccess, loading: accessLoading } = useBusinessAccess(businessId);
 
@@ -276,13 +293,16 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
         try {
             setIsLoading(true);
             setLoadFailed(false);
+            localizedCopyRef.current = {};
             const [business, images, hours, exceptionRows, features, pluginsRes] =
                 await Promise.all([
                 businessApi.getBusiness(businessId),
                 businessApi.getBusinessGalleryImages(businessId),
                 businessApi.getBusinessOperatingHours(businessId),
-                (businessApi.getBusinessOperatingExceptions?.(businessId) ??
-                    Promise.resolve([])).catch(() => []),
+                // Saving hours replaces the whole closure list, so a failed read
+                // must fail the load and never look like "no closures".
+                businessApi.getBusinessOperatingExceptions?.(businessId) ??
+                    Promise.resolve([]),
                 businessApi.getBusinessSpecialFeatures(businessId),
                 pluginAPI.business.getBusinessPlugins(String(businessId)).catch(() => ({
                     plugins: [] as Awaited<
@@ -292,6 +312,7 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
             ]);
 
             if (business) {
+                savedLogoRef.current = business.logo || "";
                 setProfile({
                     name: business.name || "",
                     logo: business.logo || "",
@@ -393,6 +414,11 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                         overlayLocales,
                         seedDescription,
                     );
+                    localizedCopyRef.current = {
+                        description: localized?.description || undefined,
+                        welcome_message: localized?.welcome_message || undefined,
+                        about_story: localized?.about_story || undefined,
+                    };
                     if (localized?.description) {
                         setProfile((prev) => ({
                             ...prev,
@@ -548,6 +574,15 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                 return;
             }
 
+            if (dirtySections.hours && hasRepeatedExceptionDates(operatingExceptions)) {
+                setIsSaving(false);
+                showError(
+                    tStringSettings("businessPage.toasts.errorTitle"),
+                    tStringSettings("operatingHoursEditor.exceptionDateRepeated"),
+                );
+                return;
+            }
+
             // Diff-aware save: only PUT sections the operator actually edited.
             // Gallery PUT used to always re-run delete-all + 21-locale translate.
             type PendingSection = {
@@ -558,9 +593,12 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
             const pending: PendingSection[] = [];
 
             if (dirtySections.profile) {
+                const localizedCopy = localizedCopyRef.current;
                 const updateData: UpdateBusinessRequest = {
-                    logo: profile.logo,
-                    description: profile.description,
+                    ...clearableBusinessField("logo", profile.logo, savedLogoRef.current),
+                    ...(profile.description !== localizedCopy.description
+                        ? { description: profile.description }
+                        : {}),
                     custom_url: profile.custom_url,
                     phone: profile.phone,
                     website: profile.website,
@@ -572,8 +610,12 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                     // business_page_enabled intentionally omitted — publish toggle owns it.
                     banner_images: JSON.stringify(settings.banner_images.filter(Boolean)),
                     show_reviews: settings.show_reviews,
-                    welcome_message: settings.welcome_message,
-                    about_story: settings.about_story,
+                    ...(settings.welcome_message !== localizedCopy.welcome_message
+                        ? { welcome_message: settings.welcome_message }
+                        : {}),
+                    ...(settings.about_story !== localizedCopy.about_story
+                        ? { about_story: settings.about_story }
+                        : {}),
                     show_welcome_message: settings.show_welcome_message,
                     show_about_story: settings.show_about_story,
                     show_gallery: settings.show_gallery,
@@ -583,7 +625,13 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                 pending.push({
                     key: "profile",
                     labelKey: "businessProfile",
-                    run: () => businessApi.updateBusiness(businessId, updateData),
+                    run: async () => {
+                        await businessApi.updateBusiness(businessId, updateData);
+                        savedLogoRef.current = profile.logo ?? "";
+                        for (const field of ["description", "welcome_message", "about_story"] as const) {
+                            if (field in updateData) delete localizedCopy[field];
+                        }
+                    },
                 });
             }
             if (dirtySections.design) {
@@ -1196,9 +1244,8 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                                         <div className="space-y-2">
                                             {/* M13: empty selection keeps the field blank until the
                                                 operator explicitly picks a timezone. */}
-                                            <Select
+                                            <LabelledSelect
                                                 label={tStringSettings("businessPage.timezoneLabel") || "Business timezone"}
-                                                aria-label={tStringSettings("businessPage.timezoneLabel") || "Business timezone"}
                                                 placeholder={tStringSettings("businessPage.timezonePlaceholder") || "Choose a timezone…"}
                                                 selectedKeys={profile.timezone ? [profile.timezone] : []}
                                                 onSelectionChange={(keys) => {
@@ -1219,7 +1266,7 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                                                         {tz.label} ({tz.offset})
                                                     </SelectItem>
                                                 ))}
-                                            </Select>
+                                            </LabelledSelect>
                                         </div>
                                         <div className="flex items-center justify-between rounded-2xl border border-warm-200 bg-white p-4 shadow-sm shadow-warm-900/5">
                                             <div>

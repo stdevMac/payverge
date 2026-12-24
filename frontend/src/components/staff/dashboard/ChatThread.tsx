@@ -215,7 +215,7 @@ export default function ChatThread({
                       {mine ? labels.you : m.sender_name}
                       <span
                         className={`ml-2 font-normal ${
-                          mine ? "text-brand-100" : "text-gray-400"
+                          mine ? "text-brand-100" : "text-gray-500"
                         }`}
                       >
                         {formatTime(m.created_at)}

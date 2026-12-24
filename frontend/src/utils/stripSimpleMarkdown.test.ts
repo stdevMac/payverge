@@ -44,3 +44,9 @@ describe("stripSimpleMarkdown PG-15.1", () => {
     ).toBe("See the menu");
   });
 });
+
+it("removes _italic_ but keeps underscores inside words", () => {
+  expect(stripSimpleMarkdown("_now_ (_later_) snake_case_name")).toBe(
+    "now (later) snake_case_name",
+  );
+});

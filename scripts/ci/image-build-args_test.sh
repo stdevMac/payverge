@@ -47,9 +47,9 @@ if run frontend 1.2.3 | grep -Eq '://|_URL=|NETWORK=|SUPPORT_EMAIL=|SENTRY_DSN='
   fail "frontend args carry a runtime setting"
 fi
 
-# Backend: no build arguments at all.
+# Backend: the version and nothing else.
 out="$(run backend 1.2.3)"
-[[ -z "$out" ]] || fail "backend args should be empty, got: $out"
+[[ "$out" == "VERSION=1.2.3" ]] || fail "backend args should be the version only, got: $out"
 
 # Usage errors exit 2 and print nothing on stdout.
 for bad in "frontend v1.2.3" "frontend 1.2" "worker 1.2.3" "frontend" "frontend 1.2.3 extra"; do

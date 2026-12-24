@@ -66,7 +66,7 @@ const PaymentNotification: React.FC<PaymentNotificationProps> = ({
                     {formatCurrency(payment.amount, payment.currency)}
                   </span>
                 </div>
-                <p className="text-xs text-success-600 mt-1">
+                <p className="text-xs text-success-700 mt-1">
                   {new Date(payment.timestamp).toLocaleTimeString(currentLanguage)}
                 </p>
               </div>

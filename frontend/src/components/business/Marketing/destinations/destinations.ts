@@ -319,6 +319,14 @@ export const DESTINATION_ORDER: readonly DestinationId[] = [
   "print_strip",
 ];
 
+/**
+ * Longest caption any destination allows, and the most the backend records
+ * (marketingSnapshotMaxCaptionRunes in marketing_activity_handlers.go).
+ */
+export const CAPTION_MAX_CHARS = Math.max(
+  ...DESTINATION_ORDER.map((id) => DESTINATIONS[id].captionProfile.hardMaxChars),
+);
+
 export const DEFAULT_DESTINATION_ID: DestinationId = "ig_feed";
 
 export function isDestinationId(value: unknown): value is DestinationId {

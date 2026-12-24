@@ -131,6 +131,7 @@ func CancelOrder(c *gin.Context) {
 			business.ID, orderID, err)
 	}
 
+	RecordVisitIfBillPaid(order.BillID)
 	publishOrderCancelledEvent(business.ID, uint(orderID), order.BillID, req.Reason, actor)
 
 	c.JSON(http.StatusOK, gin.H{
@@ -238,6 +239,7 @@ func GuestCancelOrder(c *gin.Context) {
 			table.BusinessID, orderID, err)
 	}
 
+	RecordVisitIfBillPaid(order.BillID)
 	publishOrderCancelledEvent(table.BusinessID, uint(orderID), order.BillID, req.Reason, "guest")
 
 	c.JSON(http.StatusOK, gin.H{

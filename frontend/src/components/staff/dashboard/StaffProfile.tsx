@@ -3,6 +3,7 @@
 import React from "react";
 import { Chip, Button } from "@nextui-org/react";
 import type { StaffData } from "@/utils/staffAuth";
+import { nameInitial } from "@/lib/nameInitial";
 
 interface StaffProfileLabels {
   title: string;
@@ -41,7 +42,7 @@ export default function StaffProfile({ staff, labels, onSignOut, signingOut }: S
           className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-50 font-title text-lg text-brand"
           aria-hidden="true"
         >
-          {staff.name?.charAt(0)?.toUpperCase() || "?"}
+          {nameInitial(staff.name) || "?"}
         </div>
         <div>
           <h2 className="font-title text-base text-gray-900">{staff.name}</h2>

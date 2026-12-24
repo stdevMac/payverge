@@ -7,15 +7,6 @@ import toast from "react-hot-toast";
 import StripeConfig from "../StripeConfig";
 import { businessPluginAPI } from "@/api/plugins";
 
-const mockReplace = jest.fn();
-const mockSearchParams = new URLSearchParams();
-
-jest.mock("next/navigation", () => ({
-  useSearchParams: () => mockSearchParams,
-  useRouter: () => ({ replace: mockReplace }),
-  usePathname: () => "/business/42/plugins",
-}));
-
 jest.mock("@/api/plugins", () => ({
   businessPluginAPI: {
     startStripeOAuth: jest.fn(),
@@ -137,9 +128,6 @@ function renderConfig(
 describe("StripeConfig OAuth UX", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    Array.from(mockSearchParams.keys()).forEach((k) =>
-      mockSearchParams.delete(k),
-    );
   });
 
   it("shows Connect hero when disconnected and starts OAuth", async () => {
@@ -227,16 +215,6 @@ describe("StripeConfig OAuth UX", () => {
     ).not.toBeDisabled();
   });
 
-  it("toasts on stripe_connect success query param", async () => {
-    mockSearchParams.set("stripe_connect", "success");
-    renderConfig({});
-
-    await waitFor(() => {
-      expect(toast.success).toHaveBeenCalled();
-    });
-    expect(mockReplace).toHaveBeenCalled();
-  });
-
   it("shows reauth banner when oauth_status is reauth_required", () => {
     renderConfig({
       connection_mode: "oauth",
@@ -247,5 +225,28 @@ describe("StripeConfig OAuth UX", () => {
     expect(screen.getByText("reauthRequired")).toBeInTheDocument();
     expect(screen.getByText("reauthBannerTitle")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /reconnect/i })).toBeInTheDocument();
+  });
+
+  it("reports a disconnect so the list can refresh", async () => {
+    (businessPluginAPI.disablePlugin as jest.Mock).mockResolvedValue(undefined);
+    const onCancel = jest.fn();
+    const onDisconnected = jest.fn();
+    renderConfig(
+      {
+        connection_mode: "oauth",
+        oauth_status: "connected",
+        stripe_user_id: "acct_1",
+      },
+      { onCancel, onDisconnected },
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^disconnect$/i }));
+    const buttons = screen.getAllByRole("button", { name: /^disconnect$/i });
+    await act(async () => {
+      fireEvent.click(buttons[buttons.length - 1]);
+    });
+
+    await waitFor(() => expect(onDisconnected).toHaveBeenCalledTimes(1));
+    expect(onCancel).not.toHaveBeenCalled();
   });
 });

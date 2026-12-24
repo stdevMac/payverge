@@ -293,3 +293,28 @@ func TestPublicOrigins(t *testing.T) {
 		t.Setenv(k, "")
 	}
 }
+
+// Buttons put white text on BRAND_COLOR and links use it on white, so a color that is valid but too
+// light has to be reported at startup (and must not stop it).
+func TestValidateInstance_WarnsOnLowContrastBrandColor(t *testing.T) {
+	for color, wantWarning := range map[string]bool{
+		"":        false,
+		"#1a6b6a": false,
+		"#000":    false,
+		"1a6b6a":  false,
+		"#ffd400": true,
+		"#fd0":    true,
+		"#ffffff": true,
+	} {
+		clearInstanceEnv(t)
+		t.Setenv("PUBLIC_URL", "https://pos.example.com")
+		t.Setenv("BRAND_COLOR", color)
+		errs, warns := ValidateInstance(true)
+		if len(errs) != 0 {
+			t.Fatalf("BRAND_COLOR=%q must never be fatal: %v", color, errs)
+		}
+		if got := containsField(warns, "BRAND_COLOR"); got != wantWarning {
+			t.Errorf("BRAND_COLOR=%q warned = %v, want %v (%v)", color, got, wantWarning, warns)
+		}
+	}
+}

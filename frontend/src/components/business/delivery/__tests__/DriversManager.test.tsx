@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act, within } from "@testing-library/react";
 import DriversManager from "../DriversManager";
 import * as deliveryApiModule from "@/api/delivery";
 
@@ -81,6 +81,10 @@ describe("DriversManager", () => {
     });
     expect(screen.getByText("Alice Driver")).toBeInTheDocument();
     expect(screen.getByText("Bob Driver")).toBeInTheDocument();
+    // The rows are listitems, so they need the list around them.
+    expect(
+      within(screen.getByRole("list")).getAllByRole("listitem"),
+    ).toHaveLength(2);
   });
 
   it("Add driver button opens the editor modal", async () => {
@@ -206,5 +210,31 @@ describe("DriversManager", () => {
 
     // Should only have been called once despite two clicks
     expect(mockApi.updateDriver).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the status the server returned with the new availability", async () => {
+    mockApi.getBusinessDrivers.mockResolvedValue([mockDrivers[0]] as any);
+    mockApi.updateDriver.mockResolvedValue({
+      ...mockDrivers[0],
+      is_available: false,
+      status: "offline",
+    } as any);
+    await act(async () => {
+      render(<DriversManager businessId={1} />);
+    });
+    expect(
+      screen.getByText("deliverySettings.drivers.status.online"),
+    ).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("switch"));
+    });
+
+    expect(
+      await screen.findByText("deliverySettings.drivers.status.offline"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("deliverySettings.drivers.status.online"),
+    ).toBeNull();
   });
 });

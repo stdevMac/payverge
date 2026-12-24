@@ -379,7 +379,7 @@ func SweepExpiredPluginCapturePendingWebhooks(ctx context.Context, now time.Time
 }
 
 // StartPluginCapturePendingSweeper runs SweepExpiredPluginCapturePendingWebhooks
-// on a ticker until ctx is cancelled; the returned channel closes on exit.
+// and AlertInterruptedPluginRefunds on a ticker until ctx is cancelled; the returned channel closes on exit.
 func StartPluginCapturePendingSweeper(ctx context.Context, interval time.Duration) <-chan struct{} {
 	if interval <= 0 {
 		interval = pluginCapturePendingSweepInterval
@@ -388,6 +388,11 @@ func StartPluginCapturePendingSweeper(ctx context.Context, interval time.Duratio
 	go func() {
 		defer close(done)
 		tick := func() {
+			logger.SafeTick("interrupted-refund-alerts", func() {
+				if n, err := AlertInterruptedPluginRefunds(ctx, time.Now()); err != nil && ctx.Err() == nil {
+					logger.Logger.Warnf("interrupted-refund sweep failed after %d alerts: %v", n, err)
+				}
+			})
 			logger.SafeTick("plugin-capture-pending-sweeper", func() {
 				n, err := SweepExpiredPluginCapturePendingWebhooks(ctx, time.Now())
 				if err != nil && ctx.Err() == nil {

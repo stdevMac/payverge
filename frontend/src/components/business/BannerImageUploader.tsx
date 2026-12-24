@@ -2,7 +2,7 @@
 
 import { getSafeApiErrorMessage } from "@/utils/apiError";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { uploadFile } from "@/api/uploads";
 import { Button, Image, Progress } from "@nextui-org/react";
 import { Upload, X, Plus } from "lucide-react";
@@ -36,11 +36,18 @@ const BannerImageUploader = React.memo(function BannerImageUploader({
   };
 
   const [uploading, setUploading] = useState<number | null>(null);
+  // One upload at a time; the ref also blocks a second one before re-render.
+  const uploadingRef = useRef(false);
+  // An upload outlives the render that started it, so merge into the current
+  // list instead of the one captured when the file was picked.
+  const latest = useRef({ bannerImages, onBannersChange });
+  latest.current = { bannerImages, onBannersChange };
   const [uploadProgress, setUploadProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const { showSuccess, showError } = useToast();
 
   const handleFileUpload = async (file: File, index: number) => {
+    if (uploadingRef.current) return;
     if (!file.type.startsWith("image/")) {
       setError(tString("errors.selectImageFile"));
       return;
@@ -56,6 +63,7 @@ const BannerImageUploader = React.memo(function BannerImageUploader({
       return;
     }
 
+    uploadingRef.current = true;
     try {
       setUploading(index);
       setError(null);
@@ -64,12 +72,12 @@ const BannerImageUploader = React.memo(function BannerImageUploader({
       const result = await uploadFile(file, "banner", businessId);
       const imageUrl = result.location;
 
-      const newBanners = [...bannerImages];
+      const newBanners = [...latest.current.bannerImages];
       while (newBanners.length <= index) {
         newBanners.push("");
       }
       newBanners[index] = imageUrl;
-      onBannersChange(newBanners);
+      latest.current.onBannersChange(newBanners);
 
       setUploadProgress(100);
 
@@ -87,6 +95,7 @@ const BannerImageUploader = React.memo(function BannerImageUploader({
       setError(errorMessage);
       showError(tString("errors.uploadFailedTitle"), errorMessage, 5000);
     } finally {
+      uploadingRef.current = false;
       setUploading(null);
       setUploadProgress(0);
     }
@@ -115,6 +124,7 @@ const BannerImageUploader = React.memo(function BannerImageUploader({
   const BannerSlot = ({ index }: { index: number }) => {
     const currentImage = bannerImages[index];
     const isUploading = uploading === index;
+    const isBusy = uploading !== null;
 
     if (currentImage) {
       return (
@@ -132,6 +142,7 @@ const BannerImageUploader = React.memo(function BannerImageUploader({
               size="sm"
               variant="flat"
               onPress={() => removeBanner(index)}
+              isDisabled={isBusy}
               className="absolute top-2 right-2 z-20 h-7 w-7 min-w-7 bg-white/90 text-rose-600 backdrop-blur-sm hover:bg-rose-50"
               aria-label={tString("buttons.remove") || "Remove"}
             >
@@ -143,6 +154,8 @@ const BannerImageUploader = React.memo(function BannerImageUploader({
                 size="sm"
                 variant="flat"
                 onPress={() => handleFileSelect(index)}
+                isDisabled={isBusy}
+                isLoading={isUploading}
                 startContent={<Upload className="w-3.5 h-3.5" />}
                 className="bg-white/95 font-semibold text-ink-950 backdrop-blur-sm"
               >
@@ -163,10 +176,10 @@ const BannerImageUploader = React.memo(function BannerImageUploader({
     return (
       <button
         type="button"
-        onClick={() => !isUploading && handleFileSelect(index)}
-        disabled={isUploading}
+        onClick={() => !isBusy && handleFileSelect(index)}
+        disabled={isBusy}
         className={`relative flex aspect-[3/1] flex-col items-center justify-center rounded-2xl border border-dashed px-4 text-center transition-colors ${
-          isUploading
+          isBusy
             ? "cursor-wait border-warm-300 bg-warm-50/60 opacity-70"
             : "cursor-pointer border-warm-300 bg-warm-50/60 hover:border-brand/50 hover:bg-brand/5"
         }`}

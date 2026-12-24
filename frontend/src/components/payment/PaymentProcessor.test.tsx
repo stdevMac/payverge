@@ -56,6 +56,8 @@ const mockWalletState = {
     getChainId: jest.fn().mockResolvedValue(8453),
     writeContract: mockWriteContract,
   } as Record<string, unknown> | null,
+  isConnected: true,
+  connectError: null as string | null,
 };
 jest.mock("../../lib/lifi/WalletConnectProvider", () => ({
   CrossChainWalletProvider: ({ children }: { children: React.ReactNode }) => (
@@ -63,7 +65,8 @@ jest.mock("../../lib/lifi/WalletConnectProvider", () => ({
   ),
   useCrossChainWallet: () => ({
     address: "0xguest",
-    isConnected: true,
+    isConnected: mockWalletState.isConnected,
+    connectError: mockWalletState.connectError,
     isConnecting: false,
     chainId: 8453,
     walletClient: mockWalletState.walletClient,
@@ -147,7 +150,9 @@ describe("PaymentProcessor (direct USDC)", () => {
   const ORIGINAL_RPC_URL = process.env.NEXT_PUBLIC_RPC_URL;
   beforeEach(() => {
     jest.clearAllMocks();
-    sessionStorage.clear();
+    localStorage.clear();
+    mockWalletState.isConnected = true;
+    mockWalletState.connectError = null;
     mockWriteContract.mockResolvedValue("0xhash" as const);
     mockWaitForTransactionReceipt.mockResolvedValue({ status: "success" });
     mockHttp.mockReturnValue({});
@@ -415,7 +420,7 @@ describe("PaymentProcessor (direct USDC)", () => {
       expect(updateBillPaymentMock()).toHaveBeenCalled();
     });
     await waitFor(() => {
-      expect(sessionStorage.getItem(CRYPTO_INFLIGHT_KEY)).toBeNull();
+      expect(localStorage.getItem(`${CRYPTO_INFLIGHT_KEY}:B-77`)).toBeNull();
     });
 
     writeSpy.mockRestore();
@@ -672,5 +677,169 @@ describe("PaymentProcessor (direct USDC)", () => {
     expect(mockWaitForTransactionReceipt).toHaveBeenCalledWith(
       expect.objectContaining({ hash: "0xhash", confirmations: 3 }),
     );
+  });
+
+  const processor = (
+    props: Partial<React.ComponentProps<typeof PaymentProcessor>> = {},
+  ) => (
+    <PaymentProcessor
+      isOpen
+      onClose={jest.fn()}
+      billToken="B-77"
+      totalAmount={55}
+      tipAmount={5}
+      businessName="Cafe"
+      businessAddress="0xbiz"
+      currency="USD"
+      {...props}
+    />
+  );
+  const checkAgain = () =>
+    screen.findByRole("button", { name: /Check again/i });
+
+  it("only ever checks the same transfer again after the confirmation times out", async () => {
+    mockWaitForTransactionReceipt.mockRejectedValue(
+      new Error("Timed out while waiting for transaction"),
+    );
+    render(processor());
+    fireEvent.click(await screen.findByText(/Pay \$55\b/i));
+
+    await screen.findByText("Transfer not confirmed yet");
+    expect(screen.getByText("0xhash")).toBeInTheDocument();
+    // No way back to a Pay button while the first transfer may still land.
+    expect(screen.queryByText(/Pay \$55\b/i)).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /^paymentProcessor\.back$|^Back$/ }),
+    ).toBeNull();
+
+    fireEvent.click(await checkAgain());
+    await screen.findByText("Transfer not confirmed yet");
+    mockWaitForTransactionReceipt.mockResolvedValue({ status: "success" });
+    fireEvent.click(await checkAgain());
+
+    await screen.findByText("paymentProcessor.totalPaid");
+    expect(mockWriteContract).toHaveBeenCalledTimes(1);
+    expect(
+      mockWaitForTransactionReceipt.mock.calls.map(([args]) => args.hash),
+    ).toEqual(["0xhash", "0xhash", "0xhash"]);
+  });
+
+  it("resumes the unconfirmed transfer after a reload with the amounts it was quoted for", async () => {
+    mockWaitForTransactionReceipt.mockRejectedValueOnce(new Error("rpc down"));
+    const first = render(processor());
+    fireEvent.click(await screen.findByText(/Pay \$55\b/i));
+    await screen.findByText("Transfer not confirmed yet");
+    first.unmount();
+
+    // The tip choice is gone after a reload.
+    render(processor({ totalAmount: 50, tipAmount: 0 }));
+    await waitFor(() => {
+      expect(updateBillPaymentMock()).toHaveBeenCalledWith(
+        "B-77",
+        expect.objectContaining({
+          transaction_hash: "0xhash",
+          amount_paid: 50,
+          tip_amount: 5,
+        }),
+      );
+    });
+    expect(mockWriteContract).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows a transfer another tab sent instead of sending a second one", async () => {
+    render(processor());
+    const pay = await screen.findByText(/Pay \$55\b/i);
+    require("@/lib/cryptoPaymentResume").writeCryptoInflight({
+      billToken: "B-77",
+      txHash: "0xothertab",
+      quoteToken: "tok.other",
+      confirmed: false,
+    });
+    fireEvent.click(pay);
+
+    await waitFor(() => {
+      expect(updateBillPaymentMock()).toHaveBeenCalledWith(
+        "B-77",
+        expect.objectContaining({ transaction_hash: "0xothertab" }),
+      );
+    });
+    expect(mockWriteContract).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["reverted", { status: "reverted" }, undefined],
+    ["cancelled in the wallet", { status: "success" }, "cancelled"],
+  ])("lets the guest pay again once the transfer is known to have %s", async (_name, receipt, reason) => {
+    mockWaitForTransactionReceipt.mockImplementationOnce(
+      async ({ onReplaced }: { onReplaced?: (r: { reason: string }) => void }) => {
+        if (reason) onReplaced?.({ reason });
+        return receipt;
+      },
+    );
+    render(processor());
+    fireEvent.click(await screen.findByText(/Pay \$55\b/i));
+
+    expect(
+      await screen.findAllByText("paymentProcessor.transactionReverted"),
+    ).not.toHaveLength(0);
+    expect(updateBillPaymentMock()).not.toHaveBeenCalled();
+    expect(
+      require("@/lib/cryptoPaymentResume").readCryptoInflight("B-77"),
+    ).toBeNull();
+  });
+
+  it("reports the new hash when the guest sped the transfer up", async () => {
+    mockWaitForTransactionReceipt.mockImplementationOnce(
+      async ({ onReplaced }: { onReplaced: (r: { reason: string }) => void }) => {
+        onReplaced({ reason: "repriced" });
+        return { status: "success", transactionHash: "0xfaster" };
+      },
+    );
+    render(processor());
+    fireEvent.click(await screen.findByText(/Pay \$55\b/i));
+
+    await waitFor(() => {
+      expect(updateBillPaymentMock()).toHaveBeenCalledWith(
+        "B-77",
+        expect.objectContaining({ transaction_hash: "0xfaster" }),
+      );
+    });
+  });
+
+  it("sends the guest to staff when the backend refuses the transfer", async () => {
+    updateBillPaymentMock().mockRejectedValueOnce({
+      response: { status: 409, data: { code: "crypto_transfer_review" } },
+      message: "refused",
+    });
+    render(processor());
+    fireEvent.click(await screen.findByText(/Pay \$55\b/i));
+
+    await screen.findByText("Show this to staff");
+    expect(screen.getByText("0xhash")).toBeInTheDocument();
+  });
+
+  it("keeps a sent transfer on screen when the wallet disconnects", async () => {
+    mockWaitForTransactionReceipt.mockRejectedValueOnce(new Error("rpc down"));
+    const view = render(processor());
+    fireEvent.click(await screen.findByText(/Pay \$55\b/i));
+    await screen.findByText("Transfer not confirmed yet");
+
+    mockWalletState.isConnected = false;
+    view.rerender(processor());
+    mockWalletState.isConnected = true;
+    view.rerender(processor());
+
+    expect(screen.getByText("Transfer not confirmed yet")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["no_wallet", /No wallet was found in this browser/],
+    ["rejected", /connection was declined/],
+    ["failed", /Could not connect to your wallet/],
+  ])("says why connecting failed (%s)", async (code, copy) => {
+    mockWalletState.isConnected = false;
+    mockWalletState.connectError = code;
+    render(processor());
+    expect(await screen.findByRole("alert")).toHaveTextContent(copy);
   });
 });

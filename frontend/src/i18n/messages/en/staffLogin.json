@@ -5,7 +5,11 @@
   "errors": {
     "notFound": "No staff account found for that Google email.",
     "inactive": "Your staff account is inactive. Contact your manager.",
-    "generic": "Staff login failed. Please try again."
+    "generic": "Staff login failed. Please try again.",
+    "cancelled": "Google sign-in was cancelled. Try again or use a login code.",
+    "stateExpired": "That Google sign-in took too long or was opened in another browser. Please try again.",
+    "unverifiedEmail": "Google hasn't verified that email address. Verify it with Google or use a login code.",
+    "membershipSelection": "Your account belongs to more than one business. Sign in with a login code to choose where you want to work."
   },
   "steps": {
     "email": {
@@ -14,7 +18,8 @@
       "placeholder": "Enter your email address",
       "button": "Send Code",
       "sending": "Sending...",
-      "googleButton": "Continue with Google"
+      "googleButton": "Continue with Google",
+      "subtitleNoEmail": "Email is off on this server, so codes cannot be sent. Ask the owner or your manager for a sign-in link: they can create one in the dashboard under Team."
     },
     "code": {
       "title": "Enter verification code",
@@ -26,24 +31,31 @@
       "resendIn": "Resend in {seconds}s",
       "backToEmail": "Back to Email",
       "notReceiving": "Not receiving it? Make sure this is the exact email your manager invited.",
-      "subtitleNoEmail": "Email delivery is off on this server, so the 6-digit code was not emailed. Ask your administrator for it",
-      "notReceivingNoEmail": "Ask your administrator for the code for the email your manager invited."
+      "subtitleNoEmail": "Email is off on this server, so the code was not sent to you",
+      "notReceivingNoEmail": "Ask the owner or your manager for a sign-in link. They can create one in the dashboard under Team."
     },
     "membership": {
       "title": "Choose a business",
       "subtitle": "Your account belongs to more than one business. Choose where you want to work.",
       "unnamedBusiness": "Business",
       "backToEmail": "Use another email"
+    },
+    "link": {
+      "title": "Your sign-in link is ready",
+      "subtitle": "The link works once. Press the button to sign in on this device.",
+      "button": "Sign In",
+      "otherWay": "Sign in another way"
     }
   },
   "messages": {
     "codeExpired": "Verification code has expired. Please request a new one.",
     "invalidCode": "Invalid verification code. Please try again.",
     "emailSent": "If a staff account exists for {email}, we've sent a login code. Check your inbox and spam folder.",
-    "codeLogged": "If a staff account exists for {email}, a login code was created. Email is off on this server: ask your administrator for the code.",
+    "codeLogged": "Email is off on this server, so no code was sent. Ask the owner or your manager for a sign-in link.",
     "loginSuccess": "Login successful! Redirecting...",
     "networkError": "Network error. Please try again.",
-    "unknownError": "An error occurred. Please try again."
+    "unknownError": "An error occurred. Please try again.",
+    "linkInvalid": "This sign-in link has expired or was already used. Ask for a new one."
   },
   "validation": {
     "emailRequired": "Email is required.",

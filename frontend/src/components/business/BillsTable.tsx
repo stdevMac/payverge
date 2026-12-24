@@ -19,6 +19,7 @@ import {
 import toast from "react-hot-toast";
 import { Bill } from "../../api/bills";
 import { getBillLocationLabel } from "@/lib/tableLabel";
+import { isBillClosable } from "@/lib/billClosable";
 import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 import { formatCurrency as formatCurrencyIntl } from "../../api/currency";
 import { StatusChip } from "../ui/StatusChip";
@@ -27,6 +28,7 @@ import { createBillPrintJob } from "@/api/print";
 import OperationalAlertClaimStatus from "./operational-alerts/OperationalAlertClaimStatus";
 import { usePendingPaymentBills } from "./usePendingPaymentBills";
 import { hasPerm } from "@/constants/permissions";
+import { useBillCapabilities } from "@/hooks/useBillCapabilities";
 import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
 import { useAuth } from "@/providers/HybridAuthProvider";
 import {
@@ -94,6 +96,7 @@ export const BillsTable = React.memo(function BillsTable({
     isActive && !!businessId,
   );
 
+  const { canCloseBill, canCreateBill } = useBillCapabilities();
   const { isStaffUser } = useAuth();
   const { permissions: staffPermissions } = useStaffPermissionsContext();
   // Owners always; staff need print:bill (no feature flags).
@@ -158,14 +161,14 @@ export const BillsTable = React.memo(function BillsTable({
   const renderActions = (bill: Bill) => {
     const displayNumber = operatorBillDisplayNumber(bill);
     // Laptop widths (~1024px with the dashboard sidebar) cannot fit View +
-    // "Close without payment" + Print in one cell. Wrapping still clipped
+    // "Close Bill" + Print in one cell. Wrapping still clipped
     // NextUI button labels. Keep View as the primary action; put the rest in
     // the shared ellipsis menu so every label stays fully readable.
     const overflowItems: RowActionItem[] = [];
-    if (bill.status === "open") {
+    if (canCloseBill && isBillClosable(bill)) {
       overflowItems.push({
         key: "close",
-        label: tString("buttons.closeWithoutPayment"),
+        label: tString("buttons.closeBill"),
         icon: <CheckCircle2 className="h-4 w-4" />,
         disabled: actionLoading === bill.id,
       });
@@ -248,11 +251,14 @@ export const BillsTable = React.memo(function BillsTable({
         }
         subtitle={
           isActive
-            ? tString("emptyState.createFirstBill")
+            ? canCreateBill
+              ? tString("emptyState.createFirstBill")
+              : tString("emptyState.newBillsAppearHere")
             : tString("emptyState.adjustFilters")
         }
         action={
           isActive ? (
+            canCreateBill ? (
             <Button
               onPress={onCreateBill}
               radius="full"
@@ -260,6 +266,7 @@ export const BillsTable = React.memo(function BillsTable({
             >
               {tString("buttons.createBill")}
             </Button>
+            ) : undefined
           ) : (
             <Button
               onPress={onResetFilters}

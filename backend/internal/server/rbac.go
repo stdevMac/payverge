@@ -66,11 +66,11 @@ const (
 	// the owner-only bills:refund permission.
 	PermBillsPayment Permission = "bills:payment"
 	// PermBillsRefund gates voiding/refunding a bill (cancelling or reversing
-	// money). It is owner-only and granted to NO staff role — the same trust bar
-	// as payroll:write / fiscal:credit — matching the handler's existing
-	// owner-only authorization (authorizeBillManagement). Owners/platform admins
-	// bypass permission checks; an owner may grant it to a specific manager via
-	// custom perms. Day-to-day bill ops (bills:close) remain with staff.
+	// money). It is owner-only by default and granted to NO staff role — the same
+	// trust bar as payroll:write / fiscal:credit. Owners/platform admins bypass
+	// permission checks; an owner may grant it to a specific manager via custom
+	// perms, which the handlers honour (authorizeBillRefund). Day-to-day bill ops
+	// (bills:close) remain with staff.
 	PermBillsRefund Permission = "bills:refund"
 
 	// Wave 4 REFUND track — noncustodial on-chain crypto refunds. Owner-only by

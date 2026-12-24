@@ -46,14 +46,14 @@ interface QuadrantStyle {
 // duplicate these color literals elsewhere.
 const QUADRANT_STYLE: Record<Quadrant, QuadrantStyle> = {
   star: {
-    text: "text-emerald-600",
+    text: "text-emerald-700",
     dotFill: "fill-emerald-500",
     dot: "bg-emerald-500",
     border: "border-emerald-200",
     badge: "bg-emerald-50 text-emerald-700",
   },
   plowhorse: {
-    text: "text-amber-600",
+    text: "text-amber-700",
     dotFill: "fill-amber-500",
     dot: "bg-amber-500",
     border: "border-amber-200",
@@ -92,6 +92,8 @@ export interface MenuEngineeringMatrixProps {
    */
   widerPeriodWithSales?: Period | null;
   formatMoney: (value: Dollars, currency: string) => string;
+  /** Set when the report could not be loaded; shown instead of the empty state. */
+  loadError?: { message: string; retryLabel?: string; onRetry?: () => void } | null;
   labels: {
     subtitle: string;
     periods: Record<Period, string>;
@@ -353,6 +355,7 @@ export default function MenuEngineeringMatrix({
   onPeriodChange,
   widerPeriodWithSales = null,
   formatMoney,
+  loadError = null,
   labels,
 }: MenuEngineeringMatrixProps) {
   const header = (
@@ -420,6 +423,28 @@ export default function MenuEngineeringMatrix({
         {header}
         <div className="mt-4 flex h-48 animate-pulse items-center justify-center rounded-2xl border border-dashed border-warm-200 bg-warm-50/70 text-sm text-ink-500">
           {labels.states.loading}
+        </div>
+      </div>
+    );
+  }
+
+  // A failed request says nothing about sales or costs, so never fall through to
+  // the empty copy below.
+  if (loadError) {
+    return (
+      <div className="rounded-2xl border border-warm-200 bg-white px-4 py-3 shadow-sm shadow-warm-900/5">
+        {header}
+        <div
+          role="alert"
+          data-testid="menu-engineering-error"
+          className="mt-4 flex h-48 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-warm-200 bg-warm-50/70 px-6 text-center text-sm text-ink-600"
+        >
+          <p className="min-w-0">{loadError.message}</p>
+          {loadError.onRetry ? (
+            <Button size="sm" variant="flat" onPress={loadError.onRetry}>
+              {loadError.retryLabel}
+            </Button>
+          ) : null}
         </div>
       </div>
     );
@@ -521,7 +546,12 @@ export default function MenuEngineeringMatrix({
         <p className="border-b border-warm-200/80 bg-warm-50/70 px-4 py-3 text-sm font-semibold text-ink-950">
           {labels.table.title}
         </p>
-        <div className="overflow-x-auto">
+        <div
+          role="region"
+          aria-label={labels.table.title}
+          tabIndex={0}
+          className="overflow-x-auto"
+        >
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-[11px] uppercase tracking-wide text-ink-500">

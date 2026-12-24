@@ -157,8 +157,8 @@ func TestBuildWaiterMenuSnapshot(t *testing.T) {
 		require.True(t, snapshot.OrderingOpen)
 
 		require.Len(t, snapshot.Categories, 2)
-		require.Equal(t, "starters", snapshot.Categories[0].ID)
-		require.Equal(t, "Principales", snapshot.Categories[1].DisplayName)
+		require.Equal(t, "Principales", snapshot.Categories[0].DisplayName)
+		require.Equal(t, "starters", snapshot.Categories[1].ID)
 
 		bowlKey := WaiterMenuEntityKey{Type: "menu_item", ID: "550e8400-e29b-41d4-a716-446655440000"}
 		bowl, ok := snapshot.ByKey[bowlKey]
@@ -390,7 +390,7 @@ func TestBuildWaiterMenuSnapshot(t *testing.T) {
 	})
 }
 
-func TestBuildWaiterMenuSnapshot_DeterministicAcrossInputOrdering(t *testing.T) {
+func TestBuildWaiterMenuSnapshot_DeterministicAcrossPromotionOrdering(t *testing.T) {
 	business, categories, offers, bundles := translatedWaiterMenuSnapshotFixture(t)
 	first, err := BuildWaiterMenuSnapshot(WaiterMenuSnapshotInput{
 		Business: business, Locale: "es-AR", Mode: "ordering", BusinessOpen: true,
@@ -404,14 +404,6 @@ func TestBuildWaiterMenuSnapshot_DeterministicAcrossInputOrdering(t *testing.T) 
 	}
 	for left, right := 0, len(bundles)-1; left < right; left, right = left+1, right-1 {
 		bundles[left], bundles[right] = bundles[right], bundles[left]
-	}
-	for _, category := range categories {
-		for left, right := 0, len(category.Items)-1; left < right; left, right = left+1, right-1 {
-			category.Items[left], category.Items[right] = category.Items[right], category.Items[left]
-		}
-	}
-	for left, right := 0, len(categories)-1; left < right; left, right = left+1, right-1 {
-		categories[left], categories[right] = categories[right], categories[left]
 	}
 	second, err := BuildWaiterMenuSnapshot(WaiterMenuSnapshotInput{
 		Business: business, Locale: "ES-ar", Mode: "ordering", BusinessOpen: true,
@@ -746,4 +738,23 @@ func TestSanitizeWaiterMenuImageURLAcceptsOwnMedia(t *testing.T) {
 	} {
 		require.Empty(t, sanitizeWaiterMenuImageURL(drop, "cdn.payverge.test"), drop)
 	}
+}
+
+// The builder and guest menu show array order (drag and drop), so the waiter must
+// list dishes the same way whatever legacy sort_order the rows carry.
+func TestBuildWaiterMenuSnapshot_KeepsMenuArrayOrder(t *testing.T) {
+	snapshot, err := BuildWaiterMenuSnapshot(WaiterMenuSnapshotInput{
+		Business: &database.Business{ID: 1, IsActive: true}, Mode: "concierge", BusinessOpen: true,
+		Categories: []database.MenuCategory{
+			{ID: "z", Name: "First", SortOrder: 9, Items: []database.MenuItem{
+				{ID: "b", Name: "Soup", Price: 5, IsAvailable: true, SortOrder: 7},
+				{ID: "a", Name: "Salad", Price: 5, IsAvailable: true, SortOrder: 1},
+			}},
+			{ID: "a", Name: "Second", SortOrder: 1, Items: []database.MenuItem{{ID: "c", Name: "Steak", Price: 5, IsAvailable: true}}},
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, snapshot.Categories, 2)
+	require.Equal(t, "First", snapshot.Categories[0].DisplayName)
+	require.Equal(t, "b", snapshot.Categories[0].EntityKeys[0].ID)
 }

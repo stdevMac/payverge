@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback } from "react";
+import React, { useCallback, useMemo } from "react";
 import { BarChart3, History, Settings, Truck, Users } from "lucide-react";
 import {
   useSimpleLocale,
@@ -8,6 +8,9 @@ import {
 } from "@/i18n/SimpleTranslationProvider";
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
 import { useUrlState } from "@/hooks/useUrlState";
+import { useAuth } from "@/providers/HybridAuthProvider";
+import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
+import { getDeliveryCapabilities } from "@/utils/staffAuth";
 import { DeliverySkeleton } from "./DeliverySkeleton";
 import DashboardLockedTabView from "@/components/business/DashboardLockedTabView";
 import DeliverySettings from "@/components/business/DeliverySettings";
@@ -43,20 +46,46 @@ export default function DeliveryAdmin({
 }: DeliveryAdminProps) {
   const { locale } = useSimpleLocale();
   const { hasAccess, loading: accessLoading } = useBusinessAccess(businessId);
+  const { isStaffUser } = useAuth();
+  const { permissions } = useStaffPermissionsContext();
+  // Owners have no staff permission list; null means "everything".
+  const caps = useMemo(
+    () => (isStaffUser ? getDeliveryCapabilities(permissions) : null),
+    [isStaffUser, permissions],
+  );
+  // Only the sub-tabs whose reads the backend allows this role.
+  const visibleSubs = useMemo(
+    () =>
+      DELIVERY_SUB_VALUES.filter((sub) => {
+        if (!caps) return true;
+        if (sub === "configuration") return caps.canReadSettings;
+        if (sub === "dispatch" || sub === "history") return caps.canReadDispatch;
+        return caps.canReadDrivers;
+      }),
+    [caps],
+  );
+  const canReadSettings = !caps || caps.canReadSettings;
+  const canEditSettings = !caps || caps.canEditSettings;
+  // Staff who run deliveries but do not configure them start on the board.
+  const defaultSub: DeliverySub =
+    !canEditSettings && visibleSubs.includes("dispatch")
+      ? "dispatch"
+      : (visibleSubs[0] ?? "dispatch");
   // Single source of truth for the header status chip: the toggle inside the
   // Configuration sub-tab reports back through setDeliveryEnabled so the chip
   // flips in place instead of waiting for a remount.
   const {
     enabled: deliveryEnabled,
     loading: statusLoading,
+    failed: statusFailed,
     setEnabled: setDeliveryEnabled,
-  } = useDeliveryStatus(businessId, !hasAccess);
+  } = useDeliveryStatus(businessId, !hasAccess || !canReadSettings);
   // L3-43: sub-tabs write back to `?sub=` (mirrors CRM). Whitelisted under
   // delivery in tabParams.ts so cross-rail switches strip the param.
   const [urlSub, setUrlSub] = useUrlState({
     key: "sub",
-    valid: DELIVERY_SUB_VALUES,
-    fallback: "configuration" as DeliverySub,
+    valid: visibleSubs,
+    fallback: defaultSub,
     omitDefault: false,
     activeWhen: { key: "tab", values: ["delivery"] },
   });
@@ -132,7 +161,7 @@ export default function DeliveryAdmin({
       header={{
         title: tString("focused.headerTitle"),
         subtitle: tString("focused.headerDescription"),
-        status: statusLoading
+        status: statusLoading || statusFailed || !canReadSettings
           ? undefined
           : {
               label: tString(
@@ -168,10 +197,12 @@ export default function DeliveryAdmin({
             label: tString("dispatch.tabs.performance"),
             icon: BarChart3,
           },
-        ],
+        ].filter((item) =>
+          (visibleSubs as readonly string[]).includes(item.key),
+        ),
         activeKey: activeTab,
         onChange: (key: string) => {
-          if ((DELIVERY_SUB_VALUES as readonly string[]).includes(key)) {
+          if ((visibleSubs as readonly string[]).includes(key)) {
             setActiveTab(key as DeliverySub);
           }
         },
@@ -185,10 +216,17 @@ export default function DeliveryAdmin({
             onSave={onSave}
             hideHeader
             onDeliveryStatusChange={setDeliveryEnabled}
+            canEdit={canEditSettings}
           />
         )}
         {activeTab === "dispatch" && (
-          <DispatchConsole businessId={businessId} />
+          <DispatchConsole
+            businessId={businessId}
+            canEdit={!caps || caps.canEditDispatch}
+            canLoadDrivers={
+              !caps || caps.canEditDispatch || caps.canReadDrivers
+            }
+          />
         )}
         {activeTab === "history" && (
           <PremiumPanel className="p-4 sm:p-6" withTexture={false}>

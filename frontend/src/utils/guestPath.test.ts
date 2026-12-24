@@ -15,6 +15,8 @@ describe("isGuestPath", () => {
     "/es/delivery/12/track",
     "/reservations/ABC123",
     "/reservations/ABC123/",
+    "/guest/reset-password",
+    "/es/guest/reset-password",
   ])("treats %s as a guest path", (path) => {
     expect(isGuestPath(path)).toBe(true);
   });
@@ -30,6 +32,7 @@ describe("isGuestPath", () => {
     "/bistro",
     "/scanner",
     "/tables/1",
+    "/reset-password",
   ])("treats %s as an operator or marketing path", (path) => {
     expect(isGuestPath(path)).toBe(false);
   });

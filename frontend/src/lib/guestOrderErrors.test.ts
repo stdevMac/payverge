@@ -6,6 +6,7 @@ import {
   GUEST_ORDER_LINE_CAP,
   GUEST_ORDER_TEXT_CAP,
 } from "@/lib/guestOrderErrors";
+import enMessages from "@/i18n/guest-messages/en.json";
 
 // Real axios error shape: axios.isAxiosError() keys on `isAxiosError: true`.
 const axiosError = (
@@ -152,6 +153,12 @@ describe("presentGuestOrderError mapping table", () => {
       messageKey: "menu.orderErrorBillClosed",
     },
     {
+      name: "409 bill_payment_in_progress says that the bill is being paid",
+      err: axiosError(409, { error: "x", code: "bill_payment_in_progress" }),
+      context: ctx("add-items"),
+      messageKey: "menu.orderErrorPaymentInProgress",
+    },
+    {
       name: "400 item_unavailable offers tap-to-remove",
       err: axiosError(400, {
         error: "Item 'Burger' is unavailable",
@@ -282,4 +289,14 @@ describe("isOpenBillConflict (G-2 detection)", () => {
     ).toBe(false);
     expect(isOpenBillConflict(new Error("boom"))).toBe(false);
   });
+});
+
+describe("copy for an order whose confirmation never arrived", () => {
+  it.each(["orderApprovalWarning", "additionalApprovalWarning"] as const)(
+    "%s does not claim that the order was placed",
+    (key) => {
+      expect(enMessages.menu[key]).not.toMatch(/order placed|items added/i);
+      expect(enMessages.menu[key]).toMatch(/couldn.t confirm/i);
+    },
+  );
 });

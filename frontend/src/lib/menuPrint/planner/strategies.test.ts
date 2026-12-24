@@ -297,6 +297,34 @@ describe("section planners", () => {
     ).toBeGreaterThanOrEqual(2.5);
   });
 
+  it("reserves room for a wrapped Atelier heading above the dishes", () => {
+    const headingGap = (name: string) => {
+      const result = planTypeLedSection({
+        contentRect: rect,
+        section: { ...section, name },
+        direction: direction(atelierFamily),
+        family: atelierFamily,
+        includeHeading: true,
+      });
+      const heading = result.blocks.find(
+        (block) => block.kind === "category-heading",
+      )!;
+      const firstItem = result.blocks.find((block) => block.itemIds)!;
+      expect(firstItem.rect.yMm).toBeGreaterThanOrEqual(
+        heading.rect.yMm + heading.rect.heightMm,
+      );
+      return heading.rect.heightMm;
+    };
+
+    // Rendered: 17.4pt at 1.05 per line, the 2.3mm accent rule, then a
+    // description line of 1.4mm margin and 8pt at 1.3.
+    const lineMm = 17.4 * (25.4 / 72) * 1.05;
+    const restMm = 2.3 + 1.4 + 8 * (25.4 / 72) * 1.3;
+    const long = "Slow Cooked Mains From Our Wood Oven And The Grill";
+    expect(headingGap("Starters")).toBeGreaterThanOrEqual(lineMm + restMm);
+    expect(headingGap(long)).toBeGreaterThanOrEqual(2 * lineMm + restMm);
+  });
+
   it("never silently clamps a measured item into an undersized rectangle", () => {
     expect(() =>
       planTypeLedSection({

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/logger"
@@ -798,6 +799,10 @@ func UpdateMenuCategory(c *gin.Context) {
 	}
 	sanitizedCategories, sanitization := services.SanitizeMenuCategories([]database.MenuCategory{category})
 	category = sanitizedCategories[0]
+	if req.Items == nil {
+		// A name/description edit carries no items; the write keeps the stored ones.
+		category.Items = nil
+	}
 	if refuseDemoMenuImages(c, business.ID, sanitizedCategories) {
 		return
 	}
@@ -959,7 +964,7 @@ func DeleteMenuCategory(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "Category deleted successfully", "version": newVersion})
 }
 
-// validateMenuItemWrite rejects blank names and negative prices before any
+// validateMenuItemWrite rejects blank or over-long names and negative prices before any
 // menu document mutation. Nested MenuItem has no gin binding tags (JSON blob
 // in the menu document), so empty POSTs previously created nameless $0 rows
 // under category_index 0 (FIND-031).
@@ -967,10 +972,26 @@ func validateMenuItemWrite(item database.MenuItem) (string, bool) {
 	if strings.TrimSpace(item.Name) == "" {
 		return "Menu item name is required", false
 	}
+	if msg, ok := validateOrderableName(item.Name); !ok {
+		return msg, false
+	}
 	if item.Price < 0 {
 		return "Menu item price cannot be negative", false
 	}
 	return "", true
+}
+
+// validateOrderableName rejects a name too long to be copied into a bill line.
+func validateOrderableName(name string) (string, bool) {
+	if utf8.RuneCountInString(strings.TrimSpace(name)) > services.MaxMenuItemNameLength {
+		return fmt.Sprintf("Name must be %d characters or fewer", services.MaxMenuItemNameLength), false
+	}
+	return "", true
+}
+
+// menuItemPriceRangeError is the 400 message for a price the sanitizer drops.
+func menuItemPriceRangeError() string {
+	return fmt.Sprintf("Menu item price must be greater than 0 and less than %d", services.MaxMenuItemPriceExclusive)
 }
 
 func sanitizeMenuItemWrite(item database.MenuItem) (database.MenuItem, services.GeneratedMenuSanitizeReport, bool) {
@@ -1013,7 +1034,7 @@ func AddMenuItem(c *gin.Context) {
 	}
 	if !retained {
 		c.JSON(http.StatusBadRequest, gin.H{
-			"error":        "Menu item price must be greater than 0 and less than 10000",
+			"error":        menuItemPriceRangeError(),
 			"code":         "VALIDATION_INVALID_INPUT",
 			"sanitization": sanitization,
 		})
@@ -1119,7 +1140,7 @@ func UpdateMenuItem(c *gin.Context) {
 	}
 	if !retained {
 		c.JSON(http.StatusBadRequest, gin.H{
-			"error":        "Menu item price must be greater than 0 and less than 10000",
+			"error":        menuItemPriceRangeError(),
 			"code":         "VALIDATION_INVALID_INPUT",
 			"sanitization": sanitization,
 		})

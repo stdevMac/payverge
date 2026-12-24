@@ -201,7 +201,7 @@ const CallWaiterButton: React.FC<CallWaiterButtonProps> = ({
             {t("serviceCall.button")}
           </p>
           <ChevronRight
-            className="h-5 w-5 text-ink-400 transition-transform group-hover:translate-x-0.5 group-hover:text-brand rtl:rotate-180"
+            className="h-5 w-5 text-ink-400 transition-transform group-hover:translate-x-0.5 group-hover:text-brand rtl:rotate-180 rtl:group-hover:-translate-x-0.5"
             strokeWidth={1.75}
           />
         </button>

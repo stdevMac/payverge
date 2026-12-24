@@ -1,7 +1,7 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { openSync, type Font } from "fontkit";
+import { create, type Font } from "fontkit";
 
 import {
   cjkRestaurantMenu,
@@ -98,7 +98,7 @@ describe("script print font cmap coverage", () => {
       const fontFile = join(process.cwd(), "public", faces[0].path);
       expect(existsSync(fontFile)).toBe(true);
 
-      const font = openSync(fontFile) as Font;
+      const font = create(readFileSync(fontFile)) as Font;
       expect(font.type).toBe("WOFF2");
       expect(font.familyName).toMatch(internalFamily);
       expect(font.variationAxes.wght).toMatchObject({

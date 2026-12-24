@@ -34,7 +34,7 @@ func TestSecMedRouteWiring(t *testing.T) {
 		`server.SetSIWETrustedOrigins(strings.Split(os.Getenv("ALLOWED_ORIGINS"), ","))`,
 		// Low (missing limiters): public reads that had no route limiter.
 		`publicRoutes.GET("/reservations/:confirmationCode", publicReservationLimiter, server.GetPublicReservationByCode)`,
-		`publicRoutes.POST("/staff/accept-invitation", staffAuthLimiter, server.AcceptInvitation)`,
+		`publicRoutes.POST("/staff/accept-invitation", trustedOrigin, staffAuthLimiter, server.AcceptInvitation)`,
 		`guestCatalogReadLimiter := newGuestCatalogReadLimiter()`,
 		`publicRoutes.GET("/guest/table/:code/menu-translations", guestCatalogReadLimiter, currencyHandler.GetGuestMenuTranslations)`,
 		`publicRoutes.GET("/businesses/:business_id/payment-plugins", guestCatalogReadLimiter, pluginHandlers.GetBusinessPaymentPlugins)`,

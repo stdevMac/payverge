@@ -41,6 +41,19 @@ func reservationGuestCreateEmailKind(status string) string {
 	}
 }
 
+// reservationRespondBy formats the approval deadline shown in the guest's
+// "request received" email. Only pending requests have one (they are declined
+// automatically when it passes); for a waitlisted guest it is empty and the
+// template uses its wording without a deadline.
+func reservationRespondBy(reservation *database.TableReservation, timezone, language string) string {
+	if reservation.Status != "pending" {
+		return ""
+	}
+	deadline := services.ReservationApprovalDeadline(reservation.CreatedAt, reservation.ReservationTime)
+	date, clock := services.FormatReservationEmailDateTime(deadline, timezone, language)
+	return date + " " + clock
+}
+
 // sendReservationCancellationEmail sends cancellation email to customer
 func sendReservationCancellationEmail(reservation *database.TableReservation, business *database.Business) {
 	if emails.EmailServerInstance == nil {

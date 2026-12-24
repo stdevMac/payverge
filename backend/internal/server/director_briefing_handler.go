@@ -9,6 +9,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/analytics"
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/logger"
+	"github.com/stdevmac/payverge/backend/internal/reporting"
 	"github.com/stdevmac/payverge/backend/internal/services/foodcost"
 	"github.com/stdevmac/payverge/backend/internal/services/labor"
 
@@ -143,7 +144,7 @@ func newBriefingProviders(businessID uint, loc *time.Location) briefingProviders
 		},
 		DailyBuckets: func() ([]analyticsBucket, error) {
 			now := time.Now().In(loc)
-			from := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, -27)
+			from := reporting.AddDays(now, -27)
 			series, err := an.GetDailySeries(businessID, from, now)
 			if err != nil || series == nil {
 				if err != nil {
@@ -153,7 +154,7 @@ func newBriefingProviders(businessID uint, loc *time.Location) briefingProviders
 			}
 			buckets := make([]analyticsBucket, 0, len(series.Buckets))
 			for _, b := range series.Buckets {
-				day, perr := time.ParseInLocation("2006-01-02", b.Date, loc)
+				day, perr := reporting.ParseDay(b.Date, loc)
 				if perr != nil {
 					continue
 				}

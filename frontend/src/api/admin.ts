@@ -150,6 +150,11 @@ export const adminUserAPI = {
   close: (userId: number, data: { reason: string; business_id?: number }) =>
     axiosInstance.post(`/admin/users/${userId}/close`, data).then(r => r.data),
 
+  // email_enabled is false when the server only logs mail (EMAIL_PROVIDER=log).
   resetPassword: (userId: number) =>
-    axiosInstance.post(`/admin/users/${userId}/reset-password`).then(r => r.data),
+    axiosInstance
+      .post<{ success: boolean; email_enabled: boolean }>(
+        `/admin/users/${userId}/reset-password`,
+      )
+      .then((r) => r.data),
 };

@@ -16,6 +16,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/emails"
 	"github.com/stdevmac/payverge/backend/internal/events"
 	"github.com/stdevmac/payverge/backend/internal/logger"
+	"github.com/stdevmac/payverge/backend/internal/reporting"
 	"github.com/stdevmac/payverge/backend/internal/services"
 	operational_alerts "github.com/stdevmac/payverge/backend/internal/services/operational_alerts"
 	"github.com/stdevmac/payverge/backend/internal/utils"
@@ -400,7 +401,7 @@ func GetReservations(c *gin.Context) {
 	if startDateStr != "" {
 		// Anchor at business-local midnight, not UTC midnight, so the day
 		// boundary matches the operator's calendar (R3-RS-1).
-		parsedStartDate, err := time.ParseInLocation("2006-01-02", startDateStr, loc)
+		parsedStartDate, err := reporting.ParseDay(startDateStr, loc)
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid start_date format. Use YYYY-MM-DD"})
 			return
@@ -413,14 +414,14 @@ func GetReservations(c *gin.Context) {
 	}
 
 	if endDateStr != "" {
-		parsedEndDate, err := time.ParseInLocation("2006-01-02", endDateStr, loc)
+		parsedEndDate, err := reporting.ParseDay(endDateStr, loc)
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid end_date format. Use YYYY-MM-DD"})
 			return
 		}
 		endDate = parsedEndDate
 		// Set to end of day (in business-local time).
-		endDate = endDate.Add(24 * time.Hour).Add(-1 * time.Second)
+		endDate = reporting.AddDays(endDate, 1).Add(-1 * time.Second)
 	} else {
 		// Default window must cover the whole bookable horizon: guests can
 		// book up to max_advance_days out, and anything past the default end
@@ -988,15 +989,15 @@ func parseReservationDayBounds(startStr, endStr string, loc *time.Location) (tim
 	if loc == nil {
 		loc = time.UTC
 	}
-	startDate, err := time.ParseInLocation("2006-01-02", startStr, loc)
+	startDate, err := reporting.ParseDay(startStr, loc)
 	if err != nil {
 		return time.Time{}, time.Time{}, err
 	}
-	endDate, err := time.ParseInLocation("2006-01-02", endStr, loc)
+	endDate, err := reporting.ParseDay(endStr, loc)
 	if err != nil {
 		return time.Time{}, time.Time{}, err
 	}
-	endDate = endDate.Add(24 * time.Hour).Add(-1 * time.Second)
+	endDate = reporting.AddDays(endDate, 1).Add(-1 * time.Second)
 	return startDate.UTC(), endDate.UTC(), nil
 }
 
@@ -1135,13 +1136,12 @@ func CreatePublicReservation(c *gin.Context) {
 		language := services.ResolveReservationEmailLanguage(reservation, business)
 		detailsURL := services.BuildReservationDetailsURL(config.FrontendBaseURL(), reservation.ConfirmationCode, language)
 		// Guests no longer get a confirm link — approval belongs to the
-		// business. Pending/waitlist requests instead tell the guest when
-		// they'll hear back by (never a false "confirmed" email).
+		// business. Pending requests instead tell the guest when they'll hear
+		// back by; waitlist requests carry no deadline (and neither gets a
+		// false "confirmed" email).
 		cancelURL := services.BuildReservationCancellationURL(config.FrontendBaseURL(), reservation.ConfirmationCode, language)
 		reservationDate, reservationTime := services.FormatReservationEmailDateTime(reservation.ReservationTime, business.Timezone, language)
-		approvalDeadline := services.ReservationApprovalDeadline(reservation.CreatedAt, reservation.ReservationTime)
-		respondByDate, respondByTime := services.FormatReservationEmailDateTime(approvalDeadline, business.Timezone, language)
-		respondByFull := respondByDate + " " + respondByTime
+		respondByFull := reservationRespondBy(reservation, business.Timezone, language)
 		emailKind := reservationGuestCreateEmailKind(reservation.Status)
 
 		// The address was typed by an anonymous guest, so the send is stamped

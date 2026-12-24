@@ -105,7 +105,12 @@ export default function ReorderListModal({
                   subtitle=""
                 />
               ) : (
-                <div className="overflow-x-auto rounded-xl border border-warm-200">
+                <div
+                  role="region"
+                  aria-label={t("reorder.title")}
+                  tabIndex={0}
+                  className="overflow-x-auto rounded-xl border border-warm-200"
+                >
                   <table className="min-w-full text-sm">
                     <thead className="bg-warm-50 text-left text-xs font-semibold uppercase tracking-wide text-ink-600">
                       <tr>

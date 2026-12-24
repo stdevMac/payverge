@@ -107,21 +107,47 @@ it("seeds channel from destination label when present", () => {
   );
 });
 
-it("keeps a failed confirmation open with an explicit retry", () => {
-  const onRetry = jest.fn();
+it("retries a failed confirmation with the channel the operator typed", () => {
+  const onConfirmPublished = jest.fn();
   render(
     <ExportOutcomeDialog
       handoff={handoff}
       onNotYet={() => {}}
-      onConfirmPublished={() => {}}
+      onConfirmPublished={onConfirmPublished}
       error="record failed"
-      onRetry={onRetry}
       t={t}
     />,
   );
   expect(screen.getByRole("alert")).toHaveTextContent("outcome.error");
+  fireEvent.change(screen.getByTestId("outcome-posted-channel"), {
+    target: { value: "WhatsApp group" },
+  });
   fireEvent.click(screen.getByRole("button", { name: "outcome.retry" }));
-  expect(onRetry).toHaveBeenCalledTimes(1);
+  expect(onConfirmPublished).toHaveBeenCalledWith(
+    expect.objectContaining({ postedChannel: "WhatsApp group" }),
+  );
+});
+
+it("offers review instead of publishing while the owner has not approved", () => {
+  const onConfirmPublished = jest.fn();
+  const onMarkReady = jest.fn();
+  render(
+    <ExportOutcomeDialog
+      handoff={handoff}
+      onNotYet={() => {}}
+      onConfirmPublished={onConfirmPublished}
+      needsApproval
+      onMarkReady={onMarkReady}
+      t={t}
+    />,
+  );
+  expect(screen.getByText("outcome.approvalBody")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "outcome.confirmPublished" }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "handoff.markReady" }));
+  expect(onMarkReady).toHaveBeenCalledWith(handoff);
+  expect(onConfirmPublished).not.toHaveBeenCalled();
 });
 
 it("has a visible accessible name and focuses the published decision", async () => {

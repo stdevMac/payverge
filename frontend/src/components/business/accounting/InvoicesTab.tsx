@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Download, FileText, Plus, Search } from "lucide-react";
 import { Input } from "@nextui-org/react";
+import toast from "react-hot-toast";
 import type { Locale } from "@/i18n/localeRegistry";
 import {
   getSettings,
@@ -17,6 +18,7 @@ import { RECEIPTS_CSV_COLUMNS } from "@/utils/csvColumnManifests/receipts";
 import {
   useReceipts,
   useResendReceipt,
+  useRetryReceipt,
 } from "@/hooks/accounting/useAccountingQueries";
 import { useDebouncedValue } from "@/components/admin/primitives";
 import { formatMoney } from "@/components/business/accounting/format";
@@ -29,6 +31,7 @@ import DataTable, { type DataTableColumn } from "../shared/DataTable";
 import RowActionsMenu, { type RowActionItem } from "../shared/RowActionsMenu";
 import SegmentedTabs from "../shared/SegmentedTabs";
 import FiscalDashboard from "../fiscal/FiscalDashboard";
+import { useReceiptPdf } from "../fiscal/useReceiptPdf";
 import {
   displayReceiptType,
   isArgentinaLetterType,
@@ -37,6 +40,7 @@ import {
 } from "../fiscal/receiptTypes";
 import IssueInvoiceDrawer from "./IssueInvoiceDrawer";
 import ReceiptDetailDrawer from "./ReceiptDetailDrawer";
+import { accountingActionError } from "./periodLockErrors";
 import StatusBadge, { type StatusTone } from "./StatusBadge";
 import {
   accountingPanelClass,
@@ -65,6 +69,10 @@ export type InvoicesTabProps = {
   currency: string;
   /** When false, hide Issue / resend / credit / retry write controls. */
   canWrite?: boolean;
+  /** fiscal:issue, fiscal:write and fiscal:retry. Each defaults to canWrite. */
+  canIssue?: boolean;
+  canResend?: boolean;
+  canRetry?: boolean;
   /** Owner-gated credit notes (fiscal:credit). Defaults to canWrite. */
   canManageSensitive?: boolean;
   businessTimezone?: string | null;
@@ -260,6 +268,9 @@ export default function InvoicesTab({
   locale,
   currency,
   canWrite = true,
+  canIssue = canWrite,
+  canResend = canWrite,
+  canRetry = canWrite,
   canManageSensitive,
   businessTimezone = null,
   initialFilter,
@@ -371,6 +382,11 @@ export default function InvoicesTab({
   const attentionCount = attentionProbe.data?.total ?? 0;
 
   const resendMutation = useResendReceipt(businessId);
+  const retryMutation = useRetryReceipt(businessId);
+  const pdf = useReceiptPdf(businessId, {
+    downloadFailed: t("invoices.feedback.pdfFailed"),
+    printFailed: t("invoices.feedback.printFailed"),
+  });
 
   const receipts = useMemo(() => data?.receipts ?? [], [data?.receipts]);
   const total = data?.total ?? 0;
@@ -424,36 +440,61 @@ export default function InvoicesTab({
     } catch (error) {
       // Never download a partially fetched range as if it were complete.
       console.error("Invoices CSV export failed", error);
+      toast.error(
+        accountingActionError(
+          error,
+          locale,
+          t,
+          t("invoices.feedback.exportFailed"),
+        ),
+      );
     } finally {
       setExporting(false);
     }
-  }, [exporting, filterParams, businessId, start, end, t, fiscalCountry]);
+  }, [exporting, filterParams, businessId, start, end, t, fiscalCountry, locale]);
 
   const openDetail = useCallback((row: ReceiptRow) => {
     setSelectedReceiptCache(row);
     setSelectedReceiptId(row.id);
   }, []);
 
-  const openPdf = useCallback((row: ReceiptRow) => {
-    if (!row.pdf_path) return;
-    window.open(row.pdf_path, "_blank", "noopener,noreferrer");
-  }, []);
+  const resendReceipt = useCallback(
+    (row: ReceiptRow) => {
+      if (resendMutation.isPending) return;
+      resendMutation.mutate(row.id, {
+        onSuccess: () => toast.success(t("invoices.feedback.resendQueued")),
+        onError: (err) =>
+          toast.error(
+            accountingActionError(
+              err,
+              locale,
+              t,
+              t("invoices.feedback.resendFailed"),
+            ),
+          ),
+      });
+    },
+    [resendMutation, locale, t],
+  );
 
-  const printPdf = useCallback((row: ReceiptRow) => {
-    if (!row.pdf_path) return;
-    const w = window.open(row.pdf_path, "_blank", "noopener,noreferrer");
-    if (!w) return;
-    const tryPrint = () => {
-      try {
-        w.focus();
-        w.print();
-      } catch {
-        // Cross-origin PDF viewers may block print(); opening the tab is enough.
-      }
-    };
-    // Give the PDF viewer a moment to load before invoking print.
-    window.setTimeout(tryPrint, 500);
-  }, []);
+  const retryReceipt = useCallback(
+    (row: ReceiptRow) => {
+      if (retryMutation.isPending) return;
+      retryMutation.mutate(row.id, {
+        onSuccess: () => toast.success(t("invoices.feedback.retryQueued")),
+        onError: (err) =>
+          toast.error(
+            accountingActionError(
+              err,
+              locale,
+              t,
+              t("invoices.feedback.retryFailed"),
+            ),
+          ),
+      });
+    },
+    [retryMutation, locale, t],
+  );
 
   const handleRowAction = useCallback(
     (key: string, row: ReceiptRow) => {
@@ -462,20 +503,24 @@ export default function InvoicesTab({
         return;
       }
       if (key === "pdf" && row.pdf_path) {
-        openPdf(row);
+        void pdf.download(row);
         return;
       }
       if (key === "print" && row.pdf_path) {
-        printPdf(row);
+        void pdf.print(row);
         return;
       }
-      if (key === "resend" && canWrite && row.status === "authorized") {
-        resendMutation.mutate(row.id);
+      if (key === "resend" && canResend && row.status === "authorized") {
+        resendReceipt(row);
         return;
       }
-      if (key === "retry" && canWrite && row.needs_attention) {
-        // Task 23 owns per-channel delivery retry in the detail drawer.
-        openDetail(row);
+      if (key === "retry" && canRetry) {
+        if (row.status === "failed_retryable") {
+          retryReceipt(row);
+        } else {
+          // Failed deliveries are retried per channel in the detail drawer.
+          openDetail(row);
+        }
         return;
       }
       if (
@@ -488,7 +533,15 @@ export default function InvoicesTab({
         openDetail(row);
       }
     },
-    [canWrite, sensitive, resendMutation, openDetail, openPdf, printPdf],
+    [
+      canResend,
+      canRetry,
+      sensitive,
+      resendReceipt,
+      retryReceipt,
+      openDetail,
+      pdf,
+    ],
   );
 
   const menuItemsFor = useCallback(
@@ -497,14 +550,36 @@ export default function InvoicesTab({
         { key: "view", label: t("invoices.menu.view") },
       ];
       if (row.pdf_path) {
-        items.push({ key: "pdf", label: t("invoices.menu.downloadPdf") });
-        items.push({ key: "print", label: t("invoices.menu.print") });
+        items.push({
+          key: "pdf",
+          label: t("invoices.menu.downloadPdf"),
+          disabled: pdf.busy,
+        });
+        items.push({
+          key: "print",
+          label: t("invoices.menu.print"),
+          disabled: pdf.busy,
+        });
       }
-      if (canWrite && row.status === "authorized") {
-        items.push({ key: "resend", label: t("invoices.menu.resend") });
+      if (canResend && row.status === "authorized") {
+        items.push({
+          key: "resend",
+          label: t("invoices.menu.resend"),
+          disabled: resendMutation.isPending,
+        });
       }
-      if (canWrite && row.needs_attention) {
-        items.push({ key: "retry", label: t("invoices.menu.retry") });
+      // Only offer Retry when it can do something: re-issue a retryable
+      // failure, or re-queue a delivery that gave up.
+      if (
+        canRetry &&
+        (row.status === "failed_retryable" ||
+          (row.delivery ?? []).some((badge) => badge.status === "dead"))
+      ) {
+        items.push({
+          key: "retry",
+          label: t("invoices.menu.retry"),
+          disabled: retryMutation.isPending,
+        });
       }
       if (
         sensitive &&
@@ -519,7 +594,15 @@ export default function InvoicesTab({
       }
       return items;
     },
-    [canWrite, sensitive, t],
+    [
+      canResend,
+      canRetry,
+      sensitive,
+      t,
+      pdf.busy,
+      resendMutation.isPending,
+      retryMutation.isPending,
+    ],
   );
 
   const columns: DataTableColumn<ReceiptRow>[] = useMemo(
@@ -684,7 +767,7 @@ export default function InvoicesTab({
               <Download className="h-4 w-4" aria-hidden />
               {t("invoices.exportCsv")}
             </button>
-            {canWrite ? (
+            {canIssue ? (
               <button
                 type="button"
                 className={accountingPrimaryButtonClass}
@@ -827,7 +910,8 @@ export default function InvoicesTab({
         businessId={businessId}
         locale={locale}
         currency={currency}
-        canWrite={canWrite}
+        canResend={canResend}
+        canRetry={canRetry}
         canManageSensitive={sensitive}
         businessTimezone={businessTimezone}
         onClose={closeDetail}

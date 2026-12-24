@@ -66,6 +66,7 @@
     "loading": "Loading print jobs…",
     "emptyTitle": "No print jobs yet",
     "emptyBody": "Test prints and paid-bill receipts will show up here.",
+    "loadError": "Could not load print jobs: {error}",
     "jobLabel": "Job #{id} · {kind}",
     "jobLabelShort": "#{id} · {kind}",
     "tableWord": "Table",
@@ -77,7 +78,7 @@
     "unassignedPrinter": "No printer assigned",
     "needsPrinter": "Needs printer",
     "unassignedRecoveryHint": "A printer is available — assign this job so it can print.",
-    "unassignedAddPrinterHint": "No bill printer is enabled. Add one, then assign this job.",
+    "unassignedAddPrinterHint": "No enabled printer handles this kind of job. Add one, then assign this job.",
     "assignPrinter": "Assign printer",
     "addPrinterCta": "Add printer",
     "cancel": "Cancel job",
@@ -109,6 +110,7 @@
     "nameLabel": "Printer name",
     "roleLabel": "Role",
     "roleBillReceipt": "Bill / Receipt",
+    "roleBarHint": "Separate drink tickets aren't available yet. A bar printer prints the kitchen tickets when there is no kitchen printer.",
     "transportLabel": "Transport",
     "transportBrowser": "Browser (any OS-installed printer)",
     "transportCloudprnt": "CloudPRNT (Star / Epson cloud-poll) — coming soon",
@@ -145,6 +147,11 @@
     "chooseStationTitle": "Choose this browser's printer",
     "chooseStationBody": "Select the physical station this browser should handle. It will never claim another printer's jobs.",
     "stationLoadError": "Could not load browser print stations.",
-    "noBrowserStations": "No active browser printers are configured yet."
+    "noBrowserStations": "No active browser printers are configured yet.",
+    "jobReleased": "Job #{id} is no longer held by this station. The queue continues.",
+    "stationStopped": "Print station stopped. New tickets wait in the queue.",
+    "resumeStation": "Start station",
+    "stopConfirmTitle": "Stop the print station?",
+    "stopConfirmBody": "Tickets for this printer will wait in the queue until a station is started again."
   }
 }

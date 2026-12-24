@@ -12,7 +12,6 @@
     "openItem": "{name} openen",
     "previousImage": "Vorige afbeelding",
     "removeItem": "Verwijder item uit winkelwagen",
-    "addItemToCart": "{name} aan winkelwagen toevoegen",
     "addItemToOrder": "{name} aan bestelling toevoegen",
     "addNamedBundle": "Bundel {name} toevoegen",
     "decreaseItemQuantity": "Aantal {name} verlagen",
@@ -723,7 +722,10 @@
         "viewReservation": "Reservering bekijken",
         "invalidEmail": "Voer een geldig e-mailadres in.",
         "invalidPhone": "Voer een geldig telefoonnummer in.",
-        "fillAllFields": "Vul alle verplichte velden in voordat u doorgaat."
+        "fillAllFields": "Vul alle verplichte velden in voordat u doorgaat.",
+        "availabilityErrorTitle": "Beschikbare tijden konden niet worden geladen",
+        "availabilityErrorDesc": "Er kunnen nog tafels vrij zijn. Probeer het opnieuw.",
+        "availabilityRetry": "Opnieuw proberen"
       }
     },
     "infoTab": "Info",
@@ -895,7 +897,8 @@
     "validation": {
       "emailRequired": "E-mail is verplicht.",
       "emailInvalid": "Voer een geldig e-mailadres in.",
-      "passwordRequired": "Wachtwoord is verplicht."
+      "passwordRequired": "Wachtwoord is verplicht.",
+      "passwordTooLong": "Dat wachtwoord is te lang. Gebruik een korter wachtwoord."
     },
     "login": {
       "title": "Welkom terug",
@@ -912,7 +915,8 @@
       "register": "Maak er een aan",
       "cancel": "Annuleren",
       "errorOccurred": "Er is een fout opgetreden",
-      "joinRewards": "Word lid van het loyaliteitsprogramma van"
+      "joinRewards": "Word lid van het loyaliteitsprogramma van",
+      "forgotPassword": "Wachtwoord vergeten?"
     },
     "register": {
       "title": "Maak een account aan",
@@ -933,6 +937,28 @@
       "cancel": "Annuleren",
       "errorOccurred": "Er is een fout opgetreden",
       "joinRewards": "Word lid van het loyaliteitsprogramma van"
+    },
+    "forgot": {
+      "title": "Stel je wachtwoord opnieuw in",
+      "subtitle": "Vul je e-mailadres in en we sturen je een link om een nieuw wachtwoord te kiezen.",
+      "button": "Link versturen",
+      "backToLogin": "Terug naar inloggen",
+      "sent": "Als er een account bij dit e-mailadres hoort, is er een link onderweg. De link werkt één keer en verloopt na een uur.",
+      "emailOff": "Deze server kan geen e-mail versturen, dus je ontvangt geen link. Je kunt er wel een aanvragen, maar alleen de beheerder van de server kan hem misschien doorgeven: vraag het aan het restaurant.",
+      "sentEmailOff": "Deze server kan geen e-mail versturen, dus er is geen link verstuurd. Vraag het restaurant of de beheerder van de server je een link kan geven.",
+      "registerHint": "Heb je hier al een account of heeft het restaurant je toegevoegd? Stel via e-mail een wachtwoord in."
+    },
+    "reset": {
+      "title": "Kies een nieuw wachtwoord",
+      "subtitle": "Kies een nieuw wachtwoord voor je gastaccount.",
+      "newPassword": "Nieuw wachtwoord",
+      "button": "Nieuw wachtwoord opslaan",
+      "invalidTitle": "Deze link werkt niet meer",
+      "invalidBody": "Links werken één keer en verlopen na een uur. Open het inlogformulier op de pagina van het restaurant en vraag een nieuwe link aan.",
+      "doneTitle": "Wachtwoord opgeslagen",
+      "doneBody": "Je bent op alle apparaten uitgelogd. Ga terug naar de pagina van het restaurant en log in met je nieuwe wachtwoord.",
+      "home": "Naar de startpagina",
+      "signOutPartial": "Je nieuwe wachtwoord is opgeslagen, maar sommige apparaten zijn mogelijk nog ingelogd. Log opnieuw in en neem contact op met het restaurant als je activiteit ziet die je niet herkent."
     }
   },
   "customerProfile": {
@@ -972,7 +998,8 @@
     "updateError": "Wijzigingen konden niet worden opgeslagen. Probeer het opnieuw.",
     "updateSuccess": "Profiel bijgewerkt",
     "visits": "Bezoeken",
-    "wallet": "Wallet"
+    "wallet": "Wallet",
+    "signOut": "Afmelden"
   },
   "deliveryTracking": {
     "autoRefreshActive": "Automatisch vernieuwen…",
@@ -1107,7 +1134,7 @@
     "addToCartWithPrice": "{quantity} toevoegen aan winkelwagen - {price}",
     "addToCartWithQuantity": "{quantity} toevoegen aan winkelwagen",
     "added": "Toegevoegd",
-    "additionalApprovalWarning": "Items toegevoegd aan rekening, maar verzenden ter goedkeuring mislukt. Informeer het personeel.",
+    "additionalApprovalWarning": "We konden niet bevestigen dat de extra items zijn ontvangen. Vraag het personeel voordat u opnieuw bestelt.",
     "additionalItemsSubmitted": "Extra items zijn naar de keuken gestuurd voor goedkeuring. Controleer je rekening voor updates.",
     "allItems": "Alle items",
     "allergenInformation": "Allergene informatie",
@@ -1212,7 +1239,7 @@
       "badge": "Aanbieding"
     },
     "optionsAndAddons": "Opties en extra's",
-    "orderApprovalWarning": "Bestelling geplaatst, maar verzenden ter goedkeuring mislukt. Informeer het personeel.",
+    "orderApprovalWarning": "We konden niet bevestigen dat uw bestelling is ontvangen. Vraag het personeel voordat u opnieuw bestelt.",
     "orderInstructions": "Voeg items toe aan je winkelwagen en klik vervolgens op het winkelwagenpictogram om te bestellen. De bestelling wordt naar het personeel gestuurd voor goedkeuring.",
     "orderPlaced": "Bestelling geplaatst!",
     "orderPlacedDescription": "Je bestelling is naar de keuken gestuurd",
@@ -1278,6 +1305,7 @@
     },
     "yourOrder": "Bestelling",
     "orderErrorBillClosed": "Uw bestelling is niet geplaatst — deze rekening is niet langer open. Vraag het personeel om hulp.",
+    "orderErrorPaymentInProgress": "Uw bestelling is niet geplaatst — deze rekening wordt op dit moment betaald. Probeer het over een paar minuten opnieuw of vraag het personeel.",
     "orderErrorItemUnavailable": "{name} is niet langer beschikbaar. Verwijder het uit uw winkelwagen en probeer het opnieuw.",
     "orderErrorItemUnavailableGeneric": "Een item in uw winkelwagen is niet langer beschikbaar. Controleer uw winkelwagen en probeer het opnieuw.",
     "orderErrorOptionNotFound": "Een van de geselecteerde opties is niet langer beschikbaar. Verwijder deze en probeer het opnieuw.",
@@ -1346,9 +1374,7 @@
     "profile": "Profiel",
     "settings": "Instellingen",
     "table": "Tafel",
-    "viewDetails": "Bekijk details",
-    "billWithSummary": "Rekening, {count} items, {amount} openstaand",
-    "billWithSummaryOne": "Rekening, 1 item, {amount} openstaand"
+    "viewDetails": "Bekijk details"
   },
   "notifications": {
     "billUpdate": {
@@ -1401,6 +1427,9 @@
       "payAtCounter": "Betalen aan de kassa"
     },
     "errors": {
+      "amountNotRepresentable": "Dit bedrag kan niet online worden betaald omdat deze valuta geen centen heeft. Kies een fooi zonder decimalen of betaal bij het personeel.",
+      "rateLimited": "Er zijn op dit moment te veel betaalpogingen. Wacht ongeveer 10 seconden en probeer het opnieuw.",
+      "onlineCheckoutInProgress": "Iemand aan je tafel is online aan het betalen. Probeer het over ongeveer 5 minuten opnieuw of vraag het personeel.",
       "generic": "Er is iets misgegaan. Probeer het opnieuw.",
       "awaitingConfirmations": "Uw betaling wordt op het netwerk bevestigd. Even geduld.",
       "paymentFailed": "De betaling kon niet worden voltooid. Probeer het opnieuw.",
@@ -1474,7 +1503,16 @@
     "connectedWallet": "Verbonden wallet",
     "network": "Netwerk",
     "exactUsdcAmount": "Exact USDC-bedrag",
-    "exactUsdcHint": "De laatste cijfers van dit bedrag koppelen je overboeking aan deze rekening."
+    "exactUsdcHint": "De laatste cijfers van dit bedrag koppelen je overboeking aan deze rekening.",
+    "transferUnconfirmedTitle": "Overboeking nog niet bevestigd",
+    "transferUnconfirmedBody": "Je hebt deze overboeking verstuurd, maar we konden die nog niet op het netwerk bevestigen. Betaal niet opnieuw. Controleer het zo nog eens of laat het personeel de transactiehash zien.",
+    "checkAgain": "Opnieuw controleren",
+    "checkingTransfer": "We controleren je overboeking op het netwerk. Dit kan enkele minuten duren. Betaal niet opnieuw.",
+    "transferNeedsStaffTitle": "Laat dit aan het personeel zien",
+    "transferNeedsStaffBody": "We konden deze overboeking niet automatisch aan de rekening toevoegen. Laat het personeel de transactiehash hieronder zien. Betaal niet opnieuw.",
+    "noBrowserWallet": "Er is geen wallet gevonden in deze browser. Open deze pagina in de browser van je wallet-app of kies een andere betaalmethode.",
+    "walletConnectRejected": "De verbinding met de wallet is geweigerd. Probeer het opnieuw wanneer je klaar bent.",
+    "walletConnectFailed": "Kan geen verbinding maken met je wallet. Probeer het opnieuw."
   },
   "paymentStatus": {
     "cancelledBody": "Je {method}-betaling is geannuleerd.",
@@ -1539,6 +1577,8 @@
     "emailMyReceipt": "Stuur me deze bon per e-mail",
     "emailPlaceholder": "you@example.com",
     "emailSent": "Bon verzonden. Controleer je inbox.",
+    "emailNotOnBill": "Dit e-mailadres hoort niet bij deze rekening. Download de bon of vraag het personeel.",
+    "emailLimit": "De limiet voor bonnen per e-mail is bereikt. Download de bon of probeer het later opnieuw.",
     "emailFailed": "Kon de bon niet verzenden. Probeer het opnieuw.",
     "emailInvalid": "Voer een geldig e-mailadres in."
   },

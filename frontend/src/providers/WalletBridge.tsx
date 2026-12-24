@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
-import { useAccount, useChainId, useSignMessage } from "wagmi";
+import { useCallback, useEffect } from "react";
+import { useAccount, useChainId, useConnect, useSignMessage } from "wagmi";
 import { publishWalletBridge, resetWalletBridge } from "./walletBridgeStore";
 
 /**
@@ -17,17 +17,33 @@ export function WalletBridge(): null {
   const { address, isConnected, status } = useAccount();
   const chainId = useChainId();
   const { signMessageAsync } = useSignMessage();
+  const { connectors, connectAsync } = useConnect();
+  const connectWallet = useCallback(async () => {
+    const connector =
+      connectors.find((candidate) => candidate.name !== "Injected") ??
+      connectors[0];
+    const { accounts, chainId: connectedChainId } = await connectAsync({
+      connector,
+    });
+    return { address: accounts[0], chainId: connectedChainId };
+  }, [connectors, connectAsync]);
   const settling = status === "reconnecting" || status === "connecting";
 
   useEffect(() => {
     if (settling) {
-      resetWalletBridge();
+      resetWalletBridge(connectWallet);
       return;
     }
-    publishWalletBridge({ address, isConnected, chainId, signMessageAsync });
-  }, [settling, address, isConnected, chainId, signMessageAsync]);
+    publishWalletBridge({
+      address,
+      isConnected,
+      chainId,
+      signMessageAsync,
+      connectWallet,
+    });
+  }, [settling, address, isConnected, chainId, signMessageAsync, connectWallet]);
 
-  useEffect(() => resetWalletBridge, []);
+  useEffect(() => () => resetWalletBridge(), []);
 
   return null;
 }

@@ -12,6 +12,8 @@ type FloorAction =
 export interface SeatTableRequest {
   party_size?: number;
   reservation_id?: number;
+  /** Seat a new party even if a booking on the table is due now. */
+  walk_in?: boolean;
   notes?: string;
 }
 
@@ -51,7 +53,10 @@ export interface MergeTableResponse {
   to_table_id: number;
 }
 
-/** Seat a walk-in or check in the table's next assigned reservation. */
+/**
+ * Seat a walk-in or check in a reservation. With neither `reservation_id` nor
+ * `walk_in`, the server checks in the table's booking if one is due now.
+ */
 export async function seatTable(
   businessId: number,
   tableId: number,

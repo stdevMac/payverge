@@ -158,7 +158,7 @@ export function Footer() {
           {/* Bottom Bar */}
           <div className="pt-8 border-t border-ink-700">
             <div className="flex flex-col md:flex-row justify-between items-center gap-4">
-              <p className="text-sm text-warm-400 font-light">
+              <p className="text-sm text-warm-300 font-light">
                 © {new Date().getFullYear()} {siteName}.{" "}
                 {tString("footer.allRightsReserved")}
               </p>

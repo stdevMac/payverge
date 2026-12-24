@@ -63,6 +63,7 @@ export function LayoutPreviewSvg({
     return (
       <div
         className={`flex h-full w-full items-center justify-center bg-warm-50 ${className}`}
+        role={ariaLabel ? "img" : undefined}
         aria-hidden={ariaLabel ? undefined : true}
         aria-label={ariaLabel}
       >

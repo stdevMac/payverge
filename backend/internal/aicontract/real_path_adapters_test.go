@@ -314,14 +314,6 @@ func runWaiterV2MatrixScenario(scenario Scenario) (ScenarioRunResult, error) {
 			scenario.Input = input
 		}
 		categories := waiterMatrixLongCategories()
-		for left, right := 0, len(categories)-1; left < right; left, right = left+1, right-1 {
-			categories[left], categories[right] = categories[right], categories[left]
-		}
-		for index := range categories {
-			for left, right := 0, len(categories[index].Items)-1; left < right; left, right = left+1, right-1 {
-				categories[index].Items[left], categories[index].Items[right] = categories[index].Items[right], categories[index].Items[left]
-			}
-		}
 		response, _, err := waiterMatrixFinalize(scenario, "contract_waiter_long_menu", categories, nil, "")
 		if err != nil {
 			return ScenarioRunResult{}, err

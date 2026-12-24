@@ -137,8 +137,36 @@ describe("AdminDemoPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Verify/i }));
     await waitFor(() => expect(mockVerify).toHaveBeenCalledTimes(1));
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: /Reset/i }));
+  it("resets only after confirmation and locks the other actions meanwhile", async () => {
+    mockReset.mockReturnValue(new Promise(() => undefined));
+    render(<AdminDemoPage />);
+    await screen.findByText("Demo Center");
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    const confirm = await screen.findByRole("button", { name: "Confirm Reset" });
+    expect(mockReset).not.toHaveBeenCalled();
+
+    fireEvent.click(confirm);
     await waitFor(() => expect(mockReset).toHaveBeenCalledTimes(1));
+    expect(
+      screen.getByRole("button", { name: /Ensure/, hidden: true }),
+    ).toBeDisabled();
+  });
+
+  it("shows why seeding failed", async () => {
+    mockGet.mockResolvedValue({
+      ...summary,
+      instance: {
+        ...summary.instance,
+        status: "failed",
+        last_error: "menu seed: duplicate slug",
+      },
+    });
+    render(<AdminDemoPage />);
+    expect(
+      await screen.findByText("menu seed: duplicate slug"),
+    ).toBeInTheDocument();
   });
 });

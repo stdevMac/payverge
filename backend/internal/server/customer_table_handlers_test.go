@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -333,6 +334,41 @@ func TestCustomerTableCheckInConnectsCustomerAndAttachesOpenBill(t *testing.T) {
 	var connection database.CustomerBusiness
 	require.NoError(t, db.Where("customer_id = ? AND business_id = ?", customer.ID, business.ID).First(&connection).Error)
 	require.True(t, connection.IsActive)
+	require.False(t, connection.OptInMarketing, "a check-in is not marketing consent")
+}
+
+func TestCustomerTableCheckInOmitsStaffNotesAndTags(t *testing.T) {
+	db := setupServerTestDB(t)
+	customer := createTestCustomer(t, db, "noted-diner@example.com")
+	business := createTestBusiness(t, db)
+	createTestTable(t, db, business.ID, "T-CHECKIN-NOTES")
+	require.NoError(t, db.Create(&database.CustomerBusiness{
+		CustomerID:    customer.ID,
+		BusinessID:    business.ID,
+		FirstVisitAt:  time.Now(),
+		LoyaltyPoints: 40,
+		Notes:         "staff-only remark",
+		Tags:          `["difficult"]`,
+		IsActive:      true,
+	}).Error)
+
+	router := gin.New()
+	router.POST("/customer/table/:code/check-in", CustomerAuthenticationMiddleware(), CheckInCustomerToTable)
+
+	req := httptest.NewRequest(http.MethodPost, "/customer/table/T-CHECKIN-NOTES/check-in", nil)
+	req.AddCookie(&http.Cookie{Name: "customer_token", Value: createCustomerTokenForTest(t, customer.ID)})
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var body struct {
+		CustomerBusiness map[string]any `json:"customer_business"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	require.EqualValues(t, 40, body.CustomerBusiness["loyalty_points"])
+	require.NotContains(t, body.CustomerBusiness, "notes")
+	require.NotContains(t, body.CustomerBusiness, "tags")
+	require.NotContains(t, w.Body.String(), "staff-only remark")
 }
 
 func TestCustomerTableCheckInUsesNarrowLookupShape(t *testing.T) {
@@ -401,8 +437,8 @@ func TestCustomerTableCheckInReactivatesInactiveConnection(t *testing.T) {
 	var reactivated database.CustomerBusiness
 	require.NoError(t, db.First(&reactivated, connection.ID).Error)
 	require.True(t, reactivated.IsActive)
-	require.True(t, reactivated.OptInMarketing)
-	require.True(t, reactivated.OptInEmail)
+	require.False(t, reactivated.OptInMarketing, "a check-in is not marketing consent")
+	require.False(t, reactivated.OptInEmail, "a withdrawn email opt-in must survive reactivation")
 	require.Equal(t, 75, reactivated.LoyaltyPoints)
 	require.InDelta(t, 82.25, reactivated.TotalSpent, 0.001)
 	require.Equal(t, 3, reactivated.VisitCount)

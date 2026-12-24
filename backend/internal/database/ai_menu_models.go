@@ -235,7 +235,8 @@ const DefaultMenuExtractionClaimLease = 10 * time.Minute
 
 // ClaimMenuExtractionJob atomically claims a job for processing. Exactly one
 // concurrent caller receives Claimed=true. Fresh processing/completed rows are
-// returned without a claim. Stale processing (claimed_at older than lease) is
+// returned without a claim, and so is a failed row whose scheduled retry is not
+// due yet. Stale processing (claimed_at older than lease) is
 // re-claimable and increments attempt_count.
 func ClaimMenuExtractionJob(id uint, claimToken string, now time.Time, lease time.Duration) (MenuExtractionClaim, error) {
 	if db == nil {
@@ -253,12 +254,13 @@ func ClaimMenuExtractionJob(id uint, claimToken string, now time.Time, lease tim
 	result := db.Model(&MenuExtractionJob{}).
 		Where("id = ?", id).
 		Where(
-			"(status IN ? OR (status = ? AND (claimed_at IS NULL OR claimed_at < ?)))",
+			"(status IN ? OR (status = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR (status = ? AND (claimed_at IS NULL OR claimed_at < ?)))",
 			[]MenuExtractionStatus{
 				ExtractionStatusPending,
 				ExtractionStatusUploading,
-				ExtractionStatusFailed,
 			},
+			ExtractionStatusFailed,
+			now,
 			ExtractionStatusProcessing,
 			staleBefore,
 		).
@@ -348,10 +350,29 @@ func ReleaseMenuExtractionJob(id uint, claimToken string, now time.Time) (bool, 
 	return result.RowsAffected == 1, nil
 }
 
-// ListMenuExtractionJobsNeedingWork returns job IDs that should be enqueued at
-// startup or by a recovery sweep: pending/uploading, failed with due retry, or
-// stale processing. Bounded by limit.
+// MenuExtractionRecoveryWindow is how long after creation an unfinished import
+// is still worth resuming on its own. Older rows belong to uploads the owner
+// has abandoned, and running them would spend AI calls for nobody.
+const MenuExtractionRecoveryWindow = 24 * time.Hour
+
+const menuExtractionRetryDueSQL = `(status = ? AND next_attempt_at IS NOT NULL AND next_attempt_at <= ? AND created_at >= ?) OR (status = ? AND (claimed_at IS NULL OR claimed_at < ?))`
+
+// ListMenuExtractionJobsNeedingWork returns job IDs to enqueue at startup:
+// stale processing, failed with a due retry, and recent pending/uploading, in
+// that order. A failed row without next_attempt_at has used all its attempts
+// and is never listed. Bounded by limit.
 func ListMenuExtractionJobsNeedingWork(now time.Time, lease time.Duration, limit int) ([]uint, error) {
+	return listMenuExtractionJobs(now, lease, limit, true)
+}
+
+// ListMenuExtractionRetriesDue returns failed jobs whose scheduled retry is due
+// and jobs whose claim went stale. It leaves out pending and uploading rows,
+// which may still be receiving pages, so it is safe to call periodically.
+func ListMenuExtractionRetriesDue(now time.Time, lease time.Duration, limit int) ([]uint, error) {
+	return listMenuExtractionJobs(now, lease, limit, false)
+}
+
+func listMenuExtractionJobs(now time.Time, lease time.Duration, limit int, includePending bool) ([]uint, error) {
 	if db == nil {
 		return nil, gorm.ErrInvalidDB
 	}
@@ -361,19 +382,28 @@ func ListMenuExtractionJobsNeedingWork(now time.Time, lease time.Duration, limit
 	if limit <= 0 {
 		limit = 100
 	}
-	staleBefore := now.Add(-lease)
+	oldest := now.Add(-MenuExtractionRecoveryWindow)
+	query := db.Model(&MenuExtractionJob{}).
+		Where(menuExtractionRetryDueSQL, ExtractionStatusFailed, now, oldest, ExtractionStatusProcessing, now.Add(-lease))
+	if includePending {
+		query = query.Or("status IN ? AND created_at >= ?",
+			[]MenuExtractionStatus{ExtractionStatusPending, ExtractionStatusUploading}, oldest)
+	}
 	var ids []uint
-	err := db.Model(&MenuExtractionJob{}).
-		Where(
-			`status IN ? OR (status = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR (status = ? AND (claimed_at IS NULL OR claimed_at < ?))`,
-			[]MenuExtractionStatus{ExtractionStatusPending, ExtractionStatusUploading},
-			ExtractionStatusFailed,
-			now,
-			ExtractionStatusProcessing,
-			staleBefore,
-		).
-		Order("id ASC").
+	err := query.
+		Order("CASE status WHEN 'processing' THEN 0 WHEN 'failed' THEN 1 ELSE 2 END, id ASC").
 		Limit(limit).
 		Pluck("id", &ids).Error
 	return ids, err
+}
+
+// ClearMenuExtractionBackoff makes a failed job claimable at once. The process
+// endpoint uses it when the owner asks for a retry before the scheduled one.
+func ClearMenuExtractionBackoff(id uint) error {
+	if db == nil {
+		return gorm.ErrInvalidDB
+	}
+	return db.Model(&MenuExtractionJob{}).
+		Where("id = ? AND status = ?", id, ExtractionStatusFailed).
+		Update("next_attempt_at", nil).Error
 }

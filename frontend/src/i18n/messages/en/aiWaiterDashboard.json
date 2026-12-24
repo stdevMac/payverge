@@ -19,7 +19,7 @@
   },
   "businessPageRedirect": {
     "title": "Enable Business Page",
-    "description": "To use AI Waiter, you must first enable your Business Page. Go to Business Page settings now?",
+    "description": "AI Waiter is now on for QR and table chat. To also offer it on your Business Page, enable that page first. Go to Business Page settings now?",
     "cancel": "Not now",
     "confirm": "Open settings"
   },

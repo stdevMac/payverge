@@ -20,6 +20,7 @@ func TestAdminBusinessDetailUsesRecognizedLedgerForRecentRevenue(t *testing.T) {
 	require.NoError(t, gormDB.AutoMigrate(&database.Order{}, &database.AdminAction{}))
 
 	business := createAccountingHandlerBusiness(t, "0xAdminDetailOwner")
+	require.NoError(t, gormDB.Model(business).Update("default_currency", "ARS").Error)
 	now := time.Now()
 	confirmedAt := now.Add(-2 * time.Hour)
 	olderConfirmedAt := now.AddDate(0, 0, -40)
@@ -64,6 +65,7 @@ func TestAdminBusinessDetailUsesRecognizedLedgerForRecentRevenue(t *testing.T) {
 	assert.Equal(t, int64(1), response.Activity.RecentPaymentCount)
 	assert.InDelta(t, 10.0, response.Activity.TotalRevenue, 0.01)
 	assert.InDelta(t, 2.0, response.Activity.TotalTips, 0.01)
+	assert.Equal(t, "ARS", response.Activity.Currency)
 }
 
 func TestAdminBusinessDetailProjectsWithoutSecrets(t *testing.T) {

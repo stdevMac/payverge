@@ -318,7 +318,7 @@ export default function KioskClockIn({ businessId, onClose }: KioskClockInProps)
                     {s.name}
                   </span>
                   {s.on_clock ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs text-emerald-600">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-emerald-700">
                       <span className="h-2 w-2 rounded-full bg-emerald-500" />
                       {t("since").replace("{time}", fmtTime(s.clock_in_at))}
                     </span>

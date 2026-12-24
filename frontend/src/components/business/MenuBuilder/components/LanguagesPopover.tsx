@@ -20,6 +20,7 @@ import {
   languageDraftsDiffer,
   type LanguageDraft,
 } from "../../../../utils/businessLanguages";
+import { formatControlName } from "@/components/ui/namedControl";
 
 interface LanguagesPopoverProps {
   tString: (key: string) => string;
@@ -131,7 +132,10 @@ export function LanguagesPopover({
                     was clipping the count to the inside of the icon square. */}
           <button
             type="button"
-            aria-label={tString("header.languagesAria")}
+            aria-label={formatControlName(
+              tString("header.languagesAria"),
+              activeLanguageCount > 1 ? String(activeLanguageCount) : "",
+            )}
             className={"relative " + btnGhostIcon}
           >
             <Globe className="w-4 h-4" />

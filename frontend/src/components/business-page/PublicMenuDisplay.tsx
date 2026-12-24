@@ -27,6 +27,7 @@ import { CurrencyPrice } from "@/components/common/CurrencyConverter";
 import {
   formatConvertedGuestCurrency,
   normalizeGuestLocale,
+  percentageCharge,
 } from "@/utils/guestCurrencyFormatter";
 import { useGuestConversionRate } from "@/hooks/useGuestConversionRate";
 import { useGuestTranslation } from "@/i18n/GuestTranslationProvider";
@@ -88,6 +89,7 @@ import {
   resolveGuestBundleChildName,
   shouldHideGuestPromoMerchForSearch,
 } from "@/lib/guestPromotionAvailability";
+import { roundDollars } from "@/types/money";
 
 interface PublicMenuDisplayProps {
   customUrl: string;
@@ -508,12 +510,16 @@ export default function PublicMenuDisplay({
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
 
   const cartItemCount = cart.reduce((s, i) => s + i.quantity, 0);
-  const cartSubtotalValue = cart.reduce(
-    (sum, item) =>
-      sum +
-      (item.unit_price + item.options.reduce((s, o) => s + o.price_change, 0)) *
-        item.quantity,
-    0,
+  // Whole cents, so float residue cannot miss an order minimum by a hair.
+  const cartSubtotalValue = roundDollars(
+    cart.reduce(
+      (sum, item) =>
+        sum +
+        (item.unit_price +
+          item.options.reduce((s, o) => s + o.price_change, 0)) *
+          item.quantity,
+      0,
+    ),
   );
 
   // Effective delivery fee against the LIVE cart subtotal (DLV-GUEST-3): the
@@ -528,15 +534,18 @@ export default function PublicMenuDisplay({
       : fulfillmentContext.quote.delivery_fee
     : 0;
 
-  const normalizedCartSubtotal = Math.round(cartSubtotalValue * 100) / 100;
-  const cartTaxAmount =
-    taxRate > 0 ? Math.round(normalizedCartSubtotal * taxRate) / 100 : 0;
-  const cartServiceFeeAmount =
-    serviceFeeRate > 0
-      ? Math.round(normalizedCartSubtotal * serviceFeeRate) / 100
-      : 0;
+  const cartTaxAmount = percentageCharge(
+    cartSubtotalValue,
+    taxRate,
+    businessCurrencies.default_currency,
+  );
+  const cartServiceFeeAmount = percentageCharge(
+    cartSubtotalValue,
+    serviceFeeRate,
+    businessCurrencies.default_currency,
+  );
   const cartGrandTotal =
-    normalizedCartSubtotal +
+    cartSubtotalValue +
     cartTaxAmount +
     cartServiceFeeAmount +
     effectiveDeliveryFee;
@@ -1563,13 +1572,14 @@ export default function PublicMenuDisplay({
                       </div>
                     )}
 
-                    <button
-                      type="button"
-                      aria-label={t("accessibility.openItem", {
-                        name: item.name,
-                      })}
+                    {/* The whole card opens the item with a pointer; the title
+                        is the one named control, so the description, price and
+                        allergens stay readable text instead of being replaced
+                        by the button's label. */}
+                    {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- pointer shortcut; the title button is the keyboard control */}
+                    <div
                       onClick={() => handleItemClick(item)}
-                      className="block w-full p-6 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
+                      className="w-full p-6 text-left cursor-pointer"
                     >
                       {designSettings.show_images === false &&
                         showUnavailableBadge && (
@@ -1596,7 +1606,15 @@ export default function PublicMenuDisplay({
                           dir="auto"
                           className="font-title text-xl text-gray-900 leading-tight"
                         >
-                          {item.name}
+                          <button
+                            type="button"
+                            aria-label={t("accessibility.openItem", {
+                              name: item.name,
+                            })}
+                            className="block text-left py-1 -my-1 rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                          >
+                            {item.name}
+                          </button>
                         </h3>
                         <div className="text-right">
                           <div style={{ color: designSettings.primary_color }}>
@@ -1726,7 +1744,7 @@ export default function PublicMenuDisplay({
                           </Chip>
                         )}
                       </div>
-                    </button>
+                    </div>
                   </div>
                 </article>
               );

@@ -19,16 +19,16 @@ function shownPct(pct: number): number {
 // label — e.g. 0.304 shows "30%" and stays emerald, not amber.
 function laborPctClass(pct: number): string {
   const shown = shownPct(pct);
-  if (shown <= 30) return "text-emerald-600";
-  if (shown <= 35) return "text-amber-600";
+  if (shown <= 30) return "text-emerald-700";
+  if (shown <= 35) return "text-amber-700";
   return "text-rose-600";
 }
 
 // Prime cost %: <=60% healthy (emerald), <=65% caution (amber), else high (rose).
 function primePctClass(pct: number): string {
   const shown = shownPct(pct);
-  if (shown <= 60) return "text-emerald-600";
-  if (shown <= 65) return "text-amber-600";
+  if (shown <= 60) return "text-emerald-700";
+  if (shown <= 65) return "text-amber-700";
   return "text-rose-600";
 }
 

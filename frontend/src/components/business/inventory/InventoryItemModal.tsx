@@ -13,12 +13,14 @@ import {
   ModalContent,
   ModalFooter,
   ModalHeader,
-  Switch,
 } from "@nextui-org/react";
 import { Coins, PackagePlus, Save } from "lucide-react";
 
 import { InventoryItem, inventoryApi } from "@/api/inventory";
-import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import {
+  INVENTORY_FRACTION_DIGITS,
+  parseInventoryDecimal,
+} from "./inventoryDecimal";
 import { isWhitespaceOnly } from "@/lib/fieldValidation";
 import { DecimalInput } from "@/components/ui/DecimalInput";
 
@@ -36,7 +38,6 @@ interface InventoryItemFormState {
   currentQuantity: string;
   reorderThreshold: string;
   costPerUnit: string;
-  isActive: boolean;
 }
 
 function defaultItemForm(unitDefault: string): InventoryItemFormState {
@@ -48,7 +49,6 @@ function defaultItemForm(unitDefault: string): InventoryItemFormState {
     currentQuantity: "0",
     reorderThreshold: "0",
     costPerUnit: "0",
-    isActive: true,
   };
 }
 
@@ -65,20 +65,19 @@ function formStateFrom(
     currentQuantity: String(initial.current_quantity ?? 0),
     reorderThreshold: String(initial.reorder_threshold ?? 0),
     costPerUnit: String(initial.cost_per_unit ?? 0),
-    isActive: initial.is_active,
   };
 }
 
 /**
  * Locale-tolerant optional number for inventory money/qty fields.
  * Empty → undefined (omit from payload); invalid → NaN (caller rejects via
- * !Number.isFinite). Uses tryParseLocaleDecimal so "12,34" is 12.34 not NaN
+ * !Number.isFinite). Uses parseInventoryDecimal so "12,34" is 12.34 not NaN
  * or a digit-stripped 1234 (L5-36).
  */
 function parseOptionalNumber(value: string): number | undefined {
   const trimmed = value.trim();
   if (!trimmed) return undefined;
-  const n = tryParseLocaleDecimal(trimmed);
+  const n = parseInventoryDecimal(trimmed);
   return n === null ? Number.NaN : n;
 }
 
@@ -100,6 +99,8 @@ export interface InventoryItemModalProps {
    * inventory (audit §3.5 HIGH/C1).
    */
   onSaved: (result: { item: InventoryItem; mode: "create" | "edit" }) => void | Promise<void>;
+  /** Changing the quantity of an existing item needs inventory:adjust. */
+  canAdjust?: boolean;
   /** Surfaces non-validation errors up to the parent's error banner. */
   onError?: (message: string) => void;
   /** Local i18n scoped to `businessDashboard.inventoryManager.*`. */
@@ -126,6 +127,7 @@ export default function InventoryItemModal({
   categories,
   onSaved,
   onError,
+  canAdjust = true,
   t,
 }: InventoryItemModalProps) {
   // L5-37: localized unit default/placeholder (not English "unit" literal).
@@ -140,6 +142,9 @@ export default function InventoryItemModal({
   // payload so that concurrent order-deductions made after the modal was opened
   // are not silently overwritten.
   const [quantityDirty, setQuantityDirty] = useState(false);
+  // An untouched quantity is not sent, so it is not validated either: an
+  // oversold item (negative stock) stays editable.
+  const includeQuantity = mode === "create" || quantityDirty;
 
   // Re-hydrate every time the modal opens, so edit hydrates from `initial`
   // and create always shows a blank form — no leak of the last-edited row.
@@ -176,7 +181,11 @@ export default function InventoryItemModal({
       setFieldError(t("errors.invalidNumber"));
       return;
     }
-    if (currentQuantity !== undefined && currentQuantity < 0) {
+    if (
+      includeQuantity &&
+      currentQuantity !== undefined &&
+      currentQuantity < 0
+    ) {
       setFieldError(t("errors.invalidCurrentQuantity"));
       return;
     }
@@ -205,17 +214,19 @@ export default function InventoryItemModal({
     // unconditionally would overwrite concurrent server-side deductions
     // (e.g. an order processed between the operator opening the modal and
     // clicking Save). In create mode the field is always included.
-    const includeQuantity = mode === "create" || quantityDirty;
+    // An absent field keeps the stored value, so clearing the SKU or category
+    // of an existing item must send the empty string.
+    const sku = form.sku.trim();
+    const category = form.category.trim();
 
     const payload = {
       name,
-      sku: form.sku.trim() || undefined,
-      category: form.category.trim() || undefined,
+      sku: mode === "edit" ? sku : sku || undefined,
+      category: mode === "edit" ? category : category || undefined,
       unit: form.unit.trim() || undefined,
       current_quantity: includeQuantity ? currentQuantity : undefined,
       reorder_threshold: reorderThreshold,
       cost_per_unit: costPerUnit,
-      is_active: form.isActive,
     };
 
     try {
@@ -244,7 +255,7 @@ export default function InventoryItemModal({
     handleClose,
     onError,
     t,
-    quantityDirty,
+    includeQuantity,
   ]);
 
   return (
@@ -341,18 +352,23 @@ export default function InventoryItemModal({
                     setForm((c) => ({ ...c, currentQuantity: v }));
                   }}
                   min={0}
+                  // Leaving the field untouched must not rewrite it: that would
+                  // clamp an oversold item to 0 and mark the quantity as edited.
+                  normalizeOnBlur={includeQuantity}
+                  isDisabled={mode === "edit" && !canAdjust}
+                  maxFractionDigits={INVENTORY_FRACTION_DIGITS}
                   isInvalid={
                     form.currentQuantity.trim() !== "" &&
                     (() => {
-                      const n = tryParseLocaleDecimal(form.currentQuantity);
-                      return n === null || n < 0;
+                      const n = parseInventoryDecimal(form.currentQuantity);
+                      return n === null || (includeQuantity && n < 0);
                     })()
                   }
                   errorMessage={
                     form.currentQuantity.trim() !== "" &&
                     (() => {
-                      const n = tryParseLocaleDecimal(form.currentQuantity);
-                      return n === null || n < 0;
+                      const n = parseInventoryDecimal(form.currentQuantity);
+                      return n === null || (includeQuantity && n < 0);
                     })()
                       ? t("errors.invalidCurrentQuantity")
                       : undefined
@@ -366,17 +382,18 @@ export default function InventoryItemModal({
                     setForm((c) => ({ ...c, reorderThreshold: v }))
                   }
                   min={0}
+                  maxFractionDigits={INVENTORY_FRACTION_DIGITS}
                   isInvalid={
                     form.reorderThreshold.trim() !== "" &&
                     (() => {
-                      const n = tryParseLocaleDecimal(form.reorderThreshold);
+                      const n = parseInventoryDecimal(form.reorderThreshold);
                       return n === null || n < 0;
                     })()
                   }
                   errorMessage={
                     form.reorderThreshold.trim() !== "" &&
                     (() => {
-                      const n = tryParseLocaleDecimal(form.reorderThreshold);
+                      const n = parseInventoryDecimal(form.reorderThreshold);
                       return n === null || n < 0;
                     })()
                       ? t("errors.invalidReorderThreshold")
@@ -393,17 +410,18 @@ export default function InventoryItemModal({
                     setForm((c) => ({ ...c, costPerUnit: v }))
                   }
                   min={0}
+                  maxFractionDigits={INVENTORY_FRACTION_DIGITS}
                   isInvalid={
                     form.costPerUnit.trim() !== "" &&
                     (() => {
-                      const n = tryParseLocaleDecimal(form.costPerUnit);
+                      const n = parseInventoryDecimal(form.costPerUnit);
                       return n === null || n < 0;
                     })()
                   }
                   errorMessage={
                     form.costPerUnit.trim() !== "" &&
                     (() => {
-                      const n = tryParseLocaleDecimal(form.costPerUnit);
+                      const n = parseInventoryDecimal(form.costPerUnit);
                       return n === null || n < 0;
                     })()
                       ? t("errors.invalidCostPerUnit")
@@ -414,25 +432,6 @@ export default function InventoryItemModal({
                   }
                   data-testid="inventory-cost-per-unit"
                 />
-                <div className="flex items-center justify-between rounded-2xl border border-warm-200 bg-warm-50/70 px-4 py-3">
-                  <div>
-                    <p className="font-semibold text-ink-950">
-                      {t("itemForm.active.title")}
-                    </p>
-                    <p className="text-sm text-ink-600">
-                      {t("itemForm.active.description")}
-                    </p>
-                  </div>
-                  <Switch
-                    isSelected={form.isActive}
-                    onValueChange={(v) =>
-                      setForm((c) => ({ ...c, isActive: v }))
-                    }
-                    classNames={{
-                      wrapper: "group-data-[selected=true]:bg-brand",
-                    }}
-                  />
-                </div>
               </div>
             </ModalBody>
 

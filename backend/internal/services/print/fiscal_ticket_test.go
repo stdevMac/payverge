@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/services/print/formatters"
 )
 
 // The printed receipt for a bill with an AUTHORIZED fiscal receipt must carry
@@ -106,5 +107,50 @@ func TestBuildReceiptInputWithoutAuthorizedReceiptIsCourtesy(t *testing.T) {
 	}
 	if in.Fiscal != nil {
 		t.Fatal("pending receipt must not produce a fiscal block")
+	}
+}
+
+// A factura A for a monotributo customer prints the RG 5003/2021 legend, and its
+// number keeps the point of sale it was issued on after the venue moves.
+func TestFiscalTicketMonotributoLegendAndIssuingPointOfSale(t *testing.T) {
+	db := setupTestDB(t)
+	if err := db.AutoMigrate(&database.FiscalReceipt{}, &database.BusinessFiscalSettings{}); err != nil {
+		t.Fatal(err)
+	}
+	business := mustCreateBusiness(t, db)
+	bill := mustCreateBill(t, db, business.ID)
+	currentPOS := 4
+	if err := db.Create(&database.BusinessFiscalSettings{
+		BusinessID: business.ID, Country: "AR", Provider: "arca", TaxID: "30123456789",
+		TaxCondition: "responsable_inscripto", PointOfSale: &currentPOS,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	num, providerID, condition := "00000042", "1-3-42", "monotributo"
+	if err := db.Create(&database.FiscalReceipt{
+		BusinessID: business.ID, SettingsID: 1, BillID: bill.ID, Country: "AR", Provider: "arca",
+		Action: "issue", ReceiptType: "factura_a", ReceiptNumber: &num, ProviderReceiptID: &providerID,
+		CustomerTaxCondition: &condition, TotalAmountCents: 121000, Currency: "ARS",
+		Status: database.FiscalStatusAuthorized,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	in, err := buildReceiptInputFromBill(context.Background(), db, bill.ID, business.ID, "es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.Fiscal == nil {
+		t.Fatal("expected fiscal block")
+	}
+	if in.Fiscal.ReceiptNumber != "0003-00000042" {
+		t.Errorf("ReceiptNumber = %q, want the issuing point of sale", in.Fiscal.ReceiptNumber)
+	}
+	html, err := formatters.Receipt(in, 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(html, "Pequeños Contribuyentes de la Ley Nº 27.618") {
+		t.Error("printed factura A to a monotributista lacks the RG 5003/2021 legend")
 	}
 }

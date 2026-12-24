@@ -3,27 +3,24 @@ package services
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/testdb"
 )
 
 func setupHospitalityServiceTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 
-	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.ReplaceAll(t.Name(), "/", "_"))
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
+	db := testdb.OpenSQLite(t, &gorm.Config{})
 
 	database.InitTestDB(db)
 
-	err = db.AutoMigrate(
+	err := db.AutoMigrate(
 		&database.Business{},
 		&database.BusinessOperatingHours{},
 		&database.BusinessOperatingException{},
@@ -37,6 +34,7 @@ func setupHospitalityServiceTestDB(t *testing.T) *gorm.DB {
 		&database.Bill{},
 		&database.Payment{},
 		&database.Order{},
+		&database.PrintJob{},
 		&database.DeliverySettings{},
 		&database.DeliveryZone{},
 		&database.DeliveryOrder{},

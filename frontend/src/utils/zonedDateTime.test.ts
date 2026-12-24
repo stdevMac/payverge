@@ -2,6 +2,7 @@ import {
   instantToWallTime,
   nextBookableWallTime,
   switchWallTimeZone,
+  wallTimeRange,
   wallTimeToInstant,
 } from "./zonedDateTime";
 
@@ -187,5 +188,76 @@ describe("nextBookableWallTime serviceMinutes (L1-17)", () => {
       { serviceMinutes: 120 + 15 },
     );
     expect(slot).toBe("2026-06-01T12:00");
+  });
+});
+
+describe("hours that end at or past midnight", () => {
+  const tz = "America/Argentina/Buenos_Aires";
+  const first = (
+    wall: string,
+    open: string,
+    close: string,
+    serviceMinutes = 120,
+  ) =>
+    nextBookableWallTime(wallTimeToInstant(wall, tz), 30, 30, tz, () => ({
+      openHHMM: open,
+      closeHHMM: close,
+    }), { serviceMinutes });
+
+  it("prefills tonight, not two weeks ahead", () => {
+    expect(first("2026-12-23T15:10", "18:00", "02:00")).toBe("2026-12-23T18:00");
+    expect(first("2026-12-23T15:10", "12:00", "00:00")).toBe("2026-12-23T16:00");
+    expect(first("2026-12-23T15:10", "00:00", "00:00")).toBe("2026-12-23T16:00");
+    expect(first("2026-12-23T22:50", "12:00", "00:00")).toBe("2026-12-24T12:00");
+  });
+
+  it("offers the rest of last night's service after midnight", () => {
+    expect(first("2026-12-24T00:10", "18:00", "03:00")).toBe("2026-12-24T01:00");
+    expect(first("2026-12-24T01:10", "18:00", "03:00")).toBe("2026-12-24T18:00");
+  });
+
+  it("uses last night's hours when today is closed", () => {
+    expect(
+      nextBookableWallTime(
+        wallTimeToInstant("2027-01-01T00:10", tz),
+        0,
+        30,
+        tz,
+        (date) =>
+          date === "2027-01-01" ? null : { openHHMM: "18:00", closeHHMM: "03:00" },
+        { serviceMinutes: 120 },
+      ),
+    ).toBe("2027-01-01T00:30");
+  });
+});
+
+describe("wallTimeRange", () => {
+  const tz = "America/New_York";
+  const walls = (date: string, start: string, end: string) => {
+    const range = wallTimeRange(date, start, end, tz);
+    return [range.start, range.end].map((at) => instantToWallTime(at, tz));
+  };
+
+  it("ends an overnight window at its clock time when clocks change", () => {
+    expect(walls("2027-03-13", "20:00", "04:00")).toEqual([
+      "2027-03-13T20:00",
+      "2027-03-14T04:00",
+    ]);
+    expect(walls("2026-10-31", "20:00", "04:00")).toEqual([
+      "2026-10-31T20:00",
+      "2026-11-01T04:00",
+    ]);
+  });
+
+  it("moves an end that the clocks skip to right after the change", () => {
+    expect(walls("2027-03-13", "20:00", "02:30")[1]).toBe("2027-03-14T03:30");
+    expect(walls("2027-03-14", "20:00", "02:30")[1]).toBe("2027-03-15T02:30");
+  });
+
+  it("keeps a window within one date", () => {
+    expect(walls("2026-12-31", "09:00", "17:30")).toEqual([
+      "2026-12-31T09:00",
+      "2026-12-31T17:30",
+    ]);
   });
 });

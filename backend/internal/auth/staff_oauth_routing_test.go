@@ -38,8 +38,8 @@ func TestGoogleCallback_RoutesStaffStateToStaffHandler(t *testing.T) {
 
 	h.GoogleCallback(c)
 
-	if strings.Contains(w.Body.String(), "Invalid or expired state") {
-		t.Fatalf("staff state was rejected instead of routed to the staff handler: %s", w.Body.String())
+	if location := w.Header().Get("Location"); !strings.HasSuffix(location, "/staff/login?staff_error=provider_error") {
+		t.Fatalf("staff state was not routed to the staff handler: %q", location)
 	}
 
 	// GoogleStaffCallback must have atomically consumed the single-use state.

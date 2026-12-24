@@ -45,6 +45,11 @@ const defaultMinConfirmations uint64 = 3
 // idempotently once the transfer is deep enough.
 var ErrAwaitingConfirmations = errors.New("transaction awaiting blockchain confirmations")
 
+// ErrTransactionNotFound means the node has no receipt for the hash: it is
+// pending, dropped, replaced, or was never a real transaction. It wraps
+// ErrAwaitingConfirmations because the transfer may still be mined.
+var ErrTransactionNotFound = fmt.Errorf("transaction not yet mined: %w", ErrAwaitingConfirmations)
+
 // ErrVerificationUnavailable means we could not reach the chain to check the
 // transaction at all — distinct from ErrAwaitingConfirmations, which means we
 // reached it and the transfer simply isn't confirmed yet.
@@ -288,7 +293,7 @@ func (s *BlockchainService) verifyUSDCTransfer(ctx context.Context, txHash strin
 	receipt, err := s.client.TransactionReceipt(rpcCtx, common.HexToHash(txHash))
 	if err != nil {
 		if errors.Is(err, ethereum.NotFound) {
-			return empty, fmt.Errorf("transaction not yet mined: %w", ErrAwaitingConfirmations)
+			return empty, ErrTransactionNotFound
 		}
 		return empty, fmt.Errorf("failed to load transaction receipt: %w", ErrVerificationUnavailable)
 	}

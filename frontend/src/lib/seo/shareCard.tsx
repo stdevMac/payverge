@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 import { fetchImageDataUrl, loadOgFonts } from "@/lib/storefront/ogImageData";
 import { DEFAULT_SITE_DESCRIPTION } from "@/lib/seo/openGraphImages";
+import { nameInitial } from "@/lib/nameInitial";
 
 /**
  * The instance-wide share card (Open Graph + Twitter) served at
@@ -37,7 +38,7 @@ export function shareCardModel(input: ShareCardInput): {
   return {
     name,
     description: (input.description ?? DEFAULT_SITE_DESCRIPTION).trim(),
-    initial: name.charAt(0).toUpperCase(),
+    initial: nameInitial(name),
     brand:
       input.brandColor && HEX_COLOR_RE.test(input.brandColor)
         ? input.brandColor

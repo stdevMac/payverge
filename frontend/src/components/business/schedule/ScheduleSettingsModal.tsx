@@ -235,7 +235,19 @@ export default function ScheduleSettingsModal({
           </button>
         </div>
 
-        {!form ? (
+        {!form && settingsQuery.isError ? (
+          <div role="alert" className="flex flex-col items-start gap-3 p-5">
+            <p className="text-sm text-ink-600">{t("loadError")}</p>
+            <Button
+              size="sm"
+              variant="bordered"
+              onPress={() => void settingsQuery.refetch()}
+              isLoading={settingsQuery.isFetching}
+            >
+              {t("retry")}
+            </Button>
+          </div>
+        ) : !form ? (
           <div className="space-y-6 p-5" aria-busy="true" aria-hidden>
             {[0, 1, 2].map((s) => (
               <div key={s} className="space-y-3 motion-safe:animate-pulse">

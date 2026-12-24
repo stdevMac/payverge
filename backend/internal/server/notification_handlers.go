@@ -55,7 +55,14 @@ func GetNotificationPreferences(c *gin.Context) {
 }
 
 // resolveNotificationUser finds the authenticated user by user_id or address.
+// Staff sessions are valid but have no user account, hence no account email
+// preferences: that is a 403, not a 401 that clients answer with a token refresh.
 func resolveNotificationUser(c *gin.Context) (structs.User, error) {
+	if c.GetString("token_type") == "staff" {
+		RespondWithError(c, http.StatusForbidden, ErrCodeForbidden, "Staff accounts have no email notification preferences")
+		return structs.User{}, http.ErrAbortHandler
+	}
+
 	if userID, exists := c.Get("user_id"); exists {
 		var uid uint
 		switch v := userID.(type) {

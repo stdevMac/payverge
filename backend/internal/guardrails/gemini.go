@@ -122,7 +122,7 @@ func (c *GeminiClassifier) Classify(ctx context.Context, req ClassifyRequest) (V
 			"feature", "guardrail", "surface", req.Surface, "business_id", req.BusinessID,
 			"result", strictResult(c.strict))
 		if c.strict {
-			return Verdict{Allowed: false, Category: CategoryOffTopic, Reason: "classifier_unconfigured_strict"}, nil
+			return Verdict{Allowed: false, Category: CategoryOffTopic, Reason: "classifier_unconfigured_strict", Failed: true}, nil
 		}
 		return Verdict{Allowed: true, Category: CategoryOK, Reason: "classifier_unconfigured"}, nil
 	}
@@ -139,7 +139,7 @@ func (c *GeminiClassifier) Classify(ctx context.Context, req ClassifyRequest) (V
 			"err", err,
 			"result", strictResult(c.strict))
 		if c.strict {
-			return Verdict{Allowed: false, Category: CategoryOffTopic, Reason: "classifier_error_strict"}, nil
+			return Verdict{Allowed: false, Category: CategoryOffTopic, Reason: "classifier_error_strict", Failed: true}, nil
 		}
 		return Verdict{Allowed: true, Category: CategoryOK, Reason: "classifier_error"}, nil
 	}

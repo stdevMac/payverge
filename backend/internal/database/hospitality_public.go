@@ -3,6 +3,8 @@ package database
 import (
 	"strings"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 // Public storefront hospitality bounds. These are guest-landing caps, not
@@ -101,7 +103,8 @@ func GetBusinessOperatingExceptionsFrom(businessID uint, from time.Time, limit i
 		limit = PublicStorefrontExceptionLimit
 	}
 	day := time.Date(from.UTC().Year(), from.UTC().Month(), from.UTC().Day(), 0, 0, 0, 0, time.UTC)
-	var rows []BusinessOperatingException
+	// Sized up front: gorm would otherwise allocate 20 of these large rows.
+	rows := make([]BusinessOperatingException, 0, min(limit, 20))
 	err := GetDBWrapper().GetGorm().
 		Select(publicStorefrontExceptionColumns).
 		Where("business_id = ? AND exception_date >= ?", businessID, day).
@@ -111,10 +114,36 @@ func GetBusinessOperatingExceptionsFrom(businessID uint, from time.Time, limit i
 	if ignoreMissingRelation(err) != nil {
 		return nil, err
 	}
-	if rows == nil {
-		rows = []BusinessOperatingException{}
-	}
 	return rows, nil
+}
+
+// GetOperatingHoursForDates reads the weekly rows and special dates that apply on
+// the given calendar dates, and nothing else: guest menus, checkouts and quotes
+// ask on every request.
+func GetOperatingHoursForDates(db *gorm.DB, businessID uint, dates ...time.Time) ([]BusinessOperatingHours, []BusinessOperatingException, error) {
+	weekdays := make([]int, len(dates))
+	days := make([]time.Time, len(dates))
+	for i, date := range dates {
+		weekdays[i] = int(date.Weekday())
+		days[i] = time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, time.UTC)
+	}
+	// Sized up front: gorm would otherwise allocate 20 of these large rows.
+	hours := make([]BusinessOperatingHours, 0, 2*len(dates))
+	err := db.Select("day_of_week", "open_time", "close_time", "is_closed").
+		Where("business_id = ? AND day_of_week IN ?", businessID, weekdays).
+		Order("open_time ASC").
+		Find(&hours).Error
+	if ignoreMissingRelation(err) != nil {
+		return nil, nil, err
+	}
+	specialDates := make([]BusinessOperatingException, 0, len(dates))
+	err = db.Select("exception_date", "open_time", "close_time", "is_closed").
+		Where("business_id = ? AND exception_date IN ?", businessID, days).
+		Find(&specialDates).Error
+	if ignoreMissingRelation(err) != nil {
+		return nil, nil, err
+	}
+	return hours, specialDates, nil
 }
 
 // GetPublicBusinessOperatingExceptions is the storefront/reservation window:

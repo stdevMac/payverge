@@ -112,5 +112,10 @@
       "title": "Hybrid Payments",
       "description": "Customers can mix crypto and traditional payments on the same bill"
     }
+  },
+  "loadError": {
+    "title": "Payment data could not be loaded",
+    "message": "Try again before you record or confirm a payment.",
+    "retry": "Try again"
   }
 }

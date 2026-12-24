@@ -35,6 +35,7 @@ import OpenClosedPill from "./OpenClosedPill";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatEntityName } from "@/lib/tableLabel";
+import { randomUUID } from "@/lib/randomUUID";
 import {
   isBusinessClosedFromOrderability,
   isGuestOrderingEnabled,
@@ -111,16 +112,9 @@ export function stagePendingCartNavigation(
   const binding = getOrCreatePendingCartSessionBinding(tableCode, options);
   if (!binding.ok) return "rejected";
 
-  const randomUUID =
-    options.randomUUID ??
-    (typeof globalThis.crypto?.randomUUID === "function"
-      ? globalThis.crypto.randomUUID.bind(globalThis.crypto)
-      : null);
-  if (randomUUID === null) return "rejected";
-
   let nonce: string;
   try {
-    nonce = randomUUID();
+    nonce = (options.randomUUID ?? randomUUID)();
   } catch {
     return "rejected";
   }
@@ -431,6 +425,7 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
                   (orderability in venue TZ) correctly says closed. */}
               <OpenClosedPill
                 hours={business?.hours}
+                exceptions={business?.operating_exceptions}
                 timezone={business?.timezone}
               />
             </div>
@@ -522,7 +517,7 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
                 </p>
               </div>
               <ChevronRight
-                className="h-5 w-5 text-ink-400 transition-transform group-hover:translate-x-0.5 group-hover:text-brand"
+                className="h-5 w-5 text-ink-400 transition-transform group-hover:translate-x-0.5 group-hover:text-brand rtl:rotate-180 rtl:group-hover:-translate-x-0.5"
                 strokeWidth={1.75}
               />
             </Link>
@@ -572,7 +567,7 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
                   </p>
                 </div>
                 <ChevronRight
-                  className="h-5 w-5 text-ink-400 transition-transform group-hover:translate-x-0.5 group-hover:text-brand"
+                  className="h-5 w-5 text-ink-400 transition-transform group-hover:translate-x-0.5 group-hover:text-brand rtl:rotate-180 rtl:group-hover:-translate-x-0.5"
                   strokeWidth={1.75}
                 />
               </Link>
@@ -597,7 +592,7 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
                 </p>
               </div>
               <ChevronRight
-                className="h-5 w-5 text-ink-400 transition-transform group-hover:translate-x-0.5 group-hover:text-brand"
+                className="h-5 w-5 text-ink-400 transition-transform group-hover:translate-x-0.5 group-hover:text-brand rtl:rotate-180 rtl:group-hover:-translate-x-0.5"
                 strokeWidth={1.75}
               />
             </Link>
@@ -646,13 +641,15 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
             data-testid="landing-footer-rail"
             className="mt-2 mb-2 flex flex-col items-center gap-3 border-t border-warm-200 pt-6 pb-2 text-center"
           >
-            <Link
+            {/* A full page load, not next/link: only the /scan document is
+                allowed the camera (config/permissionsPolicyHeaders.cjs). */}
+            <a
               href="/scan"
               className="inline-flex items-center gap-2 rounded-full border border-warm-200 bg-white px-5 py-2.5 text-sm font-medium text-ink-700 transition-colors hover:border-ink-300 hover:text-ink-900"
             >
               <QrCode className="h-4 w-4" strokeWidth={1.75} />
               {t("table.scanQR")}
-            </Link>
+            </a>
             <p className="text-label text-ink-500">
               {t("businessPage.poweredBySecure")}
             </p>

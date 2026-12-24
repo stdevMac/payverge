@@ -26,6 +26,7 @@ import {
   formatMoney,
 } from "@/components/business/accounting/format";
 import DetailDrawer from "../shared/DetailDrawer";
+import { isPeriodLockedError, periodLockedMessage } from "./periodLockErrors";
 import StatusBadge, { type StatusTone } from "./StatusBadge";
 import {
   accountingPrimaryButtonClass,
@@ -202,16 +203,22 @@ export default function PayrollRunFormDrawer({
   const [periodError, setPeriodError] = useState<string | null>(null);
   const [linesError, setLinesError] = useState<string | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
+  /** Draft already saved by "Create & mark paid"; a retry only marks it paid. */
+  const [createdRunId, setCreatedRunId] = useState<number | null>(null);
   const [lineKeyCounter, setLineKeyCounter] = useState(0);
   const rosterRef = useRef(roster);
   const stepRef = useRef(step);
+  const lastPeriodEndRef = useRef(lastPeriodEnd);
   rosterRef.current = roster;
+  lastPeriodEndRef.current = lastPeriodEnd;
   stepRef.current = step;
 
-  // Reset form whenever the drawer opens.
+  // Reset form whenever the drawer opens. The run list refetches after a create,
+  // so lastPeriodEnd is read through a ref: a new value must not wipe the form.
   useEffect(() => {
     if (!open) return;
-    const defaults = defaultPayrollPeriod(lastPeriodEnd);
+    const defaults = defaultPayrollPeriod(lastPeriodEndRef.current);
+    setCreatedRunId(null);
     setStep(1);
     setPeriodStart(defaults.start);
     setPeriodEnd(defaults.end);
@@ -222,7 +229,7 @@ export default function PayrollRunFormDrawer({
     setLineKeyCounter(0);
     // Prefill from currently cached roster; staff effect may refine once loaded.
     setLines(staffToLines(rosterRef.current, lineKeySeed));
-  }, [open, lastPeriodEnd, lineKeySeed]);
+  }, [open, lineKeySeed]);
 
   // When roster arrives (or refreshes while open on step ≤ 2 with empty/unedited defaults),
   // seed one line per active staff member.
@@ -412,9 +419,33 @@ export default function PayrollRunFormDrawer({
     };
   }, [eligibleLines, periodStart, periodEnd, notes, roster]);
 
+  const markCreatedPaid = useCallback(
+    (runId: number) => {
+      markPaidMutation.mutate(runId, {
+        onSuccess: () => {
+          onSuccess?.();
+          onClose();
+        },
+        onError: (err) => {
+          setServerError(
+            isPeriodLockedError(err)
+              ? periodLockedMessage(err, t)
+              : mutationErrorMessage(err, t("errors.markPaid")),
+          );
+        },
+      });
+    },
+    [markPaidMutation, onSuccess, onClose, t],
+  );
+
   const handleCreate = useCallback(
     (andMarkPaid: boolean) => {
+      if (isPending) return;
       setServerError(null);
+      if (createdRunId != null) {
+        markCreatedPaid(createdRunId);
+        return;
+      }
       const periodErr = validatePeriod();
       if (periodErr) {
         setPeriodError(periodErr);
@@ -436,17 +467,8 @@ export default function PayrollRunFormDrawer({
             onClose();
             return;
           }
-          markPaidMutation.mutate(run.id, {
-            onSuccess: () => {
-              onSuccess?.();
-              onClose();
-            },
-            onError: (err) => {
-              setServerError(
-                mutationErrorMessage(err, t("errors.markPaid")),
-              );
-            },
-          });
+          setCreatedRunId(run.id);
+          markCreatedPaid(run.id);
         },
         onError: (err) => {
           setServerError(mutationErrorMessage(err, t("errors.savePayroll")));
@@ -458,7 +480,9 @@ export default function PayrollRunFormDrawer({
       validateLines,
       buildPayload,
       createMutation,
-      markPaidMutation,
+      createdRunId,
+      isPending,
+      markCreatedPaid,
       onSuccess,
       onClose,
       t,
@@ -489,6 +513,33 @@ export default function PayrollRunFormDrawer({
         label={`3. ${t("payrollForm.stepReview")}`}
         size="sm"
       />
+    </div>
+  );
+
+  // The draft exists: its lines can no longer change from here, so the only
+  // choices left are leaving it as a draft or marking it paid.
+  const createdFooter = (
+    <div className="flex w-full flex-wrap items-center justify-end gap-2">
+      <button
+        type="button"
+        className={accountingSecondaryButtonClass}
+        onClick={() => {
+          onSuccess?.();
+          onClose();
+        }}
+        disabled={isPending}
+      >
+        {t("payrollForm.keepDraft")}
+      </button>
+      <Button
+        type="button"
+        className={accountingPrimaryButtonClass}
+        onPress={() => handleCreate(true)}
+        isLoading={isPending}
+        isDisabled={isPending}
+      >
+        {t("payrollRuns.markPaid")}
+      </Button>
     </div>
   );
 
@@ -551,15 +602,17 @@ export default function PayrollRunFormDrawer({
   );
 
   // L6-18: multi-step wizard — any progress past step 1 or notes/line edits is dirty.
+  // Once the draft is saved there is nothing left to discard.
   const dirty =
-    step > 1 ||
-    notes.trim() !== "" ||
-    lines.some(
-      (line) =>
-        (line.gross && line.gross !== "0") ||
-        (line.bonus && line.bonus !== "0") ||
-        (line.deduction && line.deduction !== "0"),
-    );
+    createdRunId == null &&
+    (step > 1 ||
+      notes.trim() !== "" ||
+      lines.some(
+        (line) =>
+          (line.gross && line.gross !== "0") ||
+          (line.bonus && line.bonus !== "0") ||
+          (line.deduction && line.deduction !== "0"),
+      ));
 
   return (
     <DetailDrawer
@@ -567,7 +620,7 @@ export default function PayrollRunFormDrawer({
       onClose={onClose}
       title={t("payrollForm.title")}
       size="lg"
-      footer={footer}
+      footer={createdRunId != null ? createdFooter : footer}
       dirty={dirty}
       discardConfirm={{
         title: t("discardConfirm.payroll.title"),
@@ -585,6 +638,9 @@ export default function PayrollRunFormDrawer({
             className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700"
           >
             {serverError}
+            {createdRunId != null ? (
+              <p className="mt-1">{t("payrollForm.draftSaved")}</p>
+            ) : null}
           </div>
         ) : null}
 
@@ -854,7 +910,12 @@ export default function PayrollRunFormDrawer({
               ) : null}
             </div>
 
-            <div className="overflow-x-auto rounded-2xl border border-warm-200/80 bg-white shadow-sm shadow-warm-900/5">
+            <div
+              role="region"
+              aria-label={t("payrollForm.stepLines")}
+              tabIndex={0}
+              className="overflow-x-auto rounded-2xl border border-warm-200/80 bg-white shadow-sm shadow-warm-900/5"
+            >
               <table className="min-w-full divide-y divide-warm-200/80 text-sm">
                 <thead>
                   <tr className="bg-warm-50/70 text-left text-xs font-semibold uppercase tracking-[0.16em] text-ink-500">

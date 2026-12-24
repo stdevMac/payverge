@@ -117,6 +117,7 @@ export default function WeeklyReportConfig({
               </p>
             </div>
             <Switch
+              aria-label={t("enableReports")}
               isSelected={enabled}
               onValueChange={setEnabled}
               color="default"
@@ -133,6 +134,7 @@ export default function WeeklyReportConfig({
                   {t("dayOfWeek")}
                 </label>
                 <Select
+                  aria-label={t("dayOfWeek")}
                   selectedKeys={[dayOfWeek.toString()]}
                   onChange={(e) => setDayOfWeek(parseInt(e.target.value, 10))}
                   placeholder={t("selectDay")}
@@ -163,6 +165,7 @@ export default function WeeklyReportConfig({
                   {t("timeOfDay")}
                 </label>
                 <Select
+                  aria-label={t("timeOfDay")}
                   selectedKeys={[hour.toString()]}
                   onChange={(e) => setHour(parseInt(e.target.value, 10))}
                   placeholder={t("selectTime")}
@@ -193,6 +196,7 @@ export default function WeeklyReportConfig({
                   {t("timezone")}
                 </label>
                 <Select
+                  aria-label={t("timezone")}
                   selectedKeys={[timezone]}
                   onChange={(e) => setTimezone(e.target.value)}
                   placeholder={t("selectTimezone")}

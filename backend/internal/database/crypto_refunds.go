@@ -43,6 +43,9 @@ var (
 	ErrCryptoRefundIdempotencyConflict = errors.New("crypto refund idempotency key conflict")
 	// ErrCryptoRefundTxHashReused is a submitted_tx_hash already bound to another refund.
 	ErrCryptoRefundTxHashReused = errors.New("refund transaction hash already used")
+	// ErrCryptoRefundTxHashChanged means the operator corrected the hash while
+	// the previous one was being verified; the stale result must not be applied.
+	ErrCryptoRefundTxHashChanged = errors.New("refund transaction hash changed during verification")
 	// ErrCryptoRefundOverrideRequiresReason is an address override without dual-approval reason.
 	ErrCryptoRefundOverrideRequiresReason = errors.New("recipient override requires an immutable audit reason")
 	// ErrCryptoRefundDestinationMissing means Task 11 evidence is absent — UI
@@ -51,6 +54,27 @@ var (
 	// ErrCryptoRefundChainNotAllowlisted rejects unsupported chain/token pairs.
 	ErrCryptoRefundChainNotAllowlisted = errors.New("chain/token is not allowlisted for crypto refunds")
 )
+
+// cryptoRefundTxNotFoundNote is the last_error the worker stores when the node
+// has no receipt for the submitted hash. CanCorrectCryptoRefundTxHash reads it.
+const cryptoRefundTxNotFoundNote = "transaction not yet mined: no receipt found for the submitted hash"
+
+// cryptoRefundMainnetDeferredNote is the last_error of a mainnet refund whose
+// hash was never looked up because mainnet confirmation is switched off.
+const cryptoRefundMainnetDeferredNote = "mainnet confirmation deferred (CRYPTO_REFUND_MAINNET_ENABLED=false)"
+
+// CanCorrectCryptoRefundTxHash reports whether an in-flight refund's hash may
+// be replaced: only while the latest chain check found no transaction for it, or
+// while no check has run because mainnet confirmation is off. Once a receipt
+// exists the transfer is being confirmed, and swapping the hash could hide a
+// payout that really happened.
+func CanCorrectCryptoRefundTxHash(row *PaymentRefund) bool {
+	return row != nil &&
+		row.Status == PaymentRefundStatusConfirming &&
+		row.LedgerAppliedAt == nil &&
+		row.LastError != nil &&
+		(*row.LastError == cryptoRefundTxNotFoundNote || *row.LastError == cryptoRefundMainnetDeferredNote)
+}
 
 // cryptoRefundTerminalStatuses free the one-active-per-payment slot.
 var cryptoRefundTerminalStatuses = []PaymentRefundStatus{
@@ -538,6 +562,8 @@ func RejectCryptoRefund(refundID uint, businessID uint, rejector, reason string)
 
 // SubmitCryptoRefundTxHash binds a unique on-chain tx hash after the owner
 // signed externally (or via Safe). Transitions awaiting_signature|approved → submitted.
+// An in-flight refund whose hash has no transaction on chain (mistyped, dropped
+// or replaced) accepts a corrected hash and starts verification over.
 func SubmitCryptoRefundTxHash(refundID uint, businessID uint, txHash string) (*PaymentRefund, error) {
 	canonical, ok := txhash.Canonical(txHash)
 	if !ok {
@@ -565,7 +591,24 @@ func SubmitCryptoRefundTxHash(refundID uint, businessID uint, txHash string) (*P
 					return nil
 				}
 			}
-			return ErrCryptoRefundInvalidTransition
+			if !CanCorrectCryptoRefundTxHash(&row) {
+				return ErrCryptoRefundInvalidTransition
+			}
+		}
+
+		// Re-submitting a failed refund makes it active again. Report another
+		// active refund as such instead of letting the one-active index surface
+		// as a reused hash.
+		if row.Status == PaymentRefundStatusFailed {
+			var active int64
+			if err := tx.Model(&PaymentRefund{}).
+				Where("payment_id = ? AND id <> ? AND status NOT IN ?", row.PaymentID, row.ID, cryptoRefundTerminalStatuses).
+				Count(&active).Error; err != nil {
+				return fmt.Errorf("failed to count active refunds: %w", err)
+			}
+			if active > 0 {
+				return ErrCryptoRefundActiveExists
+			}
 		}
 
 		// Uniqueness of submitted_tx_hash across refunds.
@@ -581,7 +624,10 @@ func SubmitCryptoRefundTxHash(refundID uint, businessID uint, txHash string) (*P
 			"status":            PaymentRefundStatusSubmitted,
 			"submitted_tx_hash": txHash,
 			"submitted_at":      now,
+			"confirmations":     0,
 			"last_error":        nil,
+			"locked_at":         nil,
+			"locked_by":         nil,
 			"updated_at":        now,
 		}
 		if err := tx.Model(&PaymentRefund{}).Where("id = ?", row.ID).Updates(updates).Error; err != nil {
@@ -698,8 +744,30 @@ func ClaimDueCryptoRefunds(gormDB *gorm.DB, workerID string, limit int, now time
 	return claimed, err
 }
 
-// MarkCryptoRefundConfirming records partial confirmation progress.
-func MarkCryptoRefundConfirming(refundID uint, confirmations int, lastErr string) error {
+// MarkCryptoRefundTxNotFound keeps the refund confirming and records that the
+// node has no transaction for txHash, which lets the operator correct it.
+func MarkCryptoRefundTxNotFound(refundID uint, txHash string) error {
+	return MarkCryptoRefundConfirming(refundID, txHash, 0, cryptoRefundTxNotFoundNote)
+}
+
+// MarkCryptoRefundMainnetDeferred keeps a mainnet refund confirming while
+// mainnet confirmation is off. The result of an earlier check, made while it was
+// on, is kept: it decides whether the hash may still be corrected.
+func MarkCryptoRefundMainnetDeferred(row *PaymentRefund) error {
+	note := cryptoRefundMainnetDeferredNote
+	if row.LastError != nil && strings.TrimSpace(*row.LastError) != "" {
+		note = *row.LastError
+	}
+	txHash := ""
+	if row.SubmittedTxHash != nil {
+		txHash = strings.TrimSpace(*row.SubmittedTxHash)
+	}
+	return MarkCryptoRefundConfirming(row.ID, txHash, row.Confirmations, note)
+}
+
+// MarkCryptoRefundConfirming records partial confirmation progress for the hash
+// that was verified. It is a no-op when the operator has since corrected it.
+func MarkCryptoRefundConfirming(refundID uint, txHash string, confirmations int, lastErr string) error {
 	now := time.Now().UTC()
 	updates := map[string]interface{}{
 		"status":        PaymentRefundStatusConfirming,
@@ -715,16 +783,19 @@ func MarkCryptoRefundConfirming(refundID uint, confirmations int, lastErr string
 		updates["last_error"] = nil
 	}
 	return db.Model(&PaymentRefund{}).
-		Where("id = ? AND status IN ?", refundID, cryptoRefundClaimableStatuses).
+		Where("id = ? AND status IN ? AND COALESCE(submitted_tx_hash, '') = ?", refundID, cryptoRefundClaimableStatuses, txHash).
 		Updates(updates).Error
 }
 
 // MarkCryptoRefundFailed records a hard verification failure (wrong from/to/
-// amount). Does not touch the payment ledger.
-func MarkCryptoRefundFailed(refundID uint, lastErr string) error {
+// amount) of txHash. Does not touch the payment ledger, and is a no-op when the
+// operator has since corrected the hash.
+func MarkCryptoRefundFailed(refundID uint, txHash string, lastErr string) error {
 	now := time.Now().UTC()
 	return db.Model(&PaymentRefund{}).
-		Where("id = ? AND status IN ?", refundID, append(cryptoRefundClaimableStatuses, PaymentRefundStatusAwaitingSignature)).
+		Where("id = ? AND status IN ? AND COALESCE(submitted_tx_hash, '') = ?", refundID, []PaymentRefundStatus{
+			PaymentRefundStatusSubmitted, PaymentRefundStatusConfirming, PaymentRefundStatusAwaitingSignature,
+		}, txHash).
 		Updates(map[string]interface{}{
 			"status":     PaymentRefundStatusFailed,
 			"last_error": strings.TrimSpace(lastErr),
@@ -762,14 +833,14 @@ func RecordCryptoRefundBlockEvidence(refundID uint, blockNumber int64, blockHash
 type CryptoRefundConfirmedInTxHook func(tx *gorm.DB, bill *Bill, payment *Payment, refund *PaymentRefund) error
 
 // ConfirmCryptoRefundAndApplyLedgerWithHook marks the refund confirmed after
-// on-chain verification and applies RefundBillPayment EXACTLY ONCE. If the
+// on-chain verification of verifiedTxHash and applies RefundBillPayment EXACTLY ONCE. If the
 // ledger was already applied (reconciliation after DB failure post-chain-success),
 // it only completes the refund row. Returns the updated bill when the ledger
 // applied. The hook runs in the same transaction; pass nil when there is no
 // side effect. The crypto worker uses the hook for the fiscal credit-note
 // outbox; a hook failure rolls everything back so a later pass reconciles the
 // same submitted tx hash without re-sending.
-func ConfirmCryptoRefundAndApplyLedgerWithHook(refundID uint, confirmations int, actor string, hook CryptoRefundConfirmedInTxHook) (*Bill, *Payment, *PaymentRefund, error) {
+func ConfirmCryptoRefundAndApplyLedgerWithHook(refundID uint, verifiedTxHash string, confirmations int, actor string, hook CryptoRefundConfirmedInTxHook) (*Bill, *Payment, *PaymentRefund, error) {
 	if strings.TrimSpace(actor) == "" {
 		actor = "crypto_refund_worker"
 	}
@@ -796,6 +867,9 @@ func ConfirmCryptoRefundAndApplyLedgerWithHook(refundID uint, confirmations int,
 			row.Status != PaymentRefundStatusConfirming &&
 			!(row.Status == PaymentRefundStatusConfirmed && row.LedgerAppliedAt == nil) {
 			return ErrCryptoRefundInvalidTransition
+		}
+		if row.SubmittedTxHash == nil || !strings.EqualFold(strings.TrimSpace(*row.SubmittedTxHash), strings.TrimSpace(verifiedTxHash)) {
+			return ErrCryptoRefundTxHashChanged
 		}
 
 		now := time.Now().UTC()
@@ -910,27 +984,15 @@ func refundBillPaymentTx(tx *gorm.DB, billID, paymentID uint, actor, reason stri
 		newTip = 0
 	}
 
-	newStatus := BillStatusOpen
-	if newPaid > billPaymentAmountTolerance {
-		if newPaid >= bill.TotalAmount-billPaymentAmountTolerance {
-			newStatus = BillStatusPaid
-		} else {
-			newStatus = BillStatusPartial
-		}
-	}
-
 	now := time.Now().UTC()
-	billUpdates := map[string]interface{}{
-		"paid_amount": newPaid,
-		"tip_amount":  newTip,
-		"status":      newStatus,
-		"updated_at":  now,
+	billUpdates, newStatus, err := settleBillTx(tx, &bill, newPaid, changeRefund)
+	if err != nil {
+		return nil, nil, err
 	}
-	if newStatus == BillStatusOpen || newStatus == BillStatusPartial {
-		billUpdates["closed_at"] = nil
-		billUpdates["closed_by_staff_id"] = nil
-	}
-	if err := updateBillLifecycleTx(tx, bill.ID, billUpdates); err != nil {
+	billUpdates["paid_amount"] = newPaid
+	billUpdates["tip_amount"] = newTip
+	billUpdates["updated_at"] = now
+	if err := saveSettledBillTx(tx, &bill, billUpdates, newStatus); err != nil {
 		return nil, nil, fmt.Errorf("failed to update bill after refund: %w", err)
 	}
 

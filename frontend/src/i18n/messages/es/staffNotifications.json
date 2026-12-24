@@ -1,13 +1,21 @@
 {
-  "bell": { "aria": "Notificaciones" },
+  "bell": {
+    "aria": "Notificaciones"
+  },
   "inbox": {
     "title": "Notificaciones",
     "empty": "Estás al día",
-    "markAll": "Marcar todo como leído"
+    "markAll": "Marcar todo como leído",
+    "loadError": "No pudimos cargar tus notificaciones.",
+    "retry": "Reintentar",
+    "markAllError": "No pudimos marcarlas como leídas. Inténtalo de nuevo."
   },
   "push": {
     "prompt": "Activa las alertas para enterarte al instante cuando cambien tu horario, tus turnos o los anuncios del equipo.",
     "enable": "Activar alertas",
-    "dismiss": "Ahora no"
+    "dismiss": "Ahora no",
+    "enabled": "Las alertas están activas en este dispositivo.",
+    "error": "No pudimos activar las alertas. Inténtalo de nuevo.",
+    "denied": "Las notificaciones están bloqueadas para este sitio. Permítelas en la configuración del navegador e inténtalo de nuevo."
   }
 }

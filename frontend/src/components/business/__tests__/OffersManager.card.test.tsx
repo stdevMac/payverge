@@ -54,10 +54,11 @@ jest.mock("../ImageUpload", () => ({ __esModule: true, default: () => null }));
 
 import OffersManager from "../OffersManager";
 
+// UTC days: the mocked venue has no timezone, so the card counts days in UTC.
 function daysFromToday(days: number): string {
   const d = new Date();
-  d.setHours(12, 0, 0, 0);
-  d.setDate(d.getDate() + days);
+  d.setUTCHours(12, 0, 0, 0);
+  d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString();
 }
 

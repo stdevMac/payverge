@@ -188,8 +188,8 @@ export function EditorToolbar({
         className="inline-flex items-center gap-1.5 rounded-full px-2 py-1.5 text-sm font-medium text-ink-700 hover:bg-warm-50"
         data-testid="editor-back"
       >
-        <ArrowLeft className="h-4 w-4" />
-        <span className="hidden sm:inline">{t("editor.backToSpaces")}</span>
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+        <span className="sr-only sm:not-sr-only">{t("editor.backToSpaces")}</span>
       </button>
 
       <div className="min-w-0 flex-1">

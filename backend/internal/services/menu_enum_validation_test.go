@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
@@ -19,7 +20,7 @@ func TestSanitizeMenuCategories_DropsBadPricesAndAllergens(t *testing.T) {
 			{Name: "ok", Price: 12.5, Allergens: []string{"gluten", "bogus"}, DietaryTags: []string{"vegan", "nope"}},
 			{Name: "zero", Price: 0},
 			{Name: "negative", Price: -3},
-			{Name: "huge", Price: 10000},
+			{Name: "huge", Price: MaxMenuItemPriceExclusive},
 		},
 	}}
 	out, rep := SanitizeMenuCategories(cats)
@@ -30,6 +31,22 @@ func TestSanitizeMenuCategories_DropsBadPricesAndAllergens(t *testing.T) {
 	assert.Equal(t, 3, rep.DroppedItems)
 	assert.Equal(t, 1, rep.DroppedAllergens)
 	assert.Equal(t, 1, rep.DroppedDietaryTags)
+}
+
+// Prices are major currency units, so a normal dish in ARS, CLP or IDR is a five or
+// six digit number and must survive the import.
+func TestSanitizeMenuCategories_KeepsHighDenominationPrices(t *testing.T) {
+	out, rep := SanitizeMenuCategories([]database.MenuCategory{{
+		Name: "Parrilla",
+		Items: []database.MenuItem{
+			{Name: "Bife de chorizo", Price: 34000},
+			{Name: "Nasi goreng", Price: 185000},
+		},
+	}})
+	require.Len(t, out[0].Items, 2)
+	assert.Equal(t, 34000.0, out[0].Items[0].Price)
+	assert.Zero(t, rep.DroppedItems)
+	assert.Empty(t, rep.Dropped)
 }
 
 // Near-canonical extract/LLM IDs must rewrite to the frontend ALLERGENS set
@@ -132,5 +149,25 @@ func TestResolveAllergenID_Aliases(t *testing.T) {
 		got, ok := resolveAllergenID(c.in)
 		assert.Equal(t, c.ok, ok, "in=%q", c.in)
 		assert.Equal(t, c.want, got, "in=%q", c.in)
+	}
+}
+
+// bill_items.name is a varchar(255): a longer name would make every order that
+// contains the item fail, so imports and generated menus shorten it.
+func TestSanitizeMenuCategories_ShortensNamesBillItemsCannotHold(t *testing.T) {
+	fits := strings.Repeat("é", MaxMenuItemNameLength)
+	out, r := SanitizeMenuCategories([]database.MenuCategory{{
+		Name:  "Mains",
+		Items: []database.MenuItem{{Name: fits, Price: 5}, {Name: fits + "é", Price: 5}},
+	}})
+
+	if got := out[0].Items[0].Name; got != fits {
+		t.Fatalf("a %d-character name must be untouched, got %d", MaxMenuItemNameLength, len([]rune(got)))
+	}
+	if got := out[0].Items[1].Name; got != fits {
+		t.Fatalf("want the name cut to %d characters, got %d", MaxMenuItemNameLength, len([]rune(got)))
+	}
+	if r.HasDrops() || len(r.Retained) != 1 || r.Retained[0].Reason != "name_shortened" {
+		t.Fatalf("want one name_shortened decision and no drops, got %+v", r)
 	}
 }

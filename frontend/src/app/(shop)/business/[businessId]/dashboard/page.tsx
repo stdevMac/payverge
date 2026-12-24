@@ -27,6 +27,7 @@ import {
   hasStaffPermission,
   isDashboardPrincipalResolved,
 } from "@/utils/staffAuth";
+import { hasPerm } from "@/constants/permissions";
 import { resolveStaffTabs } from "@/constants/staffTabAccess";
 import { useStaffPermissions } from "@/hooks/useStaffPermissions";
 import { StaffPermissionsProvider } from "@/contexts/StaffPermissionsContext";
@@ -41,11 +42,11 @@ import toast from "react-hot-toast";
 // API imports for global polling
 import { Bill, isActiveBillStatus } from "../../../../../api/bills";
 import { fetchActiveBillsFeed } from "./activeBillsFeed";
+import { fetchActiveOrdersFeed, mergeActiveOrders } from "./activeOrdersFeed";
 import { asDollars } from "@/types/money";
 import {
   Order,
   OrderDeliveryStatus,
-  getAllActiveOrders,
   updateOrderStatus,
 } from "../../../../../api/orders";
 import { reservationAPI, Reservation } from "../../../../../api/reservations";
@@ -371,6 +372,8 @@ export default function BusinessDashboardPage({
   // empty" so Kitchen never falls back to its own per-tick API call when the
   // dashboard already owns the data.
   const [globalOrdersLoaded, setGlobalOrdersLoaded] = useState(false);
+  // The last poll could not load every live status.
+  const [globalOrdersFailed, setGlobalOrdersFailed] = useState(false);
   // Mesas occupancy from /tables/status — leftover-kitchen seats stay occupied
   // after the check is closed/abandoned. Must not reuse the kitchen
   // activeBillsOnly feed (#774).
@@ -821,7 +824,10 @@ export default function BusinessDashboardPage({
     : 0;
   const {
     printerId: browserPrintStationId,
+    stoppedPrinterId: stoppedPrintStationId,
     stopStation: stopBrowserPrintStation,
+    pauseStation: pauseBrowserPrintStation,
+    resumeStation: resumeBrowserPrintStation,
   } = useBrowserPrintStation(numericBusinessId);
 
   // SSE event handler — patches state directly from event data
@@ -1270,64 +1276,33 @@ export default function BusinessDashboardPage({
     ok: boolean;
     rateLimited: boolean;
   }> => {
-    // Active-order loader avoids first-page truncation.
-
-    try {
-      // Split live queue from terminal statuses so cancelled/delivered history
-      // cannot eat the row budget and hide a pending approval (Bills "0 pending"
-      // while Kitchen still showed the ticket — money-trust #94).
-      // Kitchen board: active_bills_only=true. Leftover-kitchen occupancy for
-      // Mesas is a separate /tables/status fetch (fetchOccupiedTablesCount).
-      const [liveOrdersResult, terminalOrdersResult] = await Promise.all([
-        getAllActiveOrders(numericBusinessId, {
-          statuses: ["pending", "approved", "in_kitchen", "ready"],
-          activeBillsOnly: true,
-          // Kitchen is a FIFO board: ask oldest-first so if the row cap is hit we
-          // drop the NEWEST orders, never the oldest ones a cook works next.
-          sort: "asc",
-        }),
-        getAllActiveOrders(numericBusinessId, {
-          statuses: ["cancelled", "delivered"],
-          activeBillsOnly: true,
-          maxRows: 50,
-          sort: "desc",
-        }),
-      ]);
-      const capped = liveOrdersResult.capped || terminalOrdersResult.capped;
-      setGlobalOrdersCapped(capped);
-
-      if (capped) {
-        console.warn(
-          "Dashboard active order live data cap reached",
-          liveOrdersResult.warning || terminalOrdersResult.warning,
-        );
-      }
-
-      const allOrders = [
-        ...liveOrdersResult.items,
-        ...terminalOrdersResult.items,
-      ];
-
-      // Group orders by bill_id
-      const ordersMap: Record<number, Order[]> = {};
-      allOrders.forEach((order) => {
-        if (!ordersMap[order.bill_id]) {
-          ordersMap[order.bill_id] = [];
-        }
-        ordersMap[order.bill_id].push(order);
-      });
-
-      // K-1: keep the reference stable when nothing board-relevant changed,
-      // so child effects don't re-fire on every quiet 60s tick.
-      setGlobalOrders((prev) =>
-        ordersMapEquals(prev, ordersMap) ? prev : ordersMap,
-      );
-      setGlobalOrdersLoaded(true);
-      return { ok: true, rateLimited: false };
-    } catch (error) {
-      console.error("❌ [GLOBAL POLLING] Error loading global orders:", error);
-      return { ok: false, rateLimited: isRateLimitedReconcileError(error) };
+    // Kitchen board: active_bills_only=true. Leftover-kitchen occupancy for
+    // Mesas is a separate /tables/status fetch (fetchOccupiedTablesCount).
+    const feed = await fetchActiveOrdersFeed(numericBusinessId);
+    if (feed.capped) {
+      console.warn("Dashboard active order live data cap reached", feed.warning);
     }
+    setGlobalOrdersCapped(
+      (prev) => feed.capped || (feed.failure !== undefined && prev),
+    );
+    // K-1: keep the reference stable when nothing board-relevant changed,
+    // so child effects don't re-fire on every quiet 60s tick.
+    setGlobalOrders((prev) => {
+      const next = mergeActiveOrders(prev, feed);
+      return ordersMapEquals(prev, next) ? prev : next;
+    });
+    if (feed.liveLoaded) setGlobalOrdersLoaded(true);
+    setGlobalOrdersFailed(!feed.liveLoaded);
+    if (!feed.failure) return { ok: true, rateLimited: false };
+
+    console.error(
+      "❌ [GLOBAL POLLING] Error loading global orders:",
+      feed.failure.error,
+    );
+    return {
+      ok: false,
+      rateLimited: isRateLimitedReconcileError(feed.failure.error),
+    };
   }, [numericBusinessId]);
 
   // Load upcoming reservations. Returns true on success, false on failure so the
@@ -1530,22 +1505,32 @@ export default function BusinessDashboardPage({
     setGlobalOrders({});
     setGlobalOrdersCapped(false);
     setGlobalOrdersLoaded(false);
+    setGlobalOrdersFailed(false);
     setOccupiedTablesCount(0);
   }, [numericBusinessId]);
 
   // Initial load. M7: gate on effectiveAccess (hasAccess || access error) so a
   // failed access fetch loads optimistically instead of never hydrating the
   // board; backend 403s remain authoritative for suspended or closed businesses.
+  // Staff wait for their permissions, so the first cycle already skips the legs
+  // the role may not read (a failed permission load counts as resolved).
   useEffect(() => {
     if (
       numericBusinessId &&
       numericBusinessId > 0 &&
       !accessLoading &&
-      effectiveAccess
+      effectiveAccess &&
+      authResolved
     ) {
       loadGlobalBills();
     }
-  }, [numericBusinessId, loadGlobalBills, accessLoading, effectiveAccess]);
+  }, [
+    numericBusinessId,
+    loadGlobalBills,
+    accessLoading,
+    effectiveAccess,
+    authResolved,
+  ]);
 
   // Continuous polling every 60 seconds (reduced from 10s — SSE handles
   // real-time). Allowlist of operational rails only (L3-12); menu/config/AI
@@ -1556,6 +1541,7 @@ export default function BusinessDashboardPage({
     enabled:
       !accessLoading &&
       effectiveAccess &&
+      authResolved &&
       (shouldScheduleGlobalBillPoll(visibleActiveTab) ||
         reconcileFailureCount > 0),
     immediate: false,
@@ -1750,6 +1736,18 @@ export default function BusinessDashboardPage({
             }
             onTabChange={handleAccountingSubTab}
             canManagePayroll={!isStaffUser}
+            canWriteEntries={
+              !isStaffUser || permissions.includes("financial:write")
+            }
+            canIssueInvoices={
+              !isStaffUser || permissions.includes("fiscal:issue")
+            }
+            canResendInvoices={
+              !isStaffUser || permissions.includes("fiscal:write")
+            }
+            canRetryInvoices={
+              !isStaffUser || permissions.includes("fiscal:retry")
+            }
             fiscalEntry={visibleActiveTab === "fiscal"}
           />
         );
@@ -1791,7 +1789,6 @@ export default function BusinessDashboardPage({
             kitchenStatusLoading={kitchenStatusLoading}
             onKitchenStatusChange={setKitchenEnabled}
             onOrderStatusChange={handleOrderStatusChange}
-            isBusinessOwner={!isStaffUser}
           />
         );
 
@@ -1799,7 +1796,14 @@ export default function BusinessDashboardPage({
         return (
           <CashRegisterDashboard
             businessId={numericBusinessId.toString()}
-            onNavigateToTab={handleSetActiveTab}
+            onNavigateToTab={
+              !isStaffUser || allowedTabs.includes("accounting")
+                ? handleSetActiveTab
+                : undefined
+            }
+            canOperate={
+              !isStaffUser || hasPerm(permissions, "cash_register:operate")
+            }
             // Fix 13: thread the already-loaded business currency + IANA
             // timezone so CashRegisterDashboard skips its own getBusiness fetch
             // (it dedupes only when BOTH props are defined; finalBusiness is
@@ -1836,10 +1840,12 @@ export default function BusinessDashboardPage({
             globalOrders={globalOrders}
             globalOrdersCapped={globalOrdersCapped}
             globalOrdersLoaded={globalOrdersLoaded}
+            globalOrdersFailed={globalOrdersFailed}
             kitchenEnabled={kitchenEnabled}
             kitchenStatusLoading={kitchenStatusLoading}
             onKitchenStatusChange={setKitchenEnabled}
             onOrderStatusChange={handleOrderStatusChange}
+            onRefreshOrders={loadGlobalOrders}
             businessTimezone={
               finalBusiness.timezone ?? business?.timezone ?? null
             }
@@ -1847,17 +1853,13 @@ export default function BusinessDashboardPage({
         );
 
       case "staff":
-        // The Team tab is manager/owner only (getAllowedStaffTabs), the same
-        // audience that could moderate chat on the old Schedule tab, so the
-        // relocated Communication tools inherit that gate. Backend re-checks.
+        // The Team tab opens with staff:read, which every role holds, so
+        // StaffManagement gates each tool by the permission its route requires.
         return (
           <StaffManagement
             businessId={numericBusinessId.toString()}
             subTab={teamSubTab}
             onSubTabChange={handleTeamSubTab}
-            canManageCommunication={
-              !isStaffUser || hasStaffPermission(permissions, "staff")
-            }
             canViewTips={
               !isStaffUser || hasStaffPermission(permissions, "financial")
             }
@@ -1894,10 +1896,20 @@ export default function BusinessDashboardPage({
         return <PluginManager businessId={businessId} />;
 
       case "settings":
-        return <BusinessSettings businessId={numericBusinessId} />;
+        return (
+          <BusinessSettings
+            businessId={numericBusinessId}
+            onKitchenStatusChange={setKitchenEnabled}
+          />
+        );
 
       case "printers":
-        return <PrintersSettings businessId={numericBusinessId} />;
+        return (
+          <PrintersSettings
+            businessId={numericBusinessId}
+            permissions={isStaffUser ? permissions : null}
+          />
+        );
 
       case "business-page":
         return <BusinessPageEditor businessId={numericBusinessId} />;
@@ -1955,6 +1967,7 @@ export default function BusinessDashboardPage({
             businessId={staffPermsBusinessId || String(numericBusinessId || "")}
             staffId={staffData?.id}
             enabled={Boolean(isStaffUser && staffData?.id)}
+            isStaff={isStaffUser}
           >
             <OperationalAlertsProvider
               businessId={numericBusinessId}
@@ -1974,6 +1987,9 @@ export default function BusinessDashboardPage({
                 enabled={hasAccess && !accessLoading && numericBusinessId > 0}
                 isOwner={!isStaffUser}
                 onStopStation={stopBrowserPrintStation}
+                onPauseStation={pauseBrowserPrintStation}
+                stoppedPrinterId={stoppedPrintStationId}
+                onResumeStation={resumeBrowserPrintStation}
               />
               <DashboardLayout
                 business={finalBusiness}

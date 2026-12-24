@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import toast from "react-hot-toast";
 
 import {
   agentCancelPrintJob,
@@ -12,6 +13,7 @@ import {
   retryPrintJob,
   type PrintJob,
 } from "@/api/print";
+import ConfirmationModal from "@/components/business/modals/ConfirmationModal";
 import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
 import { getApiErrorStatus } from "@/utils/apiError";
 import {
@@ -19,6 +21,11 @@ import {
   useSimpleLocale,
 } from "@/i18n/SimpleTranslationProvider";
 
+import {
+  forgetPresented,
+  rememberPresented,
+  wasPresentedHere,
+} from "./presentedPrintJobs";
 import { useIframePrint } from "./useIframePrint";
 import { getOrCreatePrintClientId, usePrintLeader } from "./usePrintLeader";
 import { PrintStationTray } from "./PrintStationTray";
@@ -28,6 +35,14 @@ const IDLE_RECOVERY_POLL_MS = 30_000;
 const HIDDEN_RECOVERY_POLL_MS = 60_000;
 const MAX_BACKOFF_MS = 120_000;
 const RENEW_MS = 20_000;
+const PRINT_ATTEMPTS = 3;
+const PRINT_RETRY_DELAY_MS = 2_000;
+
+/** The server no longer lets this station act on the job. */
+const isJobGone = (error: unknown): boolean => {
+  const status = getApiErrorStatus(error);
+  return status === 409 || status === 404;
+};
 
 export interface BrowserPrintAgentProps {
   businessId: number;
@@ -37,8 +52,14 @@ export interface BrowserPrintAgentProps {
   enabled?: boolean;
   /** Owner bypasses staff permission checks. */
   isOwner?: boolean;
-  /** Removes the explicit station assignment for this workstation. */
+  /** Removes the station assignment, and any stopped one, from this browser. */
   onStopStation?: () => void;
+  /** Stops the station but keeps it startable from here; see onResumeStation. */
+  onPauseStation?: () => void;
+  /** Printer of the station last stopped from this tray, if any. */
+  stoppedPrinterId?: number | null;
+  /** Starts the station that was stopped from this tray again. */
+  onResumeStation?: () => void;
 }
 
 /**
@@ -53,6 +74,9 @@ export default function BrowserPrintAgent({
   enabled = true,
   isOwner = false,
   onStopStation,
+  onPauseStation,
+  stoppedPrinterId = null,
+  onResumeStation,
 }: BrowserPrintAgentProps) {
   const { locale } = useSimpleLocale();
   const t = useCallback(
@@ -79,6 +103,10 @@ export default function BrowserPrintAgent({
       ["print:bill", "print:receipt", "orders:kitchen"].includes(permission),
     );
 
+  // Without printer settings a station can only be started again from here.
+  const canOpenPrinterSettings =
+    isOwner || permissions.includes("printers:read");
+
   const stationPrinterId = printerId ?? 0;
   const active = Boolean(
     enabled &&
@@ -88,8 +116,12 @@ export default function BrowserPrintAgent({
     !permsLoading,
   );
   const [leaderEpoch, setLeaderEpoch] = useState(0);
+  // Leadership usually arrives after the first tick, which by then sleeps for
+  // the whole idle interval; this runs the poll at once instead.
+  const pollNowRef = useRef<(() => void) | null>(null);
   const isLeader = usePrintLeader(active ? businessId : 0, () => {
     setLeaderEpoch((n) => n + 1);
+    pollNowRef.current?.();
   });
   const { print } = useIframePrint();
 
@@ -102,6 +134,8 @@ export default function BrowserPrintAgent({
     typeof navigator !== "undefined" ? navigator.onLine : true,
   );
   const [busy, setBusy] = useState(false);
+  // Lives here, not in the tray: the tray comes and goes with the queue.
+  const [confirmStop, setConfirmStop] = useState(false);
   const [wakeEpoch, setWakeEpoch] = useState(0);
   const wake = useCallback(() => setWakeEpoch((value) => value + 1), []);
   const onPrintEvent = useCallback(
@@ -126,6 +160,9 @@ export default function BrowserPrintAgent({
   const abortRef = useRef<AbortController | null>(null);
   const backoffRef = useRef(IDLE_RECOVERY_POLL_MS);
   const processingRef = useRef(false);
+  // Synchronous mirrors of currentJob/busy for the async print and renew paths.
+  const heldJobRef = useRef<number | null>(null);
+  const busyRef = useRef(false);
 
   // Cleanup on unmount / business switch / logout.
   useEffect(() => {
@@ -134,8 +171,10 @@ export default function BrowserPrintAgent({
     return () => {
       abortRef.current?.abort();
       abortRef.current = null;
+      heldJobRef.current = null;
       setCurrentJob(null);
       setAwaitingConfirm(false);
+      setConfirmStop(false);
     };
   }, [businessId, active]);
 
@@ -152,28 +191,73 @@ export default function BrowserPrintAgent({
 
   const signal = () => abortRef.current?.signal;
 
+  // Clearing the job also restarts the poll loop, so the queue moves on.
+  const releaseJob = useCallback((jobId: number) => {
+    if (heldJobRef.current !== jobId) return false;
+    heldJobRef.current = null;
+    setCurrentJob(null);
+    setAwaitingConfirm(false);
+    setLastError(null);
+    return true;
+  }, []);
+
+  /** Drops a job another station, a cancel or an expired lease took away. */
+  const dropGoneJob = useCallback(
+    (error: unknown, jobId: number): boolean => {
+      if (!isJobGone(error)) return false;
+      if (releaseJob(jobId)) toast(t("agent.jobReleased", { id: jobId }));
+      return true;
+    },
+    [releaseJob, t],
+  );
+
   const presentJob = useCallback(
     async (job: PrintJob) => {
-      if (!job.payload_html) {
-        setLastError(t("agent.missingHtml"));
-        return;
-      }
+      const jobSignal = abortRef.current?.signal;
+      const stillHeld = () =>
+        !jobSignal?.aborted && heldJobRef.current === job.id;
       processingRef.current = true;
+      heldJobRef.current = job.id;
       setCurrentJob(job);
       setAwaitingConfirm(false);
       try {
-        await print(job.payload_html);
-        await markPresented(businessId, job.id, clientId, { signal: signal() });
+        if (!wasPresentedHere(businessId, job.id)) {
+          const html = job.payload_html;
+          if (!html) throw new Error(t("agent.missingHtml"));
+          for (let attempt = 1; ; attempt += 1) {
+            try {
+              await print(html);
+              break;
+            } catch (e) {
+              // print() only rejects before a print dialog opened, so nothing
+              // reached the paper and another try cannot make a second copy.
+              if (attempt >= PRINT_ATTEMPTS) throw e;
+              await new Promise((resolve) =>
+                setTimeout(resolve, PRINT_RETRY_DELAY_MS),
+              );
+              if (!stillHeld()) return;
+            }
+          }
+          rememberPresented(businessId, job.id);
+        }
+        if (!stillHeld()) return;
+        await markPresented(businessId, job.id, clientId, {
+          signal: jobSignal,
+        });
+        if (!stillHeld()) return;
         setAwaitingConfirm(true);
         setLastError(null);
       } catch (e) {
-        if ((e as Error).name === "AbortError") return;
+        if ((e as Error).name === "AbortError" || !stillHeld()) return;
+        if (dropGoneJob(e, job.id)) return;
+        // Only the operator knows whether paper came out: ask, never reprint.
         setLastError((e as Error).message || t("agent.presentError"));
+        setAwaitingConfirm(true);
       } finally {
         processingRef.current = false;
       }
     },
-    [businessId, clientId, print, t],
+    [businessId, clientId, dropGoneJob, print, t],
   );
 
   // Leader poll loop.
@@ -224,6 +308,10 @@ export default function BrowserPrintAgent({
         backoffRef.current = IDLE_RECOVERY_POLL_MS;
         if (job) {
           await presentJob(job);
+          if (heldJobRef.current === null) {
+            schedule(0);
+            return;
+          }
         }
         // The hidden branch returned above, so this successful claim path is
         // necessarily visible. Keeping the branch here confused TypeScript's
@@ -248,8 +336,13 @@ export default function BrowserPrintAgent({
     };
 
     schedule(0);
+    pollNowRef.current = () => {
+      if (timer) clearTimeout(timer);
+      void tick();
+    };
     return () => {
       cancelled = true;
+      pollNowRef.current = null;
       if (timer) clearTimeout(timer);
     };
   }, [
@@ -273,73 +366,102 @@ export default function BrowserPrintAgent({
       if (!isLeader.current) return;
       void renewPrintLease(businessId, currentJob.id, clientId, {
         signal: signal(),
-      }).catch(() => {
-        /* lease may have expired — next claim recovers */
+      }).catch((e) => {
+        // An operator answer in flight settles the job itself. Other failures
+        // are transient: the next renew or claim recovers.
+        if (!busyRef.current) dropGoneJob(e, currentJob.id);
       });
     }, RENEW_MS);
     return () => clearInterval(id);
-  }, [active, businessId, clientId, currentJob, isLeader]);
+  }, [active, businessId, clientId, currentJob, dropGoneJob, isLeader]);
 
-  const onConfirm = async () => {
-    if (!currentJob) return;
+  const settleJob = async (
+    action: (job: PrintJob) => Promise<void>,
+    fallbackKey: string,
+  ) => {
+    const job = currentJob;
+    if (!job || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     try {
-      await confirmPrinted(businessId, currentJob.id, clientId, {
-        signal: signal(),
-      });
-      setCurrentJob(null);
-      setAwaitingConfirm(false);
-      setLastError(null);
+      await action(job);
+      forgetPresented(businessId, job.id);
+      releaseJob(job.id);
     } catch (e) {
-      setLastError((e as Error).message || t("agent.confirmError"));
+      if ((e as Error).name === "AbortError") return;
+      if (dropGoneJob(e, job.id)) return;
+      setLastError((e as Error).message || t(fallbackKey));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
-  const onRetry = async () => {
-    if (!currentJob) return;
-    setBusy(true);
-    try {
-      await retryPrintJob(businessId, currentJob.id, clientId, {
-        signal: signal(),
-      });
-      setCurrentJob(null);
-      setAwaitingConfirm(false);
-    } catch (e) {
-      setLastError((e as Error).message || t("agent.retryError"));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const onConfirm = () =>
+    settleJob(
+      (job) =>
+        confirmPrinted(businessId, job.id, clientId, { signal: signal() }),
+      "agent.confirmError",
+    );
 
-  const onCancel = async () => {
-    if (!currentJob) return;
-    setBusy(true);
-    try {
-      await agentCancelPrintJob(
-        businessId,
-        currentJob.id,
-        clientId,
-        "operator cancel",
-        {
+  const onRetry = () =>
+    settleJob((job) => {
+      // Forget first: the server may requeue the job and the answer get lost.
+      forgetPresented(businessId, job.id);
+      return retryPrintJob(businessId, job.id, clientId, { signal: signal() });
+    }, "agent.retryError");
+
+  const onCancel = () =>
+    settleJob(
+      (job) =>
+        agentCancelPrintJob(businessId, job.id, clientId, "operator cancel", {
           signal: signal(),
-        },
-      );
-      setCurrentJob(null);
-      setAwaitingConfirm(false);
-    } catch (e) {
-      setLastError((e as Error).message || t("agent.cancelError"));
-    } finally {
-      setBusy(false);
-    }
-  };
+        }),
+      "agent.cancelError",
+    );
 
-  if (!active) return null;
+  if (!active) {
+    const canResume =
+      enabled &&
+      businessId > 0 &&
+      canPrint &&
+      !permsLoading &&
+      !canOpenPrinterSettings &&
+      printerId === null &&
+      stoppedPrinterId !== null &&
+      onResumeStation !== undefined;
+    if (!canResume) return null;
+    return (
+      <div
+        role="status"
+        data-testid="print-station-stopped"
+        className="fixed bottom-4 right-4 z-40 flex max-w-xs flex-wrap items-center gap-2 rounded-xl border border-warm-200 bg-white/95 p-3 text-xs text-ink-700 shadow-md backdrop-blur"
+      >
+        <span>{t("agent.stationStopped")}</span>
+        <button
+          type="button"
+          onClick={onResumeStation}
+          className="rounded-lg bg-brand px-2.5 py-1.5 font-semibold text-white hover:bg-brand-dark"
+        >
+          {t("agent.resumeStation")}
+        </button>
+        <button
+          type="button"
+          onClick={() => onStopStation?.()}
+          className="rounded-lg border border-warm-300 px-2.5 py-1.5 font-medium text-ink-700 hover:bg-warm-50"
+        >
+          {getTranslation("common.dismiss", locale) as string}
+        </button>
+      </div>
+    );
+  }
+
+  const showDialog = awaitingConfirm && currentJob !== null;
 
   return (
     <>
-      {showTray && (
+      {/* The dialog takes the tray's corner and shows its own errors. */}
+      {showTray && !showDialog && (
         <PrintStationTray
           online={online && isLeader.current}
           isLeader={isLeader.current}
@@ -354,11 +476,23 @@ export default function BrowserPrintAgent({
             setLastError(null);
             wake();
           }}
-          onStopStation={() => onStopStation?.()}
+          onStopStation={() => setConfirmStop(true)}
         />
       )}
 
-      {awaitingConfirm && currentJob && (
+      <ConfirmationModal
+        isOpen={confirmStop}
+        onOpenChange={() => setConfirmStop(false)}
+        title={t("agent.stopConfirmTitle")}
+        description={t("agent.stopConfirmBody")}
+        confirmLabel={t("stopStation")}
+        isDanger
+        onConfirm={() =>
+          canOpenPrinterSettings ? onStopStation?.() : onPauseStation?.()
+        }
+      />
+
+      {showDialog && (
         <div
           role="dialog"
           aria-modal="false"
@@ -379,6 +513,11 @@ export default function BrowserPrintAgent({
               status: statusLabel(currentJob.status),
             })}
           </p>
+          {lastError && (
+            <p className="mt-2 text-sm text-rose-700" role="alert">
+              {t("agent.lastError", { error: lastError })}
+            </p>
+          )}
           <div className="mt-4 flex flex-wrap gap-2">
             <button
               type="button"

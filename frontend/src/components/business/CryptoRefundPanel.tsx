@@ -9,12 +9,10 @@
  */
 
 import React, { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { Button, Chip, Input, Textarea } from "@nextui-org/react";
 import { StatusChip, type StatusTone } from "@/components/ui/StatusChip";
 import toast from "react-hot-toast";
-import { ExternalLink, ShieldAlert } from "lucide-react";
+import { Check, Copy, ExternalLink, ShieldAlert } from "lucide-react";
 import {
   CryptoRefund,
   RefundDestinationView,
@@ -35,6 +33,8 @@ import {
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
 import { getSafeApiErrorMessage } from "@/utils/apiError";
+import { useBillCapabilities } from "@/hooks/useBillCapabilities";
+import { isOnChainPayment } from "@/lib/onChainPayment";
 import { randomUUID } from "@/lib/randomUUID";
 
 interface CryptoRefundPanelProps {
@@ -77,6 +77,86 @@ const humanizeStatus = (status: string): string => {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 };
 
+// Refunds the owner still has to send. The backend answers the unsigned-request
+// endpoint for exactly these.
+const isAwaitingTransfer = (status: string): boolean =>
+  ["approved", "awaiting_signature", "failed"].includes(status);
+
+function CopyRow({
+  label,
+  value,
+  t,
+}: {
+  label: string;
+  value: string;
+  t: (key: string) => string;
+}) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Clipboard blocked: the full value is on screen to select.
+    }
+  };
+  const copyLabel = `${t(copied ? "labels.copied" : "labels.copy")}: ${label}`;
+  return (
+    <div>
+      <dt className="font-medium text-ink-700">{label}</dt>
+      <dd className="flex items-start gap-1.5">
+        <span className="break-all font-mono text-ink-950">{value}</span>
+        <button
+          type="button"
+          onClick={() => void copy()}
+          aria-label={copyLabel}
+          title={copyLabel}
+          className="shrink-0 rounded p-0.5 text-ink-500 hover:bg-warm-100 hover:text-ink-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+        >
+          {copied ? (
+            <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
+          ) : (
+            <Copy className="h-3.5 w-3.5" aria-hidden />
+          )}
+        </button>
+      </dd>
+    </div>
+  );
+}
+
+function TransferDetails({
+  transfer,
+  t,
+}: {
+  transfer: UnsignedRefundTransferRequest;
+  t: (key: string) => string;
+}) {
+  return (
+    <div className="space-y-2 rounded-xl border border-warm-200 bg-warm-50/70 p-3 text-xs">
+      <p className="font-semibold text-ink-950">{t("labels.transferTitle")}</p>
+      <dl className="space-y-2">
+        <CopyRow label={t("labels.sendTo")} value={transfer.to} t={t} />
+        <CopyRow
+          label={`${t("labels.amount")} (${transfer.token})`}
+          value={formatUsdc(transfer.amount_base_units)}
+          t={t}
+        />
+        <CopyRow label={t("labels.sendFrom")} value={transfer.from} t={t} />
+        <CopyRow
+          label={t("labels.tokenContract")}
+          value={transfer.token_address}
+          t={t}
+        />
+        <div>
+          <dt className="font-medium text-ink-700">{t("labels.network")}</dt>
+          <dd className="text-ink-950">chain {transfer.chain_id}</dd>
+        </div>
+      </dl>
+    </div>
+  );
+}
+
 export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
   businessId,
   billId,
@@ -84,8 +164,9 @@ export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
   onRefresh,
 }) => {
   const { withManagerPin } = useWithManagerPin();
+  // Approve, reject, transfer details and hash submission all need this.
+  const { canApproveCryptoRefund } = useBillCapabilities();
   const { locale } = useSimpleLocale();
-  const pathname = usePathname() || "/";
   const t = useCallback(
     (key: string): string => {
       const result = getTranslation(`billManager.cryptoRefund.${key}`, locale);
@@ -120,9 +201,10 @@ export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
   const [refunds, setRefunds] = useState<CryptoRefund[]>([]);
   const [reason, setReason] = useState("");
   const [txHash, setTxHash] = useState("");
-  const [unsigned, setUnsigned] = useState<UnsignedRefundTransferRequest | null>(
-    null,
-  );
+  // Transfer details per refund id; null when they could not be loaded.
+  const [transfers, setTransfers] = useState<
+    Record<number, UnsignedRefundTransferRequest | null>
+  >({});
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -137,10 +219,26 @@ export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
       ]);
       setDest(d);
       setRefunds(list);
+      if (!canApproveCryptoRefund) return;
+      const details = await Promise.all(
+        list
+          .filter((r) => isAwaitingTransfer(r.status))
+          .map(async (r) => {
+            try {
+              return [
+                r.id,
+                await getCryptoRefundUnsignedRequest(businessId, r.id),
+              ] as const;
+            } catch {
+              return [r.id, null] as const;
+            }
+          }),
+      );
+      setTransfers(Object.fromEntries(details));
     } catch {
       setLoadError(t("errors.loadFailed"));
     }
-  }, [businessId, payment.id, t]);
+  }, [businessId, canApproveCryptoRefund, payment.id, t]);
 
   useEffect(() => {
     void load();
@@ -154,13 +252,9 @@ export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
   // silent no-op. Detect from any refund row or the unsigned-request payload.
   const mainnetOff =
     refunds.some((r) => r.mainnet_submission_off) ||
-    Boolean(unsigned?.mainnet_disabled);
-  const settingsHref = `${pathname}?tab=settings`;
-  const isCrypto =
-    payment.payment_method === "crypto" ||
-    payment.payment_method === "cross-chain";
+    Object.values(transfers).some((transfer) => transfer?.mainnet_disabled);
 
-  if (!isCrypto || payment.status !== "confirmed") {
+  if (!isOnChainPayment(payment) || payment.status !== "confirmed") {
     return null;
   }
 
@@ -219,8 +313,6 @@ export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
         { title: t("pin.approveTitle"), description: t("pin.approveDescription") },
       );
       toast.success(t("toasts.approved"));
-      const u = await getCryptoRefundUnsignedRequest(businessId, refundId);
-      setUnsigned(u);
       await load();
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
@@ -300,9 +392,12 @@ export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
       </div>
 
       {loadError && (
-        <p className="text-sm text-rose-700" role="alert">
-          {loadError}
-        </p>
+        <div className="flex flex-wrap items-center gap-2" role="alert">
+          <p className="text-sm text-rose-700">{loadError}</p>
+          <Button size="sm" variant="flat" onPress={() => void load()}>
+            {getTranslation("billManager.emptyState.listLoadRetry", locale)}
+          </Button>
+        </div>
       )}
 
       {dest && !dest.has_evidence && (
@@ -321,23 +416,15 @@ export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
           data-testid="crypto-refund-mainnet-off"
         >
           <p className="text-sm text-amber-900">{t("mainnetOffNotice")}</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              variant="flat"
-              isDisabled
-              aria-label={t("mainnetOffDisabled")}
-              className="bg-amber-100/80 font-medium text-amber-900"
-            >
-              {t("mainnetOffDisabled")}
-            </Button>
-            <Link
-              href={settingsHref}
-              className="text-sm font-medium text-brand underline decoration-brand/40 underline-offset-2 hover:text-brand-dark"
-            >
-              {t("mainnetOffSettingsLink")}
-            </Link>
-          </div>
+          <Button
+            size="sm"
+            variant="flat"
+            isDisabled
+            aria-label={t("mainnetOffDisabled")}
+            className="bg-amber-100/80 font-medium text-amber-900"
+          >
+            {t("mainnetOffDisabled")}
+          </Button>
         </div>
       )}
 
@@ -395,7 +482,7 @@ export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
             <p className="text-xs text-rose-700">{r.last_error}</p>
           )}
 
-          {r.status === "requested" && (
+          {canApproveCryptoRefund && r.status === "requested" && (
             <div className="flex flex-wrap gap-2">
               <Button
                 size="sm"
@@ -417,12 +504,22 @@ export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
             </div>
           )}
 
-          {(r.status === "awaiting_signature" ||
-            r.status === "approved" ||
-            r.status === "failed") && (
+          {canApproveCryptoRefund &&
+            (isAwaitingTransfer(r.status) || r.can_correct_tx_hash) && (
             <div className="space-y-2">
-              {unsigned && unsigned.refund_id === r.id && (
-                <p className="text-xs text-ink-600">{unsigned.message}</p>
+              {isAwaitingTransfer(r.status) && transfers[r.id] && (
+                <TransferDetails transfer={transfers[r.id]!} t={t} />
+              )}
+              {isAwaitingTransfer(r.status) && transfers[r.id] === null && (
+                <div
+                  role="alert"
+                  className="flex flex-wrap items-center gap-2 text-xs text-rose-700"
+                >
+                  <span>{t("errors.detailsFailed")}</span>
+                  <Button size="sm" variant="flat" onPress={() => void load()}>
+                    {t("actions.retry")}
+                  </Button>
+                </div>
               )}
               <Input
                 size="sm"
@@ -430,7 +527,11 @@ export const CryptoRefundPanel: React.FC<CryptoRefundPanelProps> = ({
                 placeholder="0x…"
                 value={txHash}
                 onValueChange={setTxHash}
-                description={t("labels.txHashHint")}
+                description={t(
+                  r.can_correct_tx_hash
+                    ? "labels.txHashCorrectionHint"
+                    : "labels.txHashHint",
+                )}
               />
               <Button
                 size="sm"

@@ -90,7 +90,7 @@ func (EmailOutbox) TableName() string { return "email_outbox" }
 type OutboxStore interface {
 	Enqueue(ctx context.Context, rec *EmailOutbox) error
 	Claim(ctx context.Context, limit int, now time.Time) ([]EmailOutbox, error)
-	ReclaimStale(ctx context.Context, staleAfter time.Duration, maxAttempts int, now time.Time) (int64, error)
+	ReclaimStale(ctx context.Context, staleAfter time.Duration, now time.Time) (int64, error)
 	MarkSent(ctx context.Context, id uint, provider, providerMessageID string, now time.Time) error
 	MarkRetry(ctx context.Context, id uint, code, message string, nextAttempt, now time.Time) error
 	MarkTerminal(ctx context.Context, id uint, status, code, message string, now time.Time) error
@@ -187,52 +187,39 @@ func (s *GormOutboxStore) Claim(ctx context.Context, limit int, now time.Time) (
 }
 
 // ReclaimStale rescues rows stranded in "processing" by a worker that died
-// between claim and terminal write. Rows still under the attempt cap go back to
-// pending (claimable now); exhausted ones go terminal so they cannot loop.
+// between claim and terminal write. They go back to pending, claimable now; a
+// row with many attempts waits an hour first, so that a message that crashes the
+// worker does not do so every few minutes until its TTL.
 // staleAfter MUST exceed a legitimate send duration.
-func (s *GormOutboxStore) ReclaimStale(ctx context.Context, staleAfter time.Duration, maxAttempts int, now time.Time) (int64, error) {
+func (s *GormOutboxStore) ReclaimStale(ctx context.Context, staleAfter time.Duration, now time.Time) (int64, error) {
 	if s == nil || s.db == nil {
 		return 0, gorm.ErrInvalidDB
-	}
-	if maxAttempts <= 0 {
-		maxAttempts = defaultOutboxMaxAttempts
 	}
 	now = now.UTC()
 	cutoff := now.Add(-staleAfter)
 
 	var total int64
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		failed := tx.Model(&EmailOutbox{}).
-			Where("status = ? AND last_attempt_at < ? AND attempt_count >= ?", OutboxStatusProcessing, cutoff, maxAttempts).
-			Updates(map[string]interface{}{
-				"status":             OutboxStatusFailed,
-				"failed_at":          now,
-				"last_error_code":    "reclaimed_exhausted",
-				"last_error_message": "reclaimed: email worker presumed crashed mid-send, attempts exhausted",
-				"updated_at":         now,
-			})
-		if failed.Error != nil {
-			return failed.Error
-		}
-		total += failed.RowsAffected
-
-		retry := tx.Model(&EmailOutbox{}).
-			Where("status = ? AND last_attempt_at < ? AND attempt_count < ?", OutboxStatusProcessing, cutoff, maxAttempts).
+	for _, group := range []struct {
+		attempts string
+		next     time.Time
+	}{
+		{"attempt_count >= ?", now.Add(time.Hour)},
+		{"attempt_count < ?", now},
+	} {
+		result := s.db.WithContext(ctx).Model(&EmailOutbox{}).
+			Where("status = ? AND last_attempt_at < ?", OutboxStatusProcessing, cutoff).
+			Where(group.attempts, outboxFastAttempts).
 			Updates(map[string]interface{}{
 				"status":             OutboxStatusPending,
-				"next_attempt_at":    now,
+				"next_attempt_at":    group.next,
 				"last_error_code":    "reclaimed_stale",
 				"last_error_message": "reclaimed: email worker presumed crashed mid-send",
 				"updated_at":         now,
 			})
-		if retry.Error != nil {
-			return retry.Error
+		if result.Error != nil {
+			return total, fmt.Errorf("failed to reclaim stale email outbox rows: %w", result.Error)
 		}
-		total += retry.RowsAffected
-		return nil
-	})
-	if err != nil {
-		return 0, fmt.Errorf("failed to reclaim stale email outbox rows: %w", err)
+		total += result.RowsAffected
 	}
 	return total, nil
 }

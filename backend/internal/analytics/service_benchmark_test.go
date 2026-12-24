@@ -264,3 +264,23 @@ func BenchmarkGetPopularItems_After(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkExportSalesData covers the sales CSV for a single ledger window
+// (week) and for a range that is read in several windows (year).
+func BenchmarkExportSalesData(b *testing.B) {
+	for _, period := range []string{"week", "year"} {
+		b.Run(period, func(b *testing.B) {
+			db, businessID := setupAnalyticsBenchmarkDB(b, 2500)
+			service := NewAnalyticsService(db).WithClock(func() time.Time {
+				return time.Date(2026, 5, 4, 23, 0, 0, 0, time.UTC)
+			})
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if _, err := service.ExportSalesData(businessID, period, "csv", time.UTC, "en"); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}

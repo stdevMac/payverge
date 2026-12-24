@@ -192,7 +192,7 @@ func (s *Service) HandleBillPaid(ctx context.Context, input BillPaidInput) error
 		}
 		return err
 	}
-	if bill.Status != database.BillStatusPaid || bill.PaidAmount <= 0 {
+	if bill.Status != database.BillStatusPaid || bill.PaidAmount <= 0 || nothingSold(bill) {
 		return nil
 	}
 	// Demo/test businesses never feed the production fiscal queue (Task 15).
@@ -569,6 +569,27 @@ func (s *Service) IssueCreditNote(ctx context.Context, businessID, receiptID uin
 	})
 }
 
+// RefundCreditCents returns how much of a refund to credit on an authorized
+// invoice. An invoice issued after cancelled dishes left the bill never charged
+// them, so giving their money back credits only what the invoice has above the
+// money the bill still holds.
+func (s *Service) RefundCreditCents(ctx context.Context, receipt database.FiscalReceipt, refundedCents int64) (int64, error) {
+	var bills []database.Bill
+	if err := s.db.WithContext(ctx).Select("id", "paid_amount").
+		Where("id = ?", receipt.BillID).Limit(1).Find(&bills).Error; err != nil {
+		return 0, err
+	}
+	if len(bills) == 0 {
+		return refundedCents, nil
+	}
+	credited, err := s.repo.SumLiveCreditCents(s.db.WithContext(ctx), receipt, 0, "")
+	if err != nil {
+		return 0, err
+	}
+	// paid_amount does not include tips, which are not invoiced either.
+	return max(min(refundedCents, receipt.TotalAmountCents-credited-bills[0].PaidAmount), 0), nil
+}
+
 // deferredCreditNoteMaxAttempts is the retry budget for a credit-note job
 // created BEFORE its issue receipt authorized (refund raced issuance). With
 // the worker's capped exponential backoff this covers hours of waiting for a
@@ -696,6 +717,19 @@ type DeliveryTaskView struct {
 	MaskedRecipient string     `json:"masked_recipient,omitempty"`
 	SucceededAt     *time.Time `json:"succeeded_at,omitempty"`
 	DeadAt          *time.Time `json:"dead_at,omitempty"`
+}
+
+// GetReceiptPDFSource returns the business-scoped receipt columns needed to
+// stream its stored PDF. A receipt of another business is ErrRecordNotFound.
+func (s *Service) GetReceiptPDFSource(ctx context.Context, businessID, receiptID uint) (*database.FiscalReceipt, error) {
+	var receipt database.FiscalReceipt
+	if err := s.db.WithContext(ctx).
+		Select("id", "business_id", "pdf_path").
+		Where("id = ? AND business_id = ?", receiptID, businessID).
+		First(&receipt).Error; err != nil {
+		return nil, err
+	}
+	return &receipt, nil
 }
 
 // ListReceiptDeliveryTasks returns business-scoped delivery task projections.

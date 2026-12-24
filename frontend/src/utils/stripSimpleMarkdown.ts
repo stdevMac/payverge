@@ -41,8 +41,9 @@ export function stripSimpleMarkdown(
   // Bold/italic markers
   out = out.replace(/\*\*([^*]+)\*\*/g, "$1");
   out = out.replace(/__([^_]+)__/g, "$1");
-  out = out.replace(/(?<!\w)\*([^*]+)\*(?!\w)/g, "$1");
-  out = out.replace(/(?<!\w)_([^_]+)_(?!\w)/g, "$1");
+  // No lookbehind: Safari before 16.4 rejects the whole script that contains it.
+  out = out.replace(/(^|\W)\*([^*]+)\*(?!\w)/g, "$1$2");
+  out = out.replace(/(^|\W)_([^_]+)_(?!\w)/g, "$1$2");
   // Headings
   out = out.replace(/^#{1,6}\s+/gm, "");
   // Restore parked image tokens verbatim.

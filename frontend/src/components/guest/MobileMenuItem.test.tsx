@@ -36,9 +36,7 @@ const t = (key: string) => key;
 describe("MobileMenuItem named actions (#424)", () => {
   it("includes the item name on the add control", () => {
     const tNamed = (key: string, params?: Record<string, string | number>) => {
-      if (key === "accessibility.addItemToCart") {
-        return `Add ${params?.name} to cart`;
-      }
+      if (key === "menu.add") return "Add";
       return key;
     };
     render(
@@ -57,7 +55,7 @@ describe("MobileMenuItem named actions (#424)", () => {
       />,
     );
     expect(
-      screen.getByRole("button", { name: "Add Margherita Pizza to cart" }),
+      screen.getByRole("button", { name: "Add, Margherita Pizza" }),
     ).toBeInTheDocument();
   });
 });
@@ -144,7 +142,7 @@ describe("MobileMenuItem keyboard access", () => {
       />,
     );
     fireEvent.click(
-      screen.getByRole("button", { name: "accessibility.addItemToCart" }),
+      screen.getByRole("button", { name: /^menu\.add,/ }),
     );
     expect(onAddToCart).toHaveBeenCalledTimes(1);
     expect(onItemClick).not.toHaveBeenCalled();
@@ -244,7 +242,7 @@ describe("MobileMenuItem Closed Mode chrome", () => {
 
     expect(screen.getByText("menu.outOfStock")).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "accessibility.addItemToCart" }),
+      screen.queryByRole("button", { name: /^menu\.add,/ }),
     ).not.toBeInTheDocument();
   });
 
@@ -309,4 +307,21 @@ describe("MobileMenuItem Closed Mode chrome", () => {
 
     expect(screen.getByText("Lunch Deal")).toBeInTheDocument();
   });
+});
+
+it("lets the description pick its own direction in a right-to-left menu", () => {
+  render(
+    <MobileMenuItem
+      item={{ ...item, description: "Tomato and basil." }}
+      isAnimating={false}
+      isAdded={false}
+      quantity={0}
+      defaultCurrency="USD"
+      displayCurrency="USD"
+      locale="ar"
+      onItemClick={jest.fn()}
+      t={t}
+    />,
+  );
+  expect(screen.getByText("Tomato and basil.")).toHaveAttribute("dir", "auto");
 });

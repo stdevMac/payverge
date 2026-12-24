@@ -214,6 +214,16 @@ func isEdgeHTTPS(c *gin.Context) bool {
 	return false
 }
 
+// corsAllowHeaders lists every header browser code may send to an API on
+// another origin (API_URL set to its own host). A header missing here fails the
+// preflight, so the request never leaves the browser.
+// TestCORSAllowsEveryHeaderTheFrontendSends keeps it in step with the frontend.
+const corsAllowHeaders = "Origin, Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, X-Requested-With, X-Request-Id, Idempotency-Key, X-Manager-Pin, X-AI-Waiter-Session"
+
+// corsExposeHeaders lists the response headers the frontend reads that browsers
+// hide from cross-origin scripts. Retry-After drives the rate-limit countdown.
+const corsExposeHeaders = "Retry-After"
+
 // CORS middleware for handling Cross-Origin Resource Sharing
 func CORS(allowedOrigins []string) gin.HandlerFunc {
 
@@ -240,11 +250,12 @@ func CORS(allowedOrigins []string) gin.HandlerFunc {
 			c.Header("Access-Control-Allow-Origin", origin)
 			c.Header("Vary", "Origin")
 			c.Header("Access-Control-Allow-Credentials", "true")
+			c.Header("Access-Control-Expose-Headers", corsExposeHeaders)
 		}
 
 		if emitCORSMetadata {
 			c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, PATCH")
-			c.Header("Access-Control-Allow-Headers", "Origin, Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, X-Requested-With, X-Request-Id")
+			c.Header("Access-Control-Allow-Headers", corsAllowHeaders)
 			c.Header("Access-Control-Max-Age", "3600") // 1 hour — allows faster CORS policy updates
 		}
 

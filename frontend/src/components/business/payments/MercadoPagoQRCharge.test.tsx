@@ -131,4 +131,22 @@ describe("MercadoPagoQRCharge", () => {
     });
     expect(screen.queryByTestId("mp-qr-other-device")).not.toBeInTheDocument();
   });
+
+  it("opens a fresh form after a finished charge instead of its old result", async () => {
+    mockCharge.mockResolvedValue({
+      order_id: "ORD_OLD",
+      qr_png_base64: "iVBORw0KGgo=",
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+    });
+    mockOrderStatus.mockResolvedValue({ order_id: "ORD_OLD", status: "failed" });
+
+    renderQR();
+    fireEvent.click(await screen.findByTestId("mp-qr-charge-open"));
+    fireEvent.click(await screen.findByTestId("mp-qr-confirm"));
+    await screen.findByText("mercadoPagoQR.status.failed");
+
+    fireEvent.click(screen.getByTestId("mp-qr-charge-open"));
+    expect(await screen.findByTestId("mp-qr-confirm")).toBeInTheDocument();
+    expect(screen.queryByText("ORD_OLD")).not.toBeInTheDocument();
+  });
 });

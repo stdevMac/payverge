@@ -50,6 +50,10 @@ import {
 import { isBusinessClosedFromOrderability } from "@/lib/guestBusinessClosed";
 import { ALLERGENS, DIETARY_TAGS } from "../../constants/menu-tags";
 import { AlertCircle } from "lucide-react";
+import { formatControlName } from "@/components/ui/namedControl";
+
+// Dim the picture, not the card: fading the text drops it below 4.5:1.
+const UNAVAILABLE_MEDIA_CLASS = "opacity-60";
 
 interface GuestMenuViewsProps {
   categories: MenuCategory[];
@@ -447,7 +451,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
               <div className="flex-1 h-px bg-gradient-to-r from-gray-300 to-transparent"></div>
             </div>
             {category.description && (
-              <p className="text-ink-600 font-light text-sm leading-relaxed max-w-3xl">
+              <p dir="auto" className="text-ink-600 font-light text-sm leading-relaxed max-w-3xl">
                 {category.description}
               </p>
             )}
@@ -485,7 +489,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
               return (
                 <div
                   key={`${itemKey}:${itemIndex}`}
-                  className={`group bg-white border border-warm-200 rounded-2xl p-6 hover:shadow-xl hover:border-warm-300 transition-all duration-300 hover:-translate-y-1 relative ${!item.is_available ? "opacity-60" : ""}`}
+                  className={`group ${item.is_available ? "bg-white" : "bg-warm-50"} border border-warm-200 rounded-2xl p-6 hover:shadow-xl hover:border-warm-300 transition-all duration-300 hover:-translate-y-1 relative`}
                 >
                   {showUnavailableForItem(item as DisplayMenuItem) && (
                     <div className="absolute top-4 right-4 bg-rose-600 text-white text-xs px-2 py-1 rounded-full font-medium">
@@ -508,7 +512,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                   )}
 
                   <div className="flex flex-col sm:flex-row gap-4 sm:gap-6">
-                    <div className="relative">
+                    <div className={`relative ${item.is_available ? "" : UNAVAILABLE_MEDIA_CLASS}`}>
                       {itemImages.length > 0 ? (
                         <MemoizedImageCarousel
                           images={itemImages}
@@ -662,9 +666,14 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                                 <Plus className="w-5 h-5" />
                               )
                             }
-                            aria-label={t("accessibility.addItemToCart", {
-                              name: item.name,
-                            })}
+                            aria-label={formatControlName(
+                              isItemAdded(itemKey)
+                                ? t("menu.itemAdded", {
+                                    quantity: addedQuantities[itemKey] ?? 1,
+                                  })
+                                : t("menu.addToCart"),
+                              item.name,
+                            )}
                             onClick={(e) => {
                               e.stopPropagation();
                               // Stepper-less "+" quick-add always adds one, not
@@ -675,7 +684,6 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                             }}
                             isDisabled={!item.is_available}
                           >
-                            <span className="sr-only">{item.name} </span>
                             {isItemAdded(itemKey)
                               ? t("menu.itemAdded", {
                                   quantity: addedQuantities[itemKey] ?? 1,
@@ -776,7 +784,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                             {inventoryWarningBadge(item as DisplayMenuItem)}
                           </div>
                           {item.description && (
-                            <p className="text-sm text-ink-600 line-clamp-2 mt-1 font-light">
+                            <p dir="auto" className="text-sm text-ink-600 line-clamp-2 mt-1 font-light">
                               {item.description}
                             </p>
                           )}
@@ -915,7 +923,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
               {category.name}
             </h2>
             {category.description && (
-              <p className="text-ink-500 text-sm leading-relaxed">
+              <p dir="auto" className="text-ink-500 text-sm leading-relaxed">
                 {category.description}
               </p>
             )}
@@ -928,8 +936,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
               return (
                 <div
                 key={`${itemKey}:${itemIndex}`}
-                className={`group bg-white border border-warm-200 rounded-xl p-4 hover:shadow-xl hover:border-warm-300 hover:-translate-y-1 transition-all duration-300 relative overflow-hidden ${!item.is_available ? "opacity-60" : ""
-                  } ${isItemAnimating(itemKey) ? "ring-2 ring-emerald-500" : ""}`}
+                className={`group ${item.is_available ? "bg-white" : "bg-warm-50"} border border-warm-200 rounded-xl p-4 hover:shadow-xl hover:border-warm-300 hover:-translate-y-1 transition-all duration-300 relative overflow-hidden ${isItemAnimating(itemKey) ? "ring-2 ring-emerald-500" : ""}`}
               >
                 {/* Success Animation Overlay */}
                 {isItemAnimating(itemKey) && (
@@ -948,7 +955,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                 )}
                 {item.is_available && inventoryWarningBadge(item as DisplayMenuItem)}
 
-                <div className="relative aspect-square rounded-lg overflow-hidden bg-warm-100 mb-3">
+                <div className={`relative aspect-square rounded-lg overflow-hidden bg-warm-100 mb-3 ${item.is_available ? "" : UNAVAILABLE_MEDIA_CLASS}`}>
                   {coverSrc ? (
                     <NextImage
                       src={coverSrc}
@@ -1067,9 +1074,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                       className="w-full bg-brand text-white hover:bg-brand-dark hover:scale-105 transition-transform"
                       size="sm"
                       startContent={<Plus className="w-3 h-3" />}
-                      aria-label={t("accessibility.addItemToCart", {
-                        name: item.name,
-                      })}
+                      aria-label={formatControlName(t("menu.add"), item.name)}
                       onClick={(e) => {
                         e.stopPropagation();
                         // Stepper-less "+" quick-add always adds one.
@@ -1077,7 +1082,6 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                       }}
                       isDisabled={!item.is_available}
                     >
-                      <span className="sr-only">{item.name} </span>
                       {t("menu.add")}
                     </Button>
                   )}
@@ -1102,7 +1106,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
             {category.name}
           </h2>
           {category.description && (
-            <p className="text-ink-600 font-light leading-relaxed max-w-2xl mx-auto">
+            <p dir="auto" className="text-ink-600 font-light leading-relaxed max-w-2xl mx-auto">
               {category.description}
             </p>
           )}
@@ -1115,10 +1119,9 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
             return (
             <div
               key={`${itemKey}:${index}`}
-              className={`bg-white border border-warm-200/70 rounded-xl p-4 flex gap-4 hover:shadow-lg transition-all duration-300 ${!item.is_available ? "opacity-60" : ""
-                } ${isItemAnimating(itemKey) ? "ring-2 ring-emerald-500" : ""}`}
+              className={`${item.is_available ? "bg-white" : "bg-warm-50"} border border-warm-200/70 rounded-xl p-4 flex gap-4 hover:shadow-lg transition-all duration-300 ${isItemAnimating(itemKey) ? "ring-2 ring-emerald-500" : ""}`}
             >
-              <div className="relative w-24 h-24 flex-shrink-0 bg-warm-100 rounded-lg overflow-hidden">
+              <div className={`relative w-24 h-24 flex-shrink-0 bg-warm-100 rounded-lg overflow-hidden ${item.is_available ? "" : UNAVAILABLE_MEDIA_CLASS}`}>
                 {coverSrc ? (
                   <NextImage
                     src={coverSrc}
@@ -1183,7 +1186,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                     </div>
                   </div>
                   {item.description && (
-                    <p className="text-ink-500 text-sm mt-1 line-clamp-2">
+                    <p dir="auto" className="text-ink-500 text-sm mt-1 line-clamp-2">
                       {item.description}
                     </p>
                   )}
@@ -1206,9 +1209,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                       size="sm"
                       className="bg-brand text-white hover:bg-brand-dark min-w-0 h-8 px-3"
                       startContent={<Plus className="w-3 h-3" />}
-                      aria-label={t("accessibility.addItemToCart", {
-                        name: item.name,
-                      })}
+                      aria-label={formatControlName(t("menu.add"), item.name)}
                       onClick={(e) => {
                         e.stopPropagation();
                         // Stepper-less "+" quick-add always adds one.
@@ -1216,7 +1217,6 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                       }}
                       isDisabled={!item.is_available}
                     >
-                      <span className="sr-only">{item.name} </span>
                       {t("menu.add")}
                     </Button>
                   )}
@@ -1617,9 +1617,12 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                         size="lg"
                         className="flex-1 font-medium bg-brand text-white hover:bg-brand-dark"
                         startContent={<Plus className="w-5 h-5" />}
-                        aria-label={t("accessibility.addItemToCart", {
-                          name: selectedItem.name,
-                        })}
+                        aria-label={formatControlName(
+                          getItemQuantity(selectedItemKey || "") === 1
+                            ? t("menu.add")
+                            : `${t("menu.add")} (${getItemQuantity(selectedItemKey || "")})`,
+                          selectedItem.name,
+                        )}
                         onPress={() => {
                             handleAddToCart(selectedItem);
                           }}
@@ -1627,12 +1630,10 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                       >
                         {getItemQuantity(selectedItemKey || "") === 1 ? (
                             <span className="truncate">
-                              <span className="sr-only">{selectedItem.name} </span>
                               {t("menu.add")}
                             </span>
                           ) : (
                             <span className="truncate">
-                              <span className="sr-only">{selectedItem.name} </span>
                               {t("menu.add")} (
                               {getItemQuantity(selectedItemKey || "")})
                             </span>

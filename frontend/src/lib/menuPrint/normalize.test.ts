@@ -214,7 +214,7 @@ describe("normalizeMenuForPrint", () => {
     expect(model.sections.map((s) => s.id)).toEqual(["mains", "desserts"]);
   });
 
-  it("preserves sort_order for categories and items; never sorts by price", () => {
+  it("prints the builder order, not the stale sort_order; never sorts by price", () => {
     const model = normalizeMenuForPrint(
       [
         category({
@@ -238,16 +238,16 @@ describe("normalizeMenuForPrint", () => {
       options(),
     );
     expect(model.sections.map((s) => s.name)).toEqual([
-      "First cat",
       "Later cat",
+      "First cat",
     ]);
-    expect(model.sections[1].items.map((i) => i.name)).toEqual([
-      "Cheap",
+    expect(model.sections[0].items.map((i) => i.name)).toEqual([
       "Expensive",
+      "Cheap",
       "Mid",
     ]);
     // Explicit: not price-sorted
-    expect(model.sections[1].items.map((i) => i.price)).toEqual([5, 99, 20]);
+    expect(model.sections[0].items.map((i) => i.price)).toEqual([99, 5, 20]);
   });
 
   it("uses original order when sort_order is missing", () => {

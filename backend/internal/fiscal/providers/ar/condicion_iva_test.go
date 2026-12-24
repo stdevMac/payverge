@@ -78,6 +78,27 @@ func TestMapIssueInputToWSFE_SetsCondicionIVAReceptorId(t *testing.T) {
 			wantID: CondicionIVAReceptorRI,
 		},
 		{
+			name: "factura_a monotributo",
+			rt:   "factura_a", cond: "monotributo", docType: "CUIT", docNum: "20111111112",
+			wantID: CondicionIVAReceptorMonotributo,
+		},
+		{
+			// Ids 1 and 6 are class A only in ARCA's table.
+			name: "factura_b monotributo without CUIT",
+			rt:   "factura_b", cond: "monotributo", docType: "", docNum: "",
+			wantID: CondicionIVAReceptorConsumidorFinal,
+		},
+		{
+			name: "factura_b RI with DNI",
+			rt:   "factura_b", cond: "responsable_inscripto", docType: "DNI", docNum: "12345678",
+			wantID: CondicionIVAReceptorConsumidorFinal,
+		},
+		{
+			name: "factura_a exento is permanent",
+			rt:   "factura_a", cond: "exento", docType: "CUIT", docNum: "20111111112",
+			wantErr: true,
+		},
+		{
 			name: "factura_c exento receptor",
 			rt:   "factura_c", cond: "exento", docType: "", docNum: "",
 			wantID: CondicionIVAReceptorExento,

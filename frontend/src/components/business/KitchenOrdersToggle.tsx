@@ -47,6 +47,7 @@ export const KitchenOrdersToggle: React.FC<KitchenOrdersToggleProps> = ({
   const [currentLocale, setCurrentLocale] = useState(locale);
   const [internalEnabled, setInternalEnabled] = useState(false);
   const [internalLoading, setInternalLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [showEnableModal, setShowEnableModal] = useState(false);
@@ -85,6 +86,7 @@ export const KitchenOrdersToggle: React.FC<KitchenOrdersToggleProps> = ({
         setInternalEnabled(status.kitchen_enabled && status.orders_enabled);
       } catch (error) {
         console.error("Failed to load kitchen/orders status:", error);
+        setLoadError(true);
       } finally {
         setInternalLoading(false);
       }
@@ -124,6 +126,25 @@ export const KitchenOrdersToggle: React.FC<KitchenOrdersToggleProps> = ({
   const handleDisableClick = () => {
     setShowConfirmModal(true);
   };
+
+  // Without the real status, either control could be the wrong one.
+  if (loadError && !useExternal && !isLocked) {
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-3">
+        <span className="text-sm text-rose-700">{tString("loadError")}</span>
+        <Button
+          size="sm"
+          variant="bordered"
+          onPress={() => {
+            setLoadError(false);
+            setInternalLoading(true);
+          }}
+        >
+          {getTranslation("common.retry", currentLocale)}
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <>

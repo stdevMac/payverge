@@ -255,8 +255,9 @@ func TestCryptoQuoteBindsSettlementContractAndRejectsWalletChange(t *testing.T) 
 
 	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 	assert.Contains(t, w.Body.String(), "quote_invalid")
-	assert.Equal(t, int64(0), verifier.lastExpectedMicrounits,
-		"a wallet-version mismatch must fail before on-chain verification")
+	var payments int64
+	require.NoError(t, database.GetDB().Model(&database.Payment{}).Where("bill_id = ?", bill.ID).Count(&payments).Error)
+	assert.Zero(t, payments, "a wallet-version mismatch never settles, even when the transfer verifies")
 }
 
 func TestProcessCryptoPaymentRejectsExpiredSettlementQuote(t *testing.T) {

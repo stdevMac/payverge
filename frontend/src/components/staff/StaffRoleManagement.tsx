@@ -8,7 +8,6 @@ import {
   ModalBody,
   ModalFooter,
   Button,
-  Select,
   SelectItem,
   Textarea,
   Chip,
@@ -20,6 +19,7 @@ import {
   Spinner,
   useDisclosure,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { Shield, UserCheck, UserX, History, KeyRound, Plus, Minus } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { useQueryClient } from "@tanstack/react-query";
@@ -57,6 +57,11 @@ interface StaffRoleManagementProps {
   isOwner?: boolean;
   /** When true, show custom grant/revoke UI (staff:permissions actors). */
   canEditPermissions?: boolean;
+  /** Hide the sections the backend would refuse this viewer. */
+  canChangeRole?: boolean;
+  canDeactivate?: boolean;
+  canReactivate?: boolean;
+  canViewAudit?: boolean;
   /**
    * Permissions the current actor may grant (BE allowlists staff actors to
    * their own role defaults). Owners pass undefined → full catalog.
@@ -85,6 +90,10 @@ export default function StaffRoleManagement({
   onStaffUpdated,
   isOwner = false,
   canEditPermissions = false,
+  canChangeRole = true,
+  canDeactivate = true,
+  canReactivate = true,
+  canViewAudit = true,
   grantablePermissions = null,
   teamMembers = [],
   ownerAddresses = [],
@@ -248,14 +257,14 @@ export default function StaffRoleManagement({
   // Load audit log (+ permissions when allowed) when modal opens
   useEffect(() => {
     if (isOpen) {
-      loadAuditLog();
+      if (canViewAudit) void loadAuditLog();
       setNewRole(staffMember.role);
       setPermissionReason("");
       void loadPermissions();
     } else {
       setPermState(null);
     }
-  }, [isOpen, staffMember.role, loadAuditLog, loadPermissions]);
+  }, [isOpen, staffMember.role, canViewAudit, loadAuditLog, loadPermissions]);
 
   // Reset role when staff member changes
   useEffect(() => {
@@ -635,115 +644,119 @@ export default function StaffRoleManagement({
               </Card>
 
               {/* Role Change */}
-              <Card>
-                <CardHeader>
-                  <h4 className="text-lg font-semibold">
-                    {tString("changeRole.title")}
-                  </h4>
-                </CardHeader>
-                <CardBody>
-                  <div className="space-y-4">
-                    <Select
-                      label={tString("changeRole.label")}
-                      selectedKeys={new Set([newRole])}
-                      onSelectionChange={(keys) =>
-                        setNewRole(Array.from(keys)[0] as any)
-                      }
-                      className="w-full"
-                      placeholder={tString("changeRole.placeholder")}
-                      disallowEmptySelection
-                    >
-                      <SelectItem
-                        key="kitchen"
-                        value="kitchen"
-                        textValue={tString("changeRole.roles.kitchen.title")}
+              {canChangeRole && (
+                <Card>
+                  <CardHeader>
+                    <h4 className="text-lg font-semibold">
+                      {tString("changeRole.title")}
+                    </h4>
+                  </CardHeader>
+                  <CardBody>
+                    <div className="space-y-4">
+                      <LabelledSelect
+                        label={tString("changeRole.label")}
+                        selectedKeys={new Set([newRole])}
+                        onSelectionChange={(keys) =>
+                          setNewRole(Array.from(keys)[0] as any)
+                        }
+                        className="w-full"
+                        placeholder={tString("changeRole.placeholder")}
+                        disallowEmptySelection
+                        // No staff role may hand out the top one.
+                        disabledKeys={isOwner ? [] : ["manager"]}
                       >
-                        <div className="flex flex-col">
-                          <span className="font-medium">
-                            {tString("changeRole.roles.kitchen.title")}
-                          </span>
-                          <span className="text-xs text-gray-500">
-                            {tString("changeRole.roles.kitchen.description")}
-                          </span>
-                        </div>
-                      </SelectItem>
-                      <SelectItem
-                        key="host"
-                        value="host"
-                        textValue={tString("changeRole.roles.host.title")}
-                      >
-                        <div className="flex flex-col">
-                          <span className="font-medium">
-                            {tString("changeRole.roles.host.title")}
-                          </span>
-                          <span className="text-xs text-gray-500">
-                            {tString("changeRole.roles.host.description")}
-                          </span>
-                        </div>
-                      </SelectItem>
-                      <SelectItem
-                        key="server"
-                        value="server"
-                        textValue={tString("changeRole.roles.server.title")}
-                      >
-                        <div className="flex flex-col">
-                          <span className="font-medium">
-                            {tString("changeRole.roles.server.title")}
-                          </span>
-                          <span className="text-xs text-gray-500">
-                            {tString("changeRole.roles.server.description")}
-                          </span>
-                        </div>
-                      </SelectItem>
-                      <SelectItem
-                        key="manager"
-                        value="manager"
-                        textValue={tString("changeRole.roles.manager.title")}
-                      >
-                        <div className="flex flex-col">
-                          <span className="font-medium">
-                            {tString("changeRole.roles.manager.title")}
-                          </span>
-                          <span className="text-xs text-gray-500">
-                            {tString("changeRole.roles.manager.description")}
-                          </span>
-                        </div>
-                      </SelectItem>
-                    </Select>
+                        <SelectItem
+                          key="kitchen"
+                          value="kitchen"
+                          textValue={tString("changeRole.roles.kitchen.title")}
+                        >
+                          <div className="flex flex-col">
+                            <span className="font-medium">
+                              {tString("changeRole.roles.kitchen.title")}
+                            </span>
+                            <span className="text-xs text-gray-500">
+                              {tString("changeRole.roles.kitchen.description")}
+                            </span>
+                          </div>
+                        </SelectItem>
+                        <SelectItem
+                          key="host"
+                          value="host"
+                          textValue={tString("changeRole.roles.host.title")}
+                        >
+                          <div className="flex flex-col">
+                            <span className="font-medium">
+                              {tString("changeRole.roles.host.title")}
+                            </span>
+                            <span className="text-xs text-gray-500">
+                              {tString("changeRole.roles.host.description")}
+                            </span>
+                          </div>
+                        </SelectItem>
+                        <SelectItem
+                          key="server"
+                          value="server"
+                          textValue={tString("changeRole.roles.server.title")}
+                        >
+                          <div className="flex flex-col">
+                            <span className="font-medium">
+                              {tString("changeRole.roles.server.title")}
+                            </span>
+                            <span className="text-xs text-gray-500">
+                              {tString("changeRole.roles.server.description")}
+                            </span>
+                          </div>
+                        </SelectItem>
+                        <SelectItem
+                          key="manager"
+                          value="manager"
+                          textValue={tString("changeRole.roles.manager.title")}
+                        >
+                          <div className="flex flex-col">
+                            <span className="font-medium">
+                              {tString("changeRole.roles.manager.title")}
+                            </span>
+                            <span className="text-xs text-gray-500">
+                              {tString("changeRole.roles.manager.description")}
+                            </span>
+                          </div>
+                        </SelectItem>
+                      </LabelledSelect>
 
-                    {newRole !== staffMember.role && (
-                      <div className="p-3 bg-brand/10 rounded-lg border border-brand/20">
-                        <p className="text-sm text-brand-dark">
-                          <strong>
-                            {tString("changeRole.newRolePreview")}
-                          </strong>{" "}
-                          {roleLabel(newRole)}
-                        </p>
-                      </div>
-                    )}
+                      {newRole !== staffMember.role && (
+                        <div className="p-3 bg-brand/10 rounded-lg border border-brand/20">
+                          <p className="text-sm text-brand-dark">
+                            <strong>
+                              {tString("changeRole.newRolePreview")}
+                            </strong>{" "}
+                            {roleLabel(newRole)}
+                          </p>
+                        </div>
+                      )}
 
-                    <Textarea
-                      label={tString("changeRole.reason")}
-                      placeholder={tString("changeRole.reasonPlaceholder")}
-                      value={roleChangeReason}
-                      onValueChange={setRoleChangeReason}
-                      className="w-full"
-                      minRows={2}
-                      maxRows={4}
-                    />
+                      <Textarea
+                        label={tString("changeRole.reason")}
+                        placeholder={tString("changeRole.reasonPlaceholder")}
+                        value={roleChangeReason}
+                        onValueChange={setRoleChangeReason}
+                        className="w-full"
+                        minRows={2}
+                        maxRows={4}
+                      />
 
-                    <Button
-                      color="primary"
-                      onPress={handleRoleChange}
-                      isDisabled={newRole === staffMember.role}
-                      isLoading={loading}
-                      startContent={<UserCheck className="w-4 h-4" />}
-                    >
-                      {tString("changeRole.button")}
-                    </Button>
-                  </div>
-                </CardBody>
-              </Card>
+                      <Button
+                        color="primary"
+                        onPress={handleRoleChange}
+                        isDisabled={newRole === staffMember.role}
+                        isLoading={loading}
+                        startContent={<UserCheck className="w-4 h-4" />}
+                      >
+                        {tString("changeRole.button")}
+                      </Button>
+                    </div>
+                  </CardBody>
+                </Card>
+              )}
 
               {/* Custom permission grants (owner or staff:permissions) */}
               {canManageCustomPerms && (
@@ -1087,57 +1100,59 @@ export default function StaffRoleManagement({
               )}
 
               {/* Staff Status Management */}
-              <Card>
-                <CardHeader>
-                  <h4 className="text-lg font-semibold">
-                    {tString("staffStatus.title")}
-                  </h4>
-                </CardHeader>
-                <CardBody>
-                  <div className="space-y-4">
-                    {staffMember.is_active !== false ? (
-                      <div className="space-y-3">
-                        <p className="text-sm text-gray-600">
-                          {tString("staffStatus.deactivate.description")}
-                        </p>
-                        <Textarea
-                          label={tString("staffStatus.deactivate.reason")}
-                          placeholder={tString(
-                            "staffStatus.deactivate.reasonPlaceholder",
-                          )}
-                          value={deactivateReason}
-                          onValueChange={setDeactivateReason}
-                          className="w-full"
-                          minRows={2}
-                          maxRows={4}
-                        />
-                        <Button
-                          color="danger"
-                          onPress={requestDeactivateStaff}
-                          isLoading={loading}
-                          startContent={<UserX className="w-4 h-4" />}
-                        >
-                          {tString("staffStatus.deactivate.button")}
-                        </Button>
-                      </div>
-                    ) : (
-                      <div className="space-y-3">
-                        <p className="text-sm text-gray-600">
-                          {tString("staffStatus.reactivate.description")}
-                        </p>
-                        <Button
-                          color="success"
-                          onPress={handleReactivateStaff}
-                          isLoading={loading}
-                          startContent={<UserCheck className="w-4 h-4" />}
-                        >
-                          {tString("staffStatus.reactivate.button")}
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                </CardBody>
-              </Card>
+              {(staffMember.is_active !== false ? canDeactivate : canReactivate) && (
+                <Card>
+                  <CardHeader>
+                    <h4 className="text-lg font-semibold">
+                      {tString("staffStatus.title")}
+                    </h4>
+                  </CardHeader>
+                  <CardBody>
+                    <div className="space-y-4">
+                      {staffMember.is_active !== false ? (
+                        <div className="space-y-3">
+                          <p className="text-sm text-gray-600">
+                            {tString("staffStatus.deactivate.description")}
+                          </p>
+                          <Textarea
+                            label={tString("staffStatus.deactivate.reason")}
+                            placeholder={tString(
+                              "staffStatus.deactivate.reasonPlaceholder",
+                            )}
+                            value={deactivateReason}
+                            onValueChange={setDeactivateReason}
+                            className="w-full"
+                            minRows={2}
+                            maxRows={4}
+                          />
+                          <Button
+                            color="danger"
+                            onPress={requestDeactivateStaff}
+                            isLoading={loading}
+                            startContent={<UserX className="w-4 h-4" />}
+                          >
+                            {tString("staffStatus.deactivate.button")}
+                          </Button>
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          <p className="text-sm text-gray-600">
+                            {tString("staffStatus.reactivate.description")}
+                          </p>
+                          <Button
+                            color="success"
+                            onPress={handleReactivateStaff}
+                            isLoading={loading}
+                            startContent={<UserCheck className="w-4 h-4" />}
+                          >
+                            {tString("staffStatus.reactivate.button")}
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  </CardBody>
+                </Card>
+              )}
 
               {/* Recent Activity */}
               {auditLogs.length > 0 && (

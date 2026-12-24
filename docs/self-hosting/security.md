@@ -84,8 +84,9 @@ Requeueing a `failed_permanent` fiscal job needs an explicit
 
 ## Debug switches
 
-`CLIENT_IP_DEBUG` and `PPROF_TOKEN` are for one-off use. Remove them from `.env`
-once done ([configuration.md](configuration.md#admin-mcp-debug-and-maintenance-switches)).
+`CLIENT_IP_DEBUG` and `PPROF_TOKEN` are for one-off use. The deploy compose file
+forwards only `CLIENT_IP_DEBUG` from `.env`; `PPROF_TOKEN` needs an entry in a
+`docker-compose.override.yml`. Remove either one once done ([configuration.md](configuration.md#admin-mcp-debug-and-maintenance-switches)).
 
 ## Data you hold
 

@@ -15,14 +15,14 @@ func TestStripOwnerOnlyFieldsForStaff_DropsWalletFieldsForStaff(t *testing.T) {
 
 	req := &UpdateBusinessRequest{
 		Name:           "New Name",
-		SettlementAddr: "0xnewsettlement",
-		TippingAddr:    "0xnewtipping",
+		SettlementAddr: ptr("0xnewsettlement"),
+		TippingAddr:    ptr("0xnewtipping"),
 	}
 	stripOwnerOnlyFieldsForStaff(req, c)
 
 	assert.Equal(t, "New Name", req.Name, "non-wallet fields preserved")
-	assert.Equal(t, "", req.SettlementAddr, "settlement address stripped for staff")
-	assert.Equal(t, "", req.TippingAddr, "tipping address stripped for staff")
+	assert.Nil(t, req.SettlementAddr, "settlement address stripped for staff")
+	assert.Nil(t, req.TippingAddr, "tipping address stripped for staff")
 }
 
 func TestStripOwnerOnlyFieldsForStaff_PreservesForOwner(t *testing.T) {
@@ -31,13 +31,13 @@ func TestStripOwnerOnlyFieldsForStaff_PreservesForOwner(t *testing.T) {
 	c.Set("address", "0xowner") // Web3 owner — token_type empty
 
 	req := &UpdateBusinessRequest{
-		SettlementAddr: "0xnewsettlement",
-		TippingAddr:    "0xnewtipping",
+		SettlementAddr: ptr("0xnewsettlement"),
+		TippingAddr:    ptr("0xnewtipping"),
 	}
 	stripOwnerOnlyFieldsForStaff(req, c)
 
-	assert.Equal(t, "0xnewsettlement", req.SettlementAddr, "owner can update settlement address")
-	assert.Equal(t, "0xnewtipping", req.TippingAddr, "owner can update tipping address")
+	assert.Equal(t, "0xnewsettlement", *req.SettlementAddr, "owner can update settlement address")
+	assert.Equal(t, "0xnewtipping", *req.TippingAddr, "owner can update tipping address")
 }
 
 func TestStripOwnerOnlyFieldsForStaff_ReportsSkippedFields(t *testing.T) {
@@ -50,8 +50,8 @@ func TestStripOwnerOnlyFieldsForStaff_ReportsSkippedFields(t *testing.T) {
 	name := "Sage"
 	req := &UpdateBusinessRequest{
 		Name:           "Legit rename",
-		SettlementAddr: "0x3333333333333333333333333333333333333333",
-		TippingAddr:    "0x4444444444444444444444444444444444444444",
+		SettlementAddr: ptr("0x3333333333333333333333333333333333333333"),
+		TippingAddr:    ptr("0x4444444444444444444444444444444444444444"),
 		AiEnabled:      &enabled,
 		AiName:         &name,
 	}
@@ -61,8 +61,8 @@ func TestStripOwnerOnlyFieldsForStaff_ReportsSkippedFields(t *testing.T) {
 	assert.ElementsMatch(t,
 		[]string{"settlement_address", "tipping_address", "ai_enabled", "ai_name"},
 		skipped)
-	assert.Empty(t, req.SettlementAddr)
-	assert.Empty(t, req.TippingAddr)
+	assert.Nil(t, req.SettlementAddr)
+	assert.Nil(t, req.TippingAddr)
 	assert.Nil(t, req.AiEnabled)
 	assert.Nil(t, req.AiName)
 	assert.Equal(t, "Legit rename", req.Name)
@@ -74,9 +74,9 @@ func TestStripOwnerOnlyFieldsForStaff_NoFalsePositives(t *testing.T) {
 	// Owner token: nothing stripped, nothing reported.
 	wOwner := httptest.NewRecorder()
 	cOwner, _ := gin.CreateTestContext(wOwner)
-	ownerReq := &UpdateBusinessRequest{SettlementAddr: "0x5555555555555555555555555555555555555555"}
+	ownerReq := &UpdateBusinessRequest{SettlementAddr: ptr("0x5555555555555555555555555555555555555555")}
 	assert.Empty(t, stripOwnerOnlyFieldsForStaff(ownerReq, cOwner))
-	assert.NotEmpty(t, ownerReq.SettlementAddr)
+	assert.NotNil(t, ownerReq.SettlementAddr)
 
 	// Staff token with no owner-only fields submitted: no false positives.
 	wStaff := httptest.NewRecorder()

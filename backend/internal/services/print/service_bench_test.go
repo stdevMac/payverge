@@ -134,3 +134,85 @@ func BenchmarkPrintEnqueueReceipt(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkLoadFiscalTicketInfo reads the fiscal block of a printed factura A
+// (no QR payload, so the reads are not hidden behind the image encoding).
+func BenchmarkLoadFiscalTicketInfo(b *testing.B) {
+	db, businessID, _, bills := setupPrintReceiptBenchDB(b)
+	if err := db.AutoMigrate(&database.FiscalReceipt{}, &database.BusinessFiscalSettings{}); err != nil {
+		b.Fatal(err)
+	}
+	pos, num, providerID, condition := 3, "00000042", "1-3-42", "monotributo"
+	if err := db.Create(&database.BusinessFiscalSettings{
+		BusinessID: businessID, Country: "AR", Provider: "arca", TaxID: "30123456789",
+		TaxCondition: "responsable_inscripto", PointOfSale: &pos,
+	}).Error; err != nil {
+		b.Fatal(err)
+	}
+	if err := db.Create(&database.FiscalReceipt{
+		BusinessID: businessID, SettingsID: 1, BillID: bills[0].ID, Country: "AR", Provider: "arca",
+		Action: "issue", ReceiptType: "factura_a", ReceiptNumber: &num, ProviderReceiptID: &providerID,
+		CustomerTaxCondition: &condition, TotalAmountCents: 121000, Currency: "ARS",
+		Status: database.FiscalStatusAuthorized,
+	}).Error; err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if loadFiscalTicketInfo(context.Background(), db, bills[0].ID, businessID) == nil {
+			b.Fatal("expected fiscal block")
+		}
+	}
+}
+
+// BenchmarkPrintEnqueueKitchen is the ticket enqueue of an order approval.
+func BenchmarkPrintEnqueueKitchen(b *testing.B) {
+	db, businessID, _, bills := setupPrintReceiptBenchDB(b)
+	if err := db.AutoMigrate(&database.Order{}, &database.Menu{}); err != nil {
+		b.Fatal(err)
+	}
+	if err := db.Create(&database.Printer{
+		BusinessID: businessID, Name: "kitchen", Role: "kitchen", Transport: "browser", PaperWidthMM: 80, Enabled: true,
+	}).Error; err != nil {
+		b.Fatal(err)
+	}
+	orders := make([]database.Order, b.N)
+	for i := range orders {
+		orders[i] = database.Order{
+			BusinessID: businessID, BillID: bills[i].ID, OrderNumber: fmt.Sprintf("K-%06d", i),
+			Items: "[" + changeItemA + "," + changeItemB + "]", Status: database.OrderStatusApproved,
+		}
+	}
+	if err := db.CreateInBatches(&orders, 500).Error; err != nil {
+		b.Fatal(err)
+	}
+	svc := NewService(db)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range orders {
+		job, err := svc.Enqueue(context.Background(), EnqueueParams{
+			BusinessID: businessID, Kind: database.PrintJobKindKitchen, SourceType: "order",
+			SourceID: orders[i].ID, OrderID: &orders[i].ID, Language: "en",
+		})
+		if err != nil {
+			b.Fatal(err)
+		}
+		if job.Status != database.PrintJobStatusRouted {
+			b.Fatalf("status = %s, want routed", job.Status)
+		}
+	}
+}
+
+// BenchmarkRetryWorkerIdleSweep is the 15 s tick with nothing to do.
+func BenchmarkRetryWorkerIdleSweep(b *testing.B) {
+	db, _, _, _ := setupPrintReceiptBenchDB(b)
+	worker := NewRetryWorker(db, nil, RetryWorkerConfig{})
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := worker.RunOnce(context.Background()); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

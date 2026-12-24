@@ -19,6 +19,8 @@ interface SpaceScanReviewProps {
   onOpenEditor: () => void;
   onCancel?: () => void;
   isApplying?: boolean;
+  /** The draft cannot be replaced from here; only the editor is left. */
+  applyDisabled?: boolean;
 }
 
 function layoutConfidence(layout: LayoutDocument | null): number {
@@ -40,6 +42,7 @@ function SpaceScanReview({
   onOpenEditor,
   onCancel,
   isApplying = false,
+  applyDisabled = false,
 }: SpaceScanReviewProps) {
   const layout = useMemo(
     () => parseLayoutDocument(rawLayout) ?? { schema_version: 1, tables: [] },
@@ -177,6 +180,7 @@ function SpaceScanReview({
         <Button
           className="bg-brand text-white font-medium"
           isLoading={isApplying}
+          isDisabled={applyDisabled}
           onPress={handleApply}
           startContent={<Check className="h-4 w-4" />}
           data-testid="space-scan-review-apply"

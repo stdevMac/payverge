@@ -490,10 +490,16 @@ function selectedImageRect(
 function editorialAsymmetric(context: CompositionContext): CompositionResult {
   const b = context.contentRect;
   const headingY = b.yMm + 4;
-  const headingHeight = context.includeHeading ? 12 : 0;
+  const headingWidth = b.widthMm * 0.34;
+  // The narrow measure wraps longer names, so the box has to be measured. 3mm
+  // of chrome covers the accent rule under the name (or the expressive border
+  // and padding above it).
+  const headingHeight = context.includeHeading
+    ? measuredCategoryHeadingHeight(context, headingWidth, 3, 12)
+    : 0;
   const blocks = headingBlock(
     context,
-    makeRect(b, b.xMm, headingY, b.widthMm * 0.34, headingHeight),
+    makeRect(b, b.xMm, headingY, headingWidth, headingHeight),
   );
   let itemStartY = headingY + headingHeight + 5;
   let itemWidth = Math.min(b.widthMm, 132);

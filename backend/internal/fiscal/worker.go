@@ -220,8 +220,8 @@ func (w *FiscalWorker) createFailedPermanentAlert(job database.FiscalJob, outcom
 		ResourceID:   job.BillID,
 		Priority:     database.OperationalAlertPriorityUrgent,
 		Title:        "Fiscal receipt permanently failed",
-		Body: fmt.Sprintf("Fiscal job %d (%s) for bill %d exhausted all retries: %s %s. Fix the cause, then re-issue from the bill.",
-			job.ID, job.Action, job.BillID, outcome.ErrorCode, outcome.ErrorMessage),
+		Body: fmt.Sprintf("Fiscal job %d (%s) for bill %d failed permanently: %s %s. %s",
+			job.ID, job.Action, job.BillID, outcome.ErrorCode, outcome.ErrorMessage, failedJobAdvice(job, outcome)),
 		Metadata: map[string]any{
 			"fiscal_job_id": job.ID,
 			"action":        job.Action,
@@ -230,6 +230,24 @@ func (w *FiscalWorker) createFailedPermanentAlert(job database.FiscalJob, outcom
 	}); err != nil {
 		logger.Logger.Errorf("fiscal worker: failed to raise failed_permanent alert for job %d: %v", job.ID, err)
 	}
+}
+
+// failedJobAdvice tells the operator what to do about a job that failed for good.
+// Issuing again fails the same way when the tax authority holds an invoice the
+// bill no longer matches, for example because it was refunded since.
+func failedJobAdvice(job database.FiscalJob, outcome *JobOutcome) string {
+	const fix = "Fix the cause, then re-issue from the bill."
+	if attempted := attemptedProviderReceiptID(job); attempted != "" {
+		advice := "If it is authorized there, do not issue it again; credit there by hand what was refunded since."
+		if job.Action == ActionCreditNote {
+			advice = "If it is authorized there, the refund is already credited; do not credit it again."
+		}
+		return fmt.Sprintf("Look up voucher %s at the tax authority first. %s If not: %s", attempted, advice, fix)
+	}
+	if outcome.ErrorCode == "awaiting_issue_receipt" {
+		return "Check at the tax authority whether the bill's invoice exists. If it does, credit there by hand what was refunded."
+	}
+	return fix
 }
 
 func (w *FiscalWorker) writeAudit(job database.FiscalJob, outcome *JobOutcome, eventType, status string) {

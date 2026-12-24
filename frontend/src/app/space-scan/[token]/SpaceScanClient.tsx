@@ -23,6 +23,7 @@ import {
   publicSpaceScanApi,
   sha256Hex,
   type LayoutDocument,
+  type LayoutTable,
   type PublicScanSessionMeta,
   type ScanStatus,
 } from "@/api/spaces";
@@ -62,6 +63,17 @@ type ClientPhase =
   | "done"
   | "error";
 
+const MIN_ROOM_METRES = 1;
+const MAX_ROOM_METRES = 100;
+
+/** Entered metres as whole millimetres, or null when not a plausible size. */
+function roomSizeMm(metres: string): number | null {
+  const value = Number.parseFloat(metres);
+  return value >= MIN_ROOM_METRES && value <= MAX_ROOM_METRES
+    ? Math.round(value * 1000)
+    : null;
+}
+
 export interface SpaceScanClientProps {
   token: string;
 }
@@ -98,11 +110,19 @@ export default function SpaceScanClient({ token }: SpaceScanClientProps) {
   const [draftApplyFailed, setDraftApplyFailed] = useState(false);
   const [cancelConfirm, setCancelConfirm] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const applyingRef = useRef(false);
+  // The web path cannot measure the room, so the operator enters its size.
+  const [roomWidth, setRoomWidth] = useState("");
+  const [roomLength, setRoomLength] = useState("");
+  const roomWidthMm = roomSizeMm(roomWidth);
+  const roomLengthMm = roomSizeMm(roomLength);
   const [dirtyCapture, setDirtyCapture] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const mountedRef = useRef(true);
   const captureTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const orientationRef = useRef<{
     alpha: number | null;
@@ -136,7 +156,11 @@ export default function SpaceScanClient({ token }: SpaceScanClientProps) {
   }, [dirtyCapture]);
 
   useEffect(() => {
-    return () => stopCamera();
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      stopCamera();
+    };
   }, [stopCamera]);
 
   // Device orientation (optional metadata)
@@ -350,11 +374,6 @@ export default function SpaceScanClient({ token }: SpaceScanClientProps) {
     const frame: CapturedKeyframe = {
       index,
       metric: false,
-      pose_position: {
-        // Approximate walk path — not metric AR; processor marks approximate.
-        x: Math.cos((index / TARGET_FRAMES) * Math.PI * 2) * (index * 0.15),
-        y: Math.sin((index / TARGET_FRAMES) * Math.PI * 2) * (index * 0.15),
-      },
       pose_yaw_deg: yaw,
       orientation: { ...orientationRef.current },
       timestamp: Date.now(),
@@ -398,11 +417,13 @@ export default function SpaceScanClient({ token }: SpaceScanClientProps) {
         },
         audio: false,
       });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
+      if (!mountedRef.current) {
+        // Left the page while the permission prompt was open: the unmount
+        // cleanup has already run, so release the camera here.
+        stream.getTracks().forEach((tr) => tr.stop());
+        return;
       }
+      streamRef.current = stream;
       framesRef.current = [];
       setFrames([]);
       setPaused(false);
@@ -422,6 +443,18 @@ export default function SpaceScanClient({ token }: SpaceScanClientProps) {
       setPhase("unsupported");
     }
   }, [token, t]);
+
+  // The <video> only mounts in the scanning phase, so the stream can only be
+  // attached after that render.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (phase !== "scanning" || !video || !streamRef.current) return;
+    video.srcObject = streamRef.current;
+    video.play()?.catch((err: unknown) => {
+      // AbortError when the scan is cancelled mid-start; the camera still works.
+      console.warn("Camera preview did not start:", err);
+    });
+  }, [phase]);
 
   // Capture loop — only while scanning; pause via pausedRef.
   useEffect(() => {
@@ -450,7 +483,7 @@ export default function SpaceScanClient({ token }: SpaceScanClientProps) {
   }, [phase, captureFrame]);
 
   const uploadAndProcess = useCallback(async () => {
-    if (uploadingRef.current) return;
+    if (uploadingRef.current || !roomWidthMm || !roomLengthMm) return;
     if (framesRef.current.length < 4) {
       setError(t("scan.mobile.needMoreFrames"));
       return;
@@ -469,11 +502,11 @@ export default function SpaceScanClient({ token }: SpaceScanClientProps) {
       });
 
       const payload = buildKeyframeUploadPayload(framesRef.current, {
-        // Honest defaults — approximate rectangular shell for local/dev path.
-        room_width_mm: 8000,
-        room_height_mm: 6000,
+        room_width_mm: roomWidthMm,
+        room_height_mm: roomLengthMm,
         notes: [
           `frames=${framesRef.current.length}`,
+          "room size entered by the operator",
           "no WebXR / RoomPlan on this capture path",
         ],
       });
@@ -502,7 +535,7 @@ export default function SpaceScanClient({ token }: SpaceScanClientProps) {
       setPhase("error");
       uploadingRef.current = false;
     }
-  }, [token, stopCamera, t]);
+  }, [token, stopCamera, t, roomWidthMm, roomLengthMm]);
 
   const statusLabel = (s: string) => {
     const translated = t(`scan.status.${s}`);
@@ -522,6 +555,80 @@ export default function SpaceScanClient({ token }: SpaceScanClientProps) {
     setFrames([]);
     framesRef.current = [];
   };
+
+  // Persist the filtered layout via public apply-review (not local-only).
+  const applyReview = async (tables: LayoutTable[], layout: LayoutDocument) => {
+    if (applyingRef.current) return;
+    applyingRef.current = true;
+    setApplying(true);
+    try {
+      setError(null);
+      // Operator draft exists server-side; public replace is refused. The
+      // review screen already says to open the operator dashboard instead.
+      if (draftApplyFailed) return;
+      let rev = draftRevision;
+      if (rev == null || rev <= 0) {
+        const fresh = await publicSpaceScanApi.getResult(token);
+        rev =
+          typeof fresh.draft_revision === "number" ? fresh.draft_revision : 0;
+        if (
+          fresh.draft_apply_failed ||
+          fresh.error_code === "draft_apply_failed"
+        ) {
+          setDraftApplyFailed(true);
+          return;
+        }
+        setDraftRevision(rev);
+      }
+      if (rev <= 0) {
+        setError(t("scan.toasts.reviewError"));
+        return;
+      }
+      await publicSpaceScanApi.applyReview(token, { ...layout, tables }, rev);
+      setReviewLayout({ ...layout, tables });
+      setPhase("done");
+    } catch (err) {
+      setError(getSafeApiErrorMessage(err, t("scan.toasts.reviewError")));
+    } finally {
+      applyingRef.current = false;
+      setApplying(false);
+    }
+  };
+
+  const roomSizeInputs = (
+    <div className="flex flex-col gap-2">
+      <div className="flex gap-3">
+        <Input
+          type="number"
+          inputMode="decimal"
+          min={MIN_ROOM_METRES}
+          max={MAX_ROOM_METRES}
+          step="0.1"
+          label={t("scan.mobile.roomWidthLabel")}
+          value={roomWidth}
+          onValueChange={setRoomWidth}
+          data-testid="space-scan-room-width"
+        />
+        <Input
+          type="number"
+          inputMode="decimal"
+          min={MIN_ROOM_METRES}
+          max={MAX_ROOM_METRES}
+          step="0.1"
+          label={t("scan.mobile.roomLengthLabel")}
+          value={roomLength}
+          onValueChange={setRoomLength}
+          data-testid="space-scan-room-length"
+        />
+      </div>
+      <p className="text-xs text-ink-500">
+        {t("scan.mobile.roomSizeHint", {
+          min: MIN_ROOM_METRES,
+          max: MAX_ROOM_METRES,
+        })}
+      </p>
+    </div>
+  );
 
   return (
     <div
@@ -650,6 +757,7 @@ export default function SpaceScanClient({ token }: SpaceScanClientProps) {
               <li>{t("scan.mobile.tipCorners")}</li>
               <li>{t("scan.mobile.tipApproximate")}</li>
             </ul>
+            {roomSizeInputs}
             <Button
               className="bg-brand text-white font-medium"
               startContent={<Camera className="h-4 w-4" />}
@@ -690,6 +798,7 @@ export default function SpaceScanClient({ token }: SpaceScanClientProps) {
               className="max-w-full"
               classNames={{ indicator: "bg-brand" }}
             />
+            {roomSizeInputs}
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="bordered"
@@ -708,7 +817,9 @@ export default function SpaceScanClient({ token }: SpaceScanClientProps) {
               </Button>
               <Button
                 className="bg-brand text-white font-medium"
-                isDisabled={frames.length < 4}
+                isDisabled={
+                  frames.length < 4 || !roomWidthMm || !roomLengthMm
+                }
                 startContent={<Upload className="h-4 w-4" />}
                 onPress={() => void uploadAndProcess()}
                 data-testid="space-scan-finish-upload"
@@ -776,51 +887,18 @@ export default function SpaceScanClient({ token }: SpaceScanClientProps) {
           </div>
         ) : null}
 
+        {phase === "review" && (error || draftApplyFailed) ? (
+          <p className="text-sm text-rose-700" role="alert">
+            {error || t("scan.mobile.draftHasContent")}
+          </p>
+        ) : null}
         {phase === "review" ? (
           <SpaceScanReview
             layout={reviewLayout}
             t={t}
-            onApply={async (tables, layout) => {
-              // Persist filtered layout via public apply-review (not local-only).
-              try {
-                setError(null);
-                if (draftApplyFailed) {
-                  // Operator draft exists server-side; public replace is refused.
-                  // Complete is not attempted — open operator dashboard/editor.
-                  setError(t("scan.mobile.draftHasContent"));
-                  return;
-                }
-                let rev = draftRevision;
-                if (rev == null || rev <= 0) {
-                  const fresh = await publicSpaceScanApi.getResult(token);
-                  rev =
-                    typeof fresh.draft_revision === "number"
-                      ? fresh.draft_revision
-                      : 0;
-                  if (fresh.draft_apply_failed || fresh.error_code === "draft_apply_failed") {
-                    setDraftApplyFailed(true);
-                    setError(t("scan.mobile.draftHasContent"));
-                    return;
-                  }
-                  setDraftRevision(rev);
-                }
-                if (rev <= 0) {
-                  setError(t("scan.toasts.reviewError"));
-                  return;
-                }
-                await publicSpaceScanApi.applyReview(
-                  token,
-                  { ...layout, tables },
-                  rev,
-                );
-                setReviewLayout({ ...layout, tables });
-                setPhase("done");
-              } catch (err) {
-                setError(
-                  getSafeApiErrorMessage(err, t("scan.toasts.reviewError")),
-                );
-              }
-            }}
+            isApplying={applying}
+            applyDisabled={draftApplyFailed}
+            onApply={(tables, layout) => void applyReview(tables, layout)}
             onOpenEditor={() => {
               // Operator hub: pick business → Tables → Spaces & Tables editor.
               // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload into the operator dashboard from the guest scan surface

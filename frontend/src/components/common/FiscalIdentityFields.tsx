@@ -161,14 +161,15 @@ export function FiscalIdentityFields({
 
   const problem = useMemo(() => validateFiscalIdentity(value), [value]);
 
-  // Soft coupling (T11): a Responsable Inscripto can only receive a factura A,
-  // which AFIP requires to carry a CUIT/CUIL. When the customer declares
-  // "responsable_inscripto" but the document is missing or a DNI, the backend
+  // Soft coupling (T11): a Responsable Inscripto or Monotributo customer is due a
+  // factura A (RG 5003/2021), which AFIP requires to carry a CUIT/CUIL. When the
+  // customer declares either condition but the document is missing or a DNI, the backend
   // correctly downgrades to factura B — so nudge toward a CUIT/CUIL. This is
   // advisory only: it never changes validity (validateFiscalIdentity is
   // untouched) so the bill can still be issued as factura B.
   const showCuitHint =
-    value.taxCondition === "responsable_inscripto" &&
+    (value.taxCondition === "responsable_inscripto" ||
+      value.taxCondition === "monotributo") &&
     (value.docType === "" || value.docType === "DNI");
 
   const update = (patch: Partial<FiscalIdentityValue>) => {

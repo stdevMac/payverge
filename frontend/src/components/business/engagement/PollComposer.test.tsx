@@ -109,4 +109,47 @@ describe("PollComposer", () => {
     await userEvent.click(closeButtons[closeButtons.length - 1]);
     await waitFor(() => expect(mockedPolls.close).toHaveBeenCalledWith("42", 5));
   });
+
+  it("confirms that the poll was closed", async () => {
+    mockedPolls.close.mockResolvedValue(undefined);
+    renderComposer();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "dashboard.engagement.polls.close" }),
+    );
+    const closeButtons = screen.getAllByRole("button", {
+      name: "dashboard.engagement.polls.close",
+    });
+    await userEvent.click(closeButtons[closeButtons.length - 1]);
+    await waitFor(() =>
+      expect(mockShowSuccess).toHaveBeenCalledWith("dashboard.engagement.polls.closed"),
+    );
+  });
+
+  it("shows an error with retry, not an empty list, when polls cannot be loaded", async () => {
+    mockedPolls.list.mockRejectedValueOnce(new Error("403"));
+    renderComposer();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "dashboard.engagement.polls.loadError",
+    );
+    expect(screen.queryByText("dashboard.engagement.polls.empty")).toBeNull();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "dashboard.engagement.polls.retry" }),
+    );
+    expect(await screen.findByText("Best shift meal?")).toBeInTheDocument();
+  });
+
+  it("offers a retry when a poll's results cannot be loaded", async () => {
+    mockedPolls.results.mockRejectedValueOnce(new Error("500"));
+    renderComposer();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "dashboard.engagement.polls.resultsError",
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "dashboard.engagement.polls.retry" }),
+    );
+    expect(await screen.findByText("Tacos")).toBeInTheDocument();
+  });
 });

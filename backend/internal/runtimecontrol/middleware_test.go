@@ -8,6 +8,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+
+	"github.com/stdevmac/payverge/backend/internal/middleware"
 )
 
 func TestMiddlewareMaintenancePreservesHealthAndAdminRecovery(t *testing.T) {
@@ -74,4 +76,31 @@ func runtimeRequest(r http.Handler, method, path string) *httptest.ResponseRecor
 	req := httptest.NewRequest(method, path, nil)
 	r.ServeHTTP(w, req)
 	return w
+}
+
+// Behind the global 5xx sanitizer a switched-off control must stay
+// recognisable, and an unreadable control table must not claim to be one.
+func TestMiddlewareBlockSurvivesErrorSanitizer(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := newRuntimeControlTestDB(t)
+	svc := New(db)
+	require.NoError(t, svc.SetControl(t.Context(), SetControlInput{
+		Key: ControlFiscal, Enabled: false, Owner: "launch", Reason: "drill",
+		ExpiresAt: time.Now().Add(time.Hour), Actor: "admin@example.test",
+	}))
+	r := gin.New()
+	r.Use(middleware.ErrorSanitizer(), Middleware(svc))
+	const path = "/api/v1/inside/businesses/1/fiscal/settings"
+	r.PUT(path, func(c *gin.Context) { c.Status(http.StatusNoContent) })
+
+	w := runtimeRequest(r, http.MethodPut, path)
+	require.Equal(t, http.StatusServiceUnavailable, w.Code)
+	require.JSONEq(t, `{"code":"RUNTIME_CONTROL_DISABLED","error":"`+middleware.RuntimeControlDisabledMessage+`"}`, w.Body.String())
+
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	require.NoError(t, sqlDB.Close())
+	w = runtimeRequest(r, http.MethodPut, path)
+	require.Equal(t, http.StatusServiceUnavailable, w.Code)
+	require.JSONEq(t, `{"code":"SERVICE_UNAVAILABLE","error":"Service temporarily unavailable"}`, w.Body.String())
 }

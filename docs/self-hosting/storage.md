@@ -34,6 +34,13 @@ only uploads fail.
 | `S3_PROTECTED_BUCKET`, `AWS_PROTECTED_ACCESS_KEY`, `AWS_PROTECTED_SECRET_KEY`, `S3_PROTECTED_ENDPOINT` | empty | `s3` driver, optional: a separate private bucket for protected objects. Credentials and endpoint fall back to the public ones. When it is empty, protected objects go into `S3_BUCKET` under the `protected/` prefix. |
 | `S3_PROTECTED_BASE_URL` | empty | Cosmetic prefix for stored protected location strings. It does **not** make anything public, and the startup probe checks it. |
 
+With `S3_PUBLIC_BASE_URL` set, or for older rows that hold a direct bucket
+URL, that host has to answer image requests with
+`Access-Control-Allow-Origin` for your `PUBLIC_URL` (or `*`). Marketing posts
+and printed menus draw the photo on a canvas, so without that header the photo
+is shown as failed and the post cannot be exported. Images served from
+`/media` need nothing.
+
 The `S3_*` and `AWS_*` values are ignored with `STORAGE_DRIVER=local`. If
 `S3_BUCKET` is set while the driver is `local`, the backend logs a warning
 because new uploads go to the local directory.

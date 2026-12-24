@@ -25,6 +25,17 @@ describe("CommandPaletteTrigger — iconOnly accessibility", () => {
     expect(btn).toHaveAccessibleName("Search");
   });
 
+  // Speech users say what they see: the hint must not be part of the label.
+  it("shows only its name as text and draws the shortcut hint with CSS", () => {
+    render(<CommandPaletteTrigger />);
+    const button = screen.getByRole("button", { name: "Search" });
+    expect(button).toHaveTextContent(/^Search$/);
+    expect(button.querySelector("kbd")).toHaveAttribute(
+      "data-shortcut",
+      expect.stringMatching(/K$/),
+    );
+  });
+
   it("uses AA text colors for the search label and keyboard hint", () => {
     render(<CommandPaletteTrigger />);
     const button = screen.getByRole("button", { name: "Search" });

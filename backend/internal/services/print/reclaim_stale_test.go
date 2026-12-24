@@ -19,7 +19,7 @@ func TestQueue_ReclaimStalePrinting(t *testing.T) {
 	ctx := context.Background()
 
 	stale := &database.PrintJob{
-		BusinessID: business.ID, Kind: database.PrintJobKindBill, SourceType: "bill", SourceID: 1,
+		BusinessID: business.ID, PrinterID: pushPrinter(t, db, business.ID), Kind: database.PrintJobKindBill, SourceType: "bill", SourceID: 1,
 		Status: database.PrintJobStatusPrinting, AttemptCount: 0, MaxAttempts: 3,
 	}
 	if err := db.Create(stale).Error; err != nil {

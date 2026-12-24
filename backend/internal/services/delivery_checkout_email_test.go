@@ -48,6 +48,9 @@ func TestLocalizedDeliveryLifecycleMessages(t *testing.T) {
 		{"acceptedCOD", func(l NotificationLocale) (string, string) {
 			return localizedAcceptedCODMessage("DEL-X", "$17.00", l)
 		}},
+		{"acceptedNothingDue", func(l NotificationLocale) (string, string) {
+			return localizedAcceptedNothingDueMessage("DEL-X", l)
+		}},
 		{"paymentReceived", func(l NotificationLocale) (string, string) {
 			return localizedPaymentReceivedMessage("DEL-X", l)
 		}},

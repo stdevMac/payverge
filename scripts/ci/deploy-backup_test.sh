@@ -21,6 +21,8 @@
 #     still migrating) stays daily only;
 #   - a set of a bare genesis baseline (schema_migrations present but empty,
 #     migration version 0) is promoted and records schema_version=0;
+#   - a run that fails half way (a full disk) removes its partial set at once;
+#   - a renamed set is not "latest", is not pruned and takes no retention slot;
 #   - bad BACKUP_UID and BACKUP_ARCHIVE_ATTEMPTS values are refused;
 #   - every run records "ok <epoch>" or "failed <epoch>" in .status, and
 #     `backup.sh health` (the compose healthcheck) passes only for an ok or
@@ -422,6 +424,58 @@ if contains "$WORK/out" "no schema yet"; then
 	show_out
 else
 	pass "genesis: not reported as schemaless"
+fi
+
+# --- 6c. a run that fails half way frees the disk --------------------------------------------
+
+# pg_dump writes part of the dump and then fails, as on a full disk.
+cat >"$STUBS/pg_dump" <<'EOF'
+#!/bin/sh
+for arg in "$@"; do
+	case $arg in --file=*) printf 'half a dump' >"${arg#--file=}" ;; esac
+done
+echo "pg_dump: error: could not write to file: No space left on device" >&2
+exit 1
+EOF
+chmod +x "$STUBS/pg_dump"
+ROOT8=$WORK/backups8
+if run_backup "$ROOT8"; then
+	fail "half way: exit non-zero"
+else
+	check "half way: pg_dump's error shown" contains "$WORK/out" "No space left on device"
+fi
+rm -f "$STUBS/pg_dump"
+check "half way: the partial set is gone" test -z "$(find "$ROOT8" -mindepth 1 -maxdepth 1 -name '.partial-*')"
+check "half way: records failed" contains "$ROOT8/.status" "failed "
+
+# --- 6d. a set someone renamed ------------------------------------------------------------------
+
+ROOT9=$WORK/backups9
+mkdir -p "$ROOT9"/daily "$ROOT9"/weekly/before-upgrade "$ROOT9"/monthly/keep-me
+for stamp in 20260101T000000Z 20260102T000000Z zz-before-upgrade; do
+	cp -R "$SET1" "$ROOT9/daily/$stamp"
+done
+if run_backup "$ROOT9" BACKUP_KEEP_DAILY=2 BACKUP_KEEP_WEEKLY=1 BACKUP_KEEP_MONTHLY=1; then
+	pass "renamed: exit 0"
+else
+	fail "renamed: exit 0"
+	show_out
+fi
+check "renamed: kept in daily/" test -d "$ROOT9/daily/zz-before-upgrade"
+check "renamed: kept in weekly/ and monthly/" test -d "$ROOT9/weekly/before-upgrade" -a -d "$ROOT9/monthly/keep-me"
+check "renamed: takes no retention slot" test -d "$ROOT9/daily/20260102T000000Z"
+check "renamed: dated sets are still pruned" test ! -e "$ROOT9/daily/20260101T000000Z"
+newest=$(find "$ROOT9/daily" -mindepth 1 -maxdepth 1 -name '[0-9]*' -exec basename {} \; | sort | tail -n 1)
+run_restore "$ROOT9" latest --yes || {
+	fail "renamed: restore latest"
+	show_out
+}
+check "renamed: latest is the newest dated set" contains "$WORK/out" "verifying daily/$newest"
+rm -rf "$ROOT9"/daily/[0-9]*
+if run_restore "$ROOT9" latest --yes; then
+	fail "renamed: latest without a dated set is refused"
+else
+	check "renamed: latest without a dated set is refused" contains "$WORK/out" "name the set to restore"
 fi
 
 # --- 7. settings are validated -----------------------------------------------------------------

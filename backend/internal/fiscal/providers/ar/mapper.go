@@ -9,6 +9,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/fiscal"
+	"github.com/stdevmac/payverge/backend/internal/fiscal/display"
 )
 
 // CondicionIVAReceptorId values required by AFIP RG 5616 on FECAESolicitar
@@ -73,6 +74,12 @@ func CondicionIVAReceptorID(taxCondition string) int {
 	}
 }
 
+// receptorConditionFor is the condition id sent for a given letter and recipient
+// document (DocTipo 80 is CUIT/CUIL); see display.DeclaredTaxCondition.
+func receptorConditionFor(receiptType, taxCondition string, docTypeCode int) int {
+	return CondicionIVAReceptorID(display.DeclaredTaxCondition(receiptType, taxCondition, docTypeCode == 80))
+}
+
 // CFIDThresholdCents returns the env-tunable Factura B CF identification
 // threshold (cents). Delegates to the canonical fiscal-package helper.
 func CFIDThresholdCents() int64 {
@@ -123,8 +130,10 @@ func validateLetterReceptorConsistency(receiptType string, condicionID int) erro
 	rt := strings.ToLower(strings.TrimSpace(receiptType))
 	switch rt {
 	case "factura_a":
-		if condicionID != CondicionIVAReceptorRI {
-			return fmt.Errorf("factura_a requires receptor condición responsable_inscripto (id 1), got %d: %w", condicionID, fiscal.ErrPermanent)
+		// RG 1415 art. 15 inc. a, as replaced by RG 5003/2021 art. 20: class A
+		// covers responsables inscriptos and monotributistas.
+		if condicionID != CondicionIVAReceptorRI && condicionID != CondicionIVAReceptorMonotributo {
+			return fmt.Errorf("factura_a requires receptor condición responsable_inscripto (id 1) or monotributo (id 6), got %d: %w", condicionID, fiscal.ErrPermanent)
 		}
 	}
 	return nil
@@ -193,7 +202,7 @@ func MapIssueInputToWSFE(input fiscal.IssueInput) (*WSFEPayload, error) {
 		netCents, vatCents, opExCents = splitIssueIVA(input.Bill, total, vatRate)
 	}
 
-	condicionID := CondicionIVAReceptorID(input.CustomerTaxCondition)
+	condicionID := receptorConditionFor(input.ReceiptType, input.CustomerTaxCondition, docType)
 	if err := validateLetterReceptorConsistency(input.ReceiptType, condicionID); err != nil {
 		return nil, err
 	}
@@ -344,22 +353,30 @@ func MapCreditNoteToWSFE(input fiscal.CreditNoteInput) (*WSFEPayload, error) {
 
 	// Recipient doc: a nota de crédito A (factura_a original) MUST identify the
 	// recipient by CUIT (DocTipo 80), mirroring the original factura A — AFIP
-	// rejects an NC-A with consumidor final (99/0) permanently. factura_b/_c
-	// credit notes use consumidor final. Re-derive from the recipient doc that
-	// the issue path persisted on the original receipt.
-	docTypeCode := 99
-	var docNumber int64 = 0
+	// rejects an NC-A with consumidor final (99/0) permanently. A factura_b/_c
+	// credit note carries the same recipient as its original, and falls back to
+	// consumidor final when the original stored no usable document. Re-derive
+	// from the recipient doc that the issue path persisted on the original.
+	docTypeCode, docNumber, derr := recipientDocument(
+		derefString(input.OriginalReceipt.CustomerDocType),
+		derefString(input.OriginalReceipt.CustomerDocNumber),
+	)
 	if origRT == "factura_a" {
-		dt := strings.TrimSpace(derefString(input.OriginalReceipt.CustomerDocType))
-		dn := strings.TrimSpace(derefString(input.OriginalReceipt.CustomerDocNumber))
-		code, num, derr := recipientDocument(dt, dn)
 		if derr != nil {
 			return nil, fmt.Errorf("nota de crédito A requires the original CUIT recipient: %w", derr)
 		}
-		if code != 80 {
-			return nil, fmt.Errorf("nota de crédito A requires a CUIT/CUIL recipient (got doc type %d): %w", code, fiscal.ErrPermanent)
+		if docTypeCode != 80 {
+			return nil, fmt.Errorf("nota de crédito A requires a CUIT/CUIL recipient (got doc type %d): %w", docTypeCode, fiscal.ErrPermanent)
 		}
-		docTypeCode, docNumber = code, num
+	} else if derr != nil {
+		docTypeCode, docNumber = 99, 0
+	}
+
+	// CbtesAsoc must name the point of sale that issued the original: the
+	// settings row may have moved to another one since.
+	assocPointOfSale := *input.Settings.PointOfSale
+	if pos, ok := display.IssuedPointOfSale(derefString(input.OriginalReceipt.ProviderReceiptID), *input.OriginalReceipt.ReceiptNumber); ok {
+		assocPointOfSale = pos
 	}
 
 	// Credit amount: a positive AmountCents credits exactly that (a partial
@@ -380,8 +397,8 @@ func MapCreditNoteToWSFE(input fiscal.CreditNoteInput) (*WSFEPayload, error) {
 
 	// RG 5616: credit notes must also send CondicionIVAReceptorId — reuse the
 	// condition snapshotted on the original receipt (or CF when absent).
-	condicionID := CondicionIVAReceptorID(derefString(input.OriginalReceipt.CustomerTaxCondition))
-	// NC-A inherits factura_a consistency (must be RI).
+	condicionID := receptorConditionFor(origRT, derefString(input.OriginalReceipt.CustomerTaxCondition), docTypeCode)
+	// NC-A inherits factura_a consistency (must be RI or monotributo).
 	if origRT == "factura_a" {
 		if err := validateLetterReceptorConsistency("factura_a", condicionID); err != nil {
 			return nil, err
@@ -406,7 +423,7 @@ func MapCreditNoteToWSFE(input fiscal.CreditNoteInput) (*WSFEPayload, error) {
 		IVAAlicuotaID:          vatAlicuotaID(vatRate),
 		CondicionIVAReceptorId: condicionID,
 		AssocTypeCode:          origTypeCode,
-		AssocPointOfSale:       *input.Settings.PointOfSale,
+		AssocPointOfSale:       assocPointOfSale,
 		AssocNumber:            origNumber,
 	}, nil
 }

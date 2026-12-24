@@ -329,16 +329,21 @@ func TestAnalyticsLiveBillsCarriesTableAndCounterDiscriminators(t *testing.T) {
 
 	counterID := uint(7)
 	gormDB := database.GetDB()
+	// Newest first in UTC like the seeded bills: SQLite sorts times as text and
+	// the endpoint returns a bounded page.
+	now := time.Now().UTC()
 	require.NoError(t, gormDB.Create(&database.Bill{
 		BusinessID: business.ID,
 		TableID:    0,
 		CounterID:  &counterID,
+		CreatedAt:  now,
 		BillNumber: "LIVE-COUNTER-1",
 		Status:     database.BillStatusOpen,
 	}).Error)
 	require.NoError(t, gormDB.Create(&database.Bill{
 		BusinessID: business.ID,
 		TableID:    0,
+		CreatedAt:  now,
 		BillNumber: "LIVE-DELIVERY-1",
 		Status:     database.BillStatusOpen,
 	}).Error)

@@ -33,7 +33,6 @@ describe("scanStatus helpers", () => {
       {
         index: 0,
         metric: false,
-        pose_position: { x: 0, y: 0 },
         timestamp: 1,
         dataUrl: "data:image/jpeg;base64,xxx",
       },
@@ -45,6 +44,8 @@ describe("scanStatus helpers", () => {
     expect(payload.metric).toBe(false);
     expect((payload.notes as string[]).join(" ")).toMatch(/not RoomPlan/i);
     expect((payload.frames as Array<Record<string, unknown>>)[0].dataUrl).toBeUndefined();
+    // The web path has no positions; it must not make any up.
+    expect((payload.frames as Array<Record<string, unknown>>)[0].pose_position).toBeUndefined();
   });
 
   it("deriveCaptureGuidance prefers honest messages", () => {

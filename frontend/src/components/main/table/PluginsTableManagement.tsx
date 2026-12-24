@@ -27,6 +27,7 @@ import {
   CardHeader,
   Image,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { PlusIcon } from "@/components/icons/PlusIcon";
 import { EditIcon } from "@/components/icons/EditIcon";
 import { DeleteIcon } from "@/components/icons/DeleteIcon";
@@ -71,6 +72,9 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
   const { locale } = useSimpleLocale();
   const [plugins, setPlugins] = useState<Plugin[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  // The plugin or form whose request is running; every action waits for it.
+  const [pending, setPending] = useState<number | "form" | null>(null);
   const [selectedPlugin, setSelectedPlugin] = useState<Plugin | null>(null);
 
   // View & Filter state
@@ -124,10 +128,12 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
   const loadPlugins = async () => {
     try {
       setLoading(true);
+      setLoadError(false);
       const data = await pluginAPI.admin.getAllPlugins();
       setPlugins(data.plugins || []);
     } catch (error) {
       console.error("Failed to load plugins:", error);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -154,6 +160,19 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
     setSelectedPlugin(null);
   };
 
+  const openCreateModal = () => {
+    resetForm();
+    onCreateOpen();
+  };
+  const closeEditModal = () => {
+    onEditClose();
+    resetForm();
+  };
+  const closeDeleteModal = () => {
+    onDeleteClose();
+    resetForm();
+  };
+
   // Handle create plugin
   const t = (key: string) => {
     const translation = getTranslation(`pluginsManagement.${key}`, locale);
@@ -161,6 +180,7 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
   };
 
   const handleCreatePlugin = async () => {
+    setPending("form");
     try {
       await pluginAPI.admin.createPlugin(formData);
       await loadPlugins();
@@ -170,6 +190,8 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
     } catch (error) {
       console.error("Failed to create plugin:", error);
       toast.error(t("toasts.createError"));
+    } finally {
+      setPending(null);
     }
   };
 
@@ -177,6 +199,7 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
   const handleEditPlugin = async () => {
     if (!selectedPlugin) return;
 
+    setPending("form");
     try {
       await pluginAPI.admin.updatePlugin(selectedPlugin.id, formData);
       await loadPlugins();
@@ -186,11 +209,14 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
     } catch (error) {
       console.error("Failed to update plugin:", error);
       toast.error(t("toasts.updateError"));
+    } finally {
+      setPending(null);
     }
   };
 
   // Handle toggle plugin active status
   const handleToggleActive = async (plugin: Plugin) => {
+    setPending(plugin.id);
     try {
       await pluginAPI.admin.togglePluginActive(plugin.id);
       await loadPlugins();
@@ -202,6 +228,8 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
     } catch (error) {
       console.error("Failed to toggle plugin status:", error);
       toast.error(t("toasts.toggleError"));
+    } finally {
+      setPending(null);
     }
   };
 
@@ -209,6 +237,7 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
   const handleDeletePlugin = async () => {
     if (!selectedPlugin) return;
 
+    setPending("form");
     try {
       await pluginAPI.admin.deletePlugin(selectedPlugin.id);
       await loadPlugins();
@@ -218,6 +247,8 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
     } catch (error) {
       console.error("Failed to delete plugin:", error);
       toast.error(t("toasts.deactivateError"));
+    } finally {
+      setPending(null);
     }
   };
 
@@ -262,7 +293,7 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
         </div>
         <Button
           color="primary"
-          onPress={onCreateOpen}
+          onPress={openCreateModal}
           startContent={<PlusIcon />}
         >
           {t("addNewPlugin")}
@@ -283,6 +314,7 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
           />
           <Select
             className="w-full sm:max-w-[200px]"
+            aria-label={t("categoryLabel")}
             placeholder={t("categoryLabel")}
             selectedKeys={[categoryFilter]}
             onChange={(e) => setCategoryFilter(e.target.value || "all")}
@@ -342,7 +374,14 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
         </div>
       </div>
 
-      {viewMode === "table" ? (
+      {loadError ? (
+        <div role="alert" className="flex flex-col items-center gap-3 py-12">
+          <p className="text-sm text-danger">{t("loadError")}</p>
+          <Button size="sm" variant="bordered" onPress={() => void loadPlugins()}>
+            {t("actions.retry")}
+          </Button>
+        </div>
+      ) : viewMode === "table" ? (
         <Table aria-label="Plugins table">
           <TableHeader>
             <TableColumn>{t("tableHeader.name")}</TableColumn>
@@ -406,6 +445,8 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
                       variant="light"
                       color={plugin.is_active ? "warning" : "success"}
                       onPress={() => handleToggleActive(plugin)}
+                      isLoading={pending === plugin.id}
+                      isDisabled={pending !== null}
                       aria-label={
                         plugin.is_active
                           ? t("actions.deactivate")
@@ -523,6 +564,8 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
                         variant="light"
                         color={plugin.is_active ? "warning" : "success"}
                         onPress={() => handleToggleActive(plugin)}
+                        isLoading={pending === plugin.id}
+                        isDisabled={pending !== null}
                         aria-label={
                           plugin.is_active
                             ? t("actions.deactivate")
@@ -602,6 +645,8 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
                   size="sm"
                   variant={plugin.is_active ? "bordered" : "solid"}
                   onPress={() => handleToggleActive(plugin)}
+                  isLoading={pending === plugin.id}
+                  isDisabled={pending !== null}
                 >
                   {plugin.is_active ? t("status.active") : t("actions.activate")}
                 </Button>
@@ -681,7 +726,7 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
                   setFormData({ ...formData, display_name: e.target.value })
                 }
               />
-              <Select
+              <LabelledSelect
                 label={t("form.category")}
                 selectedKeys={[formData.category]}
                 onSelectionChange={(keys) =>
@@ -696,7 +741,7 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
                     {t(`category.${category.key}`)}
                   </SelectItem>
                 ))}
-              </Select>
+              </LabelledSelect>
               <Input
                 label={t("form.version")}
                 placeholder="1.0.0"
@@ -767,7 +812,7 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
             <Button color="danger" variant="light" onPress={onCreateClose}>
               {t("actions.cancel")}
             </Button>
-            <Button color="primary" onPress={handleCreatePlugin}>
+            <Button color="primary" onPress={handleCreatePlugin} isLoading={pending === "form"}>
               {t("actions.create")}
             </Button>
           </ModalFooter>
@@ -775,7 +820,7 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
       </Modal>
 
       {/* Edit Plugin Modal */}
-      <Modal isOpen={isEditOpen} onClose={onEditClose} size="2xl">
+      <Modal isOpen={isEditOpen} onClose={closeEditModal} size="2xl">
         <ModalContent>
           <ModalHeader>{t("editModal.title")}</ModalHeader>
           <ModalBody>
@@ -794,7 +839,7 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
                   setFormData({ ...formData, display_name: e.target.value })
                 }
               />
-              <Select
+              <LabelledSelect
                 label={t("form.category")}
                 selectedKeys={[formData.category]}
                 onSelectionChange={(keys) =>
@@ -809,7 +854,7 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
                     {t(`category.${category.key}`)}
                   </SelectItem>
                 ))}
-              </Select>
+              </LabelledSelect>
               <Input
                 label={t("form.version")}
                 value={formData.version}
@@ -872,10 +917,10 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
             />
           </ModalBody>
           <ModalFooter>
-            <Button color="danger" variant="light" onPress={onEditClose}>
+            <Button color="danger" variant="light" onPress={closeEditModal}>
               {t("actions.cancel")}
             </Button>
-            <Button color="primary" onPress={handleEditPlugin}>
+            <Button color="primary" onPress={handleEditPlugin} isLoading={pending === "form"}>
               {t("actions.update")}
             </Button>
           </ModalFooter>
@@ -883,7 +928,7 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
       </Modal>
 
       {/* Delete Plugin Modal */}
-      <Modal isOpen={isDeleteOpen} onClose={onDeleteClose}>
+      <Modal isOpen={isDeleteOpen} onClose={closeDeleteModal}>
         <ModalContent>
           <ModalHeader>{t("deleteModal.title")}</ModalHeader>
           <ModalBody>
@@ -896,10 +941,10 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
             <p className="text-sm text-gray-500">{t("deleteModal.warning")}</p>
           </ModalBody>
           <ModalFooter>
-            <Button color="danger" variant="light" onPress={onDeleteClose}>
+            <Button color="danger" variant="light" onPress={closeDeleteModal}>
               {t("actions.cancel")}
             </Button>
-            <Button color="danger" onPress={handleDeletePlugin}>
+            <Button color="danger" onPress={handleDeletePlugin} isLoading={pending === "form"}>
               {t("actions.delete")}
             </Button>
           </ModalFooter>

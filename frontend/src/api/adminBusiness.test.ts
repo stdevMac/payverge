@@ -104,6 +104,7 @@ describe("admin business api", () => {
         recent_activity: {
           recent_orders: 12,
           recent_payments: 9,
+          currency: "USD",
           total_revenue: 456.78,
           total_tips: 0,
         },
@@ -191,6 +192,7 @@ describe("admin business api", () => {
         activity: {
           recent_order_count: 4,
           recent_payment_count: 3,
+          currency: "ARS",
           total_revenue: 200.5,
           total_tips: 33.25,
         },
@@ -202,5 +204,6 @@ describe("admin business api", () => {
 
     expect(detail.recent_activity.total_revenue).toBe(200.5);
     expect(detail.recent_activity.total_tips).toBe(33.25);
+    expect(detail.recent_activity.currency).toBe("ARS");
   });
 });

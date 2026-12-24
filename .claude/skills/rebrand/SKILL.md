@@ -96,9 +96,11 @@ explicit path. Never use `git add -A`.
    Change the same key in every locale so the parity hooks stay green. Do
    not machine-translate unrelated strings while you are there.
 
-6. **Colour (optional).** `BRAND_COLOR` reaches only email and
-   `/api/v1/instance`. The web palette is in `frontend/tailwind.config.ts`
-   (the `#1a6b6a` scale). `frontend/eslint.config.mjs` enforces palette
+6. **Colour (optional).** `BRAND_COLOR` sets the primary brand colour of the
+   web app (buttons, links, accents) at runtime, with no rebuild. Pick one with
+   at least 4.5:1 contrast against white, because buttons put white text on it;
+   startup logs a warning for a lighter one. The other shades are in
+   `frontend/tailwind.config.ts` (the `#1a6b6a` scale). `frontend/eslint.config.mjs` enforces palette
    usage, so change the token values rather than adding raw hex codes in
    components.
 

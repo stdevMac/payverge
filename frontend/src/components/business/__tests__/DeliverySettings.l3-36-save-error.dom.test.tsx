@@ -177,3 +177,24 @@ describe("DeliverySettings L3-36 save error surface (DOM)", () => {
     expect(msg.toLowerCase()).not.toMatch(/failed to save delivery settings/);
   });
 });
+
+it("names the partner limit instead of sending a save that is refused", async () => {
+  mockGetDeliverySettings.mockResolvedValue({
+    ...settings,
+    external_partner_links: Array.from({ length: 6 }, (_, i) => ({
+      name: `Uber Eats ${i}`,
+      url: "https://www.ubereats.com/store/x",
+      provider_key: "ubereats",
+    })),
+  });
+  render(<DeliverySettings businessId={1} />);
+  await waitFor(() => expect(mockGetDeliverySettings).toHaveBeenCalled());
+  fireEvent.click(
+    await screen.findByRole("button", { name: /focused\.save\.button/ }),
+  );
+
+  expect(mockShowError).toHaveBeenCalledWith(
+    "deliverySettings.focused.providers.maxReached",
+  );
+  expect(mockUpdateDeliverySettings).not.toHaveBeenCalled();
+});

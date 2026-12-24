@@ -27,6 +27,8 @@ interface CRMToggleProps {
   /** Reports a successful toggle so the parent re-renders in place. */
   onStatusChange: (enabled: boolean) => void;
   variant?: "card" | "button";
+  /** The toggle needs settings:write; without it the card only explains CRM. */
+  canToggle?: boolean;
 }
 
 // Single owner of the CRM status fetch. CRMToggle is controlled by this
@@ -35,19 +37,26 @@ interface CRMToggleProps {
 export const useCRMStatus = (businessId: number, isLocked: boolean) => {
   const [enabled, setEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
+  // A status that could not be read is unknown, not "disabled".
+  const [error, setError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const reload = useCallback(() => setReloadKey((key) => key + 1), []);
 
   useEffect(() => {
+    let active = true;
     const loadStatus = async () => {
       try {
         const status = await businessCRMAPI.getCRMStatus(businessId);
-        setEnabled(status.enabled);
+        if (active) setEnabled(status.enabled);
       } catch (error) {
         console.error("Failed to load CRM status:", error);
+        if (active) setError(true);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
+    setError(false);
     if (!isLocked) {
       // Re-enter loading on re-runs (e.g. the access lock lifting after mount)
       // so consumers can hold a skeleton for the whole status fetch instead
@@ -57,9 +66,12 @@ export const useCRMStatus = (businessId: number, isLocked: boolean) => {
     } else {
       setLoading(false);
     }
-  }, [businessId, isLocked]);
+    return () => {
+      active = false;
+    };
+  }, [businessId, isLocked, reloadKey]);
 
-  return { enabled, loading, setEnabled };
+  return { enabled, loading, error, reload, setEnabled };
 };
 
 const CRMToggle: React.FC<CRMToggleProps> = ({
@@ -68,6 +80,7 @@ const CRMToggle: React.FC<CRMToggleProps> = ({
   enabled,
   onStatusChange,
   variant = "card",
+  canToggle = true,
 }) => {
   const { locale } = useSimpleLocale();
   const [currentLocale, setCurrentLocale] = useState(locale);
@@ -220,16 +233,20 @@ const CRMToggle: React.FC<CRMToggleProps> = ({
                   },
                 ]}
                 action={
-                  <button
-                    type="button"
-                    onClick={handleEnableClick}
-                    disabled={actionLoading}
-                    className="inline-flex items-center gap-2 rounded-full bg-brand px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {tString("activationCard.button")}
-                  </button>
+                  canToggle ? (
+                    <button
+                      type="button"
+                      onClick={handleEnableClick}
+                      disabled={actionLoading}
+                      className="inline-flex items-center gap-2 rounded-full bg-brand px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {tString("activationCard.button")}
+                    </button>
+                  ) : null
                 }
-                footnote={tString("activationCard.hint")}
+                footnote={tString(
+                  canToggle ? "activationCard.hint" : "activationCard.noPermission",
+                )}
               />
 
               {/* Enable Confirmation Modal */}

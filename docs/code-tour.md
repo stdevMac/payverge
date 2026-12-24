@@ -91,8 +91,9 @@ then [plugins/payment_contract.go](../backend/internal/plugins/payment_contract.
 
 **Notice:** a provider implements the provider-specific calls only.
 Settlement is shared (stop 4). The contract manifest lists what every
-production provider must guarantee, a shared test runner checks it, and each
-provider is off in production until its switch is set. See
+production provider must guarantee, a shared test runner checks it, and
+Stripe and PayPal are off in production until their switch is set (MercadoPago
+is on unless its switch turns it off). See
 [architecture/plugins.md](architecture/plugins.md).
 
 ## 8. The AI cannot invent a price (2 minutes)

@@ -9,10 +9,10 @@ import {
   ModalContent,
   ModalFooter,
   ModalHeader,
-  Select,
   SelectItem,
   Switch,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 
 import { updatePrinter } from "@/api/print";
 import type { Printer } from "@/api/print";
@@ -94,7 +94,7 @@ export default function EditPrinterModal({
             onValueChange={setName}
             isRequired
           />
-          <Select
+          <LabelledSelect
             label={t("wizard.paperWidthLabel")}
             selectedKeys={[paperWidth]}
             onSelectionChange={(keys) => {
@@ -111,15 +111,16 @@ export default function EditPrinterModal({
                 {opt.label}
               </SelectItem>
             ))}
-          </Select>
+          </LabelledSelect>
           {/* L3-33: role drives routing — same options as creation wizard. */}
-          <Select
+          <LabelledSelect
             label={t("wizard.roleLabel")}
             selectedKeys={[role]}
             onSelectionChange={(keys) => {
               const next = Array.from(keys)[0];
               if (next != null) setRole(String(next));
             }}
+            description={role === "bar" ? t("wizard.roleBarHint") : undefined}
             data-testid="edit-printer-role"
           >
             {[
@@ -131,7 +132,7 @@ export default function EditPrinterModal({
                 {opt.label}
               </SelectItem>
             ))}
-          </Select>
+          </LabelledSelect>
           <Switch isSelected={enabled} onValueChange={setEnabled}>
             {t("edit.enabledLabel")}
           </Switch>

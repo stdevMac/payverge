@@ -115,6 +115,28 @@ describe("GuestBill summary", () => {
     ).toBe("40");
   });
 
+  it("shows nothing remaining on a paid bill that was partly refunded", async () => {
+    render(
+      <GuestBill
+        bill={{
+          ...taxedBill,
+          bill: {
+            ...taxedBill.bill,
+            status: "paid",
+            paid_amount: asDollars(38.2),
+          },
+        }}
+        business={{ id: 42, name: "Cafe" } as any}
+        tableCode="T1"
+        selectedLanguage="en"
+        onPaymentComplete={jest.fn()}
+      />,
+    );
+
+    const row = (await screen.findByText("bill.remaining")).closest("div")!;
+    expect(within(row).getByTestId("price").textContent).toBe("0");
+  });
+
   it("formats bill created_at in the venue timezone, not the device timezone", async () => {
     // 2026-07-23T01:14:46Z is 9:14 PM on Jul 22 in America/New_York, but
     // 5:14 AM on Jul 23 in Asia/Dubai (the audit host TZ). Guests at the

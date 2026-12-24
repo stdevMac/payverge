@@ -1,6 +1,7 @@
 "use client";
 
-import { Input, Pagination } from "@nextui-org/react";
+import { Input } from "@nextui-org/react";
+import { Pagination } from "@/components/ui/Pagination";
 import { useState } from "react";
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50] as const;

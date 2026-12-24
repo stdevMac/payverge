@@ -25,7 +25,8 @@ import { ELEMENT_TYPES, TABLE_SHAPES } from "./types";
 
 interface ElementPaletteProps {
   t: (key: string) => string;
-  onAddTableShape: (shape: TableShape) => void;
+  /** Omitted when the role cannot create tables; the shapes are then hidden. */
+  onAddTableShape?: (shape: TableShape) => void;
   onAddElement: (type: LayoutElementType) => void;
   onStartRegion: () => void;
   onStartRoomRect: () => void;
@@ -131,27 +132,31 @@ export function ElementPalette({
         />
       </div>
 
-      <div className="my-1 h-px w-7 bg-warm-200" aria-hidden />
+      {onAddTableShape && (
+        <>
+          <div className="my-1 h-px w-7 bg-warm-200" aria-hidden />
 
-      <div
-        className="flex flex-col items-center gap-0.5"
-        role="group"
-        aria-label={t("editor.palette.tables")}
-      >
-        {PRIMARY_TABLE_SHAPES.map((shape) => {
-          const Icon = TABLE_ICONS[shape] || Square;
-          return (
-            <RailButton
-              key={shape}
-              label={t(`editor.shapes.${shape}`)}
-              icon={Icon}
-              onClick={() => onAddTableShape(shape)}
-              disabled={disabled}
-              testId={`palette-table-${shape}`}
-            />
-          );
-        })}
-      </div>
+          <div
+            className="flex flex-col items-center gap-0.5"
+            role="group"
+            aria-label={t("editor.palette.tables")}
+          >
+            {PRIMARY_TABLE_SHAPES.map((shape) => {
+              const Icon = TABLE_ICONS[shape] || Square;
+              return (
+                <RailButton
+                  key={shape}
+                  label={t(`editor.shapes.${shape}`)}
+                  icon={Icon}
+                  onClick={() => onAddTableShape(shape)}
+                  disabled={disabled}
+                  testId={`palette-table-${shape}`}
+                />
+              );
+            })}
+          </div>
+        </>
+      )}
 
       <details className="group w-full" data-testid="palette-more-tools">
         <summary
@@ -179,7 +184,7 @@ export function ElementPalette({
               />
             );
           })}
-          {TABLE_SHAPES.filter((s) => !PRIMARY_TABLE_SHAPES.includes(s)).map(
+          {onAddTableShape && TABLE_SHAPES.filter((s) => !PRIMARY_TABLE_SHAPES.includes(s)).map(
             (shape) => {
               const Icon = TABLE_ICONS[shape] || Square;
               return (

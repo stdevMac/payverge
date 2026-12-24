@@ -23,7 +23,6 @@
     "createBill": "Crear Cuenta",
     "resetFilters": "Restablecer Filtros",
     "closeBill": "Cerrar Cuenta",
-    "closeWithoutPayment": "Cerrar sin cobrar",
     "close": "Cerrar",
     "editItems": "Editar Artículos",
     "addItem": "Agregar Artículo",
@@ -69,7 +68,9 @@
       "selectPayment": "Selecciona un pago para reembolsar",
       "voidFailed": "No se pudo anular la cuenta",
       "kitchenTicketsLive": "La cocina todavía está preparando esta cuenta — cierra o cancela los pedidos abiertos antes de anular.",
-      "refundFailed": "No se pudo reembolsar el pago"
+      "refundFailed": "No se pudo reembolsar el pago",
+      "refundInProgress": "Ya hay un reembolso de este pago en curso. Inténtalo de nuevo en unos minutos.",
+      "refundStateUnknown": "Un reembolso anterior de este pago se interrumpió y el proveedor no pudo confirmarlo. Ahora no se reembolsó nada. Revisa el pago en el panel del proveedor."
     },
     "audit": {
       "title": "Anulaciones y reembolsos",
@@ -79,7 +80,12 @@
       "noPin": "Sin PIN",
       "refund": "Reembolso",
       "void": "Anulación",
-      "action": "Acción"
+      "action": "Acción",
+      "loadError": {
+        "title": "No se pudieron cargar las anulaciones y reembolsos",
+        "message": "Pueden faltar aquí acciones anteriores de esta cuenta. Intenta de nuevo.",
+        "retry": "Reintentar"
+      }
     },
     "voidModal": {
       "title": "Anular cuenta n.º {billNumber}",
@@ -91,6 +97,7 @@
       "noPayments": "No hay pagos confirmados para reembolsar.",
       "choosePayment": "Elige un pago",
       "inclTip": "(incl. propina {amount})",
+      "unfinished": "Reembolso sin terminar",
       "reasonPlaceholder": "¿Por qué se reembolsa este pago?"
     }
   },
@@ -162,24 +169,25 @@
     "settled": {
       "title": "Pago registrado — cuenta saldada",
       "print": "Imprimir recibo",
-      "closeBill": "Cerrar cuenta",
       "done": "Listo"
     },
     "warnings": {
       "cashSessionRequired": "Abre el cajón de la caja registradora antes de registrar efectivo.",
       "cashSessionChecking": "Comprobando la sesión de caja registradora…"
+    },
+    "loadError": {
+      "title": "No se pudieron cargar las solicitudes de pago",
+      "message": "Pueden faltar aquí solicitudes pendientes de confirmar. Intenta de nuevo.",
+      "retry": "Reintentar"
     }
   },
   "confirmation": {
     "closeBillTitle": "¿Cerrar esta cuenta?",
-    "closeBillDescription": "Esto cerrará permanentemente la cuenta. Cualquier saldo impago será dado de baja. Esta acción no se puede deshacer.",
+    "closeBillDescription": "Esto cerrará permanentemente la cuenta. Esta acción no se puede deshacer.",
     "closeBillConfirm": "Sí, Cerrar Cuenta",
-    "closeWithoutPaymentTitle": "¿Cerrar sin registrar el pago?",
-    "closeWithoutPaymentDescription": "Esto cierra la cuenta pero no la marca como pagada. El saldo impago se dará de baja. Para cobrar en efectivo o tarjeta, usa Registrar pago.",
-    "closeWithoutPaymentConfirm": "Sí, cerrar sin cobrar",
     "closeBillCancel": "Cancelar",
     "cancelOrderTitle": "¿Cancelar este pedido?",
-    "cancelOrderDescription": "El pedido #{orderNumber} se marcará como cancelado. No se agregará a la cuenta y seguirá visible abajo como referencia para el personal.",
+    "cancelOrderDescription": "El pedido #{orderNumber} se marcará como cancelado. Sus artículos no se cobrarán en la cuenta y seguirá visible abajo como referencia para el personal.",
     "cancelOrderConfirm": "Sí, Cancelar Pedido",
     "cancelOrderCancel": "Mantener Pedido",
     "cancelOrderReasonLabel": "Motivo de cancelación",
@@ -259,6 +267,7 @@
     "title": "Editar Artículos",
     "decreaseQuantityAria": "Disminuir cantidad",
     "increaseQuantityAria": "Aumentar cantidad",
+    "increaseQuantityOrderedAria": "Agrega más con un pedido nuevo",
     "quantityAria": "Cantidad: {quantity}",
     "voidPinTitle": "Confirmar anulación",
     "voidPinDescription": "Anular {name}",
@@ -266,7 +275,7 @@
     "noMenuItems": "No se encontraron artículos",
     "currentItemsTitle": "Artículos actuales de la cuenta",
     "currentItemsSubtitle": "Revisa la cuenta en vivo antes de hacer cambios manuales.",
-    "removalWarning": "Quitar un artículo aquí actualiza la cuenta en vivo de inmediato. Usa la cancelación de pedidos para tickets de cocina.",
+    "removalWarning": "Quitar un artículo aquí actualiza la cuenta de inmediato y lo saca de su pedido, salvo que ya se haya servido. Los pedidos de delivery se gestionan en Delivery.",
     "itemAdded": "{item} agregado a la cuenta",
     "itemAddedWithQuantity": "Se agregaron {quantity}x {item} a la cuenta",
     "itemAddFailed": "No se pudo agregar el artículo a la cuenta",
@@ -275,7 +284,7 @@
     "itemVoided": "{item} anulado de la cuenta",
     "itemVoidFailed": "No se pudo anular el artículo de la cuenta",
     "manualChangesTitle": "Cambios en la cuenta en vivo",
-    "manualChangesDescription": "Los cambios manuales actualizan los totales al instante y quedan visibles en el historial de la cuenta. Cancela pedidos cuando los tickets de cocina o servicio deban conservarse.",
+    "manualChangesDescription": "Los cambios actualizan el total al instante y quedan en el historial de la cuenta. Para agregar más de un plato pedido, crea un pedido nuevo para que la cocina lo prepare. Bajar una cantidad solo cambia la cuenta; quitar una línea también la saca del pedido, salvo que ya se haya servido. Los pedidos de delivery no cambian aquí; gestiónalos en Delivery.",
     "removeItem": "Quitar",
     "removeItemHelper": "Quita esta línea de la cuenta en vivo de inmediato.",
     "voidItem": "Anular artículo",
@@ -318,7 +327,11 @@
       "units": "Unidades",
       "subtotal": "Subtotal en vivo",
       "discounts": "Descuentos"
-    }
+    },
+    "quantityPinTitle": "Confirmar cambio de cantidad",
+    "quantityPinDescription": "Cambiar {name} a {quantity}",
+    "menuLoadFailed": "No se pudo cargar el menú",
+    "menuLoadFailedHint": "Puede ser un problema de conexión."
   },
   "inventoryWarnings": {
     "outBadge": "Sin stock",
@@ -358,7 +371,8 @@
     "adjustFilters": "Intenta ajustar tus filtros para ver más resultados",
     "listLoadFailed": "No se pudieron cargar las cuentas",
     "listLoadFailedHint": "La lista no cargó, así que no mostramos totales en cero. Inténtalo de nuevo para ver las cuentas abiertas.",
-    "listLoadRetry": "Reintentar"
+    "listLoadRetry": "Reintentar",
+    "newBillsAppearHere": "Las cuentas nuevas aparecerán en esta lista."
   },
   "search": {
     "activeBillsPlaceholder": "Buscar cuentas activas...",
@@ -432,9 +446,12 @@
     "orderCancelledSuccess": "Pedido #{orderNumber} cancelado",
     "orderCancelledError": "No se pudo cancelar el pedido",
     "closeBillError": "No se pudo cerrar la cuenta. Inténtalo de nuevo.",
+    "closeBillUnpaid": "Esta cuenta todavía tiene saldo pendiente. Registra el pago o anula la cuenta.",
+    "closeBillLiveKitchen": "Esta cuenta todavía tiene pedidos en cocina. Márcalos como entregados o cancélalos y luego cierra la cuenta.",
     "approveOrderError": "No se pudo aprobar el pedido. Inténtalo de nuevo.",
     "loadBillsError": "No se pudieron cargar las cuentas. Inténtalo de nuevo.",
-    "viewBillError": "No se pudo abrir la cuenta. Inténtalo de nuevo."
+    "viewBillError": "No se pudo abrir la cuenta. Inténtalo de nuevo.",
+    "billClosed": "Cuenta cerrada"
   },
   "errors": {
     "billNotInThisBusiness": "Esa cuenta pertenece a otro negocio."
@@ -540,7 +557,7 @@
     "title": "Reembolso crypto en cadena",
     "subtitle": "No custodial: firmás con la billetera de settlement. Solo las transferencias confirmadas en cadena se marcan como reembolsadas.",
     "manualSupportRequired": "No hay destino de reembolso verificado para este pago. El reembolso requiere soporte manual — no inventes una dirección.",
-    "mainnetOffNotice": "La firma instantánea en mainnet está desactivada. Usa el flujo manual/testnet y envía el hash de la transacción después de mandar USDC por fuera. No se prometen reembolsos instantáneos.",
+    "mainnetOffNotice": "La firma desde la app en mainnet está desactivada en este servidor. Envía los USDC desde tu billetera de cobro y pega aquí el hash de la transacción. Para activar la firma desde la app, el administrador del servidor define CRYPTO_REFUND_MAINNET_ENABLED.",
     "irreversibleNotice": "Enviar un hash de transacción es irreversible una vez que la cadena confirma. Verifica el monto y el destino.",
     "labels": {
       "destination": "Destino verificado",
@@ -550,14 +567,23 @@
       "explorer": "Ver en el explorador",
       "txHash": "Hash de transacción",
       "txHashHint": "Pegá el hash después de que tu billetera de settlement (o Safe) envíe USDC.",
+      "txHashCorrectionHint": "Todavía no se confirmó ninguna transacción con este hash. Si lo escribiste mal o aceleraste la transferencia en tu billetera, pega el hash correcto. No envíes los USDC de nuevo.",
       "reason": "Motivo",
-      "reasonPlaceholder": "¿Por qué se reembolsa este pago crypto?"
+      "reasonPlaceholder": "¿Por qué se reembolsa este pago crypto?",
+      "sendFrom": "Enviar desde",
+      "sendTo": "Enviar a",
+      "tokenContract": "Contrato del token",
+      "amount": "Monto",
+      "copy": "Copiar",
+      "copied": "Copiado",
+      "transferTitle": "Transferencia a realizar"
     },
     "actions": {
       "request": "Solicitar reembolso en cadena",
       "approve": "Aprobar",
       "reject": "Rechazar",
-      "submitTx": "Enviar hash de transacción"
+      "submitTx": "Enviar hash de transacción",
+      "retry": "Reintentar"
     },
     "pin": {
       "requestTitle": "Confirmar solicitud de reembolso crypto",
@@ -584,7 +610,8 @@
       "approveFailed": "No se pudo aprobar el reembolso crypto",
       "rejectFailed": "No se pudo rechazar el reembolso crypto",
       "invalidTxHash": "Ingresa un hash de transacción 0x válido",
-      "submitFailed": "No se pudo enviar el hash de transacción"
+      "submitFailed": "No se pudo enviar el hash de transacción",
+      "detailsFailed": "No se pudieron cargar los datos de la transferencia"
     },
     "status": {
       "requested": "Solicitado",
@@ -597,8 +624,7 @@
       "rejected": "Rechazado",
       "cancelled": "Cancelado"
     },
-    "mainnetOffDisabled": "Firma instantánea en mainnet desactivada",
-    "mainnetOffSettingsLink": "Abrir ajustes de liquidación"
+    "mainnetOffDisabled": "Firma instantánea en mainnet desactivada"
   },
   "copyBillNumber": "Copiar número de cuenta para soporte",
   "copiedBillNumber": "Copiado",

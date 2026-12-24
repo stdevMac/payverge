@@ -48,6 +48,47 @@ describe("ConnectivityProvider connectivity probe", () => {
   });
 });
 
+describe("ConnectivityProvider in browsers without AbortSignal.timeout", () => {
+  const originalFetch = global.fetch;
+  const native = Object.getOwnPropertyDescriptor(AbortSignal, "timeout");
+
+  afterEach(() => {
+    jest.useRealTimers();
+    global.fetch = originalFetch;
+    if (native) Object.defineProperty(AbortSignal, "timeout", native);
+  });
+
+  it("goes back online after the network returns", async () => {
+    Object.defineProperty(AbortSignal, "timeout", {
+      configurable: true,
+      value: undefined,
+    });
+    jest.useFakeTimers();
+    global.fetch = jest
+      .fn()
+      .mockResolvedValue({ ok: true } as Response) as unknown as typeof fetch;
+    render(
+      <ConnectivityProvider>
+        <Probe />
+      </ConnectivityProvider>,
+    );
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+      jest.advanceTimersByTime(500);
+    });
+    expect(screen.getByTestId("status").textContent).toBe("offline");
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(600);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId("status").textContent).toBe("online");
+  });
+});
+
 describe("ConnectivityProvider reconnect retry", () => {
   const originalFetch = global.fetch;
 

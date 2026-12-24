@@ -221,7 +221,7 @@ var workflows = map[string]workflowDef{
 	"connect_stripe": {
 		Title: "Connect Stripe",
 		Steps: []workflowStep{
-			{Title: "Plugins", Body: "Open Plugins tab", Href: "/business/{{business_id}}/dashboard?tab=plugins"},
+			{Title: "Payments & apps", Body: "Open Payments & apps", Href: "/business/{{business_id}}/dashboard?tab=plugins"},
 			{Title: "Stripe", Body: "Select Stripe and enter credentials", Href: "/business/{{business_id}}/dashboard?tab=plugins"},
 			{Title: "Enable", Body: "Toggle plugin on", Href: "/business/{{business_id}}/dashboard?tab=plugins"},
 		},

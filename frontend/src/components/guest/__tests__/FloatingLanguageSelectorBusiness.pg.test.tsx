@@ -83,6 +83,25 @@ describe("FloatingLanguageSelectorBusiness PG-4/5/6", () => {
     });
   });
 
+  it.each([
+    ["floating", true],
+    ["inline", false],
+  ] as const)("gives the %s pill its own background: %s", (variant, solid) => {
+    render(
+      <FloatingLanguageSelectorBusiness
+        businessId={1}
+        businessLanguages={langs}
+        supportedLanguages={supported}
+        variant={variant}
+      />,
+    );
+    // The floating pill sits on the banner photo, where dark text needs it.
+    expect(
+      screen.getByRole("button", { expanded: false }).className.split(" ")
+        .includes("bg-white"),
+    ).toBe(solid);
+  });
+
   it("PG-4: pill displays the provider language (ja), not a stuck ES default", async () => {
     render(
       <FloatingLanguageSelectorBusiness
@@ -93,6 +112,10 @@ describe("FloatingLanguageSelectorBusiness PG-4/5/6", () => {
       />,
     );
     expect(screen.getByText("JA")).toBeInTheDocument();
+    // ...and the visible code is part of the button's name.
+    expect(
+      screen.getByRole("button", { name: /change.?language: JA$/i }),
+    ).toBeInTheDocument();
     await waitFor(() => {
       expect(mockSetLanguage).toHaveBeenCalledWith("ja");
     });

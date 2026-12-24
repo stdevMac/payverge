@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useId } from "react";
 import { Button, Chip, Input, Select, SelectItem } from "@nextui-org/react";
 import { Download, Search } from "lucide-react";
 
@@ -46,6 +46,7 @@ export default function InventoryToolbar({
   t,
   tWith,
 }: InventoryToolbarProps) {
+  const sortId = useId();
   const categoryItems = [
     { key: "", label: t("toolbar.allCategories") },
     ...categories.map((c) => ({ key: c, label: c })),
@@ -88,9 +89,11 @@ export default function InventoryToolbar({
             onSelectionChange={(keys) =>
               onChange({ sort: (Array.from(keys)[0] as InventorySort) || "attention" })
             }
-            aria-label={t("toolbar.sortLabel")}
+            // Named by its own content, "Sort by" then the value, as it is shown.
+            id={sortId}
+            aria-labelledby={sortId}
             startContent={
-              <span className="text-xs text-ink-500">{t("toolbar.sortLabel")}</span>
+              <span className="text-xs text-ink-500">{`${t("toolbar.sortLabel")} `}</span>
             }
           >
             {SORTS.map((s) => (

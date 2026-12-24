@@ -83,7 +83,7 @@ func TestDeliverToSubscriptions_PrunesGoneEndpointsAndKeepsTransient(t *testing.
 		}).Error)
 	}
 
-	require.NoError(t, svc.SendPush(userID, "title", "body", "/url"))
+	require.NoError(t, svc.SendStaffPushes(1, []StaffPush{{UserID: userID, Title: "title", Body: "body"}}, "/url"))
 
 	var remaining []database.PushSubscription
 	require.NoError(t, g.Find(&remaining).Error)

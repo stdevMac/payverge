@@ -41,6 +41,7 @@ import { BillItemEditor } from "./BillItemEditor";
 import { createBillPrintJob } from "@/api/print";
 import { BillVoidRefundActions } from "./BillVoidRefundActions";
 import { BillRecordPayment } from "./BillRecordPayment";
+import { useBillCapabilities } from "@/hooks/useBillCapabilities";
 import { OperatorBillNumber } from "./OperatorBillNumber";
 import { StatusChip } from "../ui/StatusChip";
 import {
@@ -48,6 +49,7 @@ import {
   DATE_TIME_SHORT,
   formatBusinessDateTime,
 } from "@/utils/businessTime";
+import { isBillClosable } from "@/lib/billClosable";
 import { getBillLocationLabel } from "@/lib/tableLabel";
 import { hasPerm } from "@/constants/permissions";
 import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
@@ -68,6 +70,8 @@ interface BillDetailsModalProps {
   bill: BillWithItemsResponse | null;
   onCloseBill: (billId: number) => void;
   onBillUpdated: () => void;
+  /** Orders of this bill that still wait for approval, for the item editor. */
+  waitingOrderIds?: number[];
   businessId: number;
   tString: (key: string) => string;
   /** Business default currency for line items, totals, payments shown in
@@ -75,7 +79,7 @@ interface BillDetailsModalProps {
    * currency between the bills list and the bill detail modal.
    */
   currency?: string;
-  /** When false, payment section is read-only (host/kitchen). */
+  /** Overrides the signed-in operator's bills:payment permission. */
   canRecordPayment?: boolean;
   businessTimezone?: string | null;
   /** Wave 4: pre-open the record-payment modal (BillCreator success step). */
@@ -330,10 +334,11 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
   bill,
   onCloseBill,
   onBillUpdated,
+  waitingOrderIds,
   businessId,
   tString,
   currency = "USD",
-  canRecordPayment = true,
+  canRecordPayment: canRecordPaymentProp,
   businessTimezone = null,
   autoOpenRecordPayment = false,
   onBillVoided,
@@ -350,6 +355,11 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
   const [printing, setPrinting] = useState(false);
   const [loadingFullHistory, setLoadingFullHistory] = useState(false);
   const { locale } = useSimpleLocale();
+  const capabilities = useBillCapabilities();
+  const canRecordPayment = canRecordPaymentProp ?? capabilities.canRecordPayment;
+  // The bill stops being payable the moment it is paid in full, while the
+  // "payment complete" step (receipt, close) is still on screen.
+  const [settledStepOpen, setSettledStepOpen] = useState(false);
   const { isStaffUser } = useAuth();
   const { permissions: staffPermissions } = useStaffPermissionsContext();
   const canPrint = !isStaffUser || hasPerm(staffPermissions, "print:bill");
@@ -531,7 +541,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
   const isEditableBill = bill.bill.status === "open";
   // L6-3: fiscal write only while the bill is open. Operator mode (closed-bill
   // drilldowns) still shows identity read-only when present.
-  const canWriteFiscal = isEditableBill;
+  const canWriteFiscal = isEditableBill && capabilities.canEditBill;
   const isPayableBill = isActiveBillStatus(bill.bill.status);
   const remainingAmount = bill.bill.total_amount - bill.bill.paid_amount;
 
@@ -762,7 +772,12 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
           )}
         </ModalHeader>
 
-        <ModalBody className="space-y-4 bg-gradient-to-br from-white via-warm-50/45 to-brand/5">
+        <ModalBody
+          role="region"
+          aria-label={bill.bill.bill_number}
+          tabIndex={0}
+          className="space-y-4 bg-gradient-to-br from-white via-warm-50/45 to-brand/5"
+        >
           {/* Items + Summary (single section) */}
           <div className="bg-white/90 rounded-2xl border border-warm-200/80 p-4 space-y-4 shadow-sm shadow-warm-900/5">
             {/* Items header */}
@@ -897,13 +912,14 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
             ) : null}
 
             {/* Edit / Add items (inline editor) */}
-            {isEditing && isEditableBill && (
+            {isEditing && isEditableBill && capabilities.canEditItems && (
               <div className="bg-white rounded-2xl border border-brand/20 p-4 shadow-sm shadow-brand/10">
                 <BillItemEditor
                   billId={bill.bill.id}
                   businessId={businessId}
                   currentItems={billItems}
                   onItemsChanged={onBillUpdated}
+                  waitingOrderIds={waitingOrderIds}
                   tString={tString}
                   currency={currency}
                   locale={locale}
@@ -912,7 +928,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
             )}
 
             {/* Prominent Edit / Add button for open bills (when not editing) */}
-            {isEditableBill && !isEditing && (
+            {isEditableBill && capabilities.canEditItems && !isEditing && (
               <button
                 onClick={() => setIsEditing(true)}
                 className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-brand/30 bg-brand/10 hover:bg-brand/15 hover:border-brand transition text-brand-dark font-semibold text-sm"
@@ -1010,7 +1026,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
             )}
           </div>
 
-          {billId != null && isPayableBill ? (
+          {billId != null && (isPayableBill || settledStepOpen) ? (
             <BillRecordPayment
               billId={billId}
               billNumber={bill.bill.bill_number}
@@ -1026,9 +1042,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
               autoOpenRecord={autoOpenRecordPayment}
               canPrint={canPrint}
               onPrintReceipt={handlePrintBill}
-              onRequestCloseBill={
-                isEditableBill ? () => onCloseBill(bill.bill.id) : undefined
-              }
+              onSettledStepChange={setSettledStepOpen}
               country={fiscalCountry ?? country}
             />
           ) : null}
@@ -1178,7 +1192,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
 
         <ModalFooter className="block min-w-0 overflow-visible border-t border-warm-200 bg-white px-4 py-3 sm:px-6 sm:py-4">
           {/* Related to issue 368: a single NextUI footer row clips
-              "Close without payment" / "Record payment" at 390. Stack on
+              "Print bill" / "Record payment" at 390. Stack on
               narrow widths so every label stays fully readable. */}
           <div
             data-testid="bill-details-footer"
@@ -1204,7 +1218,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                 {tString("buttons.printBill")}
               </Button>
             )}
-            {isEditableBill && (
+            {capabilities.canCloseBill && isBillClosable(bill.bill) && (
               <Button
                 variant="light"
                 className={`${BILL_DETAILS_FOOTER_BUTTON_CLASS} text-ink-600`}
@@ -1212,9 +1226,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                   onCloseBill(bill.bill.id);
                 }}
               >
-                {bill.bill.paid_amount === 0
-                  ? tString("buttons.closeWithoutPayment")
-                  : tString("buttons.closeBill")}
+                {tString("buttons.closeBill")}
               </Button>
             )}
             {isPayableBill && canRecordPayment && remainingAmount > 0 && (

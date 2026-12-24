@@ -12,7 +12,6 @@
     "openItem": "Åpne {name}",
     "previousImage": "Forrige bilde",
     "removeItem": "Fjern vare fra handlekurv",
-    "addItemToCart": "Legg {name} i handlekurven",
     "addItemToOrder": "Legg {name} til bestillingen",
     "addNamedBundle": "Legg til bunten {name}",
     "decreaseItemQuantity": "Reduser antallet {name}",
@@ -723,7 +722,10 @@
         "viewReservation": "Se reservasjon",
         "invalidEmail": "Skriv inn en gyldig e-postadresse.",
         "invalidPhone": "Skriv inn et gyldig telefonnummer.",
-        "fillAllFields": "Fyll ut alle obligatoriske felt før du fortsetter."
+        "fillAllFields": "Fyll ut alle obligatoriske felt før du fortsetter.",
+        "availabilityErrorTitle": "Kunne ikke laste ledige tider",
+        "availabilityErrorDesc": "Det kan fortsatt være ledige bord. Prøv igjen.",
+        "availabilityRetry": "Prøv igjen"
       }
     },
     "infoTab": "Info",
@@ -895,7 +897,8 @@
     "validation": {
       "emailRequired": "E-post er påkrevd.",
       "emailInvalid": "Oppgi en gyldig e-postadresse.",
-      "passwordRequired": "Passord er påkrevd."
+      "passwordRequired": "Passord er påkrevd.",
+      "passwordTooLong": "Passordet er for langt. Bruk et kortere."
     },
     "login": {
       "title": "Velkommen tilbake",
@@ -912,7 +915,8 @@
       "register": "Opprett en",
       "cancel": "Avbryt",
       "errorOccurred": "Det oppstod en feil",
-      "joinRewards": "Bli med i belønningsprogrammet hos"
+      "joinRewards": "Bli med i belønningsprogrammet hos",
+      "forgotPassword": "Glemt passordet?"
     },
     "register": {
       "title": "Opprett kontoen din",
@@ -933,6 +937,28 @@
       "cancel": "Avbryt",
       "errorOccurred": "Det oppstod en feil",
       "joinRewards": "Bli med i belønningsprogrammet hos"
+    },
+    "forgot": {
+      "title": "Tilbakestill passordet",
+      "subtitle": "Skriv inn e-postadressen din, så sender vi deg en lenke for å velge et nytt passord.",
+      "button": "Send lenke",
+      "backToLogin": "Tilbake til innlogging",
+      "sent": "Hvis det finnes en konto med denne e-postadressen, er en lenke på vei. Den virker én gang og utløper om en time.",
+      "emailOff": "Denne serveren kan ikke sende e-post, så du får ingen lenke. Du kan likevel be om en, men bare den som drifter serveren, kan kanskje gi deg den: spør restauranten.",
+      "sentEmailOff": "Denne serveren kan ikke sende e-post, så ingen lenke ble sendt. Spør restauranten om den som drifter serveren, kan skaffe deg en lenke.",
+      "registerHint": "Har du allerede en konto her, eller har restauranten lagt deg til? Velg et passord via e-post."
+    },
+    "reset": {
+      "title": "Velg et nytt passord",
+      "subtitle": "Velg et nytt passord for gjestekontoen din.",
+      "newPassword": "Nytt passord",
+      "button": "Lagre nytt passord",
+      "invalidTitle": "Lenken virker ikke lenger",
+      "invalidBody": "Lenker virker én gang og utløper etter en time. Åpne innloggingen på restaurantens side og be om en ny lenke.",
+      "doneTitle": "Passordet er lagret",
+      "doneBody": "Du er logget ut på alle enheter. Gå tilbake til restaurantens side og logg inn med det nye passordet.",
+      "home": "Gå til forsiden",
+      "signOutPartial": "Det nye passordet er lagret, men noen enheter kan fortsatt være innlogget. Logg inn på nytt og kontakt restauranten hvis du ser aktivitet du ikke kjenner igjen."
     }
   },
   "customerProfile": {
@@ -972,7 +998,8 @@
     "updateError": "Kunne ikke lagre endringene. Prøv igjen.",
     "updateSuccess": "Profil oppdatert",
     "visits": "Besøk",
-    "wallet": "Lommebok"
+    "wallet": "Lommebok",
+    "signOut": "Logg ut"
   },
   "deliveryTracking": {
     "autoRefreshActive": "Oppdaterer automatisk…",
@@ -1107,7 +1134,7 @@
     "addToCartWithPrice": "Legg {quantity} i handlekurv - {price}",
     "addToCartWithQuantity": "Legg {quantity} i handlekurv",
     "added": "Lagt til",
-    "additionalApprovalWarning": "Varer lagt til på regningen, men kunne ikke sendes til godkjenning. Informer personalet.",
+    "additionalApprovalWarning": "Vi kunne ikke bekrefte at de ekstra varene ble mottatt. Spør personalet før du bestiller igjen.",
     "additionalItemsSubmitted": "Tilleggsvarer sendt til kjøkkenet for godkjenning. Sjekk regningen din for oppdateringer.",
     "allItems": "Alle varer",
     "allergenInformation": "Allergeninformasjon",
@@ -1212,7 +1239,7 @@
       "badge": "Tilbud"
     },
     "optionsAndAddons": "Valg og tillegg",
-    "orderApprovalWarning": "Bestilling lagt, men kunne ikke sendes til godkjenning. Informer personalet.",
+    "orderApprovalWarning": "Vi kunne ikke bekrefte at bestillingen din ble mottatt. Spør personalet før du bestiller igjen.",
     "orderInstructions": "Legg varer i handlekurven, klikk deretter på handlekurv-ikonet for å bestille. Bestillingen din sendes til personalet for godkjenning.",
     "orderPlaced": "Bestilling lagt!",
     "orderPlacedDescription": "Bestillingen din er sendt til kjøkkenet",
@@ -1278,6 +1305,7 @@
     },
     "yourOrder": "Din bestilling",
     "orderErrorBillClosed": "Bestillingen din ble ikke sendt — denne regningen er ikke lenger åpen. Be personalet om hjelp.",
+    "orderErrorPaymentInProgress": "Bestillingen din ble ikke sendt — denne regningen betales akkurat nå. Prøv igjen om noen minutter, eller spør personalet.",
     "orderErrorItemUnavailable": "{name} er ikke lenger tilgjengelig. Fjern den fra handlekurven og prøv igjen.",
     "orderErrorItemUnavailableGeneric": "En vare i handlekurven din er ikke lenger tilgjengelig. Gå gjennom handlekurven og prøv igjen.",
     "orderErrorOptionNotFound": "Ett av de valgte tilleggene er ikke lenger tilgjengelig. Fjern det og prøv igjen.",
@@ -1346,9 +1374,7 @@
     "profile": "Profil",
     "settings": "Innstillinger",
     "table": "Bord",
-    "viewDetails": "Se detaljer",
-    "billWithSummary": "Regning, {count} varer, {amount} utestående",
-    "billWithSummaryOne": "Regning, 1 vare, {amount} utestående"
+    "viewDetails": "Se detaljer"
   },
   "notifications": {
     "billUpdate": {
@@ -1401,6 +1427,9 @@
       "payAtCounter": "Betal i kassen"
     },
     "errors": {
+      "amountNotRepresentable": "Beløpet kan ikke betales på nett fordi denne valutaen ikke har desimaler. Velg tips uten desimaler, eller betal hos personalet.",
+      "rateLimited": "Det er for mange betalingsforsøk akkurat nå. Vent omtrent 10 sekunder og prøv igjen.",
+      "onlineCheckoutInProgress": "Noen ved bordet ditt betaler på nett nå. Prøv igjen om cirka 5 minutter, eller spør personalet.",
       "generic": "Noe gikk galt. Prøv igjen.",
       "awaitingConfirmations": "Betalingen din bekreftes på nettverket. Vent et øyeblikk.",
       "paymentFailed": "Betalingen kunne ikke fullføres. Prøv igjen.",
@@ -1474,7 +1503,16 @@
     "connectedWallet": "Tilkoblet wallet",
     "network": "Nettverk",
     "exactUsdcAmount": "Nøyaktig USDC-beløp",
-    "exactUsdcHint": "De siste sifrene i beløpet knytter overføringen din til denne regningen."
+    "exactUsdcHint": "De siste sifrene i beløpet knytter overføringen din til denne regningen.",
+    "transferUnconfirmedTitle": "Overføringen er ikke bekreftet ennå",
+    "transferUnconfirmedBody": "Du har sendt denne overføringen, men vi kunne ikke bekrefte den på nettverket ennå. Ikke betal på nytt. Sjekk igjen om et øyeblikk, eller vis transaksjonshashen til personalet.",
+    "checkAgain": "Sjekk igjen",
+    "checkingTransfer": "Vi sjekker overføringen din på nettverket. Det kan ta noen minutter. Ikke betal på nytt.",
+    "transferNeedsStaffTitle": "Vis dette til personalet",
+    "transferNeedsStaffBody": "Vi kunne ikke legge overføringen til på regningen automatisk. Vis personalet transaksjonshashen nedenfor. Ikke betal på nytt.",
+    "noBrowserWallet": "Fant ingen wallet i denne nettleseren. Åpne siden i nettleseren til wallet-appen din, eller velg en annen betalingsmåte.",
+    "walletConnectRejected": "Tilkoblingen til walleten ble avvist. Prøv igjen når du er klar.",
+    "walletConnectFailed": "Kunne ikke koble til walleten din. Prøv igjen."
   },
   "paymentStatus": {
     "cancelledBody": "Din {method}-betaling ble avbrutt.",
@@ -1539,6 +1577,8 @@
     "emailMyReceipt": "Send meg denne kvitteringen på e-post",
     "emailPlaceholder": "you@example.com",
     "emailSent": "Kvittering sendt. Sjekk innboksen din.",
+    "emailNotOnBill": "Denne e-postadressen er ikke knyttet til regningen. Last ned kvitteringen eller spør personalet.",
+    "emailLimit": "Grensen for kvitteringer på e-post er nådd. Last ned kvitteringen eller prøv igjen senere.",
     "emailFailed": "Kunne ikke sende kvitteringen. Prøv igjen.",
     "emailInvalid": "Skriv inn en gyldig e-postadresse."
   },

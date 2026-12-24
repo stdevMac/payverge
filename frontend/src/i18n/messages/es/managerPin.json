@@ -9,5 +9,31 @@
     "clear": "Borrar PIN",
     "backspace": "Retroceso",
     "digit": "Dígito {digit}"
+  },
+  "set": {
+    "title": "Crea tu PIN",
+    "titleChange": "Cambia tu PIN",
+    "titleFor": "Crear o restablecer el PIN de {name}",
+    "description": "Úsalo para fichar en la terminal de fichaje y para confirmar cambios de cantidad en cuentas, anulaciones y reembolsos. Elige de {min} a {max} dígitos.",
+    "descriptionReset": "Reemplaza el PIN que ya tenga y quita un bloqueo. Lo usa para fichar en la terminal de fichaje y para confirmar cambios de cantidad en cuentas, anulaciones y reembolsos. Elige de {min} a {max} dígitos.",
+    "current": "PIN actual",
+    "new": "PIN nuevo",
+    "confirm": "Repite el PIN nuevo",
+    "save": "Guardar PIN",
+    "cancel": "Cancelar",
+    "saved": "Tu PIN se guardó",
+    "savedFor": "PIN guardado para {name}",
+    "profileTitle": "PIN para fichar",
+    "profileHint": "Para la terminal de fichaje y para confirmar cambios de cantidad en cuentas, anulaciones y reembolsos.",
+    "profileSet": "Crear PIN",
+    "profileChange": "Cambiar PIN",
+    "errors": {
+      "mismatch": "Los PIN no coinciden.",
+      "currentRequired": "Escribe tu PIN actual para cambiarlo.",
+      "currentInvalid": "Tu PIN actual es incorrecto. Si lo olvidaste, pide a un gerente que lo restablezca.",
+      "locked": "Demasiados intentos incorrectos. Prueba de nuevo en unos minutos.",
+      "inactive": "Esta persona está desactivada. Reactívala primero.",
+      "generic": "No pudimos guardar el PIN. Inténtalo de nuevo."
+    }
   }
 }

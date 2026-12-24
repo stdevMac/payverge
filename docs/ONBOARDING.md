@@ -12,7 +12,7 @@ AI-powered restaurant management platform with Web3 (USDC) payment support. Mono
 | UI | NextUI 2.4 + Tailwind 3.4 + lucide-react | DM Serif Display headings, DM Sans body |
 | Web3 | Wagmi 3 + Viem 2 | USDC reads only; `ethers` is **not** a direct dependency |
 | State | Zustand + TanStack Query | |
-| Backend | Go 1.26 + Gin + GORM | Repository and CI pin Go 1.27.4 |
+| Backend | Go 1.26 + Gin + GORM | Repository and CI pin Go 1.27.5 |
 | DB | PostgreSQL 18 | Production schema SoT: genesis baseline (`backend/schema/genesis/`) + versioned SQL (`backend/migrations/`); startup performs no GORM AutoMigrate or ad-hoc schema ensures |
 | Infra | Docker Compose + Caddy (TLS) | Self-host stack and installer in `deploy/`; release images on GHCR |
 | Notifications | Email via `EMAIL_PROVIDER` (`log` default, `smtp`, Resend, Postmark), Telegram bot, `whatsmeow` | WhatsApp only in the `-tags whatsapp` build |
@@ -35,7 +35,7 @@ Backend is a layered monolith (handlers → services → database). Frontend tal
 - **Backend bootstrap**: `backend/cmd/app/main.go` wires DB, migrations, all route registration, and plugin `init()` side-effect imports (Stripe, PayPal, MercadoPago, Telegram, Trustpilot).
 - **Frontend App Router root**: `frontend/src/app/layout.tsx` + `frontend/src/app/providers.tsx`.
 - **Migrations / schema**:
-  - **Source of truth**: genesis baseline (`backend/schema/genesis/current_schema.sql`) + versioned SQL in `backend/migrations/NNNNNN_name.up.sql` / `.down.sql` (numbering restarted at the open-source squash; no numbered migration yet, so the next migration is `000001`).
+  - **Source of truth**: genesis baseline (`backend/schema/genesis/current_schema.sql`) + versioned SQL in `backend/migrations/NNNNNN_name.up.sql` / `.down.sql` (numbering restarted at the open-source squash; HEAD currently 1).
   - **New schema changes**: numbered migration in `backend/migrations/` only. Production startup is genesis (empty DB only) → pending migrations → read-only verification.
   - GORM AutoMigrate remains available only as a SQLite/benchmark fixture builder; it is not part of production startup.
 - **Plugin contracts**: `backend/internal/plugins/interface.go` + `registry.go` + `init.go`. Plugin folders register via `init()` → `plugins.RegisterPluginInitializer("<name>", func(svc *services.PluginService) { ... })` (deferred; `main.go` runs initializers in name order once `PluginService` exists).
@@ -101,7 +101,7 @@ cp .env.example .env
 cd frontend && npm run dev | typecheck | lint | test | test:e2e:staff
 
 # Backend (port 8080)
-cd backend && make run | test | quick-test | test-docker | test-integration | lint | fmt
+cd backend && make dev-db | run-dev | test | quick-test | test-docker | test-integration | lint | fmt
 go test -v -race ./internal/services/... -run TestSpecificName
 
 # Docs — plain Markdown; edit files in docs/ directly (no npm start / no package.json)

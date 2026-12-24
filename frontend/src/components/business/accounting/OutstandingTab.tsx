@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import toast from "react-hot-toast";
+import CloseBillModal from "@/components/business/modals/CloseBillModal";
 import { Banknote } from "lucide-react";
 import type { Locale } from "@/i18n/localeRegistry";
 import type { UnpaidBill } from "@/api/accounting";
@@ -51,6 +52,7 @@ export default function OutstandingTab({
 }) {
   const [page, setPage] = useState(1);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
   const [detailsBill, setDetailsBill] = useState<BillWithItemsResponse | null>(
     null,
   );
@@ -218,10 +220,7 @@ export default function OutstandingTab({
           setDetailsBill(null);
         }}
         bill={detailsBill}
-        onCloseBill={() => {
-          setDetailsOpen(false);
-          setDetailsBill(null);
-        }}
+        onCloseBill={() => setConfirmClose(true)}
         onBillUpdated={() => {
           void refreshDetailsBill();
         }}
@@ -231,6 +230,17 @@ export default function OutstandingTab({
         businessTimezone={businessTimezone}
         country={country}
         mode="operator"
+      />
+      <CloseBillModal
+        bill={confirmClose && detailsBill ? detailsBill.bill : null}
+        onDismiss={() => setConfirmClose(false)}
+        onClosed={() => {
+          setConfirmClose(false);
+          setDetailsOpen(false);
+          setDetailsBill(null);
+          void query.refetch();
+        }}
+        tString={billTString}
       />
     </div>
   );

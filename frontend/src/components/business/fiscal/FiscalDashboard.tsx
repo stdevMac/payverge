@@ -78,11 +78,14 @@ import {
 } from "@/utils/apiError";
 import { TAX_CONDITIONS_BY_COUNTRY } from "./taxConditions";
 import { displayReceiptType, receiptHistoryColumnKey } from "./receiptTypes";
+import { useReceiptPdf } from "./useReceiptPdf";
 import { shouldShowFiscalIdentityFields } from "@/lib/fiscalIdentityAvailability";
 
 // Backend code (server.ErrCodeFiscalReceiptAlreadyIssued): this bill already has
 // a live fiscal receipt, so a second issue would be a duplicate factura.
 const FISCAL_RECEIPT_ALREADY_ISSUED = "fiscal_receipt_already_issued";
+// A runtime control (fiscal_enabled, or maintenance / read-only mode) blocked the write.
+const RUNTIME_CONTROL_DISABLED = "RUNTIME_CONTROL_DISABLED";
 
 type FiscalTranslate = (
   key: string,
@@ -90,17 +93,16 @@ type FiscalTranslate = (
 ) => string;
 
 /**
- * Every fiscal write (issue / retry / re-send / credit note / validate /
- * credential upload) is gated server-side by a runtime containment control. While
- * that control is off the backend answers 503, and its global 5xx sanitizer has
- * already replaced the body with one constant English envelope — so there is no
- * per-action detail left to show and getSafeApiErrorMessage would print that
- * English sentence verbatim into a Spanish operator console (#906).
+ * Every fiscal write (settings / issue / retry / re-send / credit note /
+ * validate / credential upload) is gated server-side by the fiscal_enabled
+ * runtime control, which is off on a fresh install. Every 503 carries one
+ * constant English sentence, which getSafeApiErrorMessage would print verbatim
+ * into a Spanish operator console (#906).
  *
- * Answer the status directly with localized copy carrying the two facts an
- * operator can act on: invoicing is switched off server-side, and nothing was
- * sent to the tax authority. Every other status keeps the existing behaviour, so
- * genuine backend detail (bill not paid, bad receiver, …) still surfaces.
+ * RUNTIME_CONTROL_DISABLED gets localized copy saying what is switched off and
+ * who can turn it on. Any other 503 (database outage, proxy) gets the action's
+ * localized fallback, since the control may well be on. Every other status keeps
+ * genuine backend detail (bill not paid, bad receiver, …).
  */
 function fiscalActionErrorMessage(
   error: unknown,
@@ -108,7 +110,9 @@ function fiscalActionErrorMessage(
   t: FiscalTranslate,
 ): string {
   if (getApiErrorStatus(error) === 503) {
-    return t("fiscal.serviceUnavailable");
+    return getApiErrorCode(error) === RUNTIME_CONTROL_DISABLED
+      ? t("fiscal.serviceUnavailable")
+      : fallback;
   }
   return getSafeApiErrorMessage(error, fallback);
 }
@@ -717,7 +721,11 @@ export default function FiscalDashboard({
       await loadFiscalData(false);
     } catch (saveErrorValue) {
       setSaveError(
-        getSafeApiErrorMessage(saveErrorValue, t("fiscal.setup.saveError")),
+        fiscalActionErrorMessage(
+          saveErrorValue,
+          t("fiscal.setup.saveError"),
+          t,
+        ),
       );
     } finally {
       setSaving(false);
@@ -1628,6 +1636,10 @@ function HistoryCard({
   t,
   locale,
 }: HistoryCardProps) {
+  const receiptPdf = useReceiptPdf(businessId, {
+    downloadFailed: t("fiscal.history.pdfFailed"),
+    printFailed: t("fiscal.history.pdfFailed"),
+  });
   const hasFilters = historyFilter !== "all" || billSearch.trim() !== "";
   const showHeader = receipts.length > 0;
   const issueForm = canManualIssue ? (
@@ -1801,28 +1813,24 @@ function HistoryCard({
                               )}
                             </span>
                             {receipt.pdf_path ? (
-                              <a
-                                href={receipt.pdf_path}
-                                target="_blank"
-                                rel="noopener noreferrer"
+                              <button
+                                type="button"
+                                onClick={() => void receiptPdf.download(receipt)}
+                                disabled={receiptPdf.busy}
                                 aria-label={t("fiscal.history.viewPdf")}
                                 title={t("fiscal.history.viewPdf")}
-                                className="inline-flex rounded-full transition-opacity hover:opacity-80 focus:outline-none focus:ring-2 focus:ring-brand/30"
+                                className="inline-flex rounded-full transition-opacity hover:opacity-80 focus:outline-none focus:ring-2 focus:ring-brand/30 disabled:opacity-50"
                               >
                                 <StatusBadge
                                   tone="info"
                                   label={t("fiscal.history.pdfReady")}
                                   size="sm"
                                 />
-                              </a>
+                              </button>
                             ) : null}
-                            {receipt.qr_image_path || receipt.qr_payload ? (
+                            {receipt.qr_payload ? (
                               <a
-                                href={
-                                  receipt.qr_image_path ||
-                                  receipt.qr_payload ||
-                                  "#"
-                                }
+                                href={receipt.qr_payload}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 aria-label={t("fiscal.history.viewQr")}
@@ -2003,7 +2011,11 @@ function DeliveryChannelBadges({
       setTasks(next);
     } catch (e) {
       setError(
-        getSafeApiErrorMessage(e, t("fiscal.history.delivery.retryError")),
+        fiscalActionErrorMessage(
+          e,
+          t("fiscal.history.delivery.retryError"),
+          t,
+        ),
       );
     } finally {
       setRetryingId(null);

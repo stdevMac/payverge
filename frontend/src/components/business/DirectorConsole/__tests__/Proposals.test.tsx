@@ -44,6 +44,7 @@ jest.mock("@/api/directorConsole", () => {
     getDirectorThreadMessages: jest.fn().mockResolvedValue({ messages: [] }),
     applyDirectorAction: jest.fn(),
     undoDirectorAction: jest.fn(),
+    listDirectorAppliedActions: jest.fn().mockResolvedValue({ actions: [] }),
   };
 });
 
@@ -79,6 +80,11 @@ jest.mock("../InsightsDrawer", () => ({ __esModule: true, default: () => null })
 
 import DirectorConsoleDashboard from "../DirectorConsoleDashboard";
 import type { Business } from "@/api/business";
+import {
+  applyDirectorAction,
+  listDirectorAppliedActions,
+  undoDirectorAction,
+} from "@/api/directorConsole";
 
 const business = { id: 42, ai_settings: { ai_name: "Sage" } } as unknown as Business;
 
@@ -147,5 +153,66 @@ describe("DirectorConsoleDashboard proposals wiring", () => {
     await waitFor(() => {
       expect(screen.queryByTestId("dc-proposals")).not.toBeInTheDocument();
     });
+  });
+
+  async function applyThenAskAgain(betweenSteps?: () => Promise<void>) {
+    (applyDirectorAction as jest.Mock).mockResolvedValue({});
+    (undoDirectorAction as jest.Mock).mockResolvedValue({});
+    const { rerender } = render(<DirectorConsoleDashboard business={business} />);
+    await act(async () => setComplete(rerender));
+    await act(async () => {
+      fireEvent.click(await screen.findByTestId("dc-proposal-apply"));
+    });
+    expect(await screen.findByTestId("dc-proposal-undo")).toBeInTheDocument();
+    await betweenSteps?.();
+
+    const textarea = screen.getByRole("textbox");
+    fireEvent.change(textarea, { target: { value: "Another question" } });
+    await act(async () => {
+      fireEvent.keyDown(textarea, { key: "Enter", metaKey: true });
+    });
+    expect(screen.queryByTestId("dc-proposals")).not.toBeInTheDocument();
+
+    mockStreamState.api = {
+      ...mockStreamState.api,
+      complete: { message_id: 2, thread_id: 9, proposed_actions: [] },
+    };
+    await act(async () => {
+      rerender(<DirectorConsoleDashboard business={business} />);
+    });
+  }
+
+  it("keeps Undo, not Apply, on an applied card after the next question", async () => {
+    await applyThenAskAgain();
+    expect(await screen.findByTestId("dc-proposal-undo")).toBeInTheDocument();
+    expect(screen.queryByTestId("dc-proposal-apply")).not.toBeInTheDocument();
+  });
+
+  it("does not bring an undone card back as applied", async () => {
+    await applyThenAskAgain(async () => {
+      await act(async () => {
+        fireEvent.click(screen.getByTestId("dc-proposal-undo"));
+      });
+    });
+    expect(screen.queryByTestId("dc-proposal-card")).not.toBeInTheDocument();
+  });
+
+  it("refreshes an open applied-changes panel after apply and undo", async () => {
+    (applyDirectorAction as jest.Mock).mockResolvedValue({});
+    (undoDirectorAction as jest.Mock).mockResolvedValue({});
+    const { rerender } = render(<DirectorConsoleDashboard business={business} />);
+    await act(async () => setComplete(rerender));
+    await act(async () => {
+      fireEvent.click(await screen.findByTestId("dc-applied-toggle"));
+    });
+    expect(listDirectorAppliedActions).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("dc-proposal-apply"));
+    });
+    expect(listDirectorAppliedActions).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("dc-proposal-undo"));
+    });
+    expect(listDirectorAppliedActions).toHaveBeenCalledTimes(3);
   });
 });

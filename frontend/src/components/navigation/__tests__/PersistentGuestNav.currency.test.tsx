@@ -37,7 +37,7 @@ jest.mock("@/api/currency", () => {
 });
 
 describe("PersistentGuestNav convert-then-format (#499)", () => {
-  it("uses the converted remainder in the bill tab aria-label and visible badge", async () => {
+  it("uses the converted remainder in the bill tab name and text", async () => {
     render(
       <PersistentGuestNav
         tableCode="TBL1"
@@ -60,8 +60,6 @@ describe("PersistentGuestNav convert-then-format (#499)", () => {
     });
     const billTab = screen.getByRole("link", { name: /\$20\.00/ });
     expect(billTab).toHaveTextContent("$20.00");
-    expect(billTab.getAttribute("aria-label")).toMatch(/\$20\.00/);
-    expect(billTab.getAttribute("aria-label")).not.toMatch(/\$10\.00/);
     expect(billTab).not.toHaveTextContent("$10.00");
     expect(screen.queryByRole("link", { name: /\$10\.00/ })).toBeNull();
     expect(convertAmount).toHaveBeenCalled();

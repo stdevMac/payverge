@@ -11,6 +11,10 @@ jest.mock("next/navigation", () =>
 );
 import { resetTestUrl } from "@/test/nextNavigationMock";
 
+jest.mock("@/providers/HybridAuthProvider", () => ({
+  useAuth: () => ({ isStaffUser: false }),
+}));
+
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   useSimpleLocale: () => ({ locale: "en", setLocale: jest.fn() }),
   getTranslation: (key: string) => key,

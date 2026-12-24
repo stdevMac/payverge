@@ -1,4 +1,4 @@
-import { guestLandingBillPresentation } from "./guestLandingBill";
+import { guestBillAmountDue, guestLandingBillPresentation } from "./guestLandingBill";
 
 describe("guestLandingBillPresentation", () => {
   it("shows remaining due and partial status for a half-paid bill", () => {
@@ -19,5 +19,14 @@ describe("guestLandingBillPresentation", () => {
     });
     expect(view.amount).toBeCloseTo(36.08);
     expect(view.statusKey).toBe("open");
+  });
+
+  it("owes nothing on a paid bill that was partly refunded", () => {
+    const bill = { total_amount: 50, paid_amount: 45, status: "paid" };
+    expect(guestLandingBillPresentation(bill)).toEqual({
+      amount: 0,
+      statusKey: "paid",
+    });
+    expect(guestBillAmountDue({ ...bill, status: "partial" })).toBe(5);
   });
 });

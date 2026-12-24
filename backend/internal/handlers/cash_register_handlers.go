@@ -324,7 +324,8 @@ func (h *CashRegisterHandler) respondServiceError(c *gin.Context, operation stri
 	switch {
 	case errors.Is(err, cashregister.ErrInvalidAmount),
 		errors.Is(err, cashregister.ErrInvalidMovementType),
-		errors.Is(err, cashregister.ErrMissingReason):
+		errors.Is(err, cashregister.ErrMissingReason),
+		errors.Is(err, cashregister.ErrReasonTooLong):
 		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, err.Error())
 	case errors.Is(err, cashregister.ErrSessionNotFound):
 		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, err.Error())

@@ -309,4 +309,29 @@ describe("GuestBill loyalty-redemption card", () => {
       expect(redeemPoints).toHaveBeenCalledWith("T1", 200, "B42-small");
     });
   });
+
+  it("offers whole units and only their points in a currency without cents", async () => {
+    (crmAPI.getBusinesses as jest.Mock).mockResolvedValue([
+      { business_id: 42, loyalty_points: 250 },
+    ]);
+    render(
+      <GuestBill
+        bill={openBill}
+        business={{ id: 42, name: "Café", tax_rate: 0, service_fee_rate: 0 } as any}
+        tableCode="T1"
+        selectedLanguage="en"
+        defaultCurrency="JPY"
+        displayCurrency="JPY"
+        onPaymentComplete={jest.fn()}
+        onBillUpdate={jest.fn()}
+      />,
+    );
+    expect(await screen.findByText("You have 250 points")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        (_content, el) =>
+          el?.tagName === "BUTTON" && /Use 200 pts \(¥2 off\)/.test(el.textContent ?? ""),
+      ),
+    ).toBeInTheDocument();
+  });
 });

@@ -2,7 +2,8 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Input, Select, SelectItem } from "@nextui-org/react";
-import { BookOpen, Download, Plus } from "lucide-react";
+import { AlertTriangle, BookOpen, Download, Plus } from "lucide-react";
+import toast from "react-hot-toast";
 import type { Locale } from "@/i18n/localeRegistry";
 import {
   accountingApi,
@@ -21,6 +22,7 @@ import DataTable, { type DataTableColumn } from "../shared/DataTable";
 import RowActionsMenu from "../shared/RowActionsMenu";
 import ConfirmationModal from "../modals/ConfirmationModal";
 import StatusBadge from "./StatusBadge";
+import { accountingActionError } from "./periodLockErrors";
 import EntryDetailDrawer from "./EntryDetailDrawer";
 import EntryFormDrawer from "./EntryFormDrawer";
 import {
@@ -48,6 +50,7 @@ export type EntriesTabProps = {
   end: string;
   locale: Locale;
   currency: string;
+  businessTimezone?: string | null;
   /** When false, hide New entry / Void (write) controls. */
   canWrite?: boolean;
   t: (key: string, params?: Record<string, string | number>) => string;
@@ -63,6 +66,7 @@ export default function EntriesTab({
   end,
   locale,
   currency,
+  businessTimezone = null,
   canWrite = true,
   t,
   tWith,
@@ -164,7 +168,10 @@ export default function EntriesTab({
   );
 
   // businessId may be a numeric id or a slug (e.g. "biz-1"); pass through as-is.
-  const { data, isLoading, isFetching } = useEntries(businessId, listParams);
+  const { data, isLoading, isFetching, isError, refetch } = useEntries(
+    businessId,
+    listParams,
+  );
   const voidMutation = useVoidEntry(businessId);
 
   const entries = data?.entries ?? [];
@@ -233,7 +240,7 @@ export default function EntriesTab({
         openDetail(entry);
         return;
       }
-      if (key === "duplicate") {
+      if (key === "duplicate" && canWrite) {
         openDuplicate(entry);
         return;
       }
@@ -350,9 +357,12 @@ export default function EntriesTab({
       <RecurringTemplatesPanel
         businessId={businessId}
         currency={currency}
+        canWrite={canWrite}
         t={t}
       />
-      <ManageCategoriesPanel businessId={businessId} t={t} />
+      {canWrite ? (
+        <ManageCategoriesPanel businessId={businessId} t={t} />
+      ) : null}
       <PremiumPanel className={accountingPanelClass} withTexture={false}>
         <div className={accountingPanelHeaderClass}>
           <h3 className={accountingPanelTitleClass}>{t("entries.title")}</h3>
@@ -478,17 +488,38 @@ export default function EntriesTab({
         </div>
 
         <div className="px-2 py-3 sm:px-4">
+          {isError ? (
+            <div className="mb-3">
+              <button
+                type="button"
+                className={accountingSecondaryButtonClass}
+                onClick={() => void refetch()}
+                disabled={isFetching}
+                data-testid="entries-retry"
+              >
+                {t("entries.retry")}
+              </button>
+            </div>
+          ) : null}
           <DataTable<ManualLedgerEntry>
             aria-label={t("entries.title")}
             columns={columns}
             rows={entries}
             rowKey={(row) => row.id}
             loading={isLoading || (isFetching && entries.length === 0)}
-            emptyState={{
-              icon: BookOpen,
-              title: t("entries.empty.title"),
-              subtitle: t("entries.empty.subtitle"),
-            }}
+            emptyState={
+              isError
+                ? {
+                    icon: AlertTriangle,
+                    title: t("entries.loadError.title"),
+                    subtitle: t("entries.loadError.subtitle"),
+                  }
+                : {
+                    icon: BookOpen,
+                    title: t("entries.empty.title"),
+                    subtitle: t("entries.empty.subtitle"),
+                  }
+            }
             pagination={{
               page,
               pageSize: PAGE_SIZE,
@@ -501,13 +532,21 @@ export default function EntriesTab({
                 aria-label={`entry-actions-${row.id}`}
                 items={[
                   { key: "view", label: t("entries.menu.view") },
-                  { key: "duplicate", label: t("entries.menu.duplicate") },
-                  {
-                    key: "void",
-                    label: t("entries.menu.void"),
-                    tone: "danger",
-                    disabled: Boolean(row.voided_at) || !canWrite,
-                  },
+                  ...(canWrite
+                    ? [
+                        {
+                          key: "duplicate",
+                          label: t("entries.menu.duplicate"),
+                        },
+                        {
+                          key: "void",
+                          label: t("entries.menu.void"),
+                          tone: "danger" as const,
+                          disabled:
+                            Boolean(row.voided_at) || voidMutation.isPending,
+                        },
+                      ]
+                    : []),
                 ]}
                 onAction={(key) => handleRowAction(key, row)}
               />
@@ -540,6 +579,7 @@ export default function EntriesTab({
         }}
         businessId={businessId}
         currency={currency}
+        businessTimezone={businessTimezone}
         initial={duplicateFrom}
         t={t}
       />
@@ -554,10 +594,21 @@ export default function EntriesTab({
         })}
         confirmLabel={t("entries.void")}
         onConfirm={() => {
-          if (!confirmVoid) return;
+          if (!confirmVoid || voidMutation.isPending) return;
           const { entryId } = confirmVoid;
           setConfirmVoid(null);
-          voidMutation.mutate(entryId);
+          voidMutation.mutate(entryId, {
+            onSuccess: () => toast.success(t("entries.feedback.voided")),
+            onError: (err) =>
+              toast.error(
+                accountingActionError(
+                  err,
+                  locale,
+                  t,
+                  t("entries.feedback.voidFailed"),
+                ),
+              ),
+          });
         }}
         isDanger
       />

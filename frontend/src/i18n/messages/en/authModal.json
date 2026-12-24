@@ -42,6 +42,7 @@
   "verifyBannerResendFailed": "Couldn't send the link. Please try again.",
   "verifyBannerDismiss": "Dismiss",
   "passwordTooShort": "Password must be at least 8 characters",
+  "passwordTooLong": "That password is too long. Use a shorter one.",
   "passwordRequirement": "Use at least 8 characters",
   "googleNotConfigured": "Google authentication is not configured",
   "googleInitError": "Failed to initiate Google login",
@@ -60,5 +61,22 @@
     "body": "For your security we ended this session after a long period of inactivity. Please sign in again to continue.",
     "loginCta": "Log in again"
   },
-  "networkError": "Couldn't reach the server. Check your connection and try again."
+  "continueWithWallet": "Continue with wallet",
+  "walletRejected": "The request was declined in your wallet. Try again when you're ready.",
+  "walletNotFound": "No wallet was found in this browser. Install a wallet extension or open this page in your wallet app.",
+  "walletFailed": "Wallet sign-in didn't work. Please try again.",
+  "networkError": "Couldn't reach the server. Check your connection and try again.",
+  "googleErrors": {
+    "cancelled": "Google sign-in was cancelled. Try again or use your email and password.",
+    "stateExpired": "That Google sign-in took too long or was opened in another browser. Please try again.",
+    "providerError": "Google could not complete the sign-in. Please try again.",
+    "registrationClosed": "There is no account for that Google email, and this instance isn't accepting new ones. Ask the administrator of this instance for access.",
+    "inviteRequired": "There is no account for that Google email. New accounts need a valid invite link: ask the administrator of this instance for one.",
+    "inviteUnavailable": "That invite was already used or has no places left. Ask the administrator of this instance for a new one.",
+    "accountArchived": "This account was closed. Ask the administrator of this instance for help.",
+    "emailUnproven": "An account with this email already exists. Sign in with your password instead of Google.",
+    "emailUnprovenVerify": "An account with this email already exists, but the email was never verified. Sign in with your password to get a verification link, then try Google again.",
+    "emailUnverified": "Google hasn't verified that email address. Verify it with Google or sign in with your password.",
+    "serverError": "Something went wrong on our side during Google sign-in. Please try again."
+  }
 }

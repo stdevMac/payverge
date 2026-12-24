@@ -1,8 +1,10 @@
-import { test, expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { prepareGuestPage } from "./helpers/guest-page";
+import { seededTableCode } from "./helpers/journeys";
 
-const BASE = "http://localhost:3000";
-const TABLE_CODE = "AI-T01";
-const OUT_DIR = "/tmp/payverge-screenshots";
+// Table 1 of the seeded AI venue.
+const TABLE_CODE =
+  process.env.PLAYWRIGHT_AI_TABLE_CODE || seededTableCode("ai-pro", 1);
 const MOBILE = { width: 390, height: 844 };
 
 const ROUTES = [
@@ -13,12 +15,14 @@ const ROUTES = [
 
 test.describe("bottom-nav overlap audit", () => {
   for (const route of ROUTES) {
-    test(`${route.name} — measure nav vs last content at scroll bottom`, async ({ page }) => {
+    test(`${route.name} — measure nav vs last content at scroll bottom`, async ({ page }, testInfo) => {
+      await prepareGuestPage(page);
       await page.setViewportSize(MOBILE);
-      await page.goto(`${BASE}${route.path}`, {
+      const response = await page.goto(route.path, {
         waitUntil: "networkidle",
         timeout: 30000,
       });
+      expect(response?.status(), route.path).toBe(200);
       await page.waitForTimeout(1500);
 
       // Scroll to the absolute bottom
@@ -27,7 +31,7 @@ test.describe("bottom-nav overlap audit", () => {
 
       // Capture viewport at bottom-of-scroll (what the user actually sees)
       await page.screenshot({
-        path: `${OUT_DIR}/scroll-bottom-${route.name}.png`,
+        path: testInfo.outputPath(`scroll-bottom-${route.name}.png`),
         fullPage: false,
       });
 
@@ -36,7 +40,9 @@ test.describe("bottom-nav overlap audit", () => {
       // bottom because they hold pb-32 padding) and look for actual leaf
       // content with paint: text nodes, buttons, links, images, headings.
       const measurements = await page.evaluate(() => {
-        const nav = document.querySelector(".fixed.bottom-0") as HTMLElement | null;
+        const nav = document.querySelector<HTMLElement>(
+          '[data-testid="persistent-guest-nav"]',
+        );
         const navRect = nav?.getBoundingClientRect();
         const navHeight = navRect?.height ?? 0;
         const navTop = navRect?.top ?? 0;
@@ -92,17 +98,17 @@ test.describe("bottom-nav overlap audit", () => {
         };
       });
 
-      console.log(`\n=== ${route.name} ===`);
-      console.log(JSON.stringify(measurements, null, 2));
+      console.warn(`\n=== ${route.name} ===`);
+      console.warn(JSON.stringify(measurements, null, 2));
 
       // Soft assertion — log the verdict instead of failing
       if (measurements.lastContent) {
         if (measurements.lastContent.hiddenBehindNav) {
-          console.log(
+          console.warn(
             `❌ Last content is HIDDEN behind nav by ${Math.abs(measurements.lastContent.clearanceFromNav)}px`,
           );
         } else {
-          console.log(
+          console.warn(
             `✅ Last content clears nav by ${measurements.lastContent.clearanceFromNav}px`,
           );
         }

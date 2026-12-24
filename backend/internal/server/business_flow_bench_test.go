@@ -184,6 +184,27 @@ func BenchmarkGuestOpenBillByTableCode(b *testing.B) {
 	}
 }
 
+func BenchmarkGuestBillByToken(b *testing.B) {
+	target := setupServerFlowBenchDB(b)
+	gin.SetMode(gin.ReleaseMode)
+	r := gin.New()
+	r.GET("/api/v1/guest/bill/:bill_token", server.GetBillByNumberPublic)
+
+	for _, status := range []database.BillStatus{database.BillStatusOpen, database.BillStatusPaid} {
+		bill := seedServerFlowBills(b, target.businessID, target.tableID, 1, "PERF-GUEST-BILL-"+string(status), status)[0]
+		b.Run(string(status), func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				w := httptest.NewRecorder()
+				r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/guest/bill/"+bill.PublicToken, nil))
+				if w.Code != http.StatusOK {
+					b.Fatalf("got %d, body=%s", w.Code, w.Body.String())
+				}
+			}
+		})
+	}
+}
+
 func setupGuestCreateBillBench(b *testing.B) guestFlowBenchTarget {
 	target := setupServerFlowBenchDB(b)
 	enableGuestFlowBenchBusiness(b, target.businessID)

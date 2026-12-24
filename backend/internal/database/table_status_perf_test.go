@@ -133,6 +133,28 @@ func TestGetTablesWithStatusProjectsActiveBills(t *testing.T) {
 	assert.False(t, recorder.selectMentionsColumn("table_reservations", "customer_email"), "table status should project reservation list fields only")
 }
 
+func TestGetTablesWithStatusReturnsSavedQRStyle(t *testing.T) {
+	businessID := setupHostStandTableStatusDB(t)
+	require.NoError(t, db.Create(&Table{
+		BusinessID: businessID, Name: "Patio", TableCode: "QR-STYLE", Capacity: 2, IsActive: true,
+		QRLogoURL: "https://cdn.example.com/logo.png", QRForegroundColor: "#112233", QRBackgroundColor: "#FFEEDD",
+		QRLogoSize: 28, QRShowBusinessName: true, QRShowTableName: true, QRTextFont: "Georgia",
+	}).Error)
+
+	rows, err := GetTablesWithStatus(businessID, true)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	table, ok := rows[0]["table"].(Table)
+	require.True(t, ok)
+	assert.Equal(t, "https://cdn.example.com/logo.png", table.QRLogoURL)
+	assert.Equal(t, "#112233", table.QRForegroundColor)
+	assert.Equal(t, "#FFEEDD", table.QRBackgroundColor)
+	assert.Equal(t, 28, table.QRLogoSize)
+	assert.True(t, table.QRShowBusinessName)
+	assert.True(t, table.QRShowTableName)
+	assert.Equal(t, "Georgia", table.QRTextFont)
+}
+
 func TestGetTablesWithStatusProjectsPhysicalItemQuantity(t *testing.T) {
 	businessID := setupTableStatusPerfDB(t, logger.Default.LogMode(logger.Silent))
 	var bill Bill

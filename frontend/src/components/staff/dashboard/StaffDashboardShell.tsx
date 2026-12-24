@@ -30,6 +30,7 @@ import { useStaffRealtime } from "@/hooks/useStaffRealtime";
 import StaffBottomNav, { type StaffTab } from "./StaffBottomNav";
 import StaffTodayHome from "./StaffTodayHome";
 import StaffProfile from "./StaffProfile";
+import StaffPinSection from "./StaffPinSection";
 import MyScheduleView from "./MyScheduleView";
 import StaffMore, { isStaffMoreSection, type Section } from "./StaffMore";
 import AvailabilityEditor from "./AvailabilityEditor";
@@ -110,6 +111,9 @@ export default function StaffDashboardShell() {
     isSubscribed: pushSubscribed,
     subscribe: pushSubscribe,
   } = usePushSubscription(staffData?.business_id ?? 0);
+
+  const toast = useToast();
+  const [pushPending, setPushPending] = useState(false);
 
   // Staff-nav badge counts (Phase 5 · Slice 5a): buried unacked announcements +
   // pending checklists, polled so the More menu / bottom-nav dot surface work the
@@ -219,6 +223,22 @@ export default function StaffDashboardShell() {
     [locale],
   );
 
+  const handleEnablePush = async () => {
+    if (pushPending) return;
+    setPushPending(true);
+    try {
+      await pushSubscribe();
+      toast.showSuccess(tn("push.enabled"));
+    } catch {
+      const denied =
+        typeof Notification !== "undefined" &&
+        Notification.permission === "denied";
+      toast.showError(tn(denied ? "push.denied" : "push.error"));
+    } finally {
+      setPushPending(false);
+    }
+  };
+
   // Hours-history strings (Phase 1) — own namespace.
   const th = useCallback(
     (key: string): string => {
@@ -271,7 +291,7 @@ export default function StaffDashboardShell() {
         aria-live="polite"
         className="flex min-h-[60vh] items-center justify-center"
       >
-        <Spinner aria-label={t("today.loading")} />
+        <Spinner role="status" aria-label={t("today.loading")} />
       </div>
     );
   }
@@ -312,6 +332,9 @@ export default function StaffDashboardShell() {
             title: tn("inbox.title"),
             empty: tn("inbox.empty"),
             markAll: tn("inbox.markAll"),
+            loadError: tn("inbox.loadError"),
+            retry: tn("inbox.retry"),
+            markAllError: tn("inbox.markAllError"),
           }}
         />
       </header>
@@ -322,8 +345,9 @@ export default function StaffDashboardShell() {
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => pushSubscribe()}
-              className="rounded-full bg-brand px-4 py-1.5 text-sm font-semibold text-white transition hover:bg-brand-dark"
+              onClick={() => void handleEnablePush()}
+              disabled={pushPending}
+              className="rounded-full bg-brand px-4 py-1.5 text-sm font-semibold text-white transition hover:bg-brand-dark disabled:opacity-60"
             >
               {tn("push.enable")}
             </button>
@@ -500,20 +524,26 @@ export default function StaffDashboardShell() {
               back: ta("menu.back"),
             }}
             renderProfile={() => (
-              <StaffProfile
-                staff={staffData}
-                onSignOut={handleSignOut}
-                signingOut={signingOut}
-                labels={{
-                  title: t("profile.title"),
-                  roleLabel: t("profile.roleLabel"),
-                  businessLabel: t("profile.businessLabel"),
-                  emailLabel: t("profile.emailLabel"),
-                  lastLoginLabel: t("profile.lastLoginLabel"),
-                  signOut: t("profile.signOut"),
-                  roleName,
-                }}
-              />
+              <div className="space-y-4">
+                <StaffProfile
+                  staff={staffData}
+                  onSignOut={handleSignOut}
+                  signingOut={signingOut}
+                  labels={{
+                    title: t("profile.title"),
+                    roleLabel: t("profile.roleLabel"),
+                    businessLabel: t("profile.businessLabel"),
+                    emailLabel: t("profile.emailLabel"),
+                    lastLoginLabel: t("profile.lastLoginLabel"),
+                    signOut: t("profile.signOut"),
+                    roleName,
+                  }}
+                />
+                <StaffPinSection
+                  businessId={String(staffData.business_id)}
+                  staffId={staffData.id}
+                />
+              </div>
             )}
             renderAvailability={() => (
               <AvailabilityEditor
@@ -825,11 +855,19 @@ function CoverageSection({
     [locale],
   );
 
+  // A failed refresh keeps showing the lists already on screen.
+  const failedQueries = [openQuery, mineQuery].filter(
+    (query) => query.isError && !query.data,
+  );
+
   return (
     <CoverageBoard
       open={openQuery.data ?? null}
       mine={mineQuery.data ?? null}
       loading={openQuery.isLoading || mineQuery.isLoading}
+      error={failedQueries.length > 0}
+      retrying={failedQueries.some((query) => query.isFetching)}
+      onRetry={() => failedQueries.forEach((query) => void query.refetch())}
       busyId={busyId}
       cancelBusyKey={cancelBusyKey}
       onClaim={(shiftId) => claimMutation.mutate(shiftId)}

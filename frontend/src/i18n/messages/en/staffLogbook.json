@@ -19,5 +19,7 @@
     "staffing": "Staffing",
     "maintenance": "Maintenance",
     "other": "Other"
-  }
+  },
+  "saveError": "Your note wasn't saved. It's still here so you can try again.",
+  "saved": "Note logged"
 }

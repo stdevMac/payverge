@@ -29,6 +29,11 @@ export function isValidPhone(raw: string): boolean {
   return PHONE_RE.test(s);
 }
 
+/** bcrypt, which stores every account password, reads at most 72 bytes. */
+export function isPasswordTooLong(raw: string): boolean {
+  return new TextEncoder().encode(raw).length > 72;
+}
+
 /** Non-empty after trim. */
 export function isNonEmptyTrimmed(raw: string): boolean {
   return raw.trim().length > 0;

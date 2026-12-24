@@ -8,7 +8,7 @@
  * session is still torn down.
  */
 import React from "react";
-import { render, waitFor } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { HybridAuthProvider, useAuth } from "../HybridAuthProvider";
 
 const mockGetSessionInfo = jest.fn();
@@ -58,6 +58,7 @@ let mockBridge = {
   isConnected: false,
   chainId: undefined as number | undefined,
   signMessageAsync: null as null | jest.Mock,
+  connectWallet: null as null | jest.Mock,
 };
 jest.mock("@/providers/walletBridgeStore", () => ({
   useWalletBridge: () => mockBridge,
@@ -165,6 +166,7 @@ describe("HybridAuthProvider wallet bridge", () => {
       isConnected: false,
       chainId: undefined,
       signMessageAsync: null,
+      connectWallet: null,
     };
     await bootWalletSession();
     // Let the disconnect and login-state effects settle.
@@ -185,9 +187,130 @@ describe("HybridAuthProvider wallet bridge", () => {
       isConnected: false,
       chainId: 1,
       signMessageAsync: jest.fn(),
+      connectWallet: null,
     };
     await bootWalletSession();
 
     await waitFor(() => expect(mockClearUser).toHaveBeenCalled());
+  });
+
+  describe("signInWithWallet", () => {
+    async function bootSignedOut() {
+      localStorage.clear();
+      mockGetSessionInfo.mockResolvedValue({ authenticated: false });
+      mockGetUserProfile.mockResolvedValue({ id: 7, address: "0xabc123" });
+      const latest: { current: ReturnType<typeof useAuth> | null } = {
+        current: null,
+      };
+      render(
+        <HybridAuthProvider>
+          <AuthProbe
+            onReady={(a) => {
+              latest.current = a;
+            }}
+          />
+        </HybridAuthProvider>,
+      );
+      await waitFor(() => expect(latest.current?.isInitialized).toBe(true));
+      return latest;
+    }
+
+    it("is not offered where no wallet stack is mounted", async () => {
+      mockBridge = {
+        available: false,
+        address: undefined,
+        isConnected: false,
+        chainId: undefined,
+        signMessageAsync: null,
+        connectWallet: null,
+      };
+      const auth = await bootSignedOut();
+      expect(auth.current!.signInWithWallet).toBeNull();
+    });
+
+    it("connects, signs once, and can be retried after a refusal", async () => {
+      const sign = jest
+        .fn()
+        .mockRejectedValueOnce(new Error("rejected"))
+        .mockResolvedValue("0xsig");
+      const connect = jest.fn(async () => {
+        mockBridge = { ...mockBridge, address: "0xabc123", isConnected: true };
+        return { address: "0xabc123", chainId: 8453 };
+      });
+      mockBridge = {
+        available: true,
+        address: undefined,
+        isConnected: false,
+        chainId: 8453,
+        signMessageAsync: sign,
+        connectWallet: connect,
+      };
+      mockAxiosPost.mockImplementation((url: string) =>
+        Promise.resolve({
+          data:
+            url === "/auth/challenge"
+              ? { challenge: "nonce" }
+              : { success: true, token: "t" },
+        }),
+      );
+      const auth = await bootSignedOut();
+
+      await act(async () => {
+        await expect(auth.current!.signInWithWallet!()).rejects.toThrow(
+          "rejected",
+        );
+      });
+      expect(localStorage.getItem("payverge_had_session")).toBeNull();
+
+      expect(connect).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await auth.current!.signInWithWallet!("invite-1");
+      });
+      expect(sign).toHaveBeenCalledTimes(2);
+      expect(mockAxiosPost).toHaveBeenLastCalledWith(
+        "/auth/signin",
+        expect.objectContaining({
+          signature: "0xsig",
+          invite_code: "invite-1",
+        }),
+        expect.anything(),
+      );
+      expect(localStorage.getItem("payverge_had_session")).toBe("1");
+      expect(mockGetUserProfile).toHaveBeenCalledWith("0xabc123");
+    });
+
+    it("rejects when the profile cannot be loaded, and a retry succeeds", async () => {
+      mockBridge = {
+        available: true,
+        address: "0xabc123",
+        isConnected: true,
+        chainId: 8453,
+        signMessageAsync: jest.fn().mockResolvedValue("0xsig"),
+        connectWallet: jest.fn(),
+      };
+      mockAxiosPost.mockImplementation((url: string) =>
+        Promise.resolve({
+          data:
+            url === "/auth/challenge"
+              ? { challenge: "nonce" }
+              : { success: true, token: "t" },
+        }),
+      );
+      const auth = await bootSignedOut();
+      // getUserProfile resolves null on any request failure.
+      mockGetUserProfile.mockResolvedValue(null);
+      await act(async () => {
+        await expect(auth.current!.signInWithWallet!()).rejects.toThrow(
+          "profile",
+        );
+      });
+      expect(mockSetUser).not.toHaveBeenCalled();
+
+      mockGetUserProfile.mockResolvedValue({ id: 7, address: "0xabc123" });
+      await act(async () => {
+        await auth.current!.signInWithWallet!();
+      });
+      expect(mockSetUser).toHaveBeenCalledWith({ id: 7, address: "0xabc123" });
+    });
   });
 });

@@ -75,6 +75,7 @@ const AiWaiterToggle: React.FC<AiWaiterToggleProps> = ({
     } catch (error) {
       console.error("Failed to toggle AI Waiter:", error);
       toast.error(tString("updateError"));
+    } finally {
       setActionLoading(false);
     }
   };

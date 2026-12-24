@@ -1,5 +1,120 @@
 > Short commit SHAs in this log refer to pre-release private history. They do not resolve in the public repository.
 
+# Counting a PIN or password guess before comparing it (2026-12-23)
+
+An accepted PIN or password now takes a short transaction with two writes plus the
+delete, instead of one read and the delete. That adds about 32 us to a request that
+spends tens of milliseconds in bcrypt. No connection is held during bcrypt.
+
+macOS arm64, 8 threads (GOMAXPROCS 4), in-memory SQLite, `-count=3`, shared machine.
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `Attempt` | 20,339–22,615 | 51,040–54,927 | 11,253–11,255 → 29,035–29,039 | 152 → 341 |
+
+```bash
+cd backend
+go test ./internal/auththrottle -run '^$' -bench BenchmarkAttempt -benchmem -count=3
+```
+
+# Interrupted refunds and split-share failures (2026-12-23)
+
+A "paid" webhook now checks whether Payverge already refunded that capture: one more
+lookup by unique key, about 90 allocations. Splitting out the share settlement adds no
+query. Latency is not worse; the before runs were on a busier machine, so the lower
+numbers after are not a speed-up. Refund and dispute notices reuse the payment row that
+was already loaded. Every 15 minutes one bounded query (100 rows, through
+`idx_payments_status_updated_at`) looks for refunds nobody finished.
+
+macOS arm64, 8 threads, `-benchtime=200x -count=3`, shared machine.
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `SettlePluginWebhook` | 604,630–776,886 | 504,178–514,798 | 411,262–490,107 → 416,422–495,654 | 2,907 → 2,995–2,999 |
+
+```bash
+cd backend
+go test ./internal/handlers/ -run '^$' -bench BenchmarkSettlePluginWebhook -benchmem -benchtime=200x -count=3
+```
+
+# Whole-unit currency rounding of bill totals (2026-12-23)
+
+Tax, service fee and percentage offers now round to whole units in currencies
+charged without cents, so `BillTotalsCents` looks the billing currency up. The lookup
+adds about 0.1 us and no allocation per bill, and no query on the pricing paths. Two
+paths query more, only when they have a fraction to round: a loyalty redemption whose
+discount has cents (one `default_currency` read) and online checkout of an old
+fractional bill in a whole-unit currency (one short locked transaction).
+
+Linux x86-64, 16 threads (GOMAXPROCS 4), `-benchmem -count=3`, shared machine.
+
+| Benchmark | ns/op | B/op | allocs/op |
+|---|---:|---:|---:|
+| `BenchmarkBillTotalsCents/cent-rule-before` (old arithmetic, inlined) | 0.35-0.47 | 0 | 0 |
+| `BenchmarkBillTotalsCents/USD` | 108-121 | 0 | 0 |
+| `BenchmarkBillTotalsCents/JPY` | 86-92 | 0 | 0 |
+
+Command: `go test ./internal/money -run '^$' -bench BillTotalsCents -benchmem -count=3`.
+
+# Accounting CSV export paging and printed fiscal block (2026-12-22)
+
+The ledger and payroll CSV exports paged with gorm's `FindInBatches` ("id > last
+id") under a newest-first order, so 1,200 entries came out as 999 rows, 500 of them
+distinct. They now page on the keyset (`occurred_at`/`period_start`, `id`), still
+500 rows at a time (`TestExportEntriesCSV_EveryRowOnceAcrossPages`,
+`TestExportPayrollRunsCSV_EveryRowOnceAcrossPages`). The printed ticket's fiscal
+block selects two more columns of the same receipt row (issuing point of sale and
+customer tax condition); no query was added.
+
+Linux x86-64, 16 threads (benchmarks ran with GOMAXPROCS 4), in-memory SQLite,
+`-benchmem -count=3`, on a machine shared with other work, so ns/op is noisy.
+
+| Benchmark | Before ns/op | Before B/op | Before allocs | After ns/op | After B/op | After allocs |
+|---|---:|---:|---:|---:|---:|---:|
+| `BenchmarkExportEntriesCSV` (1,200 entries; before wrote 999 rows) | 29.2-31.4 ms | 4.50 MB | 42,700 | 25.3-49.2 ms | 4.51 MB | 42,603 |
+| `BenchmarkLoadFiscalTicketInfo` (factura A, no QR) | 83-132 us | 14.8 KB | 204 | 84-97 us | 16.1 KB | 223 |
+
+Commands: `go test ./internal/handlers -run '^$' -bench
+'BenchmarkExportEntriesCSV$' -benchmem -count=3` and `go test
+./internal/services/print -run '^$' -bench BenchmarkLoadFiscalTicketInfo
+-benchmem -count=3`; the "before" runs used `-overlay` with the old source file.
+# Table list returns the saved QR style (2026-12-22)
+
+`GetTablesWithStatus` (Live View, polled every 25 s) now also selects
+`qr_logo_url`, `qr_logo_size`, `qr_show_business_name`, `qr_show_table_name`
+and `qr_text_font`. The customise dialog edits this row and saves every field
+back, so the missing columns erased the saved design. Still one query on
+`tables`, and the `qr_code` payload stays out
+(`TestGetTablesWithStatusProjectsActiveBills`,
+`TestGetTablesWithStatusReturnsSavedQRStyle`).
+
+Linux x86-64, 16 threads (benchmarks ran with GOMAXPROCS=4), in-memory SQLite.
+Before and after ran back to back on a shared machine: the lower "after" times
+are noise. The real cost is about 7 allocations per table and 0.3% more bytes.
+
+| Benchmark (`-benchmem -count=3`) | Before ns/op | Before B/op | Before allocs | After ns/op | After B/op | After allocs |
+|---|---:|---:|---:|---:|---:|---:|
+| `BenchmarkGetTablesWithStatusSQLite` (500 tables) | 22.5–25.5 ms | 12.82 MB | 39,487–39,491 | 16.9–17.7 ms | 12.86 MB | 43,022–43,023 |
+| `BenchmarkGetTablesWithStatusFutureBookingsSQLite` (20 tables) | 3.42–4.82 ms | 361–363 KB | 1,623–1,624 | 2.75–2.95 ms | 365–367 KB | 1,787 |
+
+Command: `go test -short ./internal/database -run '^$' -bench
+BenchmarkGetTablesWithStatus -benchmem -count=3` ("before" uses `-overlay` with
+the old column list).
+# AI waiter menu snapshot keeps the builder order (2026-12-23)
+
+`buildWaiterMenuSnapshot` no longer sorts a copy of the menu by the stale
+`sort_order` field; it reads the array order the operator arranged
+(`TestBuildWaiterMenuSnapshot_KeepsMenuArrayOrder`). Linux x86-64, 16 threads,
+five alternating before/after runs with `-test.cpu 1 -test.benchmem`.
+
+| Benchmark | Before B/op | Before allocs | After B/op | After allocs |
+|---|---:|---:|---:|---:|
+| `BenchmarkBuildWaiterMenuSnapshot_WithoutSourceIndex` | 628,624 | 5,464 | 624,536 | 5,425 |
+| `BenchmarkBuildWaiterMenuSnapshot_WithSourceIndex` | 824,005 | 8,366 | 819,919 | 8,327 |
+
+The machine was under heavy load, so latency was too noisy to compare: before
+1.5-4.2 ms and 2.3-6.9 ms, after 1.6-4.5 ms and 2.5-5.6 ms.
+
 # Wave-6 hot-path access shapes (2026-10-06)
 
 Five read/poll paths flagged by the wave-6 review, each pinned by a failing
@@ -2793,6 +2908,8 @@ the cloned categories, and `applyGuestLivePromotions` still calls
 cd backend
 go test ./internal/server -run 'TestGetMenuByBusinessCustomUrl_|TestGuestMenuETag|TestGetTableByCodePublic_' -count=1
 go test ./internal/server -run '^$' -bench BenchmarkGetMenuByBusinessCustomUrl_Storefront -benchmem -benchtime=500x   # x6, interleaved with the same command in a base worktree
+```
+
 ## Schedule week lookup resolves venue-local `week_start` rows (2026-08-23)
 
 The operator Schedule tab rendered an empty week (`shifts: []`) for a venue that
@@ -2986,4 +3103,729 @@ schema cannot index; on Postgres the genesis functional index serves it.
 cd backend
 go test ./internal/database -run 'PublishedVenue' -count=1
 go test ./internal/database -run '^$' -bench 'FindPublishedVenue' -benchmem -count=3
+```
+
+## Kitchen void and change tickets (issue 35, 2026-12-22)
+
+Cancelling an order now also cancels its unprinted kitchen and bar jobs in the
+same transaction (one `UPDATE print_jobs` on `idx_print_jobs_order`). After the
+commit, a venue with a kitchen or bar printer whose kitchen may already have the
+ticket gets one `void` or `modify` print job. No migration needed.
+
+Access shape pinned by `TestOrderChangeTicket_AccessShape`: without a printer the
+hook runs a single `count(*)` on `printers`; with one, no `SELECT *` on orders,
+bills, businesses, tables or bill_history_events.
+
+`BenchmarkCancelOrderKitchenTicket` (SQLite, Linux x86-64, 16 threads, shared
+machine, `GOMAXPROCS=6`; two alternating before/after rounds of `-count=3`):
+
+| Case | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `no_printer` | 2,583,961–2,882,359 | 1,794,262–3,285,312 | 246,592–247,026 → 260,324–260,701 | 1,992–1,993 → 2,169–2,170 |
+| `ticketed` | 2,680,118–3,195,955 | 2,851,997–6,952,506 | 246,665–246,868 → 419,777–473,619 | 1,992–1,994 → 3,874–3,878 |
+
+The time ranges overlap because of other load on the machine, so bytes and
+allocations are the signal. A venue without a printer pays +14 KB and +177 allocs
+per cancel for the job cleanup and the printer check. A venue whose kitchen has
+the ticket pays about +173–227 KB and +1,880 allocs for work that did not happen
+before: loading, rendering and queueing the void ticket. Cancelling a sent order
+is a rare staff action, and no polling route changed.
+
+```bash
+cd backend
+go test ./internal/handlers -run '^$' -bench BenchmarkCancelOrderKitchenTicket -benchtime=300x -count=3 -benchmem
+go test ./internal/database ./internal/services/... ./internal/handlers ./internal/server -short -count=1
+```
+
+## Payment reconciliation sweep (release polish, 2026-12-22)
+
+`ReconcilePendingPluginPayments` loaded the 50 oldest pending rows whatever their
+tender, so manual tenders and abandoned checkouts could fill every sweep. It now
+filters to provider methods, projects 11 columns, takes the least recently checked
+rows first and keeps a fifth of the batch for expired MercadoPago orders. Checked
+rows are requeued with one `UPDATE ... WHERE id IN (...)` per sweep.
+
+`BenchmarkReconcilePendingPluginPayments` (SQLite, 2,000 open checkouts, with and
+without 2,000 older cash rows, limit 50, `-count=3`, Linux x86-64, 16 threads):
+
+| Case | ns/op before | ns/op after | B/op before → after | allocs/op before → after | provider checks/op |
+|---|---:|---:|---:|---:|---:|
+| `provider_only` | 3,909,659–6,277,930 | 5,307,095–10,056,667 | 1,344,931–1,345,161 → 994,757–994,827 | 4,181 → 3,399–3,400 | 50 → 40 |
+| `behind_manual_tenders` | 3,398,107–3,613,296 | 4,575,259–8,318,163 | 696,554–696,643 → 994,634–994,746 | 1,577–1,578 → 3,411–3,412 | 0 → 40 |
+
+The machine was shared, and `GOMAXPROCS` was 6 before and 4 after, so the timings
+are noisy. The sweep does write once more than before, to rotate the queue. It runs
+once a minute in the background. Requeueing row by row instead of in one statement
+measured 15.7–18.8 ms and about 6,820 allocs/op. The order by `updated_at` has no
+index; it sorts only open provider trackers, which now expire after 30 days.
+
+Creating a guest checkout runs one more narrow query (three columns, by `bill_id`)
+before the provider call. That query was not benchmarked on its own.
+
+```bash
+cd backend
+go test ./internal/handlers -run 'TestReconcile' -count=1
+go test ./internal/handlers -run '^$' -bench BenchmarkReconcilePendingPluginPayments -benchmem -count=3
+```
+
+## Guest payment limits and item split holds (2026-12-22)
+
+Two changes on the guest payment path, both measured with `-count=3` on Linux
+x86-64, 16 threads (`GOMAXPROCS=6`).
+
+`PaymentRateLimit` now keys by bill and adds a per-IP ceiling (two limiter lookups
+instead of one). `calculateItemSplitHoldAmountTx` divides the open balance of a
+partly paid bill over the unclaimed items, which adds two single-row reads inside
+the hold transaction: the active held sum and the venue currency.
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `BenchmarkPaymentRateLimitGuestRoute` | 10,469–12,278 | 6,718–7,037 | 1,585 → 1,562 | 19 → 19 |
+| `BenchmarkHoldBillSplitShareItemsPartlyPaid` (SQLite) | 1,307,973–1,660,557 | 1,273,916–2,106,555 | 139,624–139,772 → 154,212–154,259 | 1,297–1,298 → 1,445–1,447 |
+
+The machine was shared, so the ns/op spread is noise; the +150 allocs/op are the two
+extra reads. A hold is one tap by one guest, not a polled route. The amount is now
+correct: the same hold used to come out at half price once another guest's item
+share had settled.
+
+```bash
+cd backend
+go test ./internal/middleware -run '^$' -bench PaymentRateLimitGuestRoute -benchmem -count=3
+go test ./internal/database -run '^$' -bench HoldBillSplitShareItemsPartlyPaid -benchmem -count=3
+go test -short ./internal/database -run 'Split|Bill' -count=1
+```
+
+## Driver assignment requires acceptance (2026-12-22)
+
+`AssignDriver` now reads the linked order's `id, status` inside its transaction,
+but only while the delivery is still `pending`. Assignment from any later status
+runs the same queries as before. `BenchmarkAssignDriverSQLite` assigns from
+`ready` (after its first iteration), so it covers that unchanged path; the extra
+lookup on pending rows is not benchmarked.
+
+Linux x86-64, 16 threads (`GOMAXPROCS` 4), shared machine, `-count=3 -benchtime=1000x`:
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op |
+|---|---:|---:|---:|---:|
+| `BenchmarkAssignDriverSQLite` | 784,367–852,981 | 822,241–1,106,583 | 160,047–160,133 → 160,113–160,116 | 1,487–1,488 → 1,487–1,488 |
+
+Bytes and allocations are flat; the ns/op spread was not investigated further
+(the machine was running other jobs).
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench BenchmarkAssignDriverSQLite -benchmem -count=3 -benchtime=1000x
+```
+
+## Checkout proof on provider returns (2026-12-23)
+
+The public PayPal and MercadoPago return and cancel routes now add the bill's
+guest token, or the delivery page, to the redirect only when the request names a
+checkout of that bill. That is one more query: two columns of the bill's trackers
+for the provider, through `idx_alt_payments_bill_id`, scanned into a two-field
+row. Hydrating `AlternativePayment` instead cost about 114 KB for ten trackers.
+
+Linux x86-64, 16 threads (`GOMAXPROCS` 4), shared and busy machine, two
+alternating rounds of `-count=5 -benchtime=1000x`, ten trackers on the bill.
+"Before" is the same build with the check replaced by `true`:
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `BenchmarkPayPalReturnRedirectSQLite` | 840,823–1,900,215 | 608,338–1,320,996 | 208,087–208,184 → 217,759–217,794 | 1,041–1,042 → 1,187–1,188 |
+
+The ns/op ranges overlap and only show the machine's noise.
+
+```bash
+cd backend
+go test ./internal/handlers -run '^$' -bench PayPalReturnRedirectSQLite -benchmem -count=5 -benchtime=1000x
+```
+
+## Late USDC transfer reports (2026-12-23)
+
+A guest may report a USDC transfer after its quote lapsed. `ProcessCryptoPayment`
+now compares the verified block time with the quote window instead of the request
+time, in the handler and in the conditional quote `UPDATE`. An accepted report
+runs the same number of queries as before. Only a refused report does extra work:
+one chain lookup, one tx-hash lookup and, when the transfer is real, the alert.
+
+Linux x86-64, 16 threads (`GOMAXPROCS` 4), shared machine, two rounds of
+`-count=5 -benchtime=300x`, before and after alternating:
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `BenchmarkProcessCryptoPaymentSQLite` | 3,546,310–16,051,652 | 3,195,057–12,192,698 | 569,408–628,830 → 574,683–629,547 | 5,425–5,430 → 5,444–5,452 |
+| `BenchmarkIssueCryptoQuoteSQLite` | 967,625–3,151,175 | 779,174–6,346,833 | 91,431–91,582 → 91,431–91,622 | 931 → 931 |
+
+The machine was running other jobs, so the ns/op spread is noise. The ~20 extra
+allocations on a settlement are the added `UPDATE` conditions.
+
+```bash
+cd backend
+go test ./internal/handlers -run '^$' -bench 'ProcessCryptoPaymentSQLite|IssueCryptoQuoteSQLite' -benchmem -count=5 -benchtime=300x
+```
+
+## Guest payment methods hide crypto without a wallet (release polish, 2026-12-22)
+
+`GetBusinessPaymentPlugins` no longer lists a crypto rail when the venue has no
+settlement wallet, because every quote for it would be refused. The wallet is one
+single-column read, sent only when a crypto rail is enabled
+(`TestGetBusinessPaymentPluginsReadsWalletOnlyForCryptoRails`).
+
+`BenchmarkGetBusinessPaymentPluginsSQLite` (`-count=3`, Linux x86-64, 4 threads):
+
+| Case | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `usdc=false` | 405,606–807,755 | 941,019–1,036,408 | 42,795–42,951 → 42,812–43,083 | 716–717 → 715–718 |
+| `usdc=true` | 468,818–1,033,453 | 884,200–1,189,908 | 48,541–48,913 → 54,472–54,604 | 835–839 → 898–900 |
+
+The machine was shared: `usdc=false` runs the same queries before and after, so its
+timing difference is noise. With USDC enabled the extra read costs about 6 KB and
+62 allocations.
+
+```bash
+cd backend
+go test ./internal/handlers -run 'TestGetBusinessPaymentPlugins' -count=1
+go test ./internal/handlers -run '^$' -bench BenchmarkGetBusinessPaymentPluginsSQLite -benchmem -count=3
+```
+
+## Guest bill says whether a receipt can be emailed (release polish, 2026-12-23)
+
+`GET /guest/bill/:bill_token` adds `receipt_email_available` for paid and closed
+bills only. It uses two or three narrow reads by primary key or indexed `bill_id`.
+Open bills are the ones that get polled; they skip the lookup and are unchanged.
+
+`BenchmarkGuestBillByToken` (`-count=3`, Postgres container, Linux x86-64, 4 threads):
+
+| Case | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| open | 1,711,620–1,738,735 | 1,111,633–1,217,682 | 43,072–43,099 → 43,064–43,108 | 369–370 → 369–370 |
+| paid | 1,200,873–1,968,184 | 1,508,701–2,030,483 | 43,076–43,091 → 62,142–62,431 | 370 → 495 |
+
+The machine was shared, so timings are noisy: the open case runs the same code in
+both columns. A paid bill costs about 19 KB and 125 allocations more.
+
+```bash
+cd backend
+go test ./internal/server -run '^$' -bench BenchmarkGuestBillByToken -benchmem -count=3
+```
+
+## Sales export reads long periods in windows (2026-12-23)
+
+`ExportSalesDataRange` used to pass the whole period to the recognized-payment
+ledger, whose per-call guard refuses more than 31 days, so quarter and year exports
+always failed. It now reads consecutive windows of at most 31 days (one ledger call
+for a week or a month, up to 12 for a year), capped at 366 days and 100,000 rows.
+
+`BenchmarkExportSalesData`, SQLite, Linux x86-64, 16 threads (`GOMAXPROCS` 4),
+shared machine, `-count=3`:
+
+| Case | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `week` | 31,832,563–47,644,943 | 42,295,587–46,310,740 | 973,625–974,306 → 1,031,553–1,032,090 | 19,293–19,296 → 19,297–19,300 |
+| `year` | fails: range too large | 277,485,008–347,279,475 | n/a → 6,449,358–6,455,426 | n/a → 127,812–127,849 |
+
+The ~58 KB extra per week export is the copy into the combined slice. The export is
+an operator download, not a polled route.
+
+```bash
+cd backend
+go test ./internal/analytics -run '^$' -bench BenchmarkExportSalesData -benchmem -count=3
+```
+
+## CRM customer summary with the venue's own top tier (release polish, 2026-12-23)
+
+The top-tier card counted customers in a tier named "Gold" even when the venue had
+renamed its ladder. The highest tier is now read by a scalar subquery inside the
+existing summary aggregate, so a page of customers still takes the same number of
+round trips. Segment lists qualify their columns, and their summary covers the
+segment instead of the whole base.
+
+`internal/crm` benchmarks (SQLite, `-count=3`, Linux x86-64, 16 threads, `GOMAXPROCS`
+4 for both runs). The "after" fixture also has a three-tier loyalty program:
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `GetBusinessCustomerSummary` | 458,099–870,191 | 636,630–732,934 | 8,103–8,104 → 10,344–10,346 | 81 → 83 |
+| `ListBusinessCustomersWithSummary` | 4,281,176–7,964,271 | 2,904,389–5,186,643 | 209,895–209,965 → 212,101–212,140 | 2,077–2,078 → 2,079 |
+| `GetBusinessCustomersSorted` | 2,442,856–6,451,615 | 2,953,900–4,451,258 | 199,742–199,825 → 199,732–199,800 | 1,936–1,937 → 1,936 |
+| `GetBusinessCustomersSegment` | 2,161,101–6,671,492 | 2,728,642–3,445,278 | 203,037–203,108 → 203,436–203,457 | 1,977–1,978 → 1,977 |
+
+The machine was shared, so the timings are noisy and the allocations are the signal:
+about 2.2 KB and two allocations more per summary.
+
+```bash
+cd backend
+go test ./internal/crm -run '^$' -bench 'GetBusinessCustomer|ListBusinessCustomersWithSummary' -benchmem -count=3
+go test ./internal/handlers ./internal/server ./internal/database -run '^$' -count=1
+```
+
+## Delivery history window and available drivers (release polish, 2026-12-23)
+
+The delivery list takes an exclusive `until`, so the history's rows, total and
+paging cover the same days. The available-driver list, now also read by staff who
+assign drivers, selects 9 columns instead of the full row.
+
+SQLite, `-count=3`, Linux x86-64, 16 threads (shared machine, `GOMAXPROCS=4`):
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `GetBusinessDeliveriesHistoryWindow` (500 orders, limit 100) | 4,690,375–4,875,429 | 5,609,948–6,037,615 | 3,068,920–3,069,053 → 3,069,682–3,069,980 | 11,687–11,690 → 11,704–11,705 |
+| `GetAvailableDrivers` (40 drivers) | 383,555–395,878 | 246,496–257,093 | 187,910–187,915 → 176,875–176,880 | 1,435 → 932 |
+
+The history request pays for one more predicate. In this case it matches every row,
+which is its worst case; the live board does not send `until`.
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'HistoryWindowSQLite|GetAvailableDrivers' -benchmem -count=3
+```
+
+## Marketing suggestions leave out offers with a promo code (2026-12-23)
+
+`activeOffers` gained one SQL condition on `code`, so private offers no longer
+fill the five-offer limit. The query count is unchanged. `BenchmarkSuggest`
+(SQLite, `-count=3`, Linux x86-64, 16 threads, shared machine) after the change:
+871,813–1,421,099 ns/op, 164,681–164,748 B/op, 863 allocs/op; the one baseline
+sample kept was 1,310,328 ns/op, 164,646 B/op, 858 allocs/op. Saving an offer that
+has a code runs one more narrow query (codes of the same business), not benchmarked.
+
+```bash
+cd backend
+go test ./internal/services/marketing -run '^$' -bench BenchmarkSuggest -benchmem -count=3
+```
+
+## Writers of one bill lock the bill row first (2026-12-23)
+
+Guest checkout without a bill id and loyalty redeem/undo now read the bill with
+`FOR UPDATE`; no query is added. Settling a held share reads the share's `bill_id`,
+locks the bill, then the share: one narrow primary-key read more than before.
+Provider refund notices also read `bill_id` first (webhook only, not benchmarked).
+Two writers of one bill now wait for each other instead of overwriting totals or
+deadlocking.
+
+`BenchmarkBillMoneyWrites`, Postgres 18 container at the production schema, no
+contention, Linux x86-64, 16 threads (`GOMAXPROCS` 4), shared machine, `-count=3`:
+
+| Case | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `checkout_without_bill_id` | 7,324,934–9,173,775 | 6,766,689–8,158,212 | 263,113–263,215 → 263,249–264,546 | 2,520–2,541 → 2,522–2,543 |
+| `redeem_and_undo` | 5,049,479–5,394,265 | 2,833,816–4,114,842 | 88,417–88,448 → 88,732–88,838 | 706–714 → 710–718 |
+| `settle_split_share` | 4,088,046–6,148,427 | 4,689,800–5,557,312 | 115,235–116,225 → 123,653–124,346 | 858–868 → 928–941 |
+
+The timing differences are noise from the shared machine; an earlier run of the
+first two cases ranged from 5.2 to 12.5 ms on both sides.
+
+```bash
+cd backend
+go test -tags integration_postgres ./internal/services -run '^$' -bench BenchmarkBillMoneyWrites -benchmem -count=3 -benchtime=300x -cpu 4
+```
+
+## Kitchen orders for items already on the bill (2026-12-23)
+
+An order sent with `items_on_bill` is now linked to the bill's own lines, so
+approving it no longer charges them a second time. Linking adds one read and two
+updates to the create transaction. Requests without the flag run the same queries
+as before.
+
+Linux x86-64, 16 threads (`GOMAXPROCS` 4), shared machine, Postgres 18 in Testcontainers:
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `BenchmarkOrderCreate` (no flag) | 6,801,433–11,439,798 | 6,585,969–10,514,317 | 276,006–330,533 → 277,416–330,603 | 1,200–1,202 → 1,201–1,202 |
+| `BenchmarkOrderCreateForBilledItems` (`separate` → `linked`) | 9,107,104–16,388,094 | 6,822,185–9,033,752 | 334,186–335,750 → 364,864–366,510 | 1,246–1,249 → 1,442–1,445 |
+
+The ns/op spread is noise from other jobs. The linked order costs about 195 more
+allocs, once per bill created by staff.
+
+```bash
+cd backend
+go test ./internal/handlers -run '^$' -bench 'OrderCreate$|OrderCreateForBilledItems' -benchmem -count=3 -benchtime=300x
+```
+
+## Item split of a bill with a loyalty discount (2026-12-23)
+
+An item claim on an unpaid bill whose total is below its subtotal, tax and service
+fee now reads the held cents, as partly paid bills already did: one more
+`SUM(amount_cents)` by `bill_id`. Bills without a discount run the same queries and
+arithmetic as before.
+
+Linux x86-64, 16 threads, Go 1.27.5, SQLite, `-cpu 4`: six runs of 1,000 claims per
+side, alternating before and after. Before is `bill_split.go` from `273c296`, swapped in
+with `go test -overlay`. Latency is the median, with the range in brackets.
+
+| Claim | ms/op before | ms/op after | KB/op before → after | allocs/op before → after |
+|---|---|---|---|---|
+| Unpaid, no discount | 0.99 (0.92-1.23) | 1.05 (0.91-1.44) | 141.3 → 141.3 | 1267 → 1267 |
+| Unpaid, 20.00 discount | 0.99 (0.88-1.23) | 1.15 (0.91-1.33) | 141.2 → 150.8 | 1266 → 1383 |
+| Partly paid | 1.07 (1.00-1.28) | 1.11 (0.94-1.22) | 153.6 → 153.6 | 1446 → 1446 |
+
+A discounted claim costs about 0.16 ms, 10 KB and 117 allocations more; the other two
+allocate the same as before. The machine was shared, so the ranges overlap and a
+difference of 0.05 ms, as in the cases that did not change, is noise.
+
+```bash
+cd backend
+go test ./internal/database -run 'TestHoldBillSplitShareItems' -count=1
+go test ./internal/database -run '^$' -bench 'BenchmarkHoldBillSplitShareItems' -benchmem -count=6 -benchtime=1000x -cpu 4
+```
+
+## Page view tracking: column limits and UTC times (release polish, 2026-12-23)
+
+Public tracking now cuts each value to its column length and stores times in UTC.
+Staff with `bills:read` can load a bill's paid amounts and pending requests; the
+extra permission check runs only for staff, after the owner check. No query was added.
+
+SQLite, `-count=3`, Linux x86-64, 16 threads (shared machine, `GOMAXPROCS=4`):
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `TrackPageView` | 410,920–850,117 | 407,720–843,695 | 16,204–16,254 → 16,244–16,265 | 153–154 → 154 |
+| `GetBillPaymentBreakdownSQLite` (public path) | 242,078–293,890 | 285,824–371,524 | 26,185–26,187 → 26,184–26,187 | 234 → 234 |
+| `GetPendingAlternativePaymentsSQLite` (owner) | 16,675,885–17,605,830 | 20,055,518–35,097,565 | 10,587,088–10,711,491 → 10,155,272–10,735,310 | 18,604–18,608 → 18,582–18,607 |
+
+The machine ran other jobs during the second run, so its timings are noisy; the
+allocations are the signal and did not change.
+
+```bash
+cd backend
+go test ./internal/handlers -run '^$' -bench 'TrackPageView|GetBillPaymentBreakdownSQLite|GetPendingAlternativePaymentsSQLite' -benchmem -count=3
+```
+
+## Bill void and refund log (release polish, 2026-12-23)
+
+`GET /inside/bills/:bill_id/audit` now matches payment refunds by the bill's own
+payment IDs. It used to compare them with the bill ID, so refunds were missing from
+their own bill and could appear on an unrelated one. That takes two more indexed
+lookups per request (`payments` and `alternative_payments`, `id` only).
+
+One bill with six payments, 5,000 audit rows, SQLite, two alternating sets of
+`-count=3` per side, Linux x86-64, 16 threads (shared machine, `-cpu 4`). "Before" is
+the old file through `go test -overlay`; it also returned fewer rows, because it missed
+the refunds.
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `ListCompVoidAuditForBillSQLite` | 126,454–208,880 | 339,807–594,731 | 10,768–10,780 → 32,939–33,006 | 169 → 494–497 |
+
+The list loads once when a bill's details open and again after a void or refund; it is
+not polled.
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench ListCompVoidAudit -benchmem -count=3 -cpu 4
+```
+
+## Orders for lines already on the bill (release polish, 2026-12-23)
+
+A staff order without `items_on_bill` (a 1.0.3 dashboard tab), and a pending staff order
+that is not linked to its bill (a 1.0.3 row), now look for free bill lines written just
+before them, so approval does not charge them twice. That is one more lookup on
+`bill_items` by `bill_id`; a match also writes the link. Guest orders skip it.
+
+Postgres 18 with `fsync=off`, 300 iterations, `-count=3`, Linux x86-64, 16 threads
+(shared machine, `-cpu 4`). "Before" is the old files through `go test -overlay`.
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `OrderCreate` (nothing to link) | 8,768,370–16,507,701 | 5,883,783–8,135,948 | 279,094–331,907 → 288,246–341,662 | 1,200–1,204 → 1,256 |
+| `OrderCreateForBilledItems/separate` (now linked) | 5,049,114–13,710,556 | 8,160,829–11,220,287 | 336,989–339,161 → 386,222–388,913 | 1,247–1,250 → 1,665–1,669 |
+| `OrderStatusApprove/staff` (nothing to link) | 8,653,936–15,159,195 | 14,148,731–22,036,054 | 493,269–496,777 → 501,188–505,754 | 2,634–2,641 → 2,687–2,693 |
+
+The machine ran other jobs, so the timings are noisy and do not settle the latency cost;
+the allocations are the signal.
+
+```bash
+cd backend
+go test ./internal/handlers -run '^$' -bench 'BenchmarkOrderCreate$|OrderCreateForBilledItems/separate|OrderStatusApprove/staff' -benchmem -benchtime 300x -count=3 -cpu 4
+```
+
+## CRM visit for counter payments and the CRM settlement job (release polish, 2026-12-23)
+
+A counter payment that pays a bill in full now records the visit and loyalty points
+itself, as USDC and plugin payments do. Bills without a known customer skip that work.
+The job that catches up on missed visits now selects only bills of venues with the CRM
+on, and reads only bill IDs.
+
+SQLite, Linux x86-64, 16 threads (shared machine, `-cpu 4`). "Before" is the same tests
+with the old source files. Counter payments: eight runs a side. Job: four runs a side,
+5,000 bills with a visit plus 200 bills of a venue with the CRM off.
+
+| Benchmark | ms/op before | ms/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `MarkAlternativePayment/walk_in` | 3.70–19.11 | 3.88–20.12 | 972,146–1,025,243 → 972,584–1,025,262 | 5,184–5,194 → 5,185–5,194 |
+| `MarkAlternativePayment/member` | 3.74–15.27 | 3.98–13.61 | 1,027,002–1,027,718 → 1,138,116–1,139,484 | 5,193–5,201 → 6,573–6,585 |
+| `ReconcileCRMSettlementVisits` | 45.69–159.86 | 2.72–2.86 | 6,729,351–6,735,815 → 13,144–13,148 | 85,169–85,231 → 85 |
+
+The machine was busy during the counter payment runs, so their timings are noise; the
+allocations are the signal. A member's payment costs about 1,380 allocations more for
+the visit, a walk-in's nothing. The old job reloaded the same 100 bills it could never
+record on every run.
+
+```bash
+cd backend
+go test ./internal/handlers -run '^$' -bench 'MarkAlternativePayment$' -benchmem -count=4 -benchtime=300x -cpu 4
+go test ./internal/jobs -run '^$' -bench ReconcileCRM -benchmem -count=4 -cpu 4
+```
+
+## Editing lines of bills from 1.0.3 (release polish, 2026-12-23)
+
+Staff bills from 1.0.3 have other line ids in `bills.items` than in `bill_items`.
+Editing or voiding a line, approving or cancelling an order, and ordering lines already
+on the bill now match the two first. Only a bill that still has text ids in its snapshot
+pays for it, with one lookup on `bill_items` by `bill_id`; an edit saves the matched ids.
+
+Ten-line bill, SQLite, `-count=3`, Linux x86-64, 16 threads (shared machine, `-cpu 4`).
+"Before" is the old files through `go test -overlay`.
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `AdjustBillItem/current` | 2,451,751–3,295,769 | 2,349,692–3,261,669 | 140,987–141,076 → 140,829–141,098 | 1,314–1,316 → 1,313–1,314 |
+| `AdjustBillItem/1.0.3` | failed (item not found) | 2,135,318–3,900,191 | – → 157,276–157,499 | – → 1,663–1,664 |
+| `GetBillByID` | 516,813–834,660 | 829,940–1,589,219 | 102,478–102,579 → 102,442–102,540 | 788 → 787–788 |
+| `CancelOrderKitchenTicket/no_printer` | 1,942,470–4,734,955 | 2,406,171–4,917,784 | 253,497–263,369 → 253,532–262,871 | 2,103–2,206 → 2,103–2,199 |
+
+The machine ran other jobs, so the timings are noisy; the allocations of bills without
+text ids did not change.
+
+```bash
+cd backend
+go test ./internal/handlers ./internal/database -run '^$' -bench 'AdjustBillItem|CancelOrderKitchenTicket|GetBillByID$' -benchmem -count=3 -cpu 4
+```
+
+## Guest orders on staff bills with a bundle (release polish, 2026-12-23)
+
+A guest order now keeps the link between a bundle and its components, which only the
+`bills.items` snapshot has. Reading it back costs one JSON decode of the snapshot, and only
+when the snapshot has such a link; no extra query.
+
+Ten-line staff bill, SQLite, 300 iterations, two runs of `-count=3`, Linux x86-64,
+16 threads (shared machine, `-cpu 4`). "Before" is the old files through `go test -overlay`.
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `GuestCheckout` (new bill) | 1,283,703–1,508,307 | 1,452,956–1,537,099 | 276,295–277,299 → 275,477–277,556 | 2,803–2,804 → 2,802–2,805 |
+| `GuestCheckoutOnStaffBill/bundles=false` | 1,624,513–1,830,516 | 1,722,194–1,818,252 | 298,267–300,649 → 297,841–301,552 | 3,232–3,236 → 3,231–3,236 |
+| `GuestCheckoutOnStaffBill/bundles=true` | 1,681,318–1,918,933 | 1,678,246–1,857,980 | 300,654–301,965 → 314,936–316,713 | 3,229–3,231 → 3,251–3,253 |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench GuestCheckout -benchmem -benchtime 300x -count=3 -cpu 4
+```
+
+## Guest orders on partly paid bills (release polish, 2026-12-23)
+
+Guests can now order while a bill is partly paid, as staff can, unless the whole balance
+is being paid at that moment. Every guest order onto an existing bill therefore does one
+more statement under the bill lock: a sum over that bill's held split shares and recent
+payment requests, both through their `bill_id` indexes. The first order at a table, which
+opens the bill, skips it.
+
+Postgres 18 with `fsync=off`, 300 iterations, `-count=3`, Linux x86-64, 16 threads (shared
+machine, `-cpu 4`). "Before" is the old `guest_checkout.go`.
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `GuestCheckoutOnBill/open` | 3,413,608–3,473,731 | 3,669,489–3,686,363 | 263,960–264,742 → 271,199–272,296 | 2,509–2,531 → 2,609–2,635 |
+| `GuestCheckoutOnBill/partial` | refused | 3,783,240–3,947,218 | refused → 271,941–272,661 | refused → 2,638 |
+| `BillMoneyWrites/checkout_without_bill_id` | 3,351,961–3,484,058 | 3,562,542–3,769,431 | 262,722–264,276 → 272,777–274,484 | 2,522–2,542 → 2,624–2,647 |
+| `GuestCheckout` (first order, SQLite) | 1,295,425–1,313,378 | 1,269,025–1,305,286 | 276,390–277,574 → 276,160–276,851 | 2,801–2,802 → 2,800–2,802 |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -tags integration_postgres -bench 'GuestCheckoutOnBill|BillMoneyWrites/checkout_without' -benchmem -benchtime 300x -count=3 -cpu 4
+go test ./internal/services -run '^$' -bench 'GuestCheckout$' -benchmem -benchtime 300x -count=3 -cpu 4
+```
+
+Later the share sum got the same 5-minute limit as the requests, one more condition in the
+same statement. Same machine and settings, on a busier moment, old file through
+`go test -overlay`:
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `GuestCheckoutOnBill/open` | 6,940,378–7,742,410 | 6,895,350–7,113,213 | 271,283–273,691 → 272,476–273,422 | 2,610–2,636 → 2,616–2,642 |
+| `GuestCheckoutOnBill/partial` | 7,846,326–8,258,189 | 7,109,949–8,498,418 | 271,855–272,733 → 271,740–273,073 | 2,638–2,639 → 2,644 |
+## Waiting orders of bills from 1.0.3 (release polish, 2026-12-23)
+
+Changing or voiding a bill line that belongs to no order now looks for a waiting staff
+order it may belong to: one indexed query for the ids of the bill's pending orders. Lines
+that belong to an order skip it, and a quantity change then reads that order once.
+
+SQLite for `AdjustBillItem` (ten lines, none on an order: the worst case) and
+`UpdateOrderStatusApproveCancel`, PostgreSQL 18 for `OrderStatusApprove`, `-count=3`,
+Linux x86-64, 16 threads (shared machine, `-cpu 4`). "Before" is the old files through
+`go test -overlay`.
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `AdjustBillItem/current` | 595,410–641,500 | 670,996–698,229 | 140,570–140,786 → 150,321–150,498 | 1,313 → 1,377–1,379 |
+| `AdjustBillItem/1.0.3` | 780,544–790,092 | 816,771–853,482 | 157,292–157,368 → 166,920–167,000 | 1,665 → 1,729 |
+| `OrderStatusApprove/guest` | 5,417,639–5,720,099 | 5,032,492–5,278,827 | 434,145–496,592 → 448,277–495,510 | 2,638–2,644 → 2,633–2,637 |
+| `OrderStatusApprove/staff` | 5,916,924–5,984,578 | 5,360,065–5,431,126 | 504,657–505,630 → 504,520–509,891 | 2,690–2,691 → 2,684–2,695 |
+| `UpdateOrderStatusApproveCancel` | 1,667,470–1,740,887 | 1,535,387–1,551,996 | 392,337–392,540 → 392,339–392,522 | 3,429–3,431 → 3,431–3,433 |
+
+The approval timings come from separate runs on a busy machine; the allocations are the
+signal there.
+
+```bash
+cd backend
+go test ./internal/handlers ./internal/database -run '^$' -bench 'AdjustBillItem|OrderStatusApprove$|UpdateOrderStatusApproveCancel' -benchmem -count=3 -cpu 4
+```
+
+## Refunds take cancelled dishes off the bill (release polish, 2026-12-23)
+
+Every refund now looks for orders of the bill that were cancelled after it was paid, and
+for a cancelled guest delivery when the bill has no table or counter: one indexed query
+each, the first only when the bill has lines of orders. The bill's lines are read and
+rewritten only when something was cancelled.
+
+`ProviderRefund` is the worst case without a cancel: a closed bill without a table, ten
+lines of one order, SQLite, `-count=3`, macOS arm64, 8 threads (`-cpu 4`). "Before" is the
+old files through `go test -overlay`.
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `ProviderRefund` | 118,925–121,665 | 140,401–142,545 | 87,404–87,915 → 112,056–112,143 | 854 → 990 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench 'ProviderRefund$' -benchmem -benchtime 1000x -count=3 -cpu 4
+```
+
+All refunds, disputes and cancels now settle the bill through one function
+(`settleBillTx`). A refund costs the same as above. Cancelling an order adds one indexed
+query, for the bill's cancelled orders. Two rounds of `-count=3` each side, alternating, on
+the same Mac under other load; latency varies more than it differs.
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `ProviderRefund` | 144,378–170,344 | 159,204–181,409 | 111,687–112,085 → 111,650–112,076 | 989–990 → 990 |
+| `UpdateOrderStatusApproveCancel` | 554,669–688,229 | 609,822–703,704 | 392,112–392,444 → 397,889–398,200 | 3,440–3,442 → 3,497–3,498 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench 'ProviderRefund$|ApproveCancel' -benchmem -benchtime 1000x -count=3 -cpu 4
+```
+
+## Settled bills stay settled, unused points go back (release polish, 2026-12-23)
+
+The unpaid-bills list and the collection gap now leave out settled bills: two more
+conditions in the same `WHERE`, no new query. The unpaid-bills list is about 100 us slower
+on this bill table. The bill list and the guest bill read one more column (`settled_at`). A
+guest order, an approval, a cancel, a refund and the sweep of old bills do the same queries as
+before, unless the bill becomes paid or has redeemed points.
+
+SQLite, two rounds of `-count=3` each side, alternating, on the same Mac under other load
+(macOS arm64, 8 threads, `-cpu 4`). "Before" is the old files through `go test -overlay`.
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `GetUnpaidBills` | 504,088–537,692 | 613,288–638,215 | 76,055–76,287 → 79,373–79,548 | 1,309–1,310 → 1,376–1,377 |
+| `GetSummary_CollectionGap` | 572,378–644,826 | 576,364–671,289 | 279,157–279,332 → 281,086–281,194 | 2,822–2,823 → 2,848–2,849 |
+| `GetBillListRowsSQLite` | 368,553–382,685 | 378,060–401,480 | 97,783–97,809 → 102,931–102,952 | 1,736 → 1,738 |
+| `PublicBillByToken` | 93,501–106,473 | 94,371–100,052 | 96,947–97,347 → 96,794–97,895 | 371 → 374–375 |
+| `ProviderRefund` | 140,628–151,973 | 141,244–143,897 | 111,998–112,109 → 112,032–112,094 | 989–990 → 990 |
+| `UpdateOrderStatusApproveCancel` | 555,775–587,837 | 554,961–580,809 | 397,808–398,021 → 397,805–398,053 | 3,496–3,497 → 3,496–3,497 |
+| `GuestCheckout` | 518,784–558,365 | 519,553–634,016 | 275,233–276,467 → 275,069–276,528 | 2,807–2,809 → 2,807–2,808 |
+| `GuestCheckoutOnStaffBill/bundles=false` | 689,492–717,267 | 690,592–778,314 | 297,210–299,312 → 298,419–300,195 | 3,244–3,246 → 3,245–3,246 |
+| `GuestCheckoutOnStaffBill/bundles=true` | 703,468–881,684 | 703,942–731,886 | 312,256–313,416 → 312,794–313,596 | 3,261–3,262 → 3,261–3,262 |
+| `BillLifecycleRunOnce_UnpaidLeftovers` | 57,416–85,551 | 57,296–58,778 | 74,304 → 74,304 | 103 → 103 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench 'ProviderRefund$|ApproveCancel|PublicBillByToken|GetBillListRowsSQLite' -benchmem -benchtime 1000x -count=3 -cpu 4
+go test ./internal/services -run '^$' -bench 'GuestCheckout$|GuestCheckoutOnStaffBill|UnpaidLeftovers' -benchmem -benchtime 500x -count=3 -cpu 4
+go test ./internal/accounting ./internal/handlers -run '^$' -bench 'CollectionGap|GetUnpaidBills$' -benchmem -benchtime 300x -count=3 -cpu 4
+```
+
+## Payments next to an open provider checkout (release polish, 2026-12-23)
+
+The sum of what pending payments reserve on a bill now leaves out tips, payments for a held
+split share, provider checkouts older than 5 minutes and the paying guest's own checkout.
+It is still one statement through the same `bill_id` index, and the guest-order check
+shares it. Latency is unchanged; the longer statement costs about 35 more allocations.
+
+Postgres 18, `-count=3`, Linux x86-64, 16 threads (shared machine, `-cpu 4`). The bill has one
+open checkout and 20 settled payments. "Before" is the old code through `go test -overlay`.
+The first `counter_request` run of each side (29.2 and 29.7 ms) is left out as warm-up.
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `StartPaymentNextToOpenCheckout/counter_request` | 7,735,152–8,070,468 | 7,512,841–7,624,980 | 104,476–104,748 → 104,294–104,936 | 698 → 732 |
+| `StartPaymentNextToOpenCheckout/split_hold` | 7,380,218–7,961,267 | 7,022,516–7,386,827 | 103,587–104,003 → 104,651–105,212 | 792–793 → 823–824 |
+| `GuestCheckoutOnBill/open` | 10,325,923–10,965,419 | 9,672,620–10,424,587 | 273,346–273,483 → 277,649–277,974 | 2,617–2,643 → 2,655–2,681 |
+| `GuestCheckoutOnBill/partial` | 10,728,561–11,149,640 | 10,634,526–11,001,491 | 271,723–274,330 → 277,524–278,857 | 2,644–2,645 → 2,682–2,685 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench StartPaymentNextToOpenCheckout -benchmem -benchtime 1000x -count=3 -cpu 4
+go test ./internal/services -run '^$' -tags integration_postgres -bench GuestCheckoutOnBill -benchmem -benchtime 300x -count=3 -cpu 4
+```
+
+## One reading of opening hours (release polish, 2026-12-23)
+
+Guest checkout, quotes, the guest menu, the AI waiter and delivery on business hours now
+share one check that reads two weekdays and two special dates. That is two narrow, bounded
+statements by index whatever the venue stores (`TestOpeningHoursReadsAreNarrow`); before,
+guests cost one `SELECT *` of a single row and delivery two. Latency is unchanged. A guest
+request allocates about 100 more objects and a delivery check about 70 fewer.
+
+SQLite, two periods a day and 60 special dates for the first three rows, `-count=3`,
+macOS arm64, 8 threads (shared machine, `-cpu 4`). "Before" is the old files through
+`go test -overlay`.
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `BusinessOpenAt/evening` | 32,336–47,946 | 27,495–34,510 | 9,501–9,502 → 31,395–31,396 | 108 → 207 |
+| `BusinessOpenAt/closed` | 31,443–34,854 | 27,011–27,812 | 9,501 → 31,396 | 108 → 207 |
+| `DeliveryWindow` | 56,574–61,211 | 50,923–51,101 | 74,762–74,765 → 34,233–34,234 | 290 → 223 |
+| `GuestCheckout` | 682,961–747,079 | 701,771–794,073 | 275,072–275,718 → 285,443–286,091 | 2,812–2,813 → 2,873–2,874 |
+| `GetMenuByBusinessCustomUrl_Storefront` | 606,217–736,525 | 617,238–678,126 | 1,062,703–1,062,994 → 1,077,360–1,079,705 | 2,276 → 2,349–2,350 |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'BusinessOpenAt|DeliveryWindow|GuestCheckout$' -benchmem -count=3 -cpu 4
+go test ./internal/server -run '^$' -bench GetMenuByBusinessCustomUrl_Storefront -benchmem -count=3 -cpu 4
+```
+
+### Special dates on the guest table page
+
+`GET /guest/table/:code` now also sends up to three special dates from yesterday on, so its
+open or closed label agrees with ordering. That is one more bounded read on the index of
+business and date. The weekly hours read is now projected instead of `SELECT *`. The page
+costs about 25 µs more. The benchmark now stores 14 weekly rows and 60 special dates. macOS
+arm64, 8 threads (shared machine, `-cpu 4`), `-count=3`, "before" through `go test -overlay`
+of the response helper.
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `GetTableByCodePublicSQLite` | 109,050–111,405 | 134,271–137,425 | 118,282–118,340 → 139,311–139,378 | 1,012 → 1,248 |
+
+```bash
+cd backend
+go test ./internal/server -run '^$' -bench GetTableByCodePublicSQLite -benchmem -count=3 -cpu 4
+```
+
+## Kitchen tickets, Telegram alerts after a failure (release polish, 2026-12-23)
+
+**Print queue.** Queuing a ticket no longer reads the row back after routing it (one SELECT
+less). The retry worker's tick every 15 seconds has one more query, for jobs without a printer.
+
+**Telegram.** The worker claims each alert right before it sends it, so a slow API cannot make
+two workers send the same one. That is one claim per alert instead of one per 25, about 0.24 ms
+more per alert, next to a network call of its own.
+
+SQLite, `-count=3`, two rounds each side, alternating, macOS arm64, 8 threads (shared machine,
+`-cpu 4`). "Before" is the old code through `go test -overlay`.
+
+| Benchmark | ns/op before | ns/op after | B/op before → after | allocs/op before → after |
+|---|---:|---:|---:|---:|
+| `PrintEnqueueReceipt` | 405,880–533,872 | 377,096–437,322 | 272,730–288,746 → 260,278–276,386 | 2,536–2,537 → 2,365–2,366 |
+| `PrintEnqueueKitchen` | 288,636–407,840 | 262,274–300,054 | 223,213–223,334 → 212,772–212,886 | 2,116–2,117 → 1,944–1,945 |
+| `RetryWorkerIdleSweep` | 76,565–104,823 | 97,948–120,081 | 55,695–55,697 → 70,286–70,291 | 559 → 672 |
+| `PluginNotificationWorkerProcessDue` (25 alerts) | 4,870,414–5,054,372 | 10,803,786–11,565,915 | 781,504–781,823 → 1,880,811–1,881,477 | 6,132–6,134 → 11,749–11,752 |
+
+```bash
+cd backend
+go test ./internal/services/print -run '^$' -bench 'PrintEnqueue|IdleSweep' -benchmem -benchtime 1000x -count=3 -cpu 4
+go test ./internal/services -run '^$' -bench PluginNotificationWorkerProcessDue -benchmem -count=3 -cpu 4
 ```

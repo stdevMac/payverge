@@ -49,6 +49,7 @@ func setupCancelTestDB(t *testing.T) *gorm.DB {
 		&database.Bill{},
 		&database.BillHistoryEvent{},
 		&database.Order{},
+		&database.PrintJob{},
 		&database.DeliveryOrder{},
 		&database.DeliveryStatusHistory{},
 		&database.DeliveryDriver{},

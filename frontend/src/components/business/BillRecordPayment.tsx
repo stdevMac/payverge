@@ -10,10 +10,10 @@ import {
   ModalContent,
   ModalFooter,
   ModalHeader,
-  Select,
   SelectItem,
   useDisclosure,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { Banknote, CheckCircle2, Clock } from "lucide-react";
 import toast from "react-hot-toast";
 import {
@@ -22,6 +22,7 @@ import {
   isActiveBillStatus,
 } from "@/api/bills";
 import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
+import { useBillCapabilities } from "@/hooks/useBillCapabilities";
 import { useBusinessAlternativePayments } from "@/hooks/useAlternativePayments";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import { DecimalInput } from "@/components/ui/DecimalInput";
@@ -37,10 +38,12 @@ import {
   recordPaymentMethodI18nSuffix,
   recordPaymentTenderOptions,
 } from "@/lib/tenderOptions";
+import { PanelFailure } from "@/components/ui/AsyncState";
 import { MercadoPagoPointCharge } from "@/components/business/payments/MercadoPagoPointCharge";
 import { MercadoPagoQRCharge } from "@/components/business/payments/MercadoPagoQRCharge";
 import { cashRegisterApi } from "@/api/cashRegister";
 import { asDollars } from "@/types/money";
+import { translatedErrorOr } from "@/utils/localizedError";
 import {
   alternativePaymentRequestIsExpired,
   formatAlternativePaymentRequestAge,
@@ -106,8 +109,9 @@ export interface BillRecordPaymentProps {
   autoOpenRecord?: boolean;
   /** Wave 4: print the bill receipt (BillDetailsModal.handlePrintBill). */
   onPrintReceipt?: () => void | Promise<void>;
-  /** Wave 4: request bill close (routes through the parent's confirmation). */
-  onRequestCloseBill?: () => void;
+  /** Fires when the "payment complete" step opens and closes. The bill is paid
+   *  by then, so the parent must keep this mounted until it is dismissed. */
+  onSettledStepChange?: (open: boolean) => void;
   /** Whether the viewer may print (print:bill / owner). */
   canPrint?: boolean;
   /** Business address / fiscal country — used to hide US-only tenders. */
@@ -129,15 +133,24 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
   compact = false,
   autoOpenRecord = false,
   onPrintReceipt,
-  onRequestCloseBill,
+  onSettledStepChange,
   canPrint = false,
   country = null,
 }) => {
   const { locale } = useSimpleLocale();
   const billIdStr = String(billId);
-  const { pendingPayments, loading, markPayment, rejectPayment, refresh } =
-    useBusinessAlternativePayments(billIdStr);
+  const {
+    paymentBreakdown,
+    pendingPayments,
+    loading,
+    isRefreshing,
+    error: loadError,
+    markPayment,
+    rejectPayment,
+    refresh,
+  } = useBusinessAlternativePayments(billIdStr);
 
+  const { canChargeMercadoPago } = useBillCapabilities();
   const { isOpen, onOpen, onClose } = useDisclosure();
   const [amount, setAmount] = useState("");
   const [tipAmount, setTipAmount] = useState("");
@@ -190,8 +203,14 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
     }
   }, [autoOpenRecord, isPayable, remaining, canRecordPayment, onOpen]);
 
+  // Prefill only as the modal opens. The balance also changes while it is open
+  // (this very payment, or a guest paying by QR), which must not wipe the
+  // "payment complete" step or what staff already typed.
+  const wasOpenRef = React.useRef(false);
   useEffect(() => {
-    if (isOpen) {
+    const opening = isOpen && !wasOpenRef.current;
+    wasOpenRef.current = isOpen;
+    if (opening) {
       setAmount(remaining > 0 ? remaining.toFixed(2) : "");
       setTipAmount("");
       setNote("");
@@ -199,6 +218,12 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
       setSettledSuccess(false);
     }
   }, [isOpen, remaining]);
+
+  const showSettledStep = isOpen && settledSuccess;
+  useEffect(() => {
+    onSettledStepChange?.(showSettledStep);
+    return () => onSettledStepChange?.(false);
+  }, [showSettledStep, onSettledStepChange]);
 
   // Cash recording requires a known open drawer. Unknown (null) stays blocked
   // until GET /current resolves; a lookup failure is an explicit error, not
@@ -343,13 +368,19 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
         toast.success(tString("recordPayment.toasts.recorded"));
         onPaymentRecorded();
         void refresh();
-        if (settles && (onPrintReceipt || onRequestCloseBill)) {
+        if (settles && onPrintReceipt) {
           setSettledSuccess(true); // keep the modal open on the settled step
         } else {
           onClose();
         }
       } else {
-        toast.error(response.message || tString("recordPayment.errors.failed"));
+        toast.error(
+          translatedErrorOr(
+            response.error,
+            locale,
+            tString("recordPayment.errors.failed"),
+          ),
+        );
       }
     } catch {
       toast.error(tString("recordPayment.errors.failed"));
@@ -382,7 +413,13 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
         onPaymentRecorded();
         void refresh();
       } else {
-        toast.error(response.message || tString("recordPayment.errors.failed"));
+        toast.error(
+          translatedErrorOr(
+            response.error,
+            locale,
+            tString("recordPayment.errors.failed"),
+          ),
+        );
       }
     } catch {
       toast.error(tString("recordPayment.errors.failed"));
@@ -411,6 +448,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
 
   if (
     !isPayable &&
+    !showSettledStep &&
     confirmedLedger.length === 0 &&
     pendingPayments.length === 0
   ) {
@@ -459,7 +497,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                   billId={billId}
                   remainingAmount={remaining}
                   currency={currency}
-                  canCharge={canRecordPayment}
+                  canCharge={canRecordPayment && canChargeMercadoPago}
                   onPaymentSettled={onPaymentRecorded}
                   compact={compact}
                 />
@@ -468,7 +506,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                   billId={billId}
                   remainingAmount={remaining}
                   currency={currency}
-                  canCharge={canRecordPayment}
+                  canCharge={canRecordPayment && canChargeMercadoPago}
                   onPaymentSettled={onPaymentRecorded}
                   compact={compact}
                 />
@@ -477,6 +515,17 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
           </div>
         ) : null}
       </div>
+
+      {loadError && !paymentBreakdown ? (
+        <PanelFailure
+          className="mb-4"
+          title={tString("recordPayment.loadError.title")}
+          message={tString("recordPayment.loadError.message")}
+          retryLabel={tString("recordPayment.loadError.retry")}
+          onRetry={refresh}
+          isRetrying={isRefreshing}
+        />
+      ) : null}
 
       {pendingPayments.length > 0 ? (
         <div className="mb-4 space-y-2">
@@ -659,19 +708,6 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                       {tString("recordPayment.settled.print")}
                     </Button>
                   ) : null}
-                  {onRequestCloseBill ? (
-                    <Button
-                      variant="flat"
-                      className="bg-amber-100 font-medium text-amber-800"
-                      onPress={() => {
-                        setSettledSuccess(false);
-                        onClose();
-                        onRequestCloseBill();
-                      }}
-                    >
-                      {tString("recordPayment.settled.closeBill")}
-                    </Button>
-                  ) : null}
                   <Button
                     variant="light"
                     onPress={() => {
@@ -738,7 +774,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                   data-testid="record-payment-tip"
                 />
 
-                <Select
+                <LabelledSelect
                   label={tString("recordPayment.modal.method")}
                   selectedKeys={[String(selectedMethod)]}
                   data-testid="record-payment-method"
@@ -771,7 +807,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                       </SelectItem>
                     );
                   })}
-                </Select>
+                </LabelledSelect>
 
                 {cashSessionLookupFailed && cashSelected ? (
                   <div

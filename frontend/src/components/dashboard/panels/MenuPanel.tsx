@@ -8,7 +8,7 @@ import {
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
 import { Select, SelectItem } from "@nextui-org/react";
-import { TrendingDown, Package } from "lucide-react";
+import { Package } from "lucide-react";
 import { analyticsApi, ItemStats } from "@/api/analytics";
 import { getBusiness } from "@/api/business";
 import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
@@ -17,6 +17,7 @@ import PeriodTabs from "@/components/business/shared/PeriodTabs";
 import { MetricStat } from "@/components/dashboard/charts/MetricStat";
 import { RankedBarList } from "@/components/dashboard/charts/RankedBarList";
 import { ANALYTICS_BAR_HUE } from "@/components/dashboard/charts/analyticsTheme";
+import PanelLoadError from "./PanelLoadError";
 
 interface MenuPanelProps {
   businessId: string;
@@ -211,14 +212,17 @@ export default function MenuPanel({
 
   if (error) {
     return (
-      <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-        <div className="flex items-center gap-3">
-          <TrendingDown className="w-5 h-5 text-red-600 flex-shrink-0" />
-          <p className="text-red-800 font-medium">
-            {tString("error")}: {error}
-          </p>
-        </div>
-      </div>
+      <PanelLoadError
+        title={tString("title")}
+        subtitle={tString("subtitle")}
+        periods={periods}
+        period={period}
+        onPeriodChange={setPeriod}
+        periodLabel={tString("period")}
+        errorTitle={tString("error")}
+        message={error}
+        onRetry={() => void fetchItemAnalytics()}
+      />
     );
   }
 

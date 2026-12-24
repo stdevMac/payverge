@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useMemo, useState } from "react";
+import toast from "react-hot-toast";
 import type { Locale } from "@/i18n/localeRegistry";
 import type {
   LedgerActorStaff,
@@ -21,6 +22,7 @@ import {
 import { AnimatedNumberText } from "../premium";
 import DetailDrawer from "../shared/DetailDrawer";
 import ConfirmationModal from "../modals/ConfirmationModal";
+import { accountingActionError, isPeriodLockedError } from "./periodLockErrors";
 import StatusBadge, { type StatusTone } from "./StatusBadge";
 import { accountingPrimaryButtonClass } from "./accountingShared";
 
@@ -142,12 +144,28 @@ export default function PayrollRunDetailDrawer({
     const id = run.id;
     setPendingAction(null);
 
+    const copy = {
+      markPaid: [t("payroll.feedback.markedPaid"), t("errors.markPaid")],
+      void: [
+        t("payroll.feedback.voided"),
+        t("payroll.feedback.voidFailed"),
+      ],
+      delete: [
+        t("payroll.feedback.deleted"),
+        t("payroll.feedback.deleteFailed"),
+      ],
+    }[action];
     const callbacks = {
-      onSuccess: () => onClose(),
-      // Keep the destructive action available after a transient failure. The
-      // shared API layer surfaces the error toast; restoring confirmation gives
-      // the operator an explicit retry without closing or losing context.
-      onError: () => setPendingAction(action),
+      onSuccess: () => {
+        toast.success(copy[0]);
+        onClose();
+      },
+      onError: (err: unknown) => {
+        toast.error(accountingActionError(err, locale, t, copy[1]));
+        // A closed period refuses every retry; anything else keeps the
+        // confirmation open so the operator can try again.
+        if (!isPeriodLockedError(err)) setPendingAction(action);
+      },
     };
     if (action === "markPaid") {
       markPaidMutation.mutate(id, callbacks);
@@ -165,6 +183,8 @@ export default function PayrollRunDetailDrawer({
     voidMutation,
     deleteMutation,
     onClose,
+    locale,
+    t,
   ]);
 
   const confirmCopy = useMemo(() => {
@@ -334,7 +354,12 @@ function PayrollRunDetailBody({
       </div>
 
       {/* Line items mini-table */}
-      <div className="overflow-x-auto rounded-2xl border border-warm-200/80 bg-white shadow-sm shadow-warm-900/5">
+      <div
+        role="region"
+        aria-label={t("payrollDetail.title")}
+        tabIndex={0}
+        className="overflow-x-auto rounded-2xl border border-warm-200/80 bg-white shadow-sm shadow-warm-900/5"
+      >
         <table className="min-w-full divide-y divide-warm-200/80 text-sm">
           <thead>
             <tr className="bg-warm-50/70 text-left text-xs font-semibold uppercase tracking-[0.16em] text-ink-500">

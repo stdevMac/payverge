@@ -79,7 +79,8 @@ export function TrendChart({ points, formatValue = (n) => String(n), height = 22
   };
   return (
     <div style={{ height }} role="img" aria-label={ariaLabel}>
-      <Line data={data} options={trendLineOptions(formatValue)} />
+      {/* The wrapper is the named image; react-chartjs-2 would add a second, unnamed one. */}
+      <Line role="presentation" data={data} options={trendLineOptions(formatValue)} />
     </div>
   );
 }

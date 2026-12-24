@@ -68,6 +68,10 @@ interface CategoryCardProps {
     inventoryStatuses?: Record<string, InventoryMenuItemStatus>;
     /** L3-7: false while viewing a translated language — mutate actions disabled. */
     canMutate?: boolean;
+    /** menu:items: add, edit, delete and 86 dishes. */
+    canEditItems?: boolean;
+    /** menu:categories: edit and delete the category. */
+    canEditCategories?: boolean;
     /**
      * L3-41: native name of the language to switch to for edits, interpolated
      * into the `translatedEditBlocked` tooltip template.
@@ -92,6 +96,8 @@ export function CategoryCard({
     menu,
     inventoryStatuses = {},
     canMutate = true,
+    canEditItems = true,
+    canEditCategories = true,
     editLanguageName,
 }: CategoryCardProps) {
     // Collapsible body (§3.7 fix 9): a large menu no longer renders every item of
@@ -147,6 +153,7 @@ export function CategoryCard({
                             className={`w-4 h-4 transition-transform ${collapsed ? "-rotate-90" : ""}`}
                         />
                     </button>
+                    {canEditItems ? (
                     <button
                         type="button"
                         onClick={(e) => {
@@ -161,6 +168,9 @@ export function CategoryCard({
                         <Plus className="w-3.5 h-3.5" />
                         {tString("buttons.addItem")}
                     </button>
+                    ) : null}
+                    {canEditCategories ? (
+                    <>
                     <button
                         type="button"
                         onClick={(e) => {
@@ -209,6 +219,8 @@ export function CategoryCard({
                             </DropdownItem>
                         </DropdownMenu>
                     </Dropdown>
+                    </>
+                    ) : null}
                 </div>
             </header>
 
@@ -221,6 +233,7 @@ export function CategoryCard({
                     <p className="mx-auto mb-4 max-w-sm text-sm text-ink-600">
                         {tString("noItems")}
                     </p>
+                    {canEditItems ? (
                     <button
                         type="button"
                         onClick={(e) => {
@@ -235,6 +248,7 @@ export function CategoryCard({
                         <Plus className="w-3.5 h-3.5" />
                         {tString("buttons.addItem")}
                     </button>
+                    ) : null}
                 </div>
             ) : isDraggable && viewMode === "list" ? (
                 <div className="space-y-2">
@@ -294,6 +308,7 @@ export function CategoryCard({
                                             liveMenuItems,
                                         )}
                                         canMutate={canMutate}
+                                        canEditItems={canEditItems}
                                         editLanguageName={editLanguageName}
                                     />
                                 </SortableItemWrapper>
@@ -327,6 +342,7 @@ export function CategoryCard({
                                     liveMenuItems,
                                 )}
                                 canMutate={canMutate}
+                                canEditItems={canEditItems}
                                 editLanguageName={editLanguageName}
                             />
                         );
@@ -367,6 +383,7 @@ export function CategoryCard({
                                     liveMenuItems,
                                 )}
                                 canMutate={canMutate}
+                                canEditItems={canEditItems}
                                 editLanguageName={editLanguageName}
                             />
                         );

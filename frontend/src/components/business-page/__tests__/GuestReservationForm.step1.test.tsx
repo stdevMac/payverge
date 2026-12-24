@@ -112,12 +112,12 @@ describe("GuestReservationForm — party/date regression locks", () => {
     expect(screen.getAllByText("Reserve Your Table")).toHaveLength(1);
   });
 
-  it("associates the visible party-size label with the Select trigger", async () => {
+  it("names the party-size Select with its value and visible label", async () => {
     const { container } = await renderForm();
     const selectTrigger = container.querySelector("[data-slot='trigger']");
 
     expect(selectTrigger).not.toBeNull();
-    expect(selectTrigger).toHaveAccessibleName("Party Size");
+    expect(selectTrigger).toHaveAccessibleName("2 Guests Party Size");
   });
 
   it("does not emit the React Aria missing-label warning", async () => {

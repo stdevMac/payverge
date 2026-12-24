@@ -10,6 +10,9 @@ import { render, screen, waitFor } from "@testing-library/react";
 
 const mockGetMenuEngineering = jest.fn();
 
+jest.mock("@/providers/HybridAuthProvider", () => ({
+  useAuth: () => ({ isStaffUser: false }),
+}));
 jest.mock("react-hot-toast", () => ({
   __esModule: true,
   default: Object.assign(jest.fn(), {
@@ -122,8 +125,6 @@ jest.mock("../hooks/useMenuMutations", () => ({
     setItemImages: jest.fn(),
     itemAvailable: true,
     setItemAvailable: jest.fn(),
-    itemSortOrder: 0,
-    setItemSortOrder: jest.fn(),
     itemOptions: [],
     setItemOptions: jest.fn(),
     itemAllergens: [],

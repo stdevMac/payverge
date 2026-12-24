@@ -11,12 +11,12 @@ import {
   ModalContent,
   ModalFooter,
   ModalHeader,
-  Select,
   SelectItem,
   Spinner,
   Switch,
   useDisclosure,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { CheckCircle2, ClipboardList, Play, Plus, X } from "lucide-react";
 import {
   checklistsApi,
@@ -184,7 +184,7 @@ export default function ChecklistTemplateComposer({ businessId }: { businessId: 
           value={name}
           onValueChange={setName}
         />
-        <Select
+        <LabelledSelect
           label={t("kind")}
           selectedKeys={[kind]}
           onChange={(e) => setKind(e.target.value as ChecklistKind)}
@@ -199,7 +199,7 @@ export default function ChecklistTemplateComposer({ businessId }: { businessId: 
               {t(`kinds.${k}`)}
             </SelectItem>
           ))}
-        </Select>
+        </LabelledSelect>
 
         <div className="space-y-2">
           {items.map((it, idx) => (

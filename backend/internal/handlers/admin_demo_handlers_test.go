@@ -19,9 +19,11 @@ type fakeAdminDemoService struct {
 	resetAdmin    uint
 
 	summary *demosvc.Summary
+	ctxErr  error
 }
 
-func (f *fakeAdminDemoService) SummaryForAdmin(_ context.Context, adminUserID uint, ensure bool) (*demosvc.Summary, error) {
+func (f *fakeAdminDemoService) SummaryForAdmin(ctx context.Context, adminUserID uint, ensure bool) (*demosvc.Summary, error) {
+	f.ctxErr = ctx.Err()
 	f.summaryAdmin = adminUserID
 	f.summaryEnsure = ensure
 	return f.summary, nil
@@ -109,4 +111,24 @@ func demoHandlerSummary(adminID uint) *demosvc.Summary {
 			},
 		},
 	}
+}
+
+// An admin who leaves the page while the demo is being created must not cancel it.
+func TestAdminDemoCreationOutlivesTheRequest(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	fake := &fakeAdminDemoService{summary: demoHandlerSummary(42)}
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("user_id", uint(42))
+		c.Next()
+	})
+	router.GET("/admin/demo", NewAdminDemoHandler(fake).Get)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest(http.MethodGet, "/admin/demo", nil).WithContext(ctx)
+	router.ServeHTTP(httptest.NewRecorder(), req)
+
+	require.True(t, fake.summaryEnsure)
+	require.NoError(t, fake.ctxErr)
 }

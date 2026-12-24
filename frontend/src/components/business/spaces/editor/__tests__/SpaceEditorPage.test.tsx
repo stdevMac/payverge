@@ -186,6 +186,25 @@ describe("SpaceEditorPage", () => {
     expect(mockPutDraft).not.toHaveBeenCalled();
   });
 
+  it("offers table shapes only to a role that can create tables", async () => {
+    const { rerender } = render(
+      <SpaceEditorPage businessId={1} spaceId={7} onClose={jest.fn()} />,
+    );
+    await screen.findByTestId("space-editor-page");
+    expect(screen.getByTestId("palette-table-square")).toBeInTheDocument();
+
+    rerender(
+      <SpaceEditorPage
+        businessId={1}
+        spaceId={7}
+        onClose={jest.fn()}
+        canCreateTables={false}
+      />,
+    );
+    expect(document.querySelector("[data-testid^='palette-table-']")).toBeNull();
+    expect(screen.getByTestId("palette-region")).toBeInTheDocument();
+  });
+
   it("opens publish confirmation and publishes on confirm", async () => {
     render(
       <SpaceEditorPage businessId={1} spaceId={7} onClose={jest.fn()} />,

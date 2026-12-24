@@ -7,6 +7,7 @@ import { useToast } from "@/contexts/ToastContext";
 import { recognitionApi, type ShoutoutVisibility } from "@/api/engagement";
 import { getBusinessStaff } from "@/api/staff";
 import { queryKeys } from "@/api/queryKeys";
+import StaffLoadError from "./StaffLoadError";
 import ShoutoutsFeed, { type ShoutoutsFeedLabels, type ShoutoutTeammate } from "./ShoutoutsFeed";
 
 // Data container for the staff "More → Recognition" surface. Mounts only when the
@@ -105,8 +106,16 @@ export default function ShoutoutsContainer({
       nameById={nameById}
       labels={labels}
       loading={feedQuery.isLoading}
+      loadError={
+        feedQuery.isError && !feedQuery.data ? (
+          <StaffLoadError
+            onRetry={() => void feedQuery.refetch()}
+            retrying={feedQuery.isFetching}
+          />
+        ) : null
+      }
       sending={sendMutation.isPending}
-      onSend={(input) => sendMutation.mutate(input)}
+      onSend={(input) => sendMutation.mutateAsync(input)}
     />
   );
 }

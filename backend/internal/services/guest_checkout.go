@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
-	"github.com/stdevmac/payverge/backend/internal/money"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -174,7 +173,7 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 			return &ItemNotOrderableError{Items: blocked}
 		}
 
-		priced, err := ApplyPromotionsToOrder(categories, bundles, offers, input.Items)
+		priced, err := ApplyPromotionsToOrderInCurrency(categories, bundles, offers, input.Items, business.DefaultCurrency)
 		if err != nil {
 			return err
 		}
@@ -190,7 +189,7 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 			return &ItemNotOrderableError{Items: blocked}
 		}
 		quote := quoteFromPromotionResult(priced)
-		applySettlementRates(&quote, business.TaxRate, business.ServiceFeeRate, 0)
+		applySettlementRates(&quote, business.TaxRate, business.ServiceFeeRate, 0, business.DefaultCurrency)
 		quoteSnapshot, err := marshalOrderQuoteSnapshot(quote)
 		if err != nil {
 			return err
@@ -217,15 +216,18 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 		if bill.Subtotal < 0 {
 			bill.Subtotal = 0
 		}
-		bill.TaxAmount = money.PercentageCents(bill.Subtotal, business.TaxRate)
-		bill.ServiceFeeAmount = money.PercentageCents(bill.Subtotal, business.ServiceFeeRate)
-		// Repricing must preserve an already-applied loyalty discount:
-		bill.TotalAmount = database.NetBillTotalCents(
-			bill.Subtotal+bill.TaxAmount+bill.ServiceFeeAmount,
-			bill.LoyaltyDiscountCents,
+		var grossTotal int64
+		bill.TaxAmount, bill.ServiceFeeAmount, grossTotal = BillTotalsCents(
+			bill.Subtotal, business.TaxRate, business.ServiceFeeRate, business.DefaultCurrency,
 		)
+		// Repricing must preserve an already-applied loyalty discount:
+		bill.TotalAmount = database.NetBillTotalCents(grossTotal, bill.LoyaltyDiscountCents)
 		bill.UpdatedAt = now
 		if err := database.UpdateBillTx(tx, &bill, allItems); err != nil {
+			return err
+		}
+		// A lower tax or service rate can make the bill cost less than is paid.
+		if err := database.SettleCoveredBillTx(tx, &bill); err != nil {
 			return err
 		}
 		if notifyTelegram {
@@ -410,15 +412,15 @@ func loadGuestCheckoutReplayTx(tx *gorm.DB, table *database.Table, clientRequest
 	if snapshot, ok := orderQuoteFromSnapshot(order.QuoteSnapshot, quote); ok {
 		quote = snapshot
 	} else {
-		taxRate, serviceFeeRate := table.Business.TaxRate, table.Business.ServiceFeeRate
+		taxRate, serviceFeeRate, currency := table.Business.TaxRate, table.Business.ServiceFeeRate, table.Business.DefaultCurrency
 		if table.Business.ID == 0 {
 			var business database.Business
-			if err := tx.Select("id", "tax_rate", "service_fee_rate").First(&business, table.BusinessID).Error; err != nil {
+			if err := tx.Select("id", "tax_rate", "service_fee_rate", "default_currency").First(&business, table.BusinessID).Error; err != nil {
 				return GuestCheckoutResult{}, err
 			}
-			taxRate, serviceFeeRate = business.TaxRate, business.ServiceFeeRate
+			taxRate, serviceFeeRate, currency = business.TaxRate, business.ServiceFeeRate, business.DefaultCurrency
 		}
-		applySettlementRates(&quote, taxRate, serviceFeeRate, 0)
+		applySettlementRates(&quote, taxRate, serviceFeeRate, 0, currency)
 	}
 	return GuestCheckoutResult{
 		Bill: bill, Order: *order, Quote: quote, Replay: true,
@@ -578,7 +580,7 @@ func (s *GuestCheckoutService) quoteForBusiness(ctx context.Context, business *d
 				return NewOrderValidationError(OrderErrCodeItemNotFound, "menu item '%s' not found", unknown)
 			}
 		}
-		priced, err := ApplyPromotionsToOrder(categories, bundles, offers, items)
+		priced, err := ApplyPromotionsToOrderInCurrency(categories, bundles, offers, items, business.DefaultCurrency)
 		if err != nil {
 			return err
 		}
@@ -592,57 +594,27 @@ func (s *GuestCheckoutService) quoteForBusiness(ctx context.Context, business *d
 			return &ItemNotOrderableError{Items: blocked}
 		}
 		quote := quoteFromPromotionResult(priced)
-		applySettlementRates(&quote, business.TaxRate, business.ServiceFeeRate, 0)
+		applySettlementRates(&quote, business.TaxRate, business.ServiceFeeRate, 0, business.DefaultCurrency)
 		result = OrderQuoteProjection{Quote: quote, Orderability: projection}
 		return nil
 	})
 	return result, err
 }
 
-// BusinessOpenAt evaluates today's configured operating window in the
-// business timezone. No configured row means no hours-based restriction.
-func BusinessOpenAt(tx *gorm.DB, business *database.Business, now time.Time) bool {
-	if tx == nil || business == nil {
-		return false
-	}
-	loc, err := time.LoadLocation(strings.TrimSpace(business.Timezone))
-	if err != nil {
-		loc = time.UTC
-	}
-	localNow := now.In(loc)
-	var hours database.BusinessOperatingHours
-	err = tx.Where("business_id = ? AND day_of_week = ?", business.ID, int(localNow.Weekday())).First(&hours).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) || (err != nil && strings.Contains(strings.ToLower(err.Error()), "no such table")) {
-		return true
-	}
-	if err != nil || hours.IsClosed {
-		return false
-	}
-	openClock, openErr := time.Parse("15:04", strings.TrimSpace(hours.OpenTime))
-	closeClock, closeErr := time.Parse("15:04", strings.TrimSpace(hours.CloseTime))
-	if openErr != nil || closeErr != nil {
-		return false
-	}
-	minute := localNow.Hour()*60 + localNow.Minute()
-	openMinute := openClock.Hour()*60 + openClock.Minute()
-	closeMinute := closeClock.Hour()*60 + closeClock.Minute()
-	if closeMinute <= openMinute {
-		return minute >= openMinute || minute < closeMinute
-	}
-	return minute >= openMinute && minute < closeMinute
-}
-
 func (s *GuestCheckoutService) resolveCheckoutBill(tx *gorm.DB, business *database.Business, table *database.Table, billID *uint) (database.Bill, []database.BillItem, error) {
 	if billID == nil {
 		// A guest may retry from another tab/device without the locally cached
 		// bill ID. The locked table row makes this lookup/create atomic and keeps
-		// the invariant at one active bill per table.
+		// the invariant at one active bill per table. The bill row itself must be
+		// locked too: payments, approvals, voids and loyalty lock only the bill,
+		// and the totals written below come from this read. Postgres re-checks the
+		// status after waiting, so a bill settled meanwhile is not returned.
 		var active database.Bill
-		err := tx.Where("table_id = ? AND business_id = ? AND status IN ?", table.ID, business.ID, database.ActiveBillStatuses()).
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("table_id = ? AND business_id = ? AND status IN ?", table.ID, business.ID, database.ActiveBillStatuses()).
 			Order("created_at DESC, id DESC").First(&active).Error
 		if err == nil {
-			if active.Status != database.BillStatusOpen {
-				return database.Bill{}, nil, fmt.Errorf("bill is not open")
+			if err := requireBillTakesGuestOrder(tx, active); err != nil {
+				return database.Bill{}, nil, err
 			}
 			items, loadErr := loadCheckoutBillItems(tx, active)
 			return active, items, loadErr
@@ -663,11 +635,33 @@ func (s *GuestCheckoutService) resolveCheckoutBill(tx *gorm.DB, business *databa
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND table_id = ? AND business_id = ?", *billID, table.ID, business.ID).First(&bill).Error; err != nil {
 		return database.Bill{}, nil, fmt.Errorf("bill not found for table: %w", err)
 	}
-	if bill.Status != database.BillStatusOpen {
-		return database.Bill{}, nil, fmt.Errorf("bill is not open")
+	if err := requireBillTakesGuestOrder(tx, bill); err != nil {
+		return database.Bill{}, nil, err
 	}
 	items, err := loadCheckoutBillItems(tx, bill)
 	return bill, items, err
+}
+
+// requireBillTakesGuestOrder lets guests order for as long as staff can: while
+// the bill is open or partly paid. The exception is a bill whose whole balance
+// is being paid at this moment. The guest who pays expects the bill to close,
+// and new items would leave a balance nobody agreed to. The caller holds the
+// bill row lock.
+func requireBillTakesGuestOrder(tx *gorm.DB, bill database.Bill) error {
+	if bill.Status != database.BillStatusOpen && bill.Status != database.BillStatusPartial {
+		return fmt.Errorf("bill is not open")
+	}
+	paying, err := database.FullBalancePaymentInProgressTx(tx, bill, time.Now())
+	if err != nil {
+		return err
+	}
+	if paying {
+		return NewOrderValidationError(
+			OrderErrCodeBillPaymentInProgress,
+			"This bill is being paid right now, so the order was not placed",
+		)
+	}
+	return nil
 }
 
 func loadCheckoutBillItems(tx *gorm.DB, bill database.Bill) ([]database.BillItem, error) {
@@ -683,6 +677,8 @@ func loadCheckoutBillItems(tx *gorm.DB, bill database.Bill) ([]database.BillItem
 			return nil, err
 		}
 	}
+	// The caller writes these lines back as the bill's snapshot.
+	database.MergeBillItemSnapshotMetadata(items, bill.Items)
 	return items, nil
 }
 
@@ -714,7 +710,7 @@ func quoteFromPromotionResult(result PromotionResult) Quote {
 		Lines:         make([]QuotedLine, 0, len(result.Lines)),
 	}
 	quote.TotalCents = quote.SubtotalCents - quote.DiscountCents
-	applySettlementRates(&quote, 0, 0, 0)
+	applySettlementRates(&quote, 0, 0, 0, "")
 	for _, line := range result.Lines {
 		quote.Lines = append(quote.Lines, QuotedLine{Key: line.MenuItemID, LineType: normalizeItemType(line.ItemType), UnitPriceCents: majorToMinor(line.Price), Quantity: line.Quantity, SubtotalCents: majorToMinor(line.Subtotal)})
 	}

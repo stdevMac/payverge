@@ -29,6 +29,27 @@ describe("useBrowserPrintStation", () => {
     expect(window.localStorage.getItem("payverge_print_station:42")).toBeNull();
   });
 
+  it("starts a station stopped from the tray again, but not one stopped in settings", () => {
+    const { result } = renderHook(() => useBrowserPrintStation(42));
+    act(() => result.current.selectPrinter(7));
+    act(() => result.current.pauseStation());
+    expect(result.current.printerId).toBeNull();
+    expect(result.current.stoppedPrinterId).toBe(7);
+
+    act(() => result.current.resumeStation());
+    expect(result.current.printerId).toBe(7);
+    expect(result.current.stoppedPrinterId).toBeNull();
+
+    act(() => result.current.stopStation());
+    expect(result.current.stoppedPrinterId).toBeNull();
+
+    // Dismissing the stopped notice uses stopStation as well.
+    act(() => result.current.selectPrinter(7));
+    act(() => result.current.pauseStation());
+    act(() => result.current.stopStation());
+    expect(result.current.stoppedPrinterId).toBeNull();
+  });
+
   it("treats a throwing localStorage as no armed station instead of crashing (O6)", () => {
     // Privacy modes / blocked site data make the storage accessors themselves
     // throw SecurityError. Since RecentPrintJobs now consumes this hook, an

@@ -6,7 +6,7 @@
 # 2026. That is accepted deliberately: it is the line with a clean Alpine base,
 # and it becomes LTS within weeks. .nvmrc (and so CI) uses the same 26.x, so
 # builds and tests run on what ships.
-FROM node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS deps
+FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS deps
 
 # Install dependencies only when needed
 WORKDIR /app
@@ -31,7 +31,7 @@ RUN --mount=type=cache,target=/root/.npm \
     npm cache clean --force
 
 # Builder stage
-FROM node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS builder
+FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS builder
 
 # Add build arguments
 ARG NODE_ENV=production
@@ -125,7 +125,7 @@ RUN --mount=type=secret,id=sentry_auth_token,required=false \
     npm run build
 
 # Production image
-FROM node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS runner
+FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS runner
 
 # Drop npm/npx. They're build-only and bundle their own copy of picomatch
 # (HIGH CVE) that isn't reachable at runtime but still shows up in any

@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import AlternativePaymentManager from "@/components/business/AlternativePaymentManager";
+import { StaffPermissionsProvider } from "@/contexts/StaffPermissionsContext";
+import { useAuth } from "@/providers/HybridAuthProvider";
 import { getBusiness } from "@/api/business";
 import { resolveNumericBusinessId } from "@/utils/resolveBusinessId";
 import { getRouteParam } from "@/utils/nextRouteParams";
@@ -39,6 +41,7 @@ export default function AlternativePaymentsPage() {
   const businessId = getRouteParam(params, "businessId");
   const billId = getRouteParam(params, "billId");
   const { locale } = useSimpleLocale();
+  const { isStaffUser, staffData } = useAuth();
   const [currency, setCurrency] = useState("USD");
   const [country, setCountry] = useState<string | null>(null);
 
@@ -140,6 +143,12 @@ export default function AlternativePaymentsPage() {
           {/* Alternative Payment Manager */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
             <div className="lg:col-span-2">
+              <StaffPermissionsProvider
+                businessId={String(staffData?.business_id ?? "")}
+                staffId={staffData?.id}
+                enabled={Boolean(isStaffUser && staffData?.id)}
+                isStaff={isStaffUser}
+              >
               <AlternativePaymentManager
                 billId={billId}
                 currency={currency}
@@ -159,6 +168,7 @@ export default function AlternativePaymentsPage() {
                   }
                 }}
               />
+              </StaffPermissionsProvider>
             </div>
 
             {/* Sidebar with Instructions */}

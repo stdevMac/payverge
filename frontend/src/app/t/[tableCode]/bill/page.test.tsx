@@ -1,9 +1,12 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import toast from "react-hot-toast";
 
+const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({
   useParams: () => ({ tableCode: "T1" }),
+  useRouter: () => ({ push: mockPush }),
 }));
 
 jest.mock("next/dynamic", () => {
@@ -33,8 +36,16 @@ jest.mock("@nextui-org/react", () => ({
     <div>{children}</div>
   ),
   Spinner: () => <div>spinner</div>,
-  Button: ({ children }: { children: React.ReactNode }) => (
-    <button type="button">{children}</button>
+  Button: ({
+    children,
+    onPress,
+  }: {
+    children: React.ReactNode;
+    onPress?: () => void;
+  }) => (
+    <button type="button" onClick={() => onPress?.()}>
+      {children}
+    </button>
   ),
   Image: ({ alt }: { alt: string }) => <div aria-label={alt} role="img" />,
 }));
@@ -66,12 +77,15 @@ jest.mock("../../../../components/receipt/ReceiptGenerator", () => {
 
   return MockReceiptGenerator;
 });
+let mockConfirmedSplitShareId: number | undefined = 42;
 jest.mock("../../../../components/payment/PaymentStatusChecker", () => {
   const MockPaymentStatusChecker = ({
     paymentId,
     onPaymentConfirmed,
+    onNotPaid,
   }: {
     paymentId: string;
+    onNotPaid?: () => void;
     onPaymentConfirmed?: (paymentDetails: {
       totalPaid: number;
       tipAmount: number;
@@ -82,6 +96,7 @@ jest.mock("../../../../components/payment/PaymentStatusChecker", () => {
   }) => (
     <div data-testid="payment-status-checker">
       <span>{paymentId}</span>
+      <button onClick={onNotPaid}>report not paid</button>
       <button
         type="button"
         onClick={() =>
@@ -90,11 +105,24 @@ jest.mock("../../../../components/payment/PaymentStatusChecker", () => {
             tipAmount: 1,
             paymentMethod: "paypal",
             transactionId: paymentId,
-            splitShareId: 42,
+            splitShareId: mockConfirmedSplitShareId,
           })
         }
       >
         confirm split share
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          onPaymentConfirmed?.({
+            totalPaid: 12.5,
+            tipAmount: 1,
+            paymentMethod: "paypal",
+            transactionId: paymentId,
+          })
+        }
+      >
+        confirm full bill
       </button>
     </div>
   );
@@ -160,8 +188,14 @@ jest.mock("../../../../api/splitting", () => ({
   },
 }));
 
+let mockActiveBillChange: ((hasActiveBill: boolean) => void) | undefined;
 jest.mock("@/hooks/useGuestBillSync", () => ({
-  useGuestBillSync: () => ({ refresh: jest.fn(), connected: false }),
+  useGuestBillSync: (options: {
+    onActiveBillChange: (hasActiveBill: boolean) => void;
+  }) => {
+    mockActiveBillChange = options.onActiveBillChange;
+    return { refresh: jest.fn(), connected: false };
+  },
 }));
 
 const { default: GuestBillPage } = require("./page");
@@ -311,20 +345,148 @@ describe("GuestBillPage", () => {
     expect(sessionStorage.getItem("payverge_payment")).toBeNull();
   });
 
-  it("resumes payment status check using legacy bill_number query as one-release fallback", async () => {
+  it("matches the stored payment even when an old link still names the bill number", async () => {
+    sessionStorage.setItem(
+      "payverge_payment",
+      JSON.stringify({
+        billToken: "B42-opaque",
+        paymentId: "pay_1",
+        method: "paypal",
+        splitShareId: 42,
+      }),
+    );
     window.history.replaceState(
       {},
       "",
-      "/t/T1/bill?payment_id=pay_legacy&payment_method=paypal&bill_number=legacy-token-or-number",
+      "/t/T1/bill?payment=cancelled&method=paypal&bill_number=B-1001",
     );
 
     render(<GuestBillPage />);
 
     await waitFor(() => {
-      expect(screen.getByTestId("payment-status-checker")).toHaveTextContent(
-        "pay_legacy",
-      );
+      expect(SplittingAPI.releaseHeldShare).toHaveBeenCalledWith("B42-opaque", 42);
     });
+  });
+
+  it("tells the guest a failed payment did not go through and frees their share", async () => {
+    const error = jest.spyOn(toast, "error").mockReturnValue("id");
+    sessionStorage.setItem(
+      "payverge_payment",
+      JSON.stringify({
+        billToken: "B42-opaque",
+        paymentId: "pay_failed",
+        method: "paypal",
+        splitShareId: 42,
+      }),
+    );
+    window.history.replaceState(
+      {},
+      "",
+      "/t/T1/bill?payment=failed&method=paypal&bill_token=B42-opaque",
+    );
+
+    render(<GuestBillPage />);
+
+    await waitFor(() => {
+      expect(SplittingAPI.releaseHeldShare).toHaveBeenCalledWith("B42-opaque", 42);
+    });
+    expect(error).toHaveBeenCalledWith("payment.errors.billNotPayable");
+    expect(sessionStorage.getItem("payverge_payment")).toBeNull();
+    expect(screen.queryByTestId("payment-status-checker")).toBeNull();
+    error.mockRestore();
+  });
+
+  it.each([
+    ["failed", "split_not_open"],
+    ["cancelled", "split_not_open"],
+    ["failed", "split_share_conflict"],
+  ])(
+    "adds no error when a %s payment left no share to release (%s)",
+    async (status, code) => {
+      const error = jest.spyOn(toast, "error").mockReturnValue("id");
+      (SplittingAPI.releaseHeldShare as jest.Mock).mockRejectedValueOnce(
+        Object.assign(new Error("refused"), {
+          response: { status: 400, data: { code, error: "refused" } },
+        }),
+      );
+      sessionStorage.setItem(
+        "payverge_payment",
+        JSON.stringify({
+          billToken: "B42-opaque",
+          paymentId: "pay_c",
+          method: "paypal",
+          splitShareId: 42,
+        }),
+      );
+      window.history.replaceState(
+        {},
+        "",
+        `/t/T1/bill?payment=${status}&method=paypal&bill_token=B42-opaque`,
+      );
+
+      render(<GuestBillPage />);
+
+      // Mount, plus the reload that runs after the release settled.
+      const loads = status === "failed" ? 3 : 2;
+      await waitFor(() => {
+        expect(
+          (getOpenBillByTableCode as jest.Mock).mock.calls.length,
+        ).toBeGreaterThanOrEqual(loads);
+      });
+      expect(SplittingAPI.releaseHeldShare).toHaveBeenCalledTimes(1);
+      expect(error).not.toHaveBeenCalledWith("bill.splitReleaseFailed");
+      jest.restoreAllMocks();
+    },
+  );
+
+  it("says so when the cancelled share could not be released", async () => {
+    const error = jest.spyOn(toast, "error").mockReturnValue("id");
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    (SplittingAPI.releaseHeldShare as jest.Mock).mockRejectedValueOnce(
+      new Error("offline"),
+    );
+    sessionStorage.setItem(
+      "payverge_payment",
+      JSON.stringify({
+        billToken: "B42-opaque",
+        paymentId: "pay_c",
+        method: "paypal",
+        splitShareId: 42,
+      }),
+    );
+    window.history.replaceState(
+      {},
+      "",
+      "/t/T1/bill?payment=cancelled&method=paypal&bill_token=B42-opaque",
+    );
+
+    render(<GuestBillPage />);
+
+    await waitFor(() => {
+      expect(error).toHaveBeenCalledWith("bill.splitReleaseFailed");
+    });
+    await waitFor(() => {
+      expect(
+        (getOpenBillByTableCode as jest.Mock).mock.calls.length,
+      ).toBeGreaterThan(1);
+    });
+    jest.restoreAllMocks();
+  });
+
+  it("confirms the payment even when its receipt cannot be loaded", async () => {
+    const success = jest.spyOn(toast, "success").mockReturnValue("id");
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    (getBillByNumber as jest.Mock).mockReset();
+    (getBillByNumber as jest.Mock).mockRejectedValue(new Error("offline"));
+
+    render(<GuestBillPage />);
+    fireEvent.click(await screen.findByText("confirm full bill"));
+
+    await waitFor(() => expect(success).toHaveBeenCalledTimes(1));
+    expect(success.mock.calls[0][0]).toContain("payment.paymentSuccess");
+    expect(success.mock.calls[0][0]).toContain("12.50");
+    expect(getBillByNumber).toHaveBeenCalledTimes(2);
+    jest.restoreAllMocks();
   });
 });
 
@@ -522,4 +684,319 @@ describe("GuestBillPage 429 cooldown (REV-4)", () => {
     },
     20000,
   );
+});
+
+describe("GuestBillPage after a redirected split-share payment", () => {
+  const openBill = {
+    bill: {
+      bill_number: "B42-opaque",
+      status: "partial",
+      total_amount: 50,
+      paid_amount: 37.5,
+    },
+    items: [],
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    sessionStorage.setItem(
+      "payverge_payment",
+      JSON.stringify({
+        billToken: "B42-opaque",
+        paymentId: "pay_split",
+        method: "paypal",
+      }),
+    );
+    window.history.replaceState(
+      {},
+      "",
+      "/t/T1/bill?payment=success&method=paypal&bill_token=B42-opaque",
+    );
+    (getTableByCode as jest.Mock).mockResolvedValue({
+      table: { id: 3, business_id: 42, name: "Table 1" },
+      business: { id: 42, name: "Cafe" },
+      categories: [],
+    });
+    (getBusinessByTableCode as jest.Mock).mockResolvedValue({
+      business: { id: 42, name: "Cafe", default_currency: "USD", display_currency: "USD" },
+      trustpilot_enabled: false,
+    });
+    (getOpenBillByTableCode as jest.Mock).mockResolvedValue(openBill);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it("confirms the paid share with its amount", async () => {
+    const success = jest.spyOn(toast, "success").mockReturnValue("id");
+    render(<GuestBillPage />);
+    fireEvent.click(await screen.findByText("confirm split share"));
+
+    await waitFor(() => expect(success).toHaveBeenCalledTimes(1));
+    expect(success.mock.calls[0][0]).toContain("bill.splitShareSettled");
+    expect(success.mock.calls[0][0]).toContain("12.50");
+    expect(await screen.findByTestId("guest-bill")).toBeInTheDocument();
+  });
+
+  it("shows the thank-you page when the share closed the bill", async () => {
+    (getBillByNumber as jest.Mock).mockResolvedValue({
+      bill: { ...openBill.bill, status: "paid", paid_amount: 50 },
+      items: [],
+    });
+    render(<GuestBillPage />);
+    await screen.findByTestId("guest-bill");
+
+    (getOpenBillByTableCode as jest.Mock).mockResolvedValue({ bill: null });
+    fireEvent.click(await screen.findByText("confirm split share"));
+
+    expect(await screen.findByText("bill.thankYouTitle")).toBeInTheDocument();
+    expect(getBillByNumber).toHaveBeenCalledWith("B42-opaque");
+    expect(screen.queryByText("bill.noActiveBill")).toBeNull();
+  });
+});
+
+describe("GuestBillPage when the bill lookup fails", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    sessionStorage.clear();
+    window.history.replaceState({}, "", "/t/T1/bill");
+    (getTableByCode as jest.Mock).mockResolvedValue({
+      table: { id: 3, business_id: 42, name: "Table 1" },
+      business: { id: 42, name: "Cafe" },
+      categories: [],
+    });
+    (getBusinessByTableCode as jest.Mock).mockResolvedValue({
+      business: { id: 42, name: "Cafe", default_currency: "USD", display_currency: "USD" },
+      trustpilot_enabled: false,
+    });
+  });
+
+  it("offers a retry instead of claiming there is no active bill", async () => {
+    (getOpenBillByTableCode as jest.Mock).mockRejectedValue(
+      Object.assign(new Error("boom"), { response: { status: 500 } }),
+    );
+    render(<GuestBillPage />);
+
+    expect(await screen.findByTestId("bill-load-failed")).toBeInTheDocument();
+    expect(screen.queryByText("bill.noActiveBill")).toBeNull();
+
+    (getOpenBillByTableCode as jest.Mock).mockResolvedValue({
+      bill: { bill_number: "B99", status: "open", total_amount: 20, paid_amount: 0 },
+      items: [],
+    });
+    fireEvent.click(screen.getByText("errors.tableNotFoundRetry"));
+    expect(await screen.findByTestId("guest-bill")).toBeInTheDocument();
+  });
+
+  describe("and the bill then closes", () => {
+    const bill = {
+      bill_number: "B99",
+      public_token: "tok-99",
+      status: "open",
+      total_amount: 20,
+      paid_amount: 0,
+    };
+
+    // A refresh fails while the bill is on screen: the bill stays.
+    async function renderWithFailedRefresh() {
+      (getOpenBillByTableCode as jest.Mock).mockResolvedValueOnce({
+        bill,
+        items: [],
+      });
+      render(<GuestBillPage />);
+      await screen.findByTestId("guest-bill");
+      (getOpenBillByTableCode as jest.Mock).mockRejectedValue(
+        Object.assign(new Error("boom"), { response: { status: 500 } }),
+      );
+      act(() => mockActiveBillChange?.(true));
+      await waitFor(() =>
+        expect(getOpenBillByTableCode).toHaveBeenCalledTimes(2),
+      );
+      await screen.findByTestId("guest-bill");
+    }
+
+    it("says there is no active bill once live sync confirms it", async () => {
+      await renderWithFailedRefresh();
+      (getBillByNumber as jest.Mock).mockResolvedValue({
+        bill: { ...bill, status: "cancelled" },
+        items: [],
+      });
+      act(() => mockActiveBillChange?.(false));
+
+      expect(await screen.findByText("bill.noActiveBill")).toBeInTheDocument();
+      expect(screen.queryByTestId("bill-load-failed")).toBeNull();
+    });
+
+    it("shows the receipt, then returns to the table, once staff settle it", async () => {
+      await renderWithFailedRefresh();
+      (getBillByNumber as jest.Mock).mockResolvedValue({
+        bill: { ...bill, status: "paid", paid_amount: 20 },
+        items: [],
+      });
+      act(() => mockActiveBillChange?.(false));
+      fireEvent.click(await screen.findByText("bill.backToTable"));
+
+      expect(mockPush).toHaveBeenCalledWith("/t/T1");
+      expect(screen.queryByTestId("bill-load-failed")).toBeNull();
+    });
+  });
+
+  it.each([
+    ["an online payment", undefined],
+    ["a split share", 42],
+  ])("clears the error once %s settles the bill", async (_name, splitShareId) => {
+    mockConfirmedSplitShareId = splitShareId;
+    window.history.replaceState(
+      {},
+      "",
+      "/t/T1/bill?payment_id=pay_1&payment_method=paypal&bill_token=B42-opaque",
+    );
+    (getOpenBillByTableCode as jest.Mock).mockRejectedValue(
+      Object.assign(new Error("boom"), { response: { status: 500 } }),
+    );
+    (getBillByNumber as jest.Mock).mockResolvedValue({
+      bill: {
+        bill_number: "B42-opaque",
+        status: "paid",
+        total_amount: 50,
+        paid_amount: 50,
+      },
+      items: [],
+    });
+    render(<GuestBillPage />);
+    await screen.findByTestId("bill-load-failed");
+
+    (getOpenBillByTableCode as jest.Mock).mockResolvedValue({ bill: null });
+    fireEvent.click(await screen.findByText("confirm split share"));
+    fireEvent.click(await screen.findByText("bill.backToTable"));
+
+    expect(mockPush).toHaveBeenCalledWith("/t/T1");
+    expect(screen.queryByTestId("bill-load-failed")).toBeNull();
+    mockConfirmedSplitShareId = 42;
+  });
+});
+
+describe("GuestBillPage reloaded while a payment is pending", () => {
+  const RETURN_URL =
+    "/t/T1/bill?payment=success&method=stripe&bill_token=B42-opaque";
+  const leaveForProvider = (billToken = "B42-opaque") =>
+    sessionStorage.setItem(
+      "payverge_payment",
+      JSON.stringify({ paymentId: "pay_1", method: "stripe", billToken }),
+    );
+  const openAt = (url: string) => {
+    window.history.replaceState({}, "", url);
+    return render(<GuestBillPage />);
+  };
+  const checker = () => screen.queryByTestId("payment-status-checker");
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    sessionStorage.clear();
+    (getTableByCode as jest.Mock).mockResolvedValue({
+      table: { id: 3, business_id: 42, name: "Table 1" },
+      business: { id: 42, name: "Cafe" },
+      categories: [],
+    });
+    (getBusinessByTableCode as jest.Mock).mockResolvedValue({
+      business: { id: 42, name: "Cafe", default_currency: "USD", display_currency: "USD" },
+      trustpilot_enabled: false,
+    });
+    (getOpenBillByTableCode as jest.Mock).mockResolvedValue({
+      bill: {
+        public_token: "B42-opaque",
+        bill_number: "B42-opaque",
+        status: "open",
+        total_amount: 50,
+        paid_amount: 0,
+      },
+      items: [],
+    });
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    sessionStorage.clear();
+  });
+
+  it("goes on checking that payment instead of only offering to pay again", async () => {
+    leaveForProvider();
+    const first = openAt(RETURN_URL);
+    await waitFor(() => expect(checker()).toHaveTextContent("pay_1"));
+    expect(window.location.search).toBe("");
+    first.unmount();
+
+    openAt("/t/T1/bill");
+    await waitFor(() => expect(checker()).toHaveTextContent("pay_1"));
+  });
+
+  it("also does so when the provider's link carried the payment id", async () => {
+    const first = openAt(
+      "/t/T1/bill?payment_id=pay_9&payment_method=paypal&bill_token=B42-opaque",
+    );
+    await waitFor(() => expect(checker()).toHaveTextContent("pay_9"));
+    first.unmount();
+    openAt("/t/T1/bill");
+    await waitFor(() => expect(checker()).toHaveTextContent("pay_9"));
+  });
+
+  it("does not claim a payment when the guest came back without paying", async () => {
+    leaveForProvider();
+    openAt("/t/T1/bill");
+    await screen.findByTestId("guest-bill");
+    expect(checker()).toBeNull();
+  });
+
+  it("does not check a payment that belongs to another bill", async () => {
+    sessionStorage.setItem(
+      "payverge_payment",
+      JSON.stringify({ paymentId: "pay_1", method: "stripe", billToken: "OTHER", returnedAt: Date.now() }),
+    );
+    openAt("/t/T1/bill");
+    await screen.findByTestId("guest-bill");
+    expect(checker()).toBeNull();
+  });
+
+  it("stops after half an hour, or once the payment was refused", async () => {
+    leaveForProvider();
+    const first = openAt(RETURN_URL);
+    await waitFor(() => expect(checker()).not.toBeNull());
+    first.unmount();
+    const now = Date.now();
+    const clock = jest.spyOn(Date, "now").mockReturnValue(now + 31 * 60 * 1000);
+    const late = openAt("/t/T1/bill");
+    await screen.findByTestId("guest-bill");
+    expect(checker()).toBeNull();
+    expect(sessionStorage.getItem("payverge_payment")).toBeNull();
+    late.unmount();
+    clock.mockRestore();
+
+    leaveForProvider();
+    const second = openAt(RETURN_URL);
+    fireEvent.click(await screen.findByText("report not paid"));
+    second.unmount();
+    openAt("/t/T1/bill");
+    await screen.findByTestId("guest-bill");
+    expect(checker()).toBeNull();
+  });
+
+  it.each([
+    ["throws", () => { throw new DOMException("insecure", "SecurityError"); }],
+    ["is null", () => null],
+  ])("shows the bill when browser storage %s", async (_name, get) => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    const originals = (["localStorage", "sessionStorage"] as const).map(
+      (key) => [key, Object.getOwnPropertyDescriptor(window, key)] as const,
+    );
+    for (const [key] of originals) {
+      Object.defineProperty(window, key, { configurable: true, get });
+    }
+    try {
+      openAt("/t/T1/bill").unmount();
+      openAt(RETURN_URL);
+      expect(await screen.findByTestId("guest-bill")).toBeInTheDocument();
+    } finally {
+      cleanup();
+      for (const [key, original] of originals) {
+        if (original) Object.defineProperty(window, key, original);
+      }
+    }
+  });
 });

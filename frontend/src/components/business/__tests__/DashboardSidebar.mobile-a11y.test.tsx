@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import DashboardSidebar from "../DashboardSidebar";
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => {
@@ -84,5 +84,36 @@ describe("DashboardSidebar — mobile drawer a11y (#435)", () => {
     expect(open).toHaveAttribute("aria-modal", "true");
     expect(open).toHaveAccessibleName(/navigation menu/i);
     expect(open).not.toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("leaves focus and dialog semantics to the guided tour while it runs", () => {
+    jest.useFakeTimers();
+    const setSidebarOpen = jest.fn();
+    render(
+      <>
+        <button type="button">Next step</button>
+        <DashboardSidebar
+          {...baseProps}
+          sidebarOpen
+          setSidebarOpen={setSidebarOpen}
+          tutorialOpen
+        />
+      </>,
+    );
+    const next = screen.getByRole("button", { name: "Next step" });
+    next.focus();
+    act(() => {
+      jest.advanceTimersByTime(1000);
+    });
+    const tab = fireEvent.keyDown(next, { key: "Tab" });
+    fireEvent.keyDown(next, { key: "Escape" });
+
+    const root = screen.getByTestId("dashboard-sidebar-root");
+    expect(root).not.toHaveAttribute("aria-modal");
+    expect(root).not.toHaveAttribute("role", "dialog");
+    expect(tab).toBe(true);
+    expect(next).toHaveFocus();
+    expect(setSidebarOpen).not.toHaveBeenCalled();
+    jest.useRealTimers();
   });
 });

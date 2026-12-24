@@ -54,6 +54,7 @@ type CryptoRefundOperatorView struct {
 	LastError            *string `json:"last_error,omitempty"`
 	MainnetSubmissionOff bool    `json:"mainnet_submission_off"`
 	ManualTxHashRequired bool    `json:"manual_tx_hash_required"`
+	CanCorrectTxHash     bool    `json:"can_correct_tx_hash"` // no transaction seen on chain for the submitted hash
 	ExplorerURL          string  `json:"explorer_url,omitempty"`
 	RequestedBy          string  `json:"requested_by"`
 	ApprovedBy           *string `json:"approved_by,omitempty"`
@@ -146,6 +147,7 @@ func toCryptoRefundView(row *database.PaymentRefund) CryptoRefundOperatorView {
 		MainnetSubmissionOff: mainnetOff,
 		// Manual path whenever mainnet is off OR status awaits external submit.
 		ManualTxHashRequired: mainnetOff || row.Status == database.PaymentRefundStatusAwaitingSignature || row.Status == database.PaymentRefundStatusApproved,
+		CanCorrectTxHash:     database.CanCorrectCryptoRefundTxHash(row),
 		RequestedBy:          row.RequestedBy,
 		ApprovedBy:           row.ApprovedBy,
 		RequestedAt:          row.RequestedAt.UTC().Format(time.RFC3339),

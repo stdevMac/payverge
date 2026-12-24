@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from "axios";
 import { axiosInstance } from "@/api/tools/instance";
 import type { Business } from "@/api/business";
 
@@ -95,6 +96,23 @@ export const crmAPI = {
     return response.data;
   },
 
+  // Answers the same whether or not the email has an account.
+  requestPasswordReset: async (email: string, language: string) => {
+    const response = await axiosInstance.post("/crm/password/reset-request", {
+      email,
+      language,
+    });
+    return response.data;
+  },
+
+  resetPassword: async (token: string, newPassword: string) => {
+    const response = await axiosInstance.post("/crm/password/reset", {
+      token,
+      new_password: newPassword,
+    });
+    return response.data;
+  },
+
   connectToBusiness: async (
     businessId: number,
     optInMarketing: boolean = false
@@ -110,8 +128,8 @@ export const crmAPI = {
   },
 
   // Customer Profile Management
-  getProfile: async (): Promise<Customer> => {
-    const response = await axiosInstance.get(`/customer/profile`);
+  getProfile: async (config?: AxiosRequestConfig): Promise<Customer> => {
+    const response = await axiosInstance.get(`/customer/profile`, config);
     return response.data;
   },
 

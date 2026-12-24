@@ -125,7 +125,13 @@ export default function DataTable<T>({
 
   return (
     <div>
-      <div className="overflow-x-auto">
+      {/* Without a focusable row the keyboard could not scroll the table. */}
+      <div
+        className="overflow-x-auto"
+        {...(onRowClick || rowActions
+          ? {}
+          : { role: "region", "aria-label": ariaLabel, tabIndex: 0 })}
+      >
         <table className={tableRoot} aria-label={ariaLabel}>
           <caption className="sr-only">{ariaLabel}</caption>
           <thead>

@@ -199,6 +199,8 @@ func TestManagerCanOverrideClaim(t *testing.T) {
 	// Without the flag the claim stays with the original holder (409 steal_required).
 	gin.SetMode(gin.TestMode)
 	setupAIWaiterTestDB(t)
+	// The takeover notification resolves its target through users.
+	require.NoError(t, database.GetDB().AutoMigrate(&database.User{}))
 	biz := createAIWaiterBusiness(t, "claim-override", true)
 	conv := createAIWaiterConversation(t, biz.ID, "claim-override-sess")
 	a := createAIWaiterStaff(t, biz.ID, database.StaffRoleServer, "a@ex.com")
@@ -227,6 +229,10 @@ func TestManagerCanOverrideClaim(t *testing.T) {
 		Where("business_id = ? AND action = ?", biz.ID, database.RBACActionClaimStolen).
 		Count(&audits).Error)
 	assert.EqualValues(t, 1, audits)
+
+	var note database.StaffNotification
+	require.NoError(t, database.GetDB().Where("staff_id = ? AND kind = ?", a.ID, "claim.stolen").First(&note).Error)
+	assert.Equal(t, fmt.Sprintf("/business/%d/dashboard?tab=ai-waiter", biz.ID), note.URL)
 }
 
 func TestReply_RecordsAuthorship_AndRequiresClaim(t *testing.T) {

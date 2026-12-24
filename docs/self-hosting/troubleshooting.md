@@ -25,7 +25,9 @@ switched on before the first certificate. See
 
 **Port 80 or 443 is already in use.** Another web server owns them. Put
 Payverge behind it ([reverse-proxies.md](reverse-proxies.md)), or for a trial
-use `--http-port 8080 --https-port 8443`.
+use `--http-port 8080 --https-port 8443`. The flags are ignored once `.env`
+exists: set `HTTP_PORT`, `HTTPS_PORT` and `PUBLIC_URL=https://<domain>:8443`
+in it instead, then run the installer again.
 
 ## The backend does not start
 
@@ -58,9 +60,13 @@ was changed after the database was created. Put the old value back.
 **Everyone is signed out after a restart.** `JWT_SECRET_KEY` changed.
 
 **No invite, verification or password-reset emails arrive.** With no
-`EMAIL_PROVIDER` the emails are only written to the backend log
-(`docker compose logs backend | grep -i email`). Set up a provider:
-[email.md](email.md).
+`EMAIL_PROVIDER` no email is sent; the backend log only records that a message
+existed, not its link or code. Set up a provider: [email.md](email.md).
+
+**A staff member cannot sign in because no code arrives.** On the Team page,
+the owner or a manager presses the key button on that person's row and sends
+them the link. It works once and expires after 10 minutes. No email provider
+is needed.
 
 ## Every visitor has the same IP
 

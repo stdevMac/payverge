@@ -102,7 +102,15 @@ function LoginConsumer() {
 
 function LogoutConsumer() {
   const { logout } = useCustomerAuth();
-  return <button onClick={() => { logout().catch(() => {}); }}>Logout</button>;
+  const [failed, setFailed] = React.useState(false);
+  return (
+    <>
+      <button onClick={() => { logout().catch(() => setFailed(true)); }}>
+        Logout
+      </button>
+      {failed && <p>logout failed</p>}
+    </>
+  );
 }
 
 function RefreshConsumer() {
@@ -153,6 +161,7 @@ describe("CustomerAuthProvider", () => {
       expect(screen.getByTestId("customer-email").textContent).toBe("test@example.com");
       expect(mockAxios.get).toHaveBeenCalledWith("/customer/session-info", {
         _skipAuthRefresh: true,
+        _maxRetries: 2,
       });
       expect(localStorage.getItem(CUSTOMER_SESSION_HINT_KEY)).toBe("1");
     });
@@ -589,6 +598,7 @@ describe("CustomerAuthProvider", () => {
       await waitFor(() => {
         expect(mockAxios.get).toHaveBeenCalledWith("/customer/session-info", {
           _skipAuthRefresh: true,
+          _maxRetries: 2,
         });
       });
 
@@ -835,7 +845,7 @@ describe("CustomerAuthProvider", () => {
       expect(screen.getByTestId("customer-email").textContent).toBe("none");
     });
 
-    it("still clears state when logout API call fails", async () => {
+    it("stays signed in when the server could not end the session", async () => {
       mockAxios.get.mockResolvedValue({
         data: {
           authenticated: true,
@@ -862,9 +872,10 @@ describe("CustomerAuthProvider", () => {
         screen.getByText("Logout").click();
       });
 
-      await waitFor(() => {
-        expect(screen.getByTestId("is-authenticated").textContent).toBe("false");
-      });
+      // The session cookie is still valid, so claiming "signed out" would be
+      // wrong on a shared phone.
+      expect(await screen.findByText("logout failed")).toBeTruthy();
+      expect(screen.getByTestId("is-authenticated").textContent).toBe("true");
     });
   });
 

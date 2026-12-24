@@ -1,8 +1,13 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Button, Input, Select, SelectItem, Textarea } from "@nextui-org/react";
-import { accountingApi, type ManualLedgerEntry } from "@/api/accounting";
+import { Button, Input, SelectItem, Textarea } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
+import {
+  accountingApi,
+  type ManualLedgerEntry,
+  type RecurringTemplateInput,
+} from "@/api/accounting";
 import { useCreateEntry } from "@/hooks/accounting/useAccountingQueries";
 import { asDollars } from "@/types/money";
 import DetailDrawer from "../shared/DetailDrawer";
@@ -22,6 +27,8 @@ export type EntryFormDrawerProps = {
   onClose: () => void;
   businessId: string;
   currency: string;
+  /** Venue IANA timezone, in which the entry's date is meant. */
+  businessTimezone?: string | null;
   /** Prefill for duplicate flow; occurred_at is always set to today. */
   initial?: ManualLedgerEntry | null;
   t: (key: string, params?: Record<string, string | number>) => string;
@@ -89,6 +96,7 @@ export default function EntryFormDrawer({
   onClose,
   businessId,
   currency,
+  businessTimezone = null,
   initial = null,
   t,
   onSuccess,
@@ -110,6 +118,10 @@ export default function EntryFormDrawer({
   const [recurringCadence, setRecurringCadence] = useState<
     "monthly" | "weekly"
   >("monthly");
+  /** Set once the entry is saved but its recurring template is not. */
+  const [unsavedTemplate, setUnsavedTemplate] =
+    useState<RecurringTemplateInput | null>(null);
+  const [savingTemplate, setSavingTemplate] = useState(false);
   const [categoryOptions, setCategoryOptions] = useState<string[]>([]);
 
   // Load defaults + business custom categories for the picker.
@@ -143,6 +155,7 @@ export default function EntryFormDrawer({
   useEffect(() => {
     if (!open) return;
     const day = formatDateInput(new Date());
+    setUnsavedTemplate(null);
     setMakeRecurring(false);
     setRecurringCadence("monthly");
     if (initial) {
@@ -205,8 +218,31 @@ export default function EntryFormDrawer({
     return errors;
   }, [amount, description, category, t]);
 
+  const saveTemplate = useCallback(
+    async (template: RecurringTemplateInput) => {
+      setSavingTemplate(true);
+      try {
+        await accountingApi.createRecurringTemplate(businessId, template);
+        onClose();
+      } catch (err) {
+        // The entry is already in the ledger. Keep the drawer open on the
+        // template alone, so a retry can never book the entry twice.
+        setUnsavedTemplate(template);
+        setServerError(mutationErrorMessage(err, t("recurring.createError")));
+      } finally {
+        setSavingTemplate(false);
+      }
+    },
+    [businessId, onClose, t],
+  );
+
   const handleSubmit = useCallback(() => {
+    if (createMutation.isPending || savingTemplate) return;
     setServerError(null);
+    if (unsavedTemplate) {
+      void saveTemplate(unsavedTemplate);
+      return;
+    }
     const errors = validate();
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
@@ -218,42 +254,44 @@ export default function EntryFormDrawer({
         category: category.trim(),
         amount: asDollars(n),
         currency,
-        occurred_at: toIsoDate(occurredAt || formatDateInput(new Date())),
+        occurred_at: toIsoDate(
+          occurredAt || formatDateInput(new Date()),
+          businessTimezone,
+        ),
         description: description.trim(),
         notes: notes.trim() || undefined,
         reference: reference.trim() || undefined,
       },
       {
-        onSuccess: async () => {
-          if (makeRecurring) {
-            const day = occurredAt || formatDateInput(new Date());
-            const anchor = Math.min(
-              28,
-              Math.max(1, Number(day.slice(8, 10)) || 1),
-            );
-            try {
-              await accountingApi.createRecurringTemplate(businessId, {
-                entry_type: entryType,
-                category: category.trim(),
-                amount: n,
-                currency,
-                description: description.trim(),
-                notes: notes.trim() || undefined,
-                reference: reference.trim() || undefined,
-                cadence: recurringCadence,
-                anchor_day: anchor,
-                // The manual entry just created already covers `day`; the
-                // template starts at the NEXT occurrence, otherwise the hourly
-                // scheduler would generate a same-day duplicate within the hour.
-                next_run_on: nextRecurringRunOn(day, recurringCadence, anchor),
-                active: true,
-              });
-            } catch {
-              // Entry was created; recurring failure is non-blocking for the form.
-            }
-          }
+        onSuccess: () => {
           onSuccess?.();
-          onClose();
+          if (!makeRecurring) {
+            onClose();
+            return;
+          }
+          const day = occurredAt || formatDateInput(new Date());
+          // Weekly templates are anchored on a weekday (0 = Sunday), monthly
+          // ones on a day of the month.
+          const anchor =
+            recurringCadence === "weekly"
+              ? new Date(day + "T12:00:00").getDay()
+              : Math.min(28, Math.max(1, Number(day.slice(8, 10)) || 1));
+          void saveTemplate({
+            entry_type: entryType,
+            category: category.trim(),
+            amount: n,
+            currency,
+            description: description.trim(),
+            notes: notes.trim() || undefined,
+            reference: reference.trim() || undefined,
+            cadence: recurringCadence,
+            anchor_day: anchor,
+            // The manual entry just created already covers `day`; the
+            // template starts at the NEXT occurrence, otherwise the hourly
+            // scheduler would generate a same-day duplicate within the hour.
+            next_run_on: nextRecurringRunOn(day, recurringCadence, anchor),
+            active: true,
+          });
         },
         onError: (err) => {
           setServerError(
@@ -272,16 +310,21 @@ export default function EntryFormDrawer({
     category,
     currency,
     occurredAt,
+    businessTimezone,
     description,
     notes,
     reference,
     makeRecurring,
     recurringCadence,
-    businessId,
+    savingTemplate,
+    unsavedTemplate,
+    saveTemplate,
     onSuccess,
     t,
     onClose,
   ]);
+
+  const isSaving = createMutation.isPending || savingTemplate;
 
   const title = initial
     ? t("entryForm.titleDuplicate")
@@ -299,30 +342,34 @@ export default function EntryFormDrawer({
         type="button"
         className={accountingSecondaryButtonClass}
         onClick={onClose}
-        disabled={createMutation.isPending}
+        disabled={isSaving}
       >
-        {t("entryForm.cancel")}
+        {unsavedTemplate ? t("entryForm.close") : t("entryForm.cancel")}
       </button>
       <Button
         type="button"
         className={accountingPrimaryButtonClass}
         onPress={handleSubmit}
-        isLoading={createMutation.isPending}
-        isDisabled={createMutation.isPending}
+        isLoading={isSaving}
+        isDisabled={isSaving}
       >
-        {t("entryForm.submit")}
+        {unsavedTemplate
+          ? t("entryForm.retryRecurring")
+          : t("entryForm.submit")}
       </Button>
     </div>
   );
 
   // L6-18: treat any non-blank field as dirty so Esc cannot silently discard.
+  // Once the entry is saved there is nothing left to discard.
   const dirty =
-    category.trim() !== "" ||
-    amount.trim() !== "" ||
-    description.trim() !== "" ||
-    notes.trim() !== "" ||
-    reference.trim() !== "" ||
-    makeRecurring;
+    !unsavedTemplate &&
+    (category.trim() !== "" ||
+      amount.trim() !== "" ||
+      description.trim() !== "" ||
+      notes.trim() !== "" ||
+      reference.trim() !== "" ||
+      makeRecurring);
 
   return (
     <DetailDrawer
@@ -348,6 +395,14 @@ export default function EntryFormDrawer({
           handleSubmit();
         }}
       >
+        {unsavedTemplate ? (
+          <p
+            className="text-sm text-ink-700"
+            data-testid="entry-saved-template-failed"
+          >
+            {t("entryForm.recurringNotSaved")}
+          </p>
+        ) : null}
         {serverError ? (
           <div
             role="alert"
@@ -357,192 +412,194 @@ export default function EntryFormDrawer({
           </div>
         ) : null}
 
-        <div className="space-y-1.5">
-          <span className="text-sm font-semibold text-ink-950">
-            {t("entryForm.type")}
-          </span>
-          <SegmentedTabs
-            size="sm"
-            ariaLabel={t("entryForm.type")}
-            activeKey={entryType}
-            onChange={handleTypeChange}
-            tabs={[
-              { key: "expense", label: t("entryForm.typeExpense") },
-              { key: "income", label: t("entryForm.typeIncome") },
-            ]}
-          />
-        </div>
+        {unsavedTemplate ? null : (
+          <>
+            <div className="space-y-1.5">
+              <span className="text-sm font-semibold text-ink-950">
+                {t("entryForm.type")}
+              </span>
+              <SegmentedTabs
+                size="sm"
+                ariaLabel={t("entryForm.type")}
+                activeKey={entryType}
+                onChange={handleTypeChange}
+                tabs={[
+                  { key: "expense", label: t("entryForm.typeExpense") },
+                  { key: "income", label: t("entryForm.typeIncome") },
+                ]}
+              />
+            </div>
 
-        <label className="flex items-center gap-2 text-sm text-ink-700">
-          <input
-            type="checkbox"
-            checked={makeRecurring}
-            onChange={(e) => setMakeRecurring(e.target.checked)}
-            data-testid="make-recurring-toggle"
-          />
-          {t("entryForm.makeRecurring")}
-        </label>
-        {makeRecurring ? (
-          <Select
-            label={t("entryForm.recurringCadence")}
-            aria-label={t("entryForm.recurringCadence")}
-            labelPlacement="outside"
-            placeholder=" "
-            variant="bordered"
-            selectedKeys={[recurringCadence]}
-            onSelectionChange={(keys) => {
-              const next = Array.from(keys)[0];
-              if (next === "weekly" || next === "monthly") {
-                setRecurringCadence(next);
+            <label className="flex items-center gap-2 text-sm text-ink-700">
+              <input
+                type="checkbox"
+                checked={makeRecurring}
+                onChange={(e) => setMakeRecurring(e.target.checked)}
+                data-testid="make-recurring-toggle"
+              />
+              {t("entryForm.makeRecurring")}
+            </label>
+            {makeRecurring ? (
+              <LabelledSelect
+                label={t("entryForm.recurringCadence")}
+                labelPlacement="outside"
+                placeholder=" "
+                variant="bordered"
+                selectedKeys={[recurringCadence]}
+                onSelectionChange={(keys) => {
+                  const next = Array.from(keys)[0];
+                  if (next === "weekly" || next === "monthly") {
+                    setRecurringCadence(next);
+                  }
+                }}
+                classNames={selectClassNames}
+              >
+                <SelectItem key="monthly">
+                  {t("entryForm.cadenceMonthly")}
+                </SelectItem>
+                <SelectItem key="weekly">{t("entryForm.cadenceWeekly")}</SelectItem>
+              </LabelledSelect>
+            ) : null}
+
+            <LabelledSelect
+              label={t("entryForm.category")}
+              labelPlacement="outside"
+              placeholder=" "
+              variant="bordered"
+              selectedKeys={category ? [category] : []}
+              onSelectionChange={(keys) => {
+                const next = Array.from(keys)[0];
+                if (typeof next === "string") {
+                  setCategory(next);
+                  setFieldErrors((prev) => ({ ...prev, category: undefined }));
+                }
+              }}
+              // Native change path for tests / a11y fallbacks.
+              onChange={(e) => {
+                const next = e.target.value;
+                if (next) {
+                  setCategory(next);
+                  setFieldErrors((prev) => ({ ...prev, category: undefined }));
+                }
+              }}
+              isInvalid={Boolean(fieldErrors.category)}
+              errorMessage={fieldErrors.category}
+              classNames={selectClassNames}
+              items={categories.map((cat) => ({
+                key: cat,
+                label: formatCategoryLabel(cat, t),
+              }))}
+            >
+              {(item) => (
+                <SelectItem key={item.key} textValue={item.label}>
+                  {item.label}
+                </SelectItem>
+              )}
+            </LabelledSelect>
+
+            <Input
+              type="number"
+              step="0.01"
+              min="0"
+              label={t("entryForm.amount")}
+              aria-label={t("entryForm.amount")}
+              labelPlacement="outside"
+              placeholder=" "
+              variant="bordered"
+              value={amount}
+              onValueChange={(val) => {
+                setAmount(val);
+                setFieldErrors((prev) => ({ ...prev, amount: undefined }));
+              }}
+              // fireEvent.change path used by tests
+              onChange={(e) => {
+                setAmount(e.target.value);
+                setFieldErrors((prev) => ({ ...prev, amount: undefined }));
+              }}
+              startContent={
+                <span className="pointer-events-none text-sm text-ink-500">
+                  {currency}
+                </span>
               }
-            }}
-            classNames={selectClassNames}
-          >
-            <SelectItem key="monthly">
-              {t("entryForm.cadenceMonthly")}
-            </SelectItem>
-            <SelectItem key="weekly">{t("entryForm.cadenceWeekly")}</SelectItem>
-          </Select>
-        ) : null}
+              isInvalid={Boolean(fieldErrors.amount)}
+              errorMessage={fieldErrors.amount}
+              classNames={{
+                inputWrapper:
+                  "bg-white border-warm-200 data-[hover=true]:border-brand/40",
+              }}
+            />
 
-        <Select
-          label={t("entryForm.category")}
-          aria-label={t("entryForm.category")}
-          labelPlacement="outside"
-          placeholder=" "
-          variant="bordered"
-          selectedKeys={category ? [category] : []}
-          onSelectionChange={(keys) => {
-            const next = Array.from(keys)[0];
-            if (typeof next === "string") {
-              setCategory(next);
-              setFieldErrors((prev) => ({ ...prev, category: undefined }));
-            }
-          }}
-          // Native change path for tests / a11y fallbacks.
-          onChange={(e) => {
-            const next = e.target.value;
-            if (next) {
-              setCategory(next);
-              setFieldErrors((prev) => ({ ...prev, category: undefined }));
-            }
-          }}
-          isInvalid={Boolean(fieldErrors.category)}
-          errorMessage={fieldErrors.category}
-          classNames={selectClassNames}
-          items={categories.map((cat) => ({
-            key: cat,
-            label: formatCategoryLabel(cat, t),
-          }))}
-        >
-          {(item) => (
-            <SelectItem key={item.key} textValue={item.label}>
-              {item.label}
-            </SelectItem>
-          )}
-        </Select>
+            <Input
+              type="date"
+              label={t("entryForm.occurredAt")}
+              aria-label={t("entryForm.occurredAt")}
+              labelPlacement="outside"
+              placeholder=" "
+              variant="bordered"
+              value={occurredAt}
+              onValueChange={setOccurredAt}
+              onChange={(e) => setOccurredAt(e.target.value)}
+              classNames={{
+                inputWrapper:
+                  "bg-white border-warm-200 data-[hover=true]:border-brand/40",
+              }}
+            />
 
-        <Input
-          type="number"
-          step="0.01"
-          min="0"
-          label={t("entryForm.amount")}
-          aria-label={t("entryForm.amount")}
-          labelPlacement="outside"
-          placeholder=" "
-          variant="bordered"
-          value={amount}
-          onValueChange={(val) => {
-            setAmount(val);
-            setFieldErrors((prev) => ({ ...prev, amount: undefined }));
-          }}
-          // fireEvent.change path used by tests
-          onChange={(e) => {
-            setAmount(e.target.value);
-            setFieldErrors((prev) => ({ ...prev, amount: undefined }));
-          }}
-          startContent={
-            <span className="pointer-events-none text-sm text-ink-500">
-              {currency}
-            </span>
-          }
-          isInvalid={Boolean(fieldErrors.amount)}
-          errorMessage={fieldErrors.amount}
-          classNames={{
-            inputWrapper:
-              "bg-white border-warm-200 data-[hover=true]:border-brand/40",
-          }}
-        />
+            <Input
+              label={t("entryForm.description")}
+              aria-label={t("entryForm.description")}
+              labelPlacement="outside"
+              placeholder=" "
+              variant="bordered"
+              value={description}
+              onValueChange={(val) => {
+                setDescription(val);
+                setFieldErrors((prev) => ({ ...prev, description: undefined }));
+              }}
+              onChange={(e) => {
+                setDescription(e.target.value);
+                setFieldErrors((prev) => ({ ...prev, description: undefined }));
+              }}
+              isInvalid={Boolean(fieldErrors.description)}
+              errorMessage={fieldErrors.description}
+              classNames={{
+                inputWrapper:
+                  "bg-white border-warm-200 data-[hover=true]:border-brand/40",
+              }}
+            />
 
-        <Input
-          type="date"
-          label={t("entryForm.occurredAt")}
-          aria-label={t("entryForm.occurredAt")}
-          labelPlacement="outside"
-          placeholder=" "
-          variant="bordered"
-          value={occurredAt}
-          onValueChange={setOccurredAt}
-          onChange={(e) => setOccurredAt(e.target.value)}
-          classNames={{
-            inputWrapper:
-              "bg-white border-warm-200 data-[hover=true]:border-brand/40",
-          }}
-        />
+            <Textarea
+              label={t("entryForm.notes")}
+              aria-label={t("entryForm.notes")}
+              labelPlacement="outside"
+              placeholder=" "
+              variant="bordered"
+              minRows={2}
+              value={notes}
+              onValueChange={setNotes}
+              onChange={(e) => setNotes(e.target.value)}
+              classNames={{
+                inputWrapper:
+                  "bg-white border-warm-200 data-[hover=true]:border-brand/40",
+              }}
+            />
 
-        <Input
-          label={t("entryForm.description")}
-          aria-label={t("entryForm.description")}
-          labelPlacement="outside"
-          placeholder=" "
-          variant="bordered"
-          value={description}
-          onValueChange={(val) => {
-            setDescription(val);
-            setFieldErrors((prev) => ({ ...prev, description: undefined }));
-          }}
-          onChange={(e) => {
-            setDescription(e.target.value);
-            setFieldErrors((prev) => ({ ...prev, description: undefined }));
-          }}
-          isInvalid={Boolean(fieldErrors.description)}
-          errorMessage={fieldErrors.description}
-          classNames={{
-            inputWrapper:
-              "bg-white border-warm-200 data-[hover=true]:border-brand/40",
-          }}
-        />
-
-        <Textarea
-          label={t("entryForm.notes")}
-          aria-label={t("entryForm.notes")}
-          labelPlacement="outside"
-          placeholder=" "
-          variant="bordered"
-          minRows={2}
-          value={notes}
-          onValueChange={setNotes}
-          onChange={(e) => setNotes(e.target.value)}
-          classNames={{
-            inputWrapper:
-              "bg-white border-warm-200 data-[hover=true]:border-brand/40",
-          }}
-        />
-
-        <Input
-          label={t("entryForm.reference")}
-          aria-label={t("entryForm.reference")}
-          labelPlacement="outside"
-          placeholder=" "
-          variant="bordered"
-          value={reference}
-          onValueChange={setReference}
-          onChange={(e) => setReference(e.target.value)}
-          classNames={{
-            inputWrapper:
-              "bg-white border-warm-200 data-[hover=true]:border-brand/40",
-          }}
-        />
+            <Input
+              label={t("entryForm.reference")}
+              aria-label={t("entryForm.reference")}
+              labelPlacement="outside"
+              placeholder=" "
+              variant="bordered"
+              value={reference}
+              onValueChange={setReference}
+              onChange={(e) => setReference(e.target.value)}
+              classNames={{
+                inputWrapper:
+                  "bg-white border-warm-200 data-[hover=true]:border-brand/40",
+              }}
+            />
+          </>
+        )}
       </form>
     </DetailDrawer>
   );

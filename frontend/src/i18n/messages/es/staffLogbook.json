@@ -19,5 +19,7 @@
     "staffing": "Personal",
     "maintenance": "Mantenimiento",
     "other": "Otros"
-  }
+  },
+  "saveError": "Tu nota no se guardó. Sigue aquí para que lo intentes de nuevo.",
+  "saved": "Nota registrada"
 }

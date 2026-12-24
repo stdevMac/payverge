@@ -176,3 +176,62 @@ func TestGetPeriodReportRangeHonorsCustomWindow(t *testing.T) {
 	assert.InDelta(t, 500.00, report.TotalRevenue, 0.01,
 		"only the requested day's recognized revenue belongs in the report")
 }
+
+// Quarter and year presets exceed the ledger's 31-day guard; the export reads
+// them window by window without losing or repeating rows on the seams.
+func TestExportSalesDataQuarterAndYearCoverWholePeriod(t *testing.T) {
+	db := setupAnalyticsTestDB(t)
+	fixedNow := time.Date(2026, 9, 28, 20, 0, 0, 0, time.UTC)
+	service := NewAnalyticsService(db).WithClock(func() time.Time { return fixedNow })
+	business := createAnalyticsBusiness(t, db, "Long Range Restaurant")
+
+	yearStart := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	quarterStart := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	seedExportPayment(t, db, business.ID, "BEFOREYEAR", yearStart.Add(-time.Second), 1_00)
+	seedExportPayment(t, db, business.ID, "YEARSTART", yearStart, 2_00)
+	seedExportPayment(t, db, business.ID, "YEARSEAM", yearStart.Add(exportEventWindow), 3_00)
+	seedExportPayment(t, db, business.ID, "QSTART", quarterStart, 4_00)
+	seedExportPayment(t, db, business.ID, "QBEFORESEAM", quarterStart.Add(exportEventWindow-time.Second), 5_00)
+	seedExportPayment(t, db, business.ID, "QSEAM", quarterStart.Add(exportEventWindow), 6_00)
+	seedExportPayment(t, db, business.ID, "RECENT", fixedNow.Add(-time.Hour), 7_00)
+
+	for period, want := range map[string][]string{
+		"quarter": {"QSTART", "QBEFORESEAM", "QSEAM", "RECENT"},
+		"year":    {"YEARSTART", "YEARSEAM", "QSTART", "QBEFORESEAM", "QSEAM", "RECENT"},
+	} {
+		data, err := service.ExportSalesData(business.ID, period, "csv", time.UTC, "en")
+		require.NoError(t, err, period)
+		headers, rows := parseExportCSV(t, data)
+		numbers := make([]string, 0, len(rows))
+		for _, row := range rows {
+			// The fixture appends a unique suffix to the bill number.
+			number, _, _ := strings.Cut(row[exportColumn(t, headers, "Bill Number")], "-")
+			numbers = append(numbers, number)
+		}
+		assert.Equal(t, want, numbers, period)
+	}
+}
+
+func TestExportSalesDataRangeBoundsRangeAndRows(t *testing.T) {
+	db := setupAnalyticsTestDB(t)
+	service := NewAnalyticsService(db)
+	business := createAnalyticsBusiness(t, db, "Bounded Restaurant")
+
+	start := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+	leapYearEnd := start.AddDate(1, 0, 0)
+	_, err := service.ExportSalesDataRange(business.ID, "", &start, &leapYearEnd, "csv", time.UTC, "en")
+	require.NoError(t, err)
+	tooLate := leapYearEnd.AddDate(0, 0, 1)
+	_, err = service.ExportSalesDataRange(business.ID, "", &start, &tooLate, "csv", time.UTC, "en")
+	require.ErrorIs(t, err, database.ErrRecognizedPaymentEventRangeTooLarge)
+
+	previous := maxExportRows
+	maxExportRows = 2
+	t.Cleanup(func() { maxExportRows = previous })
+	for i, number := range []string{"CAPA", "CAPB", "CAPC"} {
+		seedExportPayment(t, db, business.ID, number, start.AddDate(0, i*2, 1), 1_00)
+	}
+	_, err = service.ExportSalesDataRange(business.ID, "", &start, &leapYearEnd, "csv", time.UTC, "en")
+	require.ErrorIs(t, err, database.ErrRecognizedPaymentEventLimitExceeded,
+		"the cap applies to the whole export, not to each window")
+}

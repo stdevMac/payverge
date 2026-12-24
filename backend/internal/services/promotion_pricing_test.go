@@ -511,7 +511,7 @@ func TestApplyPromotionsToOrder_IgnoresLunchOfferOutsideDaypart(t *testing.T) {
 }
 
 func TestComputeBillTotals_AppliesTaxAndServiceToDiscountedSubtotal(t *testing.T) {
-	tax, service, total := ComputeBillTotals(80, 10, 5)
+	tax, service, total := ComputeBillTotals(80, 10, 5, "USD")
 	if !approxEqual(tax, 8) {
 		t.Fatalf("expected tax 8.00, got %.2f", tax)
 	}

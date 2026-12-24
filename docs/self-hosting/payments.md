@@ -46,12 +46,14 @@ request when the signature matches any of them:
    order, each followed by the same name with `_PREVIOUS` appended:
    - Stripe: `STRIPE_CONNECT_WEBHOOK_SECRET`, `STRIPE_PLUGIN_WEBHOOK_SECRET`,
      `STRIPE_WEBHOOK_SECRET`.
-   - PayPal: `PAYPAL_WEBHOOK_SECRET`.
    - MercadoPago: `MERCADOPAGO_WEBHOOK_SECRET`,
      `MERCADOPAGO_WEBHOOK_SECRET_PREVIOUS`.
 3. **Stripe accounts connected by OAuth** use the instance secrets first and
    still accept a leftover per-restaurant secret, because Connect events are
    signed with the platform's endpoint secret.
+
+PayPal has no shared signing secret. Its events are verified with the webhook ID
+each restaurant saves, see [PayPal](#paypal).
 
 To rotate an instance secret without dropping events, move the old value to
 `NAME_PREVIOUS`, put the new one in `NAME`, run `docker compose up -d`, switch
@@ -129,10 +131,20 @@ Subscribe the endpoint to at least `checkout.session.completed`,
 
 ## PayPal
 
-Restaurants enter their PayPal REST app credentials in the dashboard. Point
-the PayPal app's webhook at `https://pay.example.com/api/v1/webhooks/paypal`.
-`PAYPAL_WEBHOOK_SECRET` is the instance fallback secret. There are no
-instance-wide PayPal client credentials: each restaurant brings its own.
+Each restaurant brings its own PayPal REST app; there are no instance-wide
+PayPal credentials. In the PayPal developer dashboard, for the app and the
+environment (sandbox or live) in use:
+
+1. Copy the app's client ID and client secret.
+2. Add a webhook pointing at
+   `https://pay.example.com/api/v1/webhooks/paypal`, subscribed to the
+   `Checkout order` and `Payment capture` events.
+3. Copy the webhook ID PayPal shows for it.
+
+Enter all three in the restaurant's PayPal settings. Events are checked against
+that webhook ID, so without the right one PayPal payments are not confirmed by
+webhook. The optional brand name is what guests see at PayPal; without one they
+see `PRODUCT_NAME`.
 
 ## MercadoPago
 
@@ -163,6 +175,14 @@ restaurant's address, and the backend checks the transfer on chain.
   reconciler rechecks paid transfers for `REORG_FINALITY_WINDOW_MIN` minutes.
 - Refunds in USDC on mainnet stay off until you set
   `CRYPTO_REFUND_MAINNET_ENABLED=true`.
+- A submitted refund hash is locked once its transaction is found on chain.
+  While the node has no transaction for it (a typo, or a transfer the wallet
+  replaced), the bill's refund panel accepts a corrected hash. An RPC outage
+  never fails a refund; it stays in "Confirming" and is checked again.
+- While mainnet refunds are off, a submitted mainnet hash is stored but not
+  checked: the refund stays in "Confirming", the payment is not marked
+  refunded, and the hash can still be corrected. The check runs once you turn
+  mainnet refunds on.
 
 ## Checking that it works
 
@@ -188,6 +208,17 @@ them through the API with a platform-admin token, or with the
 
 There is no retry endpoint. Fix the cause (usually the secret), then resend
 the event from the provider's dashboard.
+
+### Payments whose webhook never arrives
+
+Every minute the backend asks the provider about up to 50 checkouts that have
+been open for more than 30 minutes, least recently checked first. A captured
+payment is recorded under the same id and amount its webhook would carry, so a
+late webhook does not count it twice. A PayPal order the guest approved is
+captured only while the bill can still take it. A captured payment that cannot
+be applied (closed bill, wrong amount or currency) is refunded at the provider
+and raises a payment-review alert, as with webhooks. Checkouts still unpaid
+after 30 days are marked expired.
 
 ### Refunds and disputes that arrive before the payment
 
@@ -242,6 +273,28 @@ FROM webhook_events
 WHERE status = 'retry_pending'
 ORDER BY created_at;
 ```
+
+### Card refunds that were interrupted
+
+If the server stops or the database fails while a card refund is running, the
+payment is shown as "Refund not finished" and the money may or may not have gone
+back. Choose **Refund payment** on the bill again, at least 5 minutes after the
+first attempt. Payverge asks the provider first:
+
+| The provider says | Payverge |
+|---|---|
+| refunded | records the refund; no money moves |
+| paid, nothing refunded | sends the same refund again and records it |
+| anything else, or no answer | refunds nothing and raises a payment-review alert |
+
+After about 15 to 30 minutes an unfinished refund raises that alert on its own.
+In the last case, check the payment in the provider's dashboard. If you refund it
+there, the provider's event updates the bill.
+
+A refund or dispute event that arrives while a refund of the same payment is
+running is answered `503` with `Retry-After: 300` and counted with
+`reason="capture_pending"`. Payverge books it when it comes back, or finds it
+already booked.
 
 Source: `deferPluginWebhookUntilCaptureRecorded` and
 `SweepExpiredPluginCapturePendingWebhooks` in

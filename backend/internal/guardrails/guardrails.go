@@ -9,6 +9,10 @@ type Verdict struct {
 	Allowed  bool   // false => block/redirect
 	Category string // "off_topic" | "abuse" | "injection" | "ok"
 	Reason   string // short, log-safe, never shown raw to guests
+	// Failed marks a block that is not a judgement about the message: the
+	// classifier could not run and strict mode failed closed. Callers must
+	// still keep the message away from a model.
+	Failed bool
 }
 
 // ClassifyRequest carries the single inbound message to screen plus the

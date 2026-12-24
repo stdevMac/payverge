@@ -78,6 +78,40 @@ func TestCreateConfirmedAlternativePayment_NoKeyContentDedupPreserved(t *testing
 	require.EqualValues(t, 5000, reloaded.PaidAmount)
 }
 
+// A key that already recorded one payment must not answer "success" for a
+// different one: the second tender would silently be missing from the bill.
+func TestCreateConfirmedAlternativePayment_ReusedKeyWithOtherPaymentConflicts(t *testing.T) {
+	setupPaymentLedgerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&BillSplitShare{}))
+	biz := createPaymentLedgerBusiness(t, GetDBWrapper())
+	bill := createPaymentLedgerBill(t, GetDBWrapper(), biz.ID, "ALT-IDEM-3", 10000, 0, 0, BillStatusOpen, time.Now(), time.Now(), nil)
+	pay := func(amount, tip int64, method AlternativePaymentMethod) (bool, error) {
+		_, applied, err := CreateConfirmedAlternativePayment(&AlternativePayment{
+			BillID: bill.ID, ParticipantAddr: "counter", Amount: amount, TipAmountCents: tip,
+			PaymentMethod: method, IdempotencyKey: "reused",
+		}, nil)
+		return applied, err
+	}
+
+	applied, err := pay(2000, 100, PaymentMethodCard)
+	require.NoError(t, err)
+	require.True(t, applied)
+	applied, err = pay(2000, 100, PaymentMethodCard)
+	require.NoError(t, err, "an exact retry still succeeds")
+	require.False(t, applied)
+
+	_, err = pay(5000, 100, PaymentMethodCard)
+	require.ErrorIs(t, err, ErrAlternativePaymentRequestConflict)
+	_, err = pay(2000, 0, PaymentMethodCard)
+	require.ErrorIs(t, err, ErrAlternativePaymentRequestConflict)
+	_, err = pay(2000, 100, PaymentMethodCash)
+	require.ErrorIs(t, err, ErrAlternativePaymentRequestConflict)
+
+	var reloaded Bill
+	require.NoError(t, db.First(&reloaded, bill.ID).Error)
+	require.EqualValues(t, 2000, reloaded.PaidAmount)
+}
+
 func TestCreateConfirmedAlternativePaymentCreatesCashRegisterSaleMovementWhenSessionOpen(t *testing.T) {
 	setupPaymentLedgerTestDB(t)
 	biz := createPaymentLedgerBusiness(t, GetDBWrapper())

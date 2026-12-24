@@ -14,7 +14,7 @@ function varianceClass(variance: number): string {
   // A raw variance of 0.0004 renders "0.00" and must not paint an alarm.
   const displayed = Number(variance.toFixed(2));
   if (displayed > 0) return "text-rose-600";
-  if (displayed < 0) return "text-emerald-600";
+  if (displayed < 0) return "text-emerald-700";
   return "text-ink-700";
 }
 
@@ -178,7 +178,12 @@ export default function WasteVarianceCard({
           {labels.states.empty}
         </div>
       ) : (
-        <div className="mt-4 overflow-x-auto rounded-2xl border border-warm-200 bg-white">
+        <div
+          role="region"
+          aria-label={labels.title}
+          tabIndex={0}
+          className="mt-4 overflow-x-auto rounded-2xl border border-warm-200 bg-white"
+        >
           <table className="w-full text-sm">
             <thead>
               <tr className="border-t border-warm-100 text-left text-[11px] uppercase tracking-[0.16em] text-ink-500">

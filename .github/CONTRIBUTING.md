@@ -46,10 +46,11 @@ PR fixing this file is welcome.
 ### Working on one side at a time
 
 ```bash
-# Backend (Go/Gin, needs a reachable PostgreSQL)
+# Backend (Go/Gin)
 cd backend
 go mod download
-make run            # API on :8080
+make dev-db         # PostgreSQL in Docker on 127.0.0.1:5432
+make run-dev        # API on :8080 against it, with development defaults
 make quick-test     # -short suite, no race detector (fast loop)
 make test           # -short suite with -race, as CI runs it (no Docker)
 make test-docker    # every test, including Testcontainers suites (needs Docker)

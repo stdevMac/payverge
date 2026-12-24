@@ -305,6 +305,20 @@ export function useRetryDelivery(businessId: AccountingBizId) {
   });
 }
 
+/** Re-queues issuing for a receipt that failed with a retryable error. */
+export function useRetryReceipt(businessId: AccountingBizId) {
+  const queryClient = useQueryClient();
+  const numericId =
+    typeof businessId === "number"
+      ? businessId
+      : Number.parseInt(String(businessId), 10);
+  return useMutation({
+    mutationFn: (receiptId: number) =>
+      fiscalApi.retryReceipt(numericId, receiptId),
+    onSuccess: () => invalidateAccountingRoot(queryClient, businessId),
+  });
+}
+
 /** Maps to fiscalApi.creditFiscalReceipt(businessId, receiptId, reason, amountCents?). */
 export function useCreditNote(businessId: AccountingBizId) {
   const queryClient = useQueryClient();

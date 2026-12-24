@@ -24,6 +24,7 @@ jest.mock("@/api/kitchenOrders", () => ({
   toggleKitchenAndOrders: (...a: unknown[]) => mockToggle(...(a as [])),
 }));
 
+import { getKitchenOrdersStatus } from "@/api/kitchenOrders";
 import { KitchenOrdersToggle } from "@/components/business/KitchenOrdersToggle";
 
 describe("KitchenOrdersToggle button variant when ordering is disabled", () => {
@@ -44,5 +45,30 @@ describe("KitchenOrdersToggle button variant when ordering is disabled", () => {
     );
 
     await waitFor(() => expect(mockToggle).toHaveBeenCalledWith(1, true));
+  });
+
+  it("shows an error with retry instead of a guessed state when the status fails", async () => {
+    const consoleError = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    (getKitchenOrdersStatus as jest.Mock).mockRejectedValueOnce(
+      new Error("down"),
+    );
+    render(
+      <KitchenOrdersToggle businessId={1} isLocked={false} variant="button" />,
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "kitchenOrdersToggle.loadError",
+    );
+    expect(
+      screen.queryByText("kitchenOrdersToggle.button.enableOrdering"),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
+    expect(
+      await screen.findByText("kitchenOrdersToggle.button.disableOrdering"),
+    ).toBeInTheDocument();
+    consoleError.mockRestore();
   });
 });

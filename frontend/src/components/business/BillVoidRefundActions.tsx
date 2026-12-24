@@ -27,6 +27,9 @@ import {
 import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
 import { useWithManagerPin } from "@/components/business/managerPin/ManagerPinProvider";
 import { CryptoRefundPanel } from "@/components/business/CryptoRefundPanel";
+import { useBillCapabilities } from "@/hooks/useBillCapabilities";
+import { isOnChainPayment } from "@/lib/onChainPayment";
+import { PanelFailure } from "@/components/ui/AsyncState";
 import { randomUUID } from "@/lib/randomUUID";
 import {
   useSimpleLocale,
@@ -73,6 +76,18 @@ function voidErrorMessage(err: unknown, t: (key: string) => string): string {
   return getSafeApiErrorMessage(err, t("voidRefund.errors.voidFailed"));
 }
 
+/** Refund rejections with a stable backend code, localized the same way. */
+function refundErrorMessage(err: unknown, t: (key: string) => string): string {
+  switch (getApiErrorCode(err)) {
+    case "refund_in_progress":
+      return t("voidRefund.errors.refundInProgress");
+    case "refund_state_unknown":
+      return t("voidRefund.errors.refundStateUnknown");
+    default:
+      return getSafeApiErrorMessage(err, t("voidRefund.errors.refundFailed"));
+  }
+}
+
 const formatPaymentMethod = (
   payment: Pick<Payment, "payment_method"> | Pick<AlternativeBillPayment, "payment_method">,
   t: (key: string) => string,
@@ -80,7 +95,8 @@ const formatPaymentMethod = (
   const method = (payment.payment_method ?? "").trim();
   if (!method) return t("voidRefund.paymentMethods.unknown");
   if (method === "crypto") return t("voidRefund.paymentMethods.crypto");
-  if (method === "cross-chain") return t("voidRefund.paymentMethods.crossChain");
+  if (method === "cross-chain" || method === "cross_chain")
+    return t("voidRefund.paymentMethods.crossChain");
   if (method === "plugin") return t("voidRefund.paymentMethods.plugin");
   return method.charAt(0).toUpperCase() + method.slice(1);
 };
@@ -101,6 +117,7 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
   businessTimezone = null,
 }) => {
   const { withManagerPin } = useWithManagerPin();
+  const { canVoidOrRefund, canRequestCryptoRefund } = useBillCapabilities();
   const { locale } = useSimpleLocale();
 
   // Operator-tier translation helper (en/es). Strings live under
@@ -128,11 +145,21 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
 
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditEntries, setAuditEntries] = useState<BillAuditEntry[]>([]);
+  const [auditFailed, setAuditFailed] = useState(false);
 
   const billRow = bill.bill;
   const billStatus = billRow.status;
-  const refundablePayments: Payment[] = (billRow.payments ?? []).filter(
+  const confirmedPayments: Payment[] = (billRow.payments ?? []).filter(
     (p) => p.status === "confirmed",
+  );
+  // On-chain payments have their own refund flow (CryptoRefundPanel).
+  const onChainPayments = confirmedPayments.filter(isOnChainPayment);
+  // A refund that was interrupted stays refund_pending; refunding again lets the
+  // backend finish it.
+  const refundablePayments = (billRow.payments ?? []).filter(
+    (p) =>
+      (p.status === "confirmed" || p.status === "refund_pending") &&
+      !isOnChainPayment(p),
   );
   const refundableAlternativePayments: AlternativeBillPayment[] = (
     billRow.alternative_payments ?? []
@@ -152,17 +179,20 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
 
   // Voiding makes sense before any money has landed. Once paid/closed/voided
   // the operator must refund individual payments instead.
-  const canVoid = billStatus === "open" && billRow.paid_amount === 0;
-  const canRefund = refundableTenders.length > 0;
+  const canVoid =
+    canVoidOrRefund && billStatus === "open" && billRow.paid_amount === 0;
+  const canRefund = canVoidOrRefund && refundableTenders.length > 0;
 
   const loadAudit = React.useCallback(async () => {
     setAuditLoading(true);
     try {
       const data = await getBillAudit(billRow.id);
       setAuditEntries(data.entries ?? []);
+      setAuditFailed(false);
     } catch (error) {
       // Non-fatal — the operator can still void/refund without the log.
       console.error("Failed to load bill audit log:", error);
+      setAuditFailed(true);
     } finally {
       setAuditLoading(false);
     }
@@ -273,9 +303,7 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
       if (message === "PIN entry cancelled") {
         return;
       }
-      toast.error(
-        getSafeApiErrorMessage(error, t("voidRefund.errors.refundFailed")),
-      );
+      toast.error(refundErrorMessage(error, t));
     } finally {
       setRefundSubmitting(false);
     }
@@ -308,11 +336,6 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
       </Chip>
     );
   };
-
-  const cryptoPayments = refundablePayments.filter(
-    (p) =>
-      p.payment_method === "crypto" || p.payment_method === "cross-chain",
-  );
 
   return (
     <>
@@ -347,19 +370,29 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
       )}
 
       {/* Wave 4: noncustodial on-chain crypto refund lifecycle (honest states). */}
-      {cryptoPayments.map((payment) => (
-        <CryptoRefundPanel
-          key={`crypto-refund-${payment.id}`}
-          businessId={billRow.business_id}
-          billId={billRow.id}
-          payment={payment}
-          onRefresh={onRefresh}
-        />
-      ))}
+      {canRequestCryptoRefund &&
+        onChainPayments.map((payment) => (
+          <CryptoRefundPanel
+            key={`crypto-refund-${payment.id}`}
+            businessId={billRow.business_id}
+            billId={billRow.id}
+            payment={payment}
+            onRefresh={onRefresh}
+          />
+        ))}
 
       {/* Audit log surface — IMP-15 acceptance criterion. Only renders when
           we have rows so the modal stays clean for fresh bills. */}
-      {(auditEntries.length > 0 || auditLoading) && (
+      {auditFailed && (
+        <PanelFailure
+          title={t("voidRefund.audit.loadError.title")}
+          message={t("voidRefund.audit.loadError.message")}
+          retryLabel={t("voidRefund.audit.loadError.retry")}
+          onRetry={() => void loadAudit()}
+          isRetrying={auditLoading}
+        />
+      )}
+      {!auditFailed && (auditEntries.length > 0 || auditLoading) && (
         <div className="space-y-3 rounded-2xl border border-warm-200 bg-white p-4 shadow-sm shadow-warm-900/5">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 bg-amber-50 rounded-xl flex items-center justify-center">
@@ -519,6 +552,11 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
                               formatCurrency(tipAmount),
                             )}
                           </span>
+                        )}
+                        {payment.status === "refund_pending" && (
+                          <Chip size="sm" variant="flat" color="warning">
+                            {t("voidRefund.refundModal.unfinished")}
+                          </Chip>
                         )}
                       </div>
                     </Radio>

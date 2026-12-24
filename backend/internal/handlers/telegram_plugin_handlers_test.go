@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/plugins"
 	telegramPlugin "github.com/stdevmac/payverge/backend/internal/plugins/telegram"
 	"github.com/stdevmac/payverge/backend/internal/services"
 )
@@ -284,4 +286,58 @@ func TestTelegramRevokeConnectionToken_RevokesPendingTokens(t *testing.T) {
 	var token database.TelegramConnectionToken
 	require.NoError(t, database.GetDB().Where("business_id = ?", business.ID).First(&token).Error)
 	require.NotNil(t, token.RevokedAt)
+}
+
+// The settings form posts the whole config. Neither a stale form nor a crafted
+// one may drop or redirect the chat the server linked.
+func TestTelegramSettingsSave_KeepsServerOwnedConnection(t *testing.T) {
+	business, _ := setupTelegramPluginHandlerTest(t)
+	pluginRow, err := database.GetPluginByName("telegram")
+	require.NoError(t, err)
+
+	pluginService := services.NewPluginService(database.GetDBWrapper())
+	original, hadOriginal := plugins.GlobalRegistry.GetPlugin("telegram")
+	plugins.GlobalRegistry.RegisterPlugin(telegramPlugin.NewTelegramPlugin(pluginService, nil))
+	t.Cleanup(func() {
+		if hadOriginal {
+			plugins.GlobalRegistry.RegisterPlugin(original)
+		} else {
+			plugins.GlobalRegistry.UnregisterPlugin("telegram")
+		}
+	})
+
+	put := func(cfg map[string]interface{}) {
+		t.Helper()
+		cfg["business_name"] = "Test Restaurant"
+		body, err := json.Marshal(map[string]interface{}{"config": cfg})
+		require.NoError(t, err)
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{
+			{Key: "id", Value: fmt.Sprintf("%d", business.ID)},
+			{Key: "plugin_id", Value: fmt.Sprintf("%d", pluginRow.ID)},
+		}
+		c.Request = httptest.NewRequest(http.MethodPut, "/", bytes.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		NewPluginHandlers(pluginService, nil).UpdateBusinessPluginConfig(c)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	}
+
+	require.NoError(t, database.EnableBusinessPlugin(business.ID, pluginRow.ID, map[string]interface{}{
+		"chat_id": "123456789", "is_connected": true, "connected_at": "2026-05-11T12:00:00Z",
+	}))
+	prefs := map[string]interface{}{"order_created": false}
+	for name, cfg := range map[string]map[string]interface{}{
+		"omitted":  {"notifications": prefs},
+		"blanked":  {"chat_id": "", "is_connected": false, "notifications": prefs},
+		"redirect": {"chat_id": "999", "is_connected": true, "notifications": prefs},
+	} {
+		put(cfg)
+		stored, err := database.GetBusinessPluginConfig(business.ID, "telegram")
+		require.NoError(t, err)
+		assert.Equal(t, "123456789", stored["chat_id"], name)
+		assert.Equal(t, true, stored["is_connected"], name)
+		assert.Equal(t, "2026-05-11T12:00:00Z", stored["connected_at"], name)
+		assert.Equal(t, prefs, stored["notifications"], name)
+	}
 }

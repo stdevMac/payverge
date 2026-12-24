@@ -15,6 +15,8 @@
 import { create } from "zustand";
 
 type WalletSignMessage = (args: { message: string }) => Promise<string>;
+type WalletAccount = { address: `0x${string}`; chainId: number };
+type ConnectWallet = () => Promise<WalletAccount>;
 
 export type WalletBridgeState = {
   available: boolean;
@@ -22,6 +24,11 @@ export type WalletBridgeState = {
   isConnected: boolean;
   chainId: number | undefined;
   signMessageAsync: WalletSignMessage | null;
+  /**
+   * Opens the browser wallet. Set for as long as a WagmiProvider is mounted,
+   * also while it is (re)connecting; null means this route has no wallet stack.
+   */
+  connectWallet: ConnectWallet | null;
 };
 
 export const WALLET_BRIDGE_UNAVAILABLE: WalletBridgeState = {
@@ -30,6 +37,7 @@ export const WALLET_BRIDGE_UNAVAILABLE: WalletBridgeState = {
   isConnected: false,
   chainId: undefined,
   signMessageAsync: null,
+  connectWallet: null,
 };
 
 export const useWalletBridgeStore = create<WalletBridgeState>(
@@ -44,6 +52,8 @@ export function publishWalletBridge(state: Omit<WalletBridgeState, "available">)
   useWalletBridgeStore.setState({ ...state, available: true });
 }
 
-export function resetWalletBridge(): void {
-  useWalletBridgeStore.setState(WALLET_BRIDGE_UNAVAILABLE);
+export function resetWalletBridge(
+  connectWallet: ConnectWallet | null = null,
+): void {
+  useWalletBridgeStore.setState({ ...WALLET_BRIDGE_UNAVAILABLE, connectWallet });
 }

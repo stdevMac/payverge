@@ -32,6 +32,7 @@ import DispatchBoard, {
   type BoardFilter,
 } from "./dispatch/DispatchBoard";
 import type { DispatchOrder } from "./dispatch/DispatchCard";
+import type { ClaimableOrder } from "./dispatch/ClaimControls";
 import { getOperatorNextStatus } from "./dispatch/OrderRow";
 import { useOptionalOperationalAlerts } from "../operational-alerts/useOperationalAlerts";
 import {
@@ -79,6 +80,10 @@ const emptyDispatchStops = [
 
 interface DispatchConsoleProps {
   businessId: number;
+  /** False without delivery:dispatch:write: the board is read-only. */
+  canEdit?: boolean;
+  /** False when the backend refuses this role the available-driver list. */
+  canLoadDrivers?: boolean;
 }
 
 const ACTIVE_STATUSES = new Set([
@@ -259,7 +264,11 @@ function DispatchEmptyPanel({
   );
 }
 
-export default function DispatchConsole({ businessId }: DispatchConsoleProps) {
+export default function DispatchConsole({
+  businessId,
+  canEdit = true,
+  canLoadDrivers = true,
+}: DispatchConsoleProps) {
   const { showSuccess, showError } = useToast();
   const { locale } = useSimpleLocale();
   const operationalAlerts = useOptionalOperationalAlerts();
@@ -299,7 +308,7 @@ export default function DispatchConsole({ businessId }: DispatchConsoleProps) {
   const [boardFilter, setBoardFilter] = useState<BoardFilter>(null);
   const [cancelTarget, setCancelTarget] = useState<DeliveryOrder | null>(null);
   const [stealTarget, setStealTarget] = useState<{
-    order: DispatchOrder;
+    order: ClaimableOrder;
     name: string;
   } | null>(null);
   const [detailOrderId, setDetailOrderId] = useState<number | null>(null);
@@ -385,7 +394,13 @@ export default function DispatchConsole({ businessId }: DispatchConsoleProps) {
               since: plan.terminal.since,
               signal,
             }),
-            deliveryApi.getAvailableDrivers(businessId, { signal }),
+            // The driver list only feeds the assign control. Losing it must not
+            // take the board down: keep the last list and say so.
+            canLoadDrivers
+              ? deliveryApi
+                  .getAvailableDrivers(businessId, { signal })
+                  .catch(() => null)
+              : [],
           ]);
         const merged = mergeDispatchBoardResults(
           activeResult ?? { deliveries: [], total: 0, has_more: false },
@@ -396,7 +411,11 @@ export default function DispatchConsole({ businessId }: DispatchConsoleProps) {
         setTerminalTotal(merged.terminalTotal);
         setActiveHasMore(merged.activeHasMore);
         setTerminalHasMore(merged.terminalHasMore);
-        setDrivers(availableDrivers ?? []);
+        if (availableDrivers) {
+          setDrivers(availableDrivers);
+        } else if (!silent && !signal?.aborted) {
+          showErrorRef.current(tStringRef.current("drivers.toasts.loadError"));
+        }
         setLastRefreshed(new Date());
         setSecondsAgo(0);
         setLoadError(false);
@@ -417,7 +436,7 @@ export default function DispatchConsole({ businessId }: DispatchConsoleProps) {
         }
       }
     },
-    [businessId, activeLimit, terminalLimit]
+    [businessId, activeLimit, terminalLimit, canLoadDrivers]
   );
 
   useEffect(() => {
@@ -650,7 +669,7 @@ export default function DispatchConsole({ businessId }: DispatchConsoleProps) {
   );
 
   const handleClaim = useCallback(
-    async (o: DispatchOrder, opts?: { steal?: boolean }) => {
+    async (o: ClaimableOrder, opts?: { steal?: boolean }) => {
       try {
         await deliveryApi.claimDeliveryOrder(businessId, o.id, {
           steal: opts?.steal,
@@ -677,7 +696,7 @@ export default function DispatchConsole({ businessId }: DispatchConsoleProps) {
   );
 
   const handleRelease = useCallback(
-    async (o: DispatchOrder) => {
+    async (o: ClaimableOrder) => {
       try {
         await deliveryApi.releaseDeliveryOrder(businessId, o.id);
         await load(true);
@@ -821,15 +840,17 @@ export default function DispatchConsole({ businessId }: DispatchConsoleProps) {
               ? tString("dispatch.header.activeOrders", { count: String(boardActiveCount) })
               : tString("dispatch.header.activeOrdersPlural", { count: String(boardActiveCount) })}
           </span>
-          <span>
-            {availableDriverCount === 1
-              ? tString("dispatch.header.availableDrivers", {
-                  count: String(availableDriverCount),
-                })
-              : tString("dispatch.header.availableDriversPlural", {
-                  count: String(availableDriverCount),
-                })}
-          </span>
+          {canLoadDrivers && (
+            <span>
+              {availableDriverCount === 1
+                ? tString("dispatch.header.availableDrivers", {
+                    count: String(availableDriverCount),
+                  })
+                : tString("dispatch.header.availableDriversPlural", {
+                    count: String(availableDriverCount),
+                  })}
+            </span>
+          )}
           {lastRefreshed !== null && (
             <span
               className="text-xs text-ink-500"
@@ -938,6 +959,7 @@ export default function DispatchConsole({ businessId }: DispatchConsoleProps) {
             onRelease={handleRelease}
             myStaffId={myStaffId}
             canSteal={canSteal}
+            canEdit={canEdit}
             drivers={drivers}
             currency={businessCurrency}
             businessTimezone={businessTimezone ?? null}
@@ -979,6 +1001,11 @@ export default function DispatchConsole({ businessId }: DispatchConsoleProps) {
                 );
                 setCancelTarget(order);
               }}
+              onClaim={handleClaim}
+              onRelease={handleRelease}
+              myStaffId={myStaffId}
+              canSteal={canSteal}
+              canEdit={canEdit}
               tString={tString}
               currency={businessCurrency}
               locale={locale}
@@ -1008,6 +1035,12 @@ export default function DispatchConsole({ businessId }: DispatchConsoleProps) {
         currency={businessCurrency}
         locale={locale}
         businessTimezone={businessTimezone ?? null}
+        onClaim={handleClaim}
+        onRelease={handleRelease}
+        liveClaim={orders.find((o) => o.id === detailOrderId)}
+        myStaffId={myStaffId}
+        canSteal={canSteal}
+        canEdit={canEdit}
         onMutated={() => void load(true)}
       />
 

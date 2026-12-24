@@ -50,6 +50,8 @@ interface DispatchBoardProps {
   onRelease?: (o: DispatchOrder) => void | Promise<void>;
   myStaffId?: number | null;
   canSteal?: boolean;
+  /** False for read-only staff: hides every control that changes the order. */
+  canEdit?: boolean;
   drivers?: DeliveryDriver[];
   currency?: string;
   /** Business IANA timezone; null/invalid falls back to UTC (never device TZ). */
@@ -68,6 +70,7 @@ export default function DispatchBoard({
   onRelease,
   myStaffId = null,
   canSteal = false,
+  canEdit = true,
   drivers = [],
   currency,
   businessTimezone = null,
@@ -100,6 +103,7 @@ export default function DispatchBoard({
     onRelease,
     myStaffId,
     canSteal,
+    canEdit,
     drivers,
     tString: cardT,
     currency,

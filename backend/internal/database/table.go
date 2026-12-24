@@ -85,7 +85,10 @@ func GetTablesWithStatus(businessID uint, includeInactive bool) ([]map[string]in
 	var tables []Table
 	tablesQuery := db.Select(
 		"id", "business_id", "name", "table_code", "capacity", "is_active",
-		"qr_foreground_color", "qr_background_color",
+		// The whole saved QR style: the customise modal edits this row and saves
+		// every field back, so a missing column would be erased on save.
+		"qr_logo_url", "qr_foreground_color", "qr_background_color", "qr_logo_size",
+		"qr_show_business_name", "qr_show_table_name", "qr_text_font",
 	).Where("business_id = ?", businessID)
 	if !includeInactive {
 		tablesQuery = tablesQuery.Where("is_active = ?", true)

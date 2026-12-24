@@ -7,6 +7,9 @@ import { getBusiness, getMenu } from "@/api/business";
 import { inventoryApi } from "@/api/inventory";
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
 
+jest.mock("@/providers/HybridAuthProvider", () => ({
+  useAuth: () => ({ isStaffUser: false }),
+}));
 jest.mock("@/api/business", () => ({
   getMenu: jest.fn(),
   getBusiness: jest.fn(),

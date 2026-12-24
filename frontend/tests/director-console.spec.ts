@@ -24,6 +24,7 @@ import {
   type Page,
   type PlaywrightWorkerArgs,
 } from "@playwright/test";
+import { prepareGuestPage } from "./helpers/guest-page";
 import { loginStaff } from "./helpers/staff-login";
 import {
   API_BASE,
@@ -229,6 +230,7 @@ test.describe("Director Console", () => {
     await authenticateStaffContext(context, playwright, MARKETING_MANAGER_EMAIL);
     await context.addInitScript(installDirectorStubs);
     await stubDirectorReads(page, businessId);
+    await prepareGuestPage(page);
     await page.goto(`/business/${businessId}/dashboard?tab=director-console`);
     await expect(page.getByTestId("dc-composer")).toBeVisible({ timeout: 30_000 });
   });

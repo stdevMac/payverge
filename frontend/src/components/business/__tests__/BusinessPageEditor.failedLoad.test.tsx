@@ -31,6 +31,7 @@ jest.mock("@/api/business", () => ({
     getBusiness: jest.fn(),
     getBusinessGalleryImages: jest.fn().mockResolvedValue([]),
     getBusinessOperatingHours: jest.fn().mockResolvedValue([]),
+    getBusinessOperatingExceptions: jest.fn().mockResolvedValue([]),
     getBusinessSpecialFeatures: jest.fn().mockResolvedValue([]),
     updateBusiness: jest.fn().mockResolvedValue({}),
     updateBusinessOperatingHours: jest.fn().mockResolvedValue({}),
@@ -63,6 +64,26 @@ describe("BusinessPageEditor — failed load must not look unpublished (#691)", 
     expect(
       screen.queryByRole("button", { name: /Activar Página Comercial|Activate Business Page/i }),
     ).not.toBeInTheDocument();
+  });
+
+  it("treats a failed holiday-closure read as a failed load, not as no closures", async () => {
+    mockGetBusiness.mockResolvedValue({
+      name: "Demo Lounge",
+      custom_url: "demo",
+      business_page_enabled: true,
+      design_settings: { primary_color: "#111111" },
+    } as Awaited<ReturnType<typeof businessApi.getBusiness>>);
+    (
+      businessApi.getBusinessOperatingExceptions as jest.Mock
+    ).mockRejectedValueOnce(new Error("network"));
+
+    render(<BusinessPageEditor businessId={1} />);
+    expect(
+      await screen.findByText(/Estado no disponible|Status unavailable/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Reintentar|Retry/i }),
+    ).toBeInTheDocument();
   });
 
   it("retry recovers to Published instead of inviting Activate on a live page", async () => {

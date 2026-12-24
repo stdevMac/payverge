@@ -51,7 +51,8 @@ export type OperatingDayWindow = {
   closeHHMM: string;
 };
 
-function parseHHMM(value: string): { hour: number; minute: number } | null {
+/** "9:00" → "09:00"; null when it is not a 24-hour clock time. */
+function padHHMM(value: string): string | null {
   const m = /^(\d{1,2}):(\d{2})$/.exec(value.trim());
   if (!m) return null;
   const hour = Number(m[1]);
@@ -66,7 +67,7 @@ function parseHHMM(value: string): { hour: number; minute: number } | null {
   ) {
     return null;
   }
-  return { hour, minute };
+  return `${String(hour).padStart(2, "0")}:${m[2]}`;
 }
 
 /**
@@ -84,7 +85,7 @@ export type OperatingWindowResolver = (
  * UTC constructor and accessors are only a proleptic-Gregorian calculator here,
  * never a timezone conversion — in and out are both business-local date strings.
  */
-function addLocalDays(localDate: string, days: number): string {
+export function addLocalDays(localDate: string, days: number): string {
   const [year, month, day] = localDate.split("-").map(Number);
   const shifted = new Date(Date.UTC(year, month - 1, day));
   shifted.setUTCDate(shifted.getUTCDate() + days);
@@ -93,6 +94,31 @@ function addLocalDays(localDate: string, days: number): string {
     String(shifted.getUTCMonth() + 1).padStart(2, "0"),
     String(shifted.getUTCDate()).padStart(2, "0"),
   ].join("-");
+}
+
+/**
+ * Start and end of a window on `localDate`, from "HH:mm" clocks in `timeZone`.
+ * An end at or before the start is on the next calendar date, which is not
+ * always 24 hours later: clocks may change overnight.
+ */
+export function wallTimeRange(
+  localDate: string,
+  startHHMM: string,
+  endHHMM: string,
+  timeZone: string,
+): { start: Date; end: Date } {
+  const start = wallTimeToInstant(`${localDate}T${startHHMM}`, timeZone);
+  if (endHHMM > startHHMM) {
+    return { start, end: wallTimeToInstant(`${localDate}T${endHHMM}`, timeZone) };
+  }
+  try {
+    const nextDate = addLocalDays(localDate, 1);
+    return { start, end: wallTimeToInstant(`${nextDate}T${endHHMM}`, timeZone) };
+  } catch {
+    // The clocks skip this end; it falls right after the change.
+    const sameDate = wallTimeToInstant(`${localDate}T${endHHMM}`, timeZone);
+    return { start, end: new Date(sameDate.getTime() + 24 * 60 * 60_000) };
+  }
 }
 
 /**
@@ -116,7 +142,9 @@ function localDayStartInstant(localDate: string, timeZone: string): Date | null 
  * When operating hours are provided (L1-17), the candidate is clamped into
  * open..lastStart for the candidate local day; if it falls after the last
  * start that still fits duration+buffer before close — or on a closed day —
- * it rolls forward day by day to the next open slot.
+ * it rolls forward day by day to the next open slot. Hours that end at or past
+ * midnight run into the next date, so a candidate after midnight may still
+ * belong to the service of the day before.
  *
  * `serviceMinutes` (default 0) is duration + service buffer. Backend rejects
  * starts that cannot finish before close with outside_operating_window; the
@@ -166,36 +194,45 @@ export function nextBookableWallTime(
     return new Date(Math.ceil(base.getTime() / step) * step);
   };
 
+  const serviceOn = (
+    datePart: string,
+  ): { start: Date; end: Date } | "unreadable" | null => {
+    const window = resolveWindow(datePart);
+    if (!window) return null;
+    const open = padHHMM(window.openHHMM);
+    const close = padHHMM(window.closeHHMM);
+    if (!open || !close) return "unreadable";
+    try {
+      return wallTimeRange(datePart, open, close, timeZone);
+    } catch {
+      // Skip impossible local civil times (DST gaps).
+      return null;
+    }
+  };
+
   for (let dayOffset = 0; dayOffset < maxDays; dayOffset++) {
     const wall = instantToWallTime(candidate, timeZone); // yyyy-MM-dd'T'HH:mm
     const datePart = wall.slice(0, 10);
 
-    const window = resolveWindow(datePart);
-    if (!window) {
+    const lastNight = serviceOn(addLocalDays(datePart, -1));
+    if (
+      lastNight &&
+      lastNight !== "unreadable" &&
+      candidate.getTime() >= lastNight.start.getTime() &&
+      candidate.getTime() < lastNight.end.getTime() &&
+      candidate.getTime() <= lastNight.end.getTime() - serviceMs
+    ) {
+      return wall;
+    }
+
+    const service = serviceOn(datePart);
+    if (service === "unreadable") return wall;
+    if (!service) {
       // Closed day — the DATE has to move, not just the time.
       candidate = rollToNextLocalDay(datePart);
       continue;
     }
-
-    const openParts = parseHHMM(window.openHHMM);
-    const closeParts = parseHHMM(window.closeHHMM);
-    if (!openParts || !closeParts) {
-      return instantToWallTime(candidate, timeZone);
-    }
-
-    const openWall = `${datePart}T${String(openParts.hour).padStart(2, "0")}:${String(openParts.minute).padStart(2, "0")}`;
-    const closeWall = `${datePart}T${String(closeParts.hour).padStart(2, "0")}:${String(closeParts.minute).padStart(2, "0")}`;
-
-    let openInstant: Date;
-    let closeInstant: Date;
-    try {
-      openInstant = wallTimeToInstant(openWall, timeZone);
-      closeInstant = wallTimeToInstant(closeWall, timeZone);
-    } catch {
-      // Skip impossible local civil times (DST gaps).
-      candidate = rollToNextLocalDay(datePart);
-      continue;
-    }
+    const { start: openInstant, end: closeInstant } = service;
 
     // Last start that still fits a full seating (duration+buffer) before close.
     // serviceMinutes=0 → any start strictly before close (previous behavior).

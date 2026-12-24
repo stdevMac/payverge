@@ -34,10 +34,15 @@ const render = (ui: React.ReactElement) => {
 const mockGetBundles = jest.fn();
 const mockGetMenu = jest.fn();
 const mockGetBusiness = jest.fn();
+const mockUpdateBundle = jest.fn();
+const mockToastError = jest.fn();
 
 jest.mock("react-hot-toast", () => ({
   __esModule: true,
-  default: { success: jest.fn(), error: jest.fn() },
+  default: {
+    success: jest.fn(),
+    error: (...a: unknown[]) => mockToastError(...a),
+  },
 }));
 
 jest.mock("@/api/business", () => ({
@@ -47,7 +52,7 @@ jest.mock("@/api/business", () => ({
     getBusiness: (...a: unknown[]) => mockGetBusiness(...a),
     deleteBundle: jest.fn(),
     createBundle: jest.fn(),
-    updateBundle: jest.fn(),
+    updateBundle: (...a: unknown[]) => mockUpdateBundle(...a),
   },
 }));
 
@@ -137,5 +142,49 @@ describe("BundlesManager L3-18 anti-deal signed savings (DOM)", () => {
       .closest("div");
     expect(savesRow?.textContent).toMatch(/-[\s$]*8[.,]00/);
     expect(savesRow?.textContent).not.toMatch(/\$0[.,]00/);
+  });
+});
+
+describe("BundlesManager save errors name the reason", () => {
+  const openEditor = async () => {
+    render(<BundlesManager businessId={1} />);
+    fireEvent.click(
+      await screen.findByLabelText(`${NS}.aria.edit:name=Anti Deal`),
+    );
+    return screen.findByTestId("bundle-price-input");
+  };
+  const saveButton = () =>
+    screen.getByText(`${NS}.buttons.update`).closest("button")!;
+
+  it("blocks a new price that saves nothing, but lets an unchanged old bundle be saved", async () => {
+    const price = await openEditor();
+    await screen.findByTestId("bundle-no-savings-warning");
+    expect(saveButton()).not.toBeDisabled();
+
+    fireEvent.change(price, { target: { value: "15" } });
+    await waitFor(() => expect(saveButton()).toBeDisabled());
+    fireEvent.change(price, { target: { value: "9" } });
+    await waitFor(() => expect(saveButton()).not.toBeDisabled());
+  });
+
+  it("names the item that left the menu and keeps the editor open", async () => {
+    mockUpdateBundle.mockRejectedValue({
+      response: {
+        status: 400,
+        data: { error: "x", code: "bundle_item_invalid", item_name: "Burger" },
+      },
+    });
+    const price = await openEditor();
+    fireEvent.change(price, { target: { value: "9" } });
+    await waitFor(() => expect(saveButton()).not.toBeDisabled());
+    fireEvent.click(saveButton());
+
+    await waitFor(() =>
+      expect(mockToastError).toHaveBeenCalledWith(
+        `${NS}.messages.itemUnavailable:name=Burger`,
+      ),
+    );
+    expect(mockToastError).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("bundle-price-input")).toBeInTheDocument();
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { getPublicConfig } from "@/config/publicConfig";
-import { getSafeApiErrorMessage } from "@/utils/apiError";
+import { getApiErrorStatus, getSafeApiErrorMessage } from "@/utils/apiError";
 import {
   guestPaymentErrorInfo,
   presentGuestPaymentError,
@@ -40,6 +40,7 @@ import {
   readCryptoInflight,
   writeCryptoInflight,
   clearCryptoInflight,
+  type CryptoInflight,
 } from "../../lib/cryptoPaymentResume";
 import { asDollars } from "@/types/money";
 import { isUsableGuestSettlementAddress } from "@/lib/isEvmAddress";
@@ -64,6 +65,24 @@ interface PaymentProcessorProps {
     paymentMethod: string;
     transactionId: string;
   }) => void;
+}
+
+/** The sent transfer can no longer be mined, so paying again is safe. */
+class TransferFailedError extends Error {}
+
+/**
+ * The backend answered and refused to apply the transfer, as opposed to not
+ * being reachable or still waiting for the chain. Retrying alone may not help:
+ * staff have to look at it.
+ */
+function isRefusedByBackend(err: unknown): boolean {
+  const status = getApiErrorStatus(err);
+  return (
+    status !== undefined &&
+    status >= 400 &&
+    status < 500 &&
+    ![401, 408, 425, 429].includes(status)
+  );
 }
 
 type PaymentStep = "connect" | "ready" | "processing" | "success" | "error";
@@ -91,12 +110,15 @@ function PaymentProcessorInner({
   // ONLY re-send the backend notification — never a second writeContract — so a
   // failed backend notify can't make the guest pay twice.
   const [transferConfirmed, setTransferConfirmed] = useState(false);
-  // Signed, server-locked USD quote token. Set when handlePayment fetches the
-  // quote; forwarded to the backend at settlement so it can verify that the
-  // on-chain transfer carries the quote's EXACT amount. Cleared only on modal
-  // open (NOT between an attempt and its retry, so a re-notify re-sends the
-  // same token).
-  const [quoteToken, setQuoteToken] = useState<string | null>(null);
+  // The backend refused to apply the confirmed transfer; staff must do it.
+  const [needsStaff, setNeedsStaff] = useState(false);
+  // The transfer this modal sent (or restored). It carries the signed quote and
+  // the amounts the quote was issued for; the settlement report must repeat
+  // them exactly. While it is set, nothing may start another transfer.
+  const attemptRef = useRef<CryptoInflight | null>(null);
+  // One wallet or confirmation flow at a time: guards double taps, and keeps a
+  // wallet reconnect from resetting the modal under a running flow.
+  const busyRef = useRef(false);
   // The quote's exact micro-USDC (base + a unique sub-cent offset that binds
   // the transfer to this quote). Shown while the wallet prompt is open so the
   // guest sees the same figure their wallet asks them to sign.
@@ -111,6 +133,7 @@ function PaymentProcessorInner({
     chainId,
     walletClient,
     connectInjected,
+    connectError,
     connectWalletConnect,
     disconnect,
     switchChain,
@@ -202,100 +225,143 @@ function PaymentProcessorInner({
   // idempotent backend-side (Payment.TxHash is uniquely indexed), so re-sending
   // the same hash cannot double-credit or move money again.
   const finalizePayment = useCallback(
-    async (hash: Hash, token?: string) => {
-      // On the initial attempt the token is passed in directly (state set in the
-      // same tick isn't visible to this closure yet). On retry it's omitted and
-      // we fall back to the persisted quoteToken — which survives the
-      // attempt→retry transition and is only cleared on modal open.
-      const settleToken = token ?? quoteToken;
-      if (!settleToken) {
-        throw new Error(t("paymentProcessor.missingPaymentQuote") as string);
+    async (record: CryptoInflight) => {
+      const tip = record.tipAmount ?? tipAmount;
+      const paid = record.amountPaid ?? Math.max(totalAmount - tipAmount, 0);
+      // A record with its amounts also says which share it paid, or none.
+      const shareId =
+        record.amountPaid === undefined ? splitShareId : record.splitShareId;
+      setNeedsStaff(false);
+      try {
+        await updateBillPayment(billToken, {
+          transaction_hash: record.txHash,
+          amount_paid: asDollars(paid),
+          tip_amount: asDollars(tip),
+          payment_method: "crypto",
+          blockchain_network: getNetwork().name.toLowerCase(),
+          quote_token: record.quoteToken,
+          ...(shareId ? { split_share_id: shareId } : {}),
+        });
+      } catch (err: unknown) {
+        setNeedsStaff(isRefusedByBackend(err));
+        throw err;
       }
-      await updateBillPayment(billToken, {
-        transaction_hash: hash,
-        amount_paid: asDollars(Math.max(totalAmount - tipAmount, 0)),
-        tip_amount: asDollars(tipAmount),
-        payment_method: "crypto",
-        blockchain_network: getNetwork().name.toLowerCase(),
-        quote_token: settleToken,
-        ...(splitShareId ? { split_share_id: splitShareId } : {}),
-      });
 
+      // Backend recorded the payment — the guard has done its job; drop it.
+      attemptRef.current = null;
+      clearCryptoInflight(billToken);
       onPaymentComplete?.({
-        totalPaid: totalAmount,
-        tipAmount,
+        totalPaid: paid + tip,
+        tipAmount: tip,
         paymentMethod: "usdc_payment",
-        transactionId: hash,
+        transactionId: record.txHash,
       });
-
-      // Backend recorded the payment — the guard has done its job; drop it so a
-      // later unrelated bill on the same device can't accidentally rehydrate it.
-      clearCryptoInflight();
       setPaymentStep("success");
     },
-    [
-      billToken,
-      totalAmount,
-      tipAmount,
-      onPaymentComplete,
-      quoteToken,
-      splitShareId,
-      t,
-    ],
+    [billToken, totalAmount, tipAmount, onPaymentComplete, splitShareId],
   );
 
-  // Resume an unconfirmed transfer after a reload: poll the SAME hash to
-  // confirmation, then finalize. NEVER calls writeContract — the on-chain
-  // transfer already happened pre-reload; re-sending it would double-spend.
-  const resumeConfirmation = useCallback(
-    async (hash: Hash, token: string) => {
-      setPaymentStep("processing");
-      setError("");
-      try {
-        const targetNetwork = getNetwork();
+  const rememberAttempt = useCallback((record: CryptoInflight) => {
+    attemptRef.current = record;
+    writeCryptoInflight(record);
+    setTxHash(record.txHash as Hash);
+    setTransferConfirmed(record.confirmed);
+  }, []);
+
+  // Wait for the sent transfer and record it. NEVER calls writeContract. The
+  // attempt is only given up when the chain says the transfer can no longer
+  // happen (reverted, or its nonce was used by another transaction); a timeout
+  // or an RPC error proves nothing, so the attempt stays.
+  const confirmAndFinalize = useCallback(
+    async (sent: CryptoInflight) => {
+      let record = sent;
+      if (!record.confirmed) {
         const publicClient = createPublicClient({
-          chain: targetNetwork,
+          chain: getNetwork(),
           transport: http(getPublicConfig().rpcUrl),
         });
+        const replacement: { reason?: string } = {};
         const receipt = await publicClient.waitForTransactionReceipt({
-          hash,
+          hash: record.txHash as Hash,
           confirmations: 3,
+          onReplaced: ({ reason }) => {
+            replacement.reason = reason;
+          },
         });
-        if (receipt.status === "reverted") {
-          throw new Error(
-            (t("paymentProcessor.transactionReverted") as string) ||
-              "Transaction was reverted",
-          );
+        // "repriced" is the same transfer resent with a higher fee: it paid,
+        // under a new hash. Any other replacement took the transfer's place.
+        const repriced = replacement.reason === "repriced";
+        if (receipt.status === "reverted" || (replacement.reason && !repriced)) {
+          attemptRef.current = null;
+          clearCryptoInflight(billToken);
+          setTxHash(null);
+          setTransferConfirmed(false);
+          throw new TransferFailedError();
         }
-        setTransferConfirmed(true);
-        writeCryptoInflight({
-          billToken,
-          txHash: hash,
-          quoteToken: token,
+        record = {
+          ...record,
+          txHash: repriced ? receipt.transactionHash : record.txHash,
           confirmed: true,
-        });
-        await finalizePayment(hash, token);
-      } catch (err: unknown) {
+        };
+        rememberAttempt(record);
+      }
+      await finalizePayment(record);
+    },
+    [billToken, finalizePayment, rememberAttempt],
+  );
+
+  const showPaymentError = useCallback(
+    (err: unknown) => {
+      const paymentError = guestPaymentErrorInfo(err);
+      if (err instanceof TransferFailedError) {
+        setError(t("paymentProcessor.transactionReverted") as string);
+      } else if (paymentError.code) {
+        setError(t(presentGuestPaymentError(paymentError).messageKey) as string);
+      } else {
         setError(
           getSafeApiErrorMessage(
             err,
             t("paymentProcessor.paymentFailed") as string,
           ),
         );
-        setPaymentStep("error");
       }
+      setPaymentStep("error");
     },
-    [billToken, finalizePayment, t],
+    [t],
   );
 
-  // Keep the latest resumeConfirmation in a ref so the reset-on-open effect can
-  // call it WITHOUT depending on its identity. resumeConfirmation is recreated
-  // every render (it closes over `t`, which GuestTranslationProvider rebuilds
-  // each render); listing it as an effect dep would re-run the reset-on-open
-  // effect on every render and clobber legitimate state (e.g. an error set by
-  // handlePayment, or the rehydrated guard itself).
-  const resumeConfirmationRef = useRef(resumeConfirmation);
-  resumeConfirmationRef.current = resumeConfirmation;
+  // Pick a sent transfer up where it was left: after a reload, on retry, or
+  // when another tab already sent one for this bill.
+  const resumeAttempt = useCallback(
+    async (record: CryptoInflight) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
+      attemptRef.current = record;
+      setTxHash(record.txHash as Hash);
+      setTransferConfirmed(record.confirmed);
+      setError("");
+      setPaymentStep("processing");
+      try {
+        await confirmAndFinalize(record);
+      } catch (err: unknown) {
+        showPaymentError(err);
+      } finally {
+        busyRef.current = false;
+      }
+    },
+    [confirmAndFinalize, showPaymentError],
+  );
+
+  // Keep the latest resumeAttempt in a ref so the reset-on-open effect can
+  // call it WITHOUT depending on its identity. It is recreated every render
+  // (it closes over `t`, which GuestTranslationProvider rebuilds each render);
+  // listing it as an effect dep would re-run the reset-on-open effect on every
+  // render and clobber legitimate state (e.g. an error set by handlePayment, or
+  // the rehydrated guard itself).
+  const resumeAttemptRef = useRef(resumeAttempt);
+  resumeAttemptRef.current = resumeAttempt;
+
+  const openedForRef = useRef<string | null>(null);
 
   // Reset OR rehydrate state when the modal opens. A page refresh mid-confirm
   // unmounts this component and wipes React state; without rehydration the
@@ -303,46 +369,76 @@ function PaymentProcessorInner({
   // bill-scoped in-flight record survives, restore the guard instead of
   // clearing it.
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      openedForRef.current = null;
+      return;
+    }
+    const justOpened = openedForRef.current !== billToken;
+    openedForRef.current = billToken;
+    if (busyRef.current) return;
+    if (!justOpened) {
+      // Only the wallet connection changed. Never leave a result, or a sent
+      // transfer, for a fresh Pay button.
+      setPaymentStep((step) =>
+        step === "connect" || step === "ready"
+          ? isConnected
+            ? "ready"
+            : "connect"
+          : step,
+      );
+      return;
+    }
 
-    const inflight = readCryptoInflight(billToken);
+    // Storage can be blocked, so fall back to what this mount still knows.
+    const known = attemptRef.current;
+    const inflight =
+      readCryptoInflight(billToken) ??
+      (known?.billToken === billToken ? known : null);
     if (inflight) {
-      setError("");
-      setQuoteToken(inflight.quoteToken);
-      setTxHash(inflight.txHash as Hash);
-      setTransferConfirmed(inflight.confirmed);
       if (inflight.confirmed) {
         // Land on the finalize/retry screen; handleRetry re-notifies the same
         // hash. (renderError keys its confirmed UI off transferConfirmed.)
+        attemptRef.current = inflight;
+        setError("");
+        setTxHash(inflight.txHash as Hash);
+        setTransferConfirmed(true);
         setPaymentStep("error");
       } else {
         // Re-enter confirmation for the persisted hash — no wallet call.
-        void resumeConfirmationRef.current(
-          inflight.txHash as Hash,
-          inflight.quoteToken,
-        );
+        void resumeAttemptRef.current(inflight);
       }
       return;
     }
 
+    attemptRef.current = null;
     setPaymentStep(isConnected ? "ready" : "connect");
     setError("");
     setTxHash(null);
     setTransferConfirmed(false);
-    setQuoteToken(null);
+    setNeedsStaff(false);
     setQuotedMicrounits(null);
   }, [isOpen, isConnected, billToken]);
 
   // Handle direct USDC transfer to business
   const handlePayment = useCallback(async () => {
+    if (busyRef.current) return;
+    // Another tab may have sent a transfer for this bill since this modal
+    // opened: follow that one instead of sending a second.
+    const sent = attemptRef.current ?? readCryptoInflight(billToken);
+    if (sent) {
+      await resumeAttempt(sent);
+      return;
+    }
     if (!walletClient || !address) {
       setError(t("paymentProcessor.walletNotConnected"));
       setPaymentStep("error");
       return;
     }
 
+    busyRef.current = true;
     setPaymentStep("processing");
     setError("");
+    setTxHash(null);
     setTransferConfirmed(false);
     setQuotedMicrounits(null);
 
@@ -365,8 +461,9 @@ function PaymentProcessorInner({
       // Lock the USD settlement amount server-side (immune to FX drift between
       // quote and transfer). The backend returns the exact USDC micro-units the
       // on-chain transfer must move plus a signed token verifying that amount.
+      const amountPaid = Math.max(totalAmount - tipAmount, 0);
       const quote = await getCryptoQuote(billToken, {
-        amount_paid: Math.max(totalAmount - tipAmount, 0),
+        amount_paid: amountPaid,
         tip_amount: tipAmount,
         payment_method: "usdc_payment",
         ...(splitShareId ? { split_share_id: splitShareId } : {}),
@@ -383,7 +480,6 @@ function PaymentProcessorInner({
           t("paymentProcessor.currencyConversionUnavailable") as string,
         );
       }
-      setQuoteToken(quote.quote_token);
       setQuotedMicrounits(quote.usd_microunits);
 
       // Get USDC contract address based on configured network
@@ -426,63 +522,24 @@ function PaymentProcessorInner({
         account: walletClient.account,
       });
 
-      setTxHash(hash);
-      // Persist the guard the instant we have a hash: a refresh between here
-      // and on-chain confirmation must NOT drop the guest to "ready" (which
-      // would fire a second writeContract / double-spend). confirmed:false ->
-      // on restore we re-enter waitForTransactionReceipt for THIS hash.
-      writeCryptoInflight({
+      // Remember the transfer the instant we have a hash: neither a refresh
+      // nor any failure from here on may lead back to a second writeContract.
+      const record: CryptoInflight = {
         billToken,
         txHash: hash,
         quoteToken: quote.quote_token,
         confirmed: false,
-      });
-
-      // Wait for transaction confirmation
-      const publicClient = createPublicClient({
-        chain: targetNetwork,
-        transport: http(getPublicConfig().rpcUrl),
-      });
-
-      const receipt = await publicClient.waitForTransactionReceipt({
-        hash,
-        confirmations: 3,
-      });
-
-      if (receipt.status === "reverted") {
-        throw new Error(
-          (t("paymentProcessor.transactionReverted") as string) ||
-            "Transaction was reverted",
-        );
-      }
-
-      // The on-chain transfer is final. From here, any failure is a
-      // backend-notification failure, which must be retried WITHOUT a second
-      // transfer (see handleRetry).
-      setTransferConfirmed(true);
-      // Upgrade the persisted guard: a refresh from here lands the guest on the
-      // finalize/retry screen (NOT "ready"), where retry only re-notifies the
-      // same hash.
-      writeCryptoInflight({
-        billToken,
-        txHash: hash,
-        quoteToken: quote.quote_token,
-        confirmed: true,
-      });
-
-      await finalizePayment(hash, quote.quote_token);
+        amountPaid,
+        tipAmount,
+        ...(splitShareId ? { splitShareId } : {}),
+      };
+      rememberAttempt(record);
+      await confirmAndFinalize(record);
     } catch (err: unknown) {
       console.error("Payment failed:", err);
-      const paymentError = guestPaymentErrorInfo(err);
-      setError(
-        paymentError.code
-          ? (t(presentGuestPaymentError(paymentError).messageKey) as string)
-          : getSafeApiErrorMessage(
-              err,
-              t("paymentProcessor.paymentFailed") as string,
-            ),
-      );
-      setPaymentStep("error");
+      showPaymentError(err);
+    } finally {
+      busyRef.current = false;
     }
   }, [
     walletClient,
@@ -492,14 +549,23 @@ function PaymentProcessorInner({
     tipAmount,
     chainId,
     switchChain,
-    finalizePayment,
+    resumeAttempt,
+    rememberAttempt,
+    confirmAndFinalize,
+    showPaymentError,
     splitShareId,
     t,
   ]);
 
+  // A transfer was sent and is not known to have failed. Until it is, the only
+  // way forward is to check that same transfer again.
+  const hasSentTransfer = paymentStep === "error" && txHash !== null;
+
   // Check if can go back
   const canGoBack = () => {
-    return paymentStep === "ready" || paymentStep === "error";
+    return (
+      paymentStep === "ready" || (paymentStep === "error" && !hasSentTransfer)
+    );
   };
 
   // Handle going back
@@ -508,13 +574,13 @@ function PaymentProcessorInner({
       disconnect();
       setPaymentStep("connect");
     } else if (paymentStep === "error") {
-      // If the transfer already confirmed on-chain, returning to "ready" would
-      // let the guest pay a second time. Keep them on the finalize screen.
-      if (transferConfirmed) return;
+      // Returning to "ready" after a transfer was sent would let the guest pay
+      // a second time. Keep them on the check/finalize screen.
+      if (hasSentTransfer) return;
       setError("");
       setPaymentStep("ready");
     }
-  }, [paymentStep, disconnect, transferConfirmed]);
+  }, [paymentStep, disconnect, hasSentTransfer]);
 
   // Handle close
   const handleClose = useCallback(() => {
@@ -524,29 +590,32 @@ function PaymentProcessorInner({
     onClose();
   }, [paymentStep, onClose]);
 
-  // Handle retry
+  // Handle retry: a sent transfer is only ever checked or reported again. Do
+  // NOT restart the wallet flow (that would be a second on-chain payment).
   const handleRetry = useCallback(async () => {
-    setError("");
-    // The transfer already settled on-chain — only the backend notification
-    // failed. Re-send the SAME hash; do NOT restart the wallet flow (that would
-    // be a second on-chain payment / double-spend).
-    if (transferConfirmed && txHash) {
-      setPaymentStep("processing");
-      try {
-        await finalizePayment(txHash);
-      } catch (err: unknown) {
-        setError(
-          getSafeApiErrorMessage(
-            err,
-            t("paymentProcessor.paymentFailed") as string,
-          ),
-        );
-        setPaymentStep("error");
-      }
+    const sent = attemptRef.current;
+    if (sent) {
+      await resumeAttempt(sent);
       return;
     }
-    setPaymentStep("ready");
-  }, [transferConfirmed, txHash, finalizePayment, t]);
+    setError("");
+    setPaymentStep(isConnected ? "ready" : "connect");
+  }, [isConnected, resumeAttempt]);
+
+  const connectErrorText = {
+    no_wallet: guestText(
+      "paymentProcessor.noBrowserWallet",
+      "No wallet was found in this browser. Open this page in your wallet app's browser, or choose another payment method.",
+    ),
+    rejected: guestText(
+      "paymentProcessor.walletConnectRejected",
+      "The wallet connection was declined. Try again when you are ready.",
+    ),
+    failed: guestText(
+      "paymentProcessor.walletConnectFailed",
+      "Could not connect to your wallet. Please try again.",
+    ),
+  };
 
   // Render connect step
   const renderConnect = () => (
@@ -588,6 +657,15 @@ function PaymentProcessorInner({
             "Browser Wallet (MetaMask, etc.)",
           )}
         </Button>
+
+        {connectError && (
+          <p
+            role="alert"
+            className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+          >
+            {connectErrorText[connectError]}
+          </p>
+        )}
 
         {hasWalletConnect && (
           <Button
@@ -745,10 +823,15 @@ function PaymentProcessorInner({
         )}
       </div>
       <p className="text-sm text-gray-500">
-        {guestText(
-          "paymentProcessor.confirmInWallet",
-          "Please confirm the transaction in your wallet",
-        )}
+        {txHash
+          ? guestText(
+              "paymentProcessor.checkingTransfer",
+              "Checking your transfer on the network. This can take a few minutes. Do not pay again.",
+            )
+          : guestText(
+              "paymentProcessor.confirmInWallet",
+              "Please confirm the transaction in your wallet",
+            )}
       </p>
     </div>
   );
@@ -794,37 +877,62 @@ function PaymentProcessorInner({
   );
 
   // Render error step
+  const sentTransferCopy = !hasSentTransfer
+    ? null
+    : needsStaff
+      ? {
+          title: guestText(
+            "paymentProcessor.transferNeedsStaffTitle",
+            "Show this to staff",
+          ),
+          body: guestText(
+            "paymentProcessor.transferNeedsStaffBody",
+            "We could not add this transfer to the bill automatically. Show staff the transaction hash below. Do not pay again.",
+          ),
+        }
+      : transferConfirmed
+        ? {
+            title: guestText(
+              "paymentProcessor.transferConfirmedTitle",
+              "Payment received — finalizing",
+            ),
+            body: guestText(
+              "paymentProcessor.transferConfirmedBody",
+              "Your USDC transfer is confirmed on-chain. We couldn't reach our server to record it. Tap Retry to finish — this will NOT charge you again.",
+            ),
+          }
+        : {
+            title: guestText(
+              "paymentProcessor.transferUnconfirmedTitle",
+              "Transfer not confirmed yet",
+            ),
+            body: guestText(
+              "paymentProcessor.transferUnconfirmedBody",
+              "You sent this transfer, but we could not confirm it on the network yet. Do not pay again. Check again in a moment, or show staff the transaction hash.",
+            ),
+          };
+
   const renderError = () => (
     <div className="text-center space-y-6">
       <div
         className={`mx-auto w-16 h-16 rounded-full flex items-center justify-center ${
-          transferConfirmed ? "bg-amber-100" : "bg-red-100"
+          hasSentTransfer ? "bg-amber-100" : "bg-red-100"
         }`}
       >
         <AlertCircle
-          className={`w-8 h-8 ${transferConfirmed ? "text-amber-600" : "text-red-600"}`}
+          className={`w-8 h-8 ${hasSentTransfer ? "text-amber-600" : "text-red-600"}`}
         />
       </div>
       <div className="space-y-2">
         <h3 className="text-lg font-semibold">
-          {transferConfirmed
-            ? guestText(
-                "paymentProcessor.transferConfirmedTitle",
-                "Payment received — finalizing",
-              )
-            : getStepTitle()}
+          {sentTransferCopy?.title ?? getStepTitle()}
         </h3>
         <p className="text-gray-600">
-          {transferConfirmed
-            ? guestText(
-                "paymentProcessor.transferConfirmedBody",
-                "Your USDC transfer is confirmed on-chain. We couldn't reach our server to record it. Tap Retry to finish — this will NOT charge you again.",
-              )
-            : getStepDescription()}
+          {sentTransferCopy?.body ?? getStepDescription()}
         </p>
       </div>
-      {/* When the transfer is already confirmed, always surface the tx hash so
-          the guest has on-chain proof of payment regardless of backend state. */}
+      {/* Once a transfer was sent, always surface its hash so the guest has
+          proof of payment regardless of backend state. */}
       {txHash && (
         <div className="bg-gray-50 rounded-lg p-3">
           <p className="text-xs text-gray-500 mb-1">
@@ -840,13 +948,13 @@ function PaymentProcessorInner({
           </a>
         </div>
       )}
-      {error && !transferConfirmed && (
+      {error && !hasSentTransfer && (
         <div className="bg-red-50 border border-red-200 rounded-lg p-3">
           <p className="text-sm text-red-700">{error}</p>
         </div>
       )}
       <div className="flex gap-3 justify-center">
-        {!transferConfirmed && (
+        {!hasSentTransfer && (
           <Button
             variant="bordered"
             onPress={handleBack}
@@ -858,16 +966,18 @@ function PaymentProcessorInner({
         <Button color="primary" onPress={handleRetry}>
           {transferConfirmed
             ? guestText("paymentProcessor.retryFinalize", "Retry")
-            : guestText("paymentProcessor.tryAgain", "Try Again")}
+            : hasSentTransfer
+              ? guestText("paymentProcessor.checkAgain", "Check Again")
+              : guestText("paymentProcessor.tryAgain", "Try Again")}
         </Button>
       </div>
 
       {/* IMP-08: exit hatch on the error step too. A guest stuck on
           "wrong network" or "insufficient USDC" needs an out — not just
           a Try Again button that'll lead to the same error.
-          Hide once the wallet transfer confirmed so guests are not invited
-          to abandon a finalized on-chain payment (double-submit risk). */}
-      {!transferConfirmed && (
+          Hidden once a transfer was sent, so guests are not invited to pay
+          again while the first one may still arrive. */}
+      {!hasSentTransfer && (
         <Button
           className="w-full mt-2"
           variant="light"

@@ -33,4 +33,17 @@ describe("dashboard cash-register route integration", () => {
     expect(SOURCE).toMatch(/case\s+["']cash-register["']\s*:/);
     expect(SOURCE).toMatch(/<CashRegisterDashboard\s+businessId=\{numericBusinessId\.toString\(\)\}/);
   });
+
+  it("gives Caja only the actions the staff role can use", () => {
+    const branch = SOURCE.slice(
+      SOURCE.indexOf('case "cash-register":'),
+      SOURCE.indexOf('case "schedule":'),
+    );
+    expect(branch).toMatch(
+      /onNavigateToTab=\{\s*!isStaffUser \|\| allowedTabs\.includes\("accounting"\)\s*\?\s*handleSetActiveTab\s*:\s*undefined/,
+    );
+    expect(branch).toMatch(
+      /canOperate=\{\s*!isStaffUser \|\| hasPerm\(permissions, "cash_register:operate"\)/,
+    );
+  });
 });

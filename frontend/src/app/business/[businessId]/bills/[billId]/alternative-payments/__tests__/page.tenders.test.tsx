@@ -10,6 +10,14 @@ import userEvent from "@testing-library/user-event";
 
 const mockLocale = { current: "en" };
 
+jest.mock("@/providers/HybridAuthProvider", () => ({
+  useAuth: () => ({ isStaffUser: false, staffData: null }),
+}));
+jest.mock("@/contexts/StaffPermissionsContext", () => ({
+  StaffPermissionsProvider: ({ children }: { children: React.ReactNode }) =>
+    children,
+  useStaffPermissionsContext: () => ({ isStaff: false, permissions: [] }),
+}));
 jest.mock("next/navigation", () => ({
   useParams: () => ({
     businessId: "demo-admin-8-ai-pro",

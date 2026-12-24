@@ -8,7 +8,6 @@ import {
   Button,
   Input,
   Textarea,
-  Select,
   SelectItem,
   Divider,
   Spinner,
@@ -19,6 +18,7 @@ import {
   ModalFooter,
   useDisclosure,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { Mail, Send, Users, CheckCircle, AlertCircle } from "lucide-react";
 import { axiosInstance } from "@/api";
 import { apiErrorDetail } from "@/utils/apiError";
@@ -234,7 +234,7 @@ export default function EmailManagementPage() {
               </div>
             </CardHeader>
             <CardBody>
-              <Select
+              <LabelledSelect
                 label="Recipient Group"
                 placeholder="Select recipient group"
                 selectedKeys={recipients}
@@ -248,7 +248,7 @@ export default function EmailManagementPage() {
                     {option.label}
                   </SelectItem>
                 ))}
-              </Select>
+              </LabelledSelect>
 
               <div className="flex flex-col gap-1 text-sm text-default-500">
                 <div className="flex items-center gap-2">
@@ -308,7 +308,7 @@ export default function EmailManagementPage() {
                 isRequired
               />
 
-              <Select
+              <LabelledSelect
                 label="Language"
                 placeholder="Select language"
                 selectedKeys={[language]}
@@ -322,7 +322,7 @@ export default function EmailManagementPage() {
                 <SelectItem key="es" value="es">
                   Spanish
                 </SelectItem>
-              </Select>
+              </LabelledSelect>
 
               <Divider />
 
@@ -361,7 +361,7 @@ export default function EmailManagementPage() {
                         : result.message}
                     </p>
                     <div className="flex gap-4 text-sm">
-                      <span className="text-success-600">
+                      <span className="text-success-700">
                         ✓ {result.success_count} sent
                       </span>
                       {result.failed_count > 0 && (

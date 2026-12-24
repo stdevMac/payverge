@@ -30,13 +30,15 @@ func (h *PollHandler) List(c *gin.Context) {
 	if !ok {
 		return
 	}
-	staffID, ok := staffIDFromContext(c)
-	if !ok {
+	// An owner has no staff row: they list every poll like a manager, with staff
+	// ID 0 (no vote of their own).
+	staffID, hasStaff := staffIDFromContext(c)
+	role := c.GetString("staff_role")
+	isManager := callerIsManager(c)
+	if !hasStaff && !isManager {
 		server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "Staff context required")
 		return
 	}
-	role := c.GetString("staff_role")
-	isManager := callerIsManager(c)
 	polls, err := h.db.ListPolls(businessID, staffID, role, isManager, 100)
 	if err != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to list polls")

@@ -133,3 +133,35 @@ describe("StaffTable", () => {
     expect(screen.queryAllByRole("button", { name: /^table.manageStaffNamed$/ })).toHaveLength(0);
   });
 });
+
+describe("StaffTable sign-in link", () => {
+  const renderTable = (props: Partial<React.ComponentProps<typeof StaffTable>>) =>
+    render(
+      <StaffTable
+        staff={staff}
+        getRoleLabel={(r) => r}
+        getRoleDescription={(r) => r}
+        tString={(k) => k}
+        formatDate={(d) => d}
+        handleUpdateRole={jest.fn()}
+        handleRemoveStaff={jest.fn()}
+        {...props}
+      />,
+    );
+
+  it("offers it for active members only", () => {
+    const onSignInLink = jest.fn();
+    renderTable({ onSignInLink });
+    const buttons = screen.getAllByRole("button", { name: /signInLinkNamed/ });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]);
+    expect(onSignInLink).toHaveBeenCalledWith(staff[0]);
+  });
+
+  it("hides it when the viewer may not create one", () => {
+    renderTable({});
+    expect(screen.queryByRole("button", { name: /signInLinkNamed/ })).toBeNull();
+    renderTable({ onSignInLink: jest.fn(), canCreateSignInLink: () => false });
+    expect(screen.queryByRole("button", { name: /signInLinkNamed/ })).toBeNull();
+  });
+});

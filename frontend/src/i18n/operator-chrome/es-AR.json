@@ -57,8 +57,8 @@
       "body": "Por seguridad cerramos la sesión tras un periodo de inactividad. Iniciá sesión de nuevo para continuar.",
       "loginCta": "Iniciar sesión otra vez"
     },
-    "verifyBannerResent": "Enlace de verificación enviado — revisa tu bandeja de entrada.",
-    "verifyBannerResendFailed": "No se pudo enviar el enlace. Inténtalo de nuevo.",
+    "verifyBannerResent": "Enlace de verificación enviado — revisá tu bandeja de entrada.",
+    "verifyBannerResendFailed": "No se pudo enviar el enlace. Intentalo de nuevo.",
     "verifyBannerText": "Verificá tu correo para proteger tu cuenta.",
     "verifyBannerResend": "Reenviar enlace",
     "verifyBannerDismiss": "Descartar"

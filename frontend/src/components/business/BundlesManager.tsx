@@ -12,12 +12,12 @@ import {
   Textarea,
   Chip,
   useDisclosure,
-  Select,
   SelectItem,
   Switch,
   Image,
 } from "@nextui-org/react";
-import { Plus, Package, Pencil, Trash2, Minus, Sparkles } from "lucide-react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
+import { Plus, Package, Pencil, Trash2, Minus, Sparkles, RefreshCcw } from "lucide-react";
 import { businessApi, Bundle, BundleItemRef, MenuCategory, MenuItem } from "../../api/business";
 import { formatCurrency as formatBundleCurrency } from "../../api/currency";
 import { asDollars } from "@/types/money";
@@ -34,8 +34,12 @@ import {
   bundleSavingsTone,
   isBundlePriceAtOrAboveRegular,
 } from "./bundleSavings";
+import { getApiErrorCode } from "@/utils/apiError";
 import toast from "react-hot-toast";
 import { PremiumPanel } from "./premium";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { btnPrimary } from "@/components/ui/buttonStyles";
+import { useInstance } from "@/hooks/useInstance";
 import { useSharedMenu } from "@/hooks/useSharedMenu";
 
 interface BundleFormData {
@@ -50,6 +54,8 @@ interface BundleFormData {
 
 interface BundlesManagerProps {
   businessId: number;
+  /** Creating, editing and deleting need menu:write; without it the list is read-only. */
+  canWrite?: boolean;
 }
 
 const parseBundleItems = (items: Bundle["items"]): BundleItemRef[] => {
@@ -80,6 +86,13 @@ const parseBundleItems = (items: Bundle["items"]): BundleItemRef[] => {
   return [];
 };
 
+/** Order-independent identity of a bundle's lines. */
+const bundleItemsKey = (items: BundleItemRef[]): string =>
+  items
+    .map((item) => `${item.menu_item_id}\u0000${item.quantity}`)
+    .sort()
+    .join("\u0001");
+
 function BundlesContentSkeleton() {
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2" aria-hidden="true">
@@ -100,8 +113,10 @@ function BundlesContentSkeleton() {
   );
 }
 
-export default function BundlesManager({ businessId }: BundlesManagerProps) {
+export default function BundlesManager({ businessId, canWrite = true }: BundlesManagerProps) {
   const { locale } = useSimpleLocale();
+  // No model on this install: the generate endpoint can only answer 503.
+  const aiOff = useInstance().isOff("ai");
   const t = useCallback(
     (key: string, params?: Record<string, string | number>) =>
       getTranslation(
@@ -120,6 +135,7 @@ export default function BundlesManager({ businessId }: BundlesManagerProps) {
   const menu: MenuCategory[] = sharedMenu;
   const [businessCurrency, setBusinessCurrency] = useState<string>("USD");
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [isGeneratingImage, setIsGeneratingImage] = useState(false);
   const [selectedMenuItemId, setSelectedMenuItemId] = useState<string>("");
@@ -184,7 +200,7 @@ export default function BundlesManager({ businessId }: BundlesManagerProps) {
   }, [formData.items, menuItemLookup]);
 
   const fetchData = useCallback(async () => {
-    await runWithFeedback(
+    const loaded = await runWithFeedback(
       async () => {
         const [bundlesData, businessData] = await Promise.all([
           businessApi.getBundles(businessId),
@@ -193,12 +209,14 @@ export default function BundlesManager({ businessId }: BundlesManagerProps) {
         setBundles(bundlesData || []);
         const resolvedCurrency = businessData?.default_currency || "USD";
         setBusinessCurrency(resolvedCurrency);
+        return true;
       },
       {
         error: t("messages.fetchError"),
         setBusy: setLoading,
       },
     );
+    setLoadFailed(!loaded);
   }, [businessId, t]);
 
   useEffect(() => {
@@ -357,12 +375,42 @@ export default function BundlesManager({ businessId }: BundlesManagerProps) {
   const effectivePrice =
     livePrice !== null && livePrice >= 0 ? livePrice : formData.price;
 
+  // The server refuses a bundle that saves the customer nothing. It lets an
+  // older one through while its price and items stay as saved, so the operator
+  // can still rename or switch it off. A line that left the menu has no price
+  // here; the server names it, so do not blame the bundle price for it.
+  const bundleDealUnchanged =
+    !!currentBundle &&
+    effectivePrice === (currentBundle.price || 0) &&
+    bundleItemsKey(formData.items) ===
+      bundleItemsKey(parseBundleItems(currentBundle.items));
+  const noSavings =
+    isBundlePriceAtOrAboveRegular(regularTotal, effectivePrice) &&
+    formData.items.every((ref) => menuItemLookup.has(ref.menu_item_id));
+  const antiDealBlocked = noSavings && !bundleDealUnchanged;
+
   // F19b: surface why the save can't proceed instead of silently no-op'ing.
   const isFormValid =
     formData.name.trim().length > 0 &&
     livePrice !== null &&
     livePrice > 0 &&
-    formData.items.length > 0;
+    formData.items.length > 0 &&
+    !antiDealBlocked;
+
+  /** The two refusals an operator can act on; null for anything else. */
+  const bundleSaveError = (err: unknown): string | null => {
+    const code = getApiErrorCode(err);
+    if (code === "bundle_anti_deal") return t("messages.noSavingsWarning");
+    if (code === "bundle_item_invalid") {
+      const data = (err as { response?: { data?: { item_name?: unknown } } })
+        .response?.data;
+      const name = typeof data?.item_name === "string" ? data.item_name : "";
+      return name
+        ? t("messages.itemUnavailable", { name })
+        : t("messages.itemUnavailableGeneric");
+    }
+    return null;
+  };
 
   const handleSubmit = async () => {
     if (!isFormValid || livePrice === null) {
@@ -380,20 +428,30 @@ export default function BundlesManager({ businessId }: BundlesManagerProps) {
       items: formData.items,
     };
 
+    let saveError = t("messages.saveError");
     const ok = await runWithFeedback(
       async () => {
-        if (currentBundle?.id) {
-          await businessApi.updateBundle(businessId, currentBundle.id, payload);
-        } else {
-          await businessApi.createBundle(businessId, payload);
+        try {
+          if (currentBundle?.id) {
+            await businessApi.updateBundle(businessId, currentBundle.id, payload);
+          } else {
+            await businessApi.createBundle(businessId, payload);
+          }
+        } catch (err) {
+          saveError = bundleSaveError(err) ?? saveError;
+          throw err;
         }
         await fetchData();
         return true;
       },
       {
         success: t("messages.saveSuccess"),
-        error: t("messages.saveError"),
+        error: saveError,
         setBusy: setSaving,
+        notifier: {
+          success: (message) => toast.success(message),
+          error: () => toast.error(saveError),
+        },
       },
     );
     // Keep the modal open on failure so the operator can fix and retry.
@@ -410,17 +468,39 @@ export default function BundlesManager({ businessId }: BundlesManagerProps) {
           <h3 className="text-lg font-semibold text-ink-950">{t("title")}</h3>
           <p className="mt-1 text-sm text-ink-600">{t("subtitle")}</p>
         </div>
-        <Button
-          className="w-full rounded-xl bg-brand text-white shadow-sm shadow-brand/20 transition hover:bg-brand-dark sm:w-auto"
-          startContent={<Plus className="w-4 h-4" />}
-          onPress={handleCreate}
-        >
-          {t("createButton")}
-        </Button>
+        {canWrite ? (
+          <Button
+            className="w-full rounded-xl bg-brand text-white shadow-sm shadow-brand/20 transition hover:bg-brand-dark sm:w-auto"
+            startContent={<Plus className="w-4 h-4" />}
+            onPress={handleCreate}
+          >
+            {t("createButton")}
+          </Button>
+        ) : null}
       </div>
 
       {loading ? (
         <BundlesContentSkeleton />
+      ) : loadFailed && bundles.length === 0 ? (
+        <EmptyState
+          panel
+          icon={RefreshCcw}
+          title={t("messages.fetchError")}
+          data-testid="bundles-load-failed"
+          action={
+            <button
+              type="button"
+              onClick={() => void fetchData()}
+              className={btnPrimary}
+            >
+              <RefreshCcw className="h-4 w-4" aria-hidden="true" />
+              {getTranslation(
+                "businessDashboard.dashboard.menuBuilder.retryLoad",
+                locale,
+              )}
+            </button>
+          }
+        />
       ) : bundles.length === 0 ? (
         <PremiumPanel className="p-8 text-center" withTexture={false}>
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-brand/15 bg-brand/5 shadow-sm shadow-brand/10">
@@ -428,12 +508,14 @@ export default function BundlesManager({ businessId }: BundlesManagerProps) {
           </div>
           <h4 className="mb-1 font-semibold text-ink-950">{t("empty.title")}</h4>
           <p className="mx-auto mb-5 max-w-md text-sm text-ink-600">{t("empty.subtitle")}</p>
-          <Button
-            className="rounded-xl bg-brand text-white shadow-sm shadow-brand/20 transition hover:bg-brand-dark"
-            onPress={handleCreate}
-          >
-            {t("createButton")}
-          </Button>
+          {canWrite ? (
+            <Button
+              className="rounded-xl bg-brand text-white shadow-sm shadow-brand/20 transition hover:bg-brand-dark"
+              onPress={handleCreate}
+            >
+              {t("createButton")}
+            </Button>
+          ) : null}
         </PremiumPanel>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -458,6 +540,7 @@ export default function BundlesManager({ businessId }: BundlesManagerProps) {
                       </Chip>
                     </div>
                   </div>
+                  {canWrite ? (
                   <div className="flex gap-2 w-full sm:w-auto justify-end">
                     <Button
                       isIconOnly
@@ -481,6 +564,7 @@ export default function BundlesManager({ businessId }: BundlesManagerProps) {
                       <Trash2 className="w-4 h-4" />
                     </Button>
                   </div>
+                  ) : null}
                 </div>
                 <div className="pt-4">
                   {bundle.image && (
@@ -510,6 +594,7 @@ export default function BundlesManager({ businessId }: BundlesManagerProps) {
                   placeholder={t("form.namePlaceholder")}
                   value={formData.name}
                   onValueChange={(val) => setFormData({ ...formData, name: val })}
+                  maxLength={255}
                   variant="bordered"
                 />
                 <Textarea
@@ -529,14 +614,16 @@ export default function BundlesManager({ businessId }: BundlesManagerProps) {
                     currentImage={formData.image}
                     onImageUploaded={(imageUrl) => setFormData((prev) => ({ ...prev, image: imageUrl }))}
                   />
-                  <Button
-                    variant="flat"
-                    startContent={<Sparkles className="w-4 h-4" />}
-                    isLoading={isGeneratingImage}
-                    onPress={handleGenerateImage}
-                  >
-                    {t("form.generateImage")}
-                  </Button>
+                  {!aiOff && (
+                    <Button
+                      variant="flat"
+                      startContent={<Sparkles className="w-4 h-4" />}
+                      isLoading={isGeneratingImage}
+                      onPress={handleGenerateImage}
+                    >
+                      {t("form.generateImage")}
+                    </Button>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -561,7 +648,7 @@ export default function BundlesManager({ businessId }: BundlesManagerProps) {
 
                 <div className="space-y-2">
                   <div className="flex gap-2">
-                    <Select
+                    <LabelledSelect
                       label={t("form.addItemLabel")}
                       selectedKeys={selectedMenuItemId ? [selectedMenuItemId] : []}
                       onChange={(e) => setSelectedMenuItemId(e.target.value)}
@@ -572,7 +659,7 @@ export default function BundlesManager({ businessId }: BundlesManagerProps) {
                           {item.name}
                         </SelectItem>
                       ))}
-                    </Select>
+                    </LabelledSelect>
                     <Button color="primary" variant="flat" onPress={addSelectedItem} className="mt-6">
                       {t("form.addButton")}
                     </Button>
@@ -638,7 +725,7 @@ export default function BundlesManager({ businessId }: BundlesManagerProps) {
                     const tone = bundleSavingsTone(savings);
                     const toneClass =
                       tone === "positive"
-                        ? "text-emerald-600"
+                        ? "text-emerald-700"
                         : tone === "negative"
                           ? "text-rose-600"
                           : "text-ink-600";
@@ -651,7 +738,7 @@ export default function BundlesManager({ businessId }: BundlesManagerProps) {
                       </div>
                     );
                   })()}
-                  {isBundlePriceAtOrAboveRegular(regularTotal, effectivePrice) && (
+                  {noSavings && (
                     <p
                       className="mt-2 text-xs text-amber-700"
                       data-testid="bundle-no-savings-warning"

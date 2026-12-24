@@ -13,6 +13,9 @@ const labels = {
   title: "Notifications",
   empty: "No notifications",
   markAll: "Mark all read",
+  loadError: "Could not load",
+  retry: "Try again",
+  markAllError: "Could not mark",
 };
 
 function wrap(ui: React.ReactNode) {
@@ -60,5 +63,31 @@ describe("NotificationInbox a11y dismissal", () => {
       <NotificationInbox businessId="1" labels={labels} locale="en" onClose={onClose} />,
     );
     await waitFor(() => expect(container.textContent || "").not.toMatch(/\$/));
+  });
+});
+
+describe("NotificationInbox failures", () => {
+  it("shows a failed load with a retry instead of an empty inbox", async () => {
+    (notificationsApi.list as jest.Mock)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue([]);
+    const { findByText, queryByText, getByText } = wrap(
+      <NotificationInbox businessId="1" labels={labels} locale="en" onClose={jest.fn()} />,
+    );
+    expect(await findByText("Could not load")).toBeInTheDocument();
+    expect(queryByText("No notifications")).toBeNull();
+    fireEvent.click(getByText("Try again"));
+    expect(await findByText("No notifications")).toBeInTheDocument();
+  });
+
+  it("says so when marking all read fails", async () => {
+    (notificationsApi.list as jest.Mock).mockResolvedValue([]);
+    (notificationsApi.markRead as jest.Mock).mockRejectedValue(new Error("no"));
+    const { findByText, getByText } = wrap(
+      <NotificationInbox businessId="1" labels={labels} locale="en" onClose={jest.fn()} />,
+    );
+    await findByText("No notifications");
+    fireEvent.click(getByText("Mark all read"));
+    expect(await findByText("Could not mark")).toBeInTheDocument();
   });
 });

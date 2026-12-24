@@ -36,17 +36,19 @@ function movementTypeLabel(
 export function buildCashRegisterZReportText(params: {
   session: CashRegisterSession;
   labels: ZReportLabels;
+  /** Translated session status. */
+  statusLabel: string;
   movementTypeLabels: Record<string, string>;
   formatMoney: ZReportMoneyFormatter;
   formatDateTime: (value: string | null) => string;
   generatedAt: string;
 }): string {
-  const { session, labels, movementTypeLabels, formatMoney, formatDateTime, generatedAt } =
+  const { session, labels, statusLabel, movementTypeLabels, formatMoney, formatDateTime, generatedAt } =
     params;
   const lines = [
     labels.title,
     `${labels.session}: #${session.id}`,
-    `${labels.status}: ${session.status}`,
+    `${labels.status}: ${statusLabel}`,
     `${labels.opened}: ${formatDateTime(session.opened_at)}`,
     `${labels.closed}: ${formatDateTime(session.closed_at)}`,
     `${labels.closedBy}: ${session.closed_by_label || "—"}`,
@@ -89,6 +91,8 @@ export function buildCashRegisterZReportText(params: {
 export function buildCashRegisterZReportHTML(params: {
   session: CashRegisterSession;
   labels: ZReportLabels;
+  /** Translated session status. */
+  statusLabel: string;
   movementTypeLabels: Record<string, string>;
   formatMoney: ZReportMoneyFormatter;
   formatDateTime: (value: string | null) => string;

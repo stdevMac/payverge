@@ -17,9 +17,15 @@ func TestHandleBillPaid_AdvancesConfirmedDelivery(t *testing.T) {
 	}
 	// Simulate the bill flipping to paid.
 	svc.db.Model(&database.Bill{}).Where("id = ?", bill.ID).Updates(map[string]interface{}{"status": database.BillStatusPaid, "paid_amount": 1700})
+	var ticketed []uint
+	SetApprovedOrderTicketPrinter(func(o *database.Order) { ticketed = append(ticketed, o.ID) })
+	t.Cleanup(func() { SetApprovedOrderTicketPrinter(nil) })
 
 	if err := svc.HandleDeliveryBillPaid(bill.ID); err != nil {
 		t.Fatal(err)
+	}
+	if len(ticketed) != 1 || ticketed[0] != order.ID {
+		t.Fatalf("kitchen tickets = %v, want one for order %d", ticketed, order.ID)
 	}
 	var d database.DeliveryOrder
 	svc.db.First(&d, delivery.ID)

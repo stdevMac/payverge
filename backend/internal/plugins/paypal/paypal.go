@@ -73,7 +73,7 @@ func (pp *PayPalPlugin) GetFeatures() string {
 func (pp *PayPalPlugin) GetConfigSchema() string {
 	return `{
 		"type": "object",
-		"required": ["client_id", "client_secret", "webhook_id", "base_url"],
+		"required": ["client_id", "client_secret", "webhook_id"],
 		"properties": {
 			"client_id": {
 				"type": "string",
@@ -103,28 +103,10 @@ func (pp *PayPalPlugin) GetConfigSchema() string {
 				"title": "Previous Webhook ID",
 				"description": "Temporary overlap ID used while rotating PayPal webhooks"
 			},
-			"base_url": {
-				"type": "string",
-				"title": "Public API Base URL",
-				"description": "Public backend origin used for PayPal return and cancel callbacks",
-				"format": "uri"
-			},
 			"brand_name": {
 				"type": "string",
 				"title": "Brand Name (Optional)",
 				"description": "Your brand name displayed on PayPal checkout"
-			},
-			"return_url": {
-				"type": "string",
-				"title": "Return URL",
-				"description": "URL to redirect after successful payment",
-				"format": "uri"
-			},
-			"cancel_url": {
-				"type": "string",
-				"title": "Cancel URL",
-				"description": "URL to redirect after cancelled payment",
-				"format": "uri"
 			}
 		}
 	}`
@@ -161,14 +143,6 @@ func (pp *PayPalPlugin) ValidateConfig(config map[string]interface{}) error {
 	}
 	if !isValidPayPalWebhookID(webhookID) {
 		return errors.New("invalid PayPal webhook ID format")
-	}
-
-	baseURL, ok := config["base_url"].(string)
-	if !ok || strings.TrimSpace(baseURL) == "" {
-		return errors.New("base_url is required")
-	}
-	if _, err := url.ParseRequestURI(strings.TrimSpace(baseURL)); err != nil {
-		return errors.New("base_url must be an absolute URL")
 	}
 
 	// api_base_url is an optional override for PayPal's API endpoint. Guard it
@@ -413,7 +387,7 @@ func (pp *PayPalPlugin) getConfig(businessID uint) (*PayPalConfig, error) {
 		return nil, errors.New("PayPal environment is required (sandbox or live)")
 	}
 
-	baseURL, _ := config["base_url"].(string)
+	brandName, _ := config["brand_name"].(string)
 	apiBaseURL, _ := config["api_base_url"].(string)
 	webhookID, _ := config["webhook_id"].(string)
 
@@ -421,9 +395,9 @@ func (pp *PayPalPlugin) getConfig(businessID uint) (*PayPalConfig, error) {
 		ClientID:     clientID,
 		ClientSecret: clientSecret,
 		Environment:  environment,
-		BaseURL:      strings.TrimRight(strings.TrimSpace(baseURL), "/"),
 		APIBaseURL:   strings.TrimRight(strings.TrimSpace(apiBaseURL), "/"),
 		WebhookID:    strings.TrimSpace(webhookID),
+		BrandName:    strings.TrimSpace(brandName),
 	}, nil
 }
 
@@ -448,9 +422,9 @@ type PayPalConfig struct {
 	ClientID     string
 	ClientSecret string
 	Environment  string
-	BaseURL      string
 	APIBaseURL   string
 	WebhookID    string
+	BrandName    string
 }
 
 func payPalConfigFromMap(config map[string]interface{}) (*PayPalConfig, error) {
@@ -468,14 +442,14 @@ func payPalConfigFromMap(config map[string]interface{}) (*PayPalConfig, error) {
 	}
 	webhookID, _ := config["webhook_id"].(string)
 	apiBaseURL, _ := config["api_base_url"].(string)
-	baseURL, _ := config["base_url"].(string)
+	brandName, _ := config["brand_name"].(string)
 	return &PayPalConfig{
 		ClientID:     strings.TrimSpace(clientID),
 		ClientSecret: strings.TrimSpace(clientSecret),
 		Environment:  strings.TrimSpace(environment),
-		BaseURL:      strings.TrimRight(strings.TrimSpace(baseURL), "/"),
 		APIBaseURL:   strings.TrimRight(strings.TrimSpace(apiBaseURL), "/"),
 		WebhookID:    strings.TrimSpace(webhookID),
+		BrandName:    strings.TrimSpace(brandName),
 	}, nil
 }
 
@@ -492,22 +466,30 @@ func paypalAPIBaseURL(config *PayPalConfig) string {
 // callbackBaseURL resolves the public backend origin used to build PayPal
 // return/cancel callbacks. It is a package var so tests can override it
 // without mutating process env. Defaults to the server runtime origin
-// (APP_BASE_URL, else PUBLIC_URL); the per-business base_url is never used.
+// (APP_BASE_URL, else PUBLIC_URL); a stored per-business base_url is never used.
 var callbackBaseURL = appconfig.APIBaseURL
 
-// paypalBrandName is the merchant label PayPal shows the payer at checkout:
-// this instance's PRODUCT_NAME (at most 80 characters, inside PayPal's
-// 127-character brand_name limit).
-func paypalBrandName() string {
-	return appconfig.ProductName()
+// paypalBrandNameLimit is PayPal's maximum brand_name length in characters.
+const paypalBrandNameLimit = 127
+
+// paypalBrandName is the merchant label PayPal shows the payer at checkout: the
+// venue's configured brand name, else this instance's PRODUCT_NAME.
+func paypalBrandName(config *PayPalConfig) string {
+	if config == nil || config.BrandName == "" {
+		return appconfig.ProductName()
+	}
+	if runes := []rune(config.BrandName); len(runes) > paypalBrandNameLimit {
+		return string(runes[:paypalBrandNameLimit])
+	}
+	return config.BrandName
 }
 
 // paypalCallbackBaseURL is always the deployment's own origin (APP_BASE_URL,
-// else PUBLIC_URL, else the local development URL). The per-business base_url
-// is deliberately ignored: a tenant must not be able to send its guests'
-// PayPal returns to an arbitrary host, and a staging copy must never point at
+// else PUBLIC_URL, else the local development URL). A base_url left in a stored
+// config is ignored: a tenant must not be able to send its guests' PayPal
+// returns to an arbitrary host, and a staging copy must never point at
 // production.
-func paypalCallbackBaseURL(_ *PayPalConfig) string {
+func paypalCallbackBaseURL() string {
 	return strings.TrimRight(strings.TrimSpace(callbackBaseURL()), "/")
 }
 
@@ -732,7 +714,7 @@ func (pp *PayPalPlugin) CreateBillPayment(businessID uint, billID uint, amount i
 	// rejected by PayPal for zero-decimal currencies.
 	amountStr := money.MajorUnitString(amount, currency)
 
-	callbackBase := paypalCallbackBaseURL(config)
+	callbackBase := paypalCallbackBaseURL()
 	returnURL, err := buildPayPalCallbackURL(callbackBase, "/api/v1/webhooks/paypal/return", billID)
 	if err != nil {
 		return nil, err
@@ -759,14 +741,14 @@ func (pp *PayPalPlugin) CreateBillPayment(businessID uint, billID uint, amount i
 		"application_context": map[string]interface{}{
 			"return_url":   returnURL,
 			"cancel_url":   cancelURL,
-			"brand_name":   paypalBrandName(),
+			"brand_name":   paypalBrandName(config),
 			"landing_page": "BILLING",
 			"user_action":  "PAY_NOW",
 		},
 	}
 
 	// Make API call to PayPal Orders API v2
-	requestID := plugins.PaymentRequestIdempotencyKey("paypal", "create_bill_payment", businessID, billID, amount, strings.ToUpper(currency))
+	requestID := plugins.CheckoutIdempotencyKey("paypal", businessID, billID, metadata, orderRequest)
 	response, err := pp.makePayPalAPICallWithRequestID(context.Background(), "POST", "/v2/checkout/orders", orderRequest, config, requestID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create PayPal order: %w", err)
@@ -958,7 +940,71 @@ func (pp *PayPalPlugin) handleOrderApproved(webhookData map[string]interface{}, 
 	if err != nil {
 		return nil, err
 	}
-	return paypalOrderCaptureResponse(captureResponse)
+	response, err := paypalOrderCaptureResponse(captureResponse)
+	if err != nil || response == nil || !response.Success || response.Status == "completed" {
+		return response, err
+	}
+	// The capture is not settled money (under review, declined, or refunded
+	// since). Acknowledge the approval; the PAYMENT.CAPTURE.* events carry the
+	// outcome.
+	return &plugins.WebhookResponse{
+		PaymentID: orderID,
+		BillID:    response.BillID,
+		Status:    "pending",
+		Success:   true,
+		Message:   "PayPal capture is " + response.Status,
+	}, nil
+}
+
+// Compile-time check: PayPal trackers are repaired from the order.
+var _ plugins.PaymentReconciler = (*PayPalPlugin)(nil)
+
+// ReconcilePayment reads the order behind a stranded tracker. An order that is
+// only APPROVED holds no money: it is reported as such and never as completed.
+func (pp *PayPalPlugin) ReconcilePayment(businessID uint, billID uint, trackerID string) (*plugins.WebhookResponse, error) {
+	trackerID = strings.TrimSpace(trackerID)
+	if trackerID == "" {
+		return nil, errors.New("PayPal order ID is required")
+	}
+	config, err := pp.getConfig(businessID)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	pending := &plugins.WebhookResponse{PaymentID: trackerID, BillID: billID, Status: "pending", Success: true}
+	order, err := pp.makePayPalAPICall(ctx, http.MethodGet, "/v2/checkout/orders/"+url.PathEscape(trackerID), nil, config)
+	if isPayPalNotFound(err) {
+		// Either PayPal purged an order the guest never approved, or an earlier
+		// attempt already renamed the tracker to the capture id.
+		capture, captureErr := pp.makePayPalAPICall(ctx, http.MethodGet, "/v2/payments/captures/"+url.PathEscape(trackerID), nil, config)
+		if isPayPalNotFound(captureErr) {
+			return pending, nil
+		}
+		if captureErr != nil {
+			return nil, captureErr
+		}
+		return paypalCaptureWebhookResponse(capture, paypalCaptureStatus(capture, ""))
+	}
+	if err != nil {
+		return nil, err
+	}
+	switch strings.ToUpper(strings.TrimSpace(stringFromPayPalAny(order["status"]))) {
+	case "COMPLETED":
+		return paypalOrderCaptureResponse(order)
+	case "APPROVED":
+		pending.Status = plugins.PaymentStatusApproved
+	case "VOIDED":
+		pending.Status = "expired"
+	case "":
+		return nil, errors.New("PayPal order response missing status")
+	}
+	return pending, nil
+}
+
+func isPayPalNotFound(err error) bool {
+	return err != nil && strings.HasPrefix(err.Error(), "PayPal API error 404")
 }
 
 func (pp *PayPalPlugin) CapturePaymentReturn(businessID uint, billID uint, paymentID string) (*plugins.WebhookResponse, error) {
@@ -1190,13 +1236,34 @@ func paypalOrderCaptureResponse(captureResponse map[string]interface{}) (*plugin
 					capture["invoice_id"] = invoiceID
 				}
 			}
-			return paypalCaptureWebhookResponse(capture, "completed")
+			return paypalCaptureWebhookResponse(capture, paypalCaptureStatus(capture, stringFromPayPalAny(captureResponse["status"])))
 		}
 	}
 	return &plugins.WebhookResponse{
 		Success: false,
 		Message: "PayPal capture response missing capture",
 	}, nil
+}
+
+// paypalCaptureStatus maps a capture object's own status. A capture exists as
+// soon as PayPal accepts the request, so its presence alone is not money: it
+// can still be PENDING review or DECLINED. orderStatus is only consulted when
+// the representation omits the capture status.
+func paypalCaptureStatus(capture map[string]interface{}, orderStatus string) string {
+	status := strings.ToUpper(stringFromPayPalAny(capture["status"]))
+	if status == "" {
+		status = strings.ToUpper(orderStatus)
+	}
+	switch status {
+	case "COMPLETED", "PARTIALLY_REFUNDED":
+		return "completed"
+	case "DECLINED", "FAILED":
+		return "failed"
+	case "REFUNDED":
+		return "refunded"
+	default:
+		return "pending"
+	}
 }
 
 func paypalCaptureWebhookResponse(resource map[string]interface{}, status string) (*plugins.WebhookResponse, error) {

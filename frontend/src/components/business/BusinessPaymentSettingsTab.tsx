@@ -226,6 +226,7 @@ export default function BusinessPaymentSettingsTab({
               </p>
             </div>
             <Switch
+              aria-label={tString("payment.taxInclusiveTitle")}
               isSelected={profile.tax_inclusive}
               onValueChange={(value) => handleInputChange("tax_inclusive", value)}
             />
@@ -243,6 +244,7 @@ export default function BusinessPaymentSettingsTab({
               </p>
             </div>
             <Switch
+              aria-label={tString("payment.serviceFeeInclusiveTitle")}
               isSelected={profile.service_inclusive}
               onValueChange={(value) =>
                 handleInputChange("service_inclusive", value)

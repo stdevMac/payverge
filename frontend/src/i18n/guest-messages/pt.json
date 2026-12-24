@@ -12,7 +12,6 @@
     "openItem": "Abrir {name}",
     "previousImage": "Imagem anterior",
     "removeItem": "Remover item do carrinho",
-    "addItemToCart": "Adicionar {name} ao carrinho",
     "addItemToOrder": "Adicionar {name} ao pedido",
     "addNamedBundle": "Adicionar o combo {name}",
     "decreaseItemQuantity": "Diminuir a quantidade de {name}",
@@ -723,7 +722,10 @@
         "viewReservation": "Ver reserva",
         "invalidEmail": "Introduza um endereço de e-mail válido.",
         "invalidPhone": "Introduza um número de telefone válido.",
-        "fillAllFields": "Preencha todos os campos obrigatórios antes de continuar."
+        "fillAllFields": "Preencha todos os campos obrigatórios antes de continuar.",
+        "availabilityErrorTitle": "Não foi possível carregar os horários disponíveis",
+        "availabilityErrorDesc": "Ainda pode haver mesas. Tente novamente.",
+        "availabilityRetry": "Tentar novamente"
       }
     },
     "infoTab": "Informações",
@@ -895,7 +897,8 @@
     "validation": {
       "emailRequired": "O e-mail é obrigatório.",
       "emailInvalid": "Insira um e-mail válido.",
-      "passwordRequired": "A senha é obrigatória."
+      "passwordRequired": "A senha é obrigatória.",
+      "passwordTooLong": "Essa senha é longa demais. Use uma mais curta."
     },
     "login": {
       "title": "Bem-vindo de volta",
@@ -912,7 +915,8 @@
       "register": "Crie uma",
       "cancel": "Cancelar",
       "errorOccurred": "Ocorreu um erro",
-      "joinRewards": "Junte-se ao programa de fidelidade de"
+      "joinRewards": "Junte-se ao programa de fidelidade de",
+      "forgotPassword": "Esqueceu a senha?"
     },
     "register": {
       "title": "Crie sua conta",
@@ -933,6 +937,28 @@
       "cancel": "Cancelar",
       "errorOccurred": "Ocorreu um erro",
       "joinRewards": "Junte-se ao programa de fidelidade de"
+    },
+    "forgot": {
+      "title": "Redefina sua senha",
+      "subtitle": "Digite seu e-mail e enviaremos um link para criar uma nova senha.",
+      "button": "Enviar link",
+      "backToLogin": "Voltar ao login",
+      "sent": "Se houver uma conta com este e-mail, o link está a caminho. Ele funciona uma única vez e expira em uma hora.",
+      "emailOff": "Este servidor não consegue enviar e-mails, então você não receberá um link. Você ainda pode solicitá-lo, mas só quem administra o servidor talvez possa repassá-lo: pergunte ao restaurante.",
+      "sentEmailOff": "Este servidor não consegue enviar e-mails, então nenhum link foi enviado. Pergunte ao restaurante se quem administra o servidor pode conseguir um link para você.",
+      "registerHint": "Já tem uma conta aqui ou foi cadastrado pelo restaurante? Crie uma senha por e-mail."
+    },
+    "reset": {
+      "title": "Crie uma nova senha",
+      "subtitle": "Escolha uma nova senha para sua conta de cliente.",
+      "newPassword": "Nova senha",
+      "button": "Salvar nova senha",
+      "invalidTitle": "Este link não funciona mais",
+      "invalidBody": "Os links funcionam uma única vez e expiram após uma hora. Abra o login na página do restaurante e solicite um novo.",
+      "doneTitle": "Senha salva",
+      "doneBody": "Você foi desconectado de todos os dispositivos. Volte à página do restaurante e entre com sua nova senha.",
+      "home": "Ir para a página inicial",
+      "signOutPartial": "Sua nova senha foi salva, mas alguns dispositivos podem continuar conectados. Entre novamente e fale com o restaurante se notar alguma atividade que não reconhece."
     }
   },
   "customerProfile": {
@@ -972,7 +998,8 @@
     "updateError": "Não foi possível salvar as alterações. Tente novamente.",
     "updateSuccess": "Perfil atualizado",
     "visits": "Visitas",
-    "wallet": "Carteira"
+    "wallet": "Carteira",
+    "signOut": "Terminar sessão"
   },
   "deliveryTracking": {
     "autoRefreshActive": "Atualizando automaticamente…",
@@ -1107,7 +1134,7 @@
     "addToCartWithPrice": "Adicionar {quantity} ao carrinho - {price}",
     "addToCartWithQuantity": "Adicionar {quantity} ao carrinho",
     "added": "Adicionado",
-    "additionalApprovalWarning": "Itens adicionados à conta, mas falhou ao enviar para aprovação. Avise a equipe.",
+    "additionalApprovalWarning": "Não conseguimos confirmar se os itens adicionais foram recebidos. Fale com a equipe antes de pedir novamente.",
     "additionalItemsSubmitted": "Itens adicionais enviados para a cozinha para aprovação. Verifique sua conta para atualizações.",
     "allItems": "Todos os itens",
     "allergenInformation": "Informações de alérgenos",
@@ -1212,7 +1239,7 @@
       "badge": "Oferta"
     },
     "optionsAndAddons": "Opções e adicionais",
-    "orderApprovalWarning": "Pedido feito, mas falhou ao enviar para aprovação. Avise a equipe.",
+    "orderApprovalWarning": "Não conseguimos confirmar se o seu pedido foi recebido. Fale com a equipe antes de pedir novamente.",
     "orderInstructions": "Adicione itens ao carrinho e clique no ícone do carrinho para enviar seu pedido. Ele será enviado à equipe para aprovação.",
     "orderPlaced": "Pedido realizado!",
     "orderPlacedDescription": "Seu pedido foi enviado para a cozinha",
@@ -1278,6 +1305,7 @@
     },
     "yourOrder": "Seu pedido",
     "orderErrorBillClosed": "Seu pedido não foi enviado — esta conta não está mais aberta. Peça ajuda à equipe.",
+    "orderErrorPaymentInProgress": "Seu pedido não foi enviado — esta conta está sendo paga agora. Tente novamente em alguns minutos ou peça ajuda à equipe.",
     "orderErrorItemUnavailable": "{name} não está mais disponível. Remova-o do carrinho e tente novamente.",
     "orderErrorItemUnavailableGeneric": "Um item no seu carrinho não está mais disponível. Revise seu carrinho e tente novamente.",
     "orderErrorOptionNotFound": "Uma das opções selecionadas não está mais disponível. Remova-a e tente novamente.",
@@ -1346,9 +1374,7 @@
     "profile": "Perfil",
     "settings": "Configurações",
     "table": "Mesa",
-    "viewDetails": "Ver detalhes",
-    "billWithSummary": "Conta, {count} itens, {amount} em aberto",
-    "billWithSummaryOne": "Conta, 1 item, {amount} em aberto"
+    "viewDetails": "Ver detalhes"
   },
   "notifications": {
     "billUpdate": {
@@ -1401,6 +1427,9 @@
       "payAtCounter": "Pagar no balcão"
     },
     "errors": {
+      "amountNotRepresentable": "Este valor não pode ser pago online porque esta moeda não tem centavos. Use uma gorjeta sem decimais ou peça à equipe para receber o pagamento.",
+      "rateLimited": "Há muitas tentativas de pagamento neste momento. Aguarde cerca de 10 segundos e tente novamente.",
+      "onlineCheckoutInProgress": "Alguém na sua mesa está pagando online. Tente novamente em cerca de 5 minutos ou peça ajuda à equipe.",
       "generic": "Algo deu errado. Tente novamente.",
       "awaitingConfirmations": "Seu pagamento está sendo confirmado na rede. Aguarde um momento.",
       "paymentFailed": "Não foi possível concluir o pagamento. Tente novamente.",
@@ -1474,7 +1503,16 @@
     "connectedWallet": "Carteira conectada",
     "network": "Rede",
     "exactUsdcAmount": "Valor exato em USDC",
-    "exactUsdcHint": "Os últimos dígitos deste valor vinculam sua transferência a esta conta."
+    "exactUsdcHint": "Os últimos dígitos deste valor vinculam sua transferência a esta conta.",
+    "transferUnconfirmedTitle": "Transferência ainda não confirmada",
+    "transferUnconfirmedBody": "Você enviou esta transferência, mas ainda não conseguimos confirmá-la na rede. Não pague novamente. Verifique de novo em instantes ou mostre o hash da transação à equipe.",
+    "checkAgain": "Verificar novamente",
+    "checkingTransfer": "Estamos verificando sua transferência na rede. Isso pode levar alguns minutos. Não pague novamente.",
+    "transferNeedsStaffTitle": "Mostre isto à equipe",
+    "transferNeedsStaffBody": "Não conseguimos adicionar esta transferência à conta automaticamente. Mostre à equipe o hash da transação abaixo. Não pague novamente.",
+    "noBrowserWallet": "Nenhuma carteira foi encontrada neste navegador. Abra esta página no navegador do seu app de carteira ou escolha outra forma de pagamento.",
+    "walletConnectRejected": "A conexão com a carteira foi recusada. Tente novamente quando quiser.",
+    "walletConnectFailed": "Não foi possível conectar à sua carteira. Tente novamente."
   },
   "paymentStatus": {
     "cancelledBody": "Seu pagamento via {method} foi cancelado.",
@@ -1539,6 +1577,8 @@
     "emailMyReceipt": "Enviar-me este recibo por e-mail",
     "emailPlaceholder": "you@example.com",
     "emailSent": "Recibo enviado. Verifique a sua caixa de entrada.",
+    "emailNotOnBill": "Este e-mail não está associado a esta conta. Baixe o recibo ou peça ajuda à equipe.",
+    "emailLimit": "O limite de recibos por e-mail foi atingido. Baixe o recibo ou tente mais tarde.",
     "emailFailed": "Não foi possível enviar o recibo. Tente novamente.",
     "emailInvalid": "Introduza um endereço de e-mail válido."
   },

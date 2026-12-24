@@ -321,6 +321,20 @@ describe("AuthModal silent-failure guard", () => {
     expect(authAPI.register).not.toHaveBeenCalled();
   });
 
+  it("says a signup password over 72 bytes is too long without calling the server", async () => {
+    (authAPI.register as jest.Mock).mockClear();
+    render(<AuthModal isOpen onClose={jest.fn()} defaultTab="signup" />);
+
+    const form = fillSignup();
+    const passwordInput = screen.getByPlaceholderText("createPasswordPlaceholder");
+    fireEvent.change(passwordInput, { target: { value: "a".repeat(73) } });
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(passwordInput).toHaveFocus());
+    expect(screen.getByRole("alert")).toHaveTextContent("passwordTooLong");
+    expect(authAPI.register).not.toHaveBeenCalled();
+  });
+
   it("prefills and submits the launch invite from an invite link", async () => {
     window.history.replaceState({}, "", "/?invite_code=cohort-ALPHA");
     (authAPI.register as jest.Mock).mockResolvedValue({ success: false });

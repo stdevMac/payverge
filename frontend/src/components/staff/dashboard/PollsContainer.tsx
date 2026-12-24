@@ -6,6 +6,7 @@ import { useSimpleLocale, getTranslation } from "@/i18n/SimpleTranslationProvide
 import { useToast } from "@/contexts/ToastContext";
 import { pollsApi, type PollResultView } from "@/api/engagement";
 import { queryKeys } from "@/api/queryKeys";
+import StaffLoadError from "./StaffLoadError";
 import PollsList, { type PollCardView, type PollsListLabels } from "./PollsList";
 
 // Data container for the staff "More → Polls" surface. Mounts only when the staff
@@ -102,6 +103,15 @@ export default function PollsContainer({ businessId }: { businessId: string }) {
       }),
     [polls, resultsByPoll],
   );
+
+  if (listQuery.isError && !listQuery.data) {
+    return (
+      <StaffLoadError
+        onRetry={() => void listQuery.refetch()}
+        retrying={listQuery.isFetching}
+      />
+    );
+  }
 
   return (
     <PollsList

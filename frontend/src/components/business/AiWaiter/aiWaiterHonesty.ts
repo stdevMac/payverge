@@ -45,3 +45,25 @@ export function planAiPriorityChange(
   if (target === "upselling") return "confirm-upselling";
   return "apply";
 }
+
+/**
+ * Who holds a conversation's claim, from the viewer's side. The backend stores
+ * an owner claim without a staff id (role "owner"), so comparing staff ids
+ * alone misses every owner-held chat. `myStaffId` is undefined for the owner.
+ */
+export function claimHolder(
+  conv: {
+    claimed_by_staff_id?: number | null;
+    claimed_by_role?: string;
+    claimed_at?: string | null;
+  },
+  myStaffId: number | undefined,
+): "me" | "other" | "none" {
+  if (conv.claimed_by_staff_id != null) {
+    return conv.claimed_by_staff_id === myStaffId ? "me" : "other";
+  }
+  if (conv.claimed_by_role === "owner" && conv.claimed_at) {
+    return myStaffId == null ? "me" : "other";
+  }
+  return "none";
+}

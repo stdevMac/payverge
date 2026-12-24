@@ -394,7 +394,6 @@ func main() {
 		PaymentSecrets: map[string]string{
 			"STRIPE_PLUGIN_WEBHOOK_SECRET": strings.TrimSpace(os.Getenv("STRIPE_PLUGIN_WEBHOOK_SECRET")),
 			"STRIPE_WEBHOOK_SECRET":        strings.TrimSpace(os.Getenv("STRIPE_WEBHOOK_SECRET")),
-			"PAYPAL_WEBHOOK_SECRET":        strings.TrimSpace(os.Getenv("PAYPAL_WEBHOOK_SECRET")),
 			"MERCADOPAGO_WEBHOOK_SECRET":   strings.TrimSpace(os.Getenv("MERCADOPAGO_WEBHOOK_SECRET")),
 		},
 		FiscalWSAAURL: strings.TrimSpace(os.Getenv("FISCAL_WSAA_URL")),
@@ -581,9 +580,10 @@ func main() {
 	if !strings.EqualFold(strings.TrimSpace(os.Getenv("EMAIL_OUTBOX_ENABLED")), "false") {
 		emailOutboxStore := emails.NewGormOutboxStore(database.GetDB())
 		emailServer.SetOutboxStore(emailOutboxStore)
-		emailOutboxWorker := emails.NewOutboxWorker(emailOutboxStore, emailServer)
-		emails.StartEmailOutboxWorker(context.Background(), emailOutboxWorker, 5*time.Second)
 		emailOutboxTTL := time.Duration(intEnv("EMAIL_OUTBOX_TTL_HOURS", 24)) * time.Hour
+		emailOutboxWorker := emails.NewOutboxWorker(emailOutboxStore, emailServer)
+		emailOutboxWorker.TTL = emailOutboxTTL
+		emails.StartEmailOutboxWorker(context.Background(), emailOutboxWorker, 5*time.Second)
 		emailOutboxRetention := time.Duration(intEnv("EMAIL_OUTBOX_RETENTION_DAYS", 14)) * 24 * time.Hour
 		emails.StartEmailOutboxJanitor(context.Background(), emailOutboxStore, emailOutboxTTL, emailOutboxRetention, 30*time.Minute)
 		logger.Logger.Infof("Email outbox worker started (ttl=%s, retention=%s)", emailOutboxTTL, emailOutboxRetention)
@@ -762,6 +762,21 @@ func main() {
 	webhookRetentionDays := intEnv("WEBHOOK_EVENT_RETENTION_DAYS", services.DefaultWebhookEventRetentionDays)
 	services.StartWebhookEventRetentionJanitor(aiRetentionCtx, webhookRetentionDays, time.Hour)
 	logger.Logger.Infof("webhook_events retention janitor started (retention_days=%d)", webhookRetentionDays)
+
+	// Page analytics (page views, interactions, session summaries: IP address
+	// and user agent) and error_logs grow with every visit. Default 90d.
+	// ANALYTICS_RETENTION_DAYS=0 disables the janitor.
+	analyticsRetentionDays := intEnv("ANALYTICS_RETENTION_DAYS", services.DefaultAnalyticsRetentionDays)
+	dbWorkers.Go("analytics_retention", func(ctx context.Context) {
+		services.RunAnalyticsRetentionJanitor(ctx, database.GetDB(), analyticsRetentionDays, time.Hour)
+	})
+	logger.Logger.Infof("Analytics retention janitor started (retention_days=%d)", analyticsRetentionDays)
+
+	// A guest who deletes their account while a delivery is on its way keeps
+	// that order's address until it ends; this erases it afterwards.
+	dbWorkers.Go("deleted_customer_deliveries", func(ctx context.Context) {
+		crm.RunDeletedCustomerDeliveryJanitor(ctx, database.GetDB(), time.Hour)
+	})
 
 	// Early refund/dispute webhooks parked in retry_pending (decision D3) are
 	// expired with a payment-review alert once the provider stops redelivering.
@@ -1239,6 +1254,7 @@ func main() {
 	// Initialize CRM service and handler (used in multiple route groups)
 	crmService := crm.NewService(database.GetDB())
 	crmHandler := crm.NewHandler(crmService)
+	crmHandler.SetPasswordResetMailer(emailServer)
 
 	// Initialize payment handler
 	paymentHandler := handlers.NewPaymentHandler(db, blockchainService, nil, exchangeRateService)
@@ -1247,7 +1263,7 @@ func main() {
 	deliveryHandler := handlers.NewDeliveryHandler(deliveryService)
 	handlers.SetSharedDeliveryService(deliveryService)
 
-	// Initialize thermal printer handlers (Sprint 1: browser print + CloudPRNT enqueue)
+	// Initialize thermal printer handlers (browser printing)
 	// CachingFactory wraps CredentialAwareFactory so the same WSAAClient/token is
 	// reused across fiscal jobs for the same business. AFIP rejects a fresh login
 	// while a prior TA is still valid; caching avoids that rejection and the
@@ -1264,6 +1280,12 @@ func main() {
 	// handlers remain as idempotent belt-and-braces (same idempotency key).
 	database.SetBillPaidInTxHook(func(tx *gorm.DB, bill *database.Bill, paymentID, altPaymentID *uint) error {
 		return fiscal.EnqueueIssueJobInTx(tx, bill, paymentID, altPaymentID, "system")
+	})
+
+	// Bills that become paid without a new payment get their visit and loyalty
+	// points right away too. crm imports server, so the recorder is injected.
+	server.SetPaidBillVisitRecorder(func(billID uint) error {
+		return crm.NewService(database.GetDB()).RecordBillSettlementVisit(billID)
 	})
 
 	// Fiscal job worker (AFIP/ARCA): always on. Businesses without fiscal
@@ -1381,13 +1403,10 @@ func main() {
 	// print service instance as the HTTP print handlers.
 	handlers.SetSharedPrintService(printJobHandlers.Service())
 
-	// IMP-02 print job retry worker. Drains `failed_retryable` and stale rows
-	// on the schedule defined in printsvc.defaultBackoff (5s → 30m, terminal
-	// at attempt #6). The send hook is nil for now — the cloudprnt/browser
-	// transports register themselves via the print handlers, and the worker
-	// returns the job to the queue with a soft "no transport configured"
-	// error if the print endpoint is offline at sweep time. Always on:
-	// without it, pending/failed_retryable print jobs never self-heal.
+	// IMP-02 print job retry worker. Always on: it routes jobs that were stored
+	// but never got a printer, because the backend stopped or the database
+	// failed in between. The send hook is nil: every printer is a browser
+	// station today, and those fetch their jobs themselves.
 	printRetryWorker := printsvc.NewRetryWorker(database.GetDB(), nil, printsvc.RetryWorkerConfig{})
 	printRetryWorker.Start(context.Background())
 	logger.Logger.Info("Print retry worker started (IMP-02)")
@@ -1660,7 +1679,7 @@ func main() {
 		// probe for Caddy/Docker. /health and /health/ready return status-only
 		// without HEALTH_DETAIL_TOKEN; the detailed payloads (latency, uptime,
 		// goroutines, component matrix) require that bearer/query token.
-		publicRoutes.GET("/health", health.PublicHandler(database.GetDB(), health.Handler(database.GetDB(), "1.0.0")))
+		publicRoutes.GET("/health", health.PublicHandler(database.GetDB(), health.Handler(database.GetDB(), health.Version)))
 		readinessComponents := readinessComponentsFromPreflight(preflight)
 		// Safe AI privacy readiness (no secrets/prompts — mode + status only).
 		// Degraded (audit mode gaps) is non-blocking so local/dev stays ready;
@@ -1830,9 +1849,7 @@ func main() {
 			intEnv("STAFF_AUTH_RATE_LIMIT_BURST", 2),
 		)
 		publicRoutes.GET("/staff/invitation-preview", staffAuthLimiter, server.GetStaffInvitationPreview)
-		publicRoutes.POST("/staff/accept-invitation", staffAuthLimiter, server.AcceptInvitation)
-		publicRoutes.POST("/staff/request-login-code", staffAuthLimiter, server.RequestLoginCode)
-		publicRoutes.POST("/staff/verify-login-code", staffAuthLimiter, server.VerifyLoginCode)
+		registerStaffSignInRoutes(publicRoutes, allowedOrigins, staffAuthLimiter)
 
 		// Staff Profile routes (require staff authentication)
 		staffRoutes := r.Group("/api/v1/staff")
@@ -1872,6 +1889,8 @@ func main() {
 		{
 			crmAuthRoutes.POST("/register", authLimiter, crmHandler.RegisterCustomer)
 			crmAuthRoutes.POST("/login", authLimiter, crmHandler.LoginCustomer)
+			crmAuthRoutes.POST("/password/reset-request", authLimiter, crmHandler.RequestPasswordReset)
+			crmAuthRoutes.POST("/password/reset", authLimiter, crmHandler.ResetPassword)
 		}
 
 		// Public Reservation routes (for guests to create reservations)
@@ -2155,15 +2174,14 @@ func main() {
 			middleware.Idempotency(database.GetDB(), "POST /bills/:bill_id/close"), // IMP-03
 			server.CloseBill)
 
-		// IMP-15: void + refund flow. Gated on bills:refund, which is owner-only
-		// (no staff role holds it) to match the handler's existing owner-only
-		// authorization (authorizeBillManagement) — the route RBAC now reflects
-		// reality so it can't drift to silently grant staff refund power.
+		// IMP-15: void + refund flow. Gated on bills:refund, which no staff role
+		// holds; an owner may grant it to one staff member. The handlers check
+		// the same rule again (authorizeBillRefund).
 		// RequireManagerPIN gates the action (same pre-write audit semantics as
 		// the bill_item void in IMP-14); middleware.Idempotency guarantees a
 		// retried network call from the operator UI doesn't refund twice. The
 		// handlers live in internal/handlers/bill_void_refund.go alongside
-		// PaymentHandler so they can reuse h.authorizeBillManagement.
+		// PaymentHandler so they can reuse h.authorizeBillRefund.
 		protectedRoutes.POST("/bills/:bill_id/void",
 			managerPinLimiter,
 			server.RequireBillBusinessAccess(),
@@ -2270,6 +2288,10 @@ func main() {
 			server.RequireOperationalBusiness(),
 			server.RoleBasedAccessMiddleware("fiscal:write"),
 			fiscalHandlers.ResendReceipt)
+		protectedRoutes.GET("/businesses/:id/fiscal/receipts/:receiptId/pdf",
+			server.RequireOperationalBusiness(),
+			server.RoleBasedAccessMiddleware("fiscal:read"),
+			fiscalHandlers.GetReceiptPDF)
 		// Wave 4: durable per-channel delivery status + operator requeue.
 		protectedRoutes.GET("/businesses/:id/fiscal/receipts/:receiptId/delivery",
 			server.RequireOperationalBusiness(),
@@ -2284,7 +2306,7 @@ func main() {
 			server.RoleBasedAccessMiddleware("fiscal:credentials"),
 			fiscalHandlers.UploadCredentials)
 
-		// Sprint 1: Printer Management routes (RBAC Protected + operational business required)
+		// Printer Management routes (RBAC Protected + operational business required)
 		protectedRoutes.GET("/businesses/:id/printers",
 			server.RequireOperationalBusiness(),
 			server.RoleBasedAccessMiddleware("printers:read"),
@@ -2306,7 +2328,7 @@ func main() {
 			server.RoleBasedAccessMiddleware("printers:write"),
 			printerHandlers.TestPrint)
 
-		// Sprint 1: Print Job routes (RBAC Protected + operational business required)
+		// Print Job routes (RBAC Protected + operational business required)
 		printAgentPermissions := []string{"print:bill", "print:receipt", "orders:kitchen"}
 		protectedRoutes.GET("/businesses/:id/print/stations",
 			server.RequireOperationalBusiness(),
@@ -2375,8 +2397,11 @@ func main() {
 		// 30/min sustained, burst 5 — the checkout flow fires quote +
 		// re-quote-at-checkout + delivery/orders in close succession.
 		deliveryQuoteRateLimit := middleware.BusinessRateLimitWithBurst(30, 5)
-		// Rate-limit sequential business-ID probing on the public settings GET (#292).
-		publicRoutes.GET("/businesses/:business_id/delivery-settings", deliveryQuoteRateLimit, deliveryHandler.GetDeliverySettings)
+		// Every storefront page load reads the settings, more than once on the way
+		// to checkout, so the reads have their own budget (#292). Sharing the one
+		// above refused orders from guests behind one public IP.
+		deliverySettingsRateLimit := middleware.BusinessRateLimitWithBurst(60, 20)
+		publicRoutes.GET("/businesses/:business_id/delivery-settings", deliverySettingsRateLimit, deliveryHandler.GetDeliverySettings)
 		publicRoutes.POST("/businesses/:business_id/delivery/quote", deliveryQuoteRateLimit, deliveryHandler.QuoteDelivery)
 		publicRoutes.POST("/businesses/:business_id/delivery/orders", deliveryQuoteRateLimit, deliveryHandler.GuestDeliveryCheckout)
 		// M-track: per-client tracking limiter (IPv6 per /64); polled every 15 s
@@ -2397,7 +2422,7 @@ func main() {
 
 		// Delivery: drivers
 		protectedRoutes.GET("/businesses/:id/drivers", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("delivery:drivers:read"), deliveryHandler.GetBusinessDrivers)
-		protectedRoutes.GET("/businesses/:id/drivers/available", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("delivery:drivers:read"), deliveryHandler.GetAvailableDrivers)
+		protectedRoutes.GET("/businesses/:id/drivers/available", server.RequireOperationalBusiness(), server.RoleBasedAnyAccessMiddleware("delivery:drivers:read", "delivery:dispatch:write"), deliveryHandler.GetAvailableDrivers)
 		protectedRoutes.GET("/businesses/:id/drivers/performance", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("delivery:drivers:read"), deliveryHandler.ListDriverPerformance)
 		protectedRoutes.GET("/businesses/:id/drivers/:driver_id/performance", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("delivery:drivers:read"), deliveryHandler.GetDriverPerformance)
 		protectedRoutes.POST("/businesses/:id/drivers", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("delivery:drivers:write"), deliveryHandler.CreateDriver)
@@ -2742,12 +2767,14 @@ func main() {
 		// Revoke an invitation: invalidates its token (the original link dies) and
 		// marks it revoked. staff:invite (same gate as invite/resend).
 		protectedRoutes.POST("/businesses/:id/staff/invitations/:invitationId/revoke", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("staff:invite"), server.RevokeInvitation)
+		// One-time sign-in link for an existing member, for venues without email.
+		protectedRoutes.POST("/businesses/:id/staff/:staffId/sign-in-link", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("staff:invite"), server.CreateStaffSignInLink)
 		protectedRoutes.DELETE("/businesses/:id/staff/:staffId", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("staff:delete"), server.RemoveStaff)
 
-		// IMP-14: manager PIN enrollment / rotation. Owners can set any
-		// staff's PIN; staff can rotate their own. The handler enforces both
-		// rules, so we don't add an RBAC-permission gate here (which would
-		// reject self-rotation for non-manager roles).
+		// IMP-14: PIN enrollment / rotation. The owner or an authorized manager
+		// can reset a PIN; staff can set and change their own. The handler
+		// enforces the rules, so we don't add an RBAC-permission gate here (which
+		// would reject self-service for non-manager roles).
 		protectedRoutes.POST("/staff/:staff_id/pin", server.RequireOperationalBusiness(), server.SetStaffPin)
 
 		// RBAC-specific staff management routes
@@ -2893,7 +2920,7 @@ func main() {
 		// Guest Payment Plugin Routes (public - for bill payments)
 		publicRoutes.GET("/businesses/:business_id/payment-plugins", guestCatalogReadLimiter, pluginHandlers.GetBusinessPaymentPlugins)
 		publicRoutes.POST("/guest/bill/:bill_token/plugin-payment", middleware.PaymentRateLimit(), pluginHandlers.CreatePluginPayment)
-		publicRoutes.GET("/guest/bill/:bill_token/plugin-payment/:payment_id/status", middleware.PaymentRateLimit(), pluginHandlers.GetPluginPaymentStatus)
+		publicRoutes.GET("/guest/bill/:bill_token/plugin-payment/:payment_id/status", middleware.PaymentStatusRateLimit(), pluginHandlers.GetPluginPaymentStatus)
 
 		// Telegram Plugin Specific Routes
 		telegramHandlers := handlers.NewTelegramPluginHandlers(pluginService, telegramPluginInstance)
@@ -3088,15 +3115,16 @@ func main() {
 
 		// PayPal webhooks
 		webhookRoutes.POST("/paypal", pluginHandlers.HandlePayPalWebhook)
-		webhookRoutes.GET("/paypal/return", middleware.PaymentRateLimit(), pluginHandlers.HandlePayPalReturn)
-		webhookRoutes.GET("/paypal/cancel", middleware.PaymentRateLimit(), pluginHandlers.HandlePayPalCancel)
+		paymentReturnLimiter := middleware.PaymentReturnRateLimit()
+		webhookRoutes.GET("/paypal/return", paymentReturnLimiter, pluginHandlers.HandlePayPalReturn)
+		webhookRoutes.GET("/paypal/cancel", paymentReturnLimiter, pluginHandlers.HandlePayPalCancel)
 
 		// Stripe webhooks (for guest bill payments via plugin)
 		webhookRoutes.POST("/stripe", pluginHandlers.HandleStripeWebhook)
 
 		// MercadoPago webhooks
 		webhookRoutes.POST("/mercadopago", pluginHandlers.HandleMercadoPagoWebhook)
-		webhookRoutes.GET("/mercadopago/return", middleware.PaymentRateLimit(), pluginHandlers.HandleMercadoPagoReturn)
+		webhookRoutes.GET("/mercadopago/return", paymentReturnLimiter, pluginHandlers.HandleMercadoPagoReturn)
 	}
 
 	// Background GC for redeemed wallet challenges. Correctness does not
@@ -3160,6 +3188,9 @@ func main() {
 		ReadHeaderTimeout: 15 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
+	// Shutdown waits for open requests but does not cancel them; end the SSE
+	// streams so an open dashboard cannot use up the shutdown budget.
+	srv.RegisterOnShutdown(events.CloseStreams)
 	// Initializing the server in a goroutine so that
 	// it won't block the graceful shutdown handling below
 	go func() {
@@ -3358,6 +3389,17 @@ func isPlaceholderMetricsToken(token string) bool {
 	}
 	lower := strings.ToLower(token)
 	return strings.HasPrefix(lower, "changeme") || strings.HasPrefix(lower, "replace_with")
+}
+
+// registerStaffSignInRoutes wires the public staff sign-in mutations. They set
+// session cookies, so another site must not be able to submit them: its form
+// would sign the visitor in as someone else's staff member.
+func registerStaffSignInRoutes(publicRoutes *gin.RouterGroup, allowedOrigins []string, staffAuthLimiter gin.HandlerFunc) {
+	trustedOrigin := middleware.RequireTrustedOriginForMutations(allowedOrigins)
+	publicRoutes.POST("/staff/accept-invitation", trustedOrigin, staffAuthLimiter, server.AcceptInvitation)
+	publicRoutes.POST("/staff/request-login-code", trustedOrigin, staffAuthLimiter, server.RequestLoginCode)
+	publicRoutes.POST("/staff/verify-login-code", trustedOrigin, staffAuthLimiter, server.VerifyLoginCode)
+	publicRoutes.POST("/staff/redeem-sign-in-link", trustedOrigin, staffAuthLimiter, server.RedeemStaffSignInLink)
 }
 
 // resolveAllowedOrigins merges env-provided origins with the built-in defaults.

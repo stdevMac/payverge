@@ -73,3 +73,25 @@ func TestGuestTableEventsLockedBusinessWritesSSETerminal(t *testing.T) {
 	require.Contains(t, body, database.BusinessLockCodeClosed)
 	require.NotContains(t, body, `"code":"capacity"`)
 }
+
+func TestGuestTableEventsEndsWhenStreamsClose(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupPublicGuestTableHandlerTestDB(t)
+	business := createSensitiveGuestTableBusiness(t, "SHUTSSE1")
+	require.NoError(t, database.GetDB().Model(business).Update("is_active", true).Error)
+	createGuestPublicTable(t, business.ID, "SHUTSSE1")
+	t.Cleanup(events.ResetStreamsForTest)
+	events.CloseStreams()
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/guest/table/SHUTSSE1/events", nil)
+	c.Params = gin.Params{{Key: "code", Value: "SHUTSSE1"}}
+	done := make(chan struct{})
+	go func() { defer close(done); GuestTableEvents(c) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("guest table stream kept running after CloseStreams")
+	}
+}

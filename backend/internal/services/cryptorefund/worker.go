@@ -152,7 +152,7 @@ func (w *Worker) tick(ctx context.Context) {
 		row := claimed[i]
 		// Skip mainnet when disabled — leave in submitted/confirming for manual ops.
 		if database.IsMainnetCryptoRefundChain(row.ChainID) && !w.cfg.MainnetEnabled {
-			if err := database.MarkCryptoRefundConfirming(row.ID, row.Confirmations, "mainnet confirmation deferred (CRYPTO_REFUND_MAINNET_ENABLED=false)"); err != nil {
+			if err := database.MarkCryptoRefundMainnetDeferred(&row); err != nil {
 				logger.Logger.Warnf("crypto refund %d: mark confirming (mainnet deferred): %v", row.ID, err)
 			}
 			continue
@@ -172,31 +172,42 @@ func (w *Worker) tick(ctx context.Context) {
 }
 
 func (w *Worker) processOne(ctx context.Context, row database.PaymentRefund) error {
-	if row.SubmittedTxHash == nil || strings.TrimSpace(*row.SubmittedTxHash) == "" {
-		return database.MarkCryptoRefundFailed(row.ID, "missing submitted_tx_hash")
+	txHash := submittedTxHash(row)
+	if txHash == "" {
+		return database.MarkCryptoRefundFailed(row.ID, txHash, "missing submitted_tx_hash")
 	}
-	txHash := strings.TrimSpace(*row.SubmittedTxHash)
 
 	// The refund must leave the wallet that received the payment, as stored at
 	// payment time — not the business's live wallet, which may have rotated.
 	from, err := database.CryptoRefundSourceWallet(w.db, row.PaymentID)
 	if err != nil {
 		if errors.Is(err, database.ErrCryptoRefundSourceWalletUnknown) {
-			return database.MarkCryptoRefundFailed(row.ID, "inbound settlement wallet for payment is unknown")
+			return database.MarkCryptoRefundFailed(row.ID, txHash, "inbound settlement wallet for payment is unknown")
 		}
 		// Transient read failure: stay confirming and retry on a later tick.
-		w.markConfirming(row.ID, row.Confirmations, "source wallet lookup failed: "+err.Error())
+		w.markConfirming(row.ID, txHash, row.Confirmations, "source wallet lookup failed: "+err.Error())
 		return err
 	}
 
 	ev, err := w.verifier.VerifyOutboundUSDCTransfer(ctx, txHash, from, row.VerifiedRecipient, row.AmountBaseUnits)
 	if err != nil {
+		if errors.Is(err, blockchain.ErrTransactionNotFound) {
+			// No receipt for this hash. Record that explicitly: it is the only
+			// state in which the operator may correct a mistyped or replaced hash.
+			return database.MarkCryptoRefundTxNotFound(row.ID, txHash)
+		}
 		if errors.Is(err, blockchain.ErrAwaitingConfirmations) {
 			// Stay in confirming; re-lease later. NEVER call this "refunded".
-			return database.MarkCryptoRefundConfirming(row.ID, int(ev.Confirmations), err.Error())
+			return database.MarkCryptoRefundConfirming(row.ID, txHash, int(ev.Confirmations), err.Error())
+		}
+		if verificationInterrupted(ctx, err) {
+			// We could not check the chain, which says nothing about the
+			// transfer: the customer may already have the money. Failing the row
+			// here would reopen the refund for a second full payout.
+			return database.MarkCryptoRefundConfirming(row.ID, txHash, row.Confirmations, err.Error())
 		}
 		// Hard failure: wrong from/to/amount/token — leave ledger untouched.
-		return database.MarkCryptoRefundFailed(row.ID, err.Error())
+		return database.MarkCryptoRefundFailed(row.ID, txHash, err.Error())
 	}
 
 	// Defense-in-depth: the verified transfer must be on the refund row's chain
@@ -204,7 +215,7 @@ func (w *Worker) processOne(ctx context.Context, row database.PaymentRefund) err
 	// chain/token as required by the "reject wrong chain" contract even if the
 	// verifier later becomes multi-chain.
 	if ev.ChainID != int64(row.ChainID) || !strings.EqualFold(ev.Token, row.Token) {
-		return database.MarkCryptoRefundFailed(row.ID,
+		return database.MarkCryptoRefundFailed(row.ID, txHash,
 			fmt.Sprintf("verified transfer chain/token mismatch: got chain=%d token=%s want chain=%d token=%s",
 				ev.ChainID, ev.Token, row.ChainID, row.Token))
 	}
@@ -216,6 +227,7 @@ func (w *Worker) processOne(ctx context.Context, row database.PaymentRefund) err
 
 	bill, payment, refund, err := database.ConfirmCryptoRefundAndApplyLedgerWithHook(
 		row.ID,
+		txHash,
 		confs,
 		"crypto_refund_worker",
 		func(tx *gorm.DB, bill *database.Bill, payment *database.Payment, refund *database.PaymentRefund) error {
@@ -232,7 +244,7 @@ func (w *Worker) processOne(ctx context.Context, row database.PaymentRefund) err
 		// Chain succeeded but DB failed — reconciliation on next tick must
 		// NOT re-send (idempotent on submitted_tx_hash → confirmed). Leave in
 		// confirming so we retry ledger application only.
-		w.markConfirming(row.ID, confs, "ledger apply pending after chain success: "+err.Error())
+		w.markConfirming(row.ID, txHash, confs, "ledger apply pending after chain success: "+err.Error())
 		return err
 	}
 
@@ -273,10 +285,26 @@ func (w *Worker) processOne(ctx context.Context, row database.PaymentRefund) err
 
 // markConfirming records a retryable state; a failed write is logged, never
 // swallowed, so a stuck lease is visible in the logs.
-func (w *Worker) markConfirming(refundID uint, confirmations int, lastErr string) {
-	if err := database.MarkCryptoRefundConfirming(refundID, confirmations, lastErr); err != nil {
+func (w *Worker) markConfirming(refundID uint, txHash string, confirmations int, lastErr string) {
+	if err := database.MarkCryptoRefundConfirming(refundID, txHash, confirmations, lastErr); err != nil {
 		logger.Logger.Warnf("crypto refund %d: mark confirming: %v", refundID, err)
 	}
+}
+
+func submittedTxHash(row database.PaymentRefund) string {
+	if row.SubmittedTxHash == nil {
+		return ""
+	}
+	return strings.TrimSpace(*row.SubmittedTxHash)
+}
+
+// verificationInterrupted reports a check that never completed (RPC outage,
+// timeout or worker shutdown), as opposed to one that proved a mismatch.
+func verificationInterrupted(ctx context.Context, err error) bool {
+	return ctx.Err() != nil ||
+		errors.Is(err, blockchain.ErrVerificationUnavailable) ||
+		errors.Is(err, context.Canceled) ||
+		errors.Is(err, context.DeadlineExceeded)
 }
 
 // ginH avoids importing gin in the service package.

@@ -69,12 +69,27 @@
     },
     "loyalty": {
       "rateRequired": "Ingresá una tasa de puntos para guardar.",
-      "rateInvalid": "Ingresá un número válido (por ejemplo 1 o 2,5)."
+      "rateInvalid": "Ingresá un número válido (por ejemplo 1 o 2,5).",
+      "readOnly": "Podés ver el programa de lealtad, pero no modificarlo."
     },
     "tiers": {
       "legendPrefix": "Niveles por gasto acumulado:",
       "thresholdHint": "{tier} · gastado ≥ {amount}"
-    }
+    },
+    "toasts": {
+      "notesError": "No se pudieron guardar las notas. Intentalo de nuevo.",
+      "allergiesError": "No se pudieron guardar las alergias. Intentalo de nuevo.",
+      "pointsAdjustError": "No se pudieron actualizar los puntos. Intentalo de nuevo.",
+      "tagsError": "No se pudieron guardar las etiquetas. Intentalo de nuevo.",
+      "addCustomerError": "No se pudo añadir el cliente. Intentalo de nuevo.",
+      "loadError": "No se pudieron cargar los clientes. Intentalo de nuevo.",
+      "exportError": "No se pudieron exportar los clientes. Intentalo de nuevo."
+    },
+    "adjustPointsDescription": "Definí el saldo actual de puntos del cliente. Usalo para compensaciones por servicio.",
+    "remove": {
+      "error": "No se pudo quitar el cliente. Intentalo de nuevo."
+    },
+    "noCustomersInTier": "Probá con otro filtro de nivel."
   },
   "reservations": {
     "description": "Gestioná las reservas de mesas",
@@ -124,6 +139,7 @@
     },
     "settings": {
       "description": "Configurá cómo funcionan las reservas para tu negocio",
+      "openingHoursLink": "Configurá el horario de apertura",
       "approvalModeDesc": "Elegí si las reservas online se confirman al instante o esperan tu aprobación.",
       "saveError": "Error al guardar la configuración. Por favor intentá de nuevo.",
       "unsavedChanges": "Tenés cambios sin guardar",
@@ -132,7 +148,12 @@
       "maxCoversPerSlotDesc": "Poné 0 para desactivar el límite por turno.",
       "allowWaitlistDesc": "Mantené los turnos llenos como solicitudes de lista de espera para que el personal las promueva.",
       "partnerLinks": {
-        "imageOnlyError": "Elegí un archivo de imagen."
+        "imageOnlyError": "Elegí un archivo de imagen.",
+        "nameRequired": "Escribí el nombre del proveedor.",
+        "urlInvalid": "Escribí un enlace completo que empiece con https://.",
+        "urlWrongProvider": "Escribí un enlace de {provider}. Para otro sitio, elegí un ícono personalizado.",
+        "iconRequired": "Elegí un proveedor o agregá un ícono.",
+        "incomplete": "Completá los enlaces de socios marcados antes de guardar."
       }
     },
     "toggle": {
@@ -143,13 +164,16 @@
       "features": {
         "automationDesc": "Se crean cuentas automáticamente cuando los huéspedes se sientan"
       },
-      "activationHint": "Empezá con reservas directas y luego ajustá disponibilidad y confirmaciones."
+      "activationHint": "Los clientes solo pueden reservar dentro de tu horario de apertura, así que configuralo primero. Después ajustá disponibilidad y confirmaciones."
     },
     "timezoneEntryHint": "Ingresá la hora en la zona horaria de tu dispositivo ({tz})",
     "validation": {
       "customerNameRequired": "El nombre del cliente es obligatorio.",
       "customerPhoneRequired": "El teléfono es obligatorio.",
       "customerPhoneInvalid": "Ingresá un teléfono válido (solo dígitos, al menos 7)."
+    },
+    "loadError": {
+      "settingsSubtitle": "Tus reservas están a salvo. Intentá de nuevo para cargarlas."
     }
   },
   "error": {
@@ -157,7 +181,10 @@
     "venueAccessDenied": "No tenés permiso para abrir {name}.",
     "backToBusinesses": "Volvé a tus negocios",
     "tabNotFoundBody": "No hay una pestaña del panel llamada \"{key}\". Revisá el enlace o volvé a Resumen.",
-    "subNotFoundBody": "No hay una sección llamada \"{key}\" en esta pestaña. Revisá el enlace o abrí la sección predeterminada."
+    "subNotFoundBody": "No hay una sección llamada \"{key}\" en esta pestaña. Revisá el enlace o abrí la sección predeterminada.",
+    "tabCrashed": "Esta sección tuvo un problema. Tus demás pestañas siguen abiertas — intentá recargar solo esta.",
+    "rateLimited": "Demasiadas solicitudes. Esperá un momento e intentalo de nuevo.",
+    "loadFailed": "No se pudieron cargar los datos del negocio. Intentalo de nuevo."
   },
   "errors": {
     "signIn": "Por favor iniciá sesión para continuar."
@@ -171,6 +198,7 @@
     "subtitle": "Nos enfocaremos en una pestaña clave a la vez para que veas lo que podés lograr allí.",
     "supportTitle": "¿Necesitás ayuda? Estamos aquí",
     "supportDescription": "Abrí Ayuda al final de la barra lateral para preguntarle al asistente, repetir este recorrido o contactar a soporte.",
+    "supportDescriptionNoAi": "Abrí Ayuda al final de la barra lateral para repetir este recorrido o contactar a soporte.",
     "stepHint": "Usá esta sección para completar tareas operativas clave rápidamente."
   },
   "welcome": {
@@ -190,7 +218,8 @@
       }
     },
     "help": {
-      "text": "¿Necesitás ayuda para empezar? Consultá nuestra"
+      "text": "¿Necesitás ayuda para empezar? Consultá nuestra",
+      "contactSupport": "contactá a soporte"
     }
   },
   "overview": {
@@ -307,7 +336,8 @@
       }
     },
     "additionalMetricsHide": "Ver menos",
-    "thisWeek": "Esta semana"
+    "thisWeek": "Esta semana",
+    "analyticsLoadErrorHint": "No se pudo cargar — actualizá para reintentar"
   },
   "tabs": {
     "bills": "Cuentas",
@@ -336,6 +366,9 @@
     "newBill": "Nueva cuenta creada",
     "settings": {
       "billSound": "Sonido para nuevas cuentas"
+    },
+    "sse": {
+      "newAnnouncementBody": "Abrí Equipo → Comunicación para leerlo"
     }
   },
   "cashRegisterDashboard": {
@@ -371,7 +404,9 @@
     },
     "errors": {
       "amountInvalid": "Ingresá un monto válido."
-    }
+    },
+    "openSession": "Abrí una nueva sesión de caja para este turno.",
+    "error": "No se pudieron cargar los datos de caja. Intentalo de nuevo."
   },
   "dashboard": {
     "subtitle": "Monitoreá el rendimiento de tu negocio, seguí los pagos y analizá el comportamiento del cliente en tiempo real.",
@@ -396,7 +431,8 @@
         "subtitle": "Ingresos y cuentas durante el día",
         "bills": "cuentas"
       },
-      "exportFailed": "No se pudieron exportar los datos de ventas. Probá un período más corto."
+      "exportFailed": "No se pudieron exportar los datos de ventas. Probá un período más corto.",
+      "noSalesBody": "Las analíticas se activan con tu primer pedido. Publicá tu menú y códigos QR para lograrlo."
     },
     "liveBills": {
       "title": "Cuentas en Vivo",
@@ -407,7 +443,8 @@
       "quickStats": {
         "activeBills": "Cuentas Activas"
       },
-      "viewBillError": "No se pudo abrir la cuenta. Intentá de nuevo."
+      "viewBillError": "No se pudo abrir la cuenta. Intentá de nuevo.",
+      "cappedNotice": "Mostrando las primeras {count} cuentas abiertas. Cerrá algunas para ver el resto."
     },
     "paymentHistory": {
       "subtitle": "Seguí y gestioná todas las transacciones de pago",
@@ -415,7 +452,8 @@
       "tableHeaders": {
         "bill": "Cuenta"
       },
-      "viewBillError": "No se pudo abrir la cuenta. Intentá de nuevo."
+      "viewBillError": "No se pudo abrir la cuenta. Intentá de nuevo.",
+      "exportFailed": "No se pudieron exportar los pagos. Intentá de nuevo."
     },
     "itemAnalytics": {
       "subtitle": "Seguí el rendimiento de artículos del menú y tendencias de popularidad",
@@ -462,7 +500,8 @@
         "error": "No se pudo actualizar la disponibilidad: {message}"
       },
       "sanitization": {
-        "description": "Se eliminarán algunos valores no compatibles. Revisá cada cambio antes de guardar."
+        "description": "Se eliminarán algunos valores no compatibles. Revisá cada cambio antes de guardar.",
+        "invalidResponse": "No se pudo cargar la revisión del menú. Intentá guardar de nuevo."
       },
       "print": {
         "modalTitle": "Diseñá tu menú impreso",
@@ -538,7 +577,8 @@
           "emptyNoSales": "No hay ventas reconocidas en este período — probá un período más amplio",
           "sparse": "Solo algunos platos tienen costo y ventas suficientes — las posiciones son orientativas",
           "needsCost": "Faltan datos de costo — agregá costo por plato o de receta para ubicarlos",
-          "loading": "Cargando rendimiento del menú…"
+          "loading": "Cargando rendimiento del menú…",
+          "noAccess": "Tu rol no puede ver el rendimiento del menú. Pedile al propietario acceso a los informes financieros."
         },
         "suggest": "Considerá",
         "propose": "Proponé nuevo precio",
@@ -565,7 +605,8 @@
         "chooseNewDefault": "Elegí un nuevo idioma predeterminado antes de guardar.",
         "relabelConfirmTitle": "¿Etiquetar el menú existente?",
         "relabelConfirm": "Esto va a marcar tu menú actual como {language} sin traducirlo. El texto existente se mantiene como está.",
-        "relabelConfirmButton": "Cambiar idioma"
+        "relabelConfirmButton": "Cambiar idioma",
+        "saveFirst": "Por favor guardá tu configuración de idiomas primero"
       },
       "ai": {
         "quickActions": {
@@ -584,7 +625,8 @@
               "description": "Andá a herramientas de idioma para traducir y gestionar idiomas del menú."
             }
           },
-          "imageHint": "Abrí cualquier elemento del menú y usá \"Generar Imagen de Menú\" en el editor del elemento."
+          "imageHint": "Abrí cualquier elemento del menú y usá \"Generar Imagen de Menú\" en el editor del elemento.",
+          "subtitle": "Usá IA para generar menús, digitalizar archivos, traducir contenido y acelerar el flujo de imágenes."
         },
         "emptyState": {
           "wizard": {
@@ -641,7 +683,11 @@
           "validationError": "Agregá un nombre, un descuento mayor que 0 y un destino antes de guardar.",
           "weekdayRequired": "Elegí al menos un día activo.",
           "timePairError": "Definí una hora de inicio y fin, o dejá ambas vacías.",
-          "fetchError": "No se pudieron cargar las ofertas. Actualizá la página."
+          "fetchError": "No se pudieron cargar las ofertas. Actualizá la página.",
+          "saveError": "No se pudo guardar la oferta. Intentalo de nuevo.",
+          "deleteError": "No se pudo eliminar la oferta. Intentalo de nuevo.",
+          "generateImageError": "No se pudo generar la imagen de la oferta. Intentalo de nuevo.",
+          "codeTaken": "Otra oferta ya usa este código. Elegí uno diferente o quitalo de la otra oferta, aunque esté inactiva o haya terminado."
         },
         "inventoryBlockedChip": "Pausada por inventario",
         "inventoryBlockedTooltip": "El plato al que apunta esta oferta no se puede preparar ahora, así que los comensales no ven la oferta."
@@ -659,7 +705,13 @@
         },
         "messages": {
           "validationError": "Agregá un nombre, un precio mayor que 0 y al menos un elemento antes de guardar.",
-          "fetchError": "No se pudieron cargar los combos. Actualizá la página."
+          "fetchError": "No se pudieron cargar los combos. Actualizá la página.",
+          "saveError": "No se pudo guardar el combo. Intentalo de nuevo.",
+          "deleteError": "No se pudo eliminar el combo. Intentalo de nuevo.",
+          "generateImageError": "No se pudo generar la imagen del combo. Intentalo de nuevo.",
+          "noSavingsWarning": "El precio del combo debe ser menor que el total regular. Bajá el precio o agregá elementos para guardar.",
+          "itemUnavailable": "{{name}} ya no está en el menú. Quitalo del combo y guardá de nuevo.",
+          "itemUnavailableGeneric": "Un elemento de este combo ya no está en el menú. Quitalo y guardá de nuevo."
         }
       },
       "categories": {
@@ -717,7 +769,21 @@
         "noImageHint": "Hacé clic para agregar foto"
       },
       "translatedViewNotice": "Estás viendo la traducción en {viewLanguage} — solo lectura. Cambiá a {editLanguage} para editar.",
-      "translatedEditBlocked": "Cambiá a {language} para editar"
+      "translatedEditBlocked": "Cambiá a {language} para editar",
+      "reorderItemsHint": "Cambiá a la vista de lista para arrastrar y reordenar elementos.",
+      "search": {
+        "noResultsDescription": "Ningún elemento del menú coincide con tus criterios de búsqueda. Intentá ajustar tus términos de búsqueda o filtros."
+      },
+      "buttons": {
+        "reorder": "Arrastrá para reordenar",
+        "reorderCategory": "Arrastrá para reordenar la categoría"
+      },
+      "validation": {
+        "invalidPrice": "Por favor ingresá un precio válido"
+      },
+      "header": {
+        "handoff": "Construí, traducí, ajustá precios y enriquecé platos desde un solo espacio controlado."
+      }
     },
     "counterManager": {
       "title": "Mostradores",
@@ -786,7 +852,8 @@
         "retireConfirmDescription": "{name} se archivará y se ocultará de los nuevos turnos. Podés reactivarlo más tarde — no se destruye de forma permanente."
       },
       "invitations": {
-        "subtitle": "Seguí las invitaciones enviadas al personal"
+        "subtitle": "Seguí las invitaciones enviadas al personal",
+        "adjustSearch": "Intentá ajustar tus criterios de búsqueda o filtros"
       },
       "error": {
         "retry": "Reintentar",
@@ -873,6 +940,10 @@
       "search": {
         "subtitle": "Buscá y filtrá a los miembros de tu personal"
       },
+      "signInLink": {
+        "description": "Enviá este enlace directamente a {email}. Permite iniciar sesión una vez y vence en {minutes} minutos. Quien lo tenga puede entrar con esa cuenta.",
+        "copyFailed": "No se pudo copiar — seleccioná el enlace y copialo manualmente"
+      },
       "inviteFallback": {
         "title": "Compartir el enlace de invitación",
         "description": "La invitación se creó pero el correo a {email} no se pudo enviar. Copiá este enlace y enviáselo directamente — vence en 7 días.",
@@ -888,9 +959,15 @@
       "removeModal": {
         "subtitle": "Se revoca el acceso; podés invitar de nuevo después",
         "description": "Esto remueve en forma suave al miembro del personal de este negocio: pierde acceso de inmediato, pero sus datos e historial se conservan. Podés invitarlo de nuevo más tarde."
+      },
+      "table": {
+        "adjustSearch": "Intentá ajustar tus criterios de búsqueda o filtros"
       }
     },
     "kitchenManager": {
+      "loadFailed": {
+        "description": "Revisá la conexión e intentá de nuevo."
+      },
       "subtitle": "Gestioná pedidos y seguí el progreso de cocción",
       "shell": {
         "live": "En vivo",
@@ -902,7 +979,10 @@
       },
       "warnings": {
         "activeBillsCapped": "Mostrando las cuentas abiertas más recientes. Actualizá si falta la cuenta de una mesa.",
-        "realtimeAccessDenied": "Las actualizaciones en tiempo real no están disponibles para este negocio: no tenés acceso al flujo de eventos en vivo."
+        "realtimeAccessDenied": "Las actualizaciones en tiempo real no están disponibles para este negocio: no tenés acceso al flujo de eventos en vivo.",
+        "activeOrdersCapped": "Mostrando primero los pedidos en vivo más antiguos. Si falta un ticket nuevo, actualizá o limpiá los finalizados.",
+        "kitchenOrdersCapped": "Mostrando primero los pedidos en vivo más antiguos. Si falta un ticket nuevo, actualizá o limpiá los finalizados.",
+        "staleData": "Las actualizaciones del panel siguen fallando. Los datos mostrados pueden estar desactualizados: verificá tu conexión o actualizá la página."
       },
       "orders": {
         "subtitle": "Seguí y gestioná todos los pedidos entrantes"
@@ -946,7 +1026,8 @@
         "logoHelp": "Agregá tu logo al centro del código QR (máx 2MB)",
         "invalidFileType": "Tipo de archivo inválido. Por favor subí una imagen.",
         "invalidHex": "Ingresá un color hex válido (p. ej. #1a6b6a).",
-        "subtitle": "Personalizá el código QR de tu mesa"
+        "subtitle": "Personalizá el código QR de tu mesa",
+        "uploadFailed": "Error al subir el logo. Por favor intentá de nuevo."
       },
       "confirmDelete": "¿Estás seguro de que querés eliminar esta mesa?",
       "gridView": {
@@ -1036,9 +1117,11 @@
           "reservationClaimed": "Otro compañero está trabajando esta reserva.",
           "sameTable": "Elegí otra mesa.",
           "pickTarget": "Elegí una mesa de destino.",
-          "noTargets": "No hay otras mesas activas disponibles ahora."
+          "noTargets": "No hay otras mesas activas disponibles ahora.",
+          "reservationTooEarly": "Es demasiado pronto para sentar esta reserva. Sentá a clientes sin reserva o probá más cerca de la hora."
         }
-      }
+      },
+      "qrCustomizePartialError": "No se pudieron actualizar {count} mesa(s). Quedaron sin cambios; intentalo de nuevo."
     },
     "designCustomization": {
       "subtitle": "Personalizá la apariencia de la página de tu negocio",
@@ -1046,7 +1129,8 @@
       "colorFormatHint": "Ingresá un color hexadecimal de 6 dígitos, p. ej. #1A6B6A",
       "contrastFail": "El contraste {{ratio}}:1 está por debajo del mínimo WCAG AA de {{minimum}}:1",
       "contrastPreviewPrimary": "Texto de cuerpo sobre el primario",
-      "contrastPreviewSecondary": "Texto de cuerpo como secundario"
+      "contrastPreviewSecondary": "Texto de cuerpo como secundario",
+      "patternOpacityHint": "Ajustá la visibilidad del patrón de fondo ({percent}%)"
     },
     "pluginManager": {
       "subtitle": "Extendé tu negocio con integraciones y funciones poderosas",
@@ -1111,7 +1195,6 @@
           "productionNote": "Usá producción para pagos reales",
           "webhookIdDescription": "Usá el ID de Webhook alfanumérico de tu app de PayPal",
           "credentialsHelpGoTo": "Andá a",
-          "defaultBehaviorInfo": "Dejá vacío para usar el comportamiento predeterminado de PayPal",
           "description": "Conectá tu cuenta de PayPal para aceptar pagos mundialmente",
           "credentialsHelpCreateApp": "Creá una nueva aplicación o seleccioná una existente",
           "credentialsHelpCopyKeys": "Copiá tu \"Client ID\" y \"Client Secret\"",
@@ -1226,7 +1309,8 @@
       "selectMenuItem": "Seleccioná un producto del menú antes de guardar una receta.",
       "completeRecipeRows": "Completá o limpiá todas las filas de la receta antes de guardar.",
       "selectAdjustmentItem": "Seleccioná un artículo de inventario para ajustar.",
-      "nonZeroQuantity": "Ingresá un cambio de cantidad distinto de cero."
+      "nonZeroQuantity": "Ingresá un cambio de cantidad distinto de cero.",
+      "loadHint": "Revisá tu conexión e intentá de nuevo. Tu inventario no cambió."
     },
     "settings": {
       "subtitle": "Controlá si el stock está activo y cómo se muestran las alertas.",
@@ -1240,7 +1324,8 @@
     },
     "adjustment": {
       "subtitle": "Registrá cambios manuales, compras, desperdicio o correcciones.",
-      "itemPlaceholder": "Seleccioná un artículo"
+      "itemPlaceholder": "Seleccioná un artículo",
+      "quantityChangeHint": "Usá un número negativo para reducir el stock (p. ej. merma) y positivo para agregar."
     },
     "items": {
       "receiveStock": "Recibir stock",
@@ -1382,6 +1467,9 @@
     "payroll": {
       "empty": {
         "subtitle": "Creá una nómina para tu equipo o ampliá el rango de fechas."
+      },
+      "loadError": {
+        "subtitle": "La lista de nóminas no cargó. Reintentá antes de dar por vacío el período."
       }
     },
     "payrollRuns": {
@@ -1424,6 +1512,9 @@
     "entries": {
       "empty": {
         "subtitle": "Registrá un gasto o venta fuera de plataforma, o ampliá el rango de fechas."
+      },
+      "loadError": {
+        "subtitle": "La lista de entradas no cargó. Reintentá antes de dar por vacío el período."
       }
     },
     "entryForm": {
@@ -1431,7 +1522,8 @@
         "amountRequired": "Ingresá un monto.",
         "descriptionRequired": "Ingresá una descripción.",
         "categoryRequired": "Seleccioná una categoría."
-      }
+      },
+      "recurringNotSaved": "La entrada se guardó, pero todavía no es recurrente. Reintentá para crear la recurrencia, o cerrá y configurala después."
     },
     "entryDetail": {
       "immutableHint": "Las entradas no se pueden editar — anulá y volvé a crear para corregir."
@@ -1442,7 +1534,8 @@
         "linesRequired": "Agregá al menos una línea con un monto bruto mayor que cero.",
         "staffRequired": "Seleccioná un miembro del personal o ingresá el nombre del contratista en cada línea con pago.",
         "grossRequired": "Ingresá un monto bruto mayor que cero."
-      }
+      },
+      "draftSaved": "La nómina quedó guardada como borrador. Volvé a marcarla como pagada, o cerrá y terminá después."
     },
     "invoices": {
       "empty": {
@@ -1451,6 +1544,10 @@
       "loadError": {
         "title": "No se pudieron cargar las facturas",
         "subtitle": "La lista no cargó. Intentá de nuevo — un período vacío no es lo mismo que un fallo de red."
+      },
+      "feedback": {
+        "pdfFailed": "No se pudo descargar el PDF de la factura. Intentá de nuevo.",
+        "printFailed": "No se pudo imprimir la factura. Descargá el PDF e imprimilo desde ahí."
       }
     },
     "issueInvoice": {
@@ -1462,6 +1559,12 @@
     },
     "periodLock": {
       "dateRequired": "Elegí una fecha de cierre. Una fecha vacía no cierra los libros."
+    },
+    "payrollDetail": {
+      "confirmMarkPaidBody": "Confirmá que la nómina de {period} ha sido pagada. Esto actualiza el libro contable."
+    },
+    "receiptDetail": {
+      "creditAmountInvalid": "Ingresá un monto mayor que cero y de hasta {max}."
     }
   },
   "menuBuilder": {
@@ -1480,7 +1583,7 @@
   },
   "tableGrid": {
     "emptyTitle": "Agregá una mesa para empezar a tomar pedidos",
-    "emptyHelp": "Pedí al dueño o gerente que agregue mesas en Ajustes."
+    "emptyHelp": "Pedí al dueño o gerente que agregue mesas en la pestaña Mesas."
   },
   "setupProgress": {
     "recovery": {
@@ -1504,11 +1607,12 @@
     "paymentChooser": {
       "title": "¿Cómo querés cobrar?",
       "cashTitle": "Registrá pagos en efectivo — funciona hoy",
-      "cashBody": "Sin configuración. Creá una cuenta y registrá un pago en efectivo desde la pestaña Cuentas; los totales y reportes se mantienen al día.",
+      "cashBody": "Abrí la caja al inicio del turno y registrá los pagos en efectivo desde la pestaña Cuentas. Los totales y reportes se mantienen al día.",
       "stripeTitle": "Cobrá con tarjeta en línea",
-      "stripeBody": "Conectá tus propias claves de Stripe en la pestaña Plugins para que los clientes paguen desde su teléfono.",
+      "stripeBody": "Conectá tus propias claves de Stripe en Pagos y apps para que los clientes paguen desde su teléfono.",
       "walletTitle": "Recibí pagos en USDC",
-      "walletBody": "Agregá una billetera de cobro en Ajustes para aceptar pagos cripto."
+      "walletBody": "Dos pasos: agregá una billetera de cobro en Configuración y activá USDC en Pagos y apps.",
+      "walletEnable": "Ahora activá USDC para que los clientes puedan pagar con él."
     }
   },
   "help": {
@@ -1520,6 +1624,9 @@
     "operatingHours": "Establecé tus horarios de apertura y cierre. Los clientes ven un indicador de abierto/cerrado basado en estos horarios.",
     "managerPin": "Requiere un PIN para acciones sensibles como anular cuentas o emitir reembolsos. Cada gerente establece su propio PIN.",
     "timezone": "Tu zona horaria afecta cómo se calculan las marcas de tiempo de cuentas y los rangos de fechas de análisis."
+  },
+  "connectivity": {
+    "legacyQueueBody": "Una versión anterior las guardó en este dispositivo para enviarlas después. Se descartaron. Revisá las cuentas, los pagos y los movimientos de caja recientes, y registrá lo que falte."
   },
   "unsavedChanges": {
     "description": "Tenés cambios sin guardar en esta pestaña. Si salís ahora, se perderán tus modificaciones."

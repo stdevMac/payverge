@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
 import Image from "next/image";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Button,
   Chip,
@@ -54,6 +53,8 @@ interface StripeConfigProps {
   onConfigChange: (config: Record<string, any>) => void;
   onSave: () => void;
   onCancel: () => void;
+  /** The plugin was switched off; close the editor and reload the list. */
+  onDisconnected?: () => void;
   businessId?: string;
   /** Test seam for same-window OAuth redirect (defaults to location.assign). */
   navigateTo?: (url: string) => void;
@@ -78,13 +79,11 @@ export default function StripeConfig({
   onConfigChange,
   onSave,
   onCancel,
+  onDisconnected,
   businessId,
   navigateTo,
 }: StripeConfigProps) {
   const { locale } = useSimpleLocale();
-  const searchParams = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
   const {
     isOpen: isDisconnectOpen,
     onOpen: onDisconnectOpen,
@@ -129,25 +128,6 @@ export default function StripeConfig({
   useEffect(() => {
     setFormData(buildStripeInitialConfig(config));
   }, [config]);
-
-  // Toast OAuth callback result once, then strip the query params.
-  useEffect(() => {
-    const status = searchParams?.get("stripe_connect");
-    if (!status) return;
-
-    if (status === "success") {
-      toast.success(t("oauthConnectSuccess"));
-    } else if (status === "error") {
-      toast.error(t("oauthConnectError"));
-    }
-
-    if (!pathname) return;
-    const next = new URLSearchParams(searchParams?.toString() ?? "");
-    next.delete("stripe_connect");
-    next.delete("reason");
-    const qs = next.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [searchParams, pathname, router, t]);
 
   const connectionMode = String(formData.connection_mode || "").toLowerCase();
   const oauthStatus = String(formData.oauth_status || "").toLowerCase();
@@ -254,7 +234,7 @@ export default function StripeConfig({
       await businessPluginAPI.disablePlugin(businessId, plugin.id);
       toast.success(t("disconnectSuccess"));
       onDisconnectClose();
-      onCancel();
+      (onDisconnected ?? onCancel)();
     } catch {
       toast.error(t("disconnectError"));
     } finally {
@@ -293,6 +273,7 @@ export default function StripeConfig({
             {tCommon("common.testMode")}
           </span>
           <Switch
+            aria-label={tCommon("common.liveMode")}
             isSelected={!isTestMode}
             onValueChange={(value) =>
               handleInputChange("mode", value ? "live" : "test")

@@ -66,6 +66,71 @@ func TestEnvExampleCoversDirectOSGetenv(t *testing.T) {
 	}
 }
 
+// envExampleNotInCompose lists the settings in .env.example that the root
+// docker-compose.yml deliberately does not read. The template must say so next
+// to each of them.
+var envExampleNotInCompose = map[string]string{
+	"PORT":                               "the container always listens on 8080",
+	"DATA_DIR":                           "the container uses /app/data",
+	"EMAIL_HEALTHCHECK_TO":               "read by backend/cmd/email-smoke",
+	"PAYPAL_SANDBOX_CLIENT_ID":           "sandbox tests",
+	"PAYPAL_SANDBOX_CLIENT_SECRET":       "sandbox tests",
+	"PAYPAL_SANDBOX_WEBHOOK_ID":          "sandbox tests",
+	"MERCADOPAGO_SANDBOX_ACCESS_TOKEN":   "sandbox tests",
+	"MERCADOPAGO_SANDBOX_PUBLIC_KEY":     "sandbox tests",
+	"MERCADOPAGO_SANDBOX_CURRENCY":       "sandbox tests",
+	"MERCADOPAGO_SANDBOX_WEBHOOK_SECRET": "sandbox tests",
+	"PAYVERGE_PUBLIC_WEBHOOK_BASE_URL":   "sandbox tests",
+	"BACKUP_DIR":                         "backup scripts",
+	"RETENTION_DAYS":                     "backup scripts",
+	"REQUIRE_OFFSITE_BACKUP":             "backup scripts",
+	"S3_BACKUP_BUCKET":                   "backup scripts",
+	"S3_BACKUP_PREFIX":                   "backup scripts",
+	"S3_BACKUP_ENDPOINT":                 "backup scripts",
+	"BACKUP_AWS_ACCESS_KEY_ID":           "backup scripts",
+	"BACKUP_AWS_SECRET_ACCESS_KEY":       "backup scripts",
+	"BACKUP_AWS_REGION":                  "backup scripts",
+}
+
+// envExampleSettingRE matches a setting line, commented out or not.
+var envExampleSettingRE = regexp.MustCompile(`(?m)^(?:# ?)?([A-Z][A-Z0-9_]*)=`)
+
+// TestEnvExampleSettingsReachCompose: compose passes on only the variables it
+// names, so a setting in the template that docker-compose.yml never reads would
+// be ignored without a word.
+func TestEnvExampleSettingsReachCompose(t *testing.T) {
+	envPath := repoRootEnvExample(t)
+	envText, err := os.ReadFile(envPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compose, err := os.ReadFile(filepath.Join(filepath.Dir(envPath), "docker-compose.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := map[string]bool{"SENTRY_AUTH_TOKEN": true} // a build secret, not an interpolation
+	for _, m := range regexp.MustCompile(`\$\{([A-Z][A-Z0-9_]*)`).FindAllSubmatch(compose, -1) {
+		read[string(m[1])] = true
+	}
+	seen := map[string]bool{}
+	for _, m := range envExampleSettingRE.FindAllSubmatch(envText, -1) {
+		key := string(m[1])
+		seen[key] = true
+		_, excepted := envExampleNotInCompose[key]
+		switch {
+		case !read[key] && !excepted:
+			t.Errorf(".env.example sets %s, but docker-compose.yml never reads it", key)
+		case read[key] && excepted:
+			t.Errorf("%s is read by docker-compose.yml; drop it from envExampleNotInCompose", key)
+		}
+	}
+	for key := range envExampleNotInCompose {
+		if !seen[key] {
+			t.Errorf("%s is no longer in .env.example; drop it from envExampleNotInCompose", key)
+		}
+	}
+}
+
 // repoRootEnvExample walks up from the test working directory until it finds
 // the monorepo-root .env.example. backend/.env.example is a stub that points
 // at that file, so a directory counts only when it also contains backend/go.mod.

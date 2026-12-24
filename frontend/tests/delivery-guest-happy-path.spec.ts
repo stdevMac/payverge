@@ -23,7 +23,11 @@
  */
 
 import { test, expect, request as apiRequestFactory } from "@playwright/test";
-import { ensureDeliveryCapacity } from "./helpers/delivery-test-setup";
+import {
+  ensureBusinessOpenForJourney,
+  ensureDeliveryCapacity,
+} from "./helpers/delivery-test-setup";
+import { prepareGuestPage } from "./helpers/guest-page";
 
 const BUSINESS_SLUG = process.env.PLAYWRIGHT_DELIVERY_SLUG || "demo-core-kitchen";
 const API_BASE = process.env.PLAYWRIGHT_API_BASE || "http://localhost:8080/api/v1";
@@ -54,6 +58,7 @@ const SERVICEABLE_ADDRESS = {
 
 const GUEST = {
   name: "Test Guest",
+  email: "guest@example.com",
   phone: "+1 555-000-0001",
 };
 
@@ -69,10 +74,14 @@ test.describe("Guest delivery happy path", () => {
     // fresh quote without the dashboard blocking it.
     const businessId = await resolveBusinessId();
     ensureDeliveryCapacity(businessId, 50);
+    // Dishes cannot be added while the venue itself is closed.
+    ensureBusinessOpenForJourney(businessId);
   });
 
   test("guest can place a delivery order and reach the tracking page", async ({ page }) => {
     test.setTimeout(60_000);
+
+    await prepareGuestPage(page);
 
     // ── Step 1: Visit the public business page ──────────────────────────────
     // Public route is /b/<custom_url>; the legacy /business/... path 404s.
@@ -117,7 +126,7 @@ test.describe("Guest delivery happy path", () => {
     // Salmon Bowl" is $22.00 — comfortably over and unlikely to be discounted
     // by an offer that drops it below the minimum.
     const targetItemName = process.env.PLAYWRIGHT_DELIVERY_ITEM || "Seared Salmon Bowl";
-    const itemHeading = page.getByRole("heading", { level: 3, name: new RegExp(`^${targetItemName}$`, "i") }).first();
+    const itemHeading = page.getByRole("heading", { level: 3, name: new RegExp(`^Open ${targetItemName}$`, "i") }).first();
     await expect(itemHeading).toBeVisible({ timeout: 10_000 });
     // Scroll the card into view, then click.
     await itemHeading.scrollIntoViewIfNeeded();
@@ -138,9 +147,10 @@ test.describe("Guest delivery happy path", () => {
     const placeOrder = page.getByTestId("place-order-btn");
     await expect(placeOrder).toBeVisible({ timeout: 10_000 });
 
-    // ── Step 8: Fill name + phone ───────────────────────────────────────────
+    // ── Step 8: Fill the required contact fields ────────────────────────────
     await page.getByLabel(/full name|name/i).first().fill(GUEST.name);
     await page.getByLabel(/phone/i).first().fill(GUEST.phone);
+    await page.getByLabel(/email/i).first().fill(GUEST.email);
 
     // ── Step 9: Submit and verify redirect to tracking page ─────────────────
     await placeOrder.click();

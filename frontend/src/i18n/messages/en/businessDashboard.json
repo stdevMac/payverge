@@ -155,6 +155,7 @@
       "openFailed": "Couldn't open the register.",
       "movementFailed": "Couldn't record the movement.",
       "closeFailed": "Couldn't close the register.",
+      "changedElsewhere": "The register was opened or closed on another device. The latest state is loaded.",
       "amountInvalid": "Enter a valid amount.",
       "loadFailed": "Couldn't load this session"
     },
@@ -162,7 +163,6 @@
     "historyRange": "Showing {from}–{to} of {total}",
     "showMoreMovements": "Show {count} more",
     "inspect": "Inspect",
-    "inspectUnassigned": "Inspect unassigned cash",
     "emptyUnassigned": "No unassigned cash tenders"
   },
   "crm": {
@@ -288,7 +288,8 @@
         "errorDuplicateName": "Two tiers can't share the name \"{name}\".",
         "errorDuplicateThreshold": "Two tiers can't share the same threshold. Give each tier a distinct spend level.",
         "errorThresholdOrder": "Tier thresholds must increase as tiers get higher."
-      }
+      },
+      "readOnly": "You can view the loyalty program but not change it."
     },
     "searchPlaceholder": "Search by name, email, or phone...",
     "addCustomer": "Add Customer",
@@ -354,7 +355,9 @@
       "rule": "Points: {rate} per {amount} spent. Balance can be adjusted and does not set the guest's tier.",
       "fallbackRule": "Points come from the Loyalty earn rate and optional comps — they do not set the guest's tier.",
       "independentHint": "Point balance is independent of lifetime spend and does not set the guest's tier."
-    }
+    },
+    "statusLoadError": "Couldn't check whether CRM is on.",
+    "retry": "Retry"
   },
   "reservations": {
     "title": "Reservations",
@@ -563,6 +566,8 @@
       "saveSuccess": "Settings saved successfully!",
       "saveError": "Failed to save settings. Please try again.",
       "saveSettings": "Save Settings",
+      "openingHoursMissing": "Your weekly opening hours have no open day. Guests can only book inside your opening hours.",
+      "openingHoursLink": "Set opening hours",
       "capacity": "Party Size Limits",
       "minPartySize": "Minimum Party Size",
       "minPartySizeDesc": "Smallest group size you can accept",
@@ -635,6 +640,11 @@
         "maxReached": "Maximum {max} providers",
         "uploadError": "Failed to upload icon.",
         "imageOnlyError": "Please choose an image file.",
+        "nameRequired": "Enter a provider name.",
+        "urlInvalid": "Enter a full link that starts with https://.",
+        "urlWrongProvider": "Enter a {provider} link. For any other site, set the icon source to Custom.",
+        "iconRequired": "Choose a provider, or add an icon.",
+        "incomplete": "Complete the highlighted partner links before saving.",
         "fallbackNote": "Direct reservations stay primary. Partner links are treated as fallback options rather than disabling your internal booking flow."
       },
       "loadError": "Couldn't load reservation settings.",
@@ -645,7 +655,7 @@
       "label": "Reservations",
       "title": "Enable Table Reservations",
       "description": "Accept and manage table reservations for your restaurant",
-      "activationHint": "Start with direct bookings, then tune availability and confirmation rules.",
+      "activationHint": "Guests can only book inside your opening hours, so set those first. Then tune availability and confirmation rules.",
       "enable": "Enable Reservations",
       "disable": "Disable Reservations",
       "updateError": "Failed to update settings. Please try again.",
@@ -778,6 +788,15 @@
       "noShowManager": "Marked as no-show from reservation manager",
       "promotedFromManager": "Promoted from reservation manager",
       "statusChanged": "Status changed from {from} to {to}"
+    },
+    "loadError": {
+      "title": "Couldn't load reservations",
+      "subtitle": "There may be bookings we can't show right now.",
+      "stale": "Couldn't refresh reservations. This list may be out of date.",
+      "requests": "Couldn't load booking requests. Some may be waiting for your approval.",
+      "settings": "Couldn't check whether bookings are on",
+      "settingsSubtitle": "Your reservations are safe. Try again to load them.",
+      "retry": "Retry"
     }
   },
   "goToBusinesses": "View all businesses",
@@ -839,6 +858,7 @@
     "subtitle": "We will focus one core tab at a time so you can see what you can achieve there.",
     "supportTitle": "Need a hand? We are here",
     "supportDescription": "Open Help at the bottom of your sidebar to ask the assistant, replay this tour, or reach support.",
+    "supportDescriptionNoAi": "Open Help at the bottom of your sidebar to replay this tour or reach support.",
     "stepHint": "Use this area to complete key operational tasks quickly.",
     "stepOf": "Step {{current}} of {{total}}",
     "comingSoonImage": "Coming soon image",
@@ -968,9 +988,7 @@
           "subtitle": "Manage orders, track preparation status, and coordinate kitchen operations."
         },
         "stats": {
-          "activeOrders": "Active Orders",
-          "kitchenStatus": "Kitchen Status",
-          "statusReady": "Ready"
+          "activeOrders": "Active Orders"
         }
       },
       "host": {
@@ -1405,7 +1423,8 @@
         "bills": "bills"
       },
       "trend": {
-        "title": "Daily trend"
+        "title": "Daily trend",
+        "loadError": "The daily trend did not load."
       },
       "exportFailed": "Could not export sales data. Try a shorter period."
     },
@@ -1506,6 +1525,7 @@
         "confirmed": "Confirmed",
         "pending": "Pending",
         "failed": "Failed",
+        "refund_pending": "Refund not finished",
         "refunded": "Refunded",
         "reversed": "Reversed"
       },
@@ -1550,7 +1570,8 @@
       "viewBill": "View bill",
       "viewBillError": "Couldn't open the bill. Please try again.",
       "copyBillNumber": "Copy bill number for support",
-      "copiedBillNumber": "Copied"
+      "copiedBillNumber": "Copied",
+      "exportFailed": "Could not export the payments. Try again."
     },
     "itemAnalytics": {
       "title": "Item Analytics",
@@ -1650,7 +1671,8 @@
         "title": "Hourly Tip Performance"
       },
       "trend": {
-        "title": "Daily tip trend"
+        "title": "Daily tip trend",
+        "loadError": "The daily trend did not load."
       },
       "topTippers": {
         "title": "Top Tippers",
@@ -1674,13 +1696,15 @@
         "fields": {
           "allergens": "Allergen",
           "dietary_tags": "Dietary tag",
-          "price": "Item"
+          "price": "Item",
+          "name": "Item name"
         },
         "reasons": {
           "unknown_enum_value": "Unsupported value",
           "price_out_of_range": "Price outside the allowed range",
           "alias_normalized": "Matched a supported value",
-          "canonical_value": "Supported value"
+          "canonical_value": "Supported value",
+          "name_shortened": "Shortened to 255 characters"
         },
         "confirm": "Confirm and save",
         "confirming": "Saving...",
@@ -1746,7 +1770,9 @@
           "showWiderPeriod": "Show {period}",
           "sparse": "Only some dishes have enough cost and sales data — positions are directional",
           "needsCost": "Dishes are missing cost data — add plate or recipe costs to place them",
-          "loading": "Loading menu performance…"
+          "loading": "Loading menu performance…",
+          "loadFailed": "Couldn't load menu performance. This is a loading problem, not a lack of sales.",
+          "noAccess": "Your role can't view menu performance. Ask the owner for access to financial reports."
         },
         "suggest": "Consider",
         "propose": "Propose new price",
@@ -2007,6 +2033,7 @@
           "weekdayRequired": "Select at least one active weekday.",
           "timePairError": "Set both a start and end time, or leave both blank.",
           "saveSuccess": "Offer saved",
+          "codeTaken": "Another offer already uses this code. Choose a different one, or remove it from the other offer, even if that offer is inactive or has ended.",
           "saveError": "Failed to save the offer. Please try again.",
           "deleteSuccess": "Offer deleted",
           "deleteError": "Failed to delete the offer. Please try again.",
@@ -2075,7 +2102,9 @@
           "deleteError": "Failed to delete the bundle. Please try again.",
           "fetchError": "Failed to load bundles. Please refresh.",
           "generateImageError": "Failed to generate the bundle image. Please try again.",
-          "noSavingsWarning": "Bundle price is at or above the regular total — customers will not save."
+          "noSavingsWarning": "The bundle price must be lower than the regular total. Lower the price or add items to save.",
+          "itemUnavailable": "{{name}} is no longer on the menu. Remove it from the bundle and save again.",
+          "itemUnavailableGeneric": "An item in this bundle is no longer on the menu. Remove it and save again."
         },
         "itemsCount": "{{count}} items",
         "summary": {
@@ -2222,7 +2251,6 @@
         "options": "Item Options",
         "optionsHelp": "Add choices that change the price — sizes, extras, add-ons (e.g. Large +$3). Skip if this item has none.",
         "optionsLabel": "Options:",
-        "sortOrder": "Sort Order",
         "itemNamePlaceholder": "Enter item name",
         "itemDescriptionPlaceholder": "Enter item description",
         "itemPricePlaceholder": "Enter price",
@@ -2821,6 +2849,7 @@
         "title": "Search & Filter",
         "subtitle": "Search and filter your staff members",
         "placeholder": "Search by name, email, or role...",
+        "clear": "Clear search",
         "filterByRole": "Filter by role",
         "allRoles": "All Roles",
         "showing": "Showing",
@@ -2853,6 +2882,7 @@
         "updateRoleTooltip": "Update role",
         "removeStaffTooltip": "Remove staff",
         "removeStaffNamed": "Remove {name}",
+        "signInLinkNamed": "Create a sign-in link for {name}",
         "columns": {
           "name": "NAME",
           "email": "EMAIL",
@@ -2860,7 +2890,8 @@
           "lastLogin": "LAST LOGIN",
           "joined": "JOINED",
           "actions": "ACTIONS"
-        }
+        },
+        "setPinNamed": "Set or reset the PIN for {name}"
       },
       "invitations": {
         "title": "Invitations",
@@ -2992,7 +3023,11 @@
             "staff_deactivated": "Staff deactivated",
             "staff_reactivated": "Staff reactivated",
             "claim_stolen": "Claim taken over",
-            "claim_force_released": "Claim force-released"
+            "claim_force_released": "Claim force-released",
+            "sign_in_link_issued": "Sign-in link created",
+            "pin_set": "PIN set",
+            "pin_reset": "PIN reset",
+            "loyalty_points_adjusted": "Loyalty points adjusted"
           },
           "messages": {
             "roleChanged": "Role changed from {oldRole} to {newRole}",
@@ -3108,6 +3143,18 @@
           "engagement": "Engagement"
         }
       },
+      "signInLink": {
+        "confirmTitle": "Create a sign-in link?",
+        "confirmDescription": "This creates a one-time link that signs {name} in. Any earlier sign-in link for them stops working.",
+        "confirmButton": "Create link",
+        "title": "Share the sign-in link",
+        "description": "Send this link to {email} directly. It signs them in once and expires in {minutes} minutes. Anyone who has it can sign in as them.",
+        "linkLabel": "Sign-in link",
+        "copy": "Copy link",
+        "copied": "Sign-in link copied",
+        "copyFailed": "Could not copy — select the link and copy it manually",
+        "done": "Done"
+      },
       "inviteFallback": {
         "title": "Share the invite link",
         "description": "The invitation was created but the email to {email} could not be sent. Copy this link and send it to them directly — it expires in 7 days.",
@@ -3126,6 +3173,10 @@
       }
     },
     "kitchenManager": {
+      "loadFailed": {
+        "title": "Couldn't load kitchen orders",
+        "description": "Check the connection and try again."
+      },
       "title": "Kitchen",
       "subtitle": "Manage orders and track cooking progress",
       "shell": {
@@ -3561,7 +3612,10 @@
           "walkInHint": "Open a check on {name} for a walk-in party.",
           "reservationHint": "Check in {name} · {covers} covers and open their check.",
           "coversLabel": "Covers",
-          "coversPlaceholder": "Party size (optional)"
+          "coversPlaceholder": "Party size (optional)",
+          "bookedWarning": "{name} ({covers} covers) is booked on this table for {time}. Their booking stays in place.",
+          "useWalkIn": "Seat a walk-in instead",
+          "useReservation": "Seat {name}'s booking instead"
         },
         "transferModal": {
           "title": "Transfer check",
@@ -3589,7 +3643,8 @@
           "reservationClaimed": "Another teammate is working this reservation.",
           "sameTable": "Pick a different table.",
           "pickTarget": "Pick a target table.",
-          "noTargets": "No other active tables are available right now."
+          "noTargets": "No other active tables are available right now.",
+          "reservationTooEarly": "It's too early to seat this booking. Seat a walk-in or try again closer to the time."
         }
       }
     },
@@ -3938,10 +3993,6 @@
           "testConnection": "Test Connection",
           "sandboxNote": "Use sandbox for testing payments",
           "productionNote": "Use production for live payments",
-          "returnUrl": "Return URL",
-          "returnUrlPlaceholder": "https://yourdomain.com/payment/success",
-          "cancelUrl": "Cancel URL",
-          "cancelUrlPlaceholder": "https://yourdomain.com/payment/cancel",
           "webhookId": "Webhook ID",
           "webhookIdPlaceholder": "Your PayPal Webhook ID",
           "webhookIdDescription": "Use the alphanumeric Webhook ID from your PayPal app",
@@ -3953,18 +4004,11 @@
           "credentialsHelpCreateApp": "Create a new application or select existing one",
           "credentialsHelpCopyKeys": "Copy your \"Client ID\" and \"Client Secret\"",
           "credentialsHelpSandbox": "Use sandbox credentials for testing",
-          "paymentUrls": "Payment URLs",
           "advancedSettings": "Advanced Settings",
-          "optional": "Optional",
           "required": "Required",
-          "paymentUrlsInfo": "Payment URLs Info:",
-          "returnUrlInfo": "Return URL: Where customers go after successful payment",
-          "cancelUrlInfo": "Cancel URL: Where customers go if they cancel payment",
-          "defaultBehaviorInfo": "Leave empty to use default PayPal behavior",
           "advancedFeaturesInfo": "Advanced Features:",
           "webhookInfo": "Webhook ID enables real-time payment notifications",
           "brandNameInfo": "Brand name personalizes the checkout experience",
-          "enhancementInfo": "These settings enhance functionality but aren't required",
           "setupGuideTitle": "PayPal Setup Guide",
           "setupGuideDescription": "Open the PayPal developer dashboard in a new tab, create an app, then paste the generated credentials back into this form.",
           "setupGuideStep1": "Go to PayPal Developer Dashboard.",
@@ -3980,10 +4024,6 @@
           "formatInvalid": "These credentials don't look right. Please check the format and try again.",
           "validFormat": "Valid format",
           "secretSavedHint": "Saved — leave blank to keep the stored value.",
-          "baseUrl": "Public API Base URL",
-          "baseUrlPlaceholder": "https://api.yourdomain.com",
-          "baseUrlDescription": "Your Payverge backend's public URL, used for PayPal return and cancel links.",
-          "baseUrlInvalid": "Enter a valid URL (starting with https://).",
           "openPayPalDashboard": "Open PayPal Dashboard"
         },
         "mercadopago": {
@@ -4173,15 +4213,9 @@
           "getNotifiedForNewOrders": "Get notified when new orders are placed",
           "paymentNotifications": "Payment Notifications",
           "getNotifiedForPayments": "Get notified when payments are received",
-          "highValueOrders": "High Value Orders",
-          "highValueOrdersHint": "Get notified about unusually large orders",
           "businessSummaries": "Business Summaries",
           "dailySummary": "Daily Summary",
           "dailyBusinessOverview": "Daily business overview and statistics",
-          "weeklySummary": "Weekly Summary",
-          "weeklyBusinessOverview": "Weekly business overview and statistics",
-          "monthlySummary": "Monthly Summary",
-          "monthlyBusinessOverview": "Monthly business overview and statistics",
           "inventoryAlerts": "Inventory Alerts",
           "lowStockAlerts": "Low Stock Alerts",
           "getNotifiedForLowStock": "Get notified when inventory reaches the reorder threshold",
@@ -4371,7 +4405,8 @@
       "selectAdjustmentItem": "Select an inventory item to adjust.",
       "nonZeroQuantity": "Enter a non-zero quantity change.",
       "adjustmentBelowZero": "This adjustment would reduce {item} below zero.",
-      "saveAdjustment": "Failed to create stock adjustment."
+      "saveAdjustment": "Failed to create stock adjustment.",
+      "loadHint": "Check your connection and try again. Your stock has not changed."
     },
     "stats": {
       "trackedItems": "Tracked Items",
@@ -4414,10 +4449,6 @@
         "currentQuantity": "Current Quantity",
         "reorderThreshold": "Reorder Threshold",
         "costPerUnit": "Cost Per Unit"
-      },
-      "active": {
-        "title": "Active",
-        "description": "Inactive items stay in history but are removed from recipes."
       },
       "updateButton": "Update Item",
       "createButton": "Create Item",
@@ -4629,7 +4660,9 @@
       "addFirstItem": "Add your first item",
       "filteredEmptyTitle": "No items match these filters",
       "filteredEmptyBody": "Try a different search or status.",
-      "clearFilters": "Clear filters"
+      "clearFilters": "Clear filters",
+      "inventoryOffTitle": "Inventory is turned off",
+      "inventoryOffBody": "Someone who can manage inventory needs to turn it on first."
     },
     "activityFilter": {
       "allItems": "All items",
@@ -4907,6 +4940,15 @@
         "notes": "Notes",
         "reference": "Reference",
         "status": "Status"
+      },
+      "retry": "Retry",
+      "loadError": {
+        "title": "Couldn't load entries",
+        "subtitle": "The entry list didn't load. Retry before assuming the period is empty."
+      },
+      "feedback": {
+        "voided": "Entry voided.",
+        "voidFailed": "Could not void the entry."
       }
     },
     "entryDetail": {
@@ -4953,7 +4995,10 @@
       "makeRecurring": "Make recurring",
       "recurringCadence": "Cadence",
       "cadenceMonthly": "Monthly",
-      "cadenceWeekly": "Weekly"
+      "cadenceWeekly": "Weekly",
+      "close": "Close",
+      "retryRecurring": "Retry recurring entry",
+      "recurringNotSaved": "The entry is saved, but it is not recurring yet. Retry to create the recurring entry, or close and set it up later."
     },
     "payroll": {
       "title": "Payroll runs",
@@ -4976,7 +5021,19 @@
       },
       "newRun": "New payroll run",
       "exportCsv": "Export CSV",
-      "payeeCount": "{count} payees"
+      "payeeCount": "{count} payees",
+      "retry": "Retry",
+      "loadError": {
+        "title": "Couldn't load payroll runs",
+        "subtitle": "The payroll list didn't load. Retry before assuming the period is empty."
+      },
+      "feedback": {
+        "markedPaid": "Payroll run marked paid.",
+        "deleted": "Draft payroll run deleted.",
+        "deleteFailed": "Could not delete the payroll run.",
+        "voided": "Payroll run voided.",
+        "voidFailed": "Could not void the payroll run."
+      }
     },
     "payrollDetail": {
       "title": "Payroll run",
@@ -5034,7 +5091,9 @@
         "linesRequired": "Add at least one line with a gross amount greater than zero.",
         "staffRequired": "Select a staff member or enter a contractor name for each line with pay.",
         "grossRequired": "Enter a gross amount greater than zero."
-      }
+      },
+      "keepDraft": "Close and keep draft",
+      "draftSaved": "The run is saved as a draft. Mark it paid again, or close and finish later."
     },
     "invoices": {
       "title": "Invoices",
@@ -5128,7 +5187,16 @@
         "issuedAt": "Issued at",
         "error": "Error"
       },
-      "searchPlaceholder": "Search by guest, table, bill, or invoice…"
+      "searchPlaceholder": "Search by guest, table, bill, or invoice…",
+      "feedback": {
+        "resendQueued": "Invoice queued for re-sending.",
+        "resendFailed": "Could not re-send the invoice.",
+        "retryQueued": "Retry queued. The status updates when it finishes.",
+        "retryFailed": "Could not retry the invoice.",
+        "pdfFailed": "Could not download the invoice PDF. Try again.",
+        "printFailed": "Could not print the invoice. Download the PDF and print it from there.",
+        "exportFailed": "Could not export the invoices."
+      }
     },
     "receiptDetail": {
       "title": "Invoice details",
@@ -5156,7 +5224,14 @@
       "creditReason": "Reason",
       "creditAmount": "Amount (optional)",
       "creditAmountHint": "Leave blank for full total ({max}). Partial must be ≤ original.",
-      "ncLetter": "Will issue nota de crédito {letter}"
+      "ncLetter": "Will issue nota de crédito {letter}",
+      "creditAmountInvalid": "Enter an amount greater than zero and up to {max}.",
+      "feedback": {
+        "creditQueued": "Credit note queued.",
+        "creditFailed": "Could not issue the credit note.",
+        "deliveryQueued": "Delivery queued again.",
+        "deliveryFailed": "Could not retry the delivery."
+      }
     },
     "issueInvoice": {
       "title": "Issue invoice",
@@ -5340,7 +5415,9 @@
         "category": "Category",
         "cadence": "Cadence",
         "nextRun": "Next run"
-      }
+      },
+      "retry": "Retry",
+      "deleteError": "Could not delete template."
     },
     "outstanding": {
       "title": "Outstanding bills",
@@ -5447,13 +5524,14 @@
   "tableGrid": {
     "emptyLabel": "No tables yet",
     "emptyTitle": "Add a table to start taking orders",
-    "emptyHelp": "Ask an owner or manager to add tables in Settings.",
+    "emptyHelp": "Ask an owner or manager to add tables in the Tables tab.",
     "occupied": "Occupied",
     "available": "Open",
     "startOrder": "Start order",
     "addItems": "Add items",
     "minutesOpen": "{{n}}",
-    "multipleBills": "{{count}} bills · oldest {{oldest}}"
+    "multipleBills": "{{count}} bills · oldest {{oldest}}",
+    "reserved": "Reserved"
   },
   "setupProgress": {
     "recovery": {
@@ -5495,15 +5573,17 @@
     "paymentChooser": {
       "title": "How do you want to take payments?",
       "cashTitle": "Record cash payments — works today",
-      "cashBody": "No setup needed. Create a bill and record a cash payment from the Bills tab; totals and reports stay accurate.",
+      "cashBody": "Open the cash register at the start of a shift, then record cash payments from the Bills tab. Totals and reports stay accurate.",
       "cashCta": "Go to Bills",
       "stripeTitle": "Take card payments online",
-      "stripeBody": "Connect your own Stripe keys in the Plugins tab so guests can pay from their phones.",
+      "stripeBody": "Connect your own Stripe keys in Payments & apps so guests can pay from their phones.",
       "stripeCta": "Connect Stripe",
       "walletTitle": "Get paid in USDC",
-      "walletBody": "Add a payout wallet in Settings to accept crypto payments.",
+      "walletBody": "Two steps: add a payout wallet in Settings, then turn on USDC in Payments & apps.",
       "walletDone": "Payout wallet added",
-      "walletCta": "Add payout wallet"
+      "walletCta": "Add payout wallet",
+      "walletEnable": "Now turn on USDC so guests can pay with it.",
+      "walletEnableCta": "Turn on USDC"
     }
   },
   "help": {
@@ -5544,9 +5624,10 @@
     }
   },
   "connectivity": {
-    "offline": "You're offline — changes will sync when you reconnect",
-    "backOnline": "Back online — syncing…",
-    "pendingChanges": "{count} pending"
+    "offline": "You're offline. Changes can't be saved until you reconnect",
+    "backOnline": "Back online",
+    "legacyQueueTitle": "Actions made offline were not sent ({count})",
+    "legacyQueueBody": "An earlier version kept them on this device to send later. They have been discarded. Check recent bills, payments and cash movements, and enter anything that is missing."
   },
   "recentAlerts": {
     "title": "Recent alerts",

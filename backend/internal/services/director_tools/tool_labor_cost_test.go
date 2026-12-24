@@ -59,7 +59,7 @@ func laborDay(n int) time.Time {
 func wiredLaborTool() *LaborCostTool {
 	return &LaborCostTool{
 		Window:  &fakeLaborWindow{start: laborDay(0), end: laborDay(7)},
-		Payroll: &fakeLaborPayroll{runs: []database.PayrollRunCost{{ID: 1, PeriodStart: laborDay(0), PeriodEnd: laborDay(7), GrossTotal: 60000}}},
+		Payroll: &fakeLaborPayroll{runs: []database.PayrollRunCost{{ID: 1, PeriodStart: laborDay(0), PeriodEnd: laborDay(6), GrossTotal: 60000}}},
 		Sales:   &fakeLaborSales{summary: &analytics.PaymentWindowSummary{TotalRevenue: 2000, TotalTips: 300}},
 		Recipes: &fakeFoodRecipes{rows: []database.RecipeIngredientCost{{MenuItemID: "burger", MenuItemName: "Burger", QuantityRequired: 1, CostPerUnit: 3, HasCost: true}}},
 		Items:   &fakeFoodItems{stats: []analytics.ItemStats{{ItemID: "burger", ItemName: "Burger", TotalSold: 5, RecognizedQuantity: 5, AveragePrice: 10}}},

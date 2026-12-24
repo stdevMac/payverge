@@ -35,6 +35,7 @@
         "comingSoon": "Próximamente"
     },
     "actions": {
+        "retry": "Reintentar",
         "activate": "Activar",
         "deactivate": "Desactivar",
         "edit": "Editar",
@@ -50,6 +51,7 @@
         "grid": "Vista de cuadrícula"
     },
     "noPluginsFound": "No se encontraron plugins",
+    "loadError": "No se pudieron cargar los plugins.",
     "noDescription": "Descripción no disponible.",
     "createModal": {
         "title": "Crear Nuevo Plugin"

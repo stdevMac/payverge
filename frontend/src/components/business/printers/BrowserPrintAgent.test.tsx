@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
   fireEvent,
+  within,
 } from "@testing-library/react";
 
 import BrowserPrintAgent from "./BrowserPrintAgent";
@@ -17,11 +18,17 @@ const mockRetryPrintJob = jest.fn();
 const mockAgentCancelPrintJob = jest.fn();
 const mockRenewPrintLease = jest.fn();
 const mockPrintFn = jest.fn().mockResolvedValue(undefined);
+const mockToast = jest.fn();
 let mockPermissions = ["print:bill", "printers:read"];
 let mockSSEOptions: {
   onEvent: (event: { type: string; data: Record<string, unknown> }) => void;
   onReconnect?: () => void;
 } | null = null;
+
+jest.mock("react-hot-toast", () => ({
+  __esModule: true,
+  default: (...args: unknown[]) => mockToast(...args),
+}));
 
 jest.mock("@/api/print", () => ({
   claimPrintJob: (...args: unknown[]) => mockClaimPrintJob(...args),
@@ -44,8 +51,13 @@ jest.mock("./useIframePrint", () => ({
   useIframePrint: () => ({ print: mockPrintFn }),
 }));
 
+const mockLeader = { current: true };
+let mockOnAcquire: (() => void) | undefined;
 jest.mock("./usePrintLeader", () => ({
-  usePrintLeader: () => ({ current: true }),
+  usePrintLeader: (_businessId: number, onAcquire?: () => void) => {
+    mockOnAcquire = onAcquire;
+    return mockLeader;
+  },
   getOrCreatePrintClientId: () => "11111111-1111-4111-8111-111111111111",
 }));
 
@@ -87,6 +99,10 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
       "printers.agent.stationLoadError": "Could not load printers",
       "printers.agent.noBrowserStations": "No printers",
       "printers.loading": "Loading",
+      "printers.agent.jobReleased": "Job released",
+      "printers.agent.resumeStation": "Start station",
+      "printers.agent.stopConfirmTitle": "Stop the print station?",
+      "common.dismiss": "Dismiss",
     };
     return map[key] ?? key;
   },
@@ -94,8 +110,14 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
 
 describe("BrowserPrintAgent", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    jest.resetAllMocks();
+    window.localStorage.clear();
+    mockPrintFn.mockResolvedValue(undefined);
+    mockRetryPrintJob.mockResolvedValue(undefined);
+    mockAgentCancelPrintJob.mockResolvedValue(undefined);
+    mockRenewPrintLease.mockResolvedValue(undefined);
     mockSSEOptions = null;
+    mockLeader.current = true;
     mockPermissions = ["print:bill", "printers:read"];
     mockClaimPrintJob.mockResolvedValue({
       job: {
@@ -257,5 +279,299 @@ describe("BrowserPrintAgent", () => {
       }),
     );
     await waitFor(() => expect(mockClaimPrintJob).toHaveBeenCalledTimes(2));
+  });
+
+  describe("recovery after a failed job", () => {
+    const leaseLost = () =>
+      Object.assign(new Error("print job lease not owned by this client"), {
+        status: 409,
+      });
+    const job = (id: number) => ({
+      job: {
+        id,
+        business_id: 1,
+        printer_id: 7,
+        kind: "receipt",
+        source_type: "bill",
+        source_id: id,
+        status: "printing",
+        payload_html: `<html>${id}</html>`,
+        language: "en",
+        created_at: new Date().toISOString(),
+        printed_at: null,
+      },
+      pending_count: 0,
+    });
+    const renderStation = () =>
+      render(
+        <BrowserPrintAgent businessId={1} printerId={7} enabled isOwner />,
+      );
+
+    afterEach(() => jest.useRealTimers());
+
+    it("prints again by itself when the print dialog failed to open", async () => {
+      jest.useFakeTimers();
+      mockPrintFn.mockRejectedValueOnce(new Error("no frame"));
+      renderStation();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(2_100);
+      });
+
+      expect(mockPrintFn).toHaveBeenCalledTimes(2);
+      expect(mockMarkPresented).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("dialog")).not.toHaveTextContent("Error");
+    });
+
+    it("asks the operator when printing keeps failing, then moves on", async () => {
+      jest.useFakeTimers();
+      mockPrintFn.mockRejectedValue(new Error("no frame"));
+      mockClaimPrintJob
+        .mockResolvedValueOnce(job(9))
+        .mockResolvedValue({ job: null, pending_count: 0 });
+      renderStation();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10_000);
+      });
+
+      expect(mockPrintFn).toHaveBeenCalledTimes(3);
+      expect(screen.getByRole("dialog")).toContainElement(
+        screen.getByRole("alert"),
+      );
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(mockClaimPrintJob).toHaveBeenCalledTimes(2);
+    });
+
+    it("asks instead of printing again when reporting the print failed", async () => {
+      mockMarkPresented.mockRejectedValueOnce(new Error("Failed to fetch"));
+      renderStation();
+
+      expect(await screen.findByRole("dialog")).toContainElement(
+        screen.getByRole("alert"),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Printed" }));
+      await waitFor(() => expect(mockConfirmPrinted).toHaveBeenCalled());
+      expect(mockPrintFn).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["Printed", mockConfirmPrinted],
+      ["Retry", mockRetryPrintJob],
+      ["Cancel", mockAgentCancelPrintJob],
+    ])(
+      "drops a job the station lost when %s is refused, and claims the next",
+      async (button, mutation) => {
+        mutation.mockRejectedValue(leaseLost());
+        mockClaimPrintJob
+          .mockResolvedValueOnce(job(9))
+          .mockResolvedValueOnce(job(10))
+          .mockResolvedValue({ job: null, pending_count: 0 });
+        renderStation();
+        fireEvent.click(await screen.findByRole("button", { name: button }));
+
+        await waitFor(() =>
+          expect(mockPrintFn).toHaveBeenLastCalledWith("<html>10</html>"),
+        );
+        expect(mockToast).toHaveBeenCalledWith("Job released");
+      },
+    );
+
+    it("does not print a second copy when the same job is handed back", async () => {
+      mockMarkPresented.mockRejectedValueOnce(leaseLost());
+      mockClaimPrintJob.mockResolvedValue(job(9));
+      renderStation();
+
+      expect(await screen.findByRole("dialog")).toBeInTheDocument();
+      expect(mockClaimPrintJob).toHaveBeenCalledTimes(2);
+      expect(mockPrintFn).toHaveBeenCalledTimes(1);
+
+      // An explicit Retry is the operator saying that no copy came out.
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await waitFor(() => expect(mockPrintFn).toHaveBeenCalledTimes(2));
+    });
+
+    it("prints again when the answer to Retry got lost", async () => {
+      mockRetryPrintJob
+        .mockRejectedValueOnce(new Error("Failed to fetch"))
+        .mockRejectedValueOnce(leaseLost());
+      mockClaimPrintJob.mockResolvedValue(job(9));
+      renderStation();
+      fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+      await screen.findByRole("alert");
+      expect(mockPrintFn).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await waitFor(() => expect(mockPrintFn).toHaveBeenCalledTimes(2));
+    });
+
+    it("does not print a second copy after a reload", async () => {
+      const first = renderStation();
+      expect(await screen.findByRole("dialog")).toBeInTheDocument();
+      first.unmount();
+
+      renderStation();
+      expect(await screen.findByRole("dialog")).toBeInTheDocument();
+      expect(mockPrintFn).toHaveBeenCalledTimes(1);
+    });
+
+    it("releases the job when renewing finds the lease gone", async () => {
+      jest.useFakeTimers();
+      mockRenewPrintLease.mockRejectedValue(leaseLost());
+      mockClaimPrintJob
+        .mockResolvedValueOnce(job(9))
+        .mockResolvedValue({ job: null, pending_count: 0 });
+      renderStation();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(20_100);
+      });
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(mockClaimPrintJob).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps the dialog and shows the reason for a transient failure", async () => {
+      mockConfirmPrinted.mockRejectedValueOnce(new Error("Failed to fetch"));
+      renderStation();
+      fireEvent.click(await screen.findByRole("button", { name: "Printed" }));
+
+      const alert = await screen.findByRole("alert");
+      expect(screen.getByRole("dialog")).toContainElement(alert);
+      expect(
+        screen.queryByTestId("print-station-tray"),
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  it("asks before stopping the station", async () => {
+    const onStopStation = jest.fn();
+    mockClaimPrintJob.mockRejectedValue(new Error("Failed to fetch"));
+    render(
+      <BrowserPrintAgent
+        businessId={1}
+        printerId={7}
+        enabled
+        isOwner
+        onStopStation={onStopStation}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Stop station" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Stop the print station?");
+    expect(onStopStation).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stop station" }));
+    await waitFor(() => expect(onStopStation).toHaveBeenCalledTimes(1));
+  });
+
+  it("keeps the stop question open when the tray gives way to a job", async () => {
+    const onStopStation = jest.fn();
+    let openPrintDialog: () => void = () => {};
+    mockPrintFn.mockReturnValue(
+      new Promise<void>((resolve) => {
+        openPrintDialog = resolve;
+      }),
+    );
+    render(
+      <BrowserPrintAgent
+        businessId={1}
+        printerId={7}
+        enabled
+        isOwner
+        onStopStation={onStopStation}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Stop station" }));
+    await screen.findByText("Stop the print station?");
+    await act(async () => openPrintDialog());
+    expect(await screen.findByText("Confirm print")).toBeInTheDocument();
+    expect(screen.queryByTestId("print-station-tray")).not.toBeInTheDocument();
+
+    expect(screen.getByText("Stop the print station?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Stop station" }));
+    await waitFor(() => expect(onStopStation).toHaveBeenCalledTimes(1));
+  });
+
+  it.each([
+    ["remembers the station for", ["print:bill"], "pause"],
+    ["forgets the station for", ["print:bill", "printers:read"], "stop"],
+  ])("%s staff with %j", async (_name, permissions, expected) => {
+    mockPermissions = permissions;
+    mockClaimPrintJob.mockRejectedValue(new Error("Failed to fetch"));
+    const calls: string[] = [];
+    render(
+      <BrowserPrintAgent
+        businessId={1}
+        printerId={7}
+        enabled
+        onStopStation={() => calls.push("stop")}
+        onPauseStation={() => calls.push("pause")}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Stop station" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stop station" }));
+    await waitFor(() => expect(calls).toEqual([expected]));
+  });
+
+  it("lets staff without printer settings start a stopped station again", () => {
+    const onResumeStation = jest.fn();
+    const onStopStation = jest.fn();
+    const stopped = (
+      <BrowserPrintAgent
+        businessId={1}
+        printerId={null}
+        stoppedPrinterId={7}
+        enabled
+        onStopStation={onStopStation}
+        onResumeStation={onResumeStation}
+      />
+    );
+    mockPermissions = ["orders:kitchen"];
+    const { unmount } = render(stopped);
+    fireEvent.click(screen.getByRole("button", { name: "Start station" }));
+    expect(onResumeStation).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(onStopStation).toHaveBeenCalledTimes(1);
+    unmount();
+
+    // Managers use printer settings; roles that cannot print see nothing.
+    mockPermissions = ["orders:kitchen", "printers:read"];
+    const manager = render(stopped);
+    expect(
+      screen.queryByTestId("print-station-stopped"),
+    ).not.toBeInTheDocument();
+    manager.unmount();
+    mockPermissions = ["bills:read"];
+    render(stopped);
+    expect(
+      screen.queryByTestId("print-station-stopped"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("claims at once when leadership arrives after the first poll", async () => {
+    mockLeader.current = false;
+    render(<BrowserPrintAgent businessId={1} printerId={1} isOwner />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(mockClaimPrintJob).not.toHaveBeenCalled();
+
+    await act(async () => {
+      mockLeader.current = true;
+      mockOnAcquire?.();
+    });
+    expect(mockClaimPrintJob).toHaveBeenCalledTimes(1);
   });
 });

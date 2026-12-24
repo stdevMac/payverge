@@ -95,6 +95,7 @@ const switchFor = (label: string): HTMLInputElement => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockGetBusinessPlugins.mockResolvedValue({ plugins: [] });
   localStorage.clear();
   mockGet.mockResolvedValue({
     data: { address: "0xabc", preferences: { ...baseEmailPrefs } },
@@ -253,12 +254,15 @@ describe("handleTelegramToggle — concurrent revert correctness (F9)", () => {
     });
     mockGetPluginConfig.mockResolvedValue({
       config: {
+        is_connected: true,
+        chat_id: "123",
         notifications: {
+          daily_summary: true,
           order_created: true,
           payment_received: true,
           reservation_created: true,
           reservation_status_changed: false,
-          inventory_low_stock: false,
+          low_inventory: false,
         },
       },
     });
@@ -268,10 +272,10 @@ describe("handleTelegramToggle — concurrent revert correctness (F9)", () => {
   // blocks a literal simultaneous double-click, so F9 is exercised sequenced.
   it("preserves a previously-flipped field when a later toggle's save fails", async () => {
     mockUpdatePluginConfig
-      .mockResolvedValueOnce({}) // inventory_low_stock (B) — succeeds
+      .mockResolvedValueOnce({}) // low_inventory (B) — succeeds
       .mockRejectedValueOnce(new Error("save A failed")); // reservation_status_changed (A) — fails
 
-    render(<NotificationPreferencesTab businessId={42} telegramConnected />);
+    render(<NotificationPreferencesTab businessId={42} />);
 
     // Wait for the telegram config to load and toggles to render.
     const lowStock = await screen.findByLabelText(
@@ -290,7 +294,7 @@ describe("handleTelegramToggle — concurrent revert correctness (F9)", () => {
     expect(resvInput.checked).toBe(false);
     expect(lowStockInput.checked).toBe(false);
 
-    // Flip B (inventory_low_stock → on); let it persist successfully.
+    // Flip B (low_inventory → on); let it persist successfully.
     await act(async () => {
       fireEvent.click(lowStock);
     });
@@ -315,7 +319,7 @@ describe("handleTelegramToggle — concurrent revert correctness (F9)", () => {
     const lastPayload = mockUpdatePluginConfig.mock.calls[
       mockUpdatePluginConfig.mock.calls.length - 1
     ][2] as { config: { notifications: Record<string, boolean> } };
-    expect(lastPayload.config.notifications.inventory_low_stock).toBe(true);
+    expect(lastPayload.config.notifications.low_inventory).toBe(true);
     expect(lastPayload.config.notifications.reservation_status_changed).toBe(
       true,
     );
@@ -323,7 +327,7 @@ describe("handleTelegramToggle — concurrent revert correctness (F9)", () => {
 
   it("sends the freshly-toggled value to the plugin config (not a stale snapshot)", async () => {
     mockUpdatePluginConfig.mockResolvedValue({});
-    render(<NotificationPreferencesTab businessId={42} telegramConnected />);
+    render(<NotificationPreferencesTab businessId={42} />);
 
     const lowStock = await screen.findByLabelText(
       "businessSettings.notifications.inventoryLowStock",
@@ -344,7 +348,85 @@ describe("handleTelegramToggle — concurrent revert correctness (F9)", () => {
       { config: { notifications: Record<string, boolean> } },
     ];
     expect(pluginId).toBe(7);
-    expect(payload.config.notifications.inventory_low_stock).toBe(true);
+    // Keys owned by the Telegram plugin screen survive.
+    expect(payload.config.notifications).toMatchObject({
+      low_inventory: true,
+      daily_summary: true,
+    });
+    await waitFor(() => expect(mockShowSuccess).toHaveBeenCalled());
+  });
+
+  it("asks to connect while no chat is linked, even with the plugin enabled", async () => {
+    mockGetPluginConfig.mockResolvedValue({
+      config: { is_connected: false, chat_id: "" },
+    });
+    render(<NotificationPreferencesTab businessId={42} />);
+    expect(
+      await screen.findByText(
+        "businessSettings.notifications.telegramNotConnected",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("falls back to the backend's older keys and defaults", async () => {
+    mockGetPluginConfig.mockResolvedValue({
+      config: {
+        is_connected: true,
+        chat_id: "123",
+        notification_settings: {
+          order_notifications: false,
+          low_stock_alerts: true,
+        },
+      },
+    });
+    render(<NotificationPreferencesTab businessId={42} />);
+    await screen.findByLabelText("businessSettings.notifications.orderCreated");
+    const checked = (key: string) =>
+      switchFor(`businessSettings.notifications.${key}`).checked;
+    expect(checked("orderCreated")).toBe(false);
+    expect(checked("inventoryLowStock")).toBe(true);
+    expect(checked("paymentReceived")).toBe(true);
+    expect(checked("reservationStatusChanged")).toBe(true);
+  });
+
+  it("shows an error with retry when the plugin list fails to load", async () => {
+    mockGetBusinessPlugins.mockRejectedValueOnce(new Error("down"));
+    render(<NotificationPreferencesTab businessId={42} />);
+    const retry = await screen.findByRole("button", {
+      name: "businessSettings.businessPage.retryLoad",
+    });
+    expect(
+      screen.queryByText("businessSettings.notifications.telegramNotConnected"),
+    ).toBeNull();
+    fireEvent.click(retry);
+    expect(
+      await screen.findByLabelText(
+        "businessSettings.notifications.orderCreated",
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("failed loads never offer defaults to save", () => {
+  it("hides the email switches until the saved preferences load", async () => {
+    mockGetBusinessPlugins.mockResolvedValue({ plugins: [] });
+    mockGet.mockRejectedValueOnce(new Error("down"));
+    render(<NotificationPreferencesTab businessId={42} />);
+    const retry = await screen.findByRole("button", {
+      name: "businessSettings.businessPage.retryLoad",
+    });
+    expect(
+      screen.queryByLabelText(
+        "businessSettings.notifications.reportsAndAnalytics",
+      ),
+    ).toBeNull();
+    fireEvent.click(retry);
+    expect(
+      await screen.findByLabelText(
+        "businessSettings.notifications.reportsAndAnalytics",
+      ),
+    ).toBeInTheDocument();
+    expect(mockPut).not.toHaveBeenCalled();
   });
 });
 
@@ -429,5 +511,21 @@ describe("chat sound prefs (per-device)", () => {
     await waitFor(() => {
       expect(getChatSoundPrefs().announcementSound).toBe(false);
     });
+  });
+});
+
+describe("staff sessions", () => {
+  it("skips the account email preferences staff do not have", async () => {
+    const { container } = render(
+      <NotificationPreferencesTab businessId={42} isStaffUser />,
+    );
+
+    expect(
+      await screen.findByText(
+        "businessSettings.notifications.operationalEventsTitle",
+      ),
+    ).toBeInTheDocument();
+    expect(mockGet).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-storage-scope="account"]')).toBeNull();
   });
 });

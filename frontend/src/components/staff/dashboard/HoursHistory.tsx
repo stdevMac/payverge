@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { timeclockApi, type TimeEntry } from "@/api/timeclock";
 import { SkeletonList } from "@/components/ui/skeletons";
 import { localDateKey } from "@/lib/localDate";
+import StaffLoadError from "./StaffLoadError";
 
 interface HoursHistoryLabels {
   title: string;
@@ -38,14 +39,15 @@ function HoursHistory({ businessId, labels, locale }: HoursHistoryProps) {
   const from = useMemo(() => new Date(Date.now() - 56 * 86400000), []);
   const fmt = localDateKey;
 
-  const { data: entries = [], isLoading } = useQuery({
+  const hoursQuery = useQuery({
     queryKey: ["staff", "hours", businessId, fmt(from), fmt(to)],
     queryFn: () => timeclockApi.listMineRange(businessId, fmt(from), fmt(to)),
   });
+  const { data, isLoading } = hoursQuery;
 
   const weeks = useMemo(() => {
     const byWeek = new Map<string, { entries: TimeEntry[]; minutes: number }>();
-    for (const e of entries) {
+    for (const e of data ?? []) {
       const key = isoWeekKey(new Date(e.clock_in_at));
       const bucket = byWeek.get(key) || { entries: [], minutes: 0 };
       bucket.entries.push(e);
@@ -53,7 +55,7 @@ function HoursHistory({ businessId, labels, locale }: HoursHistoryProps) {
       byWeek.set(key, bucket);
     }
     return Array.from(byWeek.entries()).sort((a, b) => (a[0] < b[0] ? 1 : -1));
-  }, [entries]);
+  }, [data]);
 
   return (
     <section aria-label={labels.title}>
@@ -63,6 +65,11 @@ function HoursHistory({ businessId, labels, locale }: HoursHistoryProps) {
       </header>
       {isLoading ? (
         <SkeletonList rows={3} ariaLabel={labels.loading} />
+      ) : hoursQuery.isError && !data ? (
+        <StaffLoadError
+          onRetry={() => void hoursQuery.refetch()}
+          retrying={hoursQuery.isFetching}
+        />
       ) : weeks.length === 0 ? (
         <p className="py-8 text-center text-sm text-gray-500">{labels.empty}</p>
       ) : (
@@ -85,7 +92,7 @@ function HoursHistory({ businessId, labels, locale }: HoursHistoryProps) {
                         {((e.worked_minutes || 0) / 60).toFixed(1)}
                         {labels.hoursUnit}
                       </span>
-                      <span className="text-xs text-gray-400">
+                      <span className="text-xs text-gray-500">
                         {e.status === "approved" ? labels.statusApproved : labels.statusPending}
                       </span>
                     </span>

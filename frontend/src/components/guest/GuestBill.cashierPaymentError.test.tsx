@@ -78,6 +78,8 @@ const LOCALIZED: Record<string, string> = {
     "Could not reach the cashier. Please try again or ask staff.",
   "payment.errors.billNotPayable":
     "This bill can no longer accept that payment. Refresh and check the remaining balance, or ask staff.",
+  "payment.errors.onlineCheckoutInProgress":
+    "Someone at your table is paying online. Try again in about 5 minutes, or ask staff.",
   "payment.errors.idempotencyConflict":
     "That payment request was already sent with different details. Refresh and try again.",
   "payment.errors.generic": "Something went wrong. Please try again.",
@@ -103,6 +105,7 @@ jest.mock("@/contexts/CustomerAuthContext", () => ({
   }),
 }));
 
+let mockTip = 0;
 jest.mock("@/components/guest/PaymentSection", () => {
   const MockPaymentSection = (props: {
     onCashierPayment?: (details: {
@@ -117,8 +120,8 @@ jest.mock("@/components/guest/PaymentSection", () => {
       data-testid="full-bill-cashier"
       onClick={() =>
         props.onCashierPayment?.({
-          totalPaid: props.amount,
-          tipAmount: 0,
+          totalPaid: props.amount + mockTip,
+          tipAmount: mockTip,
           paymentMethod: "cash",
         })
       }
@@ -173,6 +176,7 @@ describe("GuestBill cashier payment error is localized", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     toastErrors.length = 0;
+    mockTip = 0;
     (getGuestOrdersByBillNumber as jest.Mock).mockResolvedValue({
       orders: [],
       total: 0,
@@ -310,5 +314,104 @@ describe("GuestBill cashier payment error is localized", () => {
       ).toBeInTheDocument();
     });
     expect(toastErrors).toHaveLength(0);
+  });
+
+  it("does not say staff were told when another guest's checkout blocks the request", async () => {
+    const err: any = new Error("Another guest is paying this bill online");
+    err.response = {
+      status: 409,
+      data: { code: "online_checkout_in_progress", error: err.message },
+    };
+    (requestAlternativePayment as jest.Mock).mockRejectedValue(err);
+
+    render(
+      <GuestBill
+        bill={openBill}
+        business={{ id: 42, name: "Café", tax_rate: 0, service_fee_rate: 0 } as any}
+        tableCode="T1"
+        selectedLanguage="en"
+        defaultCurrency="USD"
+        displayCurrency="USD"
+        onPaymentComplete={jest.fn()}
+        onBillUpdate={jest.fn()}
+      />,
+    );
+
+    fireEvent.click(await screen.findByTestId("full-bill-cashier"));
+
+    await waitFor(() => {
+      expect(toastErrors).toEqual([
+        "Someone at your table is paying online. Try again in about 5 minutes, or ask staff.",
+      ]);
+    });
+    expect(screen.queryByText(/Your table has been notified/)).toBeNull();
+  });
+
+  // 37.37 and 19.81 have no exact float form; both were refused before any
+  // request left the phone. The last is what remains of 36.77 after 31.67.
+  it.each([
+    [37.37, 0, "37.37"],
+    [19.81, 0, "19.81"],
+    [36.77, 31.67, "5.10"],
+  ])("sends a request for %s with %s already paid", async (total, paid, sent) => {
+    const bill = {
+      ...openBill,
+      bill: {
+        ...openBill.bill,
+        subtotal: asDollars(total),
+        total_amount: asDollars(total),
+        paid_amount: asDollars(paid),
+        status: paid > 0 ? ("partial" as const) : ("open" as const),
+      },
+    };
+    (getOpenBillByTableCode as jest.Mock).mockResolvedValue(bill);
+    (requestAlternativePayment as jest.Mock).mockResolvedValue({
+      success: true,
+    });
+
+    render(
+      <GuestBill
+        bill={bill}
+        business={{ id: 42, name: "Café", tax_rate: 0, service_fee_rate: 0 } as any}
+        tableCode="T1"
+        selectedLanguage="en"
+        defaultCurrency="USD"
+        displayCurrency="USD"
+        onPaymentComplete={jest.fn()}
+        onBillUpdate={jest.fn()}
+      />,
+    );
+
+    fireEvent.click(await screen.findByTestId("full-bill-cashier"));
+
+    await waitFor(() =>
+      expect(requestAlternativePayment).toHaveBeenCalledTimes(1),
+    );
+    expect((requestAlternativePayment as jest.Mock).mock.calls[0][1]).toBe(sent);
+    expect(toastErrors).toHaveLength(0);
+  });
+
+  it("asks for the amount staff were told to collect, tip included", async () => {
+    mockTip = 4.5;
+    (requestAlternativePayment as jest.Mock).mockResolvedValue({
+      success: true,
+    });
+
+    render(
+      <GuestBill
+        bill={openBill}
+        business={{ id: 42, name: "Café", tax_rate: 0, service_fee_rate: 0 } as any}
+        tableCode="T1"
+        selectedLanguage="en"
+        defaultCurrency="USD"
+        displayCurrency="USD"
+        onPaymentComplete={jest.fn()}
+        onBillUpdate={jest.fn()}
+      />,
+    );
+
+    fireEvent.click(await screen.findByTestId("full-bill-cashier"));
+
+    expect(await screen.findByText("34.5")).toBeInTheDocument();
   });
 });

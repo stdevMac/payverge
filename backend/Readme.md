@@ -16,7 +16,9 @@ and the schema and migration rules in
 The Go version is in [`go.mod`](go.mod). From this directory:
 
 ```sh
-make run          # dev server on :8080
+make dev-db       # PostgreSQL in Docker on 127.0.0.1:5432, for run-dev
+make run-dev      # dev server on :8080 with development defaults, on dev-db
+make run          # the same server, configured only by your environment
 make build        # binary to bin/app
 make quick-test   # all tests, no race detector
 make test         # all tests with -race

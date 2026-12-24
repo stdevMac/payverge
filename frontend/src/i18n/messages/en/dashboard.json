@@ -257,7 +257,13 @@
       "voteCount": "{count} votes",
       "totalVotes": "{count} total votes",
       "closeConfirmTitle": "Close this poll?",
-      "closeConfirmBody": "Closing stops new votes. The tally stays visible but this can't be reopened."
+      "closeConfirmBody": "Closing stops new votes. The tally stays visible but this can't be reopened.",
+      "loadError": "Couldn't load the polls",
+      "loadErrorHint": "Your polls are safe. Try again.",
+      "retry": "Try again",
+      "resultsError": "Couldn't load the results",
+      "closed": "Poll closed",
+      "closeError": "Couldn't close the poll"
     }
   }
 }

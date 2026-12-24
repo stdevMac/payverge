@@ -32,6 +32,10 @@ export default function GalleryImageUploader({
   const [isUploading, setIsUploading] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Captions and removals stay possible during an upload, so add the new
+  // images to the current list, not the one captured when the upload started.
+  const latest = useRef({ images, onImagesChange });
+  latest.current = { images, onImagesChange };
   const { showSuccess, showError } = useToast();
   const { locale: currentLocale } = useSimpleLocale();
   const tString = useCallback((key: string): string => {
@@ -71,7 +75,7 @@ export default function GalleryImageUploader({
       }
 
       setIsUploading(true);
-      const newRecords: BusinessGalleryImage[] = [];
+      const uploadedUrls: string[] = [];
       let uploadFailed = false;
       let lastError: unknown = null;
 
@@ -110,16 +114,7 @@ export default function GalleryImageUploader({
           );
           for (const outcome of settled) {
             if (outcome.status === "fulfilled") {
-              newRecords.push({
-                id: -(images.length + newRecords.length + 1),
-                business_id: businessId,
-                image_url: outcome.value,
-                caption: "",
-                display_order: images.length + newRecords.length,
-                is_active: true,
-                created_at: "",
-                updated_at: "",
-              } as BusinessGalleryImage);
+              uploadedUrls.push(outcome.value);
             } else {
               uploadFailed = true;
               lastError = outcome.reason;
@@ -133,12 +128,12 @@ export default function GalleryImageUploader({
             getSafeApiErrorMessage(lastError, tString("errors.uploadFailed")),
           );
         }
-        if (newRecords.length > 0) {
+        if (uploadedUrls.length > 0) {
           showSuccess(
             tString("success.uploaded"),
             tStringGallery("uploadedCount").replace(
               "{count}",
-              String(newRecords.length),
+              String(uploadedUrls.length),
             ),
           );
         }
@@ -151,8 +146,26 @@ export default function GalleryImageUploader({
         // Apply whatever uploaded successfully even if a later file in the
         // batch threw — those images already live in S3, so dropping them
         // here would lose them from the UI and force the operator to re-add.
-        if (newRecords.length > 0) {
-          onImagesChange([...images, ...newRecords]);
+        if (uploadedUrls.length > 0) {
+          const current = latest.current.images;
+          // Unsaved images carry negative ids; stay below the ones in use.
+          const lowestId = Math.min(0, ...current.map((img) => img.id ?? 0));
+          latest.current.onImagesChange([
+            ...current,
+            ...uploadedUrls.map(
+              (url, i) =>
+                ({
+                  id: lowestId - 1 - i,
+                  business_id: businessId,
+                  image_url: url,
+                  caption: "",
+                  display_order: current.length + i,
+                  is_active: true,
+                  created_at: "",
+                  updated_at: "",
+                }) as BusinessGalleryImage,
+            ),
+          ]);
         }
         setIsUploading(false);
         if (fileInputRef.current) fileInputRef.current.value = "";
@@ -160,8 +173,7 @@ export default function GalleryImageUploader({
     },
     [
       businessId,
-      images,
-      onImagesChange,
+      images.length,
       showError,
       showSuccess,
       tString,

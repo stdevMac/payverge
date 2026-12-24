@@ -23,6 +23,7 @@
   },
   "resend": {
     "sent": "Si tu cuenta no está verificada, te enviaremos un nuevo enlace.",
+    "error": "No pudimos solicitar un nuevo enlace. Espera un momento e inténtalo de nuevo.",
     "prompt": "¿No recibiste el correo?",
     "emailLabel": "Correo electrónico",
     "emailPlaceholder": "tu@ejemplo.com",

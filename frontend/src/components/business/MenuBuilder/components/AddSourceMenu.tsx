@@ -15,7 +15,10 @@ interface AddSourceMenuProps {
     onAddCategory: () => void;
     onAIWizard: () => void;
     onPDFImport: () => void;
-    /** L3-21: when false, AI entries are visibly locked and open path-specific upsell. */
+    /** Adding a category needs menu:categories. */
+    canAddCategory?: boolean;
+    /** Both import paths write the whole menu (menu:write). */
+    canImport?: boolean;
 }
 
 /**
@@ -32,13 +35,15 @@ export function AddSourceMenu({
     onAddCategory,
     onAIWizard,
     onPDFImport,
+    canAddCategory = true,
+    canImport = true,
 }: AddSourceMenuProps) {
     // Both import paths (AI wizard, PDF scan) need an LLM provider; without
     // one on this install the Import menu is not offered at all.
     const aiOff = useInstance().isOff("ai");
     return (
         <div className="flex items-center gap-1.5">
-            {aiOff ? null : (
+            {aiOff || !canImport ? null : (
                 <Dropdown placement="bottom-end" offset={6}>
                     <DropdownTrigger>
                         <Button
@@ -83,15 +88,17 @@ export function AddSourceMenu({
                 </Dropdown>
             )}
 
-            <Button
-                radius="full"
-                onPress={onAddCategory}
-                aria-label={tString("add.ariaLabel")}
-                className={btnPrimaryNextUI}
-                startContent={<Plus className="w-4 h-4" />}
-            >
-                {tString("add.label")}
-            </Button>
+            {canAddCategory ? (
+                <Button
+                    radius="full"
+                    onPress={onAddCategory}
+                    aria-label={tString("add.ariaLabel")}
+                    className={btnPrimaryNextUI}
+                    startContent={<Plus className="w-4 h-4" />}
+                >
+                    {tString("add.label")}
+                </Button>
+            ) : null}
         </div>
     );
 }

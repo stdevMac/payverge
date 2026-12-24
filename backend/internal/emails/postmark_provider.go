@@ -2,6 +2,7 @@ package emails
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/mail"
@@ -38,19 +39,19 @@ func (p *PostmarkProvider) Send(ctx context.Context, msg EmailMessage) error {
 // header, so either one fans the message out or injects extra headers.
 func postmarkRecipients(to []string) (string, error) {
 	if len(to) == 0 {
-		return "", fmt.Errorf("postmark: invalid recipient: empty recipient list")
+		return "", fmt.Errorf("%w: postmark: invalid recipient: empty recipient list", errProviderRejected)
 	}
 	addrs := make([]string, 0, len(to))
 	for _, raw := range to {
 		if strings.ContainsAny(raw, ",;\r\n") {
-			return "", fmt.Errorf("postmark: invalid recipient: entry contains a list separator or line break")
+			return "", fmt.Errorf("%w: postmark: invalid recipient: entry contains a list separator or line break", errProviderRejected)
 		}
 		parsed, err := mail.ParseAddress(raw)
 		if err != nil {
-			return "", fmt.Errorf("postmark: invalid recipient: %w", err)
+			return "", fmt.Errorf("%w: postmark: invalid recipient: %w", errProviderRejected, err)
 		}
 		if parsed.Address == "" {
-			return "", fmt.Errorf("postmark: invalid recipient: empty address")
+			return "", fmt.Errorf("%w: postmark: invalid recipient: empty address", errProviderRejected)
 		}
 		addrs = append(addrs, parsed.Address)
 	}
@@ -107,6 +108,10 @@ func (p *PostmarkProvider) SendWithReceipt(_ context.Context, msg EmailMessage) 
 
 	response, resp, err := p.client.Email.Send(pmEmail)
 	if err != nil {
+		var apiErr *postmark.ErrorResponse
+		if errors.As(err, &apiErr) && apiErr.Response != nil && rejectedStatus(apiErr.StatusCode) {
+			err = fmt.Errorf("%w: %w", errProviderRejected, err)
+		}
 		return SendResult{}, err
 	}
 	// Defense in depth: postmark-go's Do() already runs CheckResponse() and

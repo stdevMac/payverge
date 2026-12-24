@@ -29,5 +29,7 @@
   "discardConfirmDescription": "You have unsaved schedule settings. Closing now will discard them.",
   "discardConfirm": "Discard",
   "discardKeep": "Keep editing",
-  "numberInvalid": "Enter a valid number within the allowed range."
+  "numberInvalid": "Enter a valid number within the allowed range.",
+  "loadError": "Couldn't load schedule settings.",
+  "retry": "Retry"
 }

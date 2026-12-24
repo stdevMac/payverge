@@ -236,7 +236,8 @@ export default function DashboardSidebar({
   );
 
   React.useEffect(() => {
-    if (!mobileDrawer) return;
+    // The guided tour is its own modal dialog and owns focus while it runs.
+    if (!mobileDrawer || tutorialOpen) return;
     const root = sidebarRootRef.current;
     if (!root) return;
     const focusables = () =>
@@ -298,7 +299,7 @@ export default function DashboardSidebar({
       window.clearTimeout(t2);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [mobileDrawer, setSidebarOpen, tString]);
+  }, [mobileDrawer, setSidebarOpen, tString, tutorialOpen]);
 
   // Setup group label. Staff get a neutral "Other" so the section doesn't
   // feel like owner-only admin chrome.
@@ -812,9 +813,13 @@ export default function DashboardSidebar({
       <div
         ref={sidebarRootRef}
         data-testid="dashboard-sidebar-root"
-        role={mobileDrawer ? "dialog" : undefined}
-        aria-modal={mobileDrawer ? "true" : undefined}
-        aria-label={mobileDrawer ? tString("sidebar.navigation") : undefined}
+        role={mobileDrawer && !tutorialOpen ? "dialog" : undefined}
+        aria-modal={mobileDrawer && !tutorialOpen ? "true" : undefined}
+        aria-label={
+          mobileDrawer && !tutorialOpen
+            ? tString("sidebar.navigation")
+            : undefined
+        }
         aria-hidden={isMobileNav && !sidebarOpen ? true : undefined}
         inert={(isMobileNav && !sidebarOpen) || undefined}
         tabIndex={mobileDrawer ? -1 : undefined}
@@ -1007,7 +1012,7 @@ export default function DashboardSidebar({
                           <span
                             key={secondaryBadgeSum}
                             data-testid="rail-badge-more"
-                            className="absolute top-1 right-2 flex items-center justify-center min-w-[16px] h-[16px] px-1 bg-rose-500 text-white text-[10px] font-bold rounded-full shadow-sm motion-safe:animate-[badge-pop-in_220ms_ease-out]"
+                            className="absolute top-1 right-2 flex items-center justify-center min-w-[16px] h-[16px] px-1 bg-rose-600 text-white text-[10px] font-bold rounded-full shadow-sm motion-safe:animate-[badge-pop-in_220ms_ease-out]"
                           >
                             {capBadge(secondaryBadgeSum)}
                           </span>
@@ -1231,7 +1236,7 @@ function TrailingIndicator({
   if (badge !== null && badge > 0) {
     return (
       <span
-        className="shrink-0 flex items-center justify-center min-w-[18px] h-[18px] px-1 bg-rose-500 text-white text-[10px] font-bold rounded-full shadow-sm"
+        className="shrink-0 flex items-center justify-center min-w-[18px] h-[18px] px-1 bg-rose-600 text-white text-[10px] font-bold rounded-full shadow-sm"
         aria-label={badgeLabel ?? String(badge)}
       >
         {badge}

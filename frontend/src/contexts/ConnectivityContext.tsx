@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
+import { timeoutSignal } from "@/utils/timeoutSignal";
 
 interface ConnectivityState {
   isOnline: boolean;
@@ -39,7 +40,7 @@ export function ConnectivityProvider({ children }: { children: React.ReactNode }
       const res = await fetch("/api/health", {
         method: "HEAD",
         cache: "no-store",
-        signal: AbortSignal.timeout(5000),
+        signal: timeoutSignal(5000),
       });
       if (epochRef.current !== epoch) return false;
       return res.ok;

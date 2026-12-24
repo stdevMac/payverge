@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -32,6 +33,22 @@ func isKitchenTicketKind(k database.PrintJobKind) bool {
 	return false
 }
 
+// orderChangeKinds are the tickets that correct one the kitchen already has.
+// They exist at most once per bill event.
+var orderChangeKinds = []database.PrintJobKind{
+	database.PrintJobKindVoid,
+	database.PrintJobKindModify,
+}
+
+func isOrderChangeKind(k database.PrintJobKind) bool {
+	return k == database.PrintJobKindVoid || k == database.PrintJobKindModify
+}
+
+// isKitchenSideKind reports whether the kitchen or bar waits for this ticket.
+func isKitchenSideKind(k database.PrintJobKind) bool {
+	return isKitchenTicketKind(k) || isOrderChangeKind(k)
+}
+
 // ErrKindNotReprintable is returned by Reprint when the job's kind does not
 // support reprinting (e.g. kitchen tickets).
 var ErrKindNotReprintable = errors.New("kind not reprintable")
@@ -44,6 +61,23 @@ var ErrJobNotReprintableState = errors.New("job is not in a reprintable terminal
 // ErrJobNotReroutable is returned when an operator asks to assign a printer to
 // a job that already has one, or that is past the pending/unassigned window.
 var ErrJobNotReroutable = errors.New("job is not waiting for a printer")
+
+// ErrOrderCancelled is returned instead of queueing a kitchen ticket for an
+// order that was cancelled before its ticket existed.
+var ErrOrderCancelled = errors.New("order is cancelled")
+
+// waitingForPrinter are the states a job without a printer can be routed from.
+// Routing checks them in its UPDATE because a cancel can land while the ticket
+// is rendered, and a cancelled ticket must not come back to life. The check on
+// printer_id beside it lets only one of two concurrent routings win.
+var waitingForPrinter = []database.PrintJobStatus{
+	database.PrintJobStatusPending,
+	database.PrintJobStatusFailedRetryable,
+}
+
+// staffReroutable also has the jobs the retry worker gave up on: printing one
+// of those late is for staff to decide.
+var staffReroutable = append([]database.PrintJobStatus{database.PrintJobStatusFailedPermanent}, waitingForPrinter...)
 
 // ErrReceiptRequiresPaidBill prevents an operator or internal caller from
 // producing a receipt (a representation of collected money) for an open or
@@ -69,8 +103,9 @@ func NewService(db *gorm.DB) *Service {
 
 // Enqueue validates params, inserts a pending PrintJob, and attempts to route
 // it to an enabled printer. If a printer is found, the HTML payload is rendered
-// and stored; the returned job has status=routed. When no printer is registered
-// for the requested role, the job remains pending and is returned as-is.
+// and stored; the returned job has status=routed. Once the row exists the job
+// will be printed or reported by RetryWorker, so a failure to route it is not
+// an error: the job is returned unrouted. An error means nothing was queued.
 func (s *Service) Enqueue(ctx context.Context, p EnqueueParams) (*database.PrintJob, error) {
 	return s.EnqueueWithTx(ctx, s.db, p)
 }
@@ -121,6 +156,15 @@ func (s *Service) EnqueueWithTx(ctx context.Context, tx *gorm.DB, p EnqueueParam
 		if existing != nil {
 			return existing, nil
 		}
+	} else if isOrderChangeKind(p.Kind) {
+		// Validate guarantees the order id.
+		existing, err := s.insertOrderChangeDeduped(ctx, tx, job, *p.OrderID)
+		if err != nil {
+			return nil, err
+		}
+		if existing != nil {
+			return existing, nil
+		}
 	} else if p.Kind == database.PrintJobKindReceipt && p.SourceType == "bill" && p.SourceID != 0 {
 		// Receipt auto-fire can land from multiple settlement paths (plugin,
 		// cash/alt, crypto, fiscal delivery). Dedup so a dual producer does not
@@ -144,15 +188,15 @@ func (s *Service) EnqueueWithTx(ctx context.Context, tx *gorm.DB, p EnqueueParam
 		return nil, err
 	}
 
-	role := roleForKind(p.Kind)
-	printer, err := s.router.Route(p.BusinessID, p.LocationID, role)
+	printer, err := s.router.routeForKind(p.BusinessID, p.LocationID, p.Kind)
 	if err != nil {
 		if errors.Is(err, ErrNoPrinterForRole) {
-			// No printer registered — leave job as pending and return it.
-			// The retry worker will keep trying once one comes online.
+			// No printer registered: leave the job pending for the retry
+			// worker or for staff to assign one.
 			return job, nil
 		}
-		return nil, err
+		log.Printf("[print] find printer for job %d failed, the retry worker takes over: %v", job.ID, err)
+		return job, nil
 	}
 
 	html, err := s.renderHTML(ctx, p, *printer)
@@ -166,7 +210,7 @@ func (s *Service) EnqueueWithTx(ctx context.Context, tx *gorm.DB, p EnqueueParam
 		// (the bill/order being created) over a best-effort, async print render.
 		// If the status write itself fails, log it for visibility; the job stays
 		// Pending with NextAttemptAt set, so the retry worker still reschedules it.
-		if uErr := tx.WithContext(ctx).Model(&database.PrintJob{}).Where("id = ?", job.ID).
+		if uErr := tx.WithContext(ctx).Model(&database.PrintJob{}).Where("id = ? AND printer_id IS NULL AND status IN ?", job.ID, waitingForPrinter).
 			Updates(map[string]interface{}{
 				"status":     database.PrintJobStatusFailedRetryable,
 				"last_error": msg,
@@ -176,26 +220,35 @@ func (s *Service) EnqueueWithTx(ctx context.Context, tx *gorm.DB, p EnqueueParam
 		return job, nil
 	}
 
+	routedAt := time.Now()
 	updates := map[string]interface{}{
 		"printer_id":   printer.ID,
 		"payload_html": html,
 		"status":       database.PrintJobStatusRouted,
-		"updated_at":   time.Now(),
+		"updated_at":   routedAt,
 	}
-	if err := tx.WithContext(ctx).Model(&database.PrintJob{}).Where("id = ?", job.ID).Updates(updates).Error; err != nil {
-		return nil, err
+	routed := tx.WithContext(ctx).Model(&database.PrintJob{}).
+		Where("id = ? AND printer_id IS NULL AND status IN ?", job.ID, waitingForPrinter).Updates(updates)
+	if routed.Error != nil {
+		log.Printf("[print] route job %d failed, the retry worker takes over: %v", job.ID, routed.Error)
+		return job, nil
 	}
-
-	// Re-read in the same tx so callers get the freshly stamped row.
-	var refreshed database.PrintJob
-	if err := tx.WithContext(ctx).First(&refreshed, job.ID).Error; err != nil {
-		return nil, err
+	if routed.RowsAffected == 0 {
+		// Cancelled, or routed by the retry worker, in the meantime.
+		var current database.PrintJob
+		if err := tx.WithContext(ctx).First(&current, job.ID).Error; err != nil {
+			log.Printf("[print] reload job %d failed: %v", job.ID, err)
+			return job, nil
+		}
+		return &current, nil
 	}
+	job.PrinterID, job.PayloadHTML = &printer.ID, &html
+	job.Status, job.UpdatedAt = database.PrintJobStatusRouted, routedAt
 	// Wake events are best-effort hints. EnqueueWithTx may run inside an outer
 	// transaction, so the durable print_jobs row and the recovery poll remain
 	// authoritative if a browser claims before the outer commit is visible.
-	publishPrintWake(&refreshed)
-	return &refreshed, nil
+	publishPrintWake(job)
+	return job, nil
 }
 
 // insertKitchenTicketDeduped inserts job atomically-once per order. It locks the
@@ -203,26 +256,46 @@ func (s *Service) EnqueueWithTx(ctx context.Context, tx *gorm.DB, p EnqueueParam
 // single writer already serializes) so the approve-time producer and the orphan
 // sweep cannot both pass the existence check and insert. If a kitchen/bar job
 // for the order already exists, it returns that row and does NOT insert (nil
-// error, non-nil existing). Otherwise it creates job and returns (nil, nil).
+// error, non-nil existing). Otherwise it creates job and returns (nil, nil), or
+// ErrOrderCancelled when the order was cancelled in the meantime.
 //
 // The whole check+insert runs in one transaction. Callers pass either s.db or an
 // already-open tx; tx.Transaction nests via savepoint so both are safe.
 func (s *Service) insertKitchenTicketDeduped(ctx context.Context, tx *gorm.DB, job *database.PrintJob, orderID uint) (*database.PrintJob, error) {
+	return insertOncePerOrder(ctx, tx, job, orderID, "order_id = ? AND kind IN ?", orderID, kitchenTicketKinds)
+}
+
+// insertOrderChangeDeduped inserts a void or modify ticket unless its bill
+// event already has one, in which case that job is returned.
+func (s *Service) insertOrderChangeDeduped(ctx context.Context, tx *gorm.DB, job *database.PrintJob, orderID uint) (*database.PrintJob, error) {
+	return insertOncePerOrder(ctx, tx, job, orderID,
+		"business_id = ? AND source_type = ? AND source_id = ? AND kind IN ?",
+		job.BusinessID, job.SourceType, job.SourceID, orderChangeKinds)
+}
+
+// insertOncePerOrder creates job unless a row already matches the condition,
+// and returns that row if so. The check and the insert are serialized on the
+// order row.
+func insertOncePerOrder(ctx context.Context, tx *gorm.DB, job *database.PrintJob, orderID uint, condition string, args ...interface{}) (*database.PrintJob, error) {
 	var existing *database.PrintJob
 	err := tx.WithContext(ctx).Transaction(func(txn *gorm.DB) error {
 		// Lock the order row so concurrent producers serialize on it. A missing
 		// order (e.g. a bare source with no real order row) is not fatal — fall
 		// through to the re-check, which then simply inserts.
+		orderQuery := txn.Model(&database.Order{}).Select("id", "status").Where("id = ?", orderID)
 		if isPostgres(txn) {
-			_ = txn.Model(&database.Order{}).
-				Clauses(clause.Locking{Strength: "UPDATE"}).
-				Where("id = ?", orderID).
-				Select("id").
-				First(&struct{ ID uint }{}).Error
+			orderQuery = orderQuery.Clauses(clause.Locking{Strength: "UPDATE"})
+		}
+		var order struct {
+			ID     uint
+			Status database.OrderStatus
+		}
+		if err := orderQuery.Take(&order).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
 		}
 
 		var found database.PrintJob
-		lookupErr := txn.Where("order_id = ? AND kind IN ?", orderID, kitchenTicketKinds).
+		lookupErr := txn.Where(condition, args...).
 			First(&found).Error
 		if lookupErr == nil {
 			existing = &found
@@ -230,6 +303,10 @@ func (s *Service) insertKitchenTicketDeduped(ctx context.Context, tx *gorm.DB, j
 		}
 		if !errors.Is(lookupErr, gorm.ErrRecordNotFound) {
 			return lookupErr
+		}
+		// Void tickets are for cancelled orders; kitchen tickets never are.
+		if order.Status == database.OrderStatusOrderCancelled && isKitchenTicketKind(job.Kind) {
+			return ErrOrderCancelled
 		}
 		return txn.Create(job).Error
 	})
@@ -360,20 +437,44 @@ func (s *Service) Cancel(ctx context.Context, id uint, actor string) error {
 		}, nil)
 }
 
-// Reroute attempts to assign a printer to a pending/unassigned job after an
+// Reroute attempts to assign a printer to a job that never had one, after an
 // operator has added or re-enabled a station. Used by the Recent Jobs recovery
-// CTA when a receipt sat queued with printer_id NULL.
+// CTA, also for jobs the retry worker gave up on.
 func (s *Service) Reroute(ctx context.Context, jobID uint, actor string) (*database.PrintJob, error) {
 	job, err := s.queue.Get(ctx, jobID)
 	if err != nil {
 		return nil, err
 	}
-	if job.PrinterID != nil || (job.Status != database.PrintJobStatusPending && job.Status != database.PrintJobStatusFailedRetryable) {
+	if job.PrinterID != nil || !slices.Contains(staffReroutable, job.Status) {
 		return nil, ErrJobNotReroutable
 	}
+	refreshed, err := s.route(ctx, job, staffReroutable, actor)
+	if err != nil {
+		return nil, err
+	}
+	s.writePrintAudit(ctx, job.ID, defaultActor(actor), "reroute", map[string]interface{}{
+		"printer_id": *refreshed.PrinterID,
+	})
+	return refreshed, nil
+}
 
-	role := roleForKind(job.Kind)
-	printer, err := s.router.Route(job.BusinessID, job.LocationID, role)
+// route finds a printer for a stored job that has none, renders its ticket and
+// wakes the station. It returns ErrJobNotReroutable when the job left the
+// states in from, or got a printer, before the ticket was ready.
+func (s *Service) route(ctx context.Context, job *database.PrintJob, from []database.PrintJobStatus, actor string) (*database.PrintJob, error) {
+	if job.OrderID != nil && isKitchenTicketKind(job.Kind) {
+		var cancelled int64
+		if err := s.db.WithContext(ctx).Model(&database.Order{}).
+			Where("id = ? AND status = ?", *job.OrderID, database.OrderStatusOrderCancelled).
+			Count(&cancelled).Error; err != nil {
+			return nil, err
+		}
+		if cancelled > 0 {
+			return nil, ErrOrderCancelled
+		}
+	}
+
+	printer, err := s.router.routeForKind(job.BusinessID, job.LocationID, job.Kind)
 	if err != nil {
 		if errors.Is(err, ErrNoPrinterForRole) {
 			return nil, ErrNoPrinterForRole
@@ -394,19 +495,16 @@ func (s *Service) Reroute(ctx context.Context, jobID uint, actor string) (*datab
 	html, err := s.renderHTML(ctx, params, *printer)
 	if err != nil {
 		msg := err.Error()
-		_ = s.db.WithContext(ctx).Model(&database.PrintJob{}).Where("id = ?", job.ID).
+		_ = s.db.WithContext(ctx).Model(&database.PrintJob{}).Where("id = ? AND printer_id IS NULL AND status IN ?", job.ID, waitingForPrinter).
 			Updates(map[string]interface{}{
 				"status":     database.PrintJobStatusFailedRetryable,
 				"last_error": msg,
 			}).Error
 		return nil, err
 	}
-	if err := s.queue.SetPrinterAndPayload(ctx, job.ID, printer.ID, html); err != nil {
+	if err := s.queue.SetPrinterAndPayload(ctx, job.ID, printer.ID, html, from); err != nil {
 		return nil, err
 	}
-	s.writePrintAudit(ctx, job.ID, defaultActor(actor), "reroute", map[string]interface{}{
-		"printer_id": printer.ID,
-	})
 	refreshed, err := s.queue.Get(ctx, job.ID)
 	if err != nil {
 		return nil, err
@@ -485,8 +583,18 @@ func (s *Service) renderHTML(ctx context.Context, p EnqueueParams, printer datab
 		}
 		return formatters.KitchenTicket(in, printer.PaperWidthMM)
 
+	case database.PrintJobKindVoid, database.PrintJobKindModify:
+		in, err := buildOrderChangeInput(ctx, s.db, p)
+		if err != nil {
+			return "", err
+		}
+		if p.Kind == database.PrintJobKindVoid {
+			return formatters.VoidTicket(in, printer.PaperWidthMM)
+		}
+		return formatters.ModifyTicket(in, printer.PaperWidthMM)
+
 	default:
-		return "", fmt.Errorf("kind %q not implemented in Sprint 1", p.Kind)
+		return "", fmt.Errorf("unknown print job kind %q", p.Kind)
 	}
 }
 

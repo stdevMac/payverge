@@ -6,7 +6,6 @@ import { useUserStore } from "@/store/useUserStore";
 import { signOutFromSession } from "@/api";
 import { apiCache } from "@/utils/cache";
 import { logError } from '@/utils/errorLogger';
-import { clearAllMutationQueues } from "@/lib/mutationQueue";
 
 export const useLogout = () => {
     const closeMenu = StoreMenu((state) => state.closeSideMenu);
@@ -24,7 +23,6 @@ export const useLogout = () => {
 
             // Reset all stores
             clearUser();
-            clearAllMutationQueues();
 
             // Clear API cache
             apiCache.endSession();

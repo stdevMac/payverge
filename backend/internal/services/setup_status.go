@@ -14,6 +14,9 @@ import (
 // It is the pure input to ComputeSetupStatusFromInput so the boolean logic can be
 // unit-tested without a database (the server onboarding handler feeds it the same
 // values it renders in the setup-status API).
+//
+// ActivePluginCount counts enabled payment-category plugins only: reports,
+// Telegram and Trustpilot are plugins too but do not let guests pay.
 type SetupStatusInput struct {
 	BusinessName      string
 	AddressCity       string
@@ -111,8 +114,12 @@ func ComputeSetupStatusFromInput(in SetupStatusInput) SetupStatus {
 // derives the status. Projections stay narrow: no full-Business hydration and the
 // menu read only pulls the categories JSON.
 func ComputeSetupStatus(businessID uint) (SetupStatus, error) {
-	db := database.GetDB()
+	return ComputeSetupStatusWithDB(database.GetDB(), businessID)
+}
 
+// ComputeSetupStatusWithDB is ComputeSetupStatus against an explicit database
+// handle, for callers that are given one (the operations assistant tools).
+func ComputeSetupStatusWithDB(db *gorm.DB, businessID uint) (SetupStatus, error) {
 	var biz database.Business
 	if err := db.Model(&database.Business{}).
 		Select("name", "city", "default_currency", "settlement_addr", "qr_previewed_at").
@@ -154,7 +161,8 @@ func ComputeSetupStatus(businessID uint) (SetupStatus, error) {
 	var activePluginCount int64
 	if err := db.Model(&database.BusinessPlugin{}).
 		Joins("JOIN plugins ON plugins.id = business_plugins.plugin_id").
-		Where("business_plugins.business_id = ? AND business_plugins.is_enabled = ? AND plugins.is_active = ?", businessID, true, true).
+		Where("business_plugins.business_id = ? AND business_plugins.is_enabled = ? AND plugins.is_active = ? AND plugins.category = ?",
+			businessID, true, true, database.PluginCategoryPayment).
 		Count(&activePluginCount).Error; err != nil {
 		return SetupStatus{}, err
 	}

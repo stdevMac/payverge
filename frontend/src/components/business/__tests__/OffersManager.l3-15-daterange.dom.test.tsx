@@ -78,7 +78,7 @@ const offer = {
   discount_type: "percentage",
   discount_value: 10,
   is_active: true,
-  // ISO timestamps so toDateInput/localDateKey seed stable yyyy-mm-dd values.
+  // ISO timestamps so toDateInput seeds stable yyyy-mm-dd values.
   start_date: "2026-08-10T12:00:00.000Z",
   end_date: "2026-08-20T12:00:00.000Z",
   weekday_mask: 127,

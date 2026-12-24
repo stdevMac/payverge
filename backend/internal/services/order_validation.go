@@ -21,8 +21,12 @@ const (
 	OrderErrCodeOrderingDisabled    = "ordering_disabled"
 	// OrderErrCodeBusinessClosed is Closed Mode hours: guest UI says ordering is
 	// paused; checkout must fail closed (FIND-035). Distinct from kitchen/orders toggles.
-	OrderErrCodeBusinessClosed   = "business_closed"
-	OrderErrCodeBillNotOpen      = "bill_not_open"
+	OrderErrCodeBusinessClosed = "business_closed"
+	OrderErrCodeBillNotOpen    = "bill_not_open"
+	// OrderErrCodeBillPaymentInProgress: guests are paying the whole balance at
+	// this moment, so a new item would leave the bill unpaid behind their back.
+	OrderErrCodeBillPaymentInProgress = "bill_payment_in_progress"
+
 	OrderErrCodeItemUnavailable  = "item_unavailable"
 	OrderErrCodeItemNotFound     = "item_not_found"
 	OrderErrCodeBundleNotFound   = "bundle_not_found"

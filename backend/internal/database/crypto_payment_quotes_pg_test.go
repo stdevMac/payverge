@@ -136,7 +136,7 @@ func TestCryptoPaymentQuotes_Postgres(t *testing.T) {
 				defer wg.Done()
 				<-start
 				errs[i] = gdb.Transaction(func(tx *gorm.DB) error {
-					return consumeCryptoPaymentQuoteTx(tx, q.ID, bill.ID, q.ExactMicrounits, hashes[i], paymentIDs[i], time.Now())
+					return consumeCryptoPaymentQuoteTx(tx, q.ID, bill.ID, q.ExactMicrounits, hashes[i], paymentIDs[i], time.Now(), nil)
 				})
 			}(i)
 		}

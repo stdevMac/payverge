@@ -60,13 +60,15 @@ type Escalator interface {
 	Escalate(EscalationEvent)
 }
 
+const supportEscalationToolName = "create_support_escalation"
+
 // escalationToolNames are the tools whose success should also raise a
 // deterministic escalation (durable row + Telegram/email), on top of whatever
 // the tool itself does.
 var escalationToolNames = map[string]bool{
-	"escalate_to_sales":         true,
-	"capture_lead":              true,
-	"create_support_escalation": true,
+	"escalate_to_sales":       true,
+	"capture_lead":            true,
+	supportEscalationToolName: true,
 }
 
 // LoopConfig drives RunAgentLoop.

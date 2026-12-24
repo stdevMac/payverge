@@ -10,6 +10,7 @@ import PasswordField from "@/components/auth/PasswordField";
 import { RouteLoadingFallback } from "@/components/ui/AsyncState";
 import { getSearchParam } from "@/utils/nextRouteParams";
 import { getLocalizedApiError } from "@/utils/apiError";
+import { isPasswordTooLong } from "@/lib/fieldValidation";
 import {
   getTranslation,
   useSimpleLocale,
@@ -46,8 +47,13 @@ function ResetPasswordInner() {
     e.preventDefault();
     setError("");
     setPasswordError("");
-    if (newPassword.length < 8) {
-      const message = t("request.passwordTooShort");
+    const message =
+      newPassword.length < 8
+        ? t("request.passwordTooShort")
+        : isPasswordTooLong(newPassword)
+          ? t("request.passwordTooLong")
+          : "";
+    if (message) {
       setError(message);
       setPasswordError(message);
       passwordRef.current?.focus();

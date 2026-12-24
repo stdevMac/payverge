@@ -39,17 +39,10 @@ export function normalizeMenuForPrint(
   const includeUnavailable = options.includeUnavailable === true;
   const selected = options.selectedCategoryIds;
 
-  // Stable category order: sort_order ascending, original index as tie-break.
+  // Print the order the operator arranged in the builder, which is the array
+  // order guests see. The stored sort_order field is not updated by reordering.
   // Never sort by price.
   const orderedCategories = categories
-    .map((cat, index) => ({ cat, index }))
-    .sort((a, b) => {
-      const ao = a.cat.sort_order ?? Number.MAX_SAFE_INTEGER;
-      const bo = b.cat.sort_order ?? Number.MAX_SAFE_INTEGER;
-      if (ao !== bo) return ao - bo;
-      return a.index - b.index;
-    })
-    .map(({ cat }) => cat)
     .filter((cat) => {
       if (selected === "all") return true;
       const id = cat.id;
@@ -70,14 +63,6 @@ export function normalizeMenuForPrint(
         : sectionName;
 
     const orderedItems = (cat.items ?? [])
-      .map((item, index) => ({ item, index }))
-      .sort((a, b) => {
-        const ao = a.item.sort_order ?? Number.MAX_SAFE_INTEGER;
-        const bo = b.item.sort_order ?? Number.MAX_SAFE_INTEGER;
-        if (ao !== bo) return ao - bo;
-        return a.index - b.index;
-      })
-      .map(({ item }) => item)
       .filter((item) => includeUnavailable || item.is_available !== false);
 
     const printItems: PrintMenuItem[] = [];

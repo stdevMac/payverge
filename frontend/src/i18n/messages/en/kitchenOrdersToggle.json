@@ -1,4 +1,5 @@
 {
+  "loadError": "Could not load whether ordering is on.",
   "updateError": "Failed to update settings. Please try again.",
   "button": {
     "disableOrdering": "Disable Ordering",

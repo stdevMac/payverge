@@ -83,7 +83,10 @@ const pendingOrder: Order = {
   updated_at: new Date().toISOString(),
 } as Order;
 
-function renderKitchen(onOrderStatusChange = jest.fn()) {
+function renderKitchen(
+  onOrderStatusChange = jest.fn(),
+  orders: Order[] = [pendingOrder],
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -91,7 +94,7 @@ function renderKitchen(onOrderStatusChange = jest.fn()) {
     <QueryClientProvider client={client}>
       <Kitchen
         businessId={1}
-        globalOrders={{ 10: [pendingOrder] }}
+        globalOrders={{ 10: orders }}
         globalOrdersLoaded
         kitchenEnabled
         kitchenStatusLoading={false}
@@ -144,3 +147,41 @@ it("approves a pending order via the shared status-change callback", async () =>
     expect(screen.queryByTestId("needs-approval-count")).not.toBeInTheDocument(),
   );
 });
+
+it.each([
+  [60_000, "billManager.pendingOrders.awaitingPayment"],
+  [-60_000, "billManager.pendingOrders.expired"],
+])(
+  "does not offer Approve on a delivery order accepted before payment (%s ms)",
+  async (expiresIn, label) => {
+    renderKitchen(jest.fn(), [
+      pendingOrder,
+      {
+        ...pendingOrder,
+        id: 8,
+        order_number: "K-8",
+        delivery: {
+          delivery_id: 1,
+          delivery_number: "D-1",
+          delivery_status: "confirmed",
+          customer_name: "",
+          customer_phone: "",
+          street: "",
+          city: "",
+          payment_expires_at: new Date(Date.now() + expiresIn).toISOString(),
+        },
+      },
+    ]);
+    expect(await screen.findByTestId("needs-approval-count")).toHaveTextContent(
+      "1",
+    );
+    expect(screen.queryByTestId("needs-approval-title-8")).toBeNull();
+
+    fireEvent.click(
+      screen.getByText("businessDashboard.dashboard.kitchenManager.tabs.allOrders"),
+    );
+    expect(await screen.findByText(label)).toBeInTheDocument();
+    // The strip and the card of the order that does need approval.
+    expect(screen.getAllByRole("button", { name: APPROVE_BTN })).toHaveLength(2);
+  },
+);

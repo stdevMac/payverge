@@ -158,13 +158,13 @@ func TestGetBusinessCustomers_SegmentFilter(t *testing.T) {
 	// active recent, not lapsed/at-risk.
 	connectCustomerNamed(t, db, business.ID, "Active One", "active@example.com", "Gold", 40, 3, &recent)
 
-	rows, total, err := service.GetBusinessCustomersSegment(business.ID, 1, 20, "lapsed")
+	rows, total, err := service.GetBusinessCustomersSegment(business.ID, 1, 20, "lapsed", "")
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, total, "only the lapsed customer must match the lapsed segment")
 	require.Len(t, rows, 1)
 	assert.Equal(t, lapsedID, rows[0].ID)
 
-	rows, total, err = service.GetBusinessCustomersSegment(business.ID, 1, 20, "at-risk")
+	rows, total, err = service.GetBusinessCustomersSegment(business.ID, 1, 20, "at-risk", "")
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, total, "only the at-risk customer must match the at-risk segment")
 	require.Len(t, rows, 1)
@@ -223,7 +223,7 @@ func TestSegmentPredicateMatchesGetSegmentsCounts(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &aggregate))
 
 	for _, seg := range []string{"lapsed", "at-risk", "vip", "new"} {
-		_, total, err := service.GetBusinessCustomersSegment(business.ID, 1, 100, seg)
+		_, total, err := service.GetBusinessCustomersSegment(business.ID, 1, 100, seg, "")
 		require.NoError(t, err)
 		// GetSegments emits at-risk under the key "atRisk".
 		key := seg
@@ -255,8 +255,55 @@ func BenchmarkGetBusinessCustomersSegment(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, _, err := service.GetBusinessCustomersSegment(businessID, 1, 20, "lapsed"); err != nil {
+		if _, _, err := service.GetBusinessCustomersSegment(businessID, 1, 20, "lapsed", ""); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// Search narrows inside a segment, and the cards describe the same customers as
+// the list. The name search joins customers, whose own last_visit_at must not
+// make the segment columns ambiguous.
+func TestGetBusinessCustomers_SearchAndSummaryStayInsideSegment(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := setupCRMHandlerTestDB(t)
+	business := createCRMTestBusiness(t, db, "biz-seg-search", "0xSegSearch", "Segment Search Biz")
+	lapsed := time.Now().Add(-120 * 24 * time.Hour)
+	recent := time.Now().Add(-2 * 24 * time.Hour)
+	connectCustomerNamed(t, db, business.ID, "Ana Lapsed", "ana@example.com", "Bronze", 40, 2, &lapsed)
+	connectCustomerNamed(t, db, business.ID, "Bruno Lapsed", "bruno@example.com", "Bronze", 60, 2, &lapsed)
+	connectCustomerNamed(t, db, business.ID, "Ana Active", "ana2@example.com", "Bronze", 90, 3, &recent)
+
+	get := func(query string) (names []string, total, cards int64) {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{{Key: "id", Value: business.BusinessId}}
+		c.Request = httptest.NewRequest(http.MethodGet, "/?"+query, nil)
+		NewHandler(NewService(db)).GetBusinessCustomers(c)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var resp struct {
+			Customers []database.CustomerBusiness `json:"customers"`
+			Total     int64                       `json:"total"`
+			Summary   BusinessCustomerSummary     `json:"summary"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		for _, row := range resp.Customers {
+			names = append(names, row.Customer.Name)
+		}
+		return names, resp.Total, resp.Summary.TotalCustomers
+	}
+
+	names, total, cards := get("segment=lapsed&search=ana")
+	assert.Equal(t, []string{"Ana Lapsed"}, names)
+	assert.EqualValues(t, 1, total)
+	assert.EqualValues(t, 1, cards)
+
+	_, total, cards = get("segment=lapsed")
+	assert.EqualValues(t, 2, total)
+	assert.EqualValues(t, 2, cards)
+
+	for _, segment := range []string{"at-risk", "vip", "new"} {
+		_, total, cards = get("search=ana&segment=" + segment)
+		assert.Equal(t, total, cards, segment)
 	}
 }

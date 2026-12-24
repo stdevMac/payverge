@@ -159,4 +159,25 @@ describe("PublicMenuDisplay — cart footer delivery fee (DLV-GUEST-3)", () => {
     expect(screen.getByText("businessPage.checkout.tax")).toBeTruthy();
     expect(screen.getByText("businessPage.checkout.serviceFee")).toBeTruthy();
   });
+
+  it("totals the cart in whole units for a currency without cents", () => {
+    render(
+      <PublicMenuDisplay
+        {...(baseProps as any)}
+        businessCurrencies={{ default_currency: "COP", display_currency: "COP" }}
+        isOpen
+        deliveryAvailable
+        taxRate={8}
+        serviceFeeRate={10}
+        fulfillmentContext={{
+          ...fulfillmentContext,
+          quote: { ...fulfillmentContext.quote, delivery_fee: 6 },
+        }}
+      />,
+    );
+    addSteakToCart();
+    fireEvent.click(screen.getByTestId("open-cart-btn"));
+    // 25 + 2 tax + 3 service (2.5) + 6 delivery
+    expect(screen.getByTestId("checkout-btn").textContent).toMatch(/COP\s*36(\.00)?(?!\.?\d)/);
+  });
 });

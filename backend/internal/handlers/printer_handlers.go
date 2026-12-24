@@ -58,7 +58,7 @@ func (h *PrinterHandlers) CreatePrinter(c *gin.Context) {
 	if req.Transport != "browser" {
 		// cloudprnt is half-built (no poll endpoint, no ESC/POS render), so a
 		// cloudprnt printer would black-hole every job at status=routed. Reject
-		// it until Sprint 2 lands the transport rather than silently dropping
+		// it until the transport exists rather than silently dropping
 		// kitchen tickets.
 		c.JSON(http.StatusBadRequest, gin.H{"error": "transport \"cloudprnt\" is not yet available; use browser printing"})
 		return
@@ -255,8 +255,8 @@ func renderTestPrintHTML(lang string, paperWidthMM int) string {
 }
 
 // TestPrint enqueues a simple "Hello, printer!" job to verify the integration.
-// Browser transport: payload_html is dropped in directly. CloudPRNT: Sprint 2
-// will replace this with an ESC/POS render.
+// payload_html is dropped in directly, as browser printing is the only
+// transport CreatePrinter accepts.
 func (h *PrinterHandlers) TestPrint(c *gin.Context) {
 	businessID, ok := businessIDFromCtx(c)
 	if !ok {

@@ -1,7 +1,8 @@
 package database
 
 // StaffNotifyTarget is one resolved recipient for notifyStaff: the staff id, the
-// User id behind it (0 = no account → inbox only, no push), and the recipient's
+// User id behind it (0 = no linked account; push then goes only to devices
+// subscribed from the staff app), and the recipient's
 // language tag ("" = use the business default). No money fields.
 type StaffNotifyTarget struct {
 	StaffID  uint   `gorm:"column:staff_id"`
@@ -11,8 +12,7 @@ type StaffNotifyTarget struct {
 
 // ResolveStaffNotifyTargets maps active staff ids to (user_id, language) in ONE
 // LEFT JOIN over the globally-unique staff.email → users.email seam. Inactive
-// staff are dropped. A staffer with no User account yields user_id 0 (inbox +
-// SSE, no push). Single query — no per-staff N+1.
+// staff are dropped. A staffer with no User account yields user_id 0. Single query — no per-staff N+1.
 func (d *DB) ResolveStaffNotifyTargets(businessID uint, staffIDs []uint) ([]StaffNotifyTarget, error) {
 	if len(staffIDs) == 0 {
 		return nil, nil

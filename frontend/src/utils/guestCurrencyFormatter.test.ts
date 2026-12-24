@@ -6,6 +6,7 @@ import {
   formatGuestCurrency,
   formatGuestRate,
   normalizeGuestLocale,
+  percentageCharge,
 } from "@/utils/guestCurrencyFormatter";
 
 /** Strip FSI/PDI isolates so assertions can check the numeric payload. */
@@ -150,5 +151,21 @@ describe("normalizeGuestLocale", () => {
   it("rewrites underscore locale forms to hyphenated BCP-47", () => {
     expect(normalizeGuestLocale("es_AR")).toBe("es-AR");
     expect(normalizeGuestLocale("zh_Hant_TW")).toBe("zh-Hant-TW");
+  });
+});
+
+describe("percentageCharge", () => {
+  it("rounds to a whole unit where the currency has no chargeable cents", () => {
+    expect(percentageCharge(1005, 10, "JPY")).toBe(101);
+    expect(percentageCharge(12350, 8, "cop")).toBe(988);
+    expect(percentageCharge(9990, 19, "CLP")).toBe(1898);
+    expect(percentageCharge(1, 49.999, "KRW")).toBe(0);
+  });
+
+  it("keeps cents for every other currency", () => {
+    expect(percentageCharge(10.05, 10, "USD")).toBe(1.01);
+    expect(percentageCharge(100, 8.875, "ARS")).toBe(8.88);
+    expect(percentageCharge(100, 8.875, "KWD")).toBe(8.88);
+    expect(percentageCharge(100, 0, "USD")).toBe(0);
   });
 });

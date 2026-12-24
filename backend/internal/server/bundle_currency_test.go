@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -52,9 +53,13 @@ func seedBundleMenu(t *testing.T, businessID uint) {
 }
 
 func postBundle(t *testing.T, businessID uint, currency string) *httptest.ResponseRecorder {
+	return postNamedBundle(t, businessID, "Combo", currency)
+}
+
+func postNamedBundle(t *testing.T, businessID uint, name, currency string) *httptest.ResponseRecorder {
 	t.Helper()
 	body, err := json.Marshal(map[string]interface{}{
-		"name":     "Combo",
+		"name":     name,
 		"price":    10,
 		"currency": currency,
 		"items":    []map[string]interface{}{{"menu_item_id": "item-burger", "quantity": 1}},
@@ -136,4 +141,20 @@ func TestUpdateBundle_RejectsNonDefaultCurrency(t *testing.T) {
 
 	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 	assert.Contains(t, w.Body.String(), "bundle_currency_mismatch")
+}
+
+// A bundle name is copied into bill_items.name (varchar(255)) like an item name.
+func TestCreateBundle_RejectsNameTooLongToOrder(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupStaffHandlerTestDB(t)
+	require.NoError(t, database.GetDB().AutoMigrate(&database.Menu{}, &database.Bundle{}))
+	business := createBusinessHandlerTestBusiness(t, "0xBundleOwnerLong", "biz-bundle-long-name")
+	seedBundleMenu(t, business.ID)
+
+	w := postNamedBundle(t, business.ID, strings.Repeat("a", 256), "")
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "255 characters or fewer")
+
+	w = postNamedBundle(t, business.ID, strings.Repeat("a", 255), "")
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 }

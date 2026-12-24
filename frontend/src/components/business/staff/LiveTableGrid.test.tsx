@@ -127,4 +127,18 @@ describe("LiveTableGrid", () => {
     fireEvent.click(screen.getByText("T2").closest("button") as HTMLElement);
     expect(handler).toHaveBeenCalledWith(2);
   });
+
+  it("uses the floor status over the bill list, and claims nothing when unknown", () => {
+    render(
+      <LiveTableGrid
+        tables={sampleTables}
+        activeBillsByTableId={{}}
+        statusByTableId={{ 1: "occupied" }}
+        onStartNewOrder={jest.fn()}
+        t={tStub}
+      />,
+    );
+    expect(screen.getAllByText("tableGrid.occupied")).toHaveLength(1);
+    expect(screen.queryByText("tableGrid.available")).toBeNull();
+  });
 });

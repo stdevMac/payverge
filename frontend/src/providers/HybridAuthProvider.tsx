@@ -15,10 +15,12 @@ import { getUserProfile } from "@/api/users/profile";
 import { getStaffProfile } from "@/api/staffProfile";
 import { getCurrentUser, authAPI } from "@/api/auth";
 import { useRouter, usePathname } from "next/navigation";
+import { buildAuthRedirectUrl } from "@/components/auth/authRedirect";
 import { useSimpleLocale } from "@/i18n/OperatorLocaleProvider";
 import { resolveBackendLocaleSeed } from "@/i18n/operatorLocaleBridge";
 import {
   clearStaffSession,
+  redirectToStaffLogin,
   StaffData,
 } from "@/utils/staffAuth";
 import { axiosInstance } from "@/api";
@@ -40,12 +42,12 @@ import { isGuestRoute } from "@/utils/guestRoute";
 import {
   CLIENT_PUBLIC_PREFIXES,
   CLIENT_PROTECTED_PREFIXES,
+  STAFF_HOME_PREFIXES,
   matchesPublicPrefix,
 } from "@/utils/publicPaths";
 import SessionTimeoutWarning from "@/components/auth/SessionTimeoutWarning";
 import VerifyEmailBanner from "@/components/auth/VerifyEmailBanner";
 import { getLaunchInviteCode } from "@/utils/launchInvite";
-import { clearAllMutationQueues } from "@/lib/mutationQueue";
 import { getOperatorDashboardPath } from "@/utils/businessUrl";
 
 interface OAuthUserData {
@@ -63,6 +65,8 @@ interface AuthContextType {
   isOAuthUser: boolean;
   oauthData: OAuthUserData | null;
   staffData: StaffData | null;
+  // Hydrates the staff principal from the session cookie. Call it right after
+  // a staff sign-in: it also records the session so a reload keeps it.
   refreshStaffData: () => Promise<void>;
   walletLinked: boolean;
   walletAddress: string | null;
@@ -73,6 +77,10 @@ interface AuthContextType {
   // email/password auth (AuthModal), so public-surface funnels
   // (/business/register) see the new principal without a reload.
   refreshSession: () => Promise<boolean>;
+  // Connects the browser wallet if needed and signs in with it (SIWE). Null
+  // where no wallet stack is mounted. Rejects when the wallet or the server
+  // refuses, so the caller can say why and offer another try.
+  signInWithWallet: ((inviteCode?: string) => Promise<void>) | null;
   // Re-run cold session-info bootstrap after a transport failure
   // (AuthGate retriable card). Does not force a full page reload.
   retrySessionBootstrap: () => Promise<void>;
@@ -143,6 +151,7 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
     isConnected,
     chainId,
     signMessageAsync,
+    connectWallet,
   } = useWalletBridge();
   const { setUser, clearUser, user } = useUserStore();
   const router = useRouter();
@@ -162,6 +171,8 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
   const isGuestSurface = ((): boolean => {
     if (isPublicSurface) return true;
     if (!pathname) return false;
+    // /es/staff/home is a staff page, unlike the other locale-prefixed paths.
+    if (matchesPublicPrefix(pathname, STAFF_HOME_PREFIXES)) return false;
     if (pathname.startsWith("/b/")) return true;
     if (pathname.startsWith("/t/")) return true;
     if (pathname.startsWith("/reservations/")) return true;
@@ -344,7 +355,6 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
     apiCache.setFingerprint(null);
     if (typeof window !== "undefined") {
       localStorage.removeItem(SESSION_HINT_KEY);
-      clearAllMutationQueues();
     }
   }, [clearAuthSource, clearUser, getAuthSource, updateStaffData]);
 
@@ -375,9 +385,9 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
     }
   }, [updateStaffData]);
 
-  // Fetch Web3 user profile
+  // Fetch Web3 user profile. Resolves false when a fetch was made and failed.
   const fetchUserProfile = useCallback(
-    async (userAddress: string, force: boolean = false) => {
+    async (userAddress: string, force: boolean = false): Promise<boolean> => {
       // Prevent duplicate requests within 2 seconds unless forced
       const now = Date.now();
       if (
@@ -385,7 +395,7 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
         lastFetchRef.current.address === userAddress &&
         now - lastFetchRef.current.time < 2000
       ) {
-        return;
+        return true;
       }
 
       // Update last fetch time and address
@@ -400,7 +410,7 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
         currentUser?.address?.toLowerCase() === userAddress.toLowerCase() &&
         isInitialized
       ) {
-        return;
+        return true;
       }
 
       try {
@@ -427,7 +437,9 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
           if (seedLocale) {
             setLocale(seedLocale);
           }
+          return true;
         }
+        return false;
       } catch (error) {
         void logError(error instanceof Error ? error : String(error), 'HybridAuthProvider', 'fetchUserProfile');
         // L6-42: Do NOT tear down the web3 principal on a non-dead 401 from
@@ -439,6 +451,7 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
           "[HybridAuthProvider] Web3 profile fetch failed — leaving wallet principal in place",
           error,
         );
+        return false;
       }
     },
     [setUser, setLocale, isInitialized],
@@ -666,6 +679,31 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
     }
   }, [commitSessionFromInfo]);
 
+  // Staff sign in on public pages (/staff/login, an invitation), where the
+  // bootstrap skipped session-info. A profile fetch alone fills staffData but
+  // leaves no session hint, auth source or refresh timer: the next reload
+  // looked signed out and an expiry was never announced.
+  const refreshStaffData = useCallback(async (): Promise<void> => {
+    try {
+      localStorage.setItem(SESSION_HINT_KEY, "1");
+    } catch {
+      // Storage unavailable — session-info below still hydrates this tab.
+    }
+    try {
+      const sessionInfo = await getSessionInfo();
+      if (sessionInfo.type === "staff") {
+        await commitSessionFromInfo(sessionInfo);
+      }
+    } catch (error) {
+      void logError(
+        error instanceof Error ? error : String(error),
+        "HybridAuthProvider",
+        "refreshStaffData",
+      );
+    }
+    await fetchStaffProfile();
+  }, [commitSessionFromInfo, fetchStaffProfile]);
+
   const applyRemoteLogout = useCallback(() => {
     refreshCleanupRef.current?.();
     refreshCleanupRef.current = null;
@@ -675,7 +713,6 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
     updateStaffData(null);
     clearAuthSource();
     apiCache.setFingerprint(null);
-    clearAllMutationQueues();
     setIsInitialized(true);
   }, [clearAuthSource, clearUser, updateStaffData]);
 
@@ -1086,65 +1123,116 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
     isStaffUser,
   ]);
 
-  // Function to process Dynamic authentication
-  const processDynamicAuth = useCallback(async () => {
-    try {
-      if (!getDynamicAuthIntent()) {
-        logger.debug("[HybridAuthProvider] Wallet auth intent not set, skipping wallet sign-in.");
-        return;
+  // Wallet sign-in proper: challenge, signature, session. Throws on refusal.
+  const authenticateWallet = useCallback(
+    async (
+      wallet: {
+        address: string;
+        chainId: number;
+        signMessageAsync: NonNullable<typeof signMessageAsync>;
+      },
+      inviteCode?: string,
+    ): Promise<void> => {
+      const challengeResponse = await axiosInstance.post(
+        "/auth/challenge",
+        { address: wallet.address },
+        { _skipErrorToast: true },
+      );
+      const challenge = challengeResponse.data?.challenge;
+      if (!challenge) {
+        throw new Error("Backend did not return a wallet sign-in challenge.");
       }
 
-      if (address && chainId && signMessageAsync) {
-        logger.debug("[HybridAuthProvider] Starting wallet challenge sign-in.");
-
-        const challengeResponse = await axiosInstance.post("/auth/challenge", {
-          address,
-        });
-        const challenge = challengeResponse.data?.challenge;
-        if (!challenge) {
-          throw new Error("Backend did not return a wallet sign-in challenge.");
-        }
-
-        const message = buildWalletAuthMessage(
-          address,
-          challenge,
-          chainId,
-          "Sign in to Payverge.",
-        );
-        const signature = await signMessageAsync({ message });
-        const response = await axiosInstance.post("/auth/signin", {
+      const message = buildWalletAuthMessage(
+        wallet.address,
+        challenge,
+        wallet.chainId,
+        "Sign in to Payverge.",
+      );
+      const signature = await wallet.signMessageAsync({ message });
+      const response = await axiosInstance.post(
+        "/auth/signin",
+        {
           message,
           signature,
-          invite_code: getLaunchInviteCode(),
-        });
-
-        if (response.data.success && response.data.token) {
-          setIsInitialized(true);
-          setAuthSource("dynamic");
-          clearDynamicAuthIntent();
-          if (typeof window !== "undefined") {
-            localStorage.setItem("payverge_had_session", "1");
-          }
-          // Scope apiCache to this Dynamic session before fetching the
-          // profile so responses land under the correct fingerprint.
-          apiCache.setFingerprint(
-            computeSessionFingerprint({ type: "web3", user_id: 0, business_id: 0 }),
-          );
-          await fetchUserProfile(address, true);
-        } else {
-          void logError("Wallet sign-in response missing success or token", 'HybridAuthProvider', 'processDynamicAuth');
-        }
+          invite_code: inviteCode || getLaunchInviteCode(),
+        },
+        { _skipErrorToast: true },
+      );
+      if (!response.data.success || !response.data.token) {
+        throw new Error("Wallet sign-in response missing success or token");
       }
+
+      setIsInitialized(true);
+      setAuthSource("dynamic");
+      clearDynamicAuthIntent();
+      if (typeof window !== "undefined") {
+        localStorage.setItem("payverge_had_session", "1");
+      }
+      // Scope apiCache to this Dynamic session before fetching the
+      // profile so responses land under the correct fingerprint.
+      apiCache.setFingerprint(
+        computeSessionFingerprint({ type: "web3", user_id: 0, business_id: 0 }),
+      );
+      const profileLoaded = await fetchUserProfile(wallet.address, true);
+      // The server session exists either way, so keep it refreshed.
+      startHybridRefreshTimer();
+      if (!profileLoaded) {
+        // Without a user the page still looks signed out: let the caller say so.
+        throw new Error("Wallet sign-in could not load the user profile.");
+      }
+    },
+    [
+      clearDynamicAuthIntent,
+      fetchUserProfile,
+      setAuthSource,
+      startHybridRefreshTimer,
+    ],
+  );
+
+  const signInWithWallet = useCallback(
+    async (inviteCode?: string): Promise<void> => {
+      // The connect below must not also start the intent-driven sign-in, which
+      // would ask for a second signature.
+      clearDynamicAuthIntent();
+      const account =
+        isConnected && address && chainId
+          ? { address, chainId }
+          : await connectWallet?.();
+      if (!account || !signMessageAsync) {
+        throw new Error("No wallet is available on this page.");
+      }
+      await authenticateWallet({ ...account, signMessageAsync }, inviteCode);
+    },
+    [
+      address,
+      authenticateWallet,
+      chainId,
+      clearDynamicAuthIntent,
+      connectWallet,
+      isConnected,
+      signMessageAsync,
+    ],
+  );
+
+  // Function to process Dynamic authentication
+  const processDynamicAuth = useCallback(async () => {
+    if (!getDynamicAuthIntent()) {
+      logger.debug("[HybridAuthProvider] Wallet auth intent not set, skipping wallet sign-in.");
+      return;
+    }
+    if (!address || !chainId || !signMessageAsync) return;
+    logger.debug("[HybridAuthProvider] Starting wallet challenge sign-in.");
+    try {
+      await authenticateWallet({ address, chainId, signMessageAsync });
     } catch (error) {
       void logError(error instanceof Error ? error : String(error), 'HybridAuthProvider', 'processDynamicAuth');
     }
   }, [
     address,
+    authenticateWallet,
     chainId,
-    clearDynamicAuthIntent,
-    fetchUserProfile,
     getDynamicAuthIntent,
-    setAuthSource,
     signMessageAsync,
   ]);
 
@@ -1220,15 +1308,14 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
     isOAuthUser: !!oauthSessionData,
     oauthData: oauthSessionData,
     staffData: staffDataState,
-    refreshStaffData: async () => {
-      await fetchStaffProfile();
-    },
+    refreshStaffData,
     walletLinked: !!user?.address,
     walletAddress: user?.address || null,
     linkWallet,
     unlinkWallet,
     refreshOAuthUser,
     refreshSession,
+    signInWithWallet: connectWallet ? signInWithWallet : null,
     retrySessionBootstrap,
     isLoading,
     isInitialized,
@@ -1243,16 +1330,24 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
       <SessionTimeoutWarning
         isExpired={isSessionExpired && !isGuestSurface}
         onLogin={() => {
+          const here = `${pathname ?? ""}${window.location.search}`;
+          if (isStaffUser) {
+            // Leave with a full load and the principal still in place: once it
+            // is cleared, AuthGate sends the page to the owner sign-in instead.
+            redirectToStaffLogin(here);
+            return;
+          }
           setIsSessionExpired(false);
           updateStaffData(null);
           clearUser();
           setOAuthSessionData(null);
           clearAuthSource();
-          if (isStaffUser) {
-            router.replace("/staff/login");
-          } else {
-            router.replace("/");
-          }
+          // "/" is the venue's public page: sign in, then come back here.
+          router.replace(
+            !pathname || pathname.startsWith("/dashboard")
+              ? "/dashboard"
+              : buildAuthRedirectUrl(here),
+          );
         }}
       />
     </AuthContext.Provider>

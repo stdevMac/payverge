@@ -2,6 +2,7 @@ package server
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,6 +17,18 @@ func TestWaitlistCreateSendsPendingNotConfirmation(t *testing.T) {
 	assert.Equal(t, "pending", reservationGuestCreateEmailKind("pending"))
 	assert.Equal(t, "confirmation", reservationGuestCreateEmailKind("confirmed"))
 	assert.Equal(t, "confirmation", reservationGuestCreateEmailKind(""))
+}
+
+// Only pending requests are auto-declined at the approval deadline, so a
+// waitlisted guest must not be promised an answer by then.
+func TestReservationRespondByOnlyForPending(t *testing.T) {
+	created := time.Date(2026, 7, 18, 12, 0, 0, 0, time.UTC)
+	res := &database.TableReservation{Status: "waitlist", ReservationTime: created.Add(72 * time.Hour)}
+	res.CreatedAt = created
+	assert.Empty(t, reservationRespondBy(res, "UTC", "en"))
+
+	res.Status = "pending"
+	assert.NotEmpty(t, reservationRespondBy(res, "UTC", "en"))
 }
 
 func TestNormalizeGuestLang(t *testing.T) {

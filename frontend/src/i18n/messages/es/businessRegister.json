@@ -189,5 +189,6 @@
     "stepProgress": "Paso {current} de {total}",
     "complete": "Completo",
     "tryAgain": "Intentar de Nuevo"
-  }
+  },
+  "publishNotice": "Tu página pública se publica en cuanto creas el negocio. Puedes desactivarla en la pestaña Página del local de tu panel; los códigos QR de las mesas no funcionan mientras esté desactivada."
 }

@@ -123,17 +123,17 @@ describe("production guest-messages scan keys exist", () => {
 describe("QRCodeScanner camera + jsQR path", () => {
   const realGUM = navigator.mediaDevices;
   let stopTrack: jest.Mock;
+  let stream: { getTracks: () => Array<{ stop: jest.Mock }> };
 
   beforeEach(() => {
     mockActiveMessages = enMessages as Record<string, unknown>;
     mockJsqr.mockClear();
     stopTrack = jest.fn();
+    stream = { getTracks: () => [{ stop: stopTrack }] };
     Object.defineProperty(navigator, "mediaDevices", {
       configurable: true,
       value: {
-        getUserMedia: jest.fn().mockResolvedValue({
-          getTracks: () => [{ stop: stopTrack }],
-        }),
+        getUserMedia: jest.fn().mockResolvedValue(stream),
       },
     });
 
@@ -174,6 +174,9 @@ describe("QRCodeScanner camera + jsQR path", () => {
 
     await waitFor(() => expect(document.querySelector("video")).not.toBeNull());
     const video = document.querySelector("video") as HTMLVideoElement;
+    // The preview must play the camera stream, or no frame is ever decoded.
+    await waitFor(() => expect(video.srcObject).toBe(stream));
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalled();
     Object.defineProperty(video, "videoWidth", {
       configurable: true,
       value: 640,
@@ -187,6 +190,26 @@ describe("QRCodeScanner camera + jsQR path", () => {
     expect(mockJsqr).toHaveBeenCalled();
     expect(stopTrack).toHaveBeenCalled();
     expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("releases the camera when permission arrives after the scanner closed", async () => {
+    let grant: (value: unknown) => void = () => undefined;
+    (navigator.mediaDevices.getUserMedia as jest.Mock).mockReturnValueOnce(
+      new Promise((resolve) => {
+        grant = resolve;
+      }),
+    );
+    const { unmount } = render(
+      <QRCodeScanner onScan={jest.fn()} onError={jest.fn()} onClose={jest.fn()} />,
+    );
+    fireEvent.click(
+      screen.getByText(
+        mockNestedT(enMessages as Record<string, unknown>, "scan.scanner.startScanning"),
+      ),
+    );
+    unmount();
+    grant(stream);
+    await waitFor(() => expect(stopTrack).toHaveBeenCalled());
   });
 
   it("surfaces production English camera-denied copy from guest-messages", async () => {

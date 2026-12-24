@@ -9,11 +9,17 @@ import {
   useVoidPayrollRun,
   useDeletePayrollRun,
 } from "@/hooks/accounting/useAccountingQueries";
+import toast from "react-hot-toast";
 import PayrollRunDetailDrawer from "./PayrollRunDetailDrawer";
 
 const mockMarkPaid = jest.fn();
 const mockVoid = jest.fn();
 const mockDelete = jest.fn();
+
+jest.mock("react-hot-toast", () => ({
+  __esModule: true,
+  default: { error: jest.fn(), success: jest.fn() },
+}));
 
 jest.mock("@/hooks/accounting/useAccountingQueries", () => ({
   usePayrollRun: jest.fn(),
@@ -472,5 +478,24 @@ describe("PayrollRunDetailDrawer", () => {
     renderDrawer();
 
     expect(screen.getByTestId("payroll-detail-loading")).toBeInTheDocument();
+  });
+
+  it("explains a mark-paid refused by a closed period", async () => {
+    mockMarkPaid.mockImplementation((_id, opts) =>
+      opts.onError({
+        response: { status: 409, data: { code: "period_locked" } },
+      }),
+    );
+    const onClose = jest.fn();
+    renderDrawer({ onClose });
+    fireEvent.click(
+      screen.getByRole("button", { name: "payrollDetail.actions.markPaid" }),
+    );
+    const dialog = screen.getByTestId("payroll-confirm-modal");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "payrollDetail.actions.markPaid" }),
+    );
+    expect(toast.error).toHaveBeenCalledWith("periodLock.lockedToast");
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

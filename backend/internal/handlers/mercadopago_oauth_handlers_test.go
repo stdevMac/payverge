@@ -906,3 +906,21 @@ func TestMercadoPagoOAuthCallback_UnknownBusinessRedirectsHome(t *testing.T) {
 	assert.Empty(t, loc.Query().Get("tab"))
 	assert.Equal(t, "state", loc.Query().Get("reason"))
 }
+
+// A refusal carries the state but no code: the owner returns to the dashboard
+// that started it.
+func TestMercadoPagoOAuthCallback_DenialReturnsToTheDashboard(t *testing.T) {
+	h := NewMercadoPagoOAuthHandlers(nil, &mercadopago.OAuthClient{ClientID: "id", ClientSecret: "secret"})
+	h.frontendBase = func() string { return "https://app.payverge.io" }
+	h.stateStore.Put("denied-state", mpOAuthState{businessID: 42, expiresAt: time.Now().Add(time.Minute)})
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/callback?error=access_denied&state=denied-state", nil)
+	h.HandleOAuthCallback(c)
+
+	loc, err := url.Parse(w.Header().Get("Location"))
+	require.NoError(t, err)
+	assert.Equal(t, "/business/42/dashboard", loc.Path)
+	assert.Equal(t, "missing", loc.Query().Get("reason"))
+}

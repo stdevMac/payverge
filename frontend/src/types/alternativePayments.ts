@@ -1,3 +1,5 @@
+import { wholeCents } from "@/types/money";
+
 export enum PaymentMethod {
   CRYPTO = 0,
   CASH = 1,
@@ -16,11 +18,11 @@ export function asMoneyString(amount: number | string): MoneyString {
       throw new Error("Dollar amount must be finite");
     }
 
-    const cents = Math.round(amount * 100);
-    if (!Number.isSafeInteger(cents)) {
+    if (!Number.isSafeInteger(Math.round(amount * 100))) {
       throw new Error("Dollar amount is too large");
     }
-    if (Math.abs(amount * 100 - cents) > Number.EPSILON * 100) {
+    const cents = wholeCents(amount);
+    if (cents === null) {
       throw new Error("Dollar amounts must use cents precision");
     }
     if (cents <= 0) {
@@ -125,7 +127,10 @@ export interface AlternativePaymentRequest {
 export interface AlternativePaymentResponse {
   success: boolean;
   transactionHash?: string;
+  /** English. Show operators a translation of `error` instead. */
   message: string;
+  /** The caught API error when `success` is false. */
+  error?: unknown;
   paymentBreakdown: BillPaymentBreakdown;
 }
 

@@ -19,25 +19,27 @@ func TestPayPalGenericPaymentMethodsRequireSupportedEntryPoints(t *testing.T) {
 	require.Contains(t, err.Error(), "plugin service not configured")
 }
 
-func TestPayPalValidateConfigRequiresExplicitPublicBaseURL(t *testing.T) {
+func TestPayPalValidateConfigDoesNotNeedCallbackURLs(t *testing.T) {
 	plugin := &PayPalPlugin{}
-
-	err := plugin.ValidateConfig(map[string]interface{}{
-		"client_id":     "client-id-12345678901234567890",
-		"client_secret": "client-secret-12345678901234567890",
-		"webhook_id":    "WH123456789",
-		"environment":   "sandbox",
-	})
-
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "base_url is required")
 
 	require.NoError(t, plugin.ValidateConfig(map[string]interface{}{
 		"client_id":     "client-id-12345678901234567890",
 		"client_secret": "client-secret-12345678901234567890",
 		"webhook_id":    "WH123456789",
 		"environment":   "sandbox",
+	}))
+	for _, field := range []string{"base_url", "return_url", "cancel_url"} {
+		require.NotContains(t, plugin.GetConfigSchema(), `"`+field+`"`)
+	}
+
+	// Configs saved before these fields were dropped stay valid.
+	require.NoError(t, plugin.ValidateConfig(map[string]interface{}{
+		"client_id":     "client-id-12345678901234567890",
+		"client_secret": "client-secret-12345678901234567890",
+		"webhook_id":    "WH123456789",
+		"environment":   "sandbox",
 		"base_url":      "https://api.staging.example",
+		"return_url":    "https://old.example/ok",
 	}))
 }
 

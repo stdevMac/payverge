@@ -53,6 +53,21 @@ export function centsToDollars(c: Cents): Dollars {
 }
 
 /**
+ * Integer cents of a dollar amount, or null when it carries a real fraction of
+ * a cent. Most cent values have no exact float form (19.81 * 100 is
+ * 1980.9999999999998), and subtracting large ones adds more noise, so anything
+ * within a ten-thousandth of a cent is the cent. The relative term covers
+ * amounts so large that their float spacing is wider than that.
+ */
+export function wholeCents(value: number): Cents | null {
+  if (!Number.isFinite(value)) return null;
+  const scaled = value * 100;
+  const cents = Math.round(scaled);
+  const noise = Math.max(1e-4, Math.abs(scaled) * Number.EPSILON * 4);
+  return Math.abs(scaled - cents) <= noise ? (cents as Cents) : null;
+}
+
+/**
  * Format a Dollars amount for display: `$45.50`, `$1,234.00`, etc.
  * Defaults to USD / en-US; pass `locale` / `currency` to override.
  */

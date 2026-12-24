@@ -88,6 +88,26 @@ func CreateOffer(offer *Offer) error {
 	return db.Create(offer).Error
 }
 
+// OfferCodeTaken reports whether another offer of the business, active or not,
+// already uses code. Codes match the way pricing matches them: trimmed and
+// case-insensitive, so "VIP20" and "vip20" cannot both discount one order.
+// exceptOfferID is the offer being edited, or 0 for a new one.
+func OfferCodeTaken(businessID uint, code string, exceptOfferID uint) (bool, error) {
+	var codes []string
+	if err := db.Model(&Offer{}).
+		Where("business_id = ? AND id <> ? AND code IS NOT NULL", businessID, exceptOfferID).
+		Pluck("code", &codes).Error; err != nil {
+		return false, err
+	}
+	code = strings.TrimSpace(code)
+	for _, other := range codes {
+		if strings.EqualFold(strings.TrimSpace(other), code) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // GetOffersByBusinessID retrieves all offers for a business
 func GetOffersByBusinessID(businessID uint) ([]Offer, error) {
 	var offers []Offer
@@ -113,8 +133,8 @@ func GetActiveOffersByBusinessIDAt(businessID uint, at time.Time, timezone strin
 		"business_id = ? AND is_active = ? AND (start_date IS NULL OR start_date <= ?) AND (end_date IS NULL OR end_date >= ?)",
 		businessID,
 		true,
-		reference,
-		reference,
+		reference.UTC(),
+		reference.UTC(),
 	).Find(&offers).Error
 	if err != nil {
 		return nil, err

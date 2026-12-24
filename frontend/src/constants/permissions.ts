@@ -202,6 +202,27 @@ export const ALL_PERMISSIONS = [
   "poll:manage",
 ] as const;
 
+const STAFF_ROLE_RANK: Record<string, number> = {
+  kitchen: 1,
+  host: 2,
+  server: 3,
+  manager: 4,
+};
+
+/**
+ * Mirrors CanManageRole in rbac.go: staff may only act on people strictly below
+ * their own role. Owners are not staff and outrank everyone.
+ */
+export function outranksRole(
+  actorRole: string | undefined | null,
+  targetRole: string,
+): boolean {
+  return (
+    (STAFF_ROLE_RANK[actorRole ?? ""] ?? 0) >
+    (STAFF_ROLE_RANK[targetRole] ?? Infinity)
+  );
+}
+
 export function hasPerm(
   perms: readonly string[] | undefined | null,
   p: string,

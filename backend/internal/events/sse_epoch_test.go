@@ -48,18 +48,17 @@ func TestParseResumeTokenSplitsEpochAndSeq(t *testing.T) {
 	assert.Equal(t, uint64(0), seq)
 }
 
-// resumeFromNow returns a resume token at the current live head for the given
-// epoch, so any events published AFTER this call replay on resume. It bumps the
-// global hub sequence via a throwaway publish on a sentinel business (the seq is
-// never 0 — that value is the fresh-connection sentinel and cannot be resumed
-// from) and reads its assigned id. The singleton hub accumulates events across
-// tests, so anchoring on "now" is the only stable way to isolate a test's own
-// events from prior-test noise on the same business id.
-func resumeFromNow(t *testing.T, epoch string) string {
+// resumeFromNow returns a resume token at the business's current live head for
+// the given epoch, so any events published AFTER this call replay on resume.
+// Sequence numbers are per business, so the throwaway publish that moves the
+// head must be on the tested business (the seq is never 0: that value is the
+// fresh-connection sentinel and cannot be resumed from). The singleton hub
+// accumulates events across tests, so anchoring on "now" is the only stable way
+// to isolate a test's own events from prior-test noise on the same business id.
+func resumeFromNow(t *testing.T, epoch string, businessID uint) string {
 	t.Helper()
-	const sentinelBiz = uint(990001)
-	GetHub().Publish(BusinessEvent{BusinessID: sentinelBiz, Type: "order.updated", Timestamp: time.Now()})
-	buf := GetHub().ReplayAfter(sentinelBiz, 0)
+	GetHub().Publish(BusinessEvent{BusinessID: businessID, Type: "test.head", Timestamp: time.Now()})
+	buf := GetHub().ReplayAfter(businessID, 0)
 	require.NotEmpty(t, buf)
 	return epoch + ":" + strconv.FormatUint(buf[len(buf)-1].ID, 10)
 }
@@ -68,7 +67,7 @@ func TestHubIDsCarryEpochPrefix(t *testing.T) {
 	setupSSEHandlerTestDB(t)
 	business := createSSETestBusiness(t)
 
-	resume := resumeFromNow(t, GetHub().Epoch())
+	resume := resumeFromNow(t, GetHub().Epoch(), business.ID)
 	GetHub().Publish(BusinessEvent{BusinessID: business.ID, Type: "order.updated", Timestamp: time.Now()})
 
 	body := serveSSEWithResume(t, business.ID, resume)
@@ -123,7 +122,7 @@ func TestSSEHandlerScopedResumeStillReplaysMissedEvents(t *testing.T) {
 		return checkerWithPermissions(hostPerms), false
 	})
 
-	resume := resumeFromNow(t, GetHub().Epoch())
+	resume := resumeFromNow(t, GetHub().Epoch(), business.ID)
 	GetHub().Publish(BusinessEvent{BusinessID: business.ID, Type: "order.updated", Timestamp: time.Now()})
 
 	body := serveSSEWithResume(t, business.ID, resume)
@@ -135,7 +134,7 @@ func TestSSEHandlerSameEpochWithinRingReplaysNoReset(t *testing.T) {
 	setupSSEHandlerTestDB(t)
 	business := createSSETestBusiness(t)
 
-	resume := resumeFromNow(t, GetHub().Epoch())
+	resume := resumeFromNow(t, GetHub().Epoch(), business.ID)
 	GetHub().Publish(BusinessEvent{BusinessID: business.ID, Type: "order.updated", Timestamp: time.Now()})
 	GetHub().Publish(BusinessEvent{BusinessID: business.ID, Type: "bill.updated", Timestamp: time.Now()})
 

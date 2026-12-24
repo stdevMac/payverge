@@ -810,7 +810,7 @@ describe("usePostComposer", () => {
     });
     (renderer.loadOptionalImage as jest.Mock).mockImplementation(
       async (url: string) => {
-        if (String(url).startsWith("/api/marketing-media")) {
+        if (url === providerUrl) {
           return {
             naturalWidth: 900,
             naturalHeight: 1125,
@@ -834,9 +834,7 @@ describe("usePostComposer", () => {
       await result.current.regeneratePhoto();
     });
     expect(result.current.workingCreative.imageSource).toBe("generated");
-    expect(result.current.photoUrl.startsWith("/api/marketing-media")).toBe(
-      true,
-    );
+    expect(result.current.photoUrl).toBe(providerUrl);
 
     unmount();
     (api.generateMarketingCaption as jest.Mock).mockReturnValue(

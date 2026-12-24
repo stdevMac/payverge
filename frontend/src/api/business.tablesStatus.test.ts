@@ -29,6 +29,7 @@ describe("getTablesWithStatus null arrays", () => {
 
     expect(axiosInstance.get).toHaveBeenCalledWith(
       "/inside/businesses/9/tables/status",
+      undefined,
     );
     expect(result.tables[0].active_bills).toEqual([]);
     expect(result.tables[0].reservations).toEqual([]);

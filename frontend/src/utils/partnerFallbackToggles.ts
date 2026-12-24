@@ -1,3 +1,15 @@
+const hasActiveZone = (zones: unknown): boolean =>
+  Array.isArray(zones) &&
+  zones.some((zone: { is_active?: boolean } | null) => zone?.is_active === true);
+
+/** Mirrors the backend rule: a name plus an http(s) URL. */
+const hasUsablePartnerLink = (links: unknown): boolean =>
+  Array.isArray(links) &&
+  links.some(
+    (link: { name?: string; url?: string } | null) =>
+      Boolean(link?.name?.trim()) && /^https?:\/\/\S/i.test(link?.url?.trim() ?? ""),
+  );
+
 export const buildDeliveryToggleSettings = <
   TSettings extends Record<string, unknown>,
 >(
@@ -26,14 +38,16 @@ export const buildDeliveryToggleSettings = <
       in_house_delivery_enabled: false,
     };
   }
-  // Enable: only flip the master flag. Sub-flags (third_party_enabled,
-  // in_house_delivery_enabled) reflect what the merchant has actually
-  // configured and should not be forced on by the toggle. Server allows
-  // delivery_enabled=true with no fulfillment route as a setup-in-progress
-  // state; partners or zones can be added through the editor afterward.
+  // Enable: disabling cleared the sub-flags, so derive them again from what the
+  // merchant has configured. Sending the stored values back would leave delivery
+  // "on" with nothing for guests to order through. The server rejects a flag with
+  // nothing behind it, and allows delivery_enabled=true with neither as a
+  // setup-in-progress state.
   return {
     ...(rest as TSettings),
     delivery_enabled: true,
+    in_house_delivery_enabled: hasActiveZone(rest.zones),
+    third_party_enabled: hasUsablePartnerLink(rest.external_partner_links),
   };
 };
 

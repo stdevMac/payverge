@@ -23,9 +23,9 @@ func TestVerifyKioskPin_CorrectClearsThrottle(t *testing.T) {
 
 	staff := seedStaffWithPin(t, db, "123456")
 	principal := managerPinPrincipal(staff.ID)
-	require.NoError(t, th.Record(principal, kioskPinThrottleKind))
+	failPinAttempt(t, th, principal, kioskPinThrottleKind)
 
-	_, err := VerifyKioskPin(staff.ID, "123456")
+	_, err := VerifyKioskPin(t.Context(), staff.ID, "123456")
 	require.NoError(t, err)
 
 	locked, _, lerr := th.IsLocked(principal, kioskPinThrottleKind)
@@ -34,7 +34,7 @@ func TestVerifyKioskPin_CorrectClearsThrottle(t *testing.T) {
 }
 
 // TestVerifyKioskPin_WrongPinRecordsAndLocks: MaxAttempts wrong PINs flip the
-// kiosk lockout, proving Record runs on the wrong-PIN path.
+// kiosk lockout, proving failures count on the wrong-PIN path.
 func TestVerifyKioskPin_WrongPinRecordsAndLocks(t *testing.T) {
 	db := setupPinThrottleTestDB(t)
 	th := auththrottle.New(db, auththrottle.Config{MaxAttempts: 3})
@@ -43,7 +43,7 @@ func TestVerifyKioskPin_WrongPinRecordsAndLocks(t *testing.T) {
 
 	staff := seedStaffWithPin(t, db, "123456")
 	for i := 0; i < 3; i++ {
-		_, err := VerifyKioskPin(staff.ID, "000000")
+		_, err := VerifyKioskPin(t.Context(), staff.ID, "000000")
 		require.ErrorIs(t, err, database.ErrPinInvalid)
 	}
 	locked, _, err := th.IsLocked(managerPinPrincipal(staff.ID), kioskPinThrottleKind)
@@ -51,7 +51,7 @@ func TestVerifyKioskPin_WrongPinRecordsAndLocks(t *testing.T) {
 	assert.True(t, locked, "wrong PINs must accumulate a kiosk lockout")
 
 	// Even the correct PIN is now refused while locked.
-	_, err = VerifyKioskPin(staff.ID, "123456")
+	_, err = VerifyKioskPin(t.Context(), staff.ID, "123456")
 	require.ErrorIs(t, err, ErrKioskPinLocked)
 }
 
@@ -69,7 +69,7 @@ func TestVerifyKioskPin_KindIsolatedFromManagerPin(t *testing.T) {
 
 	// Exhaust the KIOSK counter.
 	for i := 0; i < 3; i++ {
-		_, _ = VerifyKioskPin(staff.ID, "000000")
+		_, _ = VerifyKioskPin(t.Context(), staff.ID, "000000")
 	}
 	kioskLocked, _, err := th.IsLocked(principal, kioskPinThrottleKind)
 	require.NoError(t, err)
@@ -95,7 +95,7 @@ func TestVerifyKioskPin_NoPinSet(t *testing.T) {
 	}
 	require.NoError(t, database.GetDB().Create(staff).Error)
 
-	_, err := VerifyKioskPin(staff.ID, "123456")
+	_, err := VerifyKioskPin(t.Context(), staff.ID, "123456")
 	require.ErrorIs(t, err, database.ErrPinNotSet)
 
 	locked, _, lerr := th.IsLocked(managerPinPrincipal(staff.ID), kioskPinThrottleKind)
@@ -116,11 +116,11 @@ func TestVerifyKioskPin_FailsClosedOnBrokenBackend(t *testing.T) {
 	brokenSQL, err := brokenDB.DB()
 	require.NoError(t, err)
 	brokenSQL.SetMaxOpenConns(1)
-	// Intentionally NOT migrating AuthAttempt so IsLocked's SELECT errors.
+	// Intentionally NOT migrating AuthAttempt so counting an attempt errors.
 	SetManagerPinThrottle(auththrottle.New(brokenDB, auththrottle.Config{MaxAttempts: 3}))
 	t.Cleanup(func() { SetManagerPinThrottle(nil) })
 
-	_, verr := VerifyKioskPin(staff.ID, "123456") // correct PIN — still denied
+	_, verr := VerifyKioskPin(t.Context(), staff.ID, "123456") // correct PIN — still denied
 	require.ErrorIs(t, verr, ErrKioskPinLocked)
 }
 
@@ -131,8 +131,8 @@ func TestVerifyKioskPin_NilThrottleStillVerifies(t *testing.T) {
 	SetManagerPinThrottle(nil)
 	staff := seedStaffWithPin(t, db, "123456")
 
-	_, err := VerifyKioskPin(staff.ID, "123456")
+	_, err := VerifyKioskPin(t.Context(), staff.ID, "123456")
 	require.NoError(t, err)
-	_, err = VerifyKioskPin(staff.ID, "000000")
+	_, err = VerifyKioskPin(t.Context(), staff.ID, "000000")
 	require.ErrorIs(t, err, database.ErrPinInvalid)
 }

@@ -51,6 +51,11 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   getTranslation: (key: string) => key,
 }));
 
+let mockAiOff = false;
+jest.mock("@/hooks/useInstance", () => ({
+  useInstance: () => ({ isOff: (f: string) => f === "ai" && mockAiOff }),
+}));
+
 jest.mock("../ImageUpload", () => ({
   __esModule: true,
   default: () => null,
@@ -71,6 +76,7 @@ const bundle = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockAiOff = false;
   mockGetBundles.mockResolvedValue([bundle]);
   mockGetMenu.mockResolvedValue({ categories: [] });
   mockGetBusiness.mockResolvedValue({ default_currency: "USD" });
@@ -142,4 +148,40 @@ it("shows an error toast and keeps the modal open when delete fails (F20b)", asy
       "businessDashboard.dashboard.menuBuilder.bundlesManager.messages.deleteError",
     ),
   );
+});
+
+it("offers image generation only when the instance has a model", async () => {
+  const open = async () =>
+    fireEvent.click((await screen.findAllByText("businessDashboard.dashboard.menuBuilder.bundlesManager.createButton"))[0]);
+
+  const withAi = render(<BundlesManager businessId={1} />);
+  await open();
+  expect(await screen.findByText("businessDashboard.dashboard.menuBuilder.bundlesManager.form.generateImage")).toBeInTheDocument();
+  withAi.unmount();
+
+  mockAiOff = true;
+  render(<BundlesManager businessId={1} />);
+  await open();
+  await screen.findByText("businessDashboard.dashboard.menuBuilder.bundlesManager.buttons.create");
+  expect(screen.queryByText("businessDashboard.dashboard.menuBuilder.bundlesManager.form.generateImage")).not.toBeInTheDocument();
+});
+
+it("shows an error with retry, not the empty state, when bundles fail to load", async () => {
+  mockGetBundles.mockRejectedValueOnce(new Error("down"));
+  render(<BundlesManager businessId={1} />);
+
+  expect(await screen.findByTestId("bundles-load-failed")).toBeInTheDocument();
+  fireEvent.click(
+    screen.getByText("businessDashboard.dashboard.menuBuilder.retryLoad"),
+  );
+  expect(await screen.findByText("Combo A")).toBeInTheDocument();
+});
+
+it("is read-only without menu:write", async () => {
+  const NS = "businessDashboard.dashboard.menuBuilder.bundlesManager";
+  render(<BundlesManager businessId={1} canWrite={false} />);
+  expect(await screen.findByText("Combo A")).toBeInTheDocument();
+  expect(screen.queryByText(`${NS}.createButton`)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(`${NS}.aria.edit`)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(`${NS}.aria.delete`)).not.toBeInTheDocument();
 });

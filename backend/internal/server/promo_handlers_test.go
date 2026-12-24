@@ -241,3 +241,19 @@ func TestValidatePromo_SuspendedBusinessIsUnavailable(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, "business_unavailable", resp["code"])
 }
+
+// Pricing ignores a coded offer outside its hours, so validation must too.
+func TestValidatePromo_OutsideWeeklyWindowReturns404(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupPromoHandlerTestDB(t)
+	code := "LUNCH"
+	_, _, offer := seedPromoFixture(t, "TBL-WINDOW", &code, true, nil, nil)
+	require.NoError(t, database.GetDB().Model(offer).Updates(map[string]any{"start_minute": 720, "end_minute": 900}).Error)
+	t.Cleanup(database.ResetScheduleNow)
+
+	database.SetScheduleNow(func() time.Time { return time.Date(2026, 6, 1, 18, 0, 0, 0, time.UTC) })
+	require.Equal(t, http.StatusNotFound, postPromo(t, newPromoRouter(), "TBL-WINDOW", code).Code)
+
+	database.SetScheduleNow(func() time.Time { return time.Date(2026, 6, 1, 13, 0, 0, 0, time.UTC) })
+	require.Equal(t, http.StatusOK, postPromo(t, newPromoRouter(), "TBL-WINDOW", code).Code)
+}

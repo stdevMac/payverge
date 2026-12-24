@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/events"
 	"github.com/stdevmac/payverge/backend/internal/plugins"
 )
 
@@ -233,4 +234,87 @@ func TestHandlePaymentWebhook_BreakdownMismatch_RefundFailureRetries(t *testing.
 func TestUnsettleablePluginCaptureError_IncludesBreakdownMismatch(t *testing.T) {
 	assert.True(t, unsettleablePluginCaptureError(errPluginPaymentBreakdownMismatch),
 		"breakdown mismatch must be treated as an unsettleable capture (auto-refund)")
+}
+
+// setupOldFractionalBill makes the checkout fixture a CLP bill opened before tax
+// and service were rounded for whole-unit currencies: it owes CLP 1190.50.
+func setupOldFractionalBill(t *testing.T) (*database.Business, *database.Bill, string) {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	business, bill, pluginName := setupPluginCheckoutAccessDB(t, nil)
+	require.NoError(t, database.GetDB().AutoMigrate(&database.BillHistoryEvent{}, &database.BillSplitShare{}))
+	setBusinessCurrency(t, business.ID, "CLP", 119050)
+	require.NoError(t, database.GetDB().Model(&database.Bill{}).Where("id = ?", bill.ID).
+		Updates(map[string]interface{}{"subtotal": 100000, "tax_amount": 19050}).Error)
+	return business, bill, pluginName
+}
+
+// Paying an old fractional bill in full online rounds it instead of 422, and
+// open operator and guest screens hear about the new total.
+func TestCreatePluginPayment_WholeUnitCurrency_OldFractionalBillIsRounded(t *testing.T) {
+	business, bill, pluginName := setupOldFractionalBill(t)
+	ch, _, cancel := events.GetHub().SubscribeWithReplayTopic(business.ID, 0)
+	defer cancel()
+	tableCh, cancelTable, err := events.GetTableHub().Subscribe(bill.TableID, business.ID, "192.0.2.1")
+	require.NoError(t, err)
+	defer cancelTable()
+
+	w, mock := driveCreatePluginPayment(t, bill.PublicToken, pluginName, 1190.5, 0, nil)
+
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	assert.Equal(t, bill.ID, mock.lastBillID)
+	var stored database.Bill
+	require.NoError(t, database.GetDB().First(&stored, bill.ID).Error)
+	assert.EqualValues(t, 19100, stored.TaxAmount)
+	assert.EqualValues(t, 119100, stored.TotalAmount)
+	var tracker database.AlternativePayment
+	require.NoError(t, database.GetDB().Where("bill_id = ?", bill.ID).First(&tracker).Error)
+	assert.EqualValues(t, 119100, tracker.Amount)
+	types, _ := collectHubEventTypes(ch, 250*time.Millisecond)
+	assert.Contains(t, types, "bill.updated")
+	select {
+	case <-tableCh:
+	case <-time.After(time.Second):
+		t.Fatal("the guest table stream was not told about the new total")
+	}
+}
+
+// A checkout that is refused, or that pays only a split share, must not rewrite
+// the bill.
+func TestCreatePluginPayment_WholeUnitCurrency_RefusedOrSplitCheckoutLeavesBill(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		tip      float64
+		metadata map[string]interface{}
+		prepare  func(t *testing.T, business *database.Business)
+		status   int
+	}{
+		{name: "fractional tip", tip: 10.5, status: http.StatusUnprocessableEntity},
+		{name: "split share", metadata: map[string]interface{}{"split_share_id": 999}, status: http.StatusConflict},
+		{name: "plugin not enabled for the venue", status: http.StatusBadRequest, prepare: func(t *testing.T, business *database.Business) {
+			require.NoError(t, database.GetDB().Model(&database.BusinessPlugin{}).Where("business_id = ?", business.ID).Update("is_enabled", false).Error)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			business, bill, pluginName := setupOldFractionalBill(t)
+			if tc.prepare != nil {
+				tc.prepare(t, business)
+			}
+			ch, _, cancel := events.GetHub().SubscribeWithReplayTopic(business.ID, 0)
+			defer cancel()
+
+			w, mock := driveCreatePluginPayment(t, bill.PublicToken, pluginName, 1190.5, tc.tip, tc.metadata)
+
+			assert.Equal(t, tc.status, w.Code, w.Body.String())
+			assert.Zero(t, mock.lastBillID)
+			var stored database.Bill
+			require.NoError(t, database.GetDB().First(&stored, bill.ID).Error)
+			assert.EqualValues(t, 119050, stored.TotalAmount)
+			var history int64
+			require.NoError(t, database.GetDB().Model(&database.BillHistoryEvent{}).Count(&history).Error)
+			assert.Zero(t, history)
+			types, _ := collectHubEventTypes(ch, 100*time.Millisecond)
+			assert.NotContains(t, types, "bill.updated")
+		})
+	}
 }

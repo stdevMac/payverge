@@ -5,6 +5,7 @@ import { Button, Chip } from "@nextui-org/react";
 import { CalendarClock, ArrowLeftRight, Inbox } from "lucide-react";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SkeletonCard } from "@/components/ui/skeletons";
+import StaffLoadError from "./StaffLoadError";
 import type {
   OpenCoverage,
   MyCoverage,
@@ -53,6 +54,10 @@ export interface CoverageBoardProps {
   open: OpenCoverage | null;
   mine: MyCoverage | null;
   loading: boolean;
+  /** Set when a list failed to load and there is nothing cached to show. */
+  error?: boolean;
+  retrying?: boolean;
+  onRetry?: () => void;
   /** Disables the single row whose claim/accept mutation is in flight. */
   busyId: number | null;
   /** Row key ("sw-{id}"/"cl-{id}") whose cancel mutation is in flight, or null. */
@@ -96,6 +101,9 @@ export default function CoverageBoard({
   open,
   mine,
   loading,
+  error = false,
+  retrying = false,
+  onRetry,
   busyId,
   cancelBusyKey,
   onClaim,
@@ -105,6 +113,10 @@ export default function CoverageBoard({
   formatRange,
   labels,
 }: CoverageBoardProps) {
+  if (error && onRetry) {
+    return <StaffLoadError onRetry={onRetry} retrying={retrying} />;
+  }
+
   if (loading || !open || !mine) {
     return (
       <div

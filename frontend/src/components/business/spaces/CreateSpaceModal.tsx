@@ -9,9 +9,9 @@ import {
   ModalFooter,
   Button,
   Input,
-  Select,
   SelectItem,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { Pencil, Smartphone } from "lucide-react";
 import {
   useSimpleLocale,
@@ -160,7 +160,7 @@ export default function CreateSpaceModal({
                         "border-warm-200 data-[hover=true]:border-brand/40",
                     }}
                   />
-                  <Select
+                  <LabelledSelect
                     label={t("create.typeLabel")}
                     selectedKeys={[spaceType]}
                     onSelectionChange={(keys) => {
@@ -180,7 +180,7 @@ export default function CreateSpaceModal({
                     {(item) => (
                       <SelectItem key={item.key}>{item.label}</SelectItem>
                     )}
-                  </Select>
+                  </LabelledSelect>
                   <Input
                     type="number"
                     label={t("create.floorLabel")}
@@ -196,7 +196,7 @@ export default function CreateSpaceModal({
                         "border-warm-200 data-[hover=true]:border-brand/40",
                     }}
                   />
-                  <Select
+                  <LabelledSelect
                     label={t("create.unitLabel")}
                     selectedKeys={[unit]}
                     onSelectionChange={(keys) => {
@@ -218,7 +218,7 @@ export default function CreateSpaceModal({
                     {(item) => (
                       <SelectItem key={item.key}>{item.label}</SelectItem>
                     )}
-                  </Select>
+                  </LabelledSelect>
                 </div>
               ) : (
                 <div

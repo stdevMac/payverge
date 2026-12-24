@@ -1,9 +1,12 @@
 package server
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"time"
 
+	"github.com/stdevmac/payverge/backend/internal/auththrottle"
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/logger"
 )
@@ -21,6 +24,10 @@ const kioskPinThrottleKind = "kiosk_pin"
 // unthrottled PIN oracle.
 var ErrKioskPinLocked = errors.New("kiosk pin locked")
 
+// errPinCheckUnavailable is the ErrKioskPinLocked returned when the attempt
+// could not be counted, for callers that word the two cases differently.
+var errPinCheckUnavailable = fmt.Errorf("%w: attempt could not be counted", ErrKioskPinLocked)
+
 // VerifyKioskPin verifies a shared-terminal clock-in PIN for one staffer,
 // reusing the manager-PIN throttle instance under the distinct kiosk kind.
 //
@@ -33,37 +40,33 @@ var ErrKioskPinLocked = errors.New("kiosk pin locked")
 //
 // The caller MUST tenant-scope the staffer (business + active) BEFORE calling
 // this — database.VerifyStaffPin does not check business_id.
-func VerifyKioskPin(staffID uint, pin string) (retryAt time.Time, err error) {
-	principal := managerPinPrincipal(staffID)
+func VerifyKioskPin(ctx context.Context, staffID uint, pin string) (retryAt time.Time, err error) {
+	return verifyThrottledPin(ctx, staffID, pin, kioskPinThrottleKind)
+}
 
-	if managerPinThrottle != nil {
-		locked, until, lerr := managerPinThrottle.IsLocked(principal, kioskPinThrottleKind)
-		if lerr != nil {
-			// Fail CLOSED: the lockout backend is unavailable, so deny rather
-			// than let the terminal brute-force PINs unthrottled.
-			logger.Logger.Errorf("[KioskPin] throttle backend error for %s; failing closed: %v", principal, lerr)
-			return time.Time{}, ErrKioskPinLocked
-		}
-		if locked {
-			return until, ErrKioskPinLocked
-		}
-	}
+// verifyThrottledPin checks a PIN against the lockout counter of one kind.
+// Guesses at one staffer's PIN take turns, so sending them together does not
+// get past the lockout. Only a genuine wrong PIN counts toward it.
+func verifyThrottledPin(ctx context.Context, staffID uint, pin, kind string) (retryAt time.Time, err error) {
+	return pinThrottleResult(staffID, kind, managerPinThrottle.Attempt(
+		ctx, managerPinPrincipal(staffID), kind, database.ErrPinInvalid,
+		func() error { return database.VerifyStaffPin(staffID, pin) },
+	))
+}
 
-	if verr := database.VerifyStaffPin(staffID, pin); verr != nil {
-		// Only a genuine wrong-PIN counts toward the brute-force lockout.
-		// ErrPinNotSet / DB faults are surfaced without inflating the counter.
-		if errors.Is(verr, database.ErrPinInvalid) && managerPinThrottle != nil {
-			if rerr := managerPinThrottle.Record(principal, kioskPinThrottleKind); rerr != nil {
-				logger.Logger.Errorf("[KioskPin] failed to record attempt for %s: %v", principal, rerr)
-			}
+// pinThrottleResult turns the throttle's own errors into ErrKioskPinLocked and
+// passes every other result through. It fails CLOSED: when the lockout backend
+// is unavailable the PIN counts as locked rather than unthrottled.
+func pinThrottleResult(staffID uint, kind string, err error) (retryAt time.Time, _ error) {
+	var locked *auththrottle.LockedError
+	switch {
+	case errors.As(err, &locked):
+		return locked.Until, ErrKioskPinLocked
+	case errors.Is(err, auththrottle.ErrUnavailable):
+		if !errors.Is(err, context.Canceled) {
+			logger.Logger.Errorf("[StaffPin] %s throttle backend error for %s; failing closed: %v", kind, managerPinPrincipal(staffID), err)
 		}
-		return time.Time{}, verr
+		return time.Time{}, errPinCheckUnavailable
 	}
-
-	if managerPinThrottle != nil {
-		if cerr := managerPinThrottle.Clear(principal, kioskPinThrottleKind); cerr != nil {
-			logger.Logger.Errorf("[KioskPin] failed to clear throttle for %s: %v", principal, cerr)
-		}
-	}
-	return time.Time{}, nil
+	return time.Time{}, err
 }

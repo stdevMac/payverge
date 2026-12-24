@@ -1,5 +1,6 @@
 /** Claim-specific release probes that need the full API stack (root docker-compose.yml). */
 import { expect, test, type APIRequestContext } from "@playwright/test";
+import { registerVerifiedOwner } from "../helpers/release-owner";
 
 const API_BASE =
   process.env.PLAYWRIGHT_API_BASE || "http://localhost:8080/api/v1";
@@ -13,15 +14,11 @@ test.describe.serial("Verified advertised outcomes", () => {
     api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
     const stamp = Date.now();
     const email = `advertised-${stamp}@payverge.test`;
-    const register = await api.post(`${API_BASE}/auth/register`, {
-      data: {
-        email,
-        password: "E2e!Advertised-42",
-        name: "Advertised Contract Owner",
-      },
+    token = await registerVerifiedOwner(api, {
+      email,
+      password: "E2e!Advertised-42",
+      name: "Advertised Contract Owner",
     });
-    expect(register.status(), await register.text()).toBe(201);
-    token = String((await register.json()).token);
     customUrl = `advertised-${stamp}`;
     const business = await api.post(`${API_BASE}/inside/businesses`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -80,7 +77,7 @@ test.describe.serial("Verified advertised outcomes", () => {
   test("[claim:security-tls-in-transit] release edge serves the privacy page over TLS", async ({
     page,
   }) => {
-    await page.goto("/privacy", { waitUntil: "domcontentloaded" });
+    await page.goto("/privacy-policy", { waitUntil: "domcontentloaded" });
     expect(new URL(page.url()).protocol).toBe("https:");
     await expect(page.locator("body")).toContainText(/security/i);
   });

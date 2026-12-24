@@ -1,4 +1,6 @@
 /** @jest-environment jsdom */
+// West of UTC, where a UTC-midnight birthday is still the day before.
+process.env.TZ = "America/New_York";
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import CustomerProfile from "./CustomerProfile";
@@ -24,6 +26,7 @@ jest.mock("@/api/currency", () => ({
 }));
 
 const mockRefreshCustomer = jest.fn();
+const mockLogout = jest.fn();
 // Stable identity so CustomerProfile's [customer] effect doesn't re-fire every
 // render (which would loop setFormData -> "Maximum update depth exceeded").
 const mockCustomer = {
@@ -39,6 +42,7 @@ jest.mock("@/contexts/CustomerAuthContext", () => ({
     customer: mockCustomer,
     loading: false,
     refreshCustomer: mockRefreshCustomer,
+    logout: mockLogout,
   }),
 }));
 
@@ -123,6 +127,23 @@ describe("CustomerProfile silent-failure handling", () => {
     fireEvent.click(buttons[1]);
   }
 
+  it("signs the guest out and returns them to their table", async () => {
+    mockLogout.mockResolvedValue(undefined);
+    render(<CustomerProfile signOutPath="/t/T1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "signOut" }));
+    await waitFor(() => expect(mockLogout).toHaveBeenCalledWith("/t/T1"));
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("tells the guest when signing out failed", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    mockLogout.mockRejectedValue(new Error("offline"));
+    render(<CustomerProfile signOutPath="/t/T1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "signOut" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(screen.getByRole("button", { name: "signOut" })).toBeEnabled();
+  });
+
   it("shows an error toast and keeps edit mode open when profile save fails", async () => {
     (crmAPI.updateProfile as jest.Mock).mockRejectedValue(new Error("400"));
 
@@ -192,5 +213,60 @@ describe("CustomerProfile multi-currency spend total localization", () => {
     render(<CustomerProfile />);
 
     expect(await screen.findByText("2,734")).toBeInTheDocument();
+  });
+});
+
+describe("CustomerProfile birthday is a calendar date", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockProfileLocale = "en";
+    mockCustomer.birthday = "1990-05-12T00:00:00Z";
+    (crmAPI.getBusinesses as jest.Mock).mockResolvedValue([]);
+  });
+  afterEach(() => {
+    mockCustomer.birthday = "";
+  });
+
+  // The runner's own timezone applies: run with TZ=America/Buenos_Aires to see
+  // the stored day differ from the local one.
+  it("shows and re-saves the stored day in any timezone", async () => {
+    (crmAPI.updateProfile as jest.Mock).mockResolvedValue({});
+
+    render(<CustomerProfile />);
+    expect(await screen.findByText("5/12/1990")).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole("button")[1]);
+    expect(screen.getByLabelText("birthday")).toHaveValue("1990-05-12");
+    fireEvent.change(screen.getByLabelText("phone"), {
+      target: { value: "555" },
+    });
+    fireEvent.click(screen.getByText("saveChanges"));
+    await waitFor(() =>
+      expect(crmAPI.updateProfile).toHaveBeenCalledWith({
+        name: "Ada",
+        phone: "555",
+        birthday: "1990-05-12",
+      }),
+    );
+  });
+
+  it("formats dates and points in the diner's selected locale", async () => {
+    mockProfileLocale = "de";
+    (crmAPI.getBusinesses as jest.Mock).mockResolvedValue([
+      {
+        id: 1,
+        total_spent: 0,
+        visit_count: 1,
+        loyalty_points: 12345,
+        last_visit_at: "2026-05-12T12:00:00Z",
+        business: { name: "A", default_currency: "EUR" },
+      },
+    ]);
+
+    render(<CustomerProfile />);
+
+    expect(await screen.findByText("12.5.1990")).toBeInTheDocument();
+    expect(screen.getByText("12.345")).toBeInTheDocument();
+    expect(screen.getByText(/12\.5\.2026/)).toBeInTheDocument();
   });
 });

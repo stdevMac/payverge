@@ -1,6 +1,12 @@
 import { axiosInstance } from "./tools/instance";
 import { getPublicConfig } from "@/config/publicConfig";
-import type { Business, MenuCategory, Offer, Bundle } from "./business";
+import type {
+  Business,
+  MenuCategory,
+  MenuItemOption,
+  Offer,
+  Bundle,
+} from "./business";
 import type { Dollars } from "@/types/money";
 import { fetchAllPages } from "./pagination";
 import { getApiErrorData, getApiErrorStatus } from "@/utils/apiError";
@@ -48,11 +54,6 @@ export interface BillItem {
   order_id?: number;
   orderId?: number;
   subtotal: Dollars;
-}
-
-interface MenuItemOption {
-  name: string;
-  price: Dollars;
 }
 
 // Payment — partial view of the backend Payment row, only what the bill modal
@@ -118,6 +119,8 @@ export interface Bill {
   bill_number: string;
   /** Unguessable guest capability for /guest/bill routes (backend ≥ mig 000128). */
   public_token?: string;
+  /** Guest bill detail only, once settled: an email receipt can be sent. */
+  receipt_email_available?: boolean;
   notes: string;
   /**
    * Line array on the wire (#771). Empty snapshots are omitted. Legacy
@@ -656,6 +659,8 @@ export interface CryptoRefund {
   last_error?: string | null;
   mainnet_submission_off: boolean;
   manual_tx_hash_required: boolean;
+  /** True when the submitted hash has no transaction on chain and may be replaced. */
+  can_correct_tx_hash?: boolean;
   explorer_url?: string;
   requested_by: string;
   approved_by?: string | null;

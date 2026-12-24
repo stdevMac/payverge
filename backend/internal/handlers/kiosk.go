@@ -86,7 +86,7 @@ func (h *KioskHandler) Punch(c *gin.Context) {
 		return
 	}
 
-	if _, verr := server.VerifyKioskPin(in.StaffID, in.Pin); verr != nil {
+	if _, verr := server.VerifyKioskPin(c.Request.Context(), in.StaffID, in.Pin); verr != nil {
 		switch {
 		case errors.Is(verr, server.ErrKioskPinLocked):
 			server.RespondWithError(c, http.StatusTooManyRequests, server.ErrCodeRateLimited, "Too many incorrect PIN attempts. Try again later.")

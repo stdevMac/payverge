@@ -1,3 +1,5 @@
+import { randomUUID } from "@/lib/randomUUID";
+
 export type PendingCartIntent = {
   version: 1;
   tableCode: string;
@@ -223,18 +225,9 @@ export function getOrCreatePendingCartSessionBinding(
     }
   }
 
-  const randomUUID =
-    options.randomUUID ??
-    (typeof globalThis.crypto?.randomUUID === "function"
-      ? globalThis.crypto.randomUUID.bind(globalThis.crypto)
-      : null);
-  if (randomUUID === null) {
-    return { ok: false, error: "entropy_unavailable" };
-  }
-
   let sessionId: string;
   try {
-    sessionId = randomUUID();
+    sessionId = (options.randomUUID ?? randomUUID)();
   } catch {
     return { ok: false, error: "entropy_unavailable" };
   }

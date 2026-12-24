@@ -100,6 +100,12 @@ func GetAdminStats(c *gin.Context) {
 	c.JSON(http.StatusOK, stats)
 }
 
+// monthStartBefore returns the first of the month that is months before now's.
+// Counting back from today itself would skip short months on the 29th to 31st.
+func monthStartBefore(now time.Time, months int) time.Time {
+	return time.Date(now.Year(), now.Month()-time.Month(months), 1, 0, 0, 0, 0, now.Location())
+}
+
 // getBusinessMetrics calculates business-related statistics
 func getBusinessMetrics(stats *AdminStats) error {
 	// Single registry entry point: kind=real by default (Task 12).
@@ -123,8 +129,7 @@ func getBusinessMetrics(stats *AdminStats) error {
 	// Business growth by month (last 12 months) — same kind=real scope.
 	stats.BusinessGrowth = make([]MonthlyGrowth, 0)
 	for i := 11; i >= 0; i-- {
-		monthStart := time.Now().AddDate(0, -i, 0).Truncate(24 * time.Hour)
-		monthStart = time.Date(monthStart.Year(), monthStart.Month(), 1, 0, 0, 0, 0, monthStart.Location())
+		monthStart := monthStartBefore(adminStatsNow(), i)
 		monthEnd := monthStart.AddDate(0, 1, 0).Add(-time.Second)
 
 		var count int64
@@ -173,8 +178,7 @@ func getUserMetrics(stats *AdminStats) error {
 	// User growth by month (last 12 months)
 	stats.UserGrowth = make([]MonthlyGrowth, 0)
 	for i := 11; i >= 0; i-- {
-		monthStart := time.Now().AddDate(0, -i, 0).Truncate(24 * time.Hour)
-		monthStart = time.Date(monthStart.Year(), monthStart.Month(), 1, 0, 0, 0, 0, monthStart.Location())
+		monthStart := monthStartBefore(adminStatsNow(), i)
 		monthEnd := monthStart.AddDate(0, 1, 0).Add(-time.Second)
 
 		var count int64
@@ -236,16 +240,14 @@ func getPaymentMetrics(stats *AdminStats) error {
 	// Payment volume growth by month (last 12 months)
 	stats.PaymentVolumeGrowth = make([]MonthlyGrowth, 0)
 	stats.RevenueGrowth = make([]MonthlyGrowth, 0)
-	firstMonthStart := now.AddDate(0, -11, 0).Truncate(24 * time.Hour)
-	firstMonthStart = time.Date(firstMonthStart.Year(), firstMonthStart.Month(), 1, 0, 0, 0, 0, firstMonthStart.Location())
-	lastMonthEnd := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).AddDate(0, 1, 0)
+	firstMonthStart := monthStartBefore(now, 11)
+	lastMonthEnd := monthStartBefore(now, -1)
 	monthlySummaries, err := database.GetRecognizedPaymentMonthlySummaryForAllBusinesses(firstMonthStart, lastMonthEnd)
 	if err != nil {
 		return err
 	}
 	for i := 11; i >= 0; i-- {
-		monthStart := now.AddDate(0, -i, 0).Truncate(24 * time.Hour)
-		monthStart = time.Date(monthStart.Year(), monthStart.Month(), 1, 0, 0, 0, 0, monthStart.Location())
+		monthStart := monthStartBefore(now, i)
 		monthSummary := monthlySummaries[monthStart.Format("2006-01")]
 		monthVolumeCents := monthSummary.TotalRevenueCents + monthSummary.TotalTipCents
 
@@ -327,8 +329,7 @@ func getBillMetrics(stats *AdminStats) error {
 	// Bill growth by month (last 12 months)
 	stats.BillGrowth = make([]MonthlyGrowth, 0)
 	for i := 11; i >= 0; i-- {
-		monthStart := now.AddDate(0, -i, 0).Truncate(24 * time.Hour)
-		monthStart = time.Date(monthStart.Year(), monthStart.Month(), 1, 0, 0, 0, 0, monthStart.Location())
+		monthStart := monthStartBefore(now, i)
 		monthEnd := monthStart.AddDate(0, 1, 0).Add(-time.Second)
 
 		var count int64

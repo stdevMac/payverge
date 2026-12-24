@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import PaymentHistory from "./PaymentHistory";
 import { getPaymentHistoryPage } from "@/api/payments";
-import { getBill } from "@/api/bills";
+import { closeBill, getBill } from "@/api/bills";
 
 jest.mock("@/api/payments", () => ({
   __esModule: true,
@@ -16,6 +16,7 @@ jest.mock("@/api/business", () => ({
 jest.mock("@/api/bills", () => ({
   __esModule: true,
   getBill: jest.fn(),
+  closeBill: jest.fn(),
 }));
 // Reachability only: assert the row control opens BillDetailsModal. The modal
 // body (void/refund) is covered elsewhere and must not be rebuilt here.
@@ -23,13 +24,16 @@ jest.mock("@/components/business/BillDetailsModal", () => ({
   BillDetailsModal: ({
     isOpen,
     bill,
+    onCloseBill,
   }: {
     isOpen: boolean;
     bill: { bill?: { id?: number } } | null;
+    onCloseBill: (id: number) => void;
   }) =>
     isOpen && bill?.bill?.id != null ? (
       <div data-testid="bill-details-modal" data-bill-id={String(bill.bill.id)}>
         BillDetailsModal
+        <button onClick={() => onCloseBill(bill.bill!.id!)}>close bill</button>
       </div>
     ) : null,
 }));
@@ -261,5 +265,41 @@ describe("PaymentHistory", () => {
       expect(screen.getByText(/#?1001/)).toBeInTheDocument(),
     );
     expect(screen.queryByText(/DEMO-/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("PaymentHistory close bill", () => {
+  afterEach(() => jest.clearAllMocks());
+
+  const openBill = async () => {
+    mockGetPaymentHistory.mockResolvedValue([row({ bill_id: 2 })]);
+    (getBill as jest.Mock).mockResolvedValue({
+      bill: { id: 2, status: "open", total_amount: 0, paid_amount: 0 },
+      items: [],
+    });
+    render(<PaymentHistory businessId="42" />);
+    await userEvent.click(await screen.findByRole("button", { name: /view|ver/i }));
+    await userEvent.click(await screen.findByText("close bill"));
+    return screen.findByText(/^(Yes, Close Bill|Sí, Cerrar Cuenta)$/);
+  };
+
+  it("asks first, closes the bill and reloads", async () => {
+    (closeBill as jest.Mock).mockResolvedValue({});
+    const confirm = await openBill();
+    expect(closeBill).not.toHaveBeenCalled();
+    const loads = mockGetPaymentHistoryPage.mock.calls.length;
+    await userEvent.click(confirm);
+    await waitFor(() => expect(closeBill).toHaveBeenCalledWith(2));
+    await waitFor(() =>
+      expect(screen.queryByTestId("bill-details-modal")).toBeNull(),
+    );
+    expect(mockGetPaymentHistoryPage.mock.calls.length).toBeGreaterThan(loads);
+  });
+
+  it("keeps the bill open on screen when closing fails", async () => {
+    (closeBill as jest.Mock).mockRejectedValue(new Error("offline"));
+    await userEvent.click(await openBill());
+    await waitFor(() => expect(closeBill).toHaveBeenCalled());
+    expect(screen.getByTestId("bill-details-modal")).toBeInTheDocument();
   });
 });

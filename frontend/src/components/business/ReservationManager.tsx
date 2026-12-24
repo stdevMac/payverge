@@ -26,9 +26,9 @@ import {
   Select,
   SelectItem,
   Textarea,
-  Pagination,
   DatePicker,
 } from "@nextui-org/react";
+import { Pagination } from "@/components/ui/Pagination";
 import { parseDate } from "@internationalized/date";
 import { Calendar, CalendarDays, Search, Plus, Eye, Edit, Users, Clock, Phone, CheckCircle, XCircle, AlertCircle, Settings, PanelRightOpen, PanelRightClose, MapPin } from "lucide-react";
 import {
@@ -60,6 +60,8 @@ import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { useAuth } from "@/providers/HybridAuthProvider";
 import { getReservationCapabilities } from "@/utils/staffAuth";
 import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
+import { hasPerm } from "@/constants/permissions";
+import { getBusinessPageEditorPath } from "@/utils/businessUrl";
 import { localDateKey } from "@/lib/localDate";
 import { getApiErrorCode } from "@/utils/apiError";
 import {
@@ -255,6 +257,33 @@ function reservationListRowActions(
   return items;
 }
 
+function LoadFailedNotice({
+  message,
+  retryLabel,
+  onRetry,
+}: {
+  message: string;
+  retryLabel: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div
+      role="alert"
+      className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
+    >
+      <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 flex-1">{message}</span>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="font-semibold underline underline-offset-2"
+      >
+        {retryLabel}
+      </button>
+    </div>
+  );
+}
+
 export default function ReservationManager({
   businessId,
   onNavigateToTab,
@@ -269,6 +298,8 @@ export default function ReservationManager({
   const {
     enabled: reservationsEnabled,
     loading: reservationsLoading,
+    failed: reservationStatusFailed,
+    retry: retryReservationStatus,
     setEnabled: setReservationsEnabled,
   } = useReservationStatus(businessId, !accessLoading && !hasAccess);
   const { permissions } = useStaffPermissionsContext();
@@ -374,6 +405,7 @@ export default function ReservationManager({
   const [operatingHours, setOperatingHours] = useState<
     BusinessOperatingHours[]
   >([]);
+  const [openingHoursMissing, setOpeningHoursMissing] = useState(false);
   const [reservationSettings, setReservationSettings] = useState<any | null>(
     null,
   );
@@ -395,6 +427,14 @@ export default function ReservationManager({
   // the hydrate is still in flight.
   const [hasLoadedComplete, setHasLoadedComplete] = useState(false);
   const [hasLoadedPaged, setHasLoadedPaged] = useState(false);
+  // A failed load must never read as "no reservations".
+  const [completeLoadFailed, setCompleteLoadFailed] = useState(false);
+  const [pagedLoadFailed, setPagedLoadFailed] = useState(false);
+  const [approvalsLoadFailed, setApprovalsLoadFailed] = useState(false);
+  // Which window/filters the rows on screen belong to. Rows are kept through a
+  // failed refresh, but not when the failed load was for a different window.
+  const completeRowsKeyRef = useRef("");
+  const pagedRowsKeyRef = useRef("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   // Single source of truth for the active time window (default: local today).
@@ -728,6 +768,13 @@ export default function ReservationManager({
   const loadCompleteReservations = useCallback(async () => {
     const requestId = completeReservationsRequestIdRef.current + 1;
     completeReservationsRequestIdRef.current = requestId;
+    const rowsKey = JSON.stringify([
+      businessId,
+      reservationDateRange.startDate,
+      reservationDateRange.endDate,
+      effectiveStatusFilter,
+      debouncedSearch,
+    ]);
 
     try {
       setLoading(true);
@@ -743,6 +790,8 @@ export default function ReservationManager({
       }
 
       setCompleteReservations(completeResponse.items);
+      completeRowsKeyRef.current = rowsKey;
+      setCompleteLoadFailed(false);
       setReservationDataCapped(completeResponse.capped);
       if (completeResponse.capped) {
         console.warn(
@@ -756,6 +805,11 @@ export default function ReservationManager({
     } catch (error) {
       if (requestId === completeReservationsRequestIdRef.current) {
         console.error("Failed to load complete reservations:", error);
+        if (completeRowsKeyRef.current !== rowsKey) {
+          setCompleteReservations([]);
+          setReservationDataCapped(false);
+        }
+        setCompleteLoadFailed(true);
       }
     } finally {
       if (requestId === completeReservationsRequestIdRef.current) {
@@ -818,6 +872,14 @@ export default function ReservationManager({
   const loadPagedReservations = useCallback(async () => {
     const requestId = pagedReservationsRequestIdRef.current + 1;
     pagedReservationsRequestIdRef.current = requestId;
+    const rowsKey = JSON.stringify([
+      businessId,
+      reservationDateRange.startDate,
+      reservationDateRange.endDate,
+      effectiveStatusFilter,
+      debouncedSearch,
+      reservationPage,
+    ]);
 
     try {
       setLoading(true);
@@ -850,11 +912,17 @@ export default function ReservationManager({
       }
 
       setPagedReservations(responseReservations);
+      pagedRowsKeyRef.current = rowsKey;
+      setPagedLoadFailed(false);
       setReservationTotal(responseTotal);
       setReservationTotalPages(responseTotalPages);
     } catch (error) {
       if (requestId === pagedReservationsRequestIdRef.current) {
         console.error("Failed to load paged reservations:", error);
+        if (pagedRowsKeyRef.current !== rowsKey) {
+          setPagedReservations([]);
+        }
+        setPagedLoadFailed(true);
       }
     } finally {
       if (requestId === pagedReservationsRequestIdRef.current) {
@@ -902,6 +970,7 @@ export default function ReservationManager({
         );
         const total =
           typeof response.total === "number" ? response.total : pending.length;
+        setApprovalsLoadFailed(false);
         setPendingApprovalsTotal(total);
         setPendingApprovalsPage(page);
         setPendingApprovals((current) => {
@@ -920,6 +989,7 @@ export default function ReservationManager({
       } catch (error) {
         if (requestId === pendingApprovalsRequestIdRef.current) {
           console.error("Failed to load pending approval requests:", error);
+          setApprovalsLoadFailed(true);
         }
       } finally {
         if (append) setPendingApprovalsLoadingMore(false);
@@ -934,13 +1004,18 @@ export default function ReservationManager({
         await Promise.all([
           businessApi.getBusinessTables(businessId),
           reservationAPI.getSettings(businessId),
-          getBusinessOperatingHours(businessId).catch(() => []),
+          getBusinessOperatingHours(businessId).catch(() => null),
         ]);
       setTables(
         (tablesResponse.tables || []).filter((table) => table.is_active),
       );
       setReservationSettings(settingsResponse);
-      setOperatingHours(Array.isArray(hoursResponse) ? hoursResponse : []);
+      const hours = Array.isArray(hoursResponse) ? hoursResponse : [];
+      setOperatingHours(hours);
+      // A failed read says nothing about the hours, so it shows no hint.
+      setOpeningHoursMissing(
+        hoursResponse !== null && !hours.some((row) => !row.is_closed),
+      );
     } catch (error) {
       console.error("Failed to load reservation support data:", error);
     }
@@ -974,6 +1049,9 @@ export default function ReservationManager({
   const activeSourceLoaded = needsCompleteReservations
     ? hasLoadedComplete
     : hasLoadedPaged;
+  const activeSourceFailed = needsCompleteReservations
+    ? completeLoadFailed
+    : pagedLoadFailed;
 
   useEffect(() => {
     if (canLoadReservations && needsCompleteReservations) {
@@ -2251,7 +2329,7 @@ export default function ReservationManager({
         title: t("title"),
         subtitle: t("description"),
         dense: reservationView === "operations",
-        status: reservationsLoading
+        status: reservationsLoading || reservationStatusFailed
           ? undefined
           : {
               label: reservationsEnabled
@@ -2330,7 +2408,17 @@ export default function ReservationManager({
           : undefined
       }
     >
-      {!reservationsEnabled ? (
+      {reservationStatusFailed ? (
+        <EmptyState
+          panel
+          icon={AlertCircle}
+          title={t("loadError.settings")}
+          subtitle={t("loadError.settingsSubtitle")}
+          actionLabel={t("loadError.retry")}
+          onAction={retryReservationStatus}
+          data-testid="reservations-status-error"
+        />
+      ) : !reservationsEnabled ? (
         reservationCaps.canManageSettings ? (
           <ReservationToggle
             businessId={businessId}
@@ -2379,6 +2467,13 @@ export default function ReservationManager({
                     : undefined
                 }
               >
+              {reservationCaps.canEdit && approvalsLoadFailed && (
+                <LoadFailedNotice
+                  message={t("loadError.requests")}
+                  retryLabel={t("loadError.retry")}
+                  onRetry={() => void loadPendingApprovals()}
+                />
+              )}
               {reservationCaps.canEdit && (
                 <ReservationApprovalQueue
                   pending={pendingApprovals}
@@ -2705,6 +2800,16 @@ export default function ReservationManager({
                 </div>
               )}
 
+              {activeSourceLoaded &&
+                activeSourceFailed &&
+                activeViewHasReservations && (
+                  <LoadFailedNotice
+                    message={t("loadError.stale")}
+                    retryLabel={t("loadError.retry")}
+                    onRetry={() => void refreshReservationState()}
+                  />
+                )}
+
               {shouldShowReservationsRefreshing(loading, activeSourceLoaded) && (
                 <div
                   className="flex items-center gap-2 text-xs font-medium text-ink-500"
@@ -2722,6 +2827,16 @@ export default function ReservationManager({
 
               {shouldShowReservationsSkeleton(activeSourceLoaded) ? (
                 <ReservationsSkeleton />
+              ) : activeSourceFailed && !activeViewHasReservations ? (
+                <EmptyState
+                  panel
+                  icon={AlertCircle}
+                  title={t("loadError.title")}
+                  subtitle={t("loadError.subtitle")}
+                  actionLabel={t("loadError.retry")}
+                  onAction={() => void refreshReservationState()}
+                  data-testid="reservations-load-error"
+                />
               ) : !activeViewHasReservations ? (
                 // L1-8: "today" is a narrowing filter — empty Today must not
                 // claim first-run and jump to Settings. Only a fully open
@@ -3108,7 +3223,15 @@ export default function ReservationManager({
                   onToggled={setReservationsEnabled}
                 />
               </PremiumPanel>
-              <ReservationSettings businessId={businessId} />
+              <ReservationSettings
+                businessId={businessId}
+                openingHoursMissing={openingHoursMissing}
+                openingHoursHref={
+                  !isStaffUser || hasPerm(permissions, "settings:write")
+                    ? getBusinessPageEditorPath({ id: businessId }, "operations")
+                    : undefined
+                }
+              />
             </div>
           ) : null}
         </DashboardTabTransition>

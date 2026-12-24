@@ -1,3 +1,4 @@
 {
-  "emptySubtitle": "Registrá la primera nota de relevo de hoy."
+  "emptySubtitle": "Registrá la primera nota de relevo de hoy.",
+  "saveError": "Tu nota no se guardó. Sigue acá para que lo intentes de nuevo."
 }

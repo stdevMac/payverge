@@ -20,7 +20,7 @@ describe("crmAPI", () => {
 
     await crmAPI.getProfile();
 
-    expect(axiosInstance.get).toHaveBeenCalledWith("/customer/profile");
+    expect(axiosInstance.get).toHaveBeenCalledWith("/customer/profile", undefined);
   });
 
   it("connects authenticated customer without sending customer_id", async () => {

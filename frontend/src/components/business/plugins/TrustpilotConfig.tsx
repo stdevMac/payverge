@@ -12,6 +12,7 @@ import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
+import { resolvePluginImageSrc } from "@/utils/pluginImages";
 
 interface Plugin {
   id: number;
@@ -31,7 +32,8 @@ interface TrustpilotConfigProps {
   plugin: Plugin;
   config: Record<string, any>;
   onConfigChange: (config: Record<string, any>) => void;
-  onSave: () => void;
+  /** Resolves to false when the save was refused. */
+  onSave: () => void | Promise<boolean>;
   onCancel: () => void;
 }
 
@@ -58,6 +60,9 @@ export default function TrustpilotConfig({
   onCancel,
 }: TrustpilotConfigProps) {
   const { locale } = useSimpleLocale();
+
+  const imageSrc =
+    resolvePluginImageSrc(plugin) ?? "/images/plugins/trustpilot-logo.png";
 
   // Translation helper
   const t = useCallback(
@@ -92,6 +97,8 @@ export default function TrustpilotConfig({
     !!(config.business_name && config.trustpilot_url),
   );
 
+  const [isSaving, setIsSaving] = useState(false);
+
   // Update parent config when form data changes
   useEffect(() => {
     onConfigChange(formData);
@@ -107,7 +114,7 @@ export default function TrustpilotConfig({
   const requiredMsg =
     (getTranslation("common.required", locale) as string) || "Required";
 
-  const handleSave = () => {
+  const handleSave = async () => {
     // L6-30: required-field gate — asterisks were decoration only.
     const nextErrors: typeof fieldErrors = {};
     if (!String(formData.business_name || "").trim()) {
@@ -120,8 +127,12 @@ export default function TrustpilotConfig({
       setFieldErrors(nextErrors);
       return;
     }
-    onSave();
-    setIsSavedConfig(true);
+    setIsSaving(true);
+    try {
+      if ((await onSave()) !== false) setIsSavedConfig(true);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const canSave =
@@ -139,7 +150,7 @@ export default function TrustpilotConfig({
         <div className="flex items-center gap-3">
           <div className={trustpilotIconTileClass}>
             <Image
-              src="/images/plugins/trustpilot.png"
+              src={imageSrc}
               alt="Trustpilot"
               width={24}
               height={24}
@@ -260,7 +271,7 @@ export default function TrustpilotConfig({
       <div className="flex items-center gap-3">
         <div className={trustpilotIconTileClass}>
           <Image
-            src={plugin.image || "/images/plugins/trustpilot.png"}
+            src={imageSrc}
             alt={plugin.display_name}
             width={24}
             height={24}
@@ -431,7 +442,7 @@ export default function TrustpilotConfig({
         </button>
         <button
           onClick={handleSave}
-          disabled={!canSave}
+          disabled={!canSave || isSaving}
           className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-dark focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {tCommon("save")}

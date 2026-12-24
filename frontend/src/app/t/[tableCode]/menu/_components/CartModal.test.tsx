@@ -337,6 +337,7 @@ describe("CartModal", () => {
         display_currency: "USD",
       },
     };
+    const onRetryQuote = jest.fn();
     const { rerender } = render(<CartModal {...props} />);
 
     let placeOrder = screen.getByRole("button", { name: /menu\.placeOrder/ });
@@ -349,8 +350,11 @@ describe("CartModal", () => {
         {...props}
         quotePending={false}
         quoteError={new Error("malformed quote")}
+        onRetryQuote={onRetryQuote}
       />,
     );
+    fireEvent.click(screen.getByRole("button", { name: "bill.retry" }));
+    expect(onRetryQuote).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert")).toHaveTextContent(
       "errors.menuUnavailableDescription",
     );

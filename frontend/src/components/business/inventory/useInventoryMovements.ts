@@ -108,6 +108,7 @@ export interface ItemMovementHistoryState {
   error: string | null;
   hasMore: boolean;
   loadMore: () => void;
+  reload: () => void;
 }
 
 /**
@@ -127,6 +128,7 @@ export function useItemMovementHistory(
   const [error, setError] = useState<string | null>(null);
   const [limit, setLimit] = useState(ITEM_HISTORY_PAGE);
   const requestId = useRef(0);
+  const [reloadKey, setReloadKey] = useState(0);
 
   // Reset the window whenever the selected item changes (drawer reopened).
   useEffect(() => {
@@ -163,12 +165,14 @@ export function useItemMovementHistory(
         if (id !== requestId.current) return;
         setLoading(false);
       });
-  }, [businessId, itemId, limit]);
+  }, [businessId, itemId, limit, reloadKey]);
 
   const loadMore = useCallback(
     () => setLimit((l) => Math.min(l + ITEM_HISTORY_PAGE, 200)),
     [],
   );
+
+  const reload = useCallback(() => setReloadKey((k) => k + 1), []);
 
   return {
     movements,
@@ -177,5 +181,6 @@ export function useItemMovementHistory(
     error,
     hasMore: movements.length < total,
     loadMore,
+    reload,
   };
 }

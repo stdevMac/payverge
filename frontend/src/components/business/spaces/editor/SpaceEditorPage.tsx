@@ -60,6 +60,8 @@ export interface SpaceEditorPageProps {
   onClose: () => void;
   /** Preferred entry path from create flow. */
   initialPath?: "scan" | "draw" | null;
+  /** tables:create — the palette's table shapes create real tables. */
+  canCreateTables?: boolean;
 }
 
 export default function SpaceEditorPage({
@@ -67,6 +69,7 @@ export default function SpaceEditorPage({
   spaceId,
   onClose,
   initialPath = null,
+  canCreateTables = true,
 }: SpaceEditorPageProps) {
   const { locale } = useSimpleLocale();
   const t = useCallback(
@@ -546,7 +549,9 @@ export default function SpaceEditorPage({
           >
             <ElementPalette
               t={t}
-              onAddTableShape={(s) => void handleAddTableShape(s)}
+              onAddTableShape={
+                canCreateTables ? (s) => void handleAddTableShape(s) : undefined
+              }
               onAddElement={handleAddElement}
               onStartRegion={() => {
                 setDrawingPoints([]);

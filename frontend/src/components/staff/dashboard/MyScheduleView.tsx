@@ -351,7 +351,7 @@ export default function MyScheduleView({ staff, labels, locale }: MyScheduleView
                             {position?.name || labels.positionFallback}
                           </span>
                           {shift.break_minutes > 0 ? (
-                            <span className="text-xs text-gray-400">
+                            <span className="text-xs text-gray-500">
                               {labels.breakTemplate.replace(
                                 "{minutes}",
                                 String(shift.break_minutes),
@@ -365,7 +365,7 @@ export default function MyScheduleView({ staff, labels, locale }: MyScheduleView
                           {formatDuration(shift, labels)}
                         </span>
                         {isFuture && alreadyRequested ? (
-                          <span className="text-xs font-medium text-amber-600">
+                          <span className="text-xs font-medium text-amber-700">
                             {labels.requested}
                           </span>
                         ) : isFuture ? (

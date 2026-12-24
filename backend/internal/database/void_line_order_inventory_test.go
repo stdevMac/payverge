@@ -351,3 +351,124 @@ func TestAdjustBillItem_VoidLineNotOnTicketLeavesOrderAndStock(t *testing.T) {
 	assert.InDelta(t, before.CurrentQuantity, after.CurrentQuantity, 0.001)
 	assert.InDelta(t, 0.0, sumMovementDelta(t, order.ID, InventoryMovementTypeOrderRestoration, voidLineMenuA), 0.001)
 }
+
+// Orders placed before order lines had real UUIDs carry generated text ids, and
+// approval gave their bill lines unrelated UUIDs.
+func TestAdjustBillItem_VoidMatchesLegacyOrderLines(t *testing.T) {
+	setup := func(t *testing.T, second OrderItem) (*Bill, *Order, *InventoryItem) {
+		setupOrderTestDB(t)
+		business, stockX, _ := seedVoidLineInventory(t)
+		bill := helperBill(t, business, nil, 0)
+		lines := []OrderItem{
+			{ID: "item-dish-a-1", MenuItemID: voidLineMenuA, MenuItemName: "Dish A", Quantity: 2, Price: 10, Subtotal: 20},
+			second,
+		}
+		order := helperOrder(t, business, bill, lines)
+		approveOrderForVoid(t, order, lines)
+		orderID := order.ID
+		attachOrderBillLines(t, bill, order, []BillItem{
+			{ID: voidLineIDA, MenuItemID: voidLineMenuA, Name: "Dish A", Price: 10, Quantity: 2, Subtotal: 20, ItemType: "menu_item", OrderID: &orderID},
+			{ID: voidLineIDB, MenuItemID: second.MenuItemID, Name: second.MenuItemName, Price: 10, Quantity: second.Quantity, Subtotal: second.Subtotal, ItemType: "menu_item", OrderID: &orderID},
+		})
+		require.NoError(t, db.First(stockX, stockX.ID).Error)
+		return bill, order, stockX
+	}
+	for _, tc := range []struct {
+		name          string
+		second        OrderItem
+		wantRemaining []string
+		wantRestored  float64
+	}{
+		{"one line with that dish", OrderItem{ID: "item-dish-b-2", MenuItemID: voidLineMenuB, MenuItemName: "Dish B", Quantity: 1, Price: 10, Subtotal: 10}, []string{"item-dish-b-2"}, 3},
+		{"told apart by quantity", OrderItem{ID: "item-dish-a-2", MenuItemID: voidLineMenuA, MenuItemName: "Dish A", Quantity: 1, Price: 10, Subtotal: 10}, []string{"item-dish-a-2"}, 3},
+		{"two identical lines stay", OrderItem{ID: "item-dish-a-2", MenuItemID: voidLineMenuA, MenuItemName: "Dish A", Quantity: 2, Price: 10, Subtotal: 20}, []string{"item-dish-a-1", "item-dish-a-2"}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bill, order, before := setup(t, tc.second)
+			_, _, err := AdjustBillItem(bill.ID, voidLineIDA, "staff@example.com", nil, true, "wrong dish")
+			require.NoError(t, err)
+
+			var remaining []string
+			for _, item := range orderItemLines(t, order.ID) {
+				remaining = append(remaining, item.ID)
+			}
+			assert.Equal(t, tc.wantRemaining, remaining)
+			var after InventoryItem
+			require.NoError(t, db.First(&after, before.ID).Error)
+			assert.InDelta(t, before.CurrentQuantity+tc.wantRestored, after.CurrentQuantity, 0.001)
+		})
+	}
+}
+
+// Food that was served was cooked and used: voiding it only changes the bill,
+// even when nothing on the order is charged any more.
+func TestAdjustBillItem_VoidOnDeliveredOrderChangesOnlyTheBill(t *testing.T) {
+	setupOrderTestDB(t)
+	business, stockX, stockY := seedVoidLineInventory(t)
+	bill := helperBill(t, business, nil, 0)
+	items := []OrderItem{
+		{ID: voidLineIDA, MenuItemID: voidLineMenuA, MenuItemName: "Dish A", Quantity: 2, Price: 10, Subtotal: 20},
+		{ID: voidLineIDB, MenuItemID: voidLineMenuB, MenuItemName: "Dish B", Quantity: 1, Price: 8, Subtotal: 8},
+	}
+	order := helperOrder(t, business, bill, items)
+	approveOrderForVoid(t, order, items)
+	require.NoError(t, db.Model(&Order{}).Where("id = ?", order.ID).Update("status", OrderStatusOrderDelivered).Error)
+	attachOrderBillLines(t, bill, order, []BillItem{
+		{ID: voidLineIDA, MenuItemID: voidLineMenuA, Name: "Dish A", Price: 10, Quantity: 2, Subtotal: 20, ItemType: "menu_item", OrderID: &order.ID},
+		{ID: voidLineIDB, MenuItemID: voidLineMenuB, Name: "Dish B", Price: 8, Quantity: 1, Subtotal: 8, ItemType: "menu_item", OrderID: &order.ID},
+	})
+	changes := captureTicketChanges(t)
+
+	for i, lineID := range []string{voidLineIDA, voidLineIDB} {
+		_, left, change, err := AdjustBillItemWithOrderChange(bill.ID, lineID, "staff@example.com", nil, true, "guest complained")
+		require.NoError(t, err)
+		assert.Len(t, left, 1-i)
+		assert.Nil(t, change)
+
+		var reloaded Order
+		require.NoError(t, db.First(&reloaded, order.ID).Error)
+		assert.Equal(t, OrderStatusOrderDelivered, reloaded.Status)
+		assert.Nil(t, reloaded.CancelledAt)
+		assert.Len(t, orderItemLines(t, order.ID), 2)
+		for _, stock := range []struct {
+			id   uint
+			want float64
+		}{{stockX.ID, 7}, {stockY.ID, 18}} {
+			var item InventoryItem
+			require.NoError(t, db.First(&item, stock.id).Error)
+			assert.InDelta(t, stock.want, item.CurrentQuantity, 0.001)
+		}
+	}
+	assert.Empty(t, *changes)
+}
+
+func TestAdjustBillItem_VoidResolvesOrderAlertOnlyWithTheLastLine(t *testing.T) {
+	business, bill, order := seedTicketChangeOrder(t, voidLineIDA, voidLineIDB)
+	alert := &OperationalAlert{
+		BusinessID: business.ID, AlertType: OperationalAlertTypeKitchenOrderReady,
+		ResourceType: OperationalAlertResourceTypeOrder, ResourceID: int64(order.ID),
+		Status: OperationalAlertStatusOpen, Priority: OperationalAlertPriorityUrgent, Title: "Order ready to prepare",
+	}
+	require.NoError(t, db.Create(alert).Error)
+
+	_, _, change, err := AdjustBillItemWithOrderChange(bill.ID, voidLineIDA, "staff@example.com", nil, true, "wrong dish")
+	require.NoError(t, err)
+	require.NotNil(t, change)
+	assert.False(t, change.OrderCancelled)
+	require.NoError(t, db.First(alert, alert.ID).Error)
+	assert.Equal(t, OperationalAlertStatusOpen, alert.Status, "the other dish still has to be made")
+
+	_, _, change, err = AdjustBillItemWithOrderChange(bill.ID, voidLineIDB, "staff@example.com", nil, true, "wrong dish")
+	require.NoError(t, err)
+	require.NotNil(t, change)
+	assert.True(t, change.OrderCancelled)
+	require.NoError(t, db.First(alert, alert.ID).Error)
+	assert.Equal(t, OperationalAlertStatusResolved, alert.Status)
+	assert.NotNil(t, alert.ResolvedAt)
+
+	var events []OperationalAlertEvent
+	require.NoError(t, db.Where("alert_id = ?", alert.ID).Find(&events).Error)
+	require.Len(t, events, 1)
+	assert.Equal(t, "staff@example.com", events[0].ActorName)
+	assert.JSONEq(t, `{"reason":"cancelled"}`, string(events[0].Metadata))
+}

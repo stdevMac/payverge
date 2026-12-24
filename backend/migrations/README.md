@@ -5,12 +5,12 @@ applied by golang-migrate after the genesis baseline
 (`backend/schema/genesis/current_schema.sql`). The runner reads only
 `*.up.sql` / `*.down.sql`; this README is ignored by it.
 
-The genesis baseline is the whole schema at version 0: the open-source
-release squashed every earlier migration into it, so this directory holds no
-numbered migration yet and the first schema change after the release is
-`000001`. An empty database bootstraps straight from the baseline.
-`TestRollbackRehearsal_EachMigration` walks every `.down.sql` here (none yet)
-and rolls them forward again.
+The open-source release squashed every earlier migration into the genesis
+baseline (version 0, releases 1.0.0 to 1.0.3), so the numbering here starts at
+`000001`. The baseline is regenerated with each migration: an empty database
+bootstraps straight at the newest version, and an existing one runs only the
+files it is missing. `TestRollbackRehearsal_EachMigration` walks every
+`.down.sql` here and rolls them forward again.
 
 Rules:
 

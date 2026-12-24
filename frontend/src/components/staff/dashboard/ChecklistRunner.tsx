@@ -41,6 +41,8 @@ export interface ChecklistRunnerProps {
   onBack: () => void;
   detail: ChecklistRunDetail | null;
   detailLoading?: boolean;
+  /** Replaces the item list when the run could not be loaded. */
+  detailError?: React.ReactNode;
   togglingItemId: number | null;
   onToggleItem: (itemId: number, done: boolean) => void;
 }
@@ -61,6 +63,7 @@ export default function ChecklistRunner({
   onBack,
   detail,
   detailLoading,
+  detailError,
   togglingItemId,
   onToggleItem,
 }: ChecklistRunnerProps) {
@@ -96,6 +99,8 @@ export default function ChecklistRunner({
 
         {detailLoading ? (
           <SkeletonList rows={4} ariaLabel={labels.loading} />
+        ) : detailError ? (
+          detailError
         ) : items.length === 0 ? (
           <EmptyState icon={ClipboardList} title={labels.itemsEmpty} subtitle={labels.emptyHint} />
         ) : (

@@ -8,6 +8,9 @@ import {
   waitFor,
 } from "@testing-library/react";
 
+jest.mock("@/providers/HybridAuthProvider", () => ({
+  useAuth: () => ({ isStaffUser: false }),
+}));
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   useSimpleLocale: () => ({ locale: "en", setLocale: jest.fn() }),
   // t() calls getTranslation(`businessDashboard.inventoryManager.${key}`); strip

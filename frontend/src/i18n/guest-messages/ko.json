@@ -12,7 +12,6 @@
     "openItem": "{name} 열기",
     "previousImage": "이전 이미지",
     "removeItem": "장바구니에서 항목 제거",
-    "addItemToCart": "{name}을(를) 장바구니에 추가",
     "addItemToOrder": "{name}을(를) 주문에 추가",
     "addNamedBundle": "{name} 세트를 추가",
     "decreaseItemQuantity": "{name} 수량 줄이기",
@@ -723,7 +722,10 @@
         "viewReservation": "예약 보기",
         "invalidEmail": "유효한 이메일 주소를 입력해 주세요.",
         "invalidPhone": "유효한 전화번호를 입력해 주세요.",
-        "fillAllFields": "계속하기 전에 필수 항목을 모두 입력해 주세요."
+        "fillAllFields": "계속하기 전에 필수 항목을 모두 입력해 주세요.",
+        "availabilityErrorTitle": "예약 가능한 시간을 불러오지 못했습니다",
+        "availabilityErrorDesc": "아직 자리가 있을 수 있습니다. 다시 시도해 주세요.",
+        "availabilityRetry": "다시 시도"
       }
     },
     "infoTab": "정보",
@@ -895,7 +897,8 @@
     "validation": {
       "emailRequired": "이메일은 필수입니다.",
       "emailInvalid": "유효한 이메일 주소를 입력해 주세요.",
-      "passwordRequired": "비밀번호는 필수입니다."
+      "passwordRequired": "비밀번호는 필수입니다.",
+      "passwordTooLong": "비밀번호가 너무 깁니다. 더 짧게 입력하세요."
     },
     "login": {
       "title": "다시 오신 것을 환영합니다",
@@ -912,7 +915,8 @@
       "register": "계정 만들기",
       "cancel": "취소",
       "errorOccurred": "오류가 발생했습니다",
-      "joinRewards": "리워드 프로그램에 가입"
+      "joinRewards": "리워드 프로그램에 가입",
+      "forgotPassword": "비밀번호를 잊으셨나요?"
     },
     "register": {
       "title": "계정 만들기",
@@ -933,6 +937,28 @@
       "cancel": "취소",
       "errorOccurred": "오류가 발생했습니다",
       "joinRewards": "리워드 프로그램에 가입"
+    },
+    "forgot": {
+      "title": "비밀번호 재설정",
+      "subtitle": "이메일을 입력하시면 새 비밀번호를 설정할 수 있는 링크를 보내드립니다.",
+      "button": "링크 보내기",
+      "backToLogin": "로그인으로 돌아가기",
+      "sent": "이 이메일로 등록된 계정이 있으면 링크를 보내드립니다. 링크는 한 번만 사용할 수 있으며 1시간 후 만료됩니다.",
+      "emailOff": "이 서버는 이메일을 보낼 수 없어 링크를 받으실 수 없습니다. 링크를 요청할 수는 있지만 서버 관리자만 전달해 드릴 수 있을지도 모릅니다. 레스토랑에 문의하세요.",
+      "sentEmailOff": "이 서버는 이메일을 보낼 수 없어 링크가 발송되지 않았습니다. 서버 관리자가 링크를 제공할 수 있는지 레스토랑에 문의하세요.",
+      "registerHint": "이미 계정이 있거나 레스토랑에서 등록해 드렸나요? 이메일로 비밀번호를 설정하세요."
+    },
+    "reset": {
+      "title": "새 비밀번호 설정",
+      "subtitle": "고객 계정에 사용할 새 비밀번호를 선택하세요.",
+      "newPassword": "새 비밀번호",
+      "button": "새 비밀번호 저장",
+      "invalidTitle": "더 이상 사용할 수 없는 링크입니다",
+      "invalidBody": "링크는 한 번만 사용할 수 있으며 1시간 후 만료됩니다. 레스토랑 페이지에서 로그인 창을 열고 새 링크를 요청하세요.",
+      "doneTitle": "비밀번호가 저장되었습니다",
+      "doneBody": "모든 기기에서 로그아웃되었습니다. 레스토랑 페이지로 돌아가 새 비밀번호로 로그인하세요.",
+      "home": "홈페이지로 이동",
+      "signOutPartial": "새 비밀번호는 저장되었지만 일부 기기는 아직 로그인되어 있을 수 있습니다. 다시 로그인하고, 모르는 활동이 보이면 레스토랑에 문의하세요."
     }
   },
   "customerProfile": {
@@ -972,7 +998,8 @@
     "updateError": "변경 사항을 저장할 수 없습니다. 다시 시도하세요.",
     "updateSuccess": "프로필 업데이트됨",
     "visits": "방문",
-    "wallet": "지갑"
+    "wallet": "지갑",
+    "signOut": "로그아웃"
   },
   "deliveryTracking": {
     "autoRefreshActive": "자동 새로 고침 중…",
@@ -1107,7 +1134,7 @@
     "addToCartWithPrice": "{quantity}개 카트에 추가 - {price}",
     "addToCartWithQuantity": "{quantity}개 카트에 추가",
     "added": "추가됨",
-    "additionalApprovalWarning": "항목이 계산서에 추가되었지만 승인 전송에 실패했습니다. 직원에게 알려주세요.",
+    "additionalApprovalWarning": "추가 항목이 접수되었는지 확인할 수 없습니다. 다시 주문하기 전에 직원에게 확인해 주세요.",
     "additionalItemsSubmitted": "추가 항목이 승인을 위해 주방으로 전송되었습니다. 계산서에서 업데이트를 확인하세요.",
     "allItems": "전체 항목",
     "allergenInformation": "알레르기 정보",
@@ -1212,7 +1239,7 @@
       "badge": "혜택"
     },
     "optionsAndAddons": "옵션 및 추가",
-    "orderApprovalWarning": "주문이 접수되었지만 승인 전송에 실패했습니다. 직원에게 알려주세요.",
+    "orderApprovalWarning": "주문이 접수되었는지 확인할 수 없습니다. 다시 주문하기 전에 직원에게 확인해 주세요.",
     "orderInstructions": "항목을 장바구니에 추가한 후 아이콘을 눌러 주문을 전송하세요. 주문은 직원의 승인을 거칩니다.",
     "orderPlaced": "주문 완료!",
     "orderPlacedDescription": "주문이 주방으로 전송되었습니다",
@@ -1278,6 +1305,7 @@
     },
     "yourOrder": "주문",
     "orderErrorBillClosed": "주문이 접수되지 않았습니다 — 이 청구서는 더 이상 열려 있지 않습니다. 직원에게 도움을 요청하세요.",
+    "orderErrorPaymentInProgress": "주문이 접수되지 않았습니다 — 이 청구서는 지금 결제 중입니다. 몇 분 후 다시 시도하거나 직원에게 문의하세요.",
     "orderErrorItemUnavailable": "{name}은(는) 더 이상 이용할 수 없습니다. 장바구니에서 제거하고 다시 시도하세요.",
     "orderErrorItemUnavailableGeneric": "장바구니에 있는 항목을 더 이상 이용할 수 없습니다. 장바구니를 확인하고 다시 시도하세요.",
     "orderErrorOptionNotFound": "선택한 추가 옵션 중 하나를 더 이상 이용할 수 없습니다. 제거하고 다시 시도하세요.",
@@ -1346,9 +1374,7 @@
     "profile": "프로필",
     "settings": "설정",
     "table": "테이블",
-    "viewDetails": "세부정보 보기",
-    "billWithSummary": "계산서, {count}개, {amount} 미결제",
-    "billWithSummaryOne": "계산서, 1개, {amount} 미결제"
+    "viewDetails": "세부정보 보기"
   },
   "notifications": {
     "billUpdate": {
@@ -1401,6 +1427,9 @@
       "payAtCounter": "카운터에서 결제"
     },
     "errors": {
+      "amountNotRepresentable": "이 통화는 소수 단위가 없어 이 금액을 온라인으로 결제할 수 없습니다. 팁을 정수로 입력하거나 직원에게 결제해 주세요.",
+      "rateLimited": "지금 결제 시도가 너무 많습니다. 10초 정도 기다린 후 다시 시도해 주세요.",
+      "onlineCheckoutInProgress": "같은 테이블의 다른 분이 온라인으로 결제 중입니다. 약 5분 후 다시 시도하거나 직원에게 문의하세요.",
       "generic": "문제가 발생했습니다. 다시 시도해 주세요.",
       "awaitingConfirmations": "결제가 네트워크에서 확인 중입니다. 잠시만 기다려 주세요.",
       "paymentFailed": "결제를 완료할 수 없습니다. 다시 시도해 주세요.",
@@ -1474,7 +1503,16 @@
     "connectedWallet": "연결된 지갑",
     "network": "네트워크",
     "exactUsdcAmount": "정확한 USDC 금액",
-    "exactUsdcHint": "이 금액의 마지막 자릿수가 송금을 이 계산서와 연결합니다."
+    "exactUsdcHint": "이 금액의 마지막 자릿수가 송금을 이 계산서와 연결합니다.",
+    "transferUnconfirmedTitle": "아직 확인되지 않은 전송",
+    "transferUnconfirmedBody": "전송을 보내셨지만 아직 네트워크에서 확인하지 못했습니다. 다시 결제하지 마세요. 잠시 후 다시 확인하거나 직원에게 거래 해시를 보여 주세요.",
+    "checkAgain": "다시 확인",
+    "checkingTransfer": "네트워크에서 전송을 확인하고 있습니다. 몇 분 정도 걸릴 수 있습니다. 다시 결제하지 마세요.",
+    "transferNeedsStaffTitle": "직원에게 이 화면을 보여 주세요",
+    "transferNeedsStaffBody": "이 전송을 계산서에 자동으로 반영하지 못했습니다. 아래 거래 해시를 직원에게 보여 주세요. 다시 결제하지 마세요.",
+    "noBrowserWallet": "이 브라우저에서 지갑을 찾을 수 없습니다. 지갑 앱의 브라우저에서 이 페이지를 열거나 다른 결제 수단을 선택하세요.",
+    "walletConnectRejected": "지갑 연결이 거부되었습니다. 준비되면 다시 시도하세요.",
+    "walletConnectFailed": "지갑에 연결할 수 없습니다. 다시 시도하세요."
   },
   "paymentStatus": {
     "cancelledBody": "{method} 결제가 취소되었습니다.",
@@ -1539,6 +1577,8 @@
     "emailMyReceipt": "이 영수증을 이메일로 받기",
     "emailPlaceholder": "you@example.com",
     "emailSent": "영수증을 보냈습니다. 받은편지함을 확인하세요.",
+    "emailNotOnBill": "이 계산서에 등록된 이메일이 아닙니다. 영수증을 다운로드하거나 직원에게 문의하세요.",
+    "emailLimit": "영수증 이메일 발송 한도에 도달했습니다. 영수증을 다운로드하거나 나중에 다시 시도하세요.",
     "emailFailed": "영수증을 보내지 못했습니다. 다시 시도해 주세요.",
     "emailInvalid": "유효한 이메일 주소를 입력하세요."
   },

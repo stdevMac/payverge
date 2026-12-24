@@ -66,6 +66,7 @@ with one refresh shared across tabs (`frontend/src/utils/refreshAuth.ts`).
 | Password reset by email, or `admin reset-password` on the server | Every operator session of the account |
 | `ADMIN_EMAIL` or `admin create` taking over an existing account | Every operator session of the account |
 | Operator requests deletion of their account | Every operator session of the account |
+| Guest customer resets their password by email | Every customer session of the account |
 | Customer deletes their account | Every customer session; the account is anonymised |
 | Staff member removed, deactivated, or their role or permissions changed | Every staff session of that member; a token already issued fails on its next request (see [Staff](#staff)) |
 | Platform admin demoted | Admin routes refuse the old token at once; every operator session of the account is revoked the next time it reaches a business route |
@@ -109,6 +110,9 @@ redirect URI in the Google console.
   reach the replica that started the flow.
 - Google must report the email as verified, except when a signed-in user is
   linking Google to their own account.
+- A sign-in that fails (cancelled, expired, registration closed, email already
+  registered, and so on) returns to `/dashboard?auth_error=<code>`, or to
+  `/staff/login?staff_error=<code>` for staff, which shows the reason.
 - Google's access token is used once to read the profile and is not stored.
 
 ### Wallet (Sign-In with Ethereum)
@@ -171,6 +175,19 @@ are covered in
   one client for one email within 15 minutes block that client. Twenty failures
   for one email lock all of that email's staff memberships for 15 minutes and
   void the outstanding codes.
+- **Sign-in link.** For a venue without email, the owner or a staff member with
+  `staff:invite` creates a link for one active member
+  (`POST /api/v1/inside/businesses/:id/staff/:staffId/sign-in-link`) and hands
+  it over. A manager can do this only for lower roles, and not for a member
+  who holds a permission the manager lacks or was denied. The link
+  (`/staff/login#staff_sign_in=…`) is valid for 10 minutes, works once
+  (`POST /api/v1/staff/redeem-sign-in-link`), signs in to that business only,
+  and stops working when a newer link is made or the member's access changes.
+  The token is stored hashed, and each link is recorded in the staff audit log.
+- **Trusted origin.** These sign-in requests are refused with 403
+  `origin_not_allowed` when they come from another website: the `Origin` (or
+  `Referer`) must be `PUBLIC_URL` or listed in `ALLOWED_ORIGINS`. API clients
+  that send neither header pass, unless they also send a session cookie.
 - **Google.** `GET /api/v1/auth/google/staff` signs in a staff member whose
   verified Google email matches their staff record.
 - **Several businesses.** When one email is staff at more than one business,
@@ -189,18 +206,31 @@ staff-only routes.
 ## Guest customer accounts
 
 `POST /api/v1/crm/register` creates a customer account (email, name, password
-of at least 8 characters, bcrypt) without signing in; `POST /api/v1/crm/login`
+of at least 8 characters and at most 72 bytes, bcrypt) without signing in; `POST /api/v1/crm/login`
 signs in. `GET /api/v1/customer/session-info`, `POST /api/v1/customer/refresh`
 and `POST /api/v1/customer/logout` manage the session.
 `DELETE /api/v1/customer/account` anonymises the account and revokes its
 sessions.
 
+`POST /api/v1/crm/password/reset-request` emails a reset link
+(`/guest/reset-password?token=…`) and gives the same answer whether or not the
+address has an account; it sends at most 3 emails per hour per address. The
+link works once, for one hour, and only its hash is stored.
+`POST /api/v1/crm/password/reset` sets the new password and revokes the
+account's customer sessions. It is also how a guest whom the restaurant added
+to its CRM gets a first password.
+
+With `EMAIL_PROVIDER=log` no guest receives that link, and the sign-in form says
+so. The link reaches the backend log only with `EMAIL_LOG_CONTENT=true`;
+otherwise the guest has to sign up with another address, and staff can carry the
+points over in the CRM.
+
 ## Rate limits
 
 | Limiter | Default | Settings | Covers |
 |---|---|---|---|
-| Auth | 10 requests per minute per IP, burst 3 | `AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE`, `AUTH_RATE_LIMIT_BURST` | Wallet challenge and sign-in, register, login, demo login, password reset, email verification, both refresh routes, customer register and login |
-| Staff auth | 5 requests per minute per IP, burst 2 | `STAFF_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE`, `STAFF_AUTH_RATE_LIMIT_BURST` | Invitation preview and acceptance, login-code request and verification |
+| Auth | 10 requests per minute per IP, burst 3 | `AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE`, `AUTH_RATE_LIMIT_BURST` | Wallet challenge and sign-in, register, login, demo login, password reset, email verification, both refresh routes, customer register, login and password reset |
+| Staff auth | 5 requests per minute per IP, burst 2 | `STAFF_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE`, `STAFF_AUTH_RATE_LIMIT_BURST` | Invitation preview and acceptance, login-code request and verification, sign-in link redemption |
 
 ## Where the code is
 
@@ -213,7 +243,7 @@ sessions.
 | Wallet sign-in | `backend/internal/server/auth_handlers.go`, `siwe_message.go`, `backend/internal/logic/challenge.go` |
 | Refresh | `backend/internal/server/refresh_handler.go` |
 | Sessions and revocation | `backend/internal/session/store.go` |
-| Staff invitations and login codes | `backend/internal/server/staff_handlers.go`, `backend/internal/auth/staff_oauth.go` |
+| Staff invitations and login codes | `backend/internal/server/staff_handlers.go`, `staff_signin_link.go`, `backend/internal/auth/staff_oauth.go` |
 | Customer accounts | `backend/internal/crm/` |
 | Signup policy | `backend/internal/config/registration.go`, `backend/internal/config/email.go` |
 | Cookies | `backend/internal/utils/cookie.go` |

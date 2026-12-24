@@ -276,6 +276,34 @@ func routeHasPermission(route sourceProtectedRoute, want string) bool {
 	return false
 }
 
+// Service staff hold dispatch:write but no driver management, and cannot assign
+// a driver without this list.
+func TestAvailableDriversRouteAcceptsDispatchWriters(t *testing.T) {
+	route, ok := parseProtectedRouteInventory(t)["GET /api/v1/inside/businesses/:id/drivers/available"]
+	if !ok {
+		t.Fatal("available drivers route is not wired")
+	}
+	accepted := map[string]bool{}
+	for _, expression := range route.middleware {
+		call, ok := expression.(*ast.CallExpr)
+		if !ok {
+			continue
+		}
+		selector, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || selector.Sel.Name != "RoleBasedAnyAccessMiddleware" {
+			continue
+		}
+		for _, arg := range call.Args {
+			if literal, ok := routeStringLiteral(arg); ok {
+				accepted[literal] = true
+			}
+		}
+	}
+	if len(accepted) != 2 || !accepted["delivery:drivers:read"] || !accepted["delivery:dispatch:write"] {
+		t.Fatalf("unexpected permissions on available drivers: %v", accepted)
+	}
+}
+
 func routeHasAnyMiddleware(route sourceProtectedRoute, names ...string) bool {
 	for _, name := range names {
 		if routeHasMiddleware(route, name) {

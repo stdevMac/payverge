@@ -726,40 +726,38 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	}
 	req.Email = NormalizeEmail(req.Email)
 
-	// Per-account lockout: check BEFORE password verification so a locked account
-	// cannot be probed even with the correct password.
-	const loginThrottleKind = PasswordLoginThrottleKind
-	if h.loginThrottle != nil {
-		locked, _, lerr := h.loginThrottle.IsLocked(req.Email, loginThrottleKind)
-		if lerr != nil {
-			// Fail CLOSED: the lockout backend is unavailable (e.g. the
-			// auth_attempts table is missing, or the DB is
-			// erroring), so we cannot prove this account is not under a
-			// brute-force lock. Deny rather than expose password verification
-			// unthrottled. Logged + metered so operators see the throttle backend
-			// is degraded instead of it silently failing open.
+	// Authenticate under the per-account lockout. The attempt is counted BEFORE
+	// password verification, so a locked account cannot be probed even with the
+	// correct password and parallel guesses cannot outrun the lock. The correct
+	// password clears the counter.
+	var authRecord *UserAuth
+	err := h.loginThrottle.Attempt(c.Request.Context(), req.Email, PasswordLoginThrottleKind, ErrInvalidCredentials, func() (lerr error) {
+		authRecord, lerr = h.authService.LoginWithEmail(req.Email, req.Password)
+		return lerr
+	})
+	var locked *auththrottle.LockedError
+	switch {
+	case errors.As(err, &locked):
+		server.RespondWithError(c, http.StatusTooManyRequests, server.ErrCodeRateLimited,
+			"Too many failed sign-in attempts. Please try again later.")
+		return
+	case errors.Is(err, auththrottle.ErrUnavailable):
+		// Fail CLOSED: the lockout backend is unavailable (e.g. the
+		// auth_attempts table is missing, or the DB is erroring), so we cannot
+		// prove this account is not under a brute-force lock. Deny rather than
+		// expose password verification unthrottled. Logged + metered so
+		// operators see the throttle backend is degraded instead of it silently
+		// failing open. A client that hung up while waiting is not a fault.
+		if !errors.Is(err, context.Canceled) {
 			metrics.AuthOperations.WithLabelValues("login_throttle_unavailable").Inc()
-			logger.Logger.Errorf("[Auth] login throttle backend error for %s; failing closed: %v", logger.RedactEmail(req.Email), lerr)
-			server.RespondWithError(c, http.StatusTooManyRequests, server.ErrCodeRateLimited,
-				"Sign-in is temporarily unavailable. Please try again shortly.")
-			return
+			logger.Logger.Errorf("[Auth] login throttle backend error for %s; failing closed: %v", logger.RedactEmail(req.Email), err)
 		}
-		if locked {
-			server.RespondWithError(c, http.StatusTooManyRequests, server.ErrCodeRateLimited,
-				"Too many failed sign-in attempts. Please try again later.")
-			return
-		}
+		server.RespondWithError(c, http.StatusTooManyRequests, server.ErrCodeRateLimited,
+			"Sign-in is temporarily unavailable. Please try again shortly.")
+		return
 	}
-
-	// Authenticate
-	authRecord, err := h.authService.LoginWithEmail(req.Email, req.Password)
 	if err != nil {
 		if errors.Is(err, ErrInvalidCredentials) {
-			if h.loginThrottle != nil {
-				if rerr := h.loginThrottle.Record(req.Email, loginThrottleKind); rerr != nil {
-					logger.Logger.Errorf("[Auth] failed to record failed login attempt for %s: %v", logger.RedactEmail(req.Email), rerr)
-				}
-			}
 			server.RespondWithError(c, http.StatusUnauthorized, server.ErrCodeInvalidCredentials, "Invalid email or password")
 			return
 		}
@@ -808,13 +806,6 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden,
 			"This account is scheduled for deletion. Contact support to restore it.")
 		return
-	}
-
-	// Clear the failed-attempt counter on successful authentication.
-	if h.loginThrottle != nil {
-		if cerr := h.loginThrottle.Clear(req.Email, loginThrottleKind); cerr != nil {
-			logger.Logger.Errorf("[Auth] failed to clear login throttle for %s: %v", logger.RedactEmail(req.Email), cerr)
-		}
 	}
 
 	// Check for linked wallet
@@ -902,19 +893,52 @@ func (h *AuthHandler) lookupGoogleUserInfo(ctx context.Context, accessToken stri
 	return GetGoogleUserInfo(ctx, accessToken)
 }
 
-// unprovenEmailAccountMessage is the 409 copy for ErrUnprovenEmailAccount. The
-// remedy depends on the mode: with verification required the unverified
-// password cannot sign in (Login answers 403 and emails a fresh link), so the
-// only working path is the verification link; with verification off the
-// password signs in and Google can be linked from account settings.
-func unprovenEmailAccountMessage() string {
-	if config.EmailVerificationRequired() {
-		return "An account with this email already exists but its email address was never verified. " +
-			"If you created it, open the verification link sent to this address (signing in with its password sends a fresh one), " +
-			"then continue with Google again. Otherwise ask the administrator."
+// Fixed auth_error codes GoogleCallback hands to the sign-in page. The page owns
+// the wording; nothing from the provider or an internal error is passed along.
+const (
+	googleAuthErrCancelled         = "cancelled"
+	googleAuthErrStateExpired      = "state_expired"
+	googleAuthErrProvider          = "provider_error"
+	googleAuthErrRegistration      = "registration_closed"
+	googleAuthErrInviteRequired    = "invite_required"
+	googleAuthErrInviteUnavailable = "invite_unavailable"
+	googleAuthErrArchived          = "account_archived"
+	googleAuthErrUnproven          = "email_unproven"
+	googleAuthErrUnprovenVerify    = "email_unproven_verify"
+	googleAuthErrUnverifiedEmail   = "email_unverified"
+	googleAuthErrServer            = "server_error"
+)
+
+// redirectGoogleAuthError ends a failed callback on the sign-in page. Google
+// sends the browser here as a page load, so a JSON body would strand the person
+// on raw text. The target is fixed: it never honours a redirect from the query.
+func redirectGoogleAuthError(c *gin.Context, code string) {
+	c.Redirect(http.StatusTemporaryRedirect, getFrontendBaseURL()+"/dashboard?auth_error="+url.QueryEscape(code))
+}
+
+// googleProviderErrorCode maps the OAuth "error" parameter to a fixed code, or
+// "" when Google reported none. access_denied is the person pressing Cancel.
+func googleProviderErrorCode(c *gin.Context) string {
+	switch c.Query("error") {
+	case "":
+		return ""
+	case "access_denied":
+		return googleAuthErrCancelled
+	default:
+		return googleAuthErrProvider
 	}
-	return "An account with this email already exists but its email address was never verified. " +
-		"Sign in with its password and link Google from your account settings, or ask the administrator."
+}
+
+// unprovenEmailAccountCode is the code for ErrUnprovenEmailAccount. The remedy
+// depends on the mode: with verification required the unverified password
+// cannot sign in (Login answers 403 and emails a fresh link), so the only
+// working path is the verification link; with verification off the password
+// signs in.
+func unprovenEmailAccountCode() string {
+	if config.EmailVerificationRequired() {
+		return googleAuthErrUnprovenVerify
+	}
+	return googleAuthErrUnproven
 }
 
 // GoogleCallback handles Google OAuth callback
@@ -937,7 +961,7 @@ func (h *AuthHandler) GoogleCallback(c *gin.Context) {
 	// the server-side single-use entry (SEC-1).
 	if !oauthStateCookieMatches(c, state) {
 		clearOAuthStateCookie(c)
-		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid or expired state")
+		redirectGoogleAuthError(c, googleAuthErrStateExpired)
 		return
 	}
 
@@ -945,7 +969,11 @@ func (h *AuthHandler) GoogleCallback(c *gin.Context) {
 	stateEntry, validState := h.stateStore.Consume(state)
 	clearOAuthStateCookie(c)
 	if !validState {
-		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid or expired state")
+		redirectGoogleAuthError(c, googleAuthErrStateExpired)
+		return
+	}
+	if code := googleProviderErrorCode(c); code != "" {
+		redirectGoogleAuthError(c, code)
 		return
 	}
 	inviteCode := stateEntry.inviteCode
@@ -955,7 +983,7 @@ func (h *AuthHandler) GoogleCallback(c *gin.Context) {
 	token, err := h.exchangeGoogleCode(ctx, code)
 	if err != nil {
 		logger.Logger.Errorf("[Auth] Google token exchange failed: %v", err)
-		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Failed to exchange authorization code")
+		redirectGoogleAuthError(c, googleAuthErrProvider)
 		return
 	}
 
@@ -970,7 +998,7 @@ func (h *AuthHandler) GoogleCallback(c *gin.Context) {
 	userInfo, err := h.lookupGoogleUserInfo(ctx, token.AccessToken)
 	if err != nil {
 		logger.Logger.Errorf("[Auth] Failed to get Google user info: %v", err)
-		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to get user info")
+		redirectGoogleAuthError(c, googleAuthErrProvider)
 		return
 	}
 	userInfo.Email = NormalizeEmail(userInfo.Email)
@@ -988,27 +1016,26 @@ func (h *AuthHandler) GoogleCallback(c *gin.Context) {
 	)
 	if err != nil {
 		logger.Logger.Errorf("[Auth] Failed to create/update OAuth user: %v", err)
-		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to process authentication")
+		redirectGoogleAuthError(c, googleAuthErrServer)
 		return
 	}
 
 	user, _, err := h.resolveGoogleCallbackUserWithInvite(c.Request.Context(), userInfo, authRecord, isNewUser, isLinking, linkingUserID, inviteCode)
 	if err != nil {
 		if errors.Is(err, runtimecontrol.ErrRegistrationClosed) {
-			respondRegistrationClosed(c)
+			redirectGoogleAuthError(c, googleAuthErrRegistration)
 			return
 		}
 		if errors.Is(err, runtimecontrol.ErrInviteRequired) || errors.Is(err, runtimecontrol.ErrInviteExpired) {
-			server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "A valid launch invitation is required")
+			redirectGoogleAuthError(c, googleAuthErrInviteRequired)
 			return
 		}
 		if errors.Is(err, runtimecontrol.ErrCohortFull) || errors.Is(err, runtimecontrol.ErrInviteAlreadyClaimed) {
-			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "This launch invitation is no longer available")
+			redirectGoogleAuthError(c, googleAuthErrInviteUnavailable)
 			return
 		}
 		if errors.Is(err, ErrArchivedAccount) {
-			server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden,
-				"This account is scheduled for deletion. Contact support to restore it.")
+			redirectGoogleAuthError(c, googleAuthErrArchived)
 			return
 		}
 		if errors.Is(err, ErrUnprovenEmailAccount) {
@@ -1021,7 +1048,7 @@ func (h *AuthHandler) GoogleCallback(c *gin.Context) {
 				"email_domain="+emailDomainForLog(userInfo.Email),
 				"warning",
 			)
-			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, unprovenEmailAccountMessage())
+			redirectGoogleAuthError(c, unprovenEmailAccountCode())
 			return
 		}
 		if errors.Is(err, ErrUnverifiedOAuthEmail) {
@@ -1033,11 +1060,11 @@ func (h *AuthHandler) GoogleCallback(c *gin.Context) {
 				"email_domain="+emailDomainForLog(userInfo.Email),
 				"warning",
 			)
-			server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "Google email is not verified")
+			redirectGoogleAuthError(c, googleAuthErrUnverifiedEmail)
 			return
 		}
 		logger.Logger.Errorf("[Auth] Failed to resolve Google user: %v", err)
-		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to process authentication")
+		redirectGoogleAuthError(c, googleAuthErrServer)
 		return
 	}
 	// Create session and generate JWT with OAuth profile info
@@ -1052,13 +1079,13 @@ func (h *AuthHandler) GoogleCallback(c *gin.Context) {
 		})
 		if sessErr != nil {
 			logger.Logger.Errorf("[Auth] Failed to create session: %v", sessErr)
-			server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to create session")
+			redirectGoogleAuthError(c, googleAuthErrServer)
 			return
 		}
 		jwtToken, err = server.GenerateOAuthUserToken(user.ID, user.Email, userInfo.Name, userInfo.Picture, user.Role, sess.ID)
 		if err != nil {
 			logger.Logger.Errorf("[Auth] Failed to generate token: %v", err)
-			server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to generate token")
+			redirectGoogleAuthError(c, googleAuthErrServer)
 			return
 		}
 		if err := session.GlobalStore.UpdateTokenHash(sess.ID, HashToken(jwtToken)); err != nil {
@@ -1077,7 +1104,7 @@ func (h *AuthHandler) GoogleCallback(c *gin.Context) {
 		jwtToken, err = server.GenerateOAuthUserToken(user.ID, user.Email, userInfo.Name, userInfo.Picture, user.Role)
 		if err != nil {
 			logger.Logger.Errorf("[Auth] Failed to generate token: %v", err)
-			server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to generate token")
+			redirectGoogleAuthError(c, googleAuthErrServer)
 			return
 		}
 		utils.ClearAllAuthCookies(c)
@@ -1470,6 +1497,8 @@ func (h *AuthHandler) ResetPassword(c *gin.Context) {
 		return
 	}
 
+	h.clearLoginLockAfterReset(userID)
+
 	// Revoke every operator session for this identity, including
 	// production-shaped address-keyed web3 rows (user_id NULL).
 	if userID != 0 && session.GlobalStore != nil {
@@ -1485,6 +1514,36 @@ func (h *AuthHandler) ResetPassword(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "Password reset successfully"})
+}
+
+// clearLoginLockAfterReset drops the failed-login lock of an account whose owner
+// just proved control of the mailbox, so the new password works right away. The
+// password is already changed, so a failure here is only logged.
+func (h *AuthHandler) clearLoginLockAfterReset(userID uint) {
+	if h.loginThrottle == nil || h.db == nil || userID == 0 {
+		return
+	}
+	var identity UserAuth
+	if err := h.db.Select("id", "provider_user_id").
+		Where("user_id = ? AND provider = ?", userID, "email").
+		First(&identity).Error; err != nil {
+		logger.Logger.Warnf("[Auth] Could not load the email identity of user %d to clear its login lock: %v", userID, err)
+	}
+	email := NormalizeEmail(identity.ProviderUserID)
+	if email == "" {
+		var user database.User
+		if err := h.db.Select("id", "email").First(&user, userID).Error; err != nil {
+			logger.Logger.Warnf("[Auth] Could not load user %d to clear its login lock: %v", userID, err)
+			return
+		}
+		email = NormalizeEmail(user.Email)
+	}
+	if email == "" {
+		return
+	}
+	if err := h.loginThrottle.Clear(email, PasswordLoginThrottleKind); err != nil {
+		logger.Logger.Warnf("[Auth] Could not clear the login lock after a password reset for user %d: %v", userID, err)
+	}
 }
 
 func linkedOperatorAddresses(h *AuthHandler, userID uint) []string {

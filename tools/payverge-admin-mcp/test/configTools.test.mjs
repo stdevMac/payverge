@@ -311,6 +311,24 @@ test("add_menu_item resolves the category by name and retries once on a version 
   assert.ok(backend.writes().every((request) => request.body.category_id === "cat-1"));
 });
 
+test("menu writes accept high-denomination prices and surcharges", async () => {
+  const { backend, tools } = runtime({
+    "GET /inside/businesses/1/menu": menuFixture(),
+    "POST /inside/businesses/1/menu/items": { version: 4, item: { id: "item-9", name: "Bife de chorizo", price: 34000, is_available: true } },
+  });
+  const item = { name: "Bife de chorizo", price: 34000, options: [{ name: "Guarnición", price_change: 12000 }] };
+  const out = await call(tools, "payverge_add_menu_item", { business_id: 1, category_id: "cat-1", item, dry_run: false });
+  assert.equal(out.isError, undefined, JSON.stringify(out.structuredContent));
+  assert.equal(backend.writes()[0].body.item.price, 34000);
+  assert.equal(backend.writes()[0].body.item.options[0].price_change, 12000);
+
+  const plan = await call(tools, "payverge_import_menu", { business_id: 1, menu: { categories: [{ name: "Parrilla", items: [item] }] } });
+  assert.equal(plan.isError, undefined, JSON.stringify(plan.structuredContent));
+
+  const tooHigh = await call(tools, "payverge_add_menu_item", { business_id: 1, category_id: "cat-1", item: { name: "Typo", price: 10_000_000 } });
+  assert.ok(tooHigh.structuredContent.error.details.some((problem) => problem.includes("item.price must be < 10000000")));
+});
+
 test("a second version conflict is reported, not retried forever", async () => {
   const { backend, tools } = runtime({
     "GET /inside/businesses/1/menu": menuFixture(),
@@ -354,6 +372,57 @@ test("update_menu_item writes the stored availability, not the inventory-derived
   const noop = (await call(tools, "payverge_update_menu_item", { business_id: 1, item_id: "item-1", changes: { price: 12.5 }, dry_run: false })).structuredContent;
   assert.equal(noop.changed, false);
   assert.equal(backend.writes().length, 1);
+});
+
+const MENU_CONFLICT = reply(409, { error: "Menu changed", code: "MENU_VERSION_CONFLICT" });
+
+test("update_menu_item retries a version conflict on top of the other save", async () => {
+  const fresh = menuFixture(4);
+  // Meanwhile the manager raised the price and moved the burger to Drinks.
+  const [burger] = fresh.parsed_categories[0].items.splice(0, 1);
+  fresh.parsed_categories[1].items.push({ ...burger, price: 14 });
+  const { backend, tools } = runtime({
+    "GET /inside/businesses/1/menu": sequence(menuFixture(3), fresh),
+    "PUT /inside/businesses/1/menu/items": sequence(MENU_CONFLICT, { version: 5 }),
+  });
+  const out = (await call(tools, "payverge_update_menu_item", { business_id: 1, category_name: "Mains", item_name: "burger", changes: { description: "Smoky" }, dry_run: false })).structuredContent;
+  assert.equal(out.saved, true);
+  const [first, retry] = backend.writes();
+  assert.equal(first.body.item.price, 12.5);
+  assert.equal(retry.body.version, 4);
+  assert.equal(retry.body.category_id, "cat-2");
+  assert.equal(retry.body.item.price, 14, "the concurrent price change survives");
+  assert.equal(retry.body.item.description, "Smoky");
+});
+
+test("update_menu_item reports a conflict when the same field changed meanwhile", async () => {
+  const fresh = menuFixture(4);
+  fresh.parsed_categories[0].items[0].price = 14;
+  const { backend, tools } = runtime({
+    "GET /inside/businesses/1/menu": sequence(menuFixture(3), fresh),
+    "PUT /inside/businesses/1/menu/items": sequence(MENU_CONFLICT, { version: 5 }),
+  });
+  const out = await call(tools, "payverge_update_menu_item", { business_id: 1, item_id: "item-1", changes: { price: 13 }, dry_run: false });
+  assert.equal(out.structuredContent.error.code, "conflict");
+  assert.deepEqual(out.structuredContent.error.details, [{ field: "price", read: 12.5, now: 14, requested: 13 }]);
+  assert.equal(backend.writes().length, 1);
+});
+
+test("update_menu_category keeps a concurrent rename when it changes only the description", async () => {
+  const fresh = menuFixture(4);
+  fresh.parsed_categories[0].name = "Main courses";
+  const { backend, tools } = runtime({
+    "GET /inside/businesses/1/menu": sequence(menuFixture(3), fresh),
+    "PUT /inside/businesses/1/menu/category/cat-1": sequence(MENU_CONFLICT, { version: 5 }),
+  });
+  const args = { business_id: 1, category_id: "cat-1", description: "From the grill", dry_run: false };
+  const out = (await call(tools, "payverge_update_menu_category", args)).structuredContent;
+  assert.equal(out.saved, true);
+  const retry = backend.writes()[1];
+  assert.equal(retry.body.name, "Main courses");
+  assert.equal(retry.body.description, "From the grill");
+  assert.equal(retry.body.version, 4);
+  assert.equal(out.diff[0].changed, false);
 });
 
 test("update_menu_category resends the items and warns that sort_order resets", async () => {
@@ -478,6 +547,18 @@ test("import_menu (replace) needs confirm=true before deleting the menu", async 
   assert.equal(write.body.version, 3);
   assert.equal(write.body.categories.length, 2);
   assert.equal(write.body.categories[0].items.length, 3, "replace writes the document as given");
+});
+
+test("import_menu (replace) never retries over a menu that changed after the confirm", async () => {
+  const { backend, tools } = runtime({
+    "GET /inside/businesses/1/menu": sequence(menuFixture(3), menuFixture(4)),
+    "POST /inside/businesses/1/menu": sequence(MENU_CONFLICT, { version: 5 }),
+  });
+  const args = { business_id: 1, menu: IMPORT_DOC, mode: "replace", dry_run: false, confirm: true };
+  const out = await call(tools, "payverge_import_menu", args);
+  assert.equal(out.structuredContent.error.code, "conflict");
+  assert.match(out.structuredContent.error.hint, /dry_run=true/);
+  assert.equal(backend.writes().length, 1);
 });
 
 // ---------------------------------------------------------------------------

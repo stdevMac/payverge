@@ -446,6 +446,75 @@ func (sp *StripePlugin) GetPaymentStatus(businessID uint, paymentID string) (str
 	return stripeCheckoutReconciliationStatus(response)
 }
 
+// Compile-time check: Stripe trackers are repaired from the checkout session.
+var _ plugins.PaymentReconciler = (*StripePlugin)(nil)
+
+// ReconcilePayment reads the checkout session behind a stranded tracker and maps
+// it like checkout.session.completed, so the settlement is keyed by the payment
+// intent that webhooks and refunds use. The charge is expanded because a paid
+// session stays "paid" after its payment is refunded.
+func (sp *StripePlugin) ReconcilePayment(businessID uint, billID uint, trackerID string) (*plugins.WebhookResponse, error) {
+	trackerID = strings.TrimSpace(trackerID)
+	if trackerID == "" {
+		return nil, errors.New("stripe checkout session ID is required")
+	}
+	config, err := sp.getConfig(businessID)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	sessionID := trackerID
+	if strings.HasPrefix(trackerID, "pi_") {
+		// Tracker already renamed to the payment intent by an earlier attempt.
+		list, err := sp.makeStripeAPICall(ctx, http.MethodGet, "/v1/checkout/sessions?limit=1&payment_intent="+url.QueryEscape(trackerID), nil, config, "")
+		if err != nil {
+			return nil, err
+		}
+		sessions, _ := list["data"].([]interface{})
+		if len(sessions) == 0 {
+			return nil, fmt.Errorf("no stripe checkout session for payment intent %s", trackerID)
+		}
+		first, _ := sessions[0].(map[string]interface{})
+		sessionID, _ = first["id"].(string)
+		if sessionID == "" {
+			return nil, errors.New("stripe checkout session list missing session ID")
+		}
+	}
+	session, err := sp.makeStripeAPICall(ctx, http.MethodGet, "/v1/checkout/sessions/"+url.PathEscape(sessionID)+"?expand[]=payment_intent.latest_charge", nil, config, "")
+	if err != nil {
+		return nil, err
+	}
+	status, err := stripeCheckoutReconciliationStatus(session)
+	if err != nil {
+		return nil, err
+	}
+	if status != "completed" {
+		return &plugins.WebhookResponse{PaymentID: sessionID, BillID: billID, Status: status, Success: true}, nil
+	}
+
+	var refundedMinor float64
+	if intent, ok := session["payment_intent"].(map[string]interface{}); ok {
+		if charge, ok := intent["latest_charge"].(map[string]interface{}); ok {
+			refundedMinor, _ = charge["amount_refunded"].(float64)
+		}
+		session["payment_intent"] = intent["id"]
+	}
+	response, err := sp.handleCheckoutCompleted(businessID, map[string]interface{}{
+		"data": map[string]interface{}{"object": session},
+	})
+	if err != nil || response == nil || !response.Success || refundedMinor <= 0 {
+		return response, err
+	}
+	refunded := money.FromMinorUnits(int64(refundedMinor), response.Currency)
+	response.RefundedCumulativeCents = &refunded
+	if refunded >= response.Amount {
+		response.Status = "refunded"
+	}
+	return response, nil
+}
+
 func stripeCheckoutReconciliationStatus(response map[string]interface{}) (string, error) {
 	paymentStatus := strings.ToLower(strings.TrimSpace(fmt.Sprint(response["payment_status"])))
 	sessionStatus := strings.ToLower(strings.TrimSpace(fmt.Sprint(response["status"])))
@@ -566,10 +635,9 @@ func (s *StripePlugin) CreateBillPayment(businessID uint, billID uint, amount in
 		},
 	}
 
-	// Make API call to Stripe Checkout Sessions API. The idempotency key is
-	// derived from the stable (business, bill, amount) tuple so a retried request
-	// reuses the same checkout session instead of creating a duplicate.
-	idempotencyKey := fmt.Sprintf("checkout_%d_%d_%d", businessID, billID, amount)
+	// A retried request reuses the same checkout session; a different payment
+	// on the same bill never does.
+	idempotencyKey := plugins.CheckoutIdempotencyKey("stripe", businessID, billID, metadata, sessionRequest)
 	response, err := s.makeStripeAPICall(context.Background(), "POST", "/v1/checkout/sessions", sessionRequest, config, idempotencyKey)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create Stripe checkout session: %w", err)

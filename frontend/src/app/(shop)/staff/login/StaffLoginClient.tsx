@@ -1,18 +1,30 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect } from "react";
+import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import StaffLogin from "../../../../components/staff/StaffLogin";
+import StaffLogin, {
+  readSignInLinkToken,
+} from "../../../../components/staff/StaffLogin";
 import { useAuth } from "@/providers/HybridAuthProvider";
 import toast from "react-hot-toast";
 import { getSearchParam } from "@/utils/nextRouteParams";
 import { isSafeRedirectUrl } from "@/utils/safeRedirect";
+import { openAsNewSession } from "@/utils/staffAuth";
 import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
 import { RouteLoadingFallback } from "@/components/ui/AsyncState";
 import { staffHomeHref } from "./staffHomeHref";
+
+const STAFF_ERROR_KEYS: Record<string, string> = {
+  not_found: "notFound",
+  inactive: "inactive",
+  cancelled: "cancelled",
+  state_expired: "stateExpired",
+  unverified_email: "unverifiedEmail",
+  membership_selection_required: "membershipSelection",
+};
 
 function StaffLoginPageInner() {
   const router = useRouter();
@@ -33,18 +45,17 @@ function StaffLoginPageInner() {
     isOAuthUser,
     isWeb3User,
   } = useAuth();
+  const alreadyAuthed = isStaffUser || isOAuthUser || isWeb3User;
+  // Read before StaffLogin removes the token from the address bar.
+  const [linkPending, setLinkPending] = useState(
+    () => readSignInLinkToken() !== null,
+  );
 
   useEffect(() => {
     const error = getSearchParam(searchParams, "staff_error");
     if (!error) return;
 
-    if (error === "not_found") {
-      toast.error(tString("notFound"));
-    } else if (error === "inactive") {
-      toast.error(tString("inactive"));
-    } else {
-      toast.error(tString("generic"));
-    }
+    toast.error(tString(STAFF_ERROR_KEYS[error] ?? "generic"));
 
     router.replace("/staff/login");
   }, [searchParams, router, tString]);
@@ -53,9 +64,10 @@ function StaffLoginPageInner() {
   // button, bookmark, stale email link) should bounce to their dashboard
   // instead of being asked to log in again. Wait for HybridAuthProvider
   // to finish initialising so we don't redirect during the first paint.
+  // A sign-in link is the exception: on a shared device it replaces the
+  // session that is already there, so keep its screen until it is used or left.
   useEffect(() => {
-    if (!isInitialized || isLoading) return;
-    const alreadyAuthed = isStaffUser || isOAuthUser || isWeb3User;
+    if (!isInitialized || isLoading || linkPending) return;
     if (!alreadyAuthed) return;
     const redirectParam = getSearchParam(searchParams, "redirect");
     const safeRedirect =
@@ -71,9 +83,9 @@ function StaffLoginPageInner() {
   }, [
     isInitialized,
     isLoading,
+    linkPending,
+    alreadyAuthed,
     isStaffUser,
-    isOAuthUser,
-    isWeb3User,
     searchParams,
     router,
     locale,
@@ -91,6 +103,12 @@ function StaffLoginPageInner() {
     // ?redirect= still wins (deep-links into operator service tools, etc.).
     const destination = safeRedirect ?? staffHomeHref(locale);
 
+    // An unfinished bootstrap may still be loading the previous session.
+    if (linkPending && (alreadyAuthed || !isInitialized || isLoading)) {
+      openAsNewSession(destination);
+      return;
+    }
+
     try {
       await refreshStaffData();
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -101,7 +119,12 @@ function StaffLoginPageInner() {
     }
   };
 
-  return <StaffLogin onLoginSuccess={handleLoginSuccess} />;
+  return (
+    <StaffLogin
+      onLoginSuccess={handleLoginSuccess}
+      onSignInLinkPendingChange={setLinkPending}
+    />
+  );
 }
 
 export default function StaffLoginClient() {

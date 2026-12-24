@@ -2,21 +2,14 @@ package mercadopago
 
 import (
 	"strconv"
-	"strings"
 
 	"github.com/stdevmac/payverge/backend/internal/money"
 )
 
 // isMercadoPagoZeroDecimal reports currencies Mercado Pago treats as whole major
-// units (no fractional part). CLP and other ISO zero-decimal codes use
-// money.DecimalDigits; COP is 2-decimal in ISO/storage but MP Orders/refunds
-// reject sub-unit COP amounts, so it is forced to whole units here.
+// units (no fractional part), including COP.
 func isMercadoPagoZeroDecimal(currency string) bool {
-	code := strings.ToUpper(strings.TrimSpace(currency))
-	if code == "COP" {
-		return true
-	}
-	return money.DecimalDigits(code) == 0
+	return money.ChargesWholeUnits(currency)
 }
 
 // mercadoPagoWholeMajorUnits converts stored cents to whole major units for

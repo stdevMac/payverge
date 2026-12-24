@@ -18,9 +18,10 @@ import {
   TableRow,
   TableCell,
   Chip,
-  Pagination,
   Spinner,
 } from "@nextui-org/react";
+import { Pagination } from "@/components/ui/Pagination";
+import AdminLoadError from "@/components/admin/AdminLoadError";
 import { errorLogsAPI, ErrorLog } from "@/api/errorLogs";
 import { Search, TriangleAlert } from "lucide-react";
 
@@ -103,6 +104,7 @@ export default function ErrorLogsPage() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [sourceFilter, setSourceFilter] = useState("");
   const [componentFilter, setComponentFilter] = useState("");
   const [selectedErrorId, setSelectedErrorId] = useState<number | null>(null);
@@ -112,6 +114,7 @@ export default function ErrorLogsPage() {
 
   const fetchErrors = useCallback(async () => {
     setLoading(true);
+    setLoadError(false);
     try {
       const offset = (page - 1) * PAGE_SIZE;
       const data = await errorLogsAPI.getErrors({
@@ -125,6 +128,7 @@ export default function ErrorLogsPage() {
     } catch {
       setErrors([]);
       setTotal(0);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -248,7 +252,13 @@ export default function ErrorLogsPage() {
             <TableBody
               isLoading={loading}
               loadingContent={<Spinner color="primary" />}
-              emptyContent="No error logs found."
+              emptyContent={
+                loadError ? (
+                  <AdminLoadError noun="error logs" onRetry={fetchErrors} />
+                ) : (
+                  "No error logs found."
+                )
+              }
               items={errors}
             >
               {(log) => (

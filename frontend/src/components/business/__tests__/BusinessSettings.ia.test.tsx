@@ -98,7 +98,13 @@ jest.mock("@/components/business/SimpleImageUpload", () => ({
   default: () => <div data-testid="image-upload" />,
 }));
 jest.mock("@/components/business/KitchenOrdersToggle", () => ({
-  KitchenOrdersToggle: () => <div data-testid="kitchen-toggle" />,
+  KitchenOrdersToggle: ({
+    onStatusChange,
+  }: {
+    onStatusChange?: (enabled: boolean) => void;
+  }) => (
+    <button data-testid="kitchen-toggle" onClick={() => onStatusChange?.(true)} />
+  ),
 }));
 jest.mock("@/components/business/SettingsSkeleton", () => ({
   SettingsSkeleton: () => <div data-testid="skeleton" />,
@@ -146,6 +152,18 @@ describe("BusinessSettings locale reactivity", () => {
     expect(esLabels.length).toBeGreaterThan(0);
     // The English label must be gone after locale switch.
     expect(screen.queryAllByText("Profile & Contact")).toHaveLength(0);
+  });
+
+  it("tells the dashboard when ordering is turned on here", async () => {
+    const onKitchenStatusChange = jest.fn();
+    render(
+      <BusinessSettings
+        businessId={1}
+        onKitchenStatusChange={onKitchenStatusChange}
+      />,
+    );
+    fireEvent.click(await screen.findByTestId("kitchen-toggle"));
+    expect(onKitchenStatusChange).toHaveBeenCalledWith(true);
   });
 
   it("does not render a description editor and never blanks description on save", async () => {

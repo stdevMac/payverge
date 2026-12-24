@@ -11,17 +11,30 @@ import {
 } from "@/i18n/SimpleTranslationProvider";
 import * as StaffAPI from "../../api/staff";
 import { setStaffData } from "@/utils/staffAuth";
+import { getApiErrorCode } from "@/utils/apiError";
 import { isSafeRedirectUrl } from "@/utils/safeRedirect";
 import { useApiErrorMessage } from "@/i18n/useApiErrorMessage";
 import { useInstance } from "@/hooks/useInstance";
 import { GoogleG } from "@/components/legal-brand-icons/GoogleG";
 
+/** The one-time sign-in link token in the address bar, or null. */
+export const readSignInLinkToken = (): string | null =>
+  typeof window === "undefined"
+    ? null
+    : new URLSearchParams(window.location.hash.slice(1)).get("staff_sign_in");
+
 interface StaffLoginProps {
   onLoginSuccess?: (staffData: any) => void;
+  /** Called when a sign-in link starts or stops waiting for the person. */
+  onSignInLinkPendingChange?: (pending: boolean) => void;
   isModal?: boolean;
 }
 
-export default function StaffLogin({ onLoginSuccess, isModal = false }: StaffLoginProps) {
+export default function StaffLogin({
+  onLoginSuccess,
+  onSignInLinkPendingChange,
+  isModal = false,
+}: StaffLoginProps) {
   const { locale } = useSimpleLocale();
   const localizeError = useApiErrorMessage();
   // EMAIL_PROVIDER=log: no email is sent (the code reaches the server log only when EMAIL_LOG_CONTENT=true).
@@ -31,7 +44,9 @@ export default function StaffLogin({ onLoginSuccess, isModal = false }: StaffLog
   const showGoogle = !instance.isOff("google_oauth");
   const sentKey = emailOff ? "messages.codeLogged" : "messages.emailSent";
   const [currentLocale, setCurrentLocale] = useState(locale);
-  const [step, setStep] = useState<"email" | "code" | "membership">("email");
+  const [step, setStep] = useState<
+    "email" | "code" | "membership" | "link"
+  >("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [loading, setLoading] = useState(false);
@@ -40,6 +55,7 @@ export default function StaffLogin({ onLoginSuccess, isModal = false }: StaffLog
   const [resendLoading, setResendLoading] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
+  const [linkToken, setLinkToken] = useState("");
   const [selectionToken, setSelectionToken] = useState("");
   const [memberships, setMemberships] = useState<StaffAPI.StaffMembershipChoice[]>([]);
 
@@ -95,6 +111,28 @@ export default function StaffLogin({ onLoginSuccess, isModal = false }: StaffLog
       // entry point visible; the fragment has already been scrubbed.
     }
   }, []);
+
+  // One-time link from the owner or a manager. The token is scrubbed from the
+  // address bar at once and only used when the person presses the button, so a
+  // chat app's link preview cannot spend it.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const readLink = () => {
+      const token = readSignInLinkToken();
+      if (!token) return;
+      window.history.replaceState(
+        {},
+        document.title,
+        window.location.pathname + window.location.search,
+      );
+      setLinkToken(token);
+      setStep("link");
+      onSignInLinkPendingChange?.(true);
+    };
+    readLink();
+    window.addEventListener("hashchange", readLink);
+    return () => window.removeEventListener("hashchange", readLink);
+  }, [onSignInLinkPendingChange]);
 
   // Tick down the resend cooldown so the button shows "Resend in Ns".
   useEffect(() => {
@@ -188,6 +226,23 @@ export default function StaffLogin({ onLoginSuccess, isModal = false }: StaffLog
     onLoginSuccess?.(data.staff);
   };
 
+  const handleRedeemLink = async () => {
+    try {
+      setCodeLoading(true);
+      completeLogin(await StaffAPI.redeemStaffSignInLink(linkToken));
+    } catch (error) {
+      console.error("Error redeeming staff sign-in link:", error);
+      if (getApiErrorCode(error) === "SIGN_IN_LINK_INVALID") {
+        toast.error(tString("messages.linkInvalid"));
+        handleBackToEmail();
+      } else {
+        toast.error(localizeError(error) || tString("messages.networkError"));
+      }
+    } finally {
+      setCodeLoading(false);
+    }
+  };
+
   const handleVerifyCode = async () => {
     const codeError = validateCode(code);
     if (codeError) {
@@ -254,6 +309,8 @@ export default function StaffLogin({ onLoginSuccess, isModal = false }: StaffLog
   const handleBackToEmail = () => {
     setStep("email");
     setCode("");
+    setLinkToken("");
+    onSignInLinkPendingChange?.(false);
     setSelectionToken("");
     setMemberships([]);
     setFieldErrors({});
@@ -309,7 +366,30 @@ export default function StaffLogin({ onLoginSuccess, isModal = false }: StaffLog
         )}
       </div>
 
-      {step === "email" ? (
+      {step === "link" ? (
+              <div className="space-y-4">
+                <div className="text-center space-y-2">
+                  <h2 className="font-title text-2xl text-ink-950">
+                    {tString("steps.link.title")}
+                  </h2>
+                  <p className="text-sm text-ink-600">
+                    {tString("steps.link.subtitle")}
+                  </p>
+                </div>
+                <Button
+                  color="primary"
+                  size="lg"
+                  className="w-full bg-brand hover:bg-brand-dark text-white font-medium"
+                  onPress={handleRedeemLink}
+                  isLoading={codeLoading}
+                >
+                  {tString("steps.link.button")}
+                </Button>
+                <Button variant="light" className="w-full" onPress={handleBackToEmail}>
+                  {tString("steps.link.otherWay")}
+                </Button>
+              </div>
+            ) : step === "email" ? (
               <div className="space-y-6">
                 {showGoogle && (
                   <>
@@ -369,7 +449,11 @@ export default function StaffLogin({ onLoginSuccess, isModal = false }: StaffLog
 
                 <div className="text-center">
                   <p className="text-sm text-gray-500">
-                    {tString("steps.email.subtitle")}
+                    {tString(
+                      emailOff
+                        ? "steps.email.subtitleNoEmail"
+                        : "steps.email.subtitle",
+                    )}
                   </p>
                 </div>
               </div>
@@ -459,7 +543,7 @@ export default function StaffLogin({ onLoginSuccess, isModal = false }: StaffLog
                         : "steps.code.subtitle",
                     )}
                   </p>
-                  <p className="text-xs text-gray-400">
+                  <p className="text-xs text-gray-500">
                     {tString(
                       emailOff
                         ? "steps.code.notReceivingNoEmail"
@@ -502,7 +586,7 @@ export default function StaffLogin({ onLoginSuccess, isModal = false }: StaffLog
             <Divider className="my-6" />
 
           <div className="text-center">
-            <p className="text-xs text-gray-400">
+            <p className="text-xs text-gray-500">
               {tString("footer.poweredBy")}
             </p>
           </div>

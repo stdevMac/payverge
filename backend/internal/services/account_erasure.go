@@ -109,7 +109,9 @@ func anonymizeAccount(ctx context.Context, db *gorm.DB, revoker *session.Store, 
 		}
 	}
 	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&database.User{}).Where("id = ?", candidate.ID).Updates(map[string]any{
+		// Re-check the due date: `admin restore-account` can commit between the
+		// batch select and this write, and a restored account must be kept.
+		res := tx.Model(&database.User{}).Where("id = ? AND deletion_scheduled_at IS NOT NULL AND deletion_scheduled_at <= ?", candidate.ID, now).Updates(map[string]any{
 			"email":           nil,
 			"address":         nil,
 			"name":            nil,
@@ -120,8 +122,12 @@ func anonymizeAccount(ctx context.Context, db *gorm.DB, revoker *session.Store, 
 			"email_verified":  false,
 			"deleted_at":      gorm.Expr("COALESCE(deleted_at, ?)", now),
 			"updated_at":      now,
-		}).Error; err != nil {
-			return fmt.Errorf("anonymize user %d: %w", candidate.ID, err)
+		})
+		if res.Error != nil {
+			return fmt.Errorf("anonymize user %d: %w", candidate.ID, res.Error)
+		}
+		if res.RowsAffected == 0 {
+			return nil
 		}
 		if err := tx.Table("user_auths").Where("user_id = ?", candidate.ID).Updates(map[string]any{
 			"provider_user_id":    nil,

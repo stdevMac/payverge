@@ -20,6 +20,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// getActivePromotionsForBusiness returns the offers and bundles that apply
+// without a promo code. Its callers (staff bill creation, the AI waiter) have no
+// code to match, so an offer that needs one must be neither applied nor shown.
 func getActivePromotionsForBusiness(business *database.Business) ([]database.Offer, []database.Bundle) {
 	if business == nil {
 		return []database.Offer{}, []database.Bundle{}
@@ -37,7 +40,7 @@ func getActivePromotionsForBusiness(business *database.Business) ([]database.Off
 		bundles = []database.Bundle{}
 	}
 
-	return offers, bundles
+	return services.AutoApplyOffers(offers), bundles
 }
 
 // filterGuestOffers drops recurring offers that are outside OfferActiveAt in
@@ -452,8 +455,15 @@ func GetBillByNumberPublic(c *gin.Context) {
 		return
 	}
 
+	billResponse := buildPublicGuestBillResponse(bill)
+	// Only settled bills can be emailed. Open bills are polled, so they skip
+	// the lookup and omit the field. The address itself is never returned.
+	if bill.Status == database.BillStatusPaid || bill.Status == database.BillStatusClosed {
+		billResponse["receipt_email_available"] = len(database.GuestReceiptEmails(database.GetDB(), bill.ID)) > 0
+	}
+
 	c.JSON(http.StatusOK, gin.H{
-		"bill":  buildPublicGuestBillResponse(bill),
+		"bill":  billResponse,
 		"items": items,
 	})
 }
@@ -661,6 +671,9 @@ func CreateGuestOrder(c *gin.Context) {
 
 		if !result.Replay {
 			_ = events.NotifyTableBillChangedByBillID(database.GetDB(), result.Bill.ID)
+			if result.Bill.Status == database.BillStatusPaid {
+				RecordVisitIfBillPaid(result.Bill.ID)
+			}
 			if herr := database.HydrateOrderSnapshotForWire(&result.Order); herr != nil {
 				log.Printf("guest order.created snapshot hydrate failed: order_id=%d error=%v", result.Order.ID, herr)
 				result.Order.Items = ""

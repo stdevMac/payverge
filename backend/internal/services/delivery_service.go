@@ -276,6 +276,7 @@ type DeliveryListParams struct {
 	// Optional — callers that omit it keep the legacy unfiltered shape.
 	Statuses []database.DeliveryStatus
 	Since    *time.Time // only return orders updated after this time
+	Until    *time.Time // only return orders updated before this time (exclusive)
 }
 
 // DeliveryListResult is the paginated response for GetBusinessDeliveries.
@@ -319,6 +320,9 @@ func (s *DeliveryService) GetBusinessDeliveries(businessID uint, params Delivery
 	}
 	if params.Since != nil {
 		base = base.Where("updated_at > ?", *params.Since)
+	}
+	if params.Until != nil {
+		base = base.Where("updated_at < ?", *params.Until)
 	}
 
 	var total int64
@@ -649,6 +653,19 @@ func (s *DeliveryService) AssignDriver(deliveryID, driverID uint) error {
 			return err
 		}
 
+		// A pending delivery whose linked order is still pending has not been
+		// accepted: assigning a driver would skip Accept, so the kitchen would
+		// never see the order.
+		if deliveryOrder.Status == database.DeliveryStatusPending && deliveryOrder.OrderID != nil {
+			var linkedOrder database.Order
+			if err := tx.Select("id", "status").First(&linkedOrder, *deliveryOrder.OrderID).Error; err != nil {
+				return fmt.Errorf("failed to load linked order: %w", err)
+			}
+			if linkedOrder.Status == database.OrderStatusPending {
+				return fmt.Errorf("%w: the order must be accepted before a driver is assigned", ErrInvalidDeliveryTransition)
+			}
+		}
+
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&driver, driverID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return fmt.Errorf("driver not found")
@@ -844,10 +861,15 @@ func (s *DeliveryService) UpdateDeliveryOrderContact(businessID, deliveryID uint
 // caller), so requiring status="online" left every real driver permanently
 // unassignable. A driver is assignable when: they are marked available, their
 // record is active, and they are not already on a delivery.
+//
+// Any role that can assign a driver reads this list, so like the dispatch reads
+// (DEL-AUTHZ-1) it leaves out earnings, licence, plate and location.
 func (s *DeliveryService) GetAvailableDrivers(businessID uint) ([]database.DeliveryDriver, error) {
 	var drivers []database.DeliveryDriver
-	if err := s.db.Where("business_id = ? AND is_available = ? AND is_active = ? AND current_delivery_id IS NULL",
-		businessID, true, true).
+	if err := s.db.
+		Select("id", "business_id", "name", "phone", "email", "vehicle_type", "status", "is_available", "is_active").
+		Where("business_id = ? AND is_available = ? AND is_active = ? AND current_delivery_id IS NULL",
+			businessID, true, true).
 		Find(&drivers).Error; err != nil {
 		return nil, fmt.Errorf("failed to get available drivers: %w", err)
 	}

@@ -916,7 +916,7 @@ func RequestLoginCode(c *gin.Context) {
 		candidate := &database.StaffLoginCode{
 			StaffID:   staff.ID,
 			Code:      code,
-			ExpiresAt: time.Now().Add(10 * time.Minute), // 10 minutes
+			ExpiresAt: time.Now().Add(staffLoginCodeTTL),
 			Used:      false,
 		}
 
@@ -1372,6 +1372,7 @@ func GetStaffProfile(c *gin.Context) {
 			"business_id":   staff.BusinessID,
 			"is_active":     staff.IsActive,
 			"last_login_at": staff.LastLoginAt,
+			"has_pin":       strings.TrimSpace(staff.PinHash) != "",
 		},
 		"business": gin.H{
 			"id":          business.ID,
@@ -1382,15 +1383,28 @@ func GetStaffProfile(c *gin.Context) {
 }
 
 // SetStaffPinRequest is the body for POST /inside/staff/:staff_id/pin.
+// CurrentPIN is required when staff change a PIN they already have.
 type SetStaffPinRequest struct {
-	PIN string `json:"pin" binding:"required"`
+	PIN        string `json:"pin" binding:"required"`
+	CurrentPIN string `json:"current_pin"`
 }
 
-// SetStaffPin sets (or rotates) a manager PIN on a staff record. Owners can
-// set any staff's PIN — useful for first-time enrollment when the staff
-// member is standing at the terminal. Staff can rotate their own PIN once
-// set. We deliberately omit a lost-PIN recovery flow in IMP-14; owners can
-// re-POST to replace an existing hash if a staff loses theirs.
+// Codes returned when staff change their own PIN. They differ from the manager
+// step-up codes so the frontend does not open its step-up prompt for them.
+const (
+	ErrCodeCurrentPinRequired = "current_pin_required"
+	ErrCodeCurrentPinInvalid  = "current_pin_invalid"
+)
+
+// SetStaffPin sets or replaces the PIN a staff member uses at the clock-in kiosk
+// and for the manager step-up.
+//
+// Staff set their own first PIN freely and must confirm the current one to
+// change it: otherwise an unattended session could swap the PIN that guards
+// voids and refunds. Wrong guesses count toward the same lockout as the step-up.
+// The owner, or a manager who may issue that person a sign-in link, can reset it
+// without knowing the old one, which also lifts any lockout. The response never
+// carries the PIN.
 func SetStaffPin(c *gin.Context) {
 	staffIDRaw := strings.TrimSpace(c.Param("staff_id"))
 	if staffIDRaw == "" {
@@ -1425,21 +1439,37 @@ func SetStaffPin(c *gin.Context) {
 		return
 	}
 
-	// Authorization: a business owner may set any staff PIN. A staff member
-	// may rotate THEIR OWN PIN only — comparing against the staff_id in the
-	// caller's token guards against horizontal escalation.
-	isOwner := CheckBusinessOwnership(c, business)
-	isSelfRotation := false
-	if callerStaffID := staffIDFromContext(c); callerStaffID != nil && *callerStaffID == targetStaffID {
-		isSelfRotation = true
+	action := database.RBACActionPinReset
+	callerStaffID := staffIDFromContext(c)
+	lockouts := []string{managerPinThrottleKind, kioskPinThrottleKind}
+	switch {
+	case CheckBusinessOwnership(c, business):
+	case callerStaffID != nil && *callerStaffID == targetStaffID:
+		action = database.RBACActionPinSet
+		if !confirmCurrentPin(c, staff, strings.TrimSpace(req.CurrentPIN)) {
+			return
+		}
+		// Confirming the PIN cleared this count. Clearing it again below would
+		// also forget wrong guesses that arrived in between.
+		if staff.PinHash != "" {
+			lockouts = []string{kioskPinThrottleKind}
+		}
+	case callerStaffID != nil && canResetStaffPin(c, *callerStaffID, staff):
+	default:
+		RespondWithError(c, http.StatusForbidden, ErrCodeForbidden, "You are not allowed to set this PIN")
+		return
 	}
-
-	if !isOwner && !isSelfRotation {
-		RespondWithError(c, http.StatusForbidden, ErrCodeForbidden, "Only the owner or the staff themselves can set this PIN")
+	if !staff.IsActive {
+		c.JSON(http.StatusConflict, gin.H{"error": "This staff member is not active", "code": "STAFF_INACTIVE"})
 		return
 	}
 
-	if err := database.SetStaffPin(targetStaffID, req.PIN); err != nil {
+	if err := database.SetStaffPinAudited(staff, req.PIN, database.RBACAuditLog{
+		Action:    action,
+		ChangedBy: staffSignInLinkIssuer(c),
+		IPAddress: c.ClientIP(),
+		UserAgent: c.GetHeader("User-Agent"),
+	}); err != nil {
 		switch {
 		case errors.Is(err, database.ErrPinTooShort),
 			errors.Is(err, database.ErrPinTooLong),
@@ -1452,7 +1482,55 @@ func SetStaffPin(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Manager PIN updated"})
+	// Failed guesses at the old PIN say nothing about the new one.
+	if managerPinThrottle != nil {
+		for _, kind := range lockouts {
+			if err := managerPinThrottle.Clear(managerPinPrincipal(targetStaffID), kind); err != nil {
+				log.Printf("[ManagerPIN] Failed to clear %s lockout for staff %d: %v", kind, targetStaffID, err)
+			}
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "PIN updated"})
+}
+
+// confirmCurrentPin reports whether staff changing their own PIN proved the one
+// they have. It writes the error response when they did not.
+func confirmCurrentPin(c *gin.Context, staff *database.Staff, current string) bool {
+	if strings.TrimSpace(staff.PinHash) == "" {
+		return true
+	}
+	if current == "" {
+		RespondWithError(c, http.StatusBadRequest, ErrCodeCurrentPinRequired, "Enter your current PIN to change it")
+		return false
+	}
+	_, err := verifyThrottledPin(c.Request.Context(), staff.ID, current, managerPinThrottleKind)
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, ErrKioskPinLocked):
+		RespondWithError(c, http.StatusTooManyRequests, ErrCodeRateLimited, "Too many incorrect PIN attempts. Try again later.")
+	case errors.Is(err, database.ErrPinInvalid):
+		RespondWithError(c, http.StatusForbidden, ErrCodeCurrentPinInvalid, "Current PIN is incorrect")
+	default:
+		log.Printf("[ManagerPIN] Failed to verify current PIN for staff %d: %v", staff.ID, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to set PIN"})
+	}
+	return false
+}
+
+// canResetStaffPin applies the sign-in-link rule to a staff caller: same
+// business, staff:invite, and a target below them in the hierarchy.
+func canResetStaffPin(c *gin.Context, callerID uint, target *database.Staff) bool {
+	caller, err := database.GetDBWrapper().StaffService.GetByID(callerID)
+	if err != nil || !caller.IsActive || caller.BusinessID != target.BusinessID {
+		return false
+	}
+	if _, isStaff := c.Get("staff_role"); !isStaff || rbacMiddleware == nil {
+		return false
+	}
+	return rbacMiddleware.checkStaffPermissions(c, []string{string(PermStaffInvite)}) &&
+		canIssueStaffSignInLink(c, target)
 }
 
 // StaffLogout handles staff logout — revokes session and clears cookie

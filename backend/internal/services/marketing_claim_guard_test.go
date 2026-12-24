@@ -182,6 +182,7 @@ func TestGuardMarketingClaims_SpanishHoursRejectedWhenMismatch(t *testing.T) {
 }
 
 func TestBuildMarketingClaimFacts_FromBusinessRecord(t *testing.T) {
+	code := "VIP20"
 	facts := BuildMarketingClaimFacts(
 		"+15550100",
 		database.BusinessAddress{Street: "12 Oak Ave", City: "Austin", State: "TX", PostalCode: "78701", Country: "US"},
@@ -192,6 +193,7 @@ func TestBuildMarketingClaimFacts_FromBusinessRecord(t *testing.T) {
 		[]database.Offer{
 			{Name: "Happy Hour", DiscountType: "percentage", DiscountValue: 20, IsActive: true},
 			{Name: "Draft", DiscountType: "fixed", DiscountValue: 5, IsActive: false},
+			{Name: "VIP", DiscountType: "percentage", DiscountValue: 50, IsActive: true, Code: &code},
 		},
 		[]float64{9.5, 18},
 	)
@@ -199,7 +201,7 @@ func TestBuildMarketingClaimFacts_FromBusinessRecord(t *testing.T) {
 	assert.Equal(t, "12 Oak Ave", facts.Street)
 	assert.Equal(t, "Austin", facts.City)
 	require.Len(t, facts.Hours, 2)
-	require.Len(t, facts.Offers, 1, "only active offers")
+	require.Len(t, facts.Offers, 1, "only active offers that need no code")
 	assert.Equal(t, "Happy Hour", facts.Offers[0].Name)
 	assert.Equal(t, []float64{9.5, 18}, facts.Prices)
 }

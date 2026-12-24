@@ -56,7 +56,7 @@ const makeBill = (overrides: Partial<Bill> = {}): Bill => ({
   tax_amount: asDollars(0),
   service_fee_amount: asDollars(0),
   total_amount: asDollars(20.5),
-  paid_amount: asDollars(0),
+  paid_amount: asDollars(20.5),
   tip_amount: asDollars(0),
   currency: "USD",
   status: "open",
@@ -73,7 +73,7 @@ const I18N_STUB: Record<string, string> = {
   "billStatuses.paid": "Paid",
   "billStatuses.closed": "Closed",
   "buttons.print": "Print",
-  "buttons.closeWithoutPayment": "Close without payment",
+  "buttons.closeBill": "Close Bill",
   "buttons.moreActionsAria": "More actions for bill {number}",
   view: "View",
   billLabel: "bill",
@@ -121,7 +121,7 @@ describe("BillsTable — Print row action", () => {
     mockStaffPermissions = ["bills:read"];
     render(<BillsTable {...baseProps} />);
     fireEvent.click(screen.getByTestId("bill-row-overflow"));
-    expect(await screen.findByRole("menuitem", { name: "Close without payment" })).toBeInTheDocument();
+    expect(await screen.findByRole("menuitem", { name: "Close Bill" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Print" })).toBeNull();
   });
 

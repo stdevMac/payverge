@@ -181,7 +181,7 @@ func TestCapacity_FreshDeliveryWithEtaStillCounts(t *testing.T) {
 	svc := NewDeliveryService(db, nil)
 	business := createTestHospitalityBusiness(t, db, "capacity-fresh-eta")
 
-	future := time.Now().Add(30 * time.Minute)
+	future := time.Now().UTC().Add(30 * time.Minute)
 	fresh := database.DeliveryOrder{
 		BusinessID:            business.ID,
 		BillID:                3,
@@ -215,7 +215,7 @@ func TestCapacity_StaleDeliveryWithExpiredEtaDoesNotCount(t *testing.T) {
 	business := createTestHospitalityBusiness(t, db, "capacity-stale-eta")
 
 	// ETA expired 90 minutes ago — well past the 45-minute grace window.
-	expiredETA := time.Now().Add(-90 * time.Minute)
+	expiredETA := time.Now().UTC().Add(-90 * time.Minute)
 	stale := database.DeliveryOrder{
 		BusinessID:            business.ID,
 		BillID:                4,

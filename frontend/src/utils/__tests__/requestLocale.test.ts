@@ -47,6 +47,22 @@ describe("resolveOperatorRequestLocale — path source of truth (#37)", () => {
     ).toBe("en");
   });
 
+  it("keeps the /es* locale when the rewritten bare path runs middleware again", () => {
+    expect(
+      resolveOperatorRequestLocale({
+        pathname: "/privacy-policy",
+        rewrittenPathLocale: "es-ar",
+        explicitLocale: "es-ar",
+      }),
+    ).toBe("es-AR");
+    expect(
+      resolveOperatorRequestLocale({
+        pathname: "/privacy-policy",
+        rewrittenPathLocale: "zz",
+      }),
+    ).toBe("en");
+  });
+
   it("honors path prefixes", () => {
     expect(
       resolveOperatorRequestLocale({ pathname: "/es/terms-and-conditions" }),

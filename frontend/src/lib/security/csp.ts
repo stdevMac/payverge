@@ -14,6 +14,9 @@
  *                                 serves as /api/v1/instance logo_url)
  *   - CLOUDFLARE_INSIGHTS / EDGE=cloudflare — the Cloudflare beacon, opt-in
  *
+ * The only third-party frame allowed is the keyless Google Maps embed on the
+ * venue contact tab (components/business-page/BusinessMapEmbed.tsx).
+ *
  * See docs/self-hosting/frontend-config.md.
  */
 import { imageCspOrigins } from "@/config/imageCspOrigins";
@@ -31,6 +34,7 @@ import {
 
 const CLOUDFLARE_INSIGHTS_SCRIPT = "https://static.cloudflareinsights.com";
 const CLOUDFLARE_INSIGHTS_BEACON = "https://cloudflareinsights.com";
+const GOOGLE_MAPS_EMBED = "https://www.google.com";
 
 // DNS names, IPv4 and bracketed IPv6 only: anything else (quotes, `*`) could
 // turn into a different CSP source expression.
@@ -152,6 +156,8 @@ export function buildContentSecurityPolicy(input: CspInput): string {
     `img-src ${imgSrc}`,
     "font-src 'self' data:",
     `connect-src ${connectSrc}`,
+    // blob: is the hidden frame that prints an invoice PDF.
+    `frame-src 'self' blob: ${GOOGLE_MAPS_EMBED}`,
     "frame-ancestors 'none'",
     "base-uri 'self'",
     "form-action 'self'",

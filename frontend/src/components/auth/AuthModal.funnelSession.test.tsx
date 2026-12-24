@@ -1,11 +1,13 @@
 /** @jest-environment jsdom */
 const mockPush = jest.fn();
+let mockSignInWithWallet: jest.Mock | null = null;
 const mockRefreshSession = jest.fn().mockResolvedValue(true);
 
 jest.mock("@/providers/HybridAuthProvider", () => ({
   useAuth: () => ({
     refreshStaffData: jest.fn(),
     refreshSession: mockRefreshSession,
+    signInWithWallet: mockSignInWithWallet,
   }),
 }));
 jest.mock("next/navigation", () => ({
@@ -94,6 +96,11 @@ import toast from "react-hot-toast";
 import { AuthModal } from "./AuthModal";
 import { authAPI } from "@/api/auth";
 import { SESSION_HINT_KEY } from "@/utils/refreshAuth";
+import {
+  resetInstanceCacheForTests,
+  setInstanceForTests,
+} from "@/hooks/useInstance";
+import { parseInstanceInfo } from "@/lib/instance/instanceInfo";
 
 // P0-1: authAPI.register/login set the httpOnly session cookie but the
 // provider stays anonymous on public surfaces (no session hint → bootstrap
@@ -106,6 +113,7 @@ describe("AuthModal — email/password auth hydrates the provider session", () =
     window.history.replaceState({}, "", "/?invite_code=test-invite");
     jest.clearAllMocks();
     mockRefreshSession.mockResolvedValue(true);
+    mockSignInWithWallet = null;
     try {
       localStorage.clear();
     } catch {}
@@ -250,5 +258,53 @@ describe("AuthModal — email/password auth hydrates the provider session", () =
     expect(mockPush).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
     expect(screen.getByText("genericAuthError")).toBeTruthy();
+  });
+
+  it("hides wallet sign-in where no wallet stack is mounted", () => {
+    enableCrypto();
+    render(<AuthModal isOpen onClose={jest.fn()} />);
+    expect(screen.queryByText("continueWithWallet")).not.toBeInTheDocument();
+  });
+
+  const enableCrypto = () =>
+    setInstanceForTests(
+      parseInstanceInfo({
+        registration_mode: "invite",
+        features: { crypto: true },
+      }),
+    );
+  afterEach(() => resetInstanceCacheForTests());
+
+  it("explains a refused wallet request and lets the user try again", async () => {
+    enableCrypto();
+    const onSuccess = jest.fn();
+    mockSignInWithWallet = jest
+      .fn()
+      .mockRejectedValueOnce(
+        Object.assign(new Error("denied"), {
+          cause: { name: "UserRejectedRequestError", code: 4001 },
+        }),
+      )
+      .mockResolvedValue(undefined);
+    render(<AuthModal isOpen onClose={jest.fn()} onSuccess={onSuccess} />);
+
+    fireEvent.click(screen.getByText("continueWithWallet"));
+    expect(await screen.findByText("walletRejected")).toBeInTheDocument();
+    expect(onSuccess).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText("continueWithWallet"));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+  });
+
+  it("shows why the server refused a wallet sign-in", async () => {
+    enableCrypto();
+    mockSignInWithWallet = jest.fn().mockRejectedValue({
+      isAxiosError: true,
+      response: { status: 403, data: { error: "Registration is closed" } },
+    });
+    render(<AuthModal isOpen onClose={jest.fn()} />);
+    fireEvent.click(screen.getByText("continueWithWallet"));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText("walletFailed")).not.toBeInTheDocument();
   });
 });

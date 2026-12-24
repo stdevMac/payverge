@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -94,6 +95,42 @@ func TestStaffService_BusinessRosterQueriesPreserveActiveOnlyDefault(t *testing.
 	lifecycle, err := svc.GetAllByBusinessID(business.ID)
 	require.NoError(t, err)
 	require.Len(t, lifecycle, 2)
+}
+
+// The owner's team list must not reorder when rows move on disk, for example
+// after an update or a restore.
+func TestStaffService_TeamListHasStableOrder(t *testing.T) {
+	g := setupStaffMembershipTestDB(t)
+	business := createMembershipBusiness(t, g, "roster-order")
+	wrapper := GetDBWrapper()
+	first := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	for i, joined := range []time.Time{first.Add(2 * time.Hour), first, first.Add(time.Hour), first} {
+		require.NoError(t, wrapper.StaffService.Create(&Staff{
+			BusinessID: business.ID, Email: fmt.Sprintf("s%d@example.com", i), Name: fmt.Sprintf("S%d", i),
+			Role: StaffRoleServer, IsActive: true, InvitedBy: "owner", CreatedAt: joined,
+		}))
+		require.NoError(t, g.Create(&StaffInvitation{
+			BusinessID: business.ID, Email: fmt.Sprintf("i%d@example.com", i), Name: fmt.Sprintf("S%d", i),
+			Role: StaffRoleServer, Token: fmt.Sprintf("order-token-%d", i), Status: InvitationStatusPending,
+			InvitedBy: "owner", CreatedAt: joined,
+		}).Error)
+	}
+
+	staff, err := wrapper.StaffService.GetAllByBusinessID(business.ID)
+	require.NoError(t, err)
+	invitations, err := wrapper.StaffInvitationService.GetByBusinessID(business.ID)
+	require.NoError(t, err)
+	var staffNames, invitationNames []string
+	for i := range staff {
+		staffNames = append(staffNames, staff[i].Name)
+	}
+	for i := range invitations {
+		invitationNames = append(invitationNames, invitations[i].Name)
+	}
+	want := []string{"S1", "S3", "S2", "S0"}
+	assert.Equal(t, want, staffNames)
+	assert.Equal(t, want, invitationNames)
 }
 
 func TestStaffInvitationConstraint_ConcurrentCaseInsensitiveDuplicate(t *testing.T) {

@@ -337,3 +337,37 @@ describe("TimesheetReview", () => {
     });
   });
 });
+
+describe("TimesheetReview paging", () => {
+  it("steps back to the last page with entries after clearing the final one", async () => {
+    let remaining = Array.from({ length: 21 }, (_, i) => ({
+      ...pendingEntry,
+      id: i + 1,
+    }));
+    mockedTime.listForReviewPaged.mockImplementation(
+      (_id: string, { offset, limit }: { offset: number; limit: number }) =>
+        Promise.resolve({
+          data: remaining.slice(offset, offset + limit),
+          total: remaining.length,
+          offset,
+          limit,
+        }),
+    );
+    mockedTime.approve.mockImplementation((_id: string, entryId: number) => {
+      remaining = remaining.filter((entry) => entry.id !== entryId);
+      return Promise.resolve({ ...pendingEntry, status: "approved" });
+    });
+    renderReview(false);
+    const approveButtons = () =>
+      screen.queryAllByRole("button", { name: /dashboardTimesheets\.approve/ });
+    await waitFor(() => expect(approveButtons()).toHaveLength(20));
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /dashboardTimesheets\.\w*next\w*/i }),
+    );
+    await waitFor(() => expect(approveButtons()).toHaveLength(1));
+    fireEvent.click(approveButtons()[0]);
+
+    await waitFor(() => expect(approveButtons()).toHaveLength(20));
+  });
+});

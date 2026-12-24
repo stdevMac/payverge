@@ -79,17 +79,19 @@ bash install.sh --yes --domain pos.example.com --admin-email you@example.com \
 | `--http-port [ADDR:]N`, `--https-port [ADDR:]N` | Host ports, optionally with a bind address (`127.0.0.1:8443`). A `localhost` trial binds to `127.0.0.1` unless you give another address. Set `COMPOSE_PROJECT_NAME` in the environment to name the compose project; the installer saves it to `.env`. |
 | `--yes` | Never prompt; fail when a required value is missing. |
 | `--dry-run` | Print what would happen and change nothing. |
-| `--force` | Rewrite an existing `.env`. The old file is kept as `.env.bak-<time>`, and the database, JWT and plugin secrets are carried over. |
+| `--force` | Rewrite an existing `.env`. The old file is kept as `.env.bak-<time>`, and the database, JWT, plugin and MinIO secrets, `COMPOSE_PROJECT_NAME` and an `ADMIN_PASSWORD` still in `.env` are carried over as you wrote them, and so is `COMPOSE_FILE` when the images are built from source. Copy any other custom setting back by hand. |
 | `--build` | Build the images from the clone instead of pulling them (see [Build from source](#build-from-source)). |
 | `--no-start` | Write the files and `.env` but do not start anything. |
 | `--no-backup` | Upgrade without taking a backup set first (see [Upgrades](#upgrades)). |
+| `--allow-downgrade` | Install a release older than the installed one. Without it the installer refuses, because an older release does not start on a database that a newer one has migrated (see [Upgrades](#upgrades)). |
 | `--require-signature` | Verify `SHA256SUMS` with cosign before installing a release. Refuse to install if cosign is missing or the signature does not check. |
 
 Each flag can also come from the environment: `PAYVERGE_DOMAIN`,
 `PAYVERGE_ADMIN_EMAIL`, `PAYVERGE_ACME_EMAIL`, `PAYVERGE_DEMO`, `PAYVERGE_DIR`,
 `PAYVERGE_INSTALL_VERSION`, `PAYVERGE_HTTP_PORT`, `PAYVERGE_HTTPS_PORT`,
 `PAYVERGE_YES`, `PAYVERGE_DRY_RUN`, `PAYVERGE_FORCE`, `PAYVERGE_BUILD`,
-`PAYVERGE_NO_BACKUP` and `PAYVERGE_REQUIRE_SIGNATURE`. Four more have no flag:
+`PAYVERGE_NO_BACKUP`, `PAYVERGE_ALLOW_DOWNGRADE` and
+`PAYVERGE_REQUIRE_SIGNATURE`. Four more have no flag:
 `PAYVERGE_READY_TIMEOUT` (seconds to wait for the health check, default 600),
 `PAYVERGE_PROBE_ATTEMPTS` (tries, 5 seconds apart, of the public check,
 default 24), `PAYVERGE_DOCKER_TIMEOUT`
@@ -99,7 +101,11 @@ default 24), `PAYVERGE_DOCKER_TIMEOUT`
 When a step fails, the installer stops and names the line and the command
 that failed, and nothing after it runs. If the containers do not start, it
 shows their state and the last log lines first. Fix the cause and run it
-again.
+again. A port that is already taken stops a first install before `.env` is
+written, so the rerun can pass `--http-port` and `--https-port`. Once `.env`
+exists those flags are ignored: edit `HTTP_PORT`, `HTTPS_PORT` and, when HTTPS
+is not on 443, `PUBLIC_URL` there. If an earlier run stopped before it showed
+the admin password, the next one shows it.
 
 Running the installer again is safe. It keeps `.env`, keeps the pinned
 version unless you pass `--version`, and starts whatever is not running.
@@ -296,6 +302,12 @@ docker compose up -d
 ```
 
 Anything written to the database after the upgrade is lost in a rollback.
+
+These steps keep the newer deploy files, which is fine. To go back to the old
+files too, run `bash install.sh --version OLD` last: `.env` already names that
+version, so it is not a downgrade any more. Without the restore, the installer
+refuses an older `--version` before it changes anything. `--allow-downgrade`
+overrides that, for a release you know can run on the current database.
 
 ### PostgreSQL 15 to 18
 
@@ -653,11 +665,10 @@ forwards plain HTTP to Caddy on a loopback port.
    docker network inspect payverge_edge --format '{{range .IPAM.Config}}{{.Gateway}}{{end}}'
    ```
 
-   Set it in `.env`, for example `TRUSTED_PROXY_CIDRS=172.18.0.1/32`, and run
+   Set it in `.env`, for example `TRUSTED_PROXY_CIDRS=172.30.0.1/32`, and run
    `docker compose up -d`. Without this, every visitor appears to come from
-   that address and shares one rate limit. After `docker compose down`, Docker
-   can give the network another range, so check the address again after the
-   next start.
+   that address and shares one rate limit. It is the first address of
+   `EDGE_SUBNET` and changes only when you change `EDGE_SUBNET`.
 
 If your web server runs on another machine, publish `HTTP_PORT` on an address
 it can reach, and set `TRUSTED_PROXY_CIDRS` to the address it connects from.

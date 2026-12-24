@@ -3,7 +3,7 @@
  * Wave 4 Task 14: ReservationSettings adopts shared SaveBar + unsaved-changes guard.
  */
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   useSimpleLocale: () => ({ locale: "en" }),
@@ -49,6 +49,7 @@ jest.mock("@/api/reservations", () => ({
   },
 }));
 
+import { reservationAPI } from "@/api/reservations";
 import ReservationSettings from "../ReservationSettings";
 
 it("renders the shared SaveBar and registers the unsaved-changes guard", async () => {
@@ -59,4 +60,46 @@ it("renders the shared SaveBar and registers the unsaved-changes guard", async (
     ).toBeInTheDocument(),
   );
   expect(mockSetDirty).toHaveBeenCalledWith("reservation-settings", false);
+});
+
+it("marks an incomplete partner link instead of sending a save that is refused", async () => {
+  (reservationAPI.getSettings as jest.Mock).mockResolvedValueOnce({
+    ...baseSettings,
+    external_partner_links: [{ name: "Resy", url: "https://resy.com/x" }],
+  });
+  render(<ReservationSettings businessId={1} />);
+  fireEvent.change(
+    await screen.findByLabelText(/partnerLinks\.nameLabel/),
+    { target: { value: "Resy booking" } },
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: /businessSettings\.saveBar\.save/ }),
+  );
+
+  expect(
+    await screen.findByText(/partnerLinks\.iconRequired/),
+  ).toBeInTheDocument();
+  expect(reservationAPI.updateSettings).not.toHaveBeenCalled();
+});
+
+it("names the partner limit instead of sending a save that is refused", async () => {
+  (reservationAPI.updateSettings as jest.Mock).mockClear();
+  (reservationAPI.getSettings as jest.Mock).mockResolvedValueOnce({
+    ...baseSettings,
+    external_partner_links: Array.from({ length: 6 }, () => ({
+      name: "Resy",
+      url: "https://resy.com/x",
+      provider_key: "resy",
+    })),
+  });
+  render(<ReservationSettings businessId={1} />);
+  fireEvent.change(
+    (await screen.findAllByLabelText(/partnerLinks\.nameLabel/))[0],
+    { target: { value: "Resy booking" } },
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: /businessSettings\.saveBar\.save/ }),
+  );
+  expect(screen.getByRole("alert")).toHaveTextContent(/partnerLinks\.maxReached/);
+  expect(reservationAPI.updateSettings).not.toHaveBeenCalled();
 });

@@ -23,6 +23,7 @@
   },
   "resend": {
     "sent": "If your account is unverified, a fresh link is on its way.",
+    "error": "We couldn't request a new link. Wait a moment and try again.",
     "prompt": "Didn't get the email?",
     "emailLabel": "Email address",
     "emailPlaceholder": "you@example.com",

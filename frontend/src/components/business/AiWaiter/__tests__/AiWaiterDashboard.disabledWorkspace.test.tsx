@@ -5,7 +5,7 @@
  * on aiEnabled.
  */
 import React from "react";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 jest.mock("react-hot-toast", () => {
   const toastFn = Object.assign(jest.fn(), {
@@ -34,11 +34,22 @@ jest.mock("@/hooks/useBusinessAccess", () => ({
 
 jest.mock("../AiWaiterToggle", () => ({
   __esModule: true,
-  default: () => <div data-testid="ai-waiter-toggle" />,
+  default: ({
+    onStatusChange,
+  }: {
+    onStatusChange?: (enabled: boolean) => void;
+  }) => (
+    <button
+      type="button"
+      data-testid="ai-waiter-toggle"
+      onClick={() => onStatusChange?.(true)}
+    />
+  ),
 }));
 jest.mock("../../modals/ConfirmationModal", () => ({
   __esModule: true,
-  default: () => null,
+  default: ({ isOpen, title }: { isOpen: boolean; title?: string }) =>
+    isOpen ? <div role="dialog">{title}</div> : null,
 }));
 jest.mock("../../DashboardLockedTabView", () => ({
   __esModule: true,
@@ -169,6 +180,32 @@ describe("AiWaiterDashboard disabled workspace (L4-6)", () => {
     // Read-only banner explains guest runtime is paused.
     expect(
       screen.getByText("aiWaiterDashboard.monitor.servicePausedBanner"),
+    ).toBeInTheDocument();
+  });
+
+  it("follows the server when AI Waiter is enabled with the business page off", async () => {
+    const onUpdateBusiness = jest.fn();
+    render(
+      <AiWaiterDashboard
+        business={{ ...makeBusiness(false), business_page_enabled: false }}
+        onUpdateBusiness={onUpdateBusiness}
+      />,
+    );
+    const nameField = await screen.findByLabelText(
+      "aiWaiterDashboard.settings.aiName",
+    );
+    expect(nameField).toBeDisabled();
+
+    await act(async () => {
+      fireEvent.click(screen.getAllByTestId("ai-waiter-toggle")[0]);
+    });
+
+    expect(onUpdateBusiness).toHaveBeenCalled();
+    expect(
+      screen.getByLabelText("aiWaiterDashboard.settings.aiName"),
+    ).toBeEnabled();
+    expect(
+      screen.getByText("aiWaiterDashboard.businessPageRedirect.title"),
     ).toBeInTheDocument();
   });
 });

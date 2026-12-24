@@ -6,7 +6,7 @@ import type {
   PaginatedResponse,
   PaginationOptions,
 } from "./pagination";
-import { asDollars, type Dollars } from "@/types/money";
+import { asDollars, wholeCents, type Dollars } from "@/types/money";
 import type { Bill } from "./bills";
 import type { Business } from "./business";
 
@@ -91,6 +91,15 @@ export interface Order {
 
 export interface CreateOrderRequest {
   bill_id: number;
+  /**
+   * The bill already charges these items. The backend links the order to those
+   * lines, so approving it does not charge them again and it answers 409
+   * `order_items_not_on_bill` when they are already on a kitchen order. Send
+   * false for extra items, which approval always charges. Without the field, an
+   * order that repeats the dishes the bill got in the last two minutes is taken
+   * as the order for those lines.
+   */
+  items_on_bill?: boolean;
   notes?: string;
   promo_code?: string;
   items: {
@@ -159,8 +168,6 @@ export interface GuestCheckoutResult {
   duplicate?: boolean;
 }
 
-const QUOTE_CENT_TOLERANCE = 1e-6;
-
 function quoteContractError(field: string): Error {
   return new Error(`Malformed order quote: ${field}`);
 }
@@ -173,11 +180,11 @@ function readCentAmount(value: unknown, field: string): number {
   // The wire contract uses major currency units, while the quote engine is
   // cent-exact. Accept normal IEEE-754 noise, but reject values that contain a
   // real fractional cent instead of silently rounding them in the browser.
-  const scaled = value * 100;
-  if (Math.abs(scaled - Math.round(scaled)) > QUOTE_CENT_TOLERANCE) {
+  const cents = wholeCents(value);
+  if (cents === null) {
     throw quoteContractError(`${field} must resolve to whole cents`);
   }
-  if (!Number.isSafeInteger(Math.round(scaled))) {
+  if (!Number.isSafeInteger(cents)) {
     throw quoteContractError(`${field} exceeds the safe cent range`);
   }
   return value;
@@ -507,6 +514,31 @@ const fetchActiveOrdersByStatus = async (
     },
   );
 
+export interface ActiveOrdersResult extends FetchAllPagesResult<Order> {
+  /** Set when some statuses could not be loaded; `items` lacks their orders. */
+  failure?: { statuses: Order["status"][]; error: unknown };
+}
+
+/**
+ * The fetched orders plus the known ones whose status could not be loaded this
+ * time, so a failed request never reads as "no such orders".
+ */
+export const keepOrdersOfFailedStatuses = (
+  previous: Order[],
+  result: Pick<ActiveOrdersResult, "items" | "failure">,
+): Order[] => {
+  const failed = result.failure?.statuses;
+  if (!failed?.length) return result.items;
+  const fetchedIds = new Set(result.items.map((order) => order.id));
+  return [
+    ...result.items,
+    ...previous.filter(
+      (order) => failed.includes(order.status) && !fetchedIds.has(order.id),
+    ),
+  ];
+};
+
+/** Throws when no status could be loaded at all. */
 export const getAllActiveOrders = async (
   businessId: number,
   options: {
@@ -518,7 +550,7 @@ export const getAllActiveOrders = async (
     /** "asc" keeps the OLDEST orders when the row cap is hit (kitchen FIFO). */
     sort?: "asc" | "desc";
   } = {},
-): Promise<FetchAllPagesResult<Order>> => {
+): Promise<ActiveOrdersResult> => {
   const statuses = options.statuses ?? ACTIVE_ORDER_STATUSES;
   const maxRows = normalizePositiveInt(
     options.maxRows,
@@ -552,7 +584,8 @@ export const getAllActiveOrders = async (
 
   const pages: FetchAllPagesResult<Order>[] = [];
   let remainingRows = maxRows;
-  let statusFailed = false;
+  const failedStatuses: Order["status"][] = [];
+  let lastError: unknown;
   let stoppedForBudget = false;
 
   for (let index = 0; index < statuses.length; index += 1) {
@@ -580,10 +613,13 @@ export const getAllActiveOrders = async (
         stoppedForBudget = true;
         break;
       }
-    } catch {
-      statusFailed = true;
+    } catch (error) {
+      failedStatuses.push(status);
+      lastError = error;
     }
   }
+
+  if (failedStatuses.length > 0 && pages.length === 0) throw lastError;
 
   const allItems = pages.flatMap((page) => page.items);
   const items = allItems.slice(0, maxRows);
@@ -591,7 +627,7 @@ export const getAllActiveOrders = async (
   const capped =
     pages.some((page) => page.capped) ||
     trimmed ||
-    statusFailed ||
+    failedStatuses.length > 0 ||
     stoppedForBudget;
   const combinedTotal = pages.reduce(
     (sum, page) => sum + page.metadata.total,
@@ -611,6 +647,10 @@ export const getAllActiveOrders = async (
     },
     capped,
     warning: capped ? LIVE_DATA_CAP_WARNING : undefined,
+    failure:
+      failedStatuses.length > 0
+        ? { statuses: failedStatuses, error: lastError }
+        : undefined,
   };
 };
 

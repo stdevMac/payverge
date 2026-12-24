@@ -81,7 +81,7 @@ honest:
 | Venue | Deleting the venue |
 | Storefront | Changing the venue name, logo, address, phone, website, social links, `custom_url`, banner and gallery images, the QR logo (venue default, per table and "apply to all") and the settlement and tipping wallets. `UpdateBusiness` is an allowlist: only rates, toggles, currency and time zone, AI settings, QR colors, and the description, welcome, about and AI-instruction texts may change. A field added later is refused until someone reviews it. Free text is capped at 500 characters, on every route that writes it: business settings, hospitality, the "Why choose us" features and menu translation overrides. Menu item, offer and bundle images must be on the demo's own media storage (its `/media` path, or the configured public bucket host); a visitor can clear or reuse the seeded photos, or keep an image already stored, but cannot link an outside image. That covers the whole-menu save, category and item writes, AI menu imports, offers and bundles |
 | Admin | Every `/admin/` write |
-| CRM | Guest customer-account signup |
+| CRM | Guest customer-account signup and password reset |
 | AI images | AI image generation and enhancement |
 | Integrations | Every `/plugins/` write: payment provider credentials, Stripe and MercadoPago OAuth, Telegram. Also WhatsApp and Google Business connections |
 | Payments | Online card checkout, card terminals, QR charges, crypto payments and on-chain refunds. Paying at the counter works: the guest asks to pay, and the owner confirms it as cash or card on the bill's payments page. The waiter and kitchen roles cannot list pending counter requests. No money moves. Every showroom venue boots with its cash drawer open, so guests can pay before anyone has opened Caja |

@@ -257,7 +257,13 @@
       "voteCount": "{count} votos",
       "totalVotes": "{count} votos en total",
       "closeConfirmTitle": "¿Cerrar esta encuesta?",
-      "closeConfirmBody": "Al cerrarla se detienen los votos. El recuento sigue visible, pero no se puede reabrir."
+      "closeConfirmBody": "Al cerrarla se detienen los votos. El recuento sigue visible, pero no se puede reabrir.",
+      "loadError": "No se pudieron cargar las encuestas",
+      "loadErrorHint": "Tus encuestas están a salvo. Intenta de nuevo.",
+      "retry": "Reintentar",
+      "resultsError": "No se pudieron cargar los resultados",
+      "closed": "Encuesta cerrada",
+      "closeError": "No se pudo cerrar la encuesta"
     }
   }
 }

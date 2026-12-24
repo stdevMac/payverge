@@ -9,7 +9,6 @@ import {
   DrawerFooter,
   DrawerHeader,
   Input,
-  Select,
   SelectItem,
   Spinner,
   Tab,
@@ -17,6 +16,7 @@ import {
   Textarea,
   useDisclosure,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import {
   Copy,
   Download,
@@ -74,6 +74,7 @@ import {
   destinationPlatformLabelKey,
   packFormatsForDestination,
   simpleModeFormatsForDestination,
+  CAPTION_MAX_CHARS,
 } from "./destinations/destinations";
 import { type EditorMode, readEditorMode, writeEditorMode } from "./editorMode";
 import { printPresetForDestination } from "./formats/printPresets";
@@ -992,7 +993,11 @@ function EditablePostEditorDrawer({
                         </Button>
                       ) : (
                         <p className="text-center text-xs text-ink-500">
-                          {t("photoSource.noneSelected")}
+                          {t(
+                            canGenerate
+                              ? "photoSource.noneSelected"
+                              : "photoSource.noneSelectedNoAi",
+                          )}
                         </p>
                       )}
                     </div>
@@ -1380,7 +1385,7 @@ function EditablePostEditorDrawer({
                         </button>
                       ))}
                     </div>
-                    <Select
+                    <LabelledSelect
                       size="sm"
                       label={t("editor.captionLanguage")}
                       selectedKeys={[c.language]}
@@ -1391,7 +1396,7 @@ function EditablePostEditorDrawer({
                           {t(`languages.${language}`)}
                         </SelectItem>
                       ))}
-                    </Select>
+                    </LabelledSelect>
                   </>
                 ) : null}
                 <Textarea
@@ -1399,6 +1404,7 @@ function EditablePostEditorDrawer({
                   label={t("editor.caption")}
                   value={c.caption}
                   onValueChange={c.setCaption}
+                  maxLength={CAPTION_MAX_CHARS}
                   isReadOnly={c.isGeneratingCaption}
                   placeholder={t("editor.captionPlaceholder")}
                 />

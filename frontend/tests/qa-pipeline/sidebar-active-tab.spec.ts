@@ -34,7 +34,7 @@ test.describe("sidebar active tab deep-links (AI tabs)", () => {
 
       const cases: Array<{ tab: string; name: RegExp }> = [
         { tab: "ai-waiter", name: /AI Waiter|Mozo/i },
-        { tab: "director-console", name: /Director/i },
+        { tab: "director-console", name: /AI Insights/i },
         { tab: "marketing", name: /Marketing/i },
       ];
 

@@ -1241,7 +1241,7 @@ func TestUpdateBusiness_NameOnlySaveDoesNotUnpublishBusinessPage(t *testing.T) {
 	assert.Equal(t, "Renamed Without Page Fields", row.Name)
 }
 
-func putBusinessUpdate(t *testing.T, business *database.Business, owner string, payload map[string]string) *httptest.ResponseRecorder {
+func putBusinessUpdate(t *testing.T, business *database.Business, owner string, payload any) *httptest.ResponseRecorder {
 	t.Helper()
 	body, err := json.Marshal(payload)
 	require.NoError(t, err)

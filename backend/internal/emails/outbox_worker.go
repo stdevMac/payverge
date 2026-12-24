@@ -12,13 +12,15 @@ import (
 )
 
 const (
-	defaultOutboxBatchSize         = 25
-	defaultOutboxMaxAttempts       = 5
+	defaultOutboxBatchSize = 25
+	// outboxFastAttempts is how many attempts come in quick succession before a
+	// message is retried hourly.
+	outboxFastAttempts             = 5
 	defaultOutboxReclaimStaleAfter = 2 * time.Minute
 	defaultOutboxTickInterval      = 5 * time.Second
-	// DefaultOutboxTTL bounds how long an undelivered row may sit in the queue
-	// before the janitor drops it (a worker that is down for a day should not
-	// let the queue grow without limit).
+	// DefaultOutboxTTL bounds how long a failing message is retried, and how long
+	// an undelivered row may sit in the queue before the janitor drops it (a
+	// worker that is down for a day should not let the queue grow without limit).
 	DefaultOutboxTTL = 24 * time.Hour
 	// DefaultOutboxRetention bounds how long terminal rows are kept. The payload
 	// carries the guest's plaintext address and body, so it is deliberately
@@ -35,12 +37,13 @@ type OutboxSender interface {
 
 // OutboxWorker drains the email outbox. It is the email twin of
 // services.PluginNotificationWorker: bounded batch, injectable clock, stale
-// claim reclamation, exponential backoff, terminal failed/dropped states.
+// claim reclamation, backoff, terminal failed/dropped states.
 type OutboxWorker struct {
-	Store       OutboxStore
-	Sender      OutboxSender
-	BatchSize   int
-	MaxAttempts int
+	Store     OutboxStore
+	Sender    OutboxSender
+	BatchSize int
+	// TTL is how long a message is retried, counted from when it was queued.
+	TTL time.Duration
 	// ReclaimStaleAfter is how long a row may sit in "processing" before it is
 	// presumed orphaned by a crashed worker. Must exceed any real send.
 	ReclaimStaleAfter        time.Duration
@@ -52,10 +55,10 @@ type OutboxWorker struct {
 
 func NewOutboxWorker(store OutboxStore, sender OutboxSender) *OutboxWorker {
 	return &OutboxWorker{
-		Store:       store,
-		Sender:      sender,
-		BatchSize:   defaultOutboxBatchSize,
-		MaxAttempts: defaultOutboxMaxAttempts,
+		Store:     store,
+		Sender:    sender,
+		BatchSize: defaultOutboxBatchSize,
+		TTL:       DefaultOutboxTTL,
 	}
 }
 
@@ -67,7 +70,7 @@ func (w *OutboxWorker) ProcessDue(ctx context.Context) (int, error) {
 	}
 	now := w.now()
 
-	if reclaimed, err := w.Store.ReclaimStale(ctx, w.reclaimStaleAfter(), w.maxAttempts(), now); err != nil {
+	if reclaimed, err := w.Store.ReclaimStale(ctx, w.reclaimStaleAfter(), now); err != nil {
 		logger.Logger.Warnf("Email outbox reclaim failed: %v", err)
 	} else if reclaimed > 0 {
 		logger.Logger.Infof("Email outbox worker reclaimed %d stranded rows", reclaimed)
@@ -87,6 +90,12 @@ func (w *OutboxWorker) ProcessDue(ctx context.Context) (int, error) {
 }
 
 func (w *OutboxWorker) deliver(ctx context.Context, row EmailOutbox) {
+	if expiresAt := row.Payload.ExpiresAt; expiresAt != nil && !w.now().Before(*expiresAt) {
+		w.markTerminal(ctx, row, OutboxStatusDropped, "expired", "the message expired before it could be sent; last error: "+row.LastErrorMessage, w.now())
+		metrics.EmailOutboxDropped.WithLabelValues(row.TemplateName, "expired").Inc()
+		logger.Logger.Warnf("Email outbox: row %d (%s) expired before it could be sent", row.ID, row.TemplateName)
+		return
+	}
 	result, err := w.Sender.DeliverOutboxMessage(ctx, row.Payload)
 	now := w.now()
 	if err == nil {
@@ -109,11 +118,12 @@ func (w *OutboxWorker) deliver(ctx context.Context, row EmailOutbox) {
 	}
 
 	reason := classifyEmailFailure(err)
+	next, again := w.nextAttempt(row, now)
 	switch {
 	case errors.Is(err, ErrRecipientSuppressed):
 		w.markTerminal(ctx, row, OutboxStatusDropped, "suppressed", err.Error(), now)
 		metrics.EmailOutboxDropped.WithLabelValues(row.TemplateName, "suppressed").Inc()
-	case !isRetryableEmailFailure(err), row.AttemptCount >= w.maxAttempts():
+	case !isRetryableEmailFailure(err), !again:
 		w.markTerminal(ctx, row, OutboxStatusFailed, reason, err.Error(), now)
 		metrics.EmailOutboxFailed.WithLabelValues(row.TemplateName, reason).Inc()
 		// Mirrors the synchronous path: the redacted outbound ledger row and the
@@ -126,7 +136,6 @@ func (w *OutboxWorker) deliver(ctx context.Context, row EmailOutbox) {
 			"reason":        reason,
 		}).WithError(err).Error("email outbox send failed permanently")
 	default:
-		next := now.Add(w.backoffForAttempt(row.AttemptCount))
 		if markErr := w.Store.MarkRetry(ctx, row.ID, reason, err.Error(), next, now); markErr != nil {
 			logger.Logger.Errorf("Email outbox: failed to mark row %d for retry: %v", row.ID, markErr)
 			return
@@ -153,8 +162,25 @@ func (w *OutboxWorker) recordQueueDepthIfDue(ctx context.Context, now time.Time)
 	w.lastQueueDepthAt = now
 }
 
-// backoffForAttempt mirrors the Telegram outbox schedule: 1m, 1m, 5m, 15m, 1h,
-// then 6h. attempt is the post-claim attempt count of the row that just failed.
+// nextAttempt returns when to retry a row that just failed, or false when its
+// time is up: the TTL, or the expiry of the message. When the usual wait
+// would pass that limit, the retries come closer together instead, so that a
+// server that is back shortly before the limit still gets the message.
+func (w *OutboxWorker) nextAttempt(row EmailOutbox, now time.Time) (time.Time, bool) {
+	deadline := row.CreatedAt.Add(w.ttl())
+	if expiresAt := row.Payload.ExpiresAt; expiresAt != nil && expiresAt.Before(deadline) {
+		deadline = *expiresAt
+	}
+	next := now.Add(w.backoffForAttempt(row.AttemptCount))
+	if next.Before(deadline) {
+		return next, true
+	}
+	half := deadline.Sub(now) / 2
+	return now.Add(half), half >= time.Minute
+}
+
+// backoffForAttempt is 1m, 5m, 15m, then 1h. attempt is the post-claim attempt
+// count of the row that just failed.
 func (w *OutboxWorker) backoffForAttempt(attempt int) time.Duration {
 	switch attempt {
 	case 0, 1:
@@ -163,10 +189,8 @@ func (w *OutboxWorker) backoffForAttempt(attempt int) time.Duration {
 		return 5 * time.Minute
 	case 3:
 		return 15 * time.Minute
-	case 4:
-		return time.Hour
 	default:
-		return 6 * time.Hour
+		return time.Hour
 	}
 }
 
@@ -184,11 +208,11 @@ func (w *OutboxWorker) batchSize() int {
 	return defaultOutboxBatchSize
 }
 
-func (w *OutboxWorker) maxAttempts() int {
-	if w.MaxAttempts > 0 {
-		return w.MaxAttempts
+func (w *OutboxWorker) ttl() time.Duration {
+	if w.TTL > 0 {
+		return w.TTL
 	}
-	return defaultOutboxMaxAttempts
+	return DefaultOutboxTTL
 }
 
 func (w *OutboxWorker) reclaimStaleAfter() time.Duration {

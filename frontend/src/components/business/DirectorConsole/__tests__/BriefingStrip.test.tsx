@@ -98,6 +98,28 @@ describe("BriefingStrip", () => {
     drawerProps.current = null;
   });
 
+  it("offers a retry instead of all clear when the first load failed", () => {
+    const refetch = jest.fn();
+    mockUse.mockReturnValue({
+      briefing: null,
+      loading: false,
+      error: true,
+      refetch,
+      fetchedAt: null,
+    });
+    render(<BriefingStrip business={business} onOpenTab={jest.fn()} />);
+    expect(
+      screen.queryByText("directorConsole.strip.allClear"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "directorConsole.strip.loadFailed",
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "directorConsole.strip.retry" }),
+    );
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
   it("enables the briefing hook for the business id", () => {
     setBriefing(briefing([]));
     render(<BriefingStrip business={business} onOpenTab={jest.fn()} />);

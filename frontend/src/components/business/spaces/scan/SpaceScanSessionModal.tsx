@@ -30,7 +30,9 @@ import {
   type ScanSession,
   type ScanStatus,
 } from "@/api/spaces";
+import { useDialogInitialFocus } from "@/hooks/useDialogInitialFocus";
 import { useSSEEvents, type SSEEvent } from "@/hooks/useSSEEvents";
+import { randomUUID } from "@/lib/randomUUID";
 import { getSafeApiErrorMessage } from "@/utils/apiError";
 import SpaceScanStatusBadge from "./SpaceScanStatusBadge";
 import SpaceScanReview from "./SpaceScanReview";
@@ -90,6 +92,7 @@ export default function SpaceScanSessionModal({
   onReviewReady,
   autoStart = true,
 }: SpaceScanSessionModalProps) {
+  const dialogRef = useDialogInitialFocus(isOpen);
   const [phase, setPhase] = useState<ModalPhase>("idle");
   const [session, setSession] = useState<ScanSession | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -249,10 +252,7 @@ export default function SpaceScanSessionModal({
     setError(null);
     setBusy(true);
     try {
-      const idempotencyKey =
-        typeof crypto !== "undefined" && crypto.randomUUID
-          ? crypto.randomUUID()
-          : `scan-${businessId}-${spaceId}-${Date.now()}`;
+      const idempotencyKey = randomUUID();
       const res: CreateScanSessionResponse = await spacesApi.createScanSession(
         businessId,
         spaceId,
@@ -423,6 +423,7 @@ export default function SpaceScanSessionModal({
 
   return (
     <Modal
+      ref={dialogRef}
       isOpen={isOpen}
       onOpenChange={onOpenChange}
       size="lg"

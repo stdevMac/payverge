@@ -35,7 +35,7 @@ func TestDeliveryCap_LateInTransitStillCountsAndBlocksCheckout(t *testing.T) {
 	svc := NewDeliveryService(db, nil)
 	business := seedCappedDeliveryBusiness(t, db, "delivery-cap-late-transit", 1)
 
-	eta := time.Now().Add(-2 * time.Hour)
+	eta := time.Now().UTC().Add(-2 * time.Hour)
 	order := database.DeliveryOrder{
 		BusinessID:            business.ID,
 		BillID:                1,
@@ -62,7 +62,7 @@ func TestDeliveryCap_StalePendingWithExpiredETADoesNotCount(t *testing.T) {
 	svc := NewDeliveryService(db, nil)
 	business := seedCappedDeliveryBusiness(t, db, "delivery-cap-stale-pending", 1)
 
-	eta := time.Now().Add(-2 * time.Hour)
+	eta := time.Now().UTC().Add(-2 * time.Hour)
 	created := time.Now().Add(-4 * time.Hour)
 	order := database.DeliveryOrder{
 		BusinessID:            business.ID,

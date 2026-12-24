@@ -41,7 +41,7 @@ const labels: Record<string, string> = {
   delivery: "Delivery",
   table: "Table",
   counter: "Counter",
-  "buttons.closeWithoutPayment": "Close",
+  "buttons.closeBill": "Close Bill",
   "buttons.close": "Close",
   "buttons.print": "Print",
   "billStatuses.paid": "Paid",

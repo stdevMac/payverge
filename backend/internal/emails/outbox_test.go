@@ -130,67 +130,126 @@ func TestOutboxWorkerDeliversAndPersistsProviderMessageID(t *testing.T) {
 	require.Equal(t, 1, provider.calls)
 }
 
-func TestOutboxWorkerRetryBackoffScheduleThenDeadLetters(t *testing.T) {
+// runOutbox ticks the worker every 30 s of simulated time while the provider is
+// down for the given time, and returns the row afterwards.
+func runOutbox(t *testing.T, outage, total time.Duration, send func(*EmailServer) error) (EmailOutbox, *outboxProviderStub, []time.Duration) {
+	t.Helper()
 	db := outboxTestDB(t)
-	provider := &outboxProviderStub{failTimes: 100, failErr: errors.New("resend 503 upstream")}
+	provider := &outboxProviderStub{failTimes: 1 << 30, failErr: errors.New("smtp: dial mail:587: connection refused")}
 	server, store := newOutboxTestServer(t, db, provider)
+	require.NoError(t, send(server))
 
-	require.NoError(t, server.SendPasswordResetEmail([]string{"guest@example.test"}, "https://payverge.io/reset", "en"))
-	var seeded EmailOutbox
-	require.NoError(t, db.First(&seeded).Error)
-
-	clock := time.Now().UTC().Add(time.Hour)
+	start := time.Now().UTC()
+	clock := start
 	worker := NewOutboxWorker(store, server)
 	worker.Now = func() time.Time { return clock }
-
-	// Mirrors the Telegram outbox: 1m, 5m, 15m, 1h, then a terminal dead letter
-	// on the 5th attempt (MaxAttempts).
-	expected := []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour}
-	for i, backoff := range expected {
-		processed, err := worker.ProcessDue(context.Background())
+	var attempts []time.Duration
+	for ; clock.Sub(start) <= total; clock = clock.Add(30 * time.Second) {
+		if clock.Sub(start) >= outage {
+			provider.failTimes = 0
+		}
+		before := provider.calls
+		_, err := worker.ProcessDue(context.Background())
 		require.NoError(t, err)
-		require.Equal(t, 1, processed, "attempt %d should claim the row", i+1)
+		if provider.calls > before {
+			attempts = append(attempts, clock.Sub(start))
+		}
+	}
+	var row EmailOutbox
+	require.NoError(t, db.First(&row).Error)
+	for _, key := range provider.keys {
+		require.Equal(t, provider.keys[0], key, "every retry must reuse the same idempotency key")
+	}
+	return row, provider, attempts
+}
 
-		row := loadOutboxRow(t, db, seeded.ID)
-		require.Equal(t, OutboxStatusPending, row.Status, "attempt %d must stay retryable", i+1)
-		require.Equal(t, i+1, row.AttemptCount)
-		require.Equal(t, "upstream", row.LastErrorCode)
-		require.WithinDuration(t, clock.Add(backoff), row.NextAttemptAt, time.Second,
-			"attempt %d must be rescheduled %s out", i+1, backoff)
+func sendBookingMail(server *EmailServer) error {
+	return server.SendTransactionalEmailIdempotent([]string{"guest@example.test"}, "staff_removed",
+		map[string]interface{}{"owner_name": "Ana", "dashboard_url": "https://example.test"}, "en", "pv-outage")
+}
 
-		// Not yet due: the worker must not burn an attempt early.
-		beforeDue, err := worker.ProcessDue(context.Background())
-		require.NoError(t, err)
-		require.Zero(t, beforeDue, "attempt %d must not be reclaimed before its backoff elapses", i+1)
-
-		clock = clock.Add(backoff)
+func TestOutboxWorkerRetriesAnOutageUntilTheTTL(t *testing.T) {
+	for _, outage := range []time.Duration{30 * time.Minute, 90 * time.Minute, 3 * time.Hour, 23*time.Hour + 50*time.Minute} {
+		t.Run(outage.String(), func(t *testing.T) {
+			row, _, attempts := runOutbox(t, outage, 25*time.Hour, sendBookingMail)
+			require.Equal(t, OutboxStatusSent, row.Status)
+			require.LessOrEqual(t, attempts[len(attempts)-1]-outage, time.Hour)
+		})
 	}
 
-	processed, err := worker.ProcessDue(context.Background())
-	require.NoError(t, err)
-	require.Equal(t, 1, processed)
-
-	row := loadOutboxRow(t, db, seeded.ID)
-	require.Equal(t, OutboxStatusFailed, row.Status, "attempts must be bounded by a dead-letter state")
-	require.Equal(t, 5, row.AttemptCount)
+	row, provider, attempts := runOutbox(t, 48*time.Hour, 26*time.Hour, sendBookingMail)
+	require.Equal(t, OutboxStatusFailed, row.Status, "a dead letter ends the retries")
 	require.Equal(t, "upstream", row.LastErrorCode)
-	require.NotEmpty(t, row.LastErrorMessage)
 	require.NotNil(t, row.FailedAt)
-	require.Equal(t, 5, provider.calls)
-	for i := range provider.keys {
-		require.Equal(t, provider.keys[0], provider.keys[i], "every retry must reuse the same idempotency key")
+	require.InDelta(t, 30, provider.calls, 5)
+	minute := time.Minute
+	require.Equal(t, []time.Duration{0, minute, 6 * minute, 21 * minute, 81 * minute, 141 * minute}, attempts[:6])
+	require.Less(t, attempts[len(attempts)-1], DefaultOutboxTTL)
+}
+
+func TestOutboxWorkerNeverSendsAnExpiredMessage(t *testing.T) {
+	code := func(server *EmailServer) error {
+		return server.SendStaffLoginCodeEmail([]string{"staff@example.test"}, "Cafe", "Ana", "123456", "en", 10)
+	}
+	reset := func(server *EmailServer) error {
+		return server.SendPasswordResetEmail([]string{"guest@example.test"}, "https://example.test/reset", "en")
+	}
+	reminder := func(server *EmailServer) error {
+		return server.SendReservationReminderEmail([]string{"guest@example.test"}, "Ana", "Cafe", "Main St 1", "Mon 1", "20:00", 2, "T1",
+			"", "https://example.test/r", "https://example.test/c", "", "en", time.Now().Add(3*time.Hour))
+	}
+	approval := func(server *EmailServer) error {
+		return server.SendReservationApprovalReminderEmail([]string{"owner@example.test"}, "Owner", "Cafe", "Ana", 2, "Mon 1", "20:00",
+			"Mon 1 18:00", "", "https://example.test/dash", "en", time.Now().Add(2*time.Hour))
+	}
+	for name, tc := range map[string]struct {
+		send     func(*EmailServer) error
+		validFor time.Duration
+	}{
+		"sign-in code":         {code, 10 * time.Minute},
+		"password reset":       {reset, time.Hour},
+		"reservation reminder": {reminder, 3 * time.Hour},
+		"approval reminder":    {approval, 2 * time.Hour},
+	} {
+		t.Run(name+" after a short outage", func(t *testing.T) {
+			row, _, attempts := runOutbox(t, tc.validFor/2, tc.validFor, tc.send)
+			require.Equal(t, OutboxStatusSent, row.Status)
+			require.Less(t, attempts[len(attempts)-1], tc.validFor)
+		})
+		t.Run(name+" after a long outage", func(t *testing.T) {
+			row, _, attempts := runOutbox(t, tc.validFor+time.Minute, tc.validFor+3*time.Hour, tc.send)
+			require.Equal(t, OutboxStatusFailed, row.Status)
+			require.Less(t, attempts[len(attempts)-1], tc.validFor)
+			require.Empty(t, row.Payload.HTMLBody)
+		})
 	}
 
-	// The dead letter is visible in the redacted outbound ledger too.
-	var ledger EmailOutboundSend
-	require.NoError(t, db.Where("status = ?", OutboundStatusFailed).First(&ledger).Error)
-	require.Equal(t, "upstream", ledger.LastEventType)
-
-	// Terminal rows are never re-claimed.
-	clock = clock.Add(24 * time.Hour)
-	processed, err = worker.ProcessDue(context.Background())
+	// Queued while the backend was down.
+	db := outboxTestDB(t)
+	provider := &outboxProviderStub{}
+	server, store := newOutboxTestServer(t, db, provider)
+	require.NoError(t, code(server))
+	worker := NewOutboxWorker(store, server)
+	worker.Now = func() time.Time { return time.Now().Add(11 * time.Minute) }
+	_, err := worker.ProcessDue(context.Background())
 	require.NoError(t, err)
-	require.Zero(t, processed)
+	require.Zero(t, provider.calls)
+	var row EmailOutbox
+	require.NoError(t, db.First(&row).Error)
+	require.Equal(t, OutboxStatusDropped, row.Status)
+	require.Equal(t, "expired", row.LastErrorCode)
+	require.Empty(t, row.Payload.HTMLBody, "the code must not stay in the database")
+}
+
+// The booking can begin between the sweep's query and the send. An expiry that
+// has already passed must not read as "no limit".
+func TestOutboxDropsAReminderQueuedAfterTheReservationBegan(t *testing.T) {
+	row, provider, _ := runOutbox(t, 0, time.Minute, func(server *EmailServer) error {
+		return server.SendReservationReminderEmail([]string{"guest@example.test"}, "Ana", "Cafe", "Main St 1", "Mon 1", "20:00", 2, "T1",
+			"", "", "", "", "en", time.Now().Add(-time.Second))
+	})
+	require.Equal(t, OutboxStatusDropped, row.Status)
+	require.Zero(t, provider.calls)
 }
 
 func TestOutboxWorkerDeadLettersNonRetryableFailureImmediately(t *testing.T) {
@@ -309,28 +368,30 @@ func TestOutboxStoreReclaimsStaleProcessingRows(t *testing.T) {
 	stale := now.Add(-10 * time.Minute)
 
 	retryable := &EmailOutbox{IdempotencyKey: "pv-stale-retryable", TemplateName: "password_reset", NextAttemptAt: now}
-	exhausted := &EmailOutbox{IdempotencyKey: "pv-stale-exhausted", TemplateName: "password_reset", NextAttemptAt: now}
+	many := &EmailOutbox{IdempotencyKey: "pv-stale-many", TemplateName: "password_reset", NextAttemptAt: now}
 	fresh := &EmailOutbox{IdempotencyKey: "pv-stale-fresh", TemplateName: "password_reset", NextAttemptAt: now}
 	require.NoError(t, store.Enqueue(ctx, retryable))
-	require.NoError(t, store.Enqueue(ctx, exhausted))
+	require.NoError(t, store.Enqueue(ctx, many))
 	require.NoError(t, store.Enqueue(ctx, fresh))
 
 	// Simulate three workers that died mid-send with different attempt budgets.
 	require.NoError(t, db.Model(&EmailOutbox{}).Where("id = ?", retryable.ID).
 		Updates(map[string]interface{}{"status": OutboxStatusProcessing, "attempt_count": 2, "last_attempt_at": stale}).Error)
-	require.NoError(t, db.Model(&EmailOutbox{}).Where("id = ?", exhausted.ID).
+	require.NoError(t, db.Model(&EmailOutbox{}).Where("id = ?", many.ID).
 		Updates(map[string]interface{}{"status": OutboxStatusProcessing, "attempt_count": 5, "last_attempt_at": stale}).Error)
 	require.NoError(t, db.Model(&EmailOutbox{}).Where("id = ?", fresh.ID).
 		Updates(map[string]interface{}{"status": OutboxStatusProcessing, "attempt_count": 1, "last_attempt_at": now}).Error)
 
-	reclaimed, err := store.ReclaimStale(ctx, 2*time.Minute, 5, now)
+	reclaimed, err := store.ReclaimStale(ctx, 2*time.Minute, now)
 	require.NoError(t, err)
 	require.EqualValues(t, 2, reclaimed)
 
 	require.Equal(t, OutboxStatusPending, loadOutboxRow(t, db, retryable.ID).Status)
 	require.Equal(t, "reclaimed_stale", loadOutboxRow(t, db, retryable.ID).LastErrorCode)
-	require.Equal(t, OutboxStatusFailed, loadOutboxRow(t, db, exhausted.ID).Status)
-	require.Equal(t, "reclaimed_exhausted", loadOutboxRow(t, db, exhausted.ID).LastErrorCode)
+	require.WithinDuration(t, now, loadOutboxRow(t, db, retryable.ID).NextAttemptAt, time.Second)
+	manyRow := loadOutboxRow(t, db, many.ID)
+	require.Equal(t, OutboxStatusPending, manyRow.Status, "a crash must not lose a message that is still being retried")
+	require.WithinDuration(t, now.Add(time.Hour), manyRow.NextAttemptAt, time.Second)
 	require.Equal(t, OutboxStatusProcessing, loadOutboxRow(t, db, fresh.ID).Status,
 		"an in-flight send must not be yanked out from under a live worker")
 }

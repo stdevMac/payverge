@@ -6,6 +6,7 @@ import { checklistsApi } from "@/api/engagement";
 import { queryKeys } from "@/api/queryKeys";
 import { useToast } from "@/contexts/ToastContext";
 import { intlLocaleFor } from "@/utils/intlLocale";
+import StaffLoadError from "./StaffLoadError";
 import ChecklistRunner, { type ChecklistRunnerLabels } from "./ChecklistRunner";
 
 // Data container for the staff "More → Checklists" / "Onboarding" surfaces.
@@ -35,10 +36,11 @@ export default function ChecklistRunnerContainer({
   const [selectedRunId, setSelectedRunId] = useState<number | null>(null);
 
   const runsKey = queryKeys.engagement.checklistRuns(businessId);
-  const { data, isLoading } = useQuery({
+  const runsQuery = useQuery({
     queryKey: runsKey,
     queryFn: () => checklistsApi.listRuns(businessId),
   });
+  const { data, isLoading } = runsQuery;
 
   const runs = useMemo(() => {
     const all = data ?? [];
@@ -80,6 +82,15 @@ export default function ChecklistRunnerContainer({
     [locale],
   );
 
+  if (runsQuery.isError && !data) {
+    return (
+      <StaffLoadError
+        onRetry={() => void runsQuery.refetch()}
+        retrying={runsQuery.isFetching}
+      />
+    );
+  }
+
   return (
     <ChecklistRunner
       runs={runs}
@@ -91,6 +102,14 @@ export default function ChecklistRunnerContainer({
       onBack={() => setSelectedRunId(null)}
       detail={detailQuery.data ?? null}
       detailLoading={detailQuery.isLoading}
+      detailError={
+        detailQuery.isError && !detailQuery.data ? (
+          <StaffLoadError
+            onRetry={() => void detailQuery.refetch()}
+            retrying={detailQuery.isFetching}
+          />
+        ) : null
+      }
       togglingItemId={tickMutation.isPending ? (tickMutation.variables?.itemId ?? null) : null}
       onToggleItem={(itemId, done) => tickMutation.mutate({ itemId, done })}
     />

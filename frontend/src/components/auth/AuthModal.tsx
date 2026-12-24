@@ -10,9 +10,10 @@ import {
   Divider,
 } from "@nextui-org/react";
 import { AccessibleInput } from "@/components/ui/AccessibleInput";
-import { KeyRound, Mail, User, Loader2 } from "lucide-react";
+import { KeyRound, Mail, User, Loader2, Wallet } from "lucide-react";
 import { authAPI } from "@/api/auth";
 import { apiErrorDetail, getApiErrorData, getLocalizedApiError } from "@/utils/apiError";
+import { isPasswordTooLong } from "@/lib/fieldValidation";
 import { mapLoginRequestError } from "@/utils/loginRequestError";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
@@ -43,6 +44,8 @@ interface AuthModalProps {
   onSuccess?: () => void;
   redirectUrl?: string;
   initialEmail?: string;
+  /** Shown until the first attempt, e.g. why a Google sign-in came back. */
+  initialError?: string;
 }
 
 export function readVerificationError(data: any): {
@@ -61,6 +64,20 @@ export function readVerificationError(data: any): {
   };
 }
 
+/** Copy key for a refusal that came from the wallet, not from the server. */
+function walletErrorKey(err: unknown): string | null {
+  for (let cause = err, depth = 0; cause && depth < 5; depth++) {
+    const { name, code } = cause as { name?: string; code?: unknown };
+    // 4001 is EIP-1193 "user rejected"; wagmi and viem wrap it.
+    if (name === "UserRejectedRequestError" || code === 4001) {
+      return "walletRejected";
+    }
+    if (name === "ProviderNotFoundError") return "walletNotFound";
+    cause = (cause as { cause?: unknown }).cause;
+  }
+  return null;
+}
+
 function navigateToVerification(
   router: ReturnType<typeof useRouter>,
   url: string | undefined,
@@ -76,7 +93,7 @@ function navigateToVerification(
   router.push(url);
 }
 
-export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, redirectUrl, initialEmail }: AuthModalProps) {
+export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, redirectUrl, initialEmail, initialError }: AuthModalProps) {
   // Open-redirect hygiene (#296): never navigate/persist absolute or
   // protocol-relative redirectUrl values from callers or query params.
   const safeRedirectUrl =
@@ -87,7 +104,7 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
           new URLSearchParams(window.location.search).get("redirect"),
         ) ?? undefined);
   const router = useRouter();
-  const { refreshStaffData, refreshSession } = useAuth();
+  const { refreshStaffData, refreshSession, signInWithWallet } = useAuth();
   const { locale } = useSimpleLocale();
   const [activeTab, setActiveTab] = useState<"signin" | "signup" | "staff">(defaultTab);
   const [isLoading, setIsLoading] = useState(false);
@@ -116,6 +133,10 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
   const [inviteRevealed, setInviteRevealed] = useState(false);
   // No Google button when the instance has no Google OAuth client.
   const showGoogle = !isOff("google_oauth");
+  // The public demo refuses wallet sign-in; routes without a wallet stack
+  // (signInWithWallet null) cannot offer it.
+  const showWallet =
+    Boolean(signInWithWallet) && !isOff("crypto") && !isPublicDemo(instance);
   const showInviteField = registrationMode !== "open";
   const inviteRequired = registrationMode === "invite";
   const showSignupClosedNotice = activeTab === "signup" && signupClosed;
@@ -192,8 +213,14 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
     try {
       if (activeTab === "signup") {
         // Validation
-        if (password.length < 8) {
-          setError(t("passwordTooShort"));
+        const passwordProblem =
+          password.length < 8
+            ? "passwordTooShort"
+            : isPasswordTooLong(password)
+              ? "passwordTooLong"
+              : null;
+        if (passwordProblem) {
+          setError(t(passwordProblem));
           passwordRef.current?.focus();
           setIsLoading(false);
           return;
@@ -383,6 +410,40 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
     }
   };
 
+  const handleWalletAuth = async () => {
+    if (!signInWithWallet) return;
+    setIsLoading(true);
+    setError("");
+    try {
+      await signInWithWallet(
+        activeTab === "signup" ? inviteCode.trim() || undefined : undefined,
+      );
+      toast.success(t("welcomeBack"));
+      onClose();
+      if (onSuccess) {
+        onSuccess();
+      } else {
+        router.push(safeRedirectUrl || "/dashboard");
+        router.refresh();
+      }
+    } catch (err: unknown) {
+      const walletError = walletErrorKey(err);
+      setError(
+        walletError
+          ? t(walletError)
+          : mapLoginRequestError(
+              err,
+              getApiErrorData(err)
+                ? getLocalizedApiError(err, locale)
+                : t("walletFailed"),
+              t("networkError"),
+            ),
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const handleResendVerification = async () => {
     if (!email || resending) return;
     setResending(true);
@@ -536,9 +597,10 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
               <>
 
               {/* OAuth Buttons */}
-              {showGoogle && (
+              {(showGoogle || showWallet) && (
               <>
               <div className="space-y-3 mb-4">
+                {showGoogle && (
                 <Button
                   className="w-full bg-white border-2 border-gray-200 hover:border-gray-300 hover:bg-gray-50 text-gray-700 font-medium"
                   size="lg"
@@ -549,10 +611,22 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
                   <GoogleG />
                   {t("continueWithGoogle")}
                 </Button>
+                )}
                 {showGoogleExistingOnly && (
                   <p id="auth-google-existing-only" className="text-xs text-gray-500 text-center">
                     {t("googleExistingAccountsOnly")}
                   </p>
+                )}
+                {showWallet && (
+                  <Button
+                    className="w-full bg-white border-2 border-warm-200 hover:border-warm-300 hover:bg-warm-50 text-ink-700 font-medium"
+                    size="lg"
+                    onPress={handleWalletAuth}
+                    isDisabled={isLoading}
+                  >
+                    <Wallet className="h-5 w-5" aria-hidden="true" />
+                    {t("continueWithWallet")}
+                  </Button>
                 )}
               </div>
 
@@ -565,9 +639,9 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
               )}
 
               {/* Error Message */}
-              {error && !needsVerification && (
+              {(error || (initialError && !isLoading)) && !needsVerification && (
                 <div role="alert" className="bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-xl text-sm mb-4">
-                  {error}
+                  {error || initialError}
                 </div>
               )}
 

@@ -21,7 +21,7 @@ const AdminShell = dynamic(
     ssr: false,
     loading: () => (
       <div className="flex min-h-[50vh] items-center justify-center">
-        <Spinner size="lg" color="primary" aria-label="Loading admin" />
+        <Spinner role="status" size="lg" color="primary" aria-label="Loading admin" />
       </div>
     ),
   },
@@ -50,7 +50,7 @@ export default function AdminLayoutClient({
   if (!isInitialized || isLoading) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
-        <Spinner size="lg" color="primary" aria-label="Loading session" />
+        <Spinner role="status" size="lg" color="primary" aria-label="Loading session" />
       </div>
     );
   }

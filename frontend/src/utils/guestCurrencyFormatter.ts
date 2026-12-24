@@ -13,6 +13,39 @@ function isolateBidi(formatted: string): string {
   return `${BIDI_FSI}${formatted}${BIDI_PDI}`;
 }
 
+// Currencies the payment providers charge without a fractional part. Mirrors
+// ChargesWholeUnits in backend/internal/money/wholeunit.go.
+const WHOLE_UNIT_CURRENCIES = new Set([
+  "BIF", "CLP", "COP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "MGA",
+  "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF",
+]);
+
+/** True when an amount with cents cannot be charged in this currency. */
+export function chargesWholeUnits(currencyCode?: string): boolean {
+  return WHOLE_UNIT_CURRENCIES.has((currencyCode ?? "").trim().toUpperCase());
+}
+
+/**
+ * Tax or service fee on a subtotal, in major units, for totals shown before the
+ * backend has priced the order. Rounds once to what the billing currency can be
+ * charged in, like PercentageCents in backend/internal/money/bill_totals.go.
+ */
+export function percentageCharge(
+  subtotal: number,
+  ratePercent: number,
+  currencyCode?: string,
+): number {
+  if (!(ratePercent > 0)) return 0;
+  // Integers up to the single rounding: 4.1 * 15 is just under 61.5 as a float
+  // and would lose the cent the backend charges.
+  const cents = Math.round(subtotal * 100);
+  const milliPercent = Math.round(ratePercent * 1000);
+  if (chargesWholeUnits(currencyCode)) {
+    return Math.floor((cents * milliPercent + 5_000_000) / 10_000_000);
+  }
+  return Math.floor((cents * milliPercent + 50_000) / 100_000) / 100;
+}
+
 /**
  * Formats a money amount for a guest-facing surface using the diner's active
  * storefront locale for grouping/decimal/symbol placement, while keeping the

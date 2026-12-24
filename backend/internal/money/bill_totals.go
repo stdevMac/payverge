@@ -21,18 +21,41 @@ func MajorFromCents(cents int64) float64 {
 // PercentageCents applies ratePercent (8.875 means 8.875%) to a cent amount.
 // Rounding rule: half-up once on the final cent (18637.5 → 18638). The rate
 // is kept to millipercent so 8.875 is not snapped to 8.88 first (#228/#537).
-func PercentageCents(cents int64, ratePercent float64) int64 {
+//
+// currency is the one the amount is billed in. When guests can only be charged
+// whole units of it (ChargesWholeUnits), the single half-up rounding lands on
+// the whole unit instead of the cent, so the row can be collected as shown.
+func PercentageCents(cents int64, ratePercent float64, currency string) int64 {
 	milliPercent := int64(math.Round(ratePercent * 1000))
-	return (cents*milliPercent + 50000) / 100000
+	return roundShare(cents*milliPercent, 100000, currency)
+}
+
+// BasisPointsCents is PercentageCents for a rate held in basis points
+// (1000 = 10%), used by percentage offers.
+func BasisPointsCents(cents, basisPoints int64, currency string) int64 {
+	return roundShare(cents*basisPoints, 10000, currency)
+}
+
+// roundShare divides once, half-up, to the smallest amount the currency can be
+// charged in. Rounding to the cent first and to the unit afterwards would turn
+// 0.4999 into a whole unit.
+func roundShare(numerator, denominator int64, currency string) int64 {
+	if ChargesWholeUnits(currency) {
+		denominator *= 100
+		return (numerator + denominator/2) / denominator * 100
+	}
+	return (numerator + denominator/2) / denominator
 }
 
 // BillTotalsCents returns tax, service fee, and gross total in integer cents.
-func BillTotalsCents(subtotalCents int64, taxRate, serviceFeeRate float64) (int64, int64, int64) {
+// Tax and service fee are rounded separately for the billing currency, and the
+// total is their plain sum with the subtotal, so the printed rows always add up.
+func BillTotalsCents(subtotalCents int64, taxRate, serviceFeeRate float64, currency string) (int64, int64, int64) {
 	if subtotalCents < 0 {
 		subtotalCents = 0
 	}
-	taxCents := PercentageCents(subtotalCents, taxRate)
-	serviceFeeCents := PercentageCents(subtotalCents, serviceFeeRate)
+	taxCents := PercentageCents(subtotalCents, taxRate, currency)
+	serviceFeeCents := PercentageCents(subtotalCents, serviceFeeRate, currency)
 	return taxCents, serviceFeeCents, subtotalCents + taxCents + serviceFeeCents
 }
 

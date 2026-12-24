@@ -48,6 +48,8 @@ func setupOrderRacePostgres(t *testing.T) (*Business, *Table) {
 		&Order{},
 		&DeliveryOrder{},
 		&DeliveryStatusHistory{},
+		&Printer{},
+		&PrintJob{},
 	))
 	require.NoError(t, db.AutoMigrate(&BillItem{}))
 

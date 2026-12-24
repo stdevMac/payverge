@@ -8,17 +8,14 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
+
+	"github.com/stdevmac/payverge/backend/internal/testdb"
 )
 
 func setupIdempotencyTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
+	db := testdb.OpenSQLite(t, &gorm.Config{})
 	if err := db.AutoMigrate(&IdempotencyKey{}); err != nil {
 		t.Fatalf("auto-migrate: %v", err)
 	}

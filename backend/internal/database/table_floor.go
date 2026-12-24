@@ -67,6 +67,26 @@ type ClearTableInput struct {
 	Actor      string
 }
 
+// NextSeatableReservationID returns the earliest pending/confirmed booking on
+// the table that is due by latestStart and still holds the table (not past the
+// no-show grace). found is false when the table has no such booking.
+func NextSeatableReservationID(businessID, tableID uint, now, latestStart time.Time) (id uint, found bool, err error) {
+	var reservation TableReservation
+	err = db.Select("id").
+		Where("business_id = ? AND table_id = ? AND status IN ? AND reservation_time BETWEEN ? AND ?",
+			businessID, tableID, []string{"pending", "confirmed"},
+			reservationHoldCutoff(businessID, now), latestStart.UTC()).
+		Order("reservation_time ASC, id ASC").
+		Take(&reservation).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	return reservation.ID, true, nil
+}
+
 // SeatWalkIn creates an empty open bill on an available table so the host can
 // seat a walk-in party from Live View without leaving for Bills.
 func SeatWalkIn(input SeatWalkInInput) (*Bill, error) {
@@ -216,6 +236,9 @@ func ClearTable(input ClearTableInput) (*Bill, error) {
 		}
 		if result.RowsAffected == 0 {
 			return ErrFloorSettleRequired
+		}
+		if err := ReturnRedeemedPointsTx(tx, bill); err != nil {
+			return err
 		}
 
 		event := BillHistoryEvent{
@@ -386,6 +409,24 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 			return ErrFloorMergePaymentsBlock
 		}
 
+		// Waiting orders from 1.0.3 are recognised by what their own bill
+		// holds, so link them before the two are mixed.
+		for _, bill := range []*Bill{srcBill, tgtBill} {
+			lines, err := parseBillSnapshotTx(tx, bill.ID, bill.Items)
+			if err != nil {
+				return err
+			}
+			linked, err := linkWaitingOrdersTx(tx, bill.ID, lines)
+			if err != nil {
+				return err
+			}
+			if linked {
+				if _, err := reloadBillLinesTx(tx, bill); err != nil {
+					return err
+				}
+			}
+		}
+
 		srcItems, err := billItemsForBillSnapshotTx(tx, srcBill.ID, srcBill.Items)
 		if err != nil {
 			return err
@@ -472,6 +513,9 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 		}
 
 		now := time.Now()
+		if err := releaseBillReservationsTx(tx, srcBill.ID, now); err != nil {
+			return err
+		}
 		if err := tx.Model(&Bill{}).Where("id = ?", srcBill.ID).Updates(map[string]interface{}{
 			"status":                          BillStatusVoided,
 			"subtotal":                        int64(0),
@@ -641,6 +685,7 @@ func billItemsForBillSnapshotTx(tx *gorm.DB, billID uint, snapshot string) ([]Bi
 	var items []BillItem
 	err := tx.Where("bill_id = ?", billID).Find(&items).Error
 	if err == nil && len(items) > 0 {
+		MergeBillItemSnapshotMetadata(items, snapshot)
 		return hydrateBillItemsIfNeeded(tx, billID, items)
 	}
 	if err != nil && !isMissingBillItemsRelationError(err) {

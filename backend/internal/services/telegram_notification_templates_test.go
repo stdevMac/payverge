@@ -48,7 +48,25 @@ func TestRenderTelegramNotification_PaymentReceived(t *testing.T) {
 	assert.Contains(t, message, "Bill: B-9")
 	assert.Contains(t, message, "Amount: USD 25.00")
 	assert.Contains(t, message, "Tip: USD 3.50")
-	assert.Contains(t, message, "Method: card")
+	assert.Contains(t, message, "Method: Card")
+}
+
+func TestRenderTelegramNotification_PaymentMethodIsReadable(t *testing.T) {
+	for _, tt := range []struct{ language, method, want string }{
+		{"en", "plugin", "Method: Online payment"},
+		{"es", "plugin", "Método: Pago en línea"},
+		{"es-AR", "plugin", "Método: Pago en línea"},
+		{"en", "stripe", "Method: Card (Stripe)"},
+		{"es", "mercadopago", "Método: Mercado Pago"},
+		{"en", "acme<pay>", "Method: acme&lt;pay&gt;"},
+	} {
+		message, err := RenderTelegramNotification(PluginNotificationEvent{
+			EventType: PluginEventPaymentReceived,
+			Payload:   map[string]interface{}{"bill_number": "B-9", "payment_method": tt.method},
+		}, "UTC", "USD", tt.language)
+		require.NoError(t, err)
+		assert.Contains(t, message, tt.want)
+	}
 }
 
 func TestRenderTelegramNotification_EscapesHTML(t *testing.T) {
@@ -173,7 +191,7 @@ func telegramEnglishGoldenCases() []telegramByteIdentityCase {
 					"payment_method": "card",
 				},
 			},
-			expect: "Payment received\nBill: B-9\nAmount: USD 25.00\nTip: USD 3.50\nMethod: card",
+			expect: "Payment received\nBill: B-9\nAmount: USD 25.00\nTip: USD 3.50\nMethod: Card",
 		},
 		{
 			name: "reservation_created",
@@ -259,7 +277,7 @@ func runTelegramLocaleGolden(t *testing.T, language string, expected map[string]
 func TestRenderTelegramNotification_SpanishOutput(t *testing.T) {
 	runTelegramLocaleGolden(t, "es", map[string]string{
 		"order_created":              "Nuevo pedido #O-42\nMesa: Patio 3\nArtículos: 4\nTotal: USD 42.00\nNotas: No onions",
-		"payment_received":           "Pago recibido\nCuenta: B-9\nMonto: USD 25.00\nPropina: USD 3.50\nMétodo: card",
+		"payment_received":           "Pago recibido\nCuenta: B-9\nMonto: USD 25.00\nPropina: USD 3.50\nMétodo: Tarjeta",
 		"reservation_created":        "Nueva reservación\nCliente: Ada\nPersonas: 2\nHora: 2026-05-11 19:30 UTC\nEstado: pendiente",
 		"reservation_status_changed": "Reserva confirmada\nCliente: Ada\nHora: 2026-05-11 19:30 UTC",
 		"low_stock":                  "Inventario bajo\nArtículo: Tomatoes\nRestante: 3 kg\nUmbral: 5 kg",
@@ -272,7 +290,7 @@ func TestRenderTelegramNotification_RioplatenseOutput(t *testing.T) {
 	// over "Reservaciones" in the daily summary count line.
 	runTelegramLocaleGolden(t, "es-AR", map[string]string{
 		"order_created":              "Nuevo pedido #O-42\nMesa: Patio 3\nArtículos: 4\nTotal: USD 42.00\nNotas: No onions",
-		"payment_received":           "Pago recibido\nCuenta: B-9\nMonto: USD 25.00\nPropina: USD 3.50\nMétodo: card",
+		"payment_received":           "Pago recibido\nCuenta: B-9\nMonto: USD 25.00\nPropina: USD 3.50\nMétodo: Tarjeta",
 		"reservation_created":        "Nueva reserva\nCliente: Ada\nPersonas: 2\nHora: 2026-05-11 19:30 UTC\nEstado: pendiente",
 		"reservation_status_changed": "Reserva confirmada\nCliente: Ada\nHora: 2026-05-11 19:30 UTC",
 		"low_stock":                  "Inventario bajo\nArtículo: Tomatoes\nRestante: 3 kg\nUmbral: 5 kg",

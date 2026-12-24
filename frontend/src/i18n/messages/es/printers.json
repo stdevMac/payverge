@@ -66,6 +66,7 @@
     "loading": "Cargando trabajos de impresión…",
     "emptyTitle": "Aún no hay trabajos",
     "emptyBody": "Las impresiones de prueba y los recibos de cuentas pagadas aparecerán aquí.",
+    "loadError": "No se pudieron cargar los trabajos de impresión: {error}",
     "jobLabel": "Trabajo #{id} · {kind}",
     "jobLabelShort": "#{id} · {kind}",
     "tableWord": "Mesa",
@@ -77,7 +78,7 @@
     "unassignedPrinter": "Sin impresora asignada",
     "needsPrinter": "Necesita impresora",
     "unassignedRecoveryHint": "Hay una impresora disponible — asigna este trabajo para que imprima.",
-    "unassignedAddPrinterHint": "No hay impresora de cuentas habilitada. Agrega una y luego asigna este trabajo.",
+    "unassignedAddPrinterHint": "No hay una impresora habilitada para este tipo de trabajo. Agrega una y luego asigna este trabajo.",
     "assignPrinter": "Asignar impresora",
     "addPrinterCta": "Agregar impresora",
     "cancel": "Cancelar trabajo",
@@ -109,6 +110,7 @@
     "nameLabel": "Nombre de la impresora",
     "roleLabel": "Rol",
     "roleBillReceipt": "Cuenta / recibo",
+    "roleBarHint": "Todavía no hay tickets separados para bebidas. Una impresora de barra imprime los tickets de cocina cuando no hay impresora de cocina.",
     "transportLabel": "Transporte",
     "transportBrowser": "Navegador (cualquier impresora del sistema)",
     "transportCloudprnt": "CloudPRNT (Star / Epson en la nube) — próximamente",
@@ -145,6 +147,11 @@
     "chooseStationTitle": "Elige la impresora de este navegador",
     "chooseStationBody": "Selecciona la estación física que atenderá este navegador. Nunca tomará trabajos de otra impresora.",
     "stationLoadError": "No se pudieron cargar las estaciones de impresión.",
-    "noBrowserStations": "Aún no hay impresoras de navegador activas."
+    "noBrowserStations": "Aún no hay impresoras de navegador activas.",
+    "jobReleased": "El trabajo #{id} ya no está asignado a esta estación. La cola continúa.",
+    "stationStopped": "Estación de impresión detenida. Los tickets nuevos esperan en la cola.",
+    "resumeStation": "Iniciar estación",
+    "stopConfirmTitle": "¿Detener la estación de impresión?",
+    "stopConfirmBody": "Los tickets de esta impresora esperarán en la cola hasta que se vuelva a iniciar una estación."
   }
 }

@@ -179,7 +179,6 @@ export function BusinessOverviewList({
       >
         <button
           type="button"
-          aria-label={`${t("overview.viewMetrics")} ${identity}`}
           aria-pressed={isSelected}
           onClick={() => setSelectedBusinessId(business.id)}
           className="flex w-full items-center gap-3 rounded-xl p-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
@@ -203,6 +202,9 @@ export function BusinessOverviewList({
             />
           </span>
           <span className="min-w-0 flex-1">
+            {/* The row is named by its content, so what is on screen is also
+                what is announced; this only adds the action. */}
+            <span className="sr-only">{t("overview.viewMetrics")} </span>
             <span
               className="block line-clamp-2 break-words text-sm font-semibold text-ink-900"
               title={business.name}

@@ -119,7 +119,7 @@ Reminder emails are sent only if:
 - ✅ Business has `SendReminderEmail = true`
 - ✅ Reservation is in the time window
 - ✅ Reservation status is "pending" or "confirmed"
-- ✅ Reminder hasn't been sent yet (`ReminderSent = false`)
+- ✅ Reminder hasn't been sent yet (`ReminderSent = false`; moving a reservation beyond the reminder window resets it)
 - ✅ Customer email is provided
 
 ## Configuration

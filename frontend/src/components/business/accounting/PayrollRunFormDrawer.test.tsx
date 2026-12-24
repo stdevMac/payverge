@@ -494,4 +494,59 @@ describe("PayrollRunFormDrawer", () => {
     expect(review.textContent).not.toMatch(/2026-01-19/);
   });
 
+
+  it("retries only mark-paid after the draft was saved", async () => {
+    mockCreateMutate.mockImplementation((_payload, opts) =>
+      opts?.onSuccess?.({ id: 77 }),
+    );
+    mockMarkPaidMutate.mockImplementation((_id, opts) =>
+      opts?.onError?.({
+        response: { status: 409, data: { code: "period_locked" } },
+      }),
+    );
+    const onClose = jest.fn();
+    const { rerender, client } = renderDrawer({ onClose });
+    await goToStep2();
+    await waitFor(() =>
+      expect(screen.getAllByLabelText("payrollForm.gross")).toHaveLength(2),
+    );
+    await fillFirstLineGross("100");
+    const footerButton = (name: string) =>
+      within(screen.getByTestId("payroll-form-footer")).getByRole("button", {
+        name,
+      });
+    fireEvent.click(footerButton("payrollForm.next"));
+    await screen.findByText("payrollForm.totals");
+    fireEvent.click(footerButton("payrollForm.createAndMarkPaid"));
+
+    expect(
+      await screen.findByText("payrollForm.draftSaved"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "periodLock.lockedToast",
+    );
+
+    // The run list refetches after the create and moves lastPeriodEnd.
+    rerender(
+      <QueryClientProvider client={client}>
+        <PayrollRunFormDrawer
+          open
+          onClose={onClose}
+          businessId="42"
+          currency="USD"
+          locale="en"
+          lastPeriodEnd="2026-01-19"
+          t={t}
+        />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(footerButton("payrollRuns.markPaid"));
+
+    expect(mockCreateMutate).toHaveBeenCalledTimes(1);
+    expect(mockMarkPaidMutate).toHaveBeenCalledTimes(2);
+    expect(mockMarkPaidMutate).toHaveBeenLastCalledWith(77, expect.any(Object));
+
+    fireEvent.click(footerButton("payrollForm.keepDraft"));
+    expect(onClose).toHaveBeenCalled();
+  });
 });

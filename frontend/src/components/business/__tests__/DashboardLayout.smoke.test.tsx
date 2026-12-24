@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import DashboardLayout from "../DashboardLayout";
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
@@ -19,7 +19,35 @@ function renderShell(ui: React.ReactElement) {
 
 jest.mock("../DashboardSidebar", () => ({
   __esModule: true,
-  default: () => <aside data-testid="sidebar" />,
+  // Like the real footer, the Help menu is not rendered while the tour runs.
+  default: ({
+    onStartTutorial,
+    tutorialOpen,
+  }: {
+    onStartTutorial?: () => void;
+    tutorialOpen?: boolean;
+  }) => (
+    <aside data-testid="sidebar">
+      {tutorialOpen ? null : (
+        <>
+          <button type="button" data-testid="sidebar-help-menu">
+            help
+          </button>
+          <button type="button" onClick={onStartTutorial}>
+            start tour
+          </button>
+        </>
+      )}
+    </aside>
+  ),
+}));
+
+let mockAiOff = false;
+jest.mock("@/hooks/useInstance", () => ({
+  useInstance: () => ({
+    instance: null,
+    isOff: (feature: string) => feature === "ai" && mockAiOff,
+  }),
 }));
 
 // The ⌘K provider calls useBusinessAccess (React Query); this shell smoke test
@@ -76,17 +104,8 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   getTranslation: (_key: string, _locale: string) => _key,
 }));
 
-// DashboardLayout now mounts an OfflineQueueDrain that calls useOfflineMutation,
-// which reads useToast. Provide a toast stub so the shell renders without a
-// ToastProvider wrapper.
-jest.mock("@/providers/HybridAuthProvider", () => ({
-  useAuth: () => ({
-    oauthData: { userId: 9, email: "qa@example.com", role: "user" },
-    staffData: null,
-    walletAddress: null,
-  }),
-}));
-
+// LegacyOfflineQueueNotice reads useToast. Provide a stub so the shell renders
+// without a ToastProvider wrapper.
 jest.mock("@/contexts/ToastContext", () => ({
   useToast: () => ({
     showSuccess: jest.fn(),
@@ -221,5 +240,73 @@ describe("DashboardLayout", () => {
     );
     expect(container).toBeTruthy();
     expect(mockUseBusinessAccess).toHaveBeenCalledWith(undefined);
+  });
+
+  describe("guided tour", () => {
+    let rects: jest.SpyInstance;
+    beforeEach(() => {
+      mockAiOff = false;
+      // jsdom has no layout; the focus trap skips elements without a box.
+      rects = jest
+        .spyOn(HTMLElement.prototype, "getClientRects")
+        .mockReturnValue([{}] as unknown as DOMRectList);
+    });
+    afterEach(() => rects.mockRestore());
+
+    const startTour = () => {
+      renderShell(
+        <DashboardLayout
+          business={business}
+          loading={false}
+          authLoading={false}
+          error={null}
+          activeTab="overview"
+          setActiveTab={() => {}}
+          sidebarOpen
+          setSidebarOpen={() => {}}
+          isConnected
+        >
+          <button type="button">page action</button>
+        </DashboardLayout>,
+      );
+      const trigger = screen.getByRole("button", { name: "start tour" });
+      trigger.focus();
+      fireEvent.click(trigger);
+    };
+
+    it("is a named modal dialog that holds focus, and Escape sends it to Help", () => {
+      startTour();
+      const dialog = screen.getByRole("dialog");
+      expect(dialog).toHaveAttribute("aria-modal", "true");
+      expect(dialog).toHaveAccessibleName();
+      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+      expect(
+        screen.queryByRole("button", { name: "page action" }),
+      ).not.toBeInTheDocument();
+
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "page action" }),
+      ).toBeInTheDocument();
+      expect(screen.getByTestId("sidebar-help-menu")).toHaveFocus();
+    });
+
+    it.each([
+      [false, "supportDescription"],
+      [true, "supportDescriptionNoAi"],
+    ])("only offers the assistant when there is one (aiOff=%s)", (off, key) => {
+      mockAiOff = off;
+      startTour();
+      const buttons = () => within(screen.getByRole("dialog")).getAllByRole("button");
+      // The last button advances; the support step is the final one.
+      for (let i = 0; i < 40 && !screen.queryByText(/tutorial\.supportTitle$/); i++) {
+        const all = buttons();
+        fireEvent.click(all[all.length - 1]);
+      }
+      expect(
+        screen.getByText(new RegExp(`tutorial\\.${key}$`)),
+      ).toBeInTheDocument();
+    });
   });
 });

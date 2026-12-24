@@ -20,6 +20,7 @@ import {
   resolveGuestInitialLanguage,
   storefrontLocales,
 } from "../../i18n/localeRegistry";
+import { safeLocalStorage } from "@/lib/safeStorage";
 
 const ALL_STOREFRONT_CODES = storefrontLocales as readonly string[];
 
@@ -126,7 +127,7 @@ export function FloatingLanguageSelectorBusiness({
 
       const resolved = resolveGuestInitialLanguage({
         saved:
-          localStorage.getItem(`guest-language-${businessId}`) ??
+          safeLocalStorage.getItem(`guest-language-${businessId}`) ??
           readGuestLocaleCookie(),
         browserLanguages,
         enabled,
@@ -238,7 +239,7 @@ export function FloatingLanguageSelectorBusiness({
     setIsChanging(true);
 
     if (businessId) {
-      localStorage.setItem(`guest-language-${businessId}`, languageCode);
+      safeLocalStorage.setItem(`guest-language-${businessId}`, languageCode);
     }
 
     if (languageCode in GUEST_SUPPORTED_LANGUAGES) {
@@ -352,7 +353,7 @@ export function FloatingLanguageSelectorBusiness({
       <button
         ref={triggerRef}
         type="button"
-        aria-label={dialogLabel}
+        aria-label={`${dialogLabel}: ${pillCode}`}
         aria-expanded={isOpen}
         aria-haspopup="dialog"
         disabled={isChanging}
@@ -371,7 +372,10 @@ export function FloatingLanguageSelectorBusiness({
           }
           setIsOpen(!isOpen);
         }}
-        className="inline-flex min-w-0 items-center gap-1 rounded-full border border-neutral-200 px-3 py-1.5 text-sm font-medium transition-colors hover:bg-neutral-100 disabled:opacity-60"
+        // The floating pill sits on the banner photo, so it brings its own background.
+        className={`inline-flex min-w-0 items-center gap-1 rounded-full border border-neutral-200 px-3 py-1.5 text-sm font-medium transition-colors hover:bg-neutral-100 disabled:opacity-60 ${
+          variant === "inline" ? "" : "bg-white shadow-sm"
+        }`}
       >
         <Globe className="h-4 w-4 text-ink-600" strokeWidth={1.75} />
         <span className="font-mono text-xs uppercase tracking-wider">

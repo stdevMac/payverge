@@ -138,4 +138,14 @@ describe("DecimalInput character-by-character (L3-17 family)", () => {
     fireEvent.change(input, { target: { value: "2," } });
     expect((input as HTMLInputElement).value).toBe("2,");
   });
+
+  it("keeps cents fixed for money but trims finer fields", () => {
+    expect(applyDecimalBlur("12.5").text).toBe("12.50");
+    expect(applyDecimalBlur("0,350", { maxFractionDigits: 6 })).toEqual({
+      ok: true,
+      value: 0.35,
+      text: "0,35",
+    });
+    expect(applyDecimalBlur("10.0", { maxFractionDigits: 6 }).text).toBe("10");
+  });
 });

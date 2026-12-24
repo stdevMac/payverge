@@ -2,44 +2,16 @@
  * Browser-readable acceptance for paid Marketing AI images.
  *
  * Success is only the combination of: the asset loads, it decodes, and the
- * durable draft (URL + provenance + dimensions) is persisted. A provider URL
- * that the browser cannot read (CORS / missing ACAO) is rewritten onto the
- * same-origin media proxy before we announce "Foto generada con IA".
+ * durable draft (URL + provenance + dimensions) is persisted. The browser loads
+ * the original URL directly: same-origin `/media` uploads always work, and any
+ * other host has to be allowed by the CSP and send CORS headers, because the
+ * post is drawn on a canvas. A photo it cannot read is reported as unreadable.
  */
 
 import type { CampaignSuggestion, MarketingImageSource } from "@/api/marketing";
-import { getPublicConfig } from "@/config/publicConfig";
 
-/** Stock-photo host every deployment may proxy. */
-const STATIC_PROXYABLE_IMAGE_HOSTS = ["images.unsplash.com"] as const;
-
-/**
- * Hosts the same-origin media proxy may fetch: the static stock host plus the
- * deployment's own object-storage/CDN hosts from MEDIA_ORIGINS (https only).
- * Same-origin `/media/...` uploads never need the proxy.
- */
-export function proxyableImageHosts(
-  mediaOrigins: string = getPublicConfig().mediaOrigins,
-): string[] {
-  const hosts = new Set<string>(STATIC_PROXYABLE_IMAGE_HOSTS);
-  for (const entry of mediaOrigins.split(",")) {
-    const candidate = entry.trim();
-    if (!candidate) continue;
-    try {
-      const url = new URL(
-        candidate.includes("://") ? candidate : `https://${candidate}`,
-      );
-      if (url.protocol === "https:" && !url.username && !url.password && !url.port) {
-        hosts.add(url.hostname.toLowerCase());
-      }
-    } catch {
-      // malformed entry: ignored, never widens the allowlist
-    }
-  }
-  return [...hosts];
-}
-
-const MARKETING_MEDIA_PROXY_PATH = "/api/marketing-media";
+/** Retired same-origin image proxy; saved posts may still point at it. */
+const RETIRED_MEDIA_PROXY_PREFIX = "/api/marketing-media?";
 const GENERATED_IMAGE_DRAFT_PREFIX =
   "payverge:marketing:generated-image:";
 
@@ -91,31 +63,12 @@ function generatedImageDraftKey(
   return `${GENERATED_IMAGE_DRAFT_PREFIX}${businessId}:${suggestionId}`;
 }
 
-export function isProxyableImageUrl(raw: string): boolean {
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol !== "https:") return false;
-    if (parsed.username || parsed.password) return false;
-    if (parsed.port) return false;
-    const host = parsed.hostname.toLowerCase();
-    return proxyableImageHosts().includes(host);
-  } catch {
-    return false;
-  }
-}
-
-export function toSameOriginMediaUrl(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (trimmed.startsWith(`${MARKETING_MEDIA_PROXY_PATH}?`)) return trimmed;
-  if (!isProxyableImageUrl(trimmed)) return null;
-  return `${MARKETING_MEDIA_PROXY_PATH}?u=${encodeURIComponent(trimmed)}`;
-}
-
+/** The URL to load for a photo; unwraps links to the retired image proxy. */
 export function browserReadablePhotoUrl(raw: string): string {
   const trimmed = raw.trim();
-  if (!trimmed) return "";
-  return toSameOriginMediaUrl(trimmed) ?? trimmed;
+  if (!trimmed.startsWith(RETIRED_MEDIA_PROXY_PREFIX)) return trimmed;
+  const query = trimmed.slice(RETIRED_MEDIA_PROXY_PREFIX.length);
+  return new URLSearchParams(query).get("u")?.trim() ?? "";
 }
 
 export function generationRetryWarning(input: {
@@ -170,16 +123,7 @@ export async function acceptGeneratedMarketingImage(
   const providerUrl = args.providerUrl.trim();
   if (!providerUrl) return { ok: false, reason: "unreadable" };
 
-  let result = await args.preflight(providerUrl);
-  let url = providerUrl;
-
-  if (result.status === "cors_blocked") {
-    const proxied = toSameOriginMediaUrl(providerUrl);
-    if (proxied && proxied !== providerUrl) {
-      url = proxied;
-      result = await args.preflight(url);
-    }
-  }
+  const result = await args.preflight(providerUrl);
 
   if (result.status === "decode_failed") {
     return { ok: false, reason: "decode_failed" };
@@ -191,7 +135,7 @@ export async function acceptGeneratedMarketingImage(
   const draft: GeneratedImageDraft = {
     suggestionId: args.suggestionId,
     businessId: args.businessId,
-    url,
+    url: providerUrl,
     providerUrl,
     imageSource: "generated",
     width: result.width,
@@ -229,7 +173,7 @@ function parseDraft(raw: string | null): GeneratedImageDraft | null {
     return {
       suggestionId: parsed.suggestionId,
       businessId: parsed.businessId,
-      url: parsed.url,
+      url: browserReadablePhotoUrl(parsed.url),
       providerUrl: parsed.providerUrl,
       imageSource: "generated",
       width: parsed.width,

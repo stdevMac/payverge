@@ -220,6 +220,16 @@ func (h *AuthHandler) GoogleStaffAuthURL(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"url": url, "state": state})
 }
 
+// redirectStaffAuthError ends a failed staff callback on the page the login
+// started from, with one of the fixed staff_error codes.
+func redirectStaffAuthError(c *gin.Context, target, code string) {
+	separator := "?"
+	if strings.Contains(target, "?") {
+		separator = "&"
+	}
+	c.Redirect(http.StatusTemporaryRedirect, target+separator+"staff_error="+url.QueryEscape(code))
+}
+
 // GoogleStaffCallback handles Google OAuth callback for staff login
 func (h *AuthHandler) GoogleStaffCallback(c *gin.Context) {
 	code := c.Query("code")
@@ -227,14 +237,19 @@ func (h *AuthHandler) GoogleStaffCallback(c *gin.Context) {
 
 	if !oauthStateCookieMatches(c, state) {
 		clearOAuthStateCookie(c)
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid or expired state"})
+		redirectStaffAuthError(c, sanitizeStaffRedirect(""), googleAuthErrStateExpired)
 		return
 	}
 
 	stateData, ok := h.consumeStaffState(state)
 	clearOAuthStateCookie(c)
 	if !ok {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid or expired state"})
+		redirectStaffAuthError(c, sanitizeStaffRedirect(""), googleAuthErrStateExpired)
+		return
+	}
+
+	if code := googleProviderErrorCode(c); code != "" {
+		redirectStaffAuthError(c, stateData.Redirect, code)
 		return
 	}
 
@@ -242,14 +257,14 @@ func (h *AuthHandler) GoogleStaffCallback(c *gin.Context) {
 	token, err := h.exchangeGoogleCode(ctx, code)
 	if err != nil {
 		log.Printf("[StaffAuth] Google token exchange failed: %v", err)
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Failed to exchange authorization code"})
+		redirectStaffAuthError(c, stateData.Redirect, googleAuthErrProvider)
 		return
 	}
 
 	userInfo, err := h.lookupGoogleUserInfo(ctx, token.AccessToken)
 	if err != nil {
 		log.Printf("[StaffAuth] Failed to get Google user info: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get user info"})
+		redirectStaffAuthError(c, stateData.Redirect, googleAuthErrProvider)
 		return
 	}
 
@@ -261,15 +276,15 @@ func (h *AuthHandler) GoogleStaffCallback(c *gin.Context) {
 			// Google did not verify this email — refuse to match a staff account
 			// by an address the caller has not proven they own.
 			log.Printf("[StaffAuth] Rejected unverified Google email (email_domain=%s)", emailDomainForLog(userInfo.Email))
-			c.Redirect(http.StatusTemporaryRedirect, stateData.Redirect+"?staff_error=unverified_email")
+			redirectStaffAuthError(c, stateData.Redirect, "unverified_email")
 		case errors.Is(err, ErrStaffInactive):
-			c.Redirect(http.StatusTemporaryRedirect, stateData.Redirect+"?staff_error=inactive")
+			redirectStaffAuthError(c, stateData.Redirect, "inactive")
 		case errors.Is(err, ErrStaffMembershipSelectionNeeded):
 			memberships, membershipErr := db.StaffService.GetActiveByEmail(strings.ToLower(userInfo.Email))
 			selectionToken, tokenErr := server.GenerateStaffMembershipSelectionToken(userInfo.Email)
 			if membershipErr != nil || len(memberships) < 2 || tokenErr != nil {
 				log.Printf("[StaffAuth] Failed to prepare membership selection (email_domain=%s)", emailDomainForLog(userInfo.Email))
-				c.Redirect(http.StatusTemporaryRedirect, stateData.Redirect+"?staff_error=membership_selection_required")
+				redirectStaffAuthError(c, stateData.Redirect, "membership_selection_required")
 				return
 			}
 			choices := make([]StaffOAuthMembershipChoice, 0, len(memberships))
@@ -287,7 +302,7 @@ func (h *AuthHandler) GoogleStaffCallback(c *gin.Context) {
 				StaffOAuthMembershipSelectionPayload{SelectionToken: selectionToken, Memberships: choices},
 			)
 			if redirectErr != nil {
-				c.Redirect(http.StatusTemporaryRedirect, stateData.Redirect+"?staff_error=membership_selection_required")
+				redirectStaffAuthError(c, stateData.Redirect, "membership_selection_required")
 				return
 			}
 			c.Redirect(http.StatusTemporaryRedirect, selectionRedirect)
@@ -296,7 +311,7 @@ func (h *AuthHandler) GoogleStaffCallback(c *gin.Context) {
 			// it enables log-reader enumeration of staff accounts. Domain is enough
 			// to debug misrouted SSO attempts.
 			log.Printf("[StaffAuth] Staff not found (email_domain=%s)", emailDomainForLog(userInfo.Email))
-			c.Redirect(http.StatusTemporaryRedirect, stateData.Redirect+"?staff_error=not_found")
+			redirectStaffAuthError(c, stateData.Redirect, "not_found")
 		}
 		return
 	}
@@ -314,13 +329,13 @@ func (h *AuthHandler) GoogleStaffCallback(c *gin.Context) {
 		})
 		if sessErr != nil {
 			log.Printf("[StaffAuth] Failed to create session: %v", sessErr)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create session"})
+			redirectStaffAuthError(c, stateData.Redirect, googleAuthErrServer)
 			return
 		}
 		staffToken, err = server.GenerateStaffToken(staff, sess.ID)
 		if err != nil {
 			log.Printf("[StaffAuth] Failed to generate staff token: %v", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to generate authentication token"})
+			redirectStaffAuthError(c, stateData.Redirect, googleAuthErrServer)
 			return
 		}
 		if err := session.GlobalStore.UpdateTokenHash(sess.ID, HashToken(staffToken)); err != nil {
@@ -334,7 +349,7 @@ func (h *AuthHandler) GoogleStaffCallback(c *gin.Context) {
 		staffToken, err = server.GenerateStaffToken(staff)
 		if err != nil {
 			log.Printf("[StaffAuth] Failed to generate staff token: %v", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to generate authentication token"})
+			redirectStaffAuthError(c, stateData.Redirect, googleAuthErrServer)
 			return
 		}
 	}

@@ -1,7 +1,8 @@
 "use client";
 
 import React from "react";
-import { Select, SelectItem } from "@nextui-org/react";
+import { SelectItem } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import type { Position } from "@/api/positions";
 import { translatePositionName } from "@/components/business/schedule/positionLabel";
 import {
@@ -63,7 +64,7 @@ export function PositionSelect({
   const selected = positions.find((p) => p.id === value) ?? null;
 
   return (
-    <Select
+    <LabelledSelect
       label={label}
       placeholder={placeholder ?? "—"}
       selectedKeys={value != null ? [String(value)] : []}
@@ -95,6 +96,6 @@ export function PositionSelect({
           {displayName(p.name)}
         </SelectItem>
       ))}
-    </Select>
+    </LabelledSelect>
   );
 }

@@ -4,6 +4,7 @@ import {
   getApiErrorData,
   getApiErrorMessage,
   isApiNetworkError,
+  isOfflineError,
 } from "@/utils/apiError";
 
 /**
@@ -30,6 +31,8 @@ export interface GuestOrderErrorInfo {
   message?: string;
   /** The request never produced an HTTP response (offline, timeout, DNS…). */
   isNetwork: boolean;
+  /** The device was offline, so the request was never sent. */
+  isOffline?: boolean;
   /** Authoritative item IDs/reasons returned by atomic checkout validation. */
   blockedItems?: GuestBlockedItem[];
 }
@@ -93,6 +96,7 @@ export function guestOrderErrorInfo(err: unknown): GuestOrderErrorInfo {
     code: getApiErrorCode(err),
     message: getApiErrorMessage(err),
     isNetwork: isApiNetworkError(err),
+    ...(isOfflineError(err) ? { isOffline: true } : {}),
     ...(blockedItems ? { blockedItems } : {}),
   };
 }
@@ -120,7 +124,7 @@ export function presentGuestOrderError(
   };
 
   if (info.isNetwork) {
-    if (!context.orderRequestSent) {
+    if (!context.orderRequestSent || info.isOffline) {
       return { ...base, messageKey: "menu.orderErrorGeneric" };
     }
     return {
@@ -143,6 +147,9 @@ export function presentGuestOrderError(
       return { ...base, messageKey: "menu.businessClosed" };
     case "bill_not_open":
       return { ...base, messageKey: "menu.orderErrorBillClosed" };
+    // Someone at the table is paying the whole balance at this moment.
+    case "bill_payment_in_progress":
+      return { ...base, messageKey: "menu.orderErrorPaymentInProgress" };
     case "item_unavailable":
     case "item_not_found":
     case "bundle_not_found":

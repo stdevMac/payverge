@@ -107,6 +107,34 @@ describe("PrintersSettings", () => {
     expect(window.localStorage.getItem("payverge_print_station:42")).toBeNull();
   });
 
+  it("hides write actions from read-only staff but keeps the station controls", async () => {
+    (api.fetchPrinters as jest.Mock).mockResolvedValue({
+      items: [
+        { id: 7, name: "Front", role: "bill", transport: "browser", enabled: true, paper_width_mm: 80, code_page: "CP858", business_id: 42, location_id: null, cloudprnt_last_seen_at: null },
+      ],
+    });
+    const { rerender } = render(
+      <PrintersSettings businessId={42} permissions={["printers:read"]} />,
+    );
+    expect(
+      await screen.findByRole("button", { name: "Use on this browser" }),
+    ).toBeInTheDocument();
+    const writeActions = [/add printer/i, /test print/i, /edit front/i, /disable front/i];
+    for (const name of writeActions) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+
+    rerender(
+      <PrintersSettings
+        businessId={42}
+        permissions={["printers:read", "printers:write"]}
+      />,
+    );
+    for (const name of writeActions) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
+  });
+
   it("renders the empty state when no printers exist", async () => {
     (api.fetchPrinters as jest.Mock).mockResolvedValueOnce({ items: [] });
     render(<PrintersSettings businessId={42} />);

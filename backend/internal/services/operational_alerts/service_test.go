@@ -549,3 +549,21 @@ func TestAppendFollowUpEventIsBounded(t *testing.T) {
 	last, _ := trail[len(trail)-1].(map[string]any)
 	require.Equal(t, strings.Repeat("k", maxFollowUpEvents+5), last[mergeKeyMetadataKey])
 }
+
+// A provider refund that the ledger already took must not ask staff to reverse
+// it by hand: they would refund the guest twice.
+func TestRefundReviewAlertSaysWhenTheRefundIsRecorded(t *testing.T) {
+	db, business, _ := setupServiceTestDB(t)
+	svc := NewService(db)
+	bill := database.Bill{ID: 85, BusinessID: business.ID, BillNumber: "B-85"}
+	for resourceID, tc := range map[uint]struct {
+		applied bool
+		body    string
+	}{1: {true, "do not refund it again"}, 2: {false, "Reconcile it manually"}} {
+		require.NoError(t, svc.CreatePaymentRefundReviewAlert(context.Background(), bill, resourceID, map[string]any{"ledger_applied": tc.applied}))
+		var alert database.OperationalAlert
+		require.NoError(t, db.Where("resource_id = ?", resourceID).First(&alert).Error)
+		require.Contains(t, alert.Body, tc.body)
+		require.Equal(t, tc.applied, strings.Contains(string(alert.Metadata), "provider_change_recorded"))
+	}
+}

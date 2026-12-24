@@ -491,14 +491,19 @@ export function downloadBlob(blob: Blob, filename: string): void {
  * Prefer `downloadBlob` first.
  */
 function openBlobInNewTab(blob: Blob): void {
+  assertDownloadableBlob(blob);
   const url = URL.createObjectURL(blob);
-  const opened = window.open(url, "_blank", "noopener,noreferrer");
+  // Without the "noopener" feature, which makes window.open return null even
+  // when the tab opened. The document is our own blob; the opener is cut below.
+  const opened = window.open(url, "_blank");
   if (!opened) {
-    // Popup blocked — navigate current tab as a final fallback.
-    window.location.assign(url);
-  } else {
-    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    // Popup blocked. Fail so the caller reports it: navigating this tab would
+    // discard the open editor.
+    URL.revokeObjectURL(url);
+    throw new Error("popup_blocked");
   }
+  opened.opener = null;
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export type ShareOrDownloadResult = "shared" | "downloaded";

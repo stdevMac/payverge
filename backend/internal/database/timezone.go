@@ -3,9 +3,12 @@ package database
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 // businessLocationCache memoizes time.LoadLocation results (including negative
@@ -77,6 +80,19 @@ func ResolveBusinessLocation(b *Business) *time.Location {
 		return time.UTC
 	}
 	return ResolveLocation(b.Timezone)
+}
+
+// LoadBusinessLocation reads only a venue's timezone. An unknown venue is UTC.
+func LoadBusinessLocation(db *gorm.DB, businessID uint) (*time.Location, error) {
+	var timezones []string
+	if err := db.Model(&Business{}).Where("id = ?", businessID).
+		Limit(1).Pluck("timezone", &timezones).Error; err != nil {
+		return nil, err
+	}
+	if len(timezones) == 0 {
+		return time.UTC, nil
+	}
+	return ResolveLocation(strings.TrimSpace(timezones[0])), nil
 }
 
 // sqlZoneName returns an IANA timezone name safe to inline into SQL. Names come

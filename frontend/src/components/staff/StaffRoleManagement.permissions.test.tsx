@@ -146,6 +146,19 @@ describe("StaffRoleManagement custom permissions", () => {
     expect(screen.queryByText("analytics:sales")).not.toBeInTheDocument();
   });
 
+  it("shows only the sections the viewer may use", async () => {
+    renderModal({
+      canEditPermissions: false,
+      canChangeRole: false,
+      canDeactivate: false,
+      canViewAudit: false,
+    });
+    expect(await screen.findByText("currentRoleHeader")).toBeInTheDocument();
+    expect(screen.queryByText("changeRole.title")).not.toBeInTheDocument();
+    expect(screen.queryByText("staffStatus.title")).not.toBeInTheDocument();
+    expect(mockAudit).not.toHaveBeenCalled();
+  });
+
   it("grants a permission not already in the effective set", async () => {
     renderModal();
     await waitFor(() =>

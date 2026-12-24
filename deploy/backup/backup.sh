@@ -38,7 +38,8 @@
 # The first set of each ISO week is also kept in weekly/<YYYY-Www> (default 4)
 # and the first set of each month in monthly/<YYYY-mm> (default 6). Weekly and
 # monthly copies are hard links when the file system allows it, so they cost
-# no extra space.
+# no extra space. Only directories with such a name are counted and pruned: a set
+# you rename (daily/before-upgrade) is kept until you delete it.
 #
 # Environment: PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE (libpq), and
 # BACKUP_TIME, BACKUP_KEEP_DAILY, BACKUP_KEEP_WEEKLY, BACKUP_KEEP_MONTHLY.
@@ -59,6 +60,13 @@ BACKUP_GID=${BACKUP_GID:-$BACKUP_UID}
 ARCHIVE_ATTEMPTS=${BACKUP_ARCHIVE_ATTEMPTS:-3}
 STATUS_FILE=$BACKUP_ROOT/.status
 MAX_AGE_HOURS=${BACKUP_MAX_AGE_HOURS:-26}
+# Directory names this script gives its sets (find -name patterns).
+MONTHLY_NAMES='[0-9][0-9][0-9][0-9]-[0-9][0-9]'
+WEEKLY_NAMES='[0-9][0-9][0-9][0-9]-W[0-9][0-9]'
+DAILY_NAMES='[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z'
+# The set and the weekly or monthly copy being written (record_outcome).
+work=""
+slot=""
 
 log() {
 	printf '%s backup: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"
@@ -98,13 +106,14 @@ dir_has_entries() {
 	[ -d "$1" ] && [ -n "$(find "$1" -mindepth 1 -maxdepth 1 2>/dev/null | head -n 1)" ]
 }
 
-# keep_newest DIR N: delete all but the N newest entries of DIR (names sort by
-# time). N=0 empties the tier.
+# keep_newest DIR N NAMES: delete all but the N newest entries of DIR whose name
+# matches the pattern NAMES (such names sort by time). N=0 empties the tier.
 keep_newest() {
 	tier=$1
 	keep=$2
+	names=$3
 	[ -d "$tier" ] || return 0
-	find "$tier" -mindepth 1 -maxdepth 1 -exec basename {} \; | sort -r | tail -n +"$((keep + 1))" | while IFS= read -r old; do
+	find "$tier" -mindepth 1 -maxdepth 1 -name "$names" -exec basename {} \; | sort -r | tail -n +"$((keep + 1))" | while IFS= read -r old; do
 		[ -n "$old" ] || continue
 		log "pruning $(basename "$tier")/$old"
 		rm -rf "${tier:?}/$old"
@@ -220,9 +229,9 @@ take_backup() {
 		promote "$final" monthly "$(date -u +%Y-%m)"
 	fi
 
-	keep_newest "$BACKUP_ROOT/daily" "$KEEP_DAILY"
-	keep_newest "$BACKUP_ROOT/weekly" "$KEEP_WEEKLY"
-	keep_newest "$BACKUP_ROOT/monthly" "$KEEP_MONTHLY"
+	keep_newest "$BACKUP_ROOT/daily" "$KEEP_DAILY" "$DAILY_NAMES"
+	keep_newest "$BACKUP_ROOT/weekly" "$KEEP_WEEKLY" "$WEEKLY_NAMES"
+	keep_newest "$BACKUP_ROOT/monthly" "$KEEP_MONTHLY" "$MONTHLY_NAMES"
 	hand_over
 	[ -z "$failed" ] || exit 1
 }
@@ -282,13 +291,16 @@ write_status() {
 	mv -f "$STATUS_FILE.tmp.$$" "$STATUS_FILE"
 }
 
-# record_outcome: the EXIT trap of `once`; keeps the run's exit status.
+# record_outcome: the EXIT trap of `once`; keeps the run's exit status. A failed
+# run first removes what it left half written: a dump that filled the disk
+# would keep it full until the next run, and the status could not be written.
 record_outcome() {
 	outcome=$?
 	trap - EXIT
 	if [ "$outcome" -eq 0 ]; then
 		write_status ok
 	else
+		rm -rf "$work" "${slot:+$slot.tmp}" || true
 		write_status failed || true
 	fi
 	exit "$outcome"

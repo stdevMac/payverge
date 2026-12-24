@@ -6,6 +6,8 @@ import {
     ModalHeader,
 } from "@nextui-org/react";
 import AIMenuOnboarding from "../AIMenuOnboarding";
+import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
+import { useDialogInitialFocus } from "@/hooks/useDialogInitialFocus";
 import { useModalOpenKey } from "@/hooks/useModalOpenKey";
 
 interface AIMenuOnboardingModalProps {
@@ -29,9 +31,13 @@ export function AIMenuOnboardingModal({
     const [allowDismiss, setAllowDismiss] = useState(true);
     // L3-13: remount body when reopened during exit fade so state cannot leak.
     const openKey = useModalOpenKey(isOpen);
+    const dialogRef = useDialogInitialFocus(isOpen);
+    // On phones the banner covers the wizard's bottom buttons.
+    useSuppressCookieBanner(isOpen);
 
     return (
         <Modal
+            ref={dialogRef}
             isOpen={isOpen}
             onClose={onClose}
             size="4xl"

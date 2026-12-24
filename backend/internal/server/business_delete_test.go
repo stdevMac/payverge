@@ -29,7 +29,7 @@ func setupDeleteBusinessTest(t *testing.T) *gorm.DB {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&database.Business{}, &database.BusinessCreationRequest{}))
+	require.NoError(t, db.AutoMigrate(&database.Business{}, &database.BusinessCreationRequest{}, &database.Bill{}))
 	database.SetTestDB(db)
 	return db
 }
@@ -89,4 +89,31 @@ func TestDeleteBusiness_DeactivatesBusiness(t *testing.T) {
 	var after database.Business
 	require.NoError(t, db.First(&after, biz.ID).Error)
 	require.False(t, after.IsActive)
+}
+
+// TestDeleteBusiness_RefusedWithOpenBills: guests of an open or partly paid
+// bill would lose access to it.
+func TestDeleteBusiness_RefusedWithOpenBills(t *testing.T) {
+	db := setupDeleteBusinessTest(t)
+
+	biz := database.Business{
+		BusinessId: "del-open", Name: "Del Open", OwnerAddress: "0xowner", IsActive: true,
+	}
+	require.NoError(t, db.Create(&biz).Error)
+	bill := database.Bill{BusinessID: biz.ID, BillNumber: "B-1", Status: database.BillStatusOpen, TotalAmount: 1000}
+	require.NoError(t, db.Create(&bill).Error)
+
+	for _, status := range []database.BillStatus{database.BillStatusOpen, database.BillStatusPartial} {
+		require.NoError(t, db.Model(&bill).Update("status", status).Error)
+		w := callDeleteBusiness(t, biz.ID, "0xowner")
+		require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+		require.Contains(t, w.Body.String(), "business_has_open_bills")
+		var after database.Business
+		require.NoError(t, db.First(&after, biz.ID).Error)
+		require.True(t, after.IsActive)
+	}
+
+	require.NoError(t, db.Model(&bill).Update("status", database.BillStatusPaid).Error)
+	w := callDeleteBusiness(t, biz.ID, "0xowner")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 }

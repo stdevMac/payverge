@@ -43,7 +43,7 @@ type PaymentHistoryItem struct {
 }
 
 func parsePaymentHistoryDate(value string, location *time.Location) (time.Time, error) {
-	parsed, err := time.ParseInLocation("2006-01-02", value, location)
+	parsed, err := reporting.ParseDay(value, location)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("invalid date format %q, use YYYY-MM-DD", value)
 	}
@@ -98,12 +98,12 @@ func resolvePaymentHistoryRange(period, startDateStr, endDateStr string, now tim
 			if err != nil {
 				return time.Time{}, time.Time{}, err
 			}
-			endDate = endDate.Add(24 * time.Hour)
+			endDate = reporting.AddDays(endDate, 1)
 		}
 
 		switch {
 		case startDateStr == "" && endDateStr != "":
-			startDate = endDate.Add(-24 * time.Hour)
+			startDate = reporting.AddDays(endDate, -1)
 		case startDateStr != "" && endDateStr == "":
 			endDate = now
 		}
@@ -117,21 +117,19 @@ func resolvePaymentHistoryRange(period, startDateStr, endDateStr string, now tim
 	}
 
 	switch period {
-	case "week":
-		return now.AddDate(0, 0, -7), now, nil
-	case "month":
-		return now.AddDate(0, -1, 0), now, nil
-	case "quarter":
-		return now.AddDate(0, -3, 0), now, nil
-	case "year":
-		return now.AddDate(-1, 0, 0), now, nil
+	case "week", "month", "quarter", "year":
+		// Same calendar-to-date windows as analytics, so Payments and Revenue
+		// cover the same dates for one shared period tab.
+		window, err := reporting.ResolveWindowAt(period, nil, nil, location, now)
+		if err != nil {
+			return time.Time{}, time.Time{}, err
+		}
+		return window.Start.In(location), window.End.In(location), nil
 	case "yesterday":
 		// L6-2: full local calendar day before today (matches analytics period).
-		todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, location)
-		return todayStart.AddDate(0, 0, -1), todayStart, nil
+		return reporting.AddDays(now, -1), reporting.DayStart(now, location), nil
 	case "", "today":
-		start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, location)
-		return start, now, nil
+		return reporting.DayStart(now, location), now, nil
 	default:
 		return time.Time{}, time.Time{}, fmt.Errorf("unsupported period: %s", period)
 	}

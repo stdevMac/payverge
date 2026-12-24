@@ -12,7 +12,6 @@
     "openItem": "Öppna {name}",
     "previousImage": "Föregående bild",
     "removeItem": "Ta bort vara från varukorgen",
-    "addItemToCart": "Lägg {name} i varukorgen",
     "addItemToOrder": "Lägg {name} till beställningen",
     "addNamedBundle": "Lägg till paketet {name}",
     "decreaseItemQuantity": "Minska antalet {name}",
@@ -723,7 +722,10 @@
         "viewReservation": "Visa bokning",
         "invalidEmail": "Ange en giltig e-postadress.",
         "invalidPhone": "Ange ett giltigt telefonnummer.",
-        "fillAllFields": "Fyll i alla obligatoriska fält innan du fortsätter."
+        "fillAllFields": "Fyll i alla obligatoriska fält innan du fortsätter.",
+        "availabilityErrorTitle": "Det gick inte att ladda lediga tider",
+        "availabilityErrorDesc": "Det kan fortfarande finnas lediga bord. Försök igen.",
+        "availabilityRetry": "Försök igen"
       }
     },
     "infoTab": "Info",
@@ -895,7 +897,8 @@
     "validation": {
       "emailRequired": "E-post krävs.",
       "emailInvalid": "Ange en giltig e-postadress.",
-      "passwordRequired": "Lösenord krävs."
+      "passwordRequired": "Lösenord krävs.",
+      "passwordTooLong": "Lösenordet är för långt. Använd ett kortare."
     },
     "login": {
       "title": "Välkommen tillbaka",
@@ -912,7 +915,8 @@
       "register": "Skapa ett",
       "cancel": "Avbryt",
       "errorOccurred": "Ett fel uppstod",
-      "joinRewards": "Gå med i belöningsprogrammet på"
+      "joinRewards": "Gå med i belöningsprogrammet på",
+      "forgotPassword": "Glömt lösenordet?"
     },
     "register": {
       "title": "Skapa ditt konto",
@@ -933,6 +937,28 @@
       "cancel": "Avbryt",
       "errorOccurred": "Ett fel uppstod",
       "joinRewards": "Gå med i belöningsprogrammet på"
+    },
+    "forgot": {
+      "title": "Återställ ditt lösenord",
+      "subtitle": "Ange din e-postadress så skickar vi en länk där du kan välja ett nytt lösenord.",
+      "button": "Skicka länk",
+      "backToLogin": "Tillbaka till inloggningen",
+      "sent": "Om det finns ett konto med den här e-postadressen är en länk på väg. Den fungerar en gång och slutar gälla om en timme.",
+      "emailOff": "Den här servern kan inte skicka e-post, så du får ingen länk. Du kan ändå begära en, men bara den som driver servern kan eventuellt ge dig den: fråga restaurangen.",
+      "sentEmailOff": "Den här servern kan inte skicka e-post, så ingen länk skickades. Fråga restaurangen om den som driver servern kan ge dig en länk.",
+      "registerHint": "Har du redan ett konto här, eller har restaurangen lagt till dig? Välj ett lösenord via e-post."
+    },
+    "reset": {
+      "title": "Välj ett nytt lösenord",
+      "subtitle": "Välj ett nytt lösenord för ditt gästkonto.",
+      "newPassword": "Nytt lösenord",
+      "button": "Spara nytt lösenord",
+      "invalidTitle": "Länken fungerar inte längre",
+      "invalidBody": "Länkar fungerar en gång och slutar gälla efter en timme. Öppna inloggningen på restaurangens sida och begär en ny länk.",
+      "doneTitle": "Lösenordet har sparats",
+      "doneBody": "Du har loggats ut på alla enheter. Gå tillbaka till restaurangens sida och logga in med ditt nya lösenord.",
+      "home": "Gå till startsidan",
+      "signOutPartial": "Ditt nya lösenord har sparats, men vissa enheter kan fortfarande vara inloggade. Logga in igen och kontakta restaurangen om du ser aktivitet du inte känner igen."
     }
   },
   "customerProfile": {
@@ -972,7 +998,8 @@
     "updateError": "Kunde inte spara ändringarna. Försök igen.",
     "updateSuccess": "Profil uppdaterad",
     "visits": "Besök",
-    "wallet": "Plånbok"
+    "wallet": "Plånbok",
+    "signOut": "Logga ut"
   },
   "deliveryTracking": {
     "autoRefreshActive": "Uppdaterar automatiskt…",
@@ -1107,7 +1134,7 @@
     "addToCartWithPrice": "Lägg {quantity} i varukorg - {price}",
     "addToCartWithQuantity": "Lägg {quantity} i varukorg",
     "added": "Tillagt",
-    "additionalApprovalWarning": "Varor lades till på notan, men kunde inte skickas för godkännande. Informera personalen.",
+    "additionalApprovalWarning": "Vi kunde inte bekräfta att de extra varorna togs emot. Fråga personalen innan du beställer igen.",
     "additionalItemsSubmitted": "Ytterligare varor skickade till köket för godkännande. Kontrollera din nota för uppdateringar.",
     "allItems": "Alla varor",
     "allergenInformation": "Allergeninformation",
@@ -1212,7 +1239,7 @@
       "badge": "Erbjudande"
     },
     "optionsAndAddons": "Val & tillägg",
-    "orderApprovalWarning": "Beställning lagd, men kunde inte skickas för godkännande. Informera personalen.",
+    "orderApprovalWarning": "Vi kunde inte bekräfta att din beställning togs emot. Fråga personalen innan du beställer igen.",
     "orderInstructions": "Lägg till varor i varukorgen och klicka sedan på varukorgsikonen för att beställa. Din beställning skickas till personalen för godkännande.",
     "orderPlaced": "Beställning lagd!",
     "orderPlacedDescription": "Din beställning har skickats till köket",
@@ -1278,6 +1305,7 @@
     },
     "yourOrder": "Din beställning",
     "orderErrorBillClosed": "Din beställning skickades inte — denna nota är inte längre öppen. Be personalen om hjälp.",
+    "orderErrorPaymentInProgress": "Din beställning skickades inte — denna nota betalas just nu. Försök igen om några minuter eller fråga personalen.",
     "orderErrorItemUnavailable": "{name} är inte längre tillgänglig. Ta bort den från varukorgen och försök igen.",
     "orderErrorItemUnavailableGeneric": "En vara i din varukorg är inte längre tillgänglig. Granska din varukorg och försök igen.",
     "orderErrorOptionNotFound": "Ett av de valda tilläggen är inte längre tillgängligt. Ta bort det och försök igen.",
@@ -1346,9 +1374,7 @@
     "profile": "Profil",
     "settings": "Inställningar",
     "table": "Bord",
-    "viewDetails": "Visa detaljer",
-    "billWithSummary": "Nota, {count} artiklar, {amount} att betala",
-    "billWithSummaryOne": "Nota, 1 artikel, {amount} att betala"
+    "viewDetails": "Visa detaljer"
   },
   "notifications": {
     "billUpdate": {
@@ -1401,6 +1427,9 @@
       "payAtCounter": "Betala i kassan"
     },
     "errors": {
+      "amountNotRepresentable": "Beloppet kan inte betalas online eftersom den här valutan saknar decimaler. Välj dricks utan decimaler eller betala hos personalen.",
+      "rateLimited": "Det är för många betalningsförsök just nu. Vänta ungefär 10 sekunder och försök igen.",
+      "onlineCheckoutInProgress": "Någon vid ditt bord betalar online just nu. Försök igen om ungefär 5 minuter eller fråga personalen.",
       "generic": "Något gick fel. Försök igen.",
       "awaitingConfirmations": "Din betalning bekräftas på nätverket. Vänta en stund.",
       "paymentFailed": "Betalningen kunde inte slutföras. Försök igen.",
@@ -1474,7 +1503,16 @@
     "connectedWallet": "Ansluten plånbok",
     "network": "Nätverk",
     "exactUsdcAmount": "Exakt USDC-belopp",
-    "exactUsdcHint": "De sista siffrorna i beloppet kopplar din överföring till den här notan."
+    "exactUsdcHint": "De sista siffrorna i beloppet kopplar din överföring till den här notan.",
+    "transferUnconfirmedTitle": "Överföringen är inte bekräftad ännu",
+    "transferUnconfirmedBody": "Du har skickat den här överföringen, men vi kunde inte bekräfta den på nätverket ännu. Betala inte igen. Kontrollera igen om en stund eller visa transaktionshashen för personalen.",
+    "checkAgain": "Kontrollera igen",
+    "checkingTransfer": "Vi kontrollerar din överföring på nätverket. Det kan ta några minuter. Betala inte igen.",
+    "transferNeedsStaffTitle": "Visa detta för personalen",
+    "transferNeedsStaffBody": "Vi kunde inte lägga till överföringen på notan automatiskt. Visa personalen transaktionshashen nedan. Betala inte igen.",
+    "noBrowserWallet": "Ingen plånbok hittades i den här webbläsaren. Öppna sidan i din plånboksapps webbläsare eller välj ett annat betalningssätt.",
+    "walletConnectRejected": "Anslutningen till plånboken nekades. Försök igen när du är redo.",
+    "walletConnectFailed": "Det gick inte att ansluta till din plånbok. Försök igen."
   },
   "paymentStatus": {
     "cancelledBody": "Din {method}-betalning avbröts.",
@@ -1539,6 +1577,8 @@
     "emailMyReceipt": "Mejla mig det här kvitto",
     "emailPlaceholder": "you@example.com",
     "emailSent": "Kvitto skickat. Kolla din inkorg.",
+    "emailNotOnBill": "Den här e-postadressen är inte kopplad till notan. Ladda ner kvittot eller fråga personalen.",
+    "emailLimit": "Gränsen för kvitton via e-post är nådd. Ladda ner kvittot eller försök igen senare.",
     "emailFailed": "Kunde inte skicka kvittot. Försök igen.",
     "emailInvalid": "Ange en giltig e-postadress."
   },

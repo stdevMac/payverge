@@ -94,3 +94,30 @@ func TestUpdateInventoryItem_PreservesConcurrentDeduction(t *testing.T) {
 	require.InDelta(t, 70.0, movements[0].QuantityBefore, 0.001)
 	require.InDelta(t, 90.0, movements[0].QuantityAfter, 0.001)
 }
+
+// Orders in warn mode can push stock below zero. The item must stay editable and
+// receivable without first running a count.
+func TestNegativeStockItemCanBeEditedAndPartlyReceived(t *testing.T) {
+	setupOrderTestDB(t)
+	business := helperBusiness(t, 0, 0)
+	item := &InventoryItem{BusinessID: business.ID, Name: "Tomato", Unit: "kg", CurrentQuantity: -10, IsActive: true}
+	require.NoError(t, db.Create(item).Error)
+
+	previous := *item
+	edited := previous
+	edited.Name = "Roma tomato"
+	require.NoError(t, UpdateInventoryItem(&edited, previous, "owner"))
+	require.InDelta(t, -10, edited.CurrentQuantity, 0.001)
+
+	negative := edited
+	negative.CurrentQuantity = -3
+	require.ErrorContains(t, UpdateInventoryItem(&negative, edited, "owner"), "cannot be negative")
+
+	updated, movement, err := CreateInventoryAdjustment(business.ID, item.ID, InventoryMovementTypePurchase, 5, "", "owner")
+	require.NoError(t, err)
+	require.InDelta(t, -5, updated.CurrentQuantity, 0.001)
+	require.InDelta(t, 5, movement.QuantityDelta, 0.001)
+
+	_, _, err = CreateInventoryAdjustment(business.ID, item.ID, InventoryMovementTypeWaste, 1, "", "owner")
+	require.ErrorContains(t, err, "below zero")
+}

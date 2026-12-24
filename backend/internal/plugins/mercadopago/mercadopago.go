@@ -21,8 +21,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 // MercadoPagoPlugin implements the PaymentPlugin interface
@@ -568,6 +566,83 @@ func (m *MercadoPagoPlugin) CapturePaymentReturn(businessID uint, billID uint, p
 	return resp, nil
 }
 
+// Compile-time check: MercadoPago trackers are repaired from the payment.
+var _ plugins.PaymentReconciler = (*MercadoPagoPlugin)(nil)
+
+// ReconcilePayment resolves a stranded tracker. Checkout Pro trackers hold our
+// own mp_tracker_ id, which MercadoPago only knows as payment metadata, so the
+// payment is found by searching the bill's external reference.
+func (m *MercadoPagoPlugin) ReconcilePayment(businessID uint, billID uint, trackerID string) (*plugins.WebhookResponse, error) {
+	trackerID = strings.TrimSpace(trackerID)
+	if strings.HasPrefix(strings.ToUpper(trackerID), "ORD") {
+		config, err := m.getConfig(businessID)
+		if err != nil {
+			return nil, err
+		}
+		return m.handleOrderUpdated(businessID, map[string]interface{}{
+			"data": map[string]interface{}{"id": trackerID},
+		}, config)
+	}
+	if !strings.HasPrefix(trackerID, "mp_tracker_") {
+		return m.CapturePaymentReturn(businessID, billID, trackerID)
+	}
+	config, err := m.getConfig(businessID)
+	if err != nil {
+		return nil, err
+	}
+	paymentID, err := m.findCheckoutPayment(config, businessID, billID, trackerID)
+	if err != nil {
+		return nil, err
+	}
+	if paymentID == "" {
+		// Not paid yet. Rejected attempts do not close the preference: the guest
+		// can still pay it with another card.
+		return &plugins.WebhookResponse{PaymentID: trackerID, BillID: billID, Status: "pending", Success: true}, nil
+	}
+	return m.CapturePaymentReturn(businessID, billID, paymentID)
+}
+
+// findCheckoutPayment returns the payment that captured money for trackerID, or
+// "" when there is none. An approved payment wins over one since refunded.
+func (m *MercadoPagoPlugin) findCheckoutPayment(config *MercadoPagoConfig, businessID, billID uint, trackerID string) (string, error) {
+	query := url.Values{}
+	query.Set("external_reference", fmt.Sprintf("bill_%d_business_%d", billID, businessID))
+	query.Set("sort", "date_created")
+	query.Set("criteria", "desc")
+	query.Set("limit", "100")
+	result, err := m.makeMercadoPagoAPICallWithIdempotencyKey(context.Background(), http.MethodGet, "/v1/payments/search?"+query.Encode(), nil, config, "")
+	if err != nil {
+		return "", err
+	}
+	encoded, err := json.Marshal(result["results"])
+	if err != nil {
+		return "", err
+	}
+	var payments []PaymentInfo
+	if err := json.Unmarshal(encoded, &payments); err != nil {
+		return "", fmt.Errorf("invalid MercadoPago payment search response: %w", err)
+	}
+	returned := ""
+	for _, payment := range payments {
+		if mercadoPagoTrackerIDFromMetadata(payment.Metadata) != trackerID || payment.ID == 0 {
+			continue
+		}
+		switch mercadoPagoPaymentStatus(payment.Status) {
+		case "completed":
+			return strconv.FormatInt(payment.ID, 10), nil
+		case "refunded", "reversed", "disputed":
+			if returned == "" {
+				returned = strconv.FormatInt(payment.ID, 10)
+			}
+		}
+	}
+	return returned, nil
+}
+
+func mercadoPagoTrackerIDFromMetadata(metadata map[string]interface{}) string {
+	return stringFromMercadoPagoAny(metadata["payverge_tracker_id"])
+}
+
 // GetPaymentStatus gets the status of a payment from MercadoPago.
 // ORD-prefixed IDs are Point/QR Orders API orders (via getOrder); other IDs use
 // the classic payments resource. Config is resolved through the shared guarded
@@ -842,7 +917,8 @@ func (m *MercadoPagoPlugin) CreateBillPayment(businessID uint, billID uint, amou
 	}
 	// Point success/pending back to the backend return-capture route so the
 	// guest is confirmed instantly; keep failure on the guest bill page.
-	if returnCapture, err := mercadoPagoReturnCaptureURL(config, businessID, billID); err == nil {
+	returnCapture, returnCaptureErr := mercadoPagoReturnCaptureURL(config, businessID, billID)
+	if returnCaptureErr == nil {
 		backURLs.Success = returnCapture
 		backURLs.Pending = returnCapture
 	}
@@ -850,7 +926,6 @@ func (m *MercadoPagoPlugin) CreateBillPayment(businessID uint, billID uint, amou
 	if err != nil {
 		return nil, err
 	}
-	trackerID := "mp_tracker_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	preferenceMetadata := make(map[string]any)
 	for key, value := range metadata {
 		if key == "return_url" || key == "cancel_url" {
@@ -858,7 +933,7 @@ func (m *MercadoPagoPlugin) CreateBillPayment(businessID uint, billID uint, amou
 		}
 		preferenceMetadata[key] = value
 	}
-	preferenceMetadata["payverge_tracker_id"] = trackerID
+	delete(preferenceMetadata, "payverge_tracker_id")
 
 	// Create MercadoPago Checkout Pro preference request
 	preferenceRequest := PaymentPreferenceRequest{
@@ -879,8 +954,21 @@ func (m *MercadoPagoPlugin) CreateBillPayment(businessID uint, billID uint, amou
 		Metadata:          preferenceMetadata,
 	}
 
+	// The tracker id is derived from the retry key: a replayed preference still
+	// carries the metadata of the first request, so a fresh random id would never
+	// match the payment made on it.
+	idempotencyKey := plugins.CheckoutIdempotencyKey("mercadopago", businessID, billID, metadata, preferenceRequest)
+	trackerID := "mp_tracker_" + strings.TrimPrefix(idempotencyKey, "pv_")
+	preferenceMetadata["payverge_tracker_id"] = trackerID
+	if returnCaptureErr == nil {
+		// Proves to the public return route that the guest comes from this
+		// checkout. Added after the retry key, which the id is derived from.
+		returnCapture += "&tracker_id=" + url.QueryEscape(trackerID)
+		backURLs.Success = returnCapture
+		backURLs.Pending = returnCapture
+	}
+
 	// Make API call to MercadoPago Checkout Pro
-	idempotencyKey := plugins.PaymentRequestIdempotencyKey("mercadopago", "create_bill_payment", businessID, billID, canonicalCents, strings.ToUpper(currency))
 	response, err := m.makeMercadoPagoAPICallWithIdempotencyKey(context.Background(), "POST", "/checkout/preferences", preferenceRequest, config, idempotencyKey)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create MercadoPago preference: %w", err)
@@ -946,7 +1034,7 @@ func (m *MercadoPagoPlugin) HandleWebhook(businessID uint, payload []byte, heade
 	}
 
 	// Handle payment updates (Checkout Pro / Payments API)
-	if action == "payment.updated" {
+	if action == "payment.created" || action == "payment.updated" {
 		config, err := m.getConfig(businessID)
 		if err != nil {
 			return &plugins.WebhookResponse{
@@ -954,7 +1042,18 @@ func (m *MercadoPagoPlugin) HandleWebhook(businessID uint, payload []byte, heade
 				Message: "MercadoPago configuration unavailable",
 			}, err
 		}
-		return m.handlePaymentUpdated(webhookData, config)
+		response, err := m.handlePaymentUpdated(webhookData, config)
+		if action == "payment.created" && err == nil && mercadoPagoTrackerIDFromMetadata(response.Metadata) == "" {
+			// A payment approved at once may only ever announce payment.created,
+			// so it settles Checkout Pro payments. Point and QR orders share the
+			// external reference but are settled under their order id: crediting
+			// their payment here as well would count the money twice.
+			return &plugins.WebhookResponse{
+				Success: true,
+				Message: "Payment is not a tracked checkout; waiting for its own event",
+			}, nil
+		}
+		return response, err
 	}
 
 	// Orders topic (Point / QR): fetch authoritative order; never trust payload status/amount.

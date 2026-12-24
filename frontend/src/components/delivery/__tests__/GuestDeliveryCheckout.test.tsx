@@ -609,6 +609,36 @@ describe("GuestDeliveryCheckout", () => {
     });
   });
 
+  it("sends a whole tip and shows whole tax and service in COP", async () => {
+    (guestDeliveryApi.checkout as jest.Mock).mockResolvedValue(mockCheckoutResponse);
+    (guestDeliveryApi.quote as jest.Mock).mockResolvedValue({
+      ...mockFulfillmentContext.quote,
+      delivery_fee: asDollars(6),
+    });
+    render(
+      <GuestDeliveryCheckout
+        {...defaultProps}
+        currency="COP"
+        taxRate={8}
+        serviceFeeRate={5}
+        cart={[{ ...mockCart[1], unit_price: 30 }]}
+        fulfillmentContext={{
+          ...mockFulfillmentContext,
+          quote: { ...mockFulfillmentContext.quote, delivery_fee: asDollars(6) },
+        }}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(/fullName|Full name/i), { target: { value: "Ana" } });
+    fireEvent.change(screen.getByLabelText(/phoneNumber|Phone number/i), { target: { value: "+573001112233" } });
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "ana@example.com" } });
+    fireEvent.change(screen.getByLabelText(/driverTip/i), { target: { value: "2.5" } });
+    // 30 + 2 tax (2.4) + 2 service (1.5) + 6 delivery + 3 tip
+    expect(screen.getByTestId("checkout-modal").textContent).toMatch(/COP\s*43(\.00)?(?!\.?\d)/);
+    fireEvent.click(screen.getByTestId("place-order-btn"));
+    await waitFor(() => expect(guestDeliveryApi.checkout).toHaveBeenCalled());
+    expect((guestDeliveryApi.checkout as jest.Mock).mock.calls[0][1].driver_tip).toBe(3);
+  });
+
   it("shows correct tax and service fee rows when rates are percents and total agrees (R8)", () => {
     // subtotal = $10.00 (1 item @ $10, no options)
     // taxRate=8 → taxAmount = Math.round(10 * 8) / 100 = $0.80
@@ -712,6 +742,32 @@ describe("GuestDeliveryCheckout", () => {
     );
     // subtotal 2.00 < minimum 20.00 → button disabled
     expect(screen.getByTestId("place-order-btn")).toBeDisabled();
+  });
+
+  it("accepts a cart that meets the minimum to the cent despite float residue", () => {
+    expect(4.1 * 3).toBeLessThan(12.3);
+    render(
+      <GuestDeliveryCheckout
+        {...defaultProps}
+        cart={[
+          {
+            key: "tea",
+            menu_item_name: "Green Tea",
+            quantity: 3,
+            unit_price: 4.1,
+            options: [],
+          },
+        ]}
+        fulfillmentContext={{
+          ...defaultProps.fulfillmentContext,
+          quote: {
+            ...defaultProps.fulfillmentContext.quote,
+            minimum_order_amount: asDollars(12.3),
+          },
+        }}
+      />,
+    );
+    expect(screen.getByTestId("place-order-btn")).toBeEnabled();
   });
 
   it("shows $0 delivery fee immediately when cart subtotal meets free_delivery_minimum from quote context", () => {

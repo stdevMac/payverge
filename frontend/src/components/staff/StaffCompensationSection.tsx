@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Input, Select, SelectItem, Button } from "@nextui-org/react";
+import { Input, SelectItem, Button } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { toast } from "react-hot-toast";
 import {
   staffCompensationApi,
@@ -111,8 +112,7 @@ export default function StaffCompensationSection({
       <p className="text-[11px] text-gray-500">{labels.subtitle}</p>
 
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Select
-          aria-label={labels.employmentType}
+        <LabelledSelect
           label={labels.employmentType}
           size="sm"
           selectedKeys={[employmentType]}
@@ -127,7 +127,7 @@ export default function StaffCompensationSection({
           <SelectItem key="">{labels.employmentTypes.unset}</SelectItem>
           <SelectItem key="hourly">{labels.employmentTypes.hourly}</SelectItem>
           <SelectItem key="salaried">{labels.employmentTypes.salaried}</SelectItem>
-        </Select>
+        </LabelledSelect>
 
         <Input
           type="number"

@@ -71,7 +71,10 @@ export default function BriefingStrip({
     return Array.isArray(value) ? value[0] || key : (value as string);
   };
 
-  const { briefing, loading, fetchedAt } = useDirectorBriefing(business.id, true);
+  const { briefing, loading, error, fetchedAt, refetch } = useDirectorBriefing(
+    business.id,
+    true,
+  );
 
   // Greet the authenticated principal — never a demo/fixture owner_name.
   const firstName = ownerFirstName(
@@ -273,9 +276,25 @@ export default function BriefingStrip({
             );
           })}
         </div>
-      ) : (
+      ) : briefing ? (
         <p className="mt-2 text-body-sm text-ink-500">{t("strip.allClear")}</p>
-      )}
+      ) : error ? (
+        // Nothing loaded yet: an unknown briefing is not an "all clear" one.
+        <div
+          role="alert"
+          data-testid="dc-strip-load-failed"
+          className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-body-sm text-rose-700"
+        >
+          <span>{t("strip.loadFailed")}</span>
+          <button
+            type="button"
+            onClick={refetch}
+            className="font-semibold text-brand hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          >
+            {t("strip.retry")}
+          </button>
+        </div>
+      ) : null}
 
       {briefing ? (
         <InsightsDrawer

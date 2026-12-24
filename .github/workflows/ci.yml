@@ -1,5 +1,6 @@
 # Pull-request and main-branch gate. Every job is required through `ci-ok`,
-# the single status check a branch ruleset should require.
+# the single status check a branch ruleset should require. The one exception,
+# `scheduled-alert`, only reports the nightly run.
 #
 # Hardening rules for every workflow in this repository (enforced by
 # scripts/ci/d10_hygiene_contract.test.mjs):
@@ -53,7 +54,7 @@ jobs:
             backend/go.sum
             scripts/ci/workflowcontract/go.sum
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
@@ -96,6 +97,7 @@ jobs:
           bash scripts/ci/release-assets_test.sh
           bash scripts/ci/image-build-args_test.sh
           bash scripts/ci/wait-for-ci_test.sh
+          bash scripts/ci/scheduled-run-alert_test.sh
           bash scripts/ci/wait-for-stack_test.sh
           bash scripts/ci/check-gpl-free_test.sh
           bash scripts/ci/deploy-backup_test.sh
@@ -513,7 +515,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -570,7 +572,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -625,7 +627,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -653,7 +655,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -743,7 +745,7 @@ jobs:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -782,7 +784,7 @@ jobs:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
@@ -859,3 +861,30 @@ jobs:
             echo "::error::At least one required job failed, was cancelled or was skipped."
             exit 1
           fi
+
+  scheduled-alert:
+    # Nobody watches a scheduled run, so a red one opens (or comments on) one
+    # tracking issue and the next green one closes it.
+    name: Report scheduled run
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
+    needs: [ci-ok]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write # open, comment on and close the tracking issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Open, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WORKFLOW_NAME: ${{ github.workflow }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          read -ra results <<<"$RESULTS"
+          bash scripts/ci/scheduled-run-alert.sh "${results[@]}"

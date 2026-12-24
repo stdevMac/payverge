@@ -2,6 +2,7 @@ package server
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/services"
@@ -33,7 +34,7 @@ func waiterDeliveryTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	require.NoError(t, gormDB.AutoMigrate(
 		&database.Business{}, &database.DeliverySettings{}, &database.DeliveryZone{},
-		&database.BusinessOperatingHours{}))
+		&database.BusinessOperatingHours{}, &database.BusinessOperatingException{}))
 	database.SetTestDB(gormDB)
 	SetDeliveryService(services.NewDeliveryService(gormDB, nil))
 	return gormDB
@@ -265,4 +266,25 @@ func TestWaiterDeliveryFactsKeepInHouseWhenAnActiveZoneCanMatch(t *testing.T) {
 	require.True(t, facts.DeliveryInHouse, "a covered venue still delivers in house")
 	require.Equal(t, "ARS 2900.00", facts.DeliveryFeeLabel)
 	require.Contains(t, services.WaiterDeliveryAnswer("es", facts), "ARS 2900.00")
+}
+
+// The waiter must not quote the weekly hours on a date marked closed.
+func TestWaiterVisitFactsFollowSpecialDates(t *testing.T) {
+	db := waiterDeliveryTestDB(t)
+	business := waiterDeliveryShowroomBusiness(t, db)
+	now := time.Now().In(database.ResolveBusinessLocation(business))
+	require.NoError(t, db.Create(&database.BusinessOperatingHours{
+		BusinessID: business.ID, DayOfWeek: int(now.Weekday()), OpenTime: "12:00", CloseTime: "23:00",
+	}).Error)
+	facts := waiterVisitFactsFromContext(business, nil, "")
+	require.True(t, facts.HoursKnown)
+	require.Equal(t, "12:00", facts.TodayOpen)
+
+	require.NoError(t, db.Create(&database.BusinessOperatingException{
+		BusinessID: business.ID, IsClosed: true,
+		ExceptionDate: time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC),
+	}).Error)
+	facts = waiterVisitFactsFromContext(business, nil, "")
+	require.True(t, facts.TodayClosed)
+	require.Empty(t, facts.TodayOpen)
 }

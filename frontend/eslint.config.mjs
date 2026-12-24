@@ -52,6 +52,22 @@ const runtimePublicEnvRules = [
   },
 ];
 
+// Plain-http LAN installs, and the older browsers in package.json
+// "browserslist", lack these.
+const browserFloorRules = [
+  {
+    selector:
+      "MemberExpression[property.name='randomUUID']:matches([object.name='crypto'], [object.property.name='crypto'])",
+    message:
+      "crypto.randomUUID is missing on plain-http installs. Use randomUUID from @/lib/randomUUID.",
+  },
+  {
+    selector: "Literal[regex.pattern=/\\(\\?<[=!]/]",
+    message:
+      "Regex lookbehind is a syntax error in Safari before 16.4 and stops the whole script. Capture the preceding character instead.",
+  },
+];
+
 const eslintConfig = [
   ...nextCoreWebVitals,
   {
@@ -84,6 +100,7 @@ const eslintConfig = [
         ...paletteRules,
         hexColorRule,
         ...runtimePublicEnvRules,
+        ...browserFloorRules,
       ],
     },
   },

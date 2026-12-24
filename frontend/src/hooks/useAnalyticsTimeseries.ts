@@ -8,6 +8,7 @@ interface UseAnalyticsTimeseriesResult {
   series: Timeseries | null
   loading: boolean
   error: string | null
+  refetch: () => void
 }
 
 export function useAnalyticsTimeseries(
@@ -18,12 +19,17 @@ export function useAnalyticsTimeseries(
   const cacheKey = /^\d+$/.test(requestId) ? String(parseInt(requestId, 10)) : requestId
   const { from, to, bucket = 'day' } = opts
 
-  const { data = null, isLoading: loading, error: queryError } = useQuery({
+  const { data = null, isLoading: loading, error: queryError, refetch } = useQuery({
     queryKey: [...queryKeys.business.analytics(cacheKey), 'timeseries', { from, to, bucket }],
     queryFn: () => analyticsApi.getTimeseries(requestId, { from, to, bucket }),
     enabled: !!cacheKey,
     staleTime: 5 * 60 * 1000,
   })
 
-  return { series: data, loading, error: queryError ? (queryError as Error).message : null }
+  return {
+    series: data,
+    loading,
+    error: queryError ? (queryError as Error).message : null,
+    refetch: () => void refetch(),
+  }
 }

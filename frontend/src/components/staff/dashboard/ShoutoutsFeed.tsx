@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Button, Select, SelectItem, Textarea } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { Award } from "lucide-react";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SkeletonLine } from "@/components/ui/skeletons";
@@ -44,12 +45,15 @@ export interface ShoutoutsFeedProps {
   labels: ShoutoutsFeedLabels;
   loading?: boolean;
   sending?: boolean;
+  /** Replaces the feed when it could not be loaded; composing stays available. */
+  loadError?: React.ReactNode;
+  /** Rejects when the shout-out was not sent, so the text is kept. */
   onSend: (input: {
     to_staff_id: number;
     message: string;
     emoji?: string;
     visibility: ShoutoutVisibility;
-  }) => void;
+  }) => Promise<unknown>;
 }
 
 export default function ShoutoutsFeed({
@@ -59,6 +63,7 @@ export default function ShoutoutsFeed({
   labels,
   loading,
   sending,
+  loadError,
   onSend,
 }: ShoutoutsFeedProps) {
   const [toStaffId, setToStaffId] = useState("");
@@ -66,16 +71,20 @@ export default function ShoutoutsFeed({
   const [emoji, setEmoji] = useState("");
   const [visibility, setVisibility] = useState<ShoutoutVisibility>("team");
 
-  const submit = () => {
+  const submit = async () => {
     const to = Number(toStaffId);
     const trimmed = message.trim();
-    if (!to || !trimmed) return;
-    onSend({
-      to_staff_id: to,
-      message: trimmed,
-      emoji: emoji || undefined,
-      visibility,
-    });
+    if (!to || !trimmed || sending) return;
+    try {
+      await onSend({
+        to_staff_id: to,
+        message: trimmed,
+        emoji: emoji || undefined,
+        visibility,
+      });
+    } catch {
+      return; // The container reports it; the message stays in the box.
+    }
     setMessage("");
     setEmoji("");
   };
@@ -91,12 +100,12 @@ export default function ShoutoutsFeed({
         className="flex flex-col gap-3 rounded-xl border border-warm-200 p-4"
         onSubmit={(e) => {
           e.preventDefault();
-          submit();
+          void submit();
         }}
       >
         <h3 className="text-sm font-medium text-ink-900">{labels.send}</h3>
 
-        <Select
+        <LabelledSelect
           label={labels.recipient}
           placeholder={labels.recipientPlaceholder}
           selectedKeys={toStaffId ? [toStaffId] : []}
@@ -111,7 +120,7 @@ export default function ShoutoutsFeed({
               {m.name}
             </SelectItem>
           ))}
-        </Select>
+        </LabelledSelect>
 
         <Textarea
           aria-label={labels.message}
@@ -119,6 +128,7 @@ export default function ShoutoutsFeed({
           placeholder={labels.messagePlaceholder}
           value={message}
           onValueChange={setMessage}
+          isReadOnly={sending}
           minRows={2}
           labelPlacement="outside"
           variant="bordered"
@@ -199,6 +209,8 @@ export default function ShoutoutsFeed({
             </div>
           ))}
         </div>
+      ) : loadError ? (
+        loadError
       ) : shoutouts.length === 0 ? (
         <EmptyState
           icon={Award}

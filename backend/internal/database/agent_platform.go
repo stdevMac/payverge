@@ -247,6 +247,11 @@ func GetOpsAssistantThreadByID(businessID, threadID uint) (*OpsAssistantThread, 
 	return &thread, nil
 }
 
+// aiModelNameMaxRunes is the size of model_name in the ops assistant and
+// director message tables. The model comes from the operator's own settings, and
+// some self-hosted names are longer.
+const aiModelNameMaxRunes = 64
+
 func SaveOpsAssistantMessage(msg *OpsAssistantMessage) error {
 	// structured_response is a Postgres jsonb column: the empty string is NOT
 	// valid json and makes the INSERT fail (user messages carry no structured
@@ -256,6 +261,7 @@ func SaveOpsAssistantMessage(msg *OpsAssistantMessage) error {
 	if s := strings.TrimSpace(msg.StructuredResponse); s == "" || s == "null" {
 		msg.StructuredResponse = "{}"
 	}
+	msg.ModelName = clampStaffNotificationText(msg.ModelName, aiModelNameMaxRunes)
 	if err := GetDB().Create(msg).Error; err != nil {
 		return err
 	}

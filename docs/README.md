@@ -13,27 +13,35 @@ Pick a starting point by what you came to do.
 
 ## Self-hosting
 
-Start with [deploy/README.md](../deploy/README.md). It installs the stack with
-Docker Compose and covers configuration, admin access, upgrades, backups and
-restore, Cloudflare, metrics and troubleshooting. These pages go deeper on one
-subject each:
+Start with [self-hosting/README.md](self-hosting/README.md), the operator
+manual. [deploy/README.md](../deploy/README.md) is the command reference that
+ships with every release. Each of these pages covers one subject:
 
 | Page | Covers |
 |---|---|
+| [install.md](self-hosting/install.md) | Installing on a server, or trying it on a laptop |
+| [configuration.md](self-hosting/configuration.md) | Every setting, with its default and effect |
+| [payments.md](self-hosting/payments.md) | Stripe, PayPal, MercadoPago and USDC, and their webhooks |
+| [reverse-proxies.md](self-hosting/reverse-proxies.md) | Cloudflare, nginx or a load balancer in front |
+| [security.md](self-hosting/security.md) | Hardening the instance |
+| [backups.md](self-hosting/backups.md) | Backups, off-site copies and restore |
+| [upgrades.md](self-hosting/upgrades.md) | Moving to a new release, and rolling back |
+| [troubleshooting.md](self-hosting/troubleshooting.md) | Fixing an install that does not work |
 | [storage.md](self-hosting/storage.md) | Local disk or S3-compatible storage for uploads |
 | [email.md](self-hosting/email.md) | Log-only, SMTP, Resend or Postmark, and email verification |
 | [ai.md](self-hosting/ai.md) | Choosing a model provider (OpenRouter, Ollama, vLLM), or running with none |
 | [admin.md](self-hosting/admin.md) | The first platform admin, password resets, who may sign up, and demo restaurants |
 | [frontend-config.md](self-hosting/frontend-config.md) | How the web app reads its settings at runtime |
 | [whatsapp.md](self-hosting/whatsapp.md) | The optional WhatsApp channel, its separate build, and its licence |
+| [platforms.md](self-hosting/platforms.md) | Coolify, Dokploy, Render and Railway |
+| [public-demo.md](self-hosting/public-demo.md) | A public demo that resets nightly |
 
 Other operator topics, and where they are covered:
 
 | Topic | Where |
 |---|---|
-| Every setting, with defaults | [deploy/.env.example](../deploy/.env.example) for a deployment; the root [.env.example](../.env.example) for development |
-| Payment providers and their webhooks | [architecture/plugins.md](architecture/plugins.md#per-business-configuration), [architecture/money-flow.md](architecture/money-flow.md) |
-| A reverse proxy other than the bundled Caddy | [architecture/overview.md § One origin](architecture/overview.md#one-origin), with [deploy/Caddyfile](../deploy/Caddyfile) as the reference |
+| Templates to copy | [deploy/.env.example](../deploy/.env.example) for a deployment; the root [.env.example](../.env.example) for development |
+| How payments work inside | [architecture/plugins.md](architecture/plugins.md#per-business-configuration), [architecture/money-flow.md](architecture/money-flow.md) |
 | Request IDs and rate limits | [architecture/request-flow.md](architecture/request-flow.md) |
 
 ## How it is built
@@ -96,7 +104,7 @@ disagree, the code is right.
 |---|---|
 | Floor plan | [spaces-and-tables.md](spaces-and-tables.md) |
 | Fiscal receipts | [fiscal/fiscal-architecture.md](fiscal/fiscal-architecture.md), [fiscal/argentina-afip.md](fiscal/argentina-afip.md) |
-| Languages | [language-support-playbook.md](language-support-playbook.md), [i18n/](i18n/) |
+| Languages | [../locales/LANGUAGES.md](../locales/LANGUAGES.md), [i18n/](i18n/) |
 | Telegram | [telegram-plugin-runbook.md](telegram-plugin-runbook.md) |
 | Operations | [runbooks/](runbooks/), [performance-runbook.md](performance-runbook.md) |
 | Performance evidence | [performance/](performance/) |

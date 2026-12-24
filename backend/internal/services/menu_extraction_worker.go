@@ -5,13 +5,16 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"runtime/debug"
 	"sync"
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/llm"
 )
 
 // Public error codes returned on the job row (never raw provider errors).
@@ -25,8 +28,19 @@ const (
 
 const (
 	menuExtractionWorkerQueueSize = 64
-	menuExtractionMaxAttempts     = 5
+	menuExtractionMaxAttempts     = 3
 	menuExtractionJobTimeout      = 5 * time.Minute
+	// menuExtractionRetryBackoff is the wait before the second attempt; it
+	// doubles after that.
+	menuExtractionRetryBackoff = 15 * time.Second
+	// menuExtractionRetryWindow is the latest a retry may start, counted from
+	// the creation of the job. The import wizard (PDFDigitizer.tsx) stops
+	// waiting 5 minutes after the upload, so a later retry would pay for a
+	// result nobody sees.
+	menuExtractionRetryWindow = 3 * time.Minute
+	// menuExtractionRetryInterval is how often the worker looks for failed jobs
+	// whose scheduled retry is due and for jobs with a stale claim.
+	menuExtractionRetryInterval = 30 * time.Second
 )
 
 // MenuExtractionDownloader loads verified page bytes for a job.
@@ -45,6 +59,7 @@ type MenuExtractionWorker struct {
 	queue      chan uint
 	now        func() time.Time
 	maxAttempt int64
+	retryEvery time.Duration
 
 	startOnce sync.Once
 	stopOnce  sync.Once
@@ -67,6 +82,7 @@ func NewMenuExtractionWorker(
 		queue:      make(chan uint, menuExtractionWorkerQueueSize),
 		now:        func() time.Time { return time.Now().UTC() },
 		maxAttempt: menuExtractionMaxAttempts,
+		retryEvery: menuExtractionRetryInterval,
 	}
 }
 
@@ -94,16 +110,19 @@ func (w *MenuExtractionWorker) Stop() {
 	w.wg.Wait()
 }
 
-// Enqueue wakes the worker for jobID. Dropped when the queue is full; startup
-// recovery and retries re-list due work.
-func (w *MenuExtractionWorker) Enqueue(jobID uint) {
+// Enqueue wakes the worker for jobID. It returns false when the queue is full
+// and the job was dropped; the retry sweep does not pick up pending jobs, so
+// the caller must tell the owner to try again.
+func (w *MenuExtractionWorker) Enqueue(jobID uint) bool {
 	if jobID == 0 {
-		return
+		return false
 	}
 	select {
 	case w.queue <- jobID:
+		return true
 	default:
-		log.Printf("menu extraction worker queue full; job %d will rely on recovery sweep", jobID)
+		log.Printf("menu extraction worker queue full; job %d not enqueued", jobID)
+		return false
 	}
 }
 
@@ -125,13 +144,31 @@ func (w *MenuExtractionWorker) ProcessOne(ctx context.Context, jobID uint) {
 }
 
 func (w *MenuExtractionWorker) loop(ctx context.Context) {
+	ticker := time.NewTicker(w.retryEvery)
+	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-ticker.C:
+			w.enqueueDueRetries()
 		case id := <-w.queue:
 			w.process(ctx, id)
 		}
+	}
+}
+
+// enqueueDueRetries puts due retries on the queue. A job that is queued twice
+// runs once: the claim refuses a row that is completed, owned, or failed with a
+// retry in the future.
+func (w *MenuExtractionWorker) enqueueDueRetries() {
+	ids, err := database.ListMenuExtractionRetriesDue(w.now(), w.lease, menuExtractionWorkerQueueSize/2)
+	if err != nil {
+		log.Printf("menu extraction retry sweep failed: %v", err)
+		return
+	}
+	for _, id := range ids {
+		w.Enqueue(id)
 	}
 }
 
@@ -159,7 +196,7 @@ func (w *MenuExtractionWorker) process(parent context.Context, jobID uint) {
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("menu extraction job=%d panicked: %v\n%s", jobID, r, debug.Stack())
-			w.fail(jobID, token, claim.Job.AttemptCount, MenuExtractionErrInternal)
+			w.fail(claim.Job, token, MenuExtractionErrInternal, false)
 		}
 	}()
 	if claim.Job.AttemptCount > w.maxAttempt {
@@ -177,7 +214,7 @@ func (w *MenuExtractionWorker) process(parent context.Context, jobID uint) {
 	}
 	if loadErr != nil {
 		log.Printf("menu extraction load inputs job=%d: %v", jobID, loadErr)
-		w.fail(jobID, token, claim.Job.AttemptCount, MenuExtractionErrLoadInputs)
+		w.fail(claim.Job, token, MenuExtractionErrLoadInputs, false)
 		return
 	}
 
@@ -190,11 +227,11 @@ func (w *MenuExtractionWorker) process(parent context.Context, jobID uint) {
 		}
 		// A provider error and the per-job timeout both count as a failed attempt.
 		log.Printf("menu extraction provider job=%d: %v", jobID, extractErr)
-		w.fail(jobID, token, claim.Job.AttemptCount, MenuExtractionErrProvider)
+		w.fail(claim.Job, token, MenuExtractionErrProvider, isRetryableExtractionError(extractErr))
 		return
 	}
 	if menu == nil {
-		w.fail(jobID, token, claim.Job.AttemptCount, MenuExtractionErrEmptyResult)
+		w.fail(claim.Job, token, MenuExtractionErrEmptyResult, false)
 		return
 	}
 
@@ -213,16 +250,19 @@ func (w *MenuExtractionWorker) process(parent context.Context, jobID uint) {
 	}
 }
 
-func (w *MenuExtractionWorker) fail(jobID uint, token string, attempt int64, publicCode string) {
+// fail records a failed attempt. A retry is scheduled only for a retryable
+// error, while attempts are left and the owner can still be waiting for it;
+// otherwise next_attempt_at stays empty, which tells the wizard to show the
+// error now.
+func (w *MenuExtractionWorker) fail(job database.MenuExtractionJob, token, publicCode string, retryable bool) {
+	jobID := job.ID
 	var next *time.Time
-	if attempt < w.maxAttempt {
-		// Exponential backoff: 30s, 60s, 120s, ... capped at 15m.
-		backoff := time.Duration(30*(1<<min64(attempt-1, 5))) * time.Second
-		if backoff > 15*time.Minute {
-			backoff = 15 * time.Minute
+	if retryable && job.AttemptCount < w.maxAttempt {
+		// The claim counted this attempt, so AttemptCount is at least 1.
+		due := w.now().Add(menuExtractionRetryBackoff * (1 << (job.AttemptCount - 1)))
+		if !due.After(job.CreatedAt.Add(menuExtractionRetryWindow)) {
+			next = &due
 		}
-		t := w.now().Add(backoff)
-		next = &t
 	}
 	ok, err := database.FailMenuExtractionJob(jobID, token, publicCode, next, w.now())
 	if err != nil {
@@ -232,6 +272,24 @@ func (w *MenuExtractionWorker) fail(jobID uint, token string, attempt int64, pub
 	if !ok {
 		log.Printf("menu extraction fail skipped job=%d (claim lost)", jobID)
 	}
+}
+
+// isRetryableExtractionError reports whether the same request may succeed a few
+// seconds later. A rejected key, missing credit, an invalid request, a spent
+// budget and a policy refusal need somebody to change something first.
+func isRetryableExtractionError(err error) bool {
+	for _, permanent := range []error{
+		llm.ErrAuth, llm.ErrBudgetExceeded, llm.ErrUnpricedModel, llm.ErrMissingBusinessID, llm.ErrPrivacyPolicy,
+	} {
+		if errors.Is(err, permanent) {
+			return false
+		}
+	}
+	var apiErr *llm.APIError
+	if errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500 {
+		return apiErr.Status == http.StatusRequestTimeout || apiErr.Status == http.StatusTooManyRequests
+	}
+	return true
 }
 
 // release returns an in-flight job to pending so the next process start picks
@@ -253,13 +311,6 @@ func newClaimToken() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(b[:]), nil
-}
-
-func min64(a, b int64) int64 {
-	if a < b {
-		return a
-	}
-	return b
 }
 
 // Global worker used by HTTP handlers. Set from main after S3/DB init.
@@ -286,6 +337,8 @@ func EnqueueMenuExtraction(jobID uint) error {
 	if w == nil {
 		return fmt.Errorf("menu extraction worker not configured")
 	}
-	w.Enqueue(jobID)
+	if !w.Enqueue(jobID) {
+		return fmt.Errorf("menu extraction queue is full")
+	}
 	return nil
 }

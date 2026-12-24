@@ -94,6 +94,10 @@ export function useMenuMutations({
     // fires two CAS writes; the loser 409s and shows a scary conflict toast even
     // though the operator only meant to save once (R3-MB double-submit).
     const [isSavingItem, setIsSavingItem] = useState(false);
+    // Same guard for categories. The ref blocks a second call that still holds
+    // the closure of the first one; the state drives the button.
+    const savingCategoryRef = useRef(false);
+    const [isSavingCategory, setIsSavingCategory] = useState(false);
 
     const handleVersionConflict = () => {
         setError(tString("versionConflict"));
@@ -134,6 +138,9 @@ export function useMenuMutations({
     };
 
     const handleAddCategory = async (name: string, description: string, confirmSanitization = false) => {
+        if (savingCategoryRef.current) return false;
+        savingCategoryRef.current = true;
+        setIsSavingCategory(true);
         try {
             const newCategory: MenuCategory = {
                 name,
@@ -172,19 +179,24 @@ export function useMenuMutations({
             console.error("Failed to add category:", error);
             setError(tString("categories.addError"));
             return false;
+        } finally {
+            savingCategoryRef.current = false;
+            setIsSavingCategory(false);
         }
     };
 
     const handleUpdateCategory = async (name: string, description: string, confirmSanitization = false) => {
         if (selectedCategoryIndex === null || !editingCategory) return false;
+        if (savingCategoryRef.current) return false;
+        savingCategoryRef.current = true;
+        setIsSavingCategory(true);
         try {
             const category = menu[selectedCategoryIndex];
-            const updatedCategory: MenuCategory = {
-                ...editingCategory,
-                name,
-                description,
-                items: category.items,
-            };
+            // This form edits the name and description only. Sending the loaded
+            // dishes back would store their effective availability, turning an
+            // inventory block into a permanent manual 86.
+            const { items: _items, ...categoryFields } = editingCategory;
+            const updatedCategory = { ...categoryFields, name, description };
             const result = await businessApi.updateMenuCategory(
                 businessId, selectedCategoryIndex, updatedCategory,
                 menuVersion, category.id, confirmSanitization,
@@ -202,8 +214,7 @@ export function useMenuMutations({
                 const idx = selectedCategoryIndex;
                 setMenu((prev) => prev.map((c, i) =>
                     i === idx
-                        // Keep existing items (echo carries the posted items, which
-                        // already match) but adopt the server-confirmed name/desc/id.
+                        // Keep existing items (they were not posted) but adopt the server-confirmed name/desc/id.
                         ? { ...(result.category as MenuCategory), items: c.items }
                         : c,
                 ));
@@ -220,6 +231,9 @@ export function useMenuMutations({
             console.error("Failed to update category:", error);
             setError(tString("categories.updateError"));
             return false;
+        } finally {
+            savingCategoryRef.current = false;
+            setIsSavingCategory(false);
         }
     };
 
@@ -573,6 +587,7 @@ export function useMenuMutations({
         isGeneratingPhoto,
         isEnhancingPhoto,
         isSavingItem,
+        isSavingCategory,
         dailyLimitReached,
         sanitizationReview,
         isConfirmingSanitization,

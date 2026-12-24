@@ -204,3 +204,27 @@ test("renders skeleton while loading", () => {
   );
   expect(screen.getByRole("status")).toHaveAccessibleName("Loading…");
 });
+
+test("a failed load offers a retry instead of an endless skeleton", () => {
+  const onRetry = jest.fn();
+  render(
+    <CoverageBoard
+      open={null}
+      mine={null}
+      loading={false}
+      error
+      onRetry={onRetry}
+      busyId={null}
+      cancelBusyKey={null}
+      onClaim={jest.fn()}
+      onAccept={jest.fn()}
+      onCancel={jest.fn()}
+      positionName={() => "Server"}
+      formatRange={() => ""}
+      labels={labels}
+    />,
+  );
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button"));
+  expect(onRetry).toHaveBeenCalled();
+});

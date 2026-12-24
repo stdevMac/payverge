@@ -6,13 +6,15 @@ import type { AdminBusinessDetail } from "@/api/adminBusiness";
 
 const mockGetList = jest.fn();
 const mockGetDetail = jest.fn();
+const mockSuspend = jest.fn();
+const mockReactivate = jest.fn();
 
 jest.mock("@/api/adminBusiness", () => ({
   adminBusinessAPI: {
     getList: (...args: unknown[]) => mockGetList(...args),
     getDetail: (...args: unknown[]) => mockGetDetail(...args),
-    suspend: jest.fn(),
-    reactivate: jest.fn(),
+    suspend: (...args: unknown[]) => mockSuspend(...args),
+    reactivate: (...args: unknown[]) => mockReactivate(...args),
   },
 }));
 
@@ -51,6 +53,7 @@ function makeDetail(
     recent_activity: {
       recent_orders: 0,
       recent_payments: 0,
+      currency: "USD",
       // @ts-expect-error branded type not needed for test
       total_revenue: 0,
       // @ts-expect-error branded type not needed for test
@@ -144,6 +147,59 @@ describe("AdminBusinessesPage — admin lifecycle", () => {
     expect(screen.queryByText("Suspend Business")).not.toBeInTheDocument();
   });
 
+  it("does not offer to reopen a closed venue", async () => {
+    await openAdminActions(
+      makeDetail({ is_active: false, closed_at: "2025-06-01T00:00:00Z" }),
+    );
+    expect(await screen.findByText(/Closure is permanent/)).toBeInTheDocument();
+    expect(screen.queryByText("Reactivate Business")).not.toBeInTheDocument();
+  });
+
+  it("shows a refused suspension inside the dialog", async () => {
+    mockSuspend.mockRejectedValueOnce(
+      Object.assign(new Error("x"), {
+        response: { status: 409, data: { error: "Already suspended" } },
+      }),
+    );
+    await openAdminActions(makeDetail());
+    fireEvent.click(await screen.findByRole("button", { name: "Suspend" }));
+    fireEvent.change(await screen.findByLabelText("Reason"), {
+      target: { value: "fraud" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Suspend" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Already suspended");
+    expect(alert.closest('[role="dialog"]')).toContainElement(
+      screen.getByRole("button", { name: "Confirm Suspend" }),
+    );
+  });
+
+  it("passes on the warning that a reactivated venue stays locked", async () => {
+    mockReactivate.mockResolvedValueOnce({
+      success: true,
+      warning: "Its account is closed, so access stays locked.",
+    });
+    await openAdminActions(makeDetail({ is_active: false, closed_at: null }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reactivate" }));
+    fireEvent.change(await screen.findByLabelText("Reason"), {
+      target: { value: "appeal" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Reactivate" }));
+    expect(
+      await screen.findByText("Its account is closed, so access stays locked."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows revenue in the venue's own currency", async () => {
+    const detail = makeDetail();
+    detail.recent_activity.currency = "ARS";
+    mockGetDetail.mockResolvedValue(detail);
+    render(<AdminBusinessesPage />);
+    fireEvent.click(await screen.findByText("Test Cafe"));
+    fireEvent.click(await screen.findByText("Activity"));
+    expect(await screen.findByText(/ARS/)).toBeInTheDocument();
+  });
+
   it("shows the owner domain and wallet flags without a full email", async () => {
     mockGetDetail.mockResolvedValue(makeDetail());
     render(<AdminBusinessesPage />);
@@ -163,5 +219,16 @@ describe("AdminBusinessesPage — admin lifecycle", () => {
     fireEvent.click(within(dialog).getByText("Staff"));
     expect(await within(dialog).findByText("floor.example")).toBeInTheDocument();
     expect(within(dialog).queryByText("ada@floor.example")).not.toBeInTheDocument();
+  });
+});
+
+describe("AdminBusinessesPage — failed load", () => {
+  it("says the load failed instead of 'No businesses', and retries", async () => {
+    mockGetList.mockRejectedValueOnce(new Error("offline"));
+    render(<AdminBusinessesPage />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Could not load/);
+    expect(screen.queryByText("No businesses found.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Test Cafe")).toBeInTheDocument();
   });
 });

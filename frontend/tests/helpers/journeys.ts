@@ -260,6 +260,86 @@ COMMIT;
 `);
 }
 
+/** Approve the post with this caption, as the venue's owner would. */
+export function approveMarketingPost(
+  businessSlug: string,
+  captionMarker: string,
+): void {
+  assertSafeFixtureValue(businessSlug, "business slug");
+  assertSafeFixtureValue(captionMarker, "caption marker");
+  runJourneyFixtureSQL(`
+UPDATE marketing_activities AS activity
+SET status = 'approved'
+FROM businesses AS business
+WHERE activity.business_id = business.id
+  AND business.custom_url = '${businessSlug}'
+  AND activity.status = 'ready'
+  AND activity.creative_snapshot ->> 'caption' = '${captionMarker}';
+`);
+}
+
+const MARKETING_FIXTURE_BILL = "E2E-MARKETING-STAR";
+
+function deleteMarketingStarSaleSQL(): string {
+  return `
+DELETE FROM alternative_payments WHERE bill_id IN
+  (SELECT id FROM bills WHERE bill_number = '${MARKETING_FIXTURE_BILL}');
+DELETE FROM bill_items WHERE bill_id IN
+  (SELECT id FROM bills WHERE bill_number = '${MARKETING_FIXTURE_BILL}');
+DELETE FROM bills WHERE bill_number = '${MARKETING_FIXTURE_BILL}';`;
+}
+
+/**
+ * Sell one photographed dish well today. Dish suggestions come from this
+ * week's sales, and which seeded bills fall in this week depends on the day
+ * the stack was seeded, so without this some days offer no dish at all.
+ */
+export function seedMarketingStarSale(
+  businessSlug: string,
+  menuItemId: string,
+): void {
+  assertSafeFixtureValue(businessSlug, "business slug");
+  assertSafeFixtureValue(menuItemId, "menu item id");
+  runJourneyFixtureSQL(`
+BEGIN;
+${deleteMarketingStarSaleSQL()}
+WITH dish AS (
+  SELECT business.id AS business_id, item ->> 'id' AS id,
+         item ->> 'name' AS name, (item ->> 'price')::numeric AS price
+  FROM businesses AS business
+  JOIN menus ON menus.business_id = business.id AND menus.is_active
+  CROSS JOIN LATERAL jsonb_array_elements(menus.categories::jsonb) AS category
+  CROSS JOIN LATERAL jsonb_array_elements(category -> 'items') AS item
+  WHERE business.custom_url = '${businessSlug}'
+    AND item ->> 'id' = '${menuItemId}'
+    AND COALESCE(item ->> 'image', '') <> ''
+), bill AS (
+  INSERT INTO bills (business_id, bill_number, items, subtotal, total_amount,
+    paid_amount, status, settlement_addr, tipping_addr, created_at, updated_at,
+    closed_at, settled_at)
+  SELECT business_id, '${MARKETING_FIXTURE_BILL}', '[]', price * 4000,
+    price * 4000, price * 4000, 'paid', '', '', now(), now(), now(), now()
+  FROM dish
+  RETURNING id, total_amount
+), line AS (
+  INSERT INTO bill_items (bill_id, menu_item_id, name, price, quantity, subtotal)
+  SELECT bill.id, dish.id, dish.name, dish.price, 40, dish.price * 40
+  FROM bill CROSS JOIN dish
+)
+INSERT INTO alternative_payments (bill_id, participant_addr, participant_name,
+  amount, bill_amount_cents, payment_method, status, confirmed_by, created_at,
+  updated_at, confirmed_at)
+SELECT id, '', 'E2E guest', total_amount, total_amount, 'card', 'confirmed', 'e2e', now(), now(), now()
+FROM bill;
+COMMIT;
+`);
+}
+
+export function removeMarketingStarSale(): void {
+  runJourneyFixtureSQL(`BEGIN;${deleteMarketingStarSaleSQL()}
+COMMIT;`);
+}
+
 export function marketingWriteDenyExists(
   businessSlug: string,
   staffEmail: string,

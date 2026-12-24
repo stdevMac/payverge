@@ -273,3 +273,32 @@ func TestReconcile_ConfirmedDeliverySecondAcceptErrors(t *testing.T) {
 		t.Fatalf("second accept changed delivery status to %s, want confirmed", d.Status)
 	}
 }
+
+// TestAccept_OnlineOrderWithNothingToPayStartsKitchen: a free order (100%
+// offer, no fee) cannot be paid online, so it must not wait for a payment.
+func TestAccept_OnlineOrderWithNothingToPayStartsKitchen(t *testing.T) {
+	svc, businessID := newDeliveryTestService(t)
+	bill, order, delivery := seedDeliveryTriple(t, svc, businessID)
+	if err := svc.db.Model(&database.Bill{}).Where("id = ?", bill.ID).
+		Updates(map[string]any{"subtotal": 0, "total_amount": 0}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := svc.AcceptDeliveryByOrder(businessID, order.ID, "staff:1", database.DeliveryPaymentOnline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.AwaitingPayment {
+		t.Fatal("nothing to pay: must not await payment")
+	}
+	var d database.DeliveryOrder
+	svc.db.First(&d, delivery.ID)
+	if d.Status != database.DeliveryStatusPreparing || d.PaymentExpiresAt != nil {
+		t.Fatalf("delivery = %s, expires %v; want preparing without a payment window", d.Status, d.PaymentExpiresAt)
+	}
+	var o database.Order
+	svc.db.First(&o, order.ID)
+	if o.Status != database.OrderStatusApproved {
+		t.Fatalf("order = %s, want approved", o.Status)
+	}
+}

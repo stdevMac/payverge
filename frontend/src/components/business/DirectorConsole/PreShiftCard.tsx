@@ -80,7 +80,6 @@ export default function PreShiftCard({
       type="button"
       data-testid="preshift-card"
       onClick={() => onOpen(model.tab)}
-      aria-label={`${t("preShift.action")} · ${line}`}
       className={`group w-full text-left rounded-2xl border transition-all hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 ${TONE_CARD[model.tone]}`}
     >
       <span className="flex flex-row items-center gap-4 px-5 py-4">

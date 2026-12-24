@@ -14,9 +14,9 @@ import {
   ModalHeader,
   Button,
   Input,
-  Select,
   SelectItem,
 } from "@nextui-org/react";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import {
   ArrowRightLeft,
   ChefHat,
@@ -33,11 +33,13 @@ import {
   seatTable,
   transferTable,
 } from "@/api/tableFloor";
+import { useDialogInitialFocus } from "@/hooks/useDialogInitialFocus";
 import {
   getApiErrorCode,
   getApiErrorData,
   getApiErrorMessage,
 } from "@/utils/apiError";
+import { canSeatNow } from "../reservations/canPerformArrivalActions";
 import type { TableRowData } from "./TableRow";
 
 export interface HostActionTarget {
@@ -53,6 +55,8 @@ interface TableHostActionsProps {
   table: TableRowData;
   targets: HostActionTarget[];
   onChanged: () => void | Promise<void>;
+  /** Next booking's start in business time, shown when it is not due yet. */
+  nextReservationTime?: string | null;
   tString: (key: string, params?: Record<string, string | number>) => string;
 }
 
@@ -70,6 +74,8 @@ function floorErrorMessage(
   if (code === "no_active_bill") return tString("hostActions.errors.noActiveBill");
   if (code === "merge_payments_block") return tString("hostActions.errors.mergePayments");
   if (code === "reservation_claimed") return tString("hostActions.errors.reservationClaimed");
+  if (code === "reservation_arrival_window")
+    return tString("hostActions.errors.reservationTooEarly");
   if (code === "same_table") return tString("hostActions.errors.sameTable");
   if (code === "kitchen_tickets_live")
     return tString("hostActions.errors.kitchenTicketsLive");
@@ -87,18 +93,30 @@ export default function TableHostActions({
   table,
   targets,
   onChanged,
+  nextReservationTime = null,
   tString,
 }: TableHostActionsProps) {
   const [busy, setBusy] = useState(false);
   const [seatOpen, setSeatOpen] = useState(false);
+  const seatDialogRef = useDialogInitialFocus(seatOpen);
   const [covers, setCovers] = useState("");
+  const [seatAsWalkIn, setSeatAsWalkIn] = useState(false);
   const [pickerMode, setPickerMode] = useState<PickerMode>(null);
+  const pickerDialogRef = useDialogInitialFocus(pickerMode != null);
   const [targetId, setTargetId] = useState<string>("");
 
   const canSeat =
     table.is_active &&
     !table.active_bill &&
     (table.status === "available" || table.status === "reserved");
+  // Only a booking that can be checked in right now is offered as "seat the
+  // reservation". A later one never blocks a walk-in; the host gets a warning.
+  const dueReservation =
+    table.next_reservation && canSeatNow(table.next_reservation)
+      ? table.next_reservation
+      : null;
+  const reservationToSeat = seatAsWalkIn ? null : dueReservation;
+
   // Occupied without an open check is the #704 orphan: a closed/abandoned
   // bill still has tickets in the pass. Liberar must stay tappable so the
   // API can return kitchen_tickets_live instead of hiding the table as done.
@@ -160,13 +178,20 @@ export default function TableHostActions({
 
   const handleSeat = async () => {
     const partySize = Number.parseInt(covers, 10);
-    const reservationId = table.next_reservation?.id;
     await run(async () => {
-      await seatTable(businessId, table.id, {
-        party_size:
-          Number.isFinite(partySize) && partySize > 0 ? partySize : undefined,
-        reservation_id: reservationId,
-      });
+      await seatTable(
+        businessId,
+        table.id,
+        reservationToSeat
+          ? { reservation_id: reservationToSeat.id }
+          : {
+              party_size:
+                Number.isFinite(partySize) && partySize > 0
+                  ? partySize
+                  : undefined,
+              walk_in: true,
+            },
+      );
       setSeatOpen(false);
       setCovers("");
     }, "hostActions.toasts.seated");
@@ -219,7 +244,10 @@ export default function TableHostActions({
         <DropdownMenu
           aria-label={tString("hostActions.menuTitle")}
           onAction={(key) => {
-            if (key === "seat") setSeatOpen(true);
+            if (key === "seat") {
+              setSeatAsWalkIn(false);
+              setSeatOpen(true);
+            }
             if (key === "clear") void handleClear();
             if (key === "transfer") {
               setPickerMode("transfer");
@@ -251,7 +279,7 @@ export default function TableHostActions({
             isDisabled={!canSeat}
             textValue={tString("hostActions.seat")}
           >
-            {table.next_reservation
+            {dueReservation
               ? tString("hostActions.seatReservation")
               : tString("hostActions.seat")}
           </DropdownItem>
@@ -283,6 +311,7 @@ export default function TableHostActions({
       </Dropdown>
 
       <Modal
+        ref={seatDialogRef}
         isOpen={seatOpen}
         onClose={() => !busy && setSeatOpen(false)}
         size="sm"
@@ -292,10 +321,10 @@ export default function TableHostActions({
           <ModalHeader className="flex flex-col gap-1">
             <span>{tString("hostActions.seatModal.title")}</span>
             <span className="text-body-sm font-normal text-ink-500">
-              {table.next_reservation
+              {reservationToSeat
                 ? tString("hostActions.seatModal.reservationHint", {
-                    name: table.next_reservation.customer_name,
-                    covers: table.next_reservation.party_size,
+                    name: reservationToSeat.customer_name,
+                    covers: reservationToSeat.party_size,
                   })
                 : tString("hostActions.seatModal.walkInHint", {
                     name: table.name,
@@ -303,7 +332,19 @@ export default function TableHostActions({
             </span>
           </ModalHeader>
           <ModalBody>
-            {!table.next_reservation ? (
+            {!reservationToSeat && table.next_reservation ? (
+              <p
+                role="note"
+                className="rounded-lg bg-amber-50 px-3 py-2 text-body-sm text-amber-900"
+              >
+                {tString("hostActions.seatModal.bookedWarning", {
+                  name: table.next_reservation.customer_name,
+                  covers: table.next_reservation.party_size,
+                  time: nextReservationTime ?? "",
+                })}
+              </p>
+            ) : null}
+            {!reservationToSeat ? (
               <Input
                 type="number"
                 min={1}
@@ -314,6 +355,21 @@ export default function TableHostActions({
                 onValueChange={setCovers}
                 isDisabled={busy}
               />
+            ) : null}
+            {dueReservation ? (
+              <Button
+                variant="light"
+                size="sm"
+                className="self-start"
+                onPress={() => setSeatAsWalkIn((current) => !current)}
+                isDisabled={busy}
+              >
+                {seatAsWalkIn
+                  ? tString("hostActions.seatModal.useReservation", {
+                      name: dueReservation.customer_name,
+                    })
+                  : tString("hostActions.seatModal.useWalkIn")}
+              </Button>
             ) : null}
           </ModalBody>
           <ModalFooter>
@@ -328,6 +384,7 @@ export default function TableHostActions({
       </Modal>
 
       <Modal
+        ref={pickerDialogRef}
         isOpen={pickerMode != null}
         onClose={() => !busy && setPickerMode(null)}
         size="sm"
@@ -352,7 +409,7 @@ export default function TableHostActions({
                 {tString("hostActions.errors.noTargets")}
               </p>
             ) : (
-              <Select
+              <LabelledSelect
                 label={tString("hostActions.targetLabel")}
                 selectedKeys={targetId ? new Set([targetId]) : new Set()}
                 onSelectionChange={(keys) => {
@@ -369,7 +426,7 @@ export default function TableHostActions({
                       : ` · ${tString("hostActions.targetFreeSuffix")}`}
                   </SelectItem>
                 ))}
-              </Select>
+              </LabelledSelect>
             )}
           </ModalBody>
           <ModalFooter>

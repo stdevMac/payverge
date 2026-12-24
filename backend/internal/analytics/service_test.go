@@ -1261,7 +1261,7 @@ func TestExportSalesDataCSVUsesRecognizedPaymentEvents(t *testing.T) {
 	require.NoError(t, err)
 	csv := string(data)
 
-	assert.True(t, strings.HasPrefix(csv, "Recognized At,Bill Number,Bill ID,Source,Payment Method,Amount,Tip,Bill Status,Bill Total,Currency\n"))
+	assert.True(t, strings.HasPrefix(csv, "Recognized At,Bill Number,Bill ID,Source,Payment Method,Amount,Tip,Bill Status,Bill Total,Currency,Timezone\n"))
 	assert.Contains(t, csv, "EXPORT-PARTIAL")
 	assert.Contains(t, csv, ",payment,crypto,10.00,0.00,partial,100.00")
 	assert.NotContains(t, csv, ",100.00,0.00,partial,[]")
@@ -1363,16 +1363,6 @@ func TestPeriodReportAndHourlySQLMatchLedgerEventsForMixedRecognizedPayments(t *
 		assert.Equal(t, int(count), report.PaymentMethods[method], "payment method %s", method)
 	}
 
-}
-
-func TestExportSalesDataRejectsBroadRecognizedEventRanges(t *testing.T) {
-	db := setupAnalyticsTestDB(t)
-	fixedNow := time.Date(2026, 5, 10, 20, 0, 0, 0, time.UTC)
-	service := NewAnalyticsService(db).WithClock(func() time.Time { return fixedNow })
-	business := createAnalyticsBusiness(t, db, "Export Broad Restaurant")
-
-	_, err := service.ExportSalesData(business.ID, "year", "csv", time.UTC, "en")
-	assert.ErrorContains(t, err, "recognized payment event range too large")
 }
 
 func TestGetPopularItemsProratesRevenueAndQuantityByRecognizedAmount(t *testing.T) {

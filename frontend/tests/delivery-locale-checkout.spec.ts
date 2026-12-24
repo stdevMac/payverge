@@ -15,9 +15,8 @@
  */
 
 import { test, expect } from "@playwright/test";
-
-const BUSINESS_ID = process.env.PLAYWRIGHT_BUSINESS_ID || "1";
-const API_BASE = process.env.PLAYWRIGHT_API_BASE || "http://localhost:8080/api/v1";
+import { ensureDeliveryCapacity } from "./helpers/delivery-test-setup";
+import { API_BASE, resolveBusinessId } from "./helpers/journeys";
 
 test.describe("Guest checkout persists customer_locale", () => {
   test.skip(
@@ -28,6 +27,10 @@ test.describe("Guest checkout persists customer_locale", () => {
   test("POST delivery/orders with customer_locale=es round-trips", async ({
     playwright,
   }) => {
+    // The seed keeps the venue at its delivery limit and outside its hours at
+    // night; make room so the order itself is what is tested.
+    const businessId = await resolveBusinessId();
+    ensureDeliveryCapacity(businessId);
     const apiRequest = await playwright.request.newContext();
     try {
       const payload = {
@@ -44,9 +47,10 @@ test.describe("Guest checkout persists customer_locale", () => {
         },
         items: [
           {
-            menu_item_name: "Margherita Pizza",
+            // Priced above the seeded delivery minimum.
+            menu_item_name: "Seared Salmon Bowl",
             quantity: 1,
-            price: 12.5,
+            price: 22,
             options: [],
           },
         ],
@@ -55,33 +59,12 @@ test.describe("Guest checkout persists customer_locale", () => {
       };
 
       const checkoutResp = await apiRequest.post(
-        `${API_BASE}/businesses/${BUSINESS_ID}/delivery/orders`,
+        `${API_BASE}/businesses/${businessId}/delivery/orders`,
         { data: payload },
       );
 
-      // The seed may already exhaust today's order quota or hit a per-IP rate
-      // limit; the assertion that matters is that the locale field is wired,
-      // not that the seeded business always accepts another order. Tolerate
-      // 200/201 (success) and confirm round-trip; any other code → fail with
-      // body for debugging.
-      const status = checkoutResp.status();
       const body = await checkoutResp.text();
-      // A missing or renamed route must fail, not pass as "schema-accept".
-      expect(
-        [404, 405],
-        `checkout route not found (${status}): ${body.slice(0, 200)}`,
-      ).not.toContain(status);
-      if (status !== 200 && status !== 201) {
-        // 422 / 4xx is acceptable evidence the field at least reached
-        // validation — but only if the body confirms we got past the request
-        // schema (i.e., it's NOT a "customer_locale unknown field" error).
-        expect(body).not.toMatch(/customer_locale/i);
-        test.info().annotations.push({
-          type: "note",
-          description: `Checkout returned ${status}; body did not name customer_locale, treating as schema-accept. Body: ${body.slice(0, 200)}`,
-        });
-        return;
-      }
+      expect(checkoutResp.status(), body).toBe(201);
 
       const checkoutJson = JSON.parse(body);
       const deliveryNumber = checkoutJson.delivery_order?.delivery_number;

@@ -37,6 +37,10 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   getTranslation: (key: string) => I18N_STUB[key] ?? key,
 }));
 
+jest.mock("@/providers/HybridAuthProvider", () => ({
+  useAuth: () => ({}),
+}));
+
 jest.mock("@/hooks/useBusinessAccess", () => ({
   useBusinessAccess: () => ({
     access: null,
@@ -160,7 +164,7 @@ describe("CRMManager L5-11 focus write-back DOM (D1)", () => {
       />,
     );
 
-    const atRisk = await screen.findByRole("button", { name: /At risk — 2/i });
+    const atRisk = await screen.findByRole("button", { name: /At risk.*2/i });
     fireEvent.click(atRisk);
 
     await waitFor(() => {

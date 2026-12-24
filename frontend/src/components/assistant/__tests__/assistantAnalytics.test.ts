@@ -3,7 +3,7 @@
 import React from "react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import {
+import { cleanup,
   act,
   fireEvent,
   render,
@@ -77,6 +77,13 @@ const messageLabels = {
   disabledActionReason: () => "Unavailable",
   renderError: "Could not render",
 };
+
+// The markdown code is a lazy chunk; load it so the first render has it.
+beforeAll(async () => {
+  render(React.createElement(AssistantRichText, { content: "**ready**" }));
+  await screen.findByText("ready", { selector: "strong" });
+  cleanup();
+});
 
 describe("assistantAnalytics", () => {
   beforeEach(() => {

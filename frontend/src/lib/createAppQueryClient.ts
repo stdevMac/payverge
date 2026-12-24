@@ -18,6 +18,9 @@ export function createAppQueryClient(): QueryClient {
         refetchOnWindowFocus: false,
         retry: 1,
       },
+      // The default ("online") holds a mutation started offline and sends it on
+      // reconnect. A change made offline must fail at once instead.
+      mutations: { networkMode: "always" },
     },
   });
 }

@@ -25,13 +25,13 @@ const item: InventoryItem = {
 
 const t = (k: string) => k; // key-echo
 
-function setup() {
+function setup(current: InventoryItem = item) {
   const onClose = jest.fn();
   const onSaved = jest.fn().mockResolvedValue(undefined);
   render(
     <QuickAdjustDrawer
       isOpen
-      item={item}
+      item={current}
       businessId={42}
       onClose={onClose}
       onSaved={onSaved}
@@ -164,5 +164,29 @@ describe("QuickAdjustDrawer", () => {
       target: { value: "" },
     });
     expect(screen.getByTestId("quick-adjust-save")).toBeDisabled();
+  });
+});
+
+describe("QuickAdjustDrawer precision and oversold stock", () => {
+  beforeEach(() => mockCreateAdjustment.mockClear());
+
+  it("does not round a received quantity to two decimals", async () => {
+    setup();
+    const input = screen.getByTestId("quick-adjust-quantity");
+    fireEvent.change(input, { target: { value: "0.125" } });
+    fireEvent.blur(input);
+    fireEvent.click(screen.getByTestId("quick-adjust-save"));
+    await waitFor(() => expect(mockCreateAdjustment).toHaveBeenCalledTimes(1));
+    expect(mockCreateAdjustment.mock.calls[0][1].quantity_change).toBe(0.125);
+  });
+
+  it("receives a delivery smaller than the oversold amount", async () => {
+    setup({ ...item, current_quantity: -10 });
+    fireEvent.change(screen.getByTestId("quick-adjust-quantity"), {
+      target: { value: "4" },
+    });
+    fireEvent.click(screen.getByTestId("quick-adjust-save"));
+    await waitFor(() => expect(mockCreateAdjustment).toHaveBeenCalledTimes(1));
+    expect(mockCreateAdjustment.mock.calls[0][1].quantity_change).toBe(4);
   });
 });

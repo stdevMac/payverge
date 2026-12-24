@@ -56,6 +56,13 @@ func seedStaffWithPin(t *testing.T, _ *gorm.DB, pin string) *database.Staff {
 	return staff
 }
 
+// failPinAttempt records one wrong guess.
+func failPinAttempt(t *testing.T, th *auththrottle.Throttle, principal, kind string) {
+	t.Helper()
+	require.ErrorIs(t, th.Attempt(t.Context(), principal, kind, database.ErrPinInvalid,
+		func() error { return database.ErrPinInvalid }), database.ErrPinInvalid)
+}
+
 // stubStaffContext returns a Gin handler that stamps the context with
 // token_type="staff" and staff_id=id, mimicking what the auth middleware does.
 // This is the same pattern used in staff_handlers_test.go.
@@ -81,7 +88,7 @@ func TestRequireManagerPIN_LockedStaffRejectedBeforeVerify(t *testing.T) {
 	staff := seedStaffWithPin(t, db, "123456")
 	principal := managerPinPrincipal(staff.ID)
 	for i := 0; i < 3; i++ {
-		require.NoError(t, th.Record(principal, managerPinThrottleKind))
+		failPinAttempt(t, th, principal, managerPinThrottleKind)
 	}
 
 	r := gin.New()
@@ -100,7 +107,7 @@ func TestRequireManagerPIN_LockedStaffRejectedBeforeVerify(t *testing.T) {
 
 // TestRequireManagerPIN_WrongPinAccumulatesLockout asserts that MaxAttempts
 // wrong-PIN requests through the real middleware flip IsLocked to true, proving
-// that Record is called on the actual wrong-PIN path.
+// that failures are counted on the actual wrong-PIN path.
 func TestRequireManagerPIN_WrongPinAccumulatesLockout(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := setupPinThrottleTestDB(t)
@@ -132,7 +139,7 @@ func TestRequireManagerPIN_FailsClosedWhenThrottleBackendErrors(t *testing.T) {
 	db := setupPinThrottleTestDB(t)
 	staff := seedStaffWithPin(t, db, "123456")
 
-	// Throttle backed by a DB WITHOUT the auth_attempts table -> IsLocked errors.
+	// Throttle backed by a DB WITHOUT the auth_attempts table -> counting an attempt errors.
 	brokenDB, err := gorm.Open(
 		sqlite.Open(fmt.Sprintf("file:pin_broken_%s?mode=memory&cache=shared", t.Name())),
 		&gorm.Config{})
@@ -140,7 +147,7 @@ func TestRequireManagerPIN_FailsClosedWhenThrottleBackendErrors(t *testing.T) {
 	brokenSQL, err := brokenDB.DB()
 	require.NoError(t, err)
 	brokenSQL.SetMaxOpenConns(1)
-	// Intentionally NOT migrating AuthAttempt so IsLocked's SELECT errors.
+	// Intentionally NOT migrating AuthAttempt so counting an attempt errors.
 	SetManagerPinThrottle(auththrottle.New(brokenDB, auththrottle.Config{MaxAttempts: 3}))
 	t.Cleanup(func() { SetManagerPinThrottle(nil) })
 
