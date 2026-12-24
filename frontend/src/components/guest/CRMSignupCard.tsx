@@ -12,6 +12,9 @@ interface CRMSignupCardProps {
   businessName: string;
   tableCode: string;
   crmEnabled?: boolean;
+  /** The table's open bill. Check-in links the member to it, so a bill that
+   * appears later needs another check-in. */
+  openBillId?: number;
   /**
    * full: marketing card with earn/get grid (open, no bill).
    * compact: single-row CTA when closed or already in service (open bill).
@@ -23,6 +26,7 @@ export default function CRMSignupCard({
   businessName,
   tableCode,
   crmEnabled = false,
+  openBillId,
   variant = "full",
 }: CRMSignupCardProps) {
   const { t: guestT } = useGuestTranslation();
@@ -31,6 +35,7 @@ export default function CRMSignupCard({
   const [authMode, setAuthMode] = useState<"login" | "register">("register");
   const [customerId, setCustomerId] = useState<number | null>(null);
   const [checkInError, setCheckInError] = useState("");
+  const checkedInBillIdRef = React.useRef<number | undefined>(undefined);
 
   const t = useCallback(
     (key: string): string => {
@@ -48,16 +53,22 @@ export default function CRMSignupCard({
   const joinCustomerToTable = useCallback(
     async (id: number) => {
       await checkInCustomerToTable(tableCode);
+      checkedInBillIdRef.current = openBillId;
       setCustomerId(id);
       setCheckInError("");
     },
-    [tableCode],
+    [openBillId, tableCode],
   );
 
   // CustomerAuthProvider owns the cookie-backed session check. Reusing its
   // state avoids protected-profile probes for anonymous guests.
   React.useEffect(() => {
-    if (!crmEnabled || !customer || authModalOpen || customerId === customer.id) {
+    if (!crmEnabled || !customer || authModalOpen) return;
+    const alreadyJoined = customerId === customer.id;
+    if (
+      alreadyJoined &&
+      (!openBillId || checkedInBillIdRef.current === openBillId)
+    ) {
       return;
     }
     let mounted = true;
@@ -65,11 +76,12 @@ export default function CRMSignupCard({
       try {
         await checkInCustomerToTable(tableCode);
         if (mounted) {
+          checkedInBillIdRef.current = openBillId;
           setCustomerId(customer.id);
           setCheckInError("");
         }
       } catch {
-        if (mounted) {
+        if (mounted && !alreadyJoined) {
           setCustomerId(null);
           setCheckInError(joinFailedMessageRef.current);
         }
@@ -79,7 +91,7 @@ export default function CRMSignupCard({
     return () => {
       mounted = false;
     };
-  }, [authModalOpen, crmEnabled, customer, customerId, tableCode]);
+  }, [authModalOpen, crmEnabled, customer, customerId, openBillId, tableCode]);
 
   const handleAuthSuccess = async (id: number) => {
     try {

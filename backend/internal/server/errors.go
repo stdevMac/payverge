@@ -136,6 +136,7 @@ const (
 	ErrCodeVisitNotRecorded         = "visit_not_recorded"
 	ErrCodeRequestIDRequired        = "request_id_required"
 	ErrCodeLoyaltyAlreadyApplied    = "loyalty_discount_already_applied"
+	ErrCodeLoyaltyBillBeingPaid     = "loyalty_bill_being_paid"
 	ErrCodeLoyaltyUndoNotOwner      = "loyalty_undo_not_owner"
 	ErrCodeLoyaltyNotEnabled        = "loyalty_not_enabled"
 	ErrCodeLoyaltyRateNotConfigured = "loyalty_rate_not_configured"

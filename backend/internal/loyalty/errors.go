@@ -15,6 +15,7 @@ var (
 	ErrInsufficientPoints     = errors.New("insufficient loyalty points")
 	ErrBillNotOpen            = errors.New("bill not found or is no longer open")
 	ErrBillFullyCovered       = errors.New("bill is already fully covered by payments; nothing to discount")
+	ErrBillBeingPaid          = errors.New("this bill is being paid right now; try again in a few minutes")
 	ErrNoDiscountToUndo       = errors.New("no loyalty discount to undo on this bill")
 	ErrUndoNotOwner           = errors.New("only the guest who applied this loyalty discount can undo it")
 	ErrCannotDetermineRefund  = errors.New("cannot determine points to refund for this redemption")

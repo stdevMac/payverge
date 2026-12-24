@@ -76,6 +76,22 @@ func RedemptionRateForBusiness(db *gorm.DB, businessID uint) float64 {
 // The update is atomic: both the point deduction and the bill update happen
 // inside a single database transaction.
 func RedeemPoints(db *gorm.DB, customerID uint, billID uint, businessID uint, points int) (discountCents int64, pointsDeducted int, remainingPoints int, err error) {
+	return RedeemPointsForGuest(db, customerID, billID, businessID, points, GuestPayments{})
+}
+
+// GuestPayments names payments the redeeming guest started and left, which do
+// not hold up their own redemption.
+type GuestPayments struct {
+	// Session is the guestsession.Fingerprint their provider checkouts carry.
+	Session *string
+	// RefusedQuoteIDs are USDC quotes they turned down in their wallet.
+	RefusedQuoteIDs []uint
+}
+
+// RedeemPointsForGuest is RedeemPoints for a guest on a shared bill. It returns
+// ErrBillBeingPaid when a payment already on its way would no longer fit the
+// lower total: a USDC transfer cannot be taken back.
+func RedeemPointsForGuest(db *gorm.DB, customerID uint, billID uint, businessID uint, points int, guest GuestPayments) (discountCents int64, pointsDeducted int, remainingPoints int, err error) {
 	if points <= 0 {
 		return 0, 0, 0, ErrPointsMustBePositive
 	}
@@ -221,6 +237,18 @@ func RedeemPoints(db *gorm.DB, customerID uint, billID uint, businessID uint, po
 		}
 
 		netTotal := database.NetBillTotalCents(grossTotal, discountCents) + deliveryCharges
+		now := time.Now()
+		claimed, err := database.RecentPaymentClaimsTx(tx, bill.ID, guest.Session, now)
+		if err != nil {
+			return fmt.Errorf("failed to check payments in progress: %w", err)
+		}
+		cryptoOnItsWay, err := database.CryptoQuotePaymentInProgressTx(tx, bill.ID, guest.RefusedQuoteIDs, now)
+		if err != nil {
+			return err
+		}
+		if cryptoOnItsWay || claimed > max(netTotal-bill.PaidAmount, 0) {
+			return ErrBillBeingPaid
+		}
 		// The bill row is locked above. The conditions here are a second guard: a
 		// discount or payment that still slipped in makes RowsAffected == 0 and
 		// rolls back this tx, including the point deduction.

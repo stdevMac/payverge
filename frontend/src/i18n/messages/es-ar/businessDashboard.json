@@ -405,6 +405,7 @@
       "drawerHint": "Fondo inicial + ventas + ingresos − reembolsos − retiros"
     },
     "errors": {
+      "movementUnknown": "El servidor no respondió, así que el movimiento puede haberse guardado. Revisá la lista de movimientos antes de registrarlo otra vez.",
       "amountInvalid": "Ingresá un monto válido. Escribilo sin separador de miles, por ejemplo 1500 o 1500,50."
     },
     "openSession": "Abrí una nueva sesión de caja para este turno.",
@@ -1129,6 +1130,8 @@
           "targetOccupied": "Esa mesa ya tiene una cuenta — elegí una libre o uní las mesas.",
           "noActiveBill": "Esta mesa no tiene una cuenta abierta para liberar o mover.",
           "mergePayments": "No se pueden unir cuentas con pagos — cerralas primero.",
+          "mergePaymentInProgress": "Un cliente está pagando esta cuenta con cripto ahora mismo. Esperá el pago o volvé a intentarlo en 5 minutos.",
+          "mergeLoyalty": "Las dos cuentas tienen un descuento de fidelidad. Quitá uno de ellos antes de unirlas.",
           "reservationClaimed": "Otro compañero está trabajando esta reserva.",
           "sameTable": "Elegí otra mesa.",
           "pickTarget": "Elegí una mesa de destino.",

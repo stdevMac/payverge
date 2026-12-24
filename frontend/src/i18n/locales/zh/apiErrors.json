@@ -75,6 +75,7 @@
   "visit_not_recorded": "这次到店尚未记录。请稍后再查看。",
   "request_id_required": "此请求缺少必要的标识。请重试。",
   "loyalty_discount_already_applied": "此账单已使用会员折扣。请先撤销，再重新兑换。",
+  "loyalty_bill_being_paid": "此账单正在付款中，暂时无法使用积分。请几分钟后重试。",
   "loyalty_undo_not_owner": "只有使用该会员折扣的顾客可以撤销。",
   "loyalty_not_enabled": "本店暂不提供会员奖励。",
   "loyalty_rate_not_configured": "本店尚未设置积分兑换。",

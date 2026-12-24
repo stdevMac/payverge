@@ -158,21 +158,30 @@ func FullBalancePaymentInProgressTx(tx *gorm.DB, bill Bill, now time.Time) (bool
 	if bill.ID == 0 || remaining == 0 {
 		return false, nil
 	}
+	claimed, err := RecentPaymentClaimsTx(tx, bill.ID, nil, now)
+	return claimed >= remaining, err
+}
+
+// RecentPaymentClaimsTx sums what guests are paying on a bill right now, as
+// FullBalancePaymentInProgressTx counts it. payer, when known, is a guest whose
+// own provider checkouts do not count (guestsession.Fingerprint); requests to
+// pay at the counter and held shares always do.
+func RecentPaymentClaimsTx(tx *gorm.DB, billID uint, payer *string, now time.Time) (int64, error) {
 	if tx.Name() != "postgres" &&
 		(!tx.Migrator().HasTable(&AlternativePayment{}) || !tx.Migrator().HasTable(&BillSplitShare{})) {
-		return false, nil
+		return 0, nil
 	}
 	now = now.UTC()
 	since := now.Add(-AlternativePaymentRequestTTL)
-	pendingSQL, pendingArgs := pendingPaymentCentsSQL(bill.ID, nil, AlternativePaymentRequestTTL, now)
+	pendingSQL, pendingArgs := pendingPaymentCentsSQL(billID, payer, AlternativePaymentRequestTTL, now)
 	var claimed int64
 	err := tx.Raw(`SELECT
 		COALESCE((SELECT SUM(amount_cents) FROM bill_split_shares
 			WHERE bill_id = ? AND status = ? AND updated_at > ? AND (hold_expires_at IS NULL OR hold_expires_at > ?)), 0)
 		+ (`+pendingSQL+`)`,
-		append([]any{bill.ID, BillSplitShareStatusHeld, since, now}, pendingArgs...)...,
+		append([]any{billID, BillSplitShareStatusHeld, since, now}, pendingArgs...)...,
 	).Scan(&claimed).Error
-	return claimed >= remaining, err
+	return claimed, err
 }
 
 // pendingPaymentCentsSQL sums how much of a bill's balance pending payments

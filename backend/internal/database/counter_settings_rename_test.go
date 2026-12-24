@@ -193,6 +193,7 @@ func TestUpdateBusinessCounters_ActiveRowsAreNotRenamed(t *testing.T) {
 func TestIsGeneratedCounterName(t *testing.T) {
 	require.True(t, isGeneratedCounterName("C4", 4))
 	require.True(t, isGeneratedCounterName("MOSTR12", 12))
+	require.True(t, isGeneratedCounterName("Salón4", 4), "the limit counts letters, not bytes")
 	require.False(t, isGeneratedCounterName("Ventana de retiro", 4))
 	require.False(t, isGeneratedCounterName("Barra 4", 4), "spaces mean an operator typed it")
 	require.False(t, isGeneratedCounterName("4", 4), "a bare number has no prefix")

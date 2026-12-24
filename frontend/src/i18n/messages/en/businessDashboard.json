@@ -154,6 +154,7 @@
     "errors": {
       "openFailed": "Couldn't open the register.",
       "movementFailed": "Couldn't record the movement.",
+      "movementUnknown": "No answer from the server, so the movement may already be saved. Check the movements list before you record it again.",
       "closeFailed": "Couldn't close the register.",
       "changedElsewhere": "The register was opened or closed on another device. The latest state is loaded.",
       "amountInvalid": "Enter a valid amount. Write it without a thousands separator, for example 1500 or 1500.50.",
@@ -3666,6 +3667,8 @@
           "targetOccupied": "That table already has an open check — pick a free one or merge instead.",
           "noActiveBill": "This table has no open check to clear or move.",
           "mergePayments": "Can't merge checks that already have payments — settle them first.",
+          "mergePaymentInProgress": "A guest is paying this check with crypto right now. Wait for the payment, or try again in 5 minutes.",
+          "mergeLoyalty": "Both checks have a loyalty discount. Remove one of them before merging.",
           "reservationClaimed": "Another teammate is working this reservation.",
           "sameTable": "Pick a different table.",
           "pickTarget": "Pick a target table.",

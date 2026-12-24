@@ -40,6 +40,8 @@ import {
   readCryptoInflight,
   writeCryptoInflight,
   clearCryptoInflight,
+  isWalletRejection,
+  rememberRefusedCryptoQuote,
   type CryptoInflight,
 } from "../../lib/cryptoPaymentResume";
 import { asDollars } from "@/types/money";
@@ -439,6 +441,7 @@ function PaymentProcessorInner({
     setTxHash(null);
     setTransferConfirmed(false);
     setQuotedMicrounits(null);
+    let quoteId: number | null = null;
 
     try {
       // Get the target network from config
@@ -483,6 +486,7 @@ function PaymentProcessorInner({
           t("paymentProcessor.currencyConversionUnavailable") as string,
         );
       }
+      quoteId = quote.quote_id;
       setQuotedMicrounits(quote.usd_microunits);
 
       // Get USDC contract address based on configured network
@@ -539,6 +543,9 @@ function PaymentProcessorInner({
       await confirmAndFinalize(record);
     } catch (err: unknown) {
       console.error("Payment failed:", err);
+      if (quoteId !== null && isWalletRejection(err)) {
+        rememberRefusedCryptoQuote(billToken, quoteId);
+      }
       showPaymentError(err);
     } finally {
       busyRef.current = false;

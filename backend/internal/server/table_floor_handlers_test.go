@@ -54,6 +54,12 @@ func TestRespondFloorError_FourClearArms(t *testing.T) {
 			code: "settle_required",
 			body: "Settle or void the open check",
 		},
+		{
+			name: "merge_payment_in_progress",
+			err:  database.ErrFloorMergePaymentOnItsWay,
+			code: "merge_payment_in_progress",
+			body: "paying this check with crypto right now",
+		},
 	}
 
 	for _, tc := range cases {

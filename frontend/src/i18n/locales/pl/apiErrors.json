@@ -75,6 +75,7 @@
   "visit_not_recorded": "Ta wizyta nie została jeszcze zapisana. Sprawdź ponownie za chwilę.",
   "request_id_required": "W tej prośbie brakuje wymaganego identyfikatora. Spróbuj ponownie.",
   "loyalty_discount_already_applied": "Na tym rachunku jest już rabat lojalnościowy. Cofnij go, zanim zrealizujesz punkty ponownie.",
+  "loyalty_bill_being_paid": "Ten rachunek jest właśnie opłacany, więc nie można jeszcze użyć punktów. Spróbuj ponownie za kilka minut.",
   "loyalty_undo_not_owner": "Tylko gość, który dodał ten rabat lojalnościowy, może go cofnąć.",
   "loyalty_not_enabled": "Nagrody lojalnościowe nie są dostępne w tej firmie.",
   "loyalty_rate_not_configured": "Realizacja punktów lojalnościowych nie jest jeszcze skonfigurowana w tej firmie.",

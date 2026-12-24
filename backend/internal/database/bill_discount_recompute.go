@@ -153,24 +153,92 @@ func offerRawDiscountCents(offer *Offer, eligibleCents int64, qualifyingQty int,
 	return 0
 }
 
-// recomputeBillOfferDiscountsTx rewrites offer-derived discount lines against
-// the current state of the lines they were computed from (L2-3: a derived
-// discount must never stay frozen while the lines under it change).
+// billDiscountCohort is the set of lines an offer was priced against: those of
+// one order or, for lines without an order, of the bill they were on before a
+// merge (DiscountGroup).
+type billDiscountCohort struct {
+	orderID uint
+	group   string
+}
+
+func billDiscountCohortOf(item *BillItem) billDiscountCohort {
+	if item.OrderID != nil && *item.OrderID != 0 {
+		return billDiscountCohort{orderID: *item.OrderID}
+	}
+	return billDiscountCohort{group: item.DiscountGroup}
+}
+
+// discountBasis is what a cohort has to discount, in cents and quantity.
+type discountBasis struct {
+	cents int64
+	qty   int
+}
+
+func discountBasisOf(items []BillItem, cohort billDiscountCohort, matches func(*BillItem) bool) discountBasis {
+	var basis discountBasis
+	for i := range items {
+		line := &items[i]
+		if !billLineIsDiscountBasis(line) || billDiscountCohortOf(line) != cohort {
+			continue
+		}
+		cents := money.CentsFromMajor(line.Subtotal)
+		if cents <= 0 || !matches(line) {
+			continue
+		}
+		basis.cents += cents
+		if line.Quantity > 0 {
+			basis.qty += line.Quantity
+		}
+	}
+	return basis
+}
+
+// scaledOfferDiscountCents carries the discount a guest was given over to the
+// changed lines when the offer no longer explains it. The offer's current type
+// says nothing about the terms it had, so the discount keeps its share of the
+// eligible subtotal: a smaller order never gets a larger share off. A discount
+// larger than what the offer now covers was given on other dishes and follows
+// the whole cohort. limit is what the discount may not exceed.
+func scaledOfferDiscountCents(given int64, before, after, allBefore, allAfter discountBasis, currency string) (cents, limit int64) {
+	if given > before.cents {
+		before, after = allBefore, allAfter
+	}
+	if before.cents <= 0 {
+		return given, after.cents
+	}
+	return scaleCents(given, after.cents, before.cents, currency), after.cents
+}
+
+// scaleCents rounds once, to the smallest amount the currency can be charged in.
+func scaleCents(cents, numerator, denominator int64, currency string) int64 {
+	unit := int64(1)
+	if money.ChargesWholeUnits(currency) {
+		unit = 100
+	}
+	return int64(math.Round(float64(cents)*float64(numerator)/float64(denominator*unit))) * unit
+}
+
+// recomputeBillOfferDiscountsTx rewrites the offer-derived discount lines of
+// the order whose line changed (L2-3: a derived discount must never stay frozen
+// while the lines under it change). before holds the lines as they were, items
+// as they are now, and changed is the edited or removed line.
 //
-// Each discount line recomputes within its own cohort — the bill lines sharing
-// its order_id or, for lines without an order, the bill they were on before a
-// merge (DiscountGroup). Offers are applied per order at pricing time, so
-// re-deriving every line from the whole bill would double-count an offer that
-// appears on several orders. Percentage offers re-derive from the cohort's
-// eligible subtotal; plate-scoped fixed offers scale by qualifying quantity
-// while check-wide ones stay at their configured value; all re-cap to
+// Offers are applied per order at pricing time, so only the discounts in the
+// changed line's cohort are touched. Percentage offers re-derive from the
+// cohort's eligible subtotal; plate-scoped fixed offers scale by qualifying
+// quantity while check-wide ones stay at their configured value; all re-cap to
 // what the cohort can still absorb, and a line whose discount falls to zero is
 // dropped. Discount lines with no resolvable offer (legacy or manual) are left
 // exactly as they are.
-func recomputeBillOfferDiscountsTx(tx *gorm.DB, businessID uint, currency string, items []BillItem) ([]BillItem, error) {
+//
+// A line stores the offer it came from but not its terms. When the offer no
+// longer yields the discount the line had before the change, it was edited
+// after the guests ordered: they keep the share they were given.
+func recomputeBillOfferDiscountsTx(tx *gorm.DB, businessID uint, currency string, before, items []BillItem, changed BillItem) ([]BillItem, error) {
+	own := billDiscountCohortOf(&changed)
 	offerIDSet := map[uint]struct{}{}
 	for i := range items {
-		if id, ok := billItemOfferID(&items[i]); ok {
+		if id, ok := billItemOfferID(&items[i]); ok && billDiscountCohortOf(&items[i]) == own {
 			offerIDSet[id] = struct{}{}
 		}
 	}
@@ -204,86 +272,63 @@ func recomputeBillOfferDiscountsTx(tx *gorm.DB, businessID uint, currency string
 		categoryOf = lookup
 	}
 
-	type cohort struct {
-		orderID uint
-		group   string
-	}
-	cohortOf := func(item *BillItem) cohort {
-		if item.OrderID != nil && *item.OrderID != 0 {
-			return cohort{orderID: *item.OrderID}
-		}
-		return cohort{group: item.DiscountGroup}
-	}
+	// Remaining discountable capacity, consumed in bill-line order so stacked
+	// offers can never discount more than the cohort's items are worth.
+	anyLine := func(*BillItem) bool { return true }
+	allBefore, allAfter := discountBasisOf(before, own, anyLine), discountBasisOf(items, own, anyLine)
+	remainingCap := allAfter.cents
 
-	// Remaining discountable capacity per cohort, consumed in bill-line order so
-	// stacked offers can never discount more than the cohort's items are worth.
-	remainingCap := map[cohort]int64{}
-	for i := range items {
-		if !billLineIsDiscountBasis(&items[i]) {
+	// What each line gave before the change, and what was left for it to give.
+	type givenDiscount struct{ cents, room int64 }
+	given := map[string]givenDiscount{}
+	roomBefore := allBefore.cents
+	for i := range before {
+		if _, ok := billItemOfferID(&before[i]); !ok || billDiscountCohortOf(&before[i]) != own {
 			continue
 		}
-		if cents := money.CentsFromMajor(items[i].Subtotal); cents > 0 {
-			remainingCap[cohortOf(&items[i])] += cents
-		}
+		cents := -money.CentsFromMajor(before[i].Subtotal)
+		given[before[i].ID] = givenDiscount{cents: cents, room: roomBefore}
+		roomBefore -= min(max(cents, 0), roomBefore)
 	}
 
 	result := make([]BillItem, 0, len(items))
 	for i := range items {
 		item := items[i]
 		offerID, traceable := billItemOfferID(&item)
-		if !traceable {
+		if !traceable || billDiscountCohortOf(&item) != own {
 			result = append(result, item)
 			continue
 		}
-		own := cohortOf(&item)
 
 		offer, known := offers[offerID]
 		if !known {
 			// The offer row is gone (or belongs to another business): the frozen
 			// amount cannot be re-derived. Keep the line but still consume cohort
 			// capacity so later recomputed lines cannot overdraw the bill.
-			consumed := -money.CentsFromMajor(item.Subtotal)
-			if consumed > 0 {
-				if cap := remainingCap[own]; consumed > cap {
-					consumed = cap
-				}
-				remainingCap[own] -= consumed
+			if consumed := -money.CentsFromMajor(item.Subtotal); consumed > 0 {
+				remainingCap -= min(consumed, remainingCap)
 			}
 			result = append(result, item)
 			continue
 		}
 
-		var eligibleCents int64
-		var eligibleQty int
-		for j := range items {
-			line := &items[j]
-			if !billLineIsDiscountBasis(line) || cohortOf(line) != own {
-				continue
-			}
-			cents := money.CentsFromMajor(line.Subtotal)
-			if cents <= 0 {
-				continue
-			}
-			if offerMatchesBillLine(offer, line, categoryOf) {
-				eligibleCents += cents
-				if line.Quantity > 0 {
-					eligibleQty += line.Quantity
-				}
+		matches := func(line *BillItem) bool { return offerMatchesBillLine(offer, line, categoryOf) }
+		eligible := discountBasisOf(items, own, matches)
+		limit := eligible.cents
+		discountCents := offerRawDiscountCents(offer, eligible.cents, eligible.qty, currency)
+		if was, ok := given[item.ID]; ok && was.cents > 0 {
+			eligibleBefore := discountBasisOf(before, own, matches)
+			derived := min(offerRawDiscountCents(offer, eligibleBefore.cents, eligibleBefore.qty, currency), eligibleBefore.cents, was.room)
+			if derived != was.cents {
+				discountCents, limit = scaledOfferDiscountCents(was.cents, eligibleBefore, eligible, allBefore, allAfter, currency)
 			}
 		}
-
-		discountCents := offerRawDiscountCents(offer, eligibleCents, eligibleQty, currency)
-		if discountCents > eligibleCents {
-			discountCents = eligibleCents
-		}
-		if cap := remainingCap[own]; discountCents > cap {
-			discountCents = cap
-		}
+		discountCents = min(discountCents, limit, remainingCap)
 		if discountCents <= 0 {
 			// Nothing left to discount in this cohort — drop the line.
 			continue
 		}
-		remainingCap[own] -= discountCents
+		remainingCap -= discountCents
 
 		amount := money.MajorFromCents(discountCents)
 		item.Price = -amount

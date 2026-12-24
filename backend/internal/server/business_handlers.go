@@ -1707,6 +1707,22 @@ func GetBill(c *gin.Context) {
 	})
 }
 
+// copyBillItemsWrite keeps the preloaded relations of a response bill and takes
+// the columns an item edit owns, and the fresh payment state, from the locked row.
+func copyBillItemsWrite(bill, updated *database.Bill) {
+	bill.Subtotal = updated.Subtotal
+	bill.TaxAmount = updated.TaxAmount
+	bill.ServiceFeeAmount = updated.ServiceFeeAmount
+	bill.TotalAmount = updated.TotalAmount
+	bill.LoyaltyDiscountCents = updated.LoyaltyDiscountCents
+	bill.LoyaltyPointsRedeemed = updated.LoyaltyPointsRedeemed
+	bill.LoyaltyRedeemedByCustomerID = updated.LoyaltyRedeemedByCustomerID
+	bill.Items = updated.Items
+	bill.UpdatedAt = updated.UpdatedAt
+	bill.PaidAmount = updated.PaidAmount
+	bill.Status = updated.Status
+}
+
 // UpdateBill updates an existing bill
 func UpdateBill(c *gin.Context) {
 	billID, err := strconv.ParseUint(c.Param("bill_id"), 10, 32)
@@ -1744,8 +1760,6 @@ func UpdateBill(c *gin.Context) {
 		return
 	}
 
-	beforeSubtotal := bill.Subtotal
-	beforeTotal := bill.TotalAmount
 	database.FillSnapshotOnlyFields(req.Items, existingItems)
 
 	// Normalize every line through the shared line-subtotal rule (options
@@ -1755,32 +1769,38 @@ func UpdateBill(c *gin.Context) {
 	for i := range req.Items {
 		database.NormalizeBillItemLineMoney(&req.Items[i])
 	}
-	if err := database.ApplyBillTotals(database.GetDB(), bill, req.Items, business); err != nil {
-		RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not update bill")
-		return
-	}
-	subtotal := money.MajorFromCents(bill.Subtotal)
-	totalAmount := money.MajorFromCents(bill.TotalAmount)
+	actor := getBusinessActionActor(c)
 
-	historyEvents := []database.BillHistoryEvent{
-		{
-			BillID:     bill.ID,
-			BusinessID: bill.BusinessID,
-			EventType:  database.BillHistoryEventBillUpdated,
-			Actor:      getBusinessActionActor(c),
-			Details: map[string]interface{}{
-				"items_before": len(existingItems),
-				"items_after":  len(req.Items),
-				// Money keys are dollars (same contract as CreateBill/CloseBill).
-				"subtotal_before": float64(beforeSubtotal) / 100.0,
-				"subtotal_after":  subtotal,
-				"total_before":    float64(beforeTotal) / 100.0,
-				"total_after":     totalAmount,
+	// The totals come from the locked row: a payment, a loyalty redemption or a
+	// delivery fee that landed since the read above must not be overwritten.
+	updatedBill, items, err := database.ReplaceBillItemsWithHistoryFn(bill, func(tx *gorm.DB, locked *database.Bill, current []database.BillItem) ([]database.BillItem, []database.BillHistoryEvent, error) {
+		if locked.Status != database.BillStatusOpen {
+			return nil, nil, database.ErrBillNotPayable
+		}
+		beforeSubtotal := locked.Subtotal
+		beforeTotal := locked.TotalAmount
+		if err := database.ApplyBillTotals(tx, locked, req.Items, business); err != nil {
+			return nil, nil, err
+		}
+		return req.Items, []database.BillHistoryEvent{
+			{
+				BillID:     locked.ID,
+				BusinessID: locked.BusinessID,
+				EventType:  database.BillHistoryEventBillUpdated,
+				Actor:      actor,
+				Details: map[string]interface{}{
+					"items_before": len(current),
+					"items_after":  len(req.Items),
+					// Money keys are dollars (same contract as CreateBill/CloseBill).
+					"subtotal_before": float64(beforeSubtotal) / 100.0,
+					"subtotal_after":  money.MajorFromCents(locked.Subtotal),
+					"total_before":    float64(beforeTotal) / 100.0,
+					"total_after":     money.MajorFromCents(locked.TotalAmount),
+				},
 			},
-		},
-	}
-
-	if err := database.UpdateBillWithHistory(bill, req.Items, historyEvents); err != nil {
+		}, nil
+	})
+	if err != nil {
 		if errors.Is(err, database.ErrBillNotPayable) {
 			RespondWithError(c, http.StatusConflict, ErrCodeConflict, "Bill is no longer open; refresh to load the latest bill")
 			return
@@ -1793,11 +1813,12 @@ func UpdateBill(c *gin.Context) {
 		return
 	}
 
+	copyBillItemsWrite(bill, updatedBill)
 	publishBillUpdatedEvent(bill)
 
 	c.JSON(http.StatusOK, gin.H{
 		"bill":  bill,
-		"items": req.Items,
+		"items": items,
 	})
 }
 
@@ -1900,16 +1921,7 @@ func AddBillItem(c *gin.Context) {
 		return
 	}
 
-	// Keep the preloaded relations of the response bill; take the columns the
-	// locked write owns (and the fresh payment state) from the locked row.
-	bill.Subtotal = updatedBill.Subtotal
-	bill.TaxAmount = updatedBill.TaxAmount
-	bill.ServiceFeeAmount = updatedBill.ServiceFeeAmount
-	bill.TotalAmount = updatedBill.TotalAmount
-	bill.Items = updatedBill.Items
-	bill.UpdatedAt = updatedBill.UpdatedAt
-	bill.PaidAmount = updatedBill.PaidAmount
-	bill.Status = updatedBill.Status
+	copyBillItemsWrite(bill, updatedBill)
 	publishBillUpdatedEvent(bill)
 
 	c.JSON(http.StatusOK, gin.H{

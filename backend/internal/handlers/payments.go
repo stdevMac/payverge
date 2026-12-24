@@ -693,16 +693,27 @@ func publishGuestSplitStateForBill(bill *database.Bill) {
 // its own MarshalJSON (money wire contract), so no double conversion happens.
 // Call this AFTER the DB write has committed.
 func publishRecordedPaymentSSE(bill *database.Bill, amountCents, tipCents int64, method string) {
+	publishConfirmedRequestSSE(bill, 0, amountCents, tipCents, method)
+}
+
+// publishConfirmedRequestSSE is publishRecordedPaymentSSE for a payment that
+// answers a guest's payment request: payment.received then carries request_id,
+// so dashboards stop waiting for that request and no other.
+func publishConfirmedRequestSSE(bill *database.Bill, requestID uint, amountCents, tipCents int64, method string) {
 	if bill == nil {
 		return
 	}
-	hub := events.GetHub()
-	hub.PublishJSON(bill.BusinessID, "payment.received", gin.H{
+	received := gin.H{
 		"bill_id":    bill.ID,
 		"amount":     centsToDollars(amountCents),
 		"tip_amount": centsToDollars(tipCents),
 		"method":     method,
-	})
+	}
+	if requestID != 0 {
+		received["request_id"] = requestID
+	}
+	hub := events.GetHub()
+	hub.PublishJSON(bill.BusinessID, "payment.received", received)
 	hub.PublishJSON(bill.BusinessID, "bill.updated", gin.H{
 		"bill_id": bill.ID,
 		"status":  string(bill.Status),
@@ -852,7 +863,7 @@ func (h *PaymentHandler) MarkAlternativePayment(c *gin.Context) {
 		publishGuestSplitStateForBill(updatedBill)
 		// The payment row is now CONFIRMED — this is where operators learn
 		// money actually arrived (the request only emitted payment.pending).
-		publishRecordedPaymentSSE(updatedBill, altPayment.Amount, altPayment.TipAmountCents, string(altPayment.PaymentMethod))
+		publishConfirmedRequestSSE(updatedBill, altPayment.ID, altPayment.Amount, altPayment.TipAmountCents, string(altPayment.PaymentMethod))
 		resolvePaymentRequestedOperationalAlert(c.Request.Context(), updatedBill.BusinessID, altPayment.ID, confirmedBy, string(database.AltPaymentStatusConfirmed))
 		createPaymentReceivedOperationalAlertForResource(c.Request.Context(), updatedBill, database.OperationalAlertResourceTypeAltPayment, altPayment.ID, map[string]any{
 			"alternative_payment_id": altPayment.ID,
@@ -1139,9 +1150,10 @@ func (h *PaymentHandler) RequestAlternativePayment(c *gin.Context) {
 	// confirmation time (MarkAlternativePayment).
 	if !replayed {
 		events.GetHub().PublishJSON(bill.BusinessID, "payment.pending", gin.H{
-			"bill_id": bill.ID,
-			"amount":  centsToDollars(amountCents),
-			"method":  req.PaymentMethod,
+			"bill_id":    bill.ID,
+			"request_id": altPayment.ID,
+			"amount":     centsToDollars(amountCents),
+			"method":     req.PaymentMethod,
 		})
 	}
 

@@ -35,6 +35,8 @@ import CurrencyConverter, { CurrencyPrice } from "../common/CurrencyConverter";
 import { useCustomerAuth } from "../../contexts/CustomerAuthContext";
 import { crmAPI, CustomerBusiness } from "../../api/crm";
 import { redeemPoints, undoRedemption, getLoyaltyRate } from "../../api/loyalty";
+import { readRefusedCryptoQuotes } from "../../lib/cryptoPaymentResume";
+import { checkInCustomerToTable } from "../../api/customerTable";
 import {
   chargesWholeUnits,
   formatGuestRate,
@@ -602,6 +604,17 @@ const GuestBill: React.FC<GuestBillProps> = ({
     return () => { cancelled = true; };
   }, [isAuthenticated, customer, business.id, tableCode]);
 
+  // The table page checks a member in once, often before staff open the bill.
+  // Check in again with a bill to link, or paying it earns them nothing.
+  const memberId = business.crm_enabled ? customer?.id : undefined;
+  const openBillId = isActiveBillStatus(bill.bill.status)
+    ? bill.bill.id
+    : undefined;
+  useEffect(() => {
+    if (!memberId || !openBillId) return;
+    checkInCustomerToTable(tableCode).catch(() => {});
+  }, [memberId, openBillId, tableCode]);
+
   // Guest payloads emit loyalty_discount as dollars (0 when none). Derive
   // applied/undo from that field so a reload does not hide Undo or re-offer
   // Redeem against a bill that already has a redemption.
@@ -624,7 +637,12 @@ const GuestBill: React.FC<GuestBillProps> = ({
       const pointsNeeded = Math.ceil(remainingOwed * loyaltyRate);
       const pointsToRedeem =
         pointsNeeded > 0 ? Math.min(loyaltyPoints, pointsNeeded) : loyaltyPoints;
-      const result = await redeemPoints(tableCode, pointsToRedeem, bill.bill.bill_number);
+      const result = await redeemPoints(
+        tableCode,
+        pointsToRedeem,
+        bill.bill.bill_number,
+        billRef ? readRefusedCryptoQuotes(billRef) : [],
+      );
       setRedemptionApplied({
         points: result.points_deducted,
         discountCents: result.discount_cents,

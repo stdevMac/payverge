@@ -26,6 +26,8 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
       "common.retry": "Retry",
       "businessDashboard.cashRegisterDashboard.errors.changedElsewhere":
         "Changed on another device",
+      "businessDashboard.cashRegisterDashboard.errors.movementUnknown":
+        "Check the movements list first",
       "businessDashboard.cashRegisterDashboard.title": "Caja",
       "businessDashboard.cashRegisterDashboard.subtitle":
         "Cash register control",
@@ -384,6 +386,28 @@ describe("CashRegisterDashboard", () => {
         note: "",
       }),
     );
+  });
+
+  it("asks to check the list when a movement gets no answer", async () => {
+    setupApi({ currentSession: openSession() });
+    mockedApi.createMovement.mockRejectedValue(new Error("Network Error"));
+    renderDashboard();
+
+    await userEvent.type(await screen.findByLabelText("Reason"), "Bank top-up");
+    await userEvent.type(screen.getByLabelText("Amount"), "30");
+    const reads = mockedApi.getCurrent.mock.calls.length;
+    await userEvent.click(screen.getByRole("button", { name: "Add cash in" }));
+
+    await waitFor(() =>
+      expect(mockToastError).toHaveBeenCalledWith(
+        "Check the movements list first",
+        expect.anything(),
+      ),
+    );
+    await waitFor(() =>
+      expect(mockedApi.getCurrent.mock.calls.length).toBeGreaterThan(reads),
+    );
+    expect(mockToastError).toHaveBeenCalledTimes(1);
   });
 
   it("renders Amount/Reason/Note as distinct block labels, never one inline run (issue 828)", async () => {

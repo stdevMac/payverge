@@ -154,6 +154,7 @@
     "errors": {
       "openFailed": "No se pudo abrir la caja.",
       "movementFailed": "No se pudo registrar el movimiento.",
+      "movementUnknown": "El servidor no respondió, así que el movimiento puede haberse guardado. Revisa la lista de movimientos antes de registrarlo otra vez.",
       "closeFailed": "No se pudo cerrar la caja.",
       "changedElsewhere": "La caja se abrió o se cerró en otro dispositivo. Se cargó el estado actual.",
       "amountInvalid": "Ingresa un monto válido. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50.",
@@ -3666,6 +3667,8 @@
           "targetOccupied": "Esa mesa ya tiene una cuenta — elige una libre o une las mesas.",
           "noActiveBill": "Esta mesa no tiene una cuenta abierta para liberar o mover.",
           "mergePayments": "No se pueden unir cuentas con pagos — ciérralas primero.",
+          "mergePaymentInProgress": "Un cliente está pagando esta cuenta con cripto ahora mismo. Espera el pago o vuelve a intentarlo en 5 minutos.",
+          "mergeLoyalty": "Las dos cuentas tienen un descuento de fidelidad. Quita uno de ellos antes de unirlas.",
           "reservationClaimed": "Otro compañero está trabajando esta reserva.",
           "sameTable": "Elige otra mesa.",
           "pickTarget": "Elige una mesa de destino.",

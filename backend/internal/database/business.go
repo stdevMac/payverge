@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stdevmac/payverge/backend/internal/money"
 	"github.com/stdevmac/payverge/backend/internal/txhash"
@@ -2777,6 +2778,22 @@ func UpdateBillWithHistoryFn(billID uint, mutate BillItemsMutation) (*Bill, []Bi
 	return &updated, items, nil
 }
 
+// ReplaceBillItemsWithHistoryFn is UpdateBillWithHistoryFn for a caller that
+// built the new items from loaded, as returned by GetBillByID. When the lines
+// changed since, it returns ErrBillStale without calling mutate.
+func ReplaceBillItemsWithHistoryFn(loaded *Bill, mutate BillItemsMutation) (*Bill, []BillItem, error) {
+	expected := loaded.Items
+	if loaded.loadedItemsRaw != nil {
+		expected = *loaded.loadedItemsRaw
+	}
+	return UpdateBillWithHistoryFn(loaded.ID, func(tx *gorm.DB, bill *Bill, items []BillItem) ([]BillItem, []BillHistoryEvent, error) {
+		if bill.Items != expected {
+			return nil, nil, ErrBillStale
+		}
+		return mutate(tx, bill, items)
+	})
+}
+
 // detachVoidedOrderLineTx drops a voided bill line from its kitchen ticket and
 // restores that line's inventory. Voiding a bundle takes its component dishes
 // off too. Missing, foreign, already-cancelled, or delivered orders are left
@@ -3041,6 +3058,7 @@ func AdjustBillItemWithOrderChange(
 		beforeSubtotal := bill.Subtotal
 		beforeTotal := bill.TotalAmount
 		targetItem := items[itemIndex]
+		itemsBefore := slices.Clone(items)
 		var historyEvent *BillHistoryEvent
 
 		if voidItem {
@@ -3051,7 +3069,7 @@ func AdjustBillItemWithOrderChange(
 
 			items = append(items[:itemIndex], items[itemIndex+1:]...)
 			items = withoutBundleComponents(items, targetItem)
-			recomputed, err := recomputeBillOfferDiscountsTx(tx, bill.BusinessID, business.DefaultCurrency, items)
+			recomputed, err := recomputeBillOfferDiscountsTx(tx, bill.BusinessID, business.DefaultCurrency, itemsBefore, items, targetItem)
 			if err != nil {
 				return err
 			}
@@ -3121,7 +3139,7 @@ func AdjustBillItemWithOrderChange(
 			NormalizeBillItemLineMoney(&items[itemIndex])
 			editedItem := items[itemIndex]
 			scaleBundleComponents(items, editedItem, targetItem.Quantity)
-			recomputed, err := recomputeBillOfferDiscountsTx(tx, bill.BusinessID, business.DefaultCurrency, items)
+			recomputed, err := recomputeBillOfferDiscountsTx(tx, bill.BusinessID, business.DefaultCurrency, itemsBefore, items, targetItem)
 			if err != nil {
 				return err
 			}
@@ -5156,7 +5174,7 @@ func isGeneratedCounterName(name string, counterNumber int) bool {
 		return false
 	}
 	prefix := strings.TrimSuffix(name, suffix)
-	if prefix == "" || len(prefix) > counterPrefixMaxLen {
+	if prefix == "" || utf8.RuneCountInString(prefix) > counterPrefixMaxLen {
 		return false
 	}
 	if strings.ContainsAny(prefix, " \t\n\r") {

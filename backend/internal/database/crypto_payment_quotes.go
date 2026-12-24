@@ -420,3 +420,28 @@ func cryptoQuoteConsumeRefusal(tx *gorm.DB, quoteID uint, billID uint, exactMicr
 	}
 	return fmt.Errorf("%w: quote %d", ErrCryptoQuoteUnavailable, quoteID)
 }
+
+// CryptoQuotePaymentInProgressTx reports whether a guest probably has a USDC
+// transfer for a bill on its way: a live quote issued in the last
+// AlternativePaymentRequestTTL. A quote lives longer than that and nothing
+// ends it when the guest walks away, so an older one does not count.
+//
+// refusedQuoteIDs are quotes whose transfer the guest turned down in their
+// wallet; they do not count either.
+func CryptoQuotePaymentInProgressTx(tx *gorm.DB, billID uint, refusedQuoteIDs []uint, now time.Time) (bool, error) {
+	if tx.Name() != "postgres" && !tx.Migrator().HasTable(&CryptoPaymentQuote{}) {
+		return false, nil
+	}
+	now = now.UTC()
+	query := tx.Model(&CryptoPaymentQuote{}).
+		Where("bill_id = ? AND status = ? AND issued_at > ? AND expires_at > ?",
+			billID, CryptoPaymentQuoteStatusActive, now.Add(-AlternativePaymentRequestTTL), now)
+	if len(refusedQuoteIDs) > 0 {
+		query = query.Where("id NOT IN ?", refusedQuoteIDs)
+	}
+	var live int64
+	if err := query.Limit(1).Count(&live).Error; err != nil {
+		return false, fmt.Errorf("check open crypto quotes: %w", err)
+	}
+	return live > 0, nil
+}

@@ -75,6 +75,7 @@
   "visit_not_recorded": "Dette besøg er ikke registreret endnu. Kig igen om et øjeblik.",
   "request_id_required": "Denne anmodning mangler en påkrævet identifikator. Prøv igen.",
   "loyalty_discount_already_applied": "Der er allerede en loyalitetsrabat på denne regning. Fortryd den, før du indløser igen.",
+  "loyalty_bill_being_paid": "Denne regning er ved at blive betalt, så der kan ikke bruges point endnu. Prøv igen om et par minutter.",
   "loyalty_undo_not_owner": "Kun den gæst, der har anvendt denne loyalitetsrabat, kan fortryde den.",
   "loyalty_not_enabled": "Loyalitetsbelønninger er ikke tilgængelige hos denne virksomhed.",
   "loyalty_rate_not_configured": "Loyalitetsindløsning er ikke sat op hos denne virksomhed endnu.",

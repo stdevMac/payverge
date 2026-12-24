@@ -75,6 +75,7 @@
   "visit_not_recorded": "Esta visita ainda não foi registada. Volte a verificar dentro de momentos.",
   "request_id_required": "Falta um identificador obrigatório neste pedido. Tente novamente.",
   "loyalty_discount_already_applied": "Já existe um desconto de fidelidade nesta conta. Anule-o antes de voltar a resgatar.",
+  "loyalty_bill_being_paid": "Esta conta está sendo paga agora, então ainda não dá para usar pontos. Tente novamente em alguns minutos.",
   "loyalty_undo_not_owner": "Só o cliente que aplicou este desconto de fidelidade o pode anular.",
   "loyalty_not_enabled": "As recompensas de fidelidade não estão disponíveis neste negócio.",
   "loyalty_rate_not_configured": "O resgate de fidelidade ainda não está configurado neste negócio.",

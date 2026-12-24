@@ -15,18 +15,34 @@ import (
 	operational_alerts "github.com/stdevmac/payverge/backend/internal/services/operational_alerts"
 )
 
-// HandleDeliveryBillPaid advances a prepay delivery when its bill is paid:
-// confirmed → preparing, kitchen starts (order approved), expiry cleared.
+// HandleDeliveryBillPaid advances every prepay delivery of a bill that is paid
+// (a merged table check can hold several): confirmed → preparing, kitchen
+// starts (order approved), expiry cleared.
 // Safe to call for any bill — silently no-ops when the bill has no delivery
 // awaiting payment. The expiry sweep re-checks paid state inside its own
 // transaction, so whichever of pay/expire commits first wins (spec §3.1).
 func (s *DeliveryService) HandleDeliveryBillPaid(billID uint) error {
+	var deliveryIDs []uint
+	if err := s.db.Model(&database.DeliveryOrder{}).Where("bill_id = ?", billID).
+		Order("id ASC").Pluck("id", &deliveryIDs).Error; err != nil {
+		return err
+	}
+	// One that fails must not hold back the others.
+	var errs []error
+	for _, deliveryID := range deliveryIDs {
+		if err := s.handlePaidDelivery(deliveryID); err != nil {
+			errs = append(errs, fmt.Errorf("delivery %d: %w", deliveryID, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (s *DeliveryService) handlePaidDelivery(deliveryID uint) error {
 	var delivery database.DeliveryOrder
 	var refundReviewBill *database.Bill
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("bill_id = ?", billID).
-			First(&delivery).Error; err != nil {
+			First(&delivery, deliveryID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return errDeliveryPaymentNoop
 			}

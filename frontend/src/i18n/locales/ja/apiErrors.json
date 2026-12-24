@@ -75,6 +75,7 @@
   "visit_not_recorded": "この来店はまだ記録されていません。しばらくしてからもう一度ご確認ください。",
   "request_id_required": "このリクエストに必要な識別子がありません。もう一度お試しください。",
   "loyalty_discount_already_applied": "この伝票にはすでにロイヤルティ割引が適用されています。再度引き換える前に取り消してください。",
+  "loyalty_bill_being_paid": "この伝票は現在お支払い手続き中のため、まだポイントを利用できません。数分後にもう一度お試しください。",
   "loyalty_undo_not_owner": "このロイヤルティ割引を取り消せるのは、適用したゲストだけです。",
   "loyalty_not_enabled": "この店舗ではロイヤルティ特典をご利用いただけません。",
   "loyalty_rate_not_configured": "この店舗ではロイヤルティの引き換えがまだ設定されていません。",

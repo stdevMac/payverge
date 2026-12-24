@@ -1,7 +1,7 @@
 /**
  * Guest loyalty redeem/undo failures must not toast form-validation copy.
  *
- * The 11 loyalty codes ship in all 21 guest catalogs. en / es / es-AR stay
+ * The 12 loyalty codes ship in all 21 guest catalogs. en / es / es-AR stay
  * in the main bundle; the other 18 load on demand via loadApiErrorCatalog.
  * Until that load finishes, translateApiError still falls back to English,
  * which beats "Please check the form".
@@ -24,6 +24,7 @@ export const GUEST_LOYALTY_API_ERROR_CODES = [
   "visit_not_recorded",
   "request_id_required",
   "loyalty_discount_already_applied",
+  "loyalty_bill_being_paid",
   "loyalty_undo_not_owner",
   "loyalty_not_enabled",
   "loyalty_rate_not_configured",

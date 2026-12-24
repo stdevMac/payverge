@@ -113,7 +113,18 @@ jest.mock("@nextui-org/react", () => {
         />
       </label>
     ),
-    Select: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    // A click picks table 3.
+    Select: ({
+      children,
+      onSelectionChange,
+    }: {
+      children: React.ReactNode;
+      onSelectionChange?: (keys: Set<string>) => void;
+    }) => (
+      <button type="button" onClick={() => onSelectionChange?.(new Set(["3"]))}>
+        {children}
+      </button>
+    ),
     SelectItem: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   };
 });
@@ -588,6 +599,36 @@ describe("TableHostActions", () => {
     expect(esDash.dashboard.tableManager.hostActions.openKitchenTickets).not.toBe(
       enDash.dashboard.tableManager.hostActions.openKitchenTickets,
     );
+  });
+
+  it.each([
+    ["merge_payment_in_progress", "mergePaymentInProgress"],
+    ["merge_loyalty_block", "mergeLoyalty"],
+  ])("explains a merge refused with %s in the operator's language", async (code, key) => {
+    mockMergeTable.mockRejectedValueOnce({
+      response: { status: 409, data: { error: "backend English", code } },
+    });
+    render(
+      <TableHostActions
+        businessId={9}
+        table={occupied}
+        targets={[
+          { id: 3, name: "Patio 3", status: "occupied", is_active: true, has_open_bill: true },
+        ]}
+        onChanged={jest.fn()}
+        tString={tString}
+      />,
+    );
+    fireEvent.click(screen.getByText("hostActions.merge"));
+    fireEvent.click(await screen.findByText(/Patio 3/));
+    fireEvent.click(screen.getByText("hostActions.mergeConfirm"));
+    const toast = jest.requireMock("react-hot-toast").default;
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(`hostActions.errors.${key}`),
+    );
+    for (const dash of [enDash, esDash, esArDash]) {
+      expect(JSON.stringify(dash)).toContain(`"${key}":`);
+    }
   });
 
   it("exposes transfer and merge for occupied tables", () => {

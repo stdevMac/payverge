@@ -33,6 +33,12 @@ func TestMapLoyaltyRedeemError_KnownStates(t *testing.T) {
 			code:   ErrCodeLoyaltyAlreadyApplied,
 		},
 		{
+			name:   "bill being paid",
+			err:    loyalty.ErrBillBeingPaid,
+			status: http.StatusConflict,
+			code:   ErrCodeLoyaltyBillBeingPaid,
+		},
+		{
 			name:   "not connected",
 			err:    loyalty.ErrNotConnected,
 			status: http.StatusNotFound,
