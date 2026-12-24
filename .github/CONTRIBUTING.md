@@ -58,7 +58,7 @@ make test-docker    # every test, including Testcontainers suites (needs Docker)
 # Frontend (Next.js 16)
 cd frontend
 npm ci
-npm run dev         # :3000
+npm run dev         # :3000 (rewrites next-env.d.ts; do not commit that change)
 npm run lint && npm run typecheck && npm run test
 ```
 
