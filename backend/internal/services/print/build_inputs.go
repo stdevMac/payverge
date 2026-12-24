@@ -132,7 +132,8 @@ func loadFiscalTicketInfo(ctx context.Context, db *gorm.DB, billID, businessID u
 	if err := db.WithContext(ctx).
 		Select("id", "receipt_type", "receipt_number", "auth_code", "auth_expires_at", "qr_payload", "total_amount_cents", "provider_receipt_id", "customer_tax_condition", "raw_request", "issuer_tax_id").
 		Where("bill_id = ? AND business_id = ? AND status = ?", billID, businessID, database.FiscalStatusAuthorized).
-		Order("id DESC").
+		// The invoice, not a later partial credit note.
+		Order("CASE WHEN action = 'credit_note' THEN 1 ELSE 0 END, id DESC").
 		First(&receipt).Error; err != nil {
 		return nil
 	}

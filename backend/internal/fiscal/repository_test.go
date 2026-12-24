@@ -41,6 +41,7 @@ func newFiscalTestDB(t *testing.T) *gorm.DB {
 		&database.FiscalJob{},
 		&database.FiscalAuditEvent{},
 		&database.FiscalDeliveryTask{},
+		&database.PrintJob{},
 		&runtimecontrol.Control{},
 	))
 	require.NoError(t, db.Create(&runtimecontrol.Control{

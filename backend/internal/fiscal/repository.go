@@ -286,7 +286,8 @@ func (r *Repository) SaveReceiptForJob(receipt *database.FiscalReceipt, jobID ui
 }
 
 // enqueueAuthorizedDeliveryTasksInTx creates artifact+email+print delivery
-// tasks for an authorized issue receipt. Idempotent on (receipt_id, channel).
+// tasks for an authorized issue receipt; a credit note is not printed.
+// Idempotent on (receipt_id, channel).
 func (r *Repository) enqueueAuthorizedDeliveryTasksInTx(tx *gorm.DB, receipt *database.FiscalReceipt, now time.Time) error {
 	if receipt == nil {
 		return nil
@@ -296,7 +297,9 @@ func (r *Repository) enqueueAuthorizedDeliveryTasksInTx(tx *gorm.DB, receipt *da
 	channels := []DeliveryChannelSpec{
 		{Channel: database.FiscalDeliveryChannelArtifact, Locale: locale},
 		{Channel: database.FiscalDeliveryChannelEmail, Locale: locale},
-		{Channel: database.FiscalDeliveryChannelPrint, Locale: locale},
+	}
+	if receipt.Action != ActionCreditNote {
+		channels = append(channels, DeliveryChannelSpec{Channel: database.FiscalDeliveryChannelPrint, Locale: locale})
 	}
 	baseKey := fmt.Sprintf("receipt:%d:channel", receipt.ID)
 	return r.EnqueueDeliveryTasks(tx, receipt.ID, receipt.BusinessID, channels, baseKey, now)

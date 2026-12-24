@@ -355,7 +355,7 @@ export default function RecentPrintJobs({
       }
       if (job.bill_number) {
         parts.push(t("jobs.billLabel", { number: job.bill_number }));
-      } else if (job.source_type === "bill" || job.source_type === "reprint") {
+      } else if (["bill", "reprint", "fiscal_receipt"].includes(job.source_type)) {
         parts.push(t("jobs.billIdLabel", { id: job.source_id }));
       }
       if (job.source_type === "order" || job.order_id) {

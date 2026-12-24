@@ -41,7 +41,11 @@ bounded exponential backoff with jitter. Terminal failures go **`dead`** after
 - `POST .../fiscal/delivery-tasks/:taskId/retry` (`fiscal:retry`) requeues a dead
   channel with a new idempotency salt and writes a `fiscal_delivery_task_requeued`
   audit event. Double-click is safe.
-- Full re-send (`.../receipts/:id/resend`) requeues all channels for that receipt.
+- Full re-send (`.../receipts/:id/resend`) requeues all channels for that receipt or
+  credit note, every time it is asked for, and returns an error if it could not.
+- The ticket with the CAE is a print job of its own (`source_type = fiscal_receipt`),
+  next to the receipt printed at payment. Credit notes are not printed: they go out by
+  email, and their PDF is on the Invoices page.
 
 **SLO / observability**
 

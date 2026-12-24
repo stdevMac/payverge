@@ -2503,6 +2503,10 @@ func (k PrintJobKind) IsValid() bool {
 	return false
 }
 
+// PrintSourceFiscalReceipt marks a receipt job that prints the bill's authorized
+// invoice. SourceID is the bill, as for "bill" and "reprint" jobs.
+const PrintSourceFiscalReceipt = "fiscal_receipt"
+
 // PrintJob represents one queued or completed print job.
 //
 // IMP-02 added retry scheduling fields: NextAttemptAt, AttemptCount, MaxAttempts,

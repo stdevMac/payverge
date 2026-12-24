@@ -834,11 +834,12 @@ func (s *Service) IssueCreditNoteDeferred(ctx context.Context, businessID, billI
 	})
 }
 
-// ResendReceipt re-drives delivery of an already-authorized receipt by creating
-// a new uniquely-keyed delivery attempt (requeue dead/succeeded channels and
-// ensure missing tasks exist). It is the operator "re-send / re-print" action —
-// NOT an inline side effect. A non-authorized receipt returns
-// ErrReceiptNotDeliverable; a missing receipt returns gorm.ErrRecordNotFound.
+// ResendReceipt sends an authorized invoice or credit note again: every channel
+// gets a new uniquely-keyed delivery attempt, and missing tasks are created. It
+// is the operator "re-send / re-print" action — NOT an inline side effect. A nil
+// error means that every channel is queued or already on its way. A
+// non-authorized receipt returns ErrReceiptNotDeliverable; a missing receipt
+// returns gorm.ErrRecordNotFound.
 func (s *Service) ResendReceipt(ctx context.Context, businessID, receiptID uint, actor string) error {
 	var receipt database.FiscalReceipt
 	if err := s.db.WithContext(ctx).
@@ -851,31 +852,32 @@ func (s *Service) ResendReceipt(ctx context.Context, businessID, receiptID uint,
 	}
 
 	now := s.now()
-	// Ensure tasks exist, then requeue every channel for a fresh attempt cycle.
-	s.enqueueDeliveryForAuthorizedReceipt(receipt.ID)
+	if err := s.enqueueDeliveryForAuthorizedReceipt(receipt.ID); err != nil {
+		return fmt.Errorf("create delivery tasks: %w", err)
+	}
 	tasks, err := s.repo.ListDeliveryTasksForReceipt(businessID, receipt.ID)
 	if err != nil {
 		return err
 	}
-	for i := range tasks {
-		task := tasks[i]
-		switch task.Status {
-		case database.FiscalDeliveryStatusSucceeded, database.FiscalDeliveryStatusDead,
-			database.FiscalDeliveryStatusPending:
-			// Force a new attempt: mark dead first if succeeded so Requeue accepts.
-			if task.Status == database.FiscalDeliveryStatusSucceeded {
-				_ = s.db.Model(&database.FiscalDeliveryTask{}).
-					Where("id = ?", task.ID).
-					Updates(map[string]interface{}{
-						"status":       database.FiscalDeliveryStatusDead,
-						"dead_at":      now,
-						"succeeded_at": nil,
-						"updated_at":   now,
-					}).Error
+	for _, task := range tasks {
+		if task.Status == database.FiscalDeliveryStatusLeased {
+			continue // being sent right now
+		}
+		if task.Status == database.FiscalDeliveryStatusSucceeded {
+			// Force a new attempt: Requeue accepts a dead task, not a succeeded one.
+			if err := s.db.WithContext(ctx).Model(&database.FiscalDeliveryTask{}).
+				Where("id = ? AND status = ?", task.ID, task.Status).
+				Updates(map[string]interface{}{
+					"status":       database.FiscalDeliveryStatusDead,
+					"dead_at":      now,
+					"succeeded_at": nil,
+					"updated_at":   now,
+				}).Error; err != nil {
+				return fmt.Errorf("requeue delivery task %d: %w", task.ID, err)
 			}
-			if _, rqErr := s.repo.RequeueDeliveryTask(task.ID, businessID, defaultActor(actor), now); rqErr != nil {
-				logger.Logger.Warnf("Fiscal resend: requeue task %d failed: %v", task.ID, rqErr)
-			}
+		}
+		if _, err := s.repo.RequeueDeliveryTask(task.ID, businessID, defaultActor(actor), now); err != nil {
+			return fmt.Errorf("requeue delivery task %d: %w", task.ID, err)
 		}
 	}
 

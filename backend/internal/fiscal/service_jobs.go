@@ -255,19 +255,18 @@ func (s *Service) adoptExistingInvoice(ctx context.Context, job database.FiscalJ
 }
 
 // enqueueDeliveryForAuthorizedReceipt ensures durable delivery tasks exist for
-// an authorized issue receipt that was authorized outside SaveReceiptForJob
-// (e.g. status_check reconcile backfill). Idempotent on (receipt_id, channel).
-func (s *Service) enqueueDeliveryForAuthorizedReceipt(receiptID uint) {
+// an authorized receipt or credit note that was authorized outside
+// SaveReceiptForJob (e.g. status_check reconcile backfill) or is sent again.
+// Idempotent on (receipt_id, channel).
+func (s *Service) enqueueDeliveryForAuthorizedReceipt(receiptID uint) error {
 	var receipt database.FiscalReceipt
 	if err := s.db.Where("id = ?", receiptID).First(&receipt).Error; err != nil {
-		return
+		return err
 	}
-	if receipt.Status != database.FiscalStatusAuthorized || receipt.Action != ActionIssueReceipt {
-		return
+	if receipt.Status != database.FiscalStatusAuthorized {
+		return nil
 	}
-	if err := s.repo.enqueueAuthorizedDeliveryTasksInTx(s.db, &receipt, s.now()); err != nil {
-		logger.Logger.Warnf("Fiscal delivery: enqueue tasks for receipt %d failed: %v", receiptID, err)
-	}
+	return s.repo.enqueueAuthorizedDeliveryTasksInTx(s.db, &receipt, s.now())
 }
 
 // nothingSold reports a bill that charges nothing. What is still collected on it
@@ -625,7 +624,9 @@ func (s *Service) processStatusCheckJob(ctx context.Context, job database.Fiscal
 			}
 			// Enqueue durable delivery tasks for the newly-reconciled authorized
 			// receipt (idempotent). Worker executes delivery — no inline single-shot.
-			s.enqueueDeliveryForAuthorizedReceipt(*job.ReceiptID)
+			if err := s.enqueueDeliveryForAuthorizedReceipt(*job.ReceiptID); err != nil {
+				logger.Logger.Warnf("Fiscal delivery: enqueue tasks for receipt %d failed: %v", *job.ReceiptID, err)
+			}
 		} else if recErr := s.repo.UpdateReceiptStatus(*job.ReceiptID, outcome.TerminalStatus, s.now()); recErr != nil {
 			// A reconcile-write failure must not lose the resolved state: ask the
 			// worker to retry the status check so the receipt is reconciled next sweep.

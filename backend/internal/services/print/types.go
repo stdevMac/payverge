@@ -54,7 +54,8 @@ func sourceTypeMatchesKind(kind database.PrintJobKind, sourceType string) bool {
 	case database.PrintJobKindBill, database.PrintJobKindReceipt:
 		// "reprint" is internal provenance for a deliberate copy. SourceID still
 		// references the bill used by the formatter.
-		return sourceType == "bill" || sourceType == "reprint"
+		return sourceType == "bill" || sourceType == "reprint" ||
+			(kind == database.PrintJobKindReceipt && sourceType == database.PrintSourceFiscalReceipt)
 	case database.PrintJobKindKitchen, database.PrintJobKindBar:
 		return sourceType == "order"
 	case database.PrintJobKindVoid, database.PrintJobKindModify:
