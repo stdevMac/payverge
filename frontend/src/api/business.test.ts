@@ -3,6 +3,7 @@ import {
   addMenuItem,
   createBusiness,
   updateBusiness,
+  updateBusinessGalleryImages,
   updateMenuCategory,
   updateMenuItem,
   enhanceMenuItemImage,
@@ -30,6 +31,30 @@ jest.mock("@/utils/errorLogger", () => ({
 describe("business api", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it("sends new gallery photos without the local id and empty dates", async () => {
+    (axiosInstance.put as jest.Mock).mockResolvedValue({ data: {} });
+    const row = {
+      business_id: 1,
+      image_url: "https://cdn.example.com/a.jpg",
+      caption: "Terrace",
+      display_order: 0,
+      is_active: true,
+      created_at: "",
+      updated_at: "",
+    };
+    await updateBusinessGalleryImages(1, [{ ...row, id: 42 }, { ...row, id: -1 }]);
+    const sent = {
+      image_url: row.image_url,
+      caption: "Terrace",
+      display_order: 0,
+      is_active: true,
+    };
+    expect((axiosInstance.put as jest.Mock).mock.calls[0][1]).toEqual([
+      { id: 42, ...sent },
+      sent,
+    ]);
   });
 
   it("creates a workspace directly without a registration checkout payload", async () => {
