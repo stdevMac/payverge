@@ -29,9 +29,6 @@ const COPY: Record<string, string> = {
   hoursPerWeek: "hours / week",
   postedLead: "Publish schedules ahead",
   daysUnit: "days",
-  minorCurfew: "Minor curfew",
-  minorHint: "Block shifts for minors past this time.",
-  noShiftsPast: "No shifts past",
 };
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
@@ -171,4 +168,16 @@ test("a failed load offers a retry instead of an endless skeleton", async () => 
 
   fireEvent.click(screen.getByRole("button", { name: /retry/ }));
   expect(await screen.findByDisplayValue("3")).toBeInTheDocument();
+});
+
+test("offers no minor curfew, and keeps a stored one unchanged", async () => {
+  mockedApi.get.mockResolvedValue({ ...baseSettings, minor_cutoff_min: 1290 });
+  renderModal();
+  await screen.findByDisplayValue("3");
+  // Quiet hours is the only switch: nothing marks a staff member as a minor.
+  expect(screen.getAllByRole("switch")).toHaveLength(1);
+  expect(screen.queryByDisplayValue("21:30")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(mockedApi.update).toHaveBeenCalledTimes(1));
+  expect(mockedApi.update.mock.calls[0][1].minor_cutoff_min).toBe(1290);
 });
