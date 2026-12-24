@@ -432,6 +432,64 @@ describe("CashRegisterDashboard", () => {
     expect(await send("Add cash in")).not.toBe(edited);
   });
 
+  it("records an identical movement that was typed again as a new one", async () => {
+    setupApi({ currentSession: openSession() });
+    mockedApi.createMovement.mockRejectedValue(new Error("Network Error"));
+    renderDashboard();
+    const button = await screen.findByRole("button", { name: "Add cash in" });
+    for (const times of [1, 2]) {
+      await userEvent.clear(screen.getByLabelText("Amount"));
+      await userEvent.type(screen.getByLabelText("Amount"), "30");
+      await userEvent.clear(screen.getByLabelText("Reason"));
+      await userEvent.type(screen.getByLabelText("Reason"), "Bank top-up");
+      await waitFor(() => expect(button).toBeEnabled());
+      await userEvent.click(button);
+      await waitFor(() =>
+        expect(mockedApi.createMovement).toHaveBeenCalledTimes(times),
+      );
+    }
+
+    const [first, second] = mockedApi.createMovement.mock.calls;
+    expect(second[2]).toMatchObject({ amount: first[2].amount, reason: first[2].reason });
+    expect(second[2].idempotency_key).not.toBe(first[2].idempotency_key);
+  });
+
+  it("repeats a movement in the session it was sent to, not in a newer one", async () => {
+    setupApi({ currentSession: openSession() });
+    mockedApi.createMovement.mockRejectedValueOnce(new Error("Network Error"));
+    renderDashboard();
+    await userEvent.type(await screen.findByLabelText("Amount"), "30");
+    await userEvent.type(screen.getByLabelText("Reason"), "Bank top-up");
+    const button = screen.getByRole("button", { name: "Add cash in" });
+    const press = async (times: number) => {
+      await waitFor(() => expect(button).toBeEnabled());
+      await userEvent.click(button);
+      await waitFor(() =>
+        expect(mockedApi.createMovement).toHaveBeenCalledTimes(times),
+      );
+      return mockedApi.createMovement.mock.calls[times - 1];
+    };
+    // A colleague closed the register and opened the next one meanwhile.
+    mockedApi.getCurrent.mockResolvedValue(
+      currentResponse(openSession({ id: 11, opening_float: asDollars(777) })),
+    );
+    const first = await press(1);
+    await screen.findAllByText("$777.00");
+
+    mockedApi.createMovement.mockRejectedValueOnce(conflict());
+    const second = await press(2);
+    expect(second[1]).toBe(10);
+    expect(second[2].idempotency_key).toBe(first[2].idempotency_key);
+
+    // Refused: it was never recorded, so it belongs to the open session now.
+    await waitFor(() =>
+      expect(mockToastError).toHaveBeenCalledWith("Changed on another device"),
+    );
+    const third = await press(3);
+    expect(third[1]).toBe(11);
+    expect(third[2].idempotency_key).not.toBe(first[2].idempotency_key);
+  });
+
   it("says a retry is safe when a movement gets no answer", async () => {
     setupApi({ currentSession: openSession() });
     mockedApi.createMovement.mockRejectedValue(new Error("Network Error"));

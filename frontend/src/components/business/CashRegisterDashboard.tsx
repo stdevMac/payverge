@@ -590,11 +590,16 @@ export default function CashRegisterDashboard({
     onError: (error) => toastMutationError(error, "errors.openFailed"),
   });
 
-  // The key of the last movement sent and not confirmed. Sending the same
-  // movement again reuses it, so a lost answer never records the money twice.
-  const movementAttemptRef = useRef<{ content: string; key: string } | null>(
-    null,
+  // Movements sent and not confirmed. Pressing the same button again repeats the
+  // request with its key and session, so a lost answer never records the money
+  // twice, even if the register was closed and opened again in between.
+  const movementAttemptsRef = useRef(
+    new Map<string, { key: string; sessionId: number }>(),
   );
+  // Whoever types in the form means a new movement, even an identical one.
+  useEffect(() => {
+    movementAttemptsRef.current.clear();
+  }, [businessId, movementAmount, movementReason, movementNote]);
   const movementMutation = useMutation({
     mutationFn: (movement_type: MovementType) => {
       const amount = parsePositiveMoneyInput(movementAmount, businessCurrency);
@@ -606,23 +611,24 @@ export default function CashRegisterDashboard({
         reason: movementReason.trim(),
         note: movementNote.trim(),
       };
-      const content = JSON.stringify([businessId, session.id, movement]);
-      if (movementAttemptRef.current?.content !== content) {
-        movementAttemptRef.current = { content, key: randomUUID() };
-      }
-      return cashRegisterApi.createMovement(businessId, session.id, {
+      const attempt = movementAttemptsRef.current.get(movement_type) ?? {
+        key: randomUUID(),
+        sessionId: session.id,
+      };
+      movementAttemptsRef.current.set(movement_type, attempt);
+      return cashRegisterApi.createMovement(businessId, attempt.sessionId, {
         ...movement,
-        idempotency_key: movementAttemptRef.current.key,
+        idempotency_key: attempt.key,
       });
     },
     onSuccess: async () => {
-      movementAttemptRef.current = null;
+      movementAttemptsRef.current.clear();
       setMovementAmount("");
       setMovementReason("");
       setMovementNote("");
       await invalidateCaja(currentQuery.data?.session?.id);
     },
-    onError: (error) => {
+    onError: (error, movementType) => {
       // No answer, or only a gateway's: the movement may have been saved.
       // Sending the same one again is safe; an edited one is a new movement.
       const status = getApiErrorStatus(error);
@@ -632,8 +638,9 @@ export default function CashRegisterDashboard({
         void invalidateCaja(currentQuery.data?.session?.id);
         return;
       }
+      // 409: the register closed without this movement, or the key is taken.
+      if (status === 409) movementAttemptsRef.current.delete(movementType);
       if (getApiErrorCode(error) === "IDEMPOTENCY_KEY_REUSED") {
-        movementAttemptRef.current = null;
         toast.error(t("errors.movementFailed"));
         void invalidateCaja(currentQuery.data?.session?.id);
         return;
