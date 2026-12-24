@@ -200,7 +200,7 @@ func UpdateTable(c *gin.Context) {
 	}
 
 	// Update table fields
-	oldName, seatsChanged := table.Name, false
+	oldName, wasActive, seatsChanged := table.Name, table.IsActive, false
 	if req.Name != "" {
 		table.Name = req.Name
 	}
@@ -245,7 +245,7 @@ func UpdateTable(c *gin.Context) {
 
 	table.UpdatedAt = time.Now()
 
-	if err := database.UpdateTableAndLayout(table, table.Name != oldName, seatsChanged); err != nil {
+	if err := database.UpdateTableAndLayout(table, table.Name != oldName, seatsChanged, table.IsActive && !wasActive); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update table"})
 		return
 	}
@@ -371,7 +371,7 @@ func UpdateTableDetails(c *gin.Context) {
 	}
 
 	// Update only the fields explicitly present in the request.
-	oldName, seatsChanged := table.Name, false
+	oldName, wasActive, seatsChanged := table.Name, table.IsActive, false
 	if req.Name != nil && *req.Name != "" {
 		table.Name = *req.Name
 	}
@@ -383,7 +383,7 @@ func UpdateTableDetails(c *gin.Context) {
 	}
 	table.UpdatedAt = time.Now()
 
-	if err := database.UpdateTableAndLayout(table, table.Name != oldName, seatsChanged); err != nil {
+	if err := database.UpdateTableAndLayout(table, table.Name != oldName, seatsChanged, table.IsActive && !wasActive); err != nil {
 		RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not update table")
 		return
 	}

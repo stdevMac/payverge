@@ -37,10 +37,11 @@ func (t *Table) SetSeats(seats int) bool {
 // UpdateTableAndLayout saves the table and copies a changed name or seat count
 // into its floor plan, or the next publish would put the old value back. The
 // draft revision moves, so an editor that is open gets the usual conflict
-// instead of overwriting the change.
-func UpdateTableAndLayout(table *Table, nameChanged, seatsChanged bool) error {
+// instead of overwriting the change. The same goes for a reactivated table:
+// an editor opened before does not show it and would save the plan without it.
+func UpdateTableAndLayout(table *Table, nameChanged, seatsChanged, reactivated bool) error {
 	return db.Transaction(func(tx *gorm.DB) error {
-		if table.SpaceID != nil && (nameChanged || seatsChanged) {
+		if table.SpaceID != nil && (nameChanged || seatsChanged || reactivated) {
 			if err := patchTableInLayoutsTx(tx, table, nameChanged, seatsChanged); err != nil {
 				return err
 			}
@@ -124,6 +125,35 @@ func patchTableInLayout(raw JSONRawMessage, table *Table, nameChanged, seatsChan
 		return nil, false
 	}
 	return patched, true
+}
+
+// ListInactiveTableIDs returns the ids of deactivated and deleted tables.
+func ListInactiveTableIDs(businessID uint) (map[uint]bool, error) {
+	var ids []uint
+	if err := db.Model(&Table{}).Where("business_id = ? AND is_active = ?", businessID, false).
+		Pluck("id", &ids).Error; err != nil {
+		return nil, fmt.Errorf("list inactive tables: %w", err)
+	}
+	out := make(map[uint]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, nil
+}
+
+// LastSpaceLayoutEventAt returns when this action last happened to the floor
+// plan, or the zero time when that was never recorded.
+func LastSpaceLayoutEventAt(businessID, spaceID uint, action string) (time.Time, error) {
+	var events []SpaceLayoutAuditEvent
+	if err := db.Select("created_at").
+		Where("business_id = ? AND space_id = ? AND action = ?", businessID, spaceID, action).
+		Order("id DESC").Limit(1).Find(&events).Error; err != nil {
+		return time.Time{}, fmt.Errorf("last layout event: %w", err)
+	}
+	if len(events) == 0 {
+		return time.Time{}, nil
+	}
+	return events[0].CreatedAt, nil
 }
 
 // GetTablesByIDs returns the tables of a business with these ids, deleted

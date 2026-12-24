@@ -110,9 +110,11 @@ Draft writes and publish use **optimistic concurrency** (`expected_revision`). M
 
 **Publish** materializes candidates into real `tables` rows (QR codes assigned), requires linked IDs, and syncs the name, `capacity` and reservable/combinable/accessible flags onto the relational table row — **in one transaction** with draft rewrite + published layout + position sync (failure rolls back; no half-published success, no orphan tables on CAS conflict). Soft geometry warnings remain non-blocking. Tables of the space that are no longer in the layout leave the space (`space_id` cleared) and show under **Unassigned** with their QR code, bills and reservations intact.
 
-A name or seat change made in Tables is written to the table row and to its entry in the stored draft and published layouts in one transaction; it raises `draft_revision`, so an open editor gets `revision_conflict`. `GET .../layout/draft` leaves out deleted tables and shows the live name and seats where an older draft had fallen behind; it does not save anything.
+A name or seat change made in Tables is written to the table row and to its entry in the stored draft and published layouts in one transaction; it raises `draft_revision`, so an open editor gets `revision_conflict`. `GET .../layout/draft` shows the live name and seats where an older draft had fallen behind; it does not save anything. A name that was changed only in the plan (publishing did not always write it to the table) stays, unless the table row was updated after that plan was published.
 
-**Duplicate** copies the room and detaches its tables (`table_id: 0`, name + " copy"): publishing the copy creates new tables with new QR codes, and the original tables stay where they are.
+**Inactive tables** (deactivated or deleted: both clear `is_active`) stay in the stored draft and published layouts, so a table that is activated again is back at its old place. The layout, list and reorder endpoints leave them out of what they return, and a draft write carries them over from the stored draft. Activating a table raises `draft_revision`.
+
+**Duplicate** copies the room and detaches its tables (`table_id: 0`, name + " copy"): publishing the copy creates new tables with new QR codes, inactive tables are not copied, and the original tables stay where they are.
 
 Safe delete/archive returns `409` with `code: has_dependencies` when open bills or active reservations exist on tables in the space. Tables and QR codes are never hard-deleted; they are unassigned from the space.
 

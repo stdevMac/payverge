@@ -271,3 +271,102 @@ func TestReorderSpacesLeavesArchivedOnesOut(t *testing.T) {
 	require.Len(t, listed, 2)
 	assert.Equal(t, ids[1], listed[0].ID)
 }
+
+func drawnTables(t *testing.T, biz *database.Business, spaceID uint) []spaces.LayoutTable {
+	t.Helper()
+	return layoutTables(t, callSpace(t, biz, GetSpaceLayoutDraft, spaceID, nil, http.StatusOK)["layout"])
+}
+
+func TestReactivatedTableIsBackAtItsPlace(t *testing.T) {
+	for name, publishWhileInactive := range map[string]bool{"activated before publish": false, "activated after publish": true} {
+		t.Run(name, func(t *testing.T) {
+			biz, space, tables := newSpaceTables(t, fmt.Sprintf("season-%v", publishWhileInactive), 2)
+			second := placed(tables[1].ID, "T2", 4)
+			off := false
+			second.XMm, second.Shape, second.IsReservable = 2500, "round", &off
+			putLayout(t, biz, space.ID, placed(tables[0].ID, "T1", 4), second)
+			publishSpace(t, biz, space.ID)
+
+			updateTableDetails(t, biz, tables[1].ID, map[string]any{"is_active": false})
+			require.Len(t, drawnTables(t, biz, space.ID), 1)
+			moved := placed(tables[0].ID, "T1", 4)
+			moved.XMm = 700
+			putLayout(t, biz, space.ID, moved)
+			if publishWhileInactive {
+				publishSpace(t, biz, space.ID)
+			}
+
+			opened := reloadSpace(t, biz, space.ID).DraftRevision
+			updateTableDetails(t, biz, tables[1].ID, map[string]any{"is_active": true})
+			assert.Equal(t, opened+1, reloadSpace(t, biz, space.ID).DraftRevision, "an editor without the table must get a conflict")
+			drawn := drawnTables(t, biz, space.ID)
+			require.Len(t, drawn, 2)
+			assert.Equal(t, 700, drawn[0].XMm)
+			assert.Equal(t, 2500, drawn[1].XMm)
+			putLayout(t, biz, space.ID, drawn...)
+			publishSpace(t, biz, space.ID)
+
+			row := reloadTable(t, tables[1].ID)
+			require.NotNil(t, row.SpaceID)
+			assert.Equal(t, space.ID, *row.SpaceID)
+			assert.Equal(t, 2500, *row.PosXMm)
+			assert.Equal(t, "round", row.Shape)
+			assert.False(t, row.IsReservable)
+
+			// Removing it from the plan still releases it.
+			putLayout(t, biz, space.ID, moved)
+			publishSpace(t, biz, space.ID)
+			assert.Nil(t, reloadTable(t, tables[1].ID).SpaceID)
+		})
+	}
+}
+
+func TestSpaceListAndCopiesLeaveOutInactiveTables(t *testing.T) {
+	biz, space, tables := newSpaceTables(t, "list-deleted", 2)
+	putLayout(t, biz, space.ID, placed(tables[0].ID, "T1", 4), placed(tables[1].ID, "T2", 4))
+	publishSpace(t, biz, space.ID)
+	require.NoError(t, database.DeleteTable(tables[1].ID))
+
+	var listed []database.RestaurantSpace
+	require.NoError(t, json.Unmarshal(callSpace(t, biz, ListSpaces, 0, nil, http.StatusOK)["spaces"], &listed))
+	require.Len(t, listed, 1)
+	assert.Len(t, layoutTables(t, listed[0].DraftLayoutJSON), 1)
+	assert.Len(t, layoutTables(t, listed[0].PublishedLayoutJSON), 1)
+	assert.Len(t, layoutTables(t, callSpace(t, biz, GetSpaceLayoutPublished, space.ID, nil, http.StatusOK)["layout"]), 1)
+
+	var cloneID uint
+	require.NoError(t, json.Unmarshal(callSpace(t, biz, DuplicateSpace, space.ID, map[string]any{"name": "Copy"}, http.StatusCreated)["id"], &cloneID))
+	copied := layoutTables(t, reloadSpace(t, biz, cloneID).DraftLayoutJSON)
+	require.Len(t, copied, 1)
+	assert.Equal(t, "T1 copy", copied[0].Name)
+}
+
+// Version 1.1.0 published a renamed table without writing its name to the row.
+func TestNameChangedOnlyInThePlanSurvivesTheUpgrade(t *testing.T) {
+	biz, space, tables := newSpaceTables(t, "plan-rename", 1)
+	id := tables[0].ID
+	putLayout(t, biz, space.ID, placed(id, "Window 1", 4))
+	publishSpace(t, biz, space.ID)
+	require.NoError(t, database.GetDB().Model(&database.Table{}).Where("id = ?", id).UpdateColumn("name", "T1").Error)
+
+	drawn := drawnTables(t, biz, space.ID)
+	require.Equal(t, "Window 1", drawn[0].Name)
+	putLayout(t, biz, space.ID, drawn...)
+	publishSpace(t, biz, space.ID)
+	assert.Equal(t, "Window 1", reloadTable(t, id).Name)
+}
+
+func TestUnpublishedDraftTakesALaterNameFromTables(t *testing.T) {
+	biz, space, tables := newSpaceTables(t, "old-draft", 2)
+	putLayout(t, biz, space.ID, placed(tables[0].ID, "T1", 4), placed(tables[1].ID, "Typed in the plan", 4))
+	// 1.1.0 changed only the row.
+	require.NoError(t, database.GetDB().Model(&database.Table{}).Where("id = ?", tables[0].ID).Update("name", "Window 1").Error)
+
+	drawn := drawnTables(t, biz, space.ID)
+	require.Len(t, drawn, 2)
+	assert.Equal(t, "Window 1", drawn[0].Name)
+	assert.Equal(t, "Typed in the plan", drawn[1].Name)
+	putLayout(t, biz, space.ID, drawn...)
+	publishSpace(t, biz, space.ID)
+	assert.Equal(t, "Window 1", reloadTable(t, tables[0].ID).Name)
+}
