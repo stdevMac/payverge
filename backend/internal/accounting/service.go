@@ -384,7 +384,7 @@ func (s *Service) resolveCurrency(businessID uint, requested string) string {
 
 	business, err := s.db.GetBusinessByID(businessID)
 	if err == nil {
-		if normalized := normalizeCurrencyCode(business.DefaultCurrency); normalized != "" {
+		if normalized := normalizeCurrencyCode(database.BusinessBillingCurrency(business)); normalized != "" {
 			return normalized
 		}
 	}

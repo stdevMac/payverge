@@ -1736,7 +1736,7 @@ export default function BusinessDashboardPage({
             businessTimezone={finalBusiness.timezone ?? null}
             serviceDayStartMinute={finalBusiness.service_day_start_minute}
             country={finalBusiness.address?.country}
-            currency={finalBusiness.default_currency}
+            currency={billingCurrency(finalBusiness)}
             businessName={finalBusiness.name}
             initialTab={
               accountingSubTab as

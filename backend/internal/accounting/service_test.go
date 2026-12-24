@@ -826,6 +826,17 @@ func TestServiceCreateManualEntry_UsesBusinessDefaultCurrencyWhenOmitted(t *test
 	assert.Equal(t, "EUR", entry.Currency)
 }
 
+// The dashboard labels a venue that only set display_currency with it, so the
+// ledger has to count in it too.
+func TestServiceResolveCurrency_FallsBackToDisplayCurrency(t *testing.T) {
+	db := setupAccountingTestDB(t)
+	business := database.Business{Name: "Display only", DisplayCurrency: "EUR"}
+	require.NoError(t, db.Create(&business).Error)
+	require.NoError(t, db.Model(&business).Update("default_currency", "").Error)
+
+	require.Equal(t, "EUR", NewService(database.GetDBWrapper()).resolveCurrency(business.ID, ""))
+}
+
 func TestServiceCreateManualEntry_FallsBackWhenRequestedCurrencyIsMalformed(t *testing.T) {
 	setupAccountingTestDB(t)
 

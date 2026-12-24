@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/accounting"
+	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/server"
 
 	"github.com/gin-gonic/gin"
@@ -128,10 +129,7 @@ func (h *AccountingHandler) GetUnpaidBills(c *gin.Context) {
 	// The venue currency comes off the business row loadBusiness already
 	// fetched — naming the unit costs no extra query (#900). Bills are priced in
 	// the default currency; display_currency is only what guests are shown.
-	currency := strings.ToUpper(strings.TrimSpace(business.DefaultCurrency))
-	if currency == "" {
-		currency = "USD"
-	}
+	currency := strings.ToUpper(database.BusinessBillingCurrency(business))
 
 	now := time.Now().UTC()
 	out := make([]UnpaidBillRow, 0, len(rows))

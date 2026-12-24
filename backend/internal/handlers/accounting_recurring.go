@@ -213,7 +213,7 @@ func buildTemplateFromRequest(businessID uint, business *database.Business, req 
 	}
 	cur := strings.ToUpper(strings.TrimSpace(req.Currency))
 	if cur == "" && business != nil {
-		cur = strings.ToUpper(strings.TrimSpace(business.DefaultCurrency))
+		cur = strings.ToUpper(database.BusinessBillingCurrency(business))
 	}
 	if cur == "" {
 		cur = "USD"
