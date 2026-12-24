@@ -329,7 +329,7 @@ Full guide: [ai.md](ai.md). Off until a model endpoint is configured.
 | `TELEGRAM_ESCALATION_BOT_TOKEN` | none | | yes | Separate bot that receives platform escalations. |
 | `TELEGRAM_ESCALATION_CHAT_ID` | none | | yes | Chat that receives them. |
 | `WHATSAPP_ENABLED` | `false` | | yes | Turns the WhatsApp channel on. Only in a backend built with `GO_TAGS=whatsapp`; see [whatsapp.md](whatsapp.md). |
-| `WHATSAPP_STORE_NAME` | `payverge_whatsapp_store` | | no | Name of the WhatsApp session store. |
+| `WHATSAPP_STORE_NAME` | none | | no | Leave unset to keep WhatsApp sessions in the Payverge database, or set a Postgres connection string to keep them elsewhere. |
 | `VAPID_PUBLIC_KEY` | none | | yes | Web push public key (`npx web-push generate-vapid-keys`). Also served to the browser. |
 | `VAPID_PRIVATE_KEY` | none | | yes | Web push private key. |
 | `VAPID_SUBJECT` | none | | yes | `mailto:` or `https:` contact for push services. |

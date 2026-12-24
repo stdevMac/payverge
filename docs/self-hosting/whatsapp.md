@@ -171,11 +171,11 @@ WHATSAPP_ENABLED=true
 `docker-compose.yml` forwards `WHATSAPP_ENABLED` to the backend, defaulting
 to `false`. A `workflowcontract` test fails if it stops forwarding it.
 
-Leave `WHATSAPP_STORE_NAME` unset. Despite its name, the backend passes it to
-whatsmeow's `sqlstore.New` as a database connection string. With the default
-value (`payverge_whatsapp_store`) that open fails, and the manager falls back to
-the backend's own Postgres pool. That fallback is the supported setup: session
-data lives in the Payverge database (see [Database](#database)).
+Leave `WHATSAPP_STORE_NAME` unset: session data then lives in the Payverge
+database (see [Database](#database)). To keep it in a separate Postgres
+database, set the variable to that database's connection string
+(`postgres://…` or `host=… dbname=…`). Any other value, such as the old default
+`payverge_whatsapp_store`, means the Payverge database.
 
 Next, open **Business → AI Waiter → Overview**. The WhatsApp channel card shows
 a **Connect WhatsApp** button. Connecting, disconnecting and reading the
@@ -235,8 +235,10 @@ Viewers who only have `settings:read` see the channel status but no QR code.
 
 `whatsapp_business_devices` is part of the genesis baseline (every build, empty
 by default). The `whatsmeow_*` session tables are not in the schema at all.
-They are created at runtime by whatsmeow's sqlstore on first start of a build
-compiled with `-tags whatsapp`.
+whatsmeow owns them: a build compiled with `-tags whatsapp` creates and upgrades
+them each time it starts with `WHATSAPP_ENABLED=true`. If that fails, the backend
+logs `Failed to initialize WhatsApp manager: create whatsapp session tables: …`
+and runs without the channel.
 
 Once a device is paired, these tables hold Signal-protocol identity and session
 keys. Treat database dumps and backups from a WhatsApp-enabled instance as

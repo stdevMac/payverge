@@ -4,6 +4,7 @@ package services
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log"
@@ -167,6 +168,33 @@ func (wm *WhatsAppManager) Stop() {
 	waitGroupBounded(&wg, whatsAppConnectTimeout+time.Second)
 }
 
+// whatsAppStoreUpgradeTimeout bounds the whatsmeow table creation at startup.
+const whatsAppStoreUpgradeTimeout = time.Minute
+
+// openWhatsAppStore opens whatsmeow's session store and creates or upgrades its
+// whatsmeow_* tables, which the library owns and versions itself. They live in
+// the Payverge database unless storeName is a Postgres connection string.
+// Any other name means the Payverge database.
+func openWhatsAppStore(sqlDB *sql.DB, storeName string) (*sqlstore.Container, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), whatsAppStoreUpgradeTimeout)
+	defer cancel()
+
+	storeLog := waLog.Stdout("database", "INFO", true)
+	if strings.Contains(storeName, "=") || strings.Contains(storeName, "://") {
+		container, err := sqlstore.New(ctx, "postgres", storeName, storeLog)
+		if err != nil {
+			return nil, fmt.Errorf("open WHATSAPP_STORE_NAME session store: %w", err)
+		}
+		return container, nil
+	}
+	// NewWithDB does not create the tables; Upgrade does.
+	container := sqlstore.NewWithDB(sqlDB, "postgres", storeLog)
+	if err := container.Upgrade(ctx); err != nil {
+		return nil, fmt.Errorf("create whatsapp session tables: %w", err)
+	}
+	return container, nil
+}
+
 func NewWhatsAppManager(db *database.DB, aiService *AIService) (*WhatsAppManager, error) {
 	// Initialize SQL store
 	sqlDB, err := db.GetDB().DB()
@@ -174,28 +202,9 @@ func NewWhatsAppManager(db *database.DB, aiService *AIService) (*WhatsAppManager
 		return nil, fmt.Errorf("failed to get sql db: %w", err)
 	}
 
-	// Create container for session storage
-	// Using "postgres" as the dialect. The store name is configurable via
-	// WHATSAPP_STORE_NAME (B14); the default keeps existing deployments intact.
-	storeName := os.Getenv("WHATSAPP_STORE_NAME")
-	if storeName == "" {
-		storeName = "payverge_whatsapp_store"
-	}
-	container, err := sqlstore.New(context.Background(), "postgres", storeName, waLog.Stdout("database", "DEBUG", true))
+	container, err := openWhatsAppStore(sqlDB, os.Getenv("WHATSAPP_STORE_NAME"))
 	if err != nil {
-		// Provide a fallback if direct container creation fails (e.g. if we need to pass the *sql.DB directly)
-		// Note: The library usually expects a connection string or pre-configured logic.
-		// Since we have an existing *sql.DB, we might need a custom wrapper or just use the dsn style if possible.
-		// But `sqlstore.New` connects internally. Let's try to pass the existing connection if the library allows,
-		// otherwise we have to share the DSN. GORM DSN is likely what we want.
-		// For now, let's assume standard New works, but if we need to reuse the connection object, we might need to look at `sqlstore.NewWithDB`.
-		// Let's assume NewWithDB exists or we can inject it. If not, we fall back to generic New.
-		// Actually, standard whatsmeow sqlstore.New takes a DSN. We don't want to open a second pool if possible,
-		// but simple logic suggests using the same DSN string is safest.
-		// However, to keep it simple and safe within this file without knowing the DSN string (struct has it),
-		// let's try to assume we can get the DSN or we use a wrapper.
-		// Actually, `sqlstore.NewWithDB` is available in newer versions.
-		container = sqlstore.NewWithDB(sqlDB, "postgres", waLog.Stdout("database", "INFO", true))
+		return nil, err
 	}
 
 	manager := &WhatsAppManager{
