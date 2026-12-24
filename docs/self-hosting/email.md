@@ -15,7 +15,7 @@ Postmark.
 |---|---|
 | Try Payverge, no mail delivery | nothing |
 | Deliver through your own mailbox or relay | `EMAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` |
-| Deliver through Resend | `RESEND_API_KEY` (or `EMAIL_PROVIDER=resend` with `EMAIL_API_KEY`), `FROM_EMAIL`, `FROM_EMAIL_UPDATES` |
+| Deliver through Resend | every variable of the [Resend recipe](#resend); production refuses to start when one is missing |
 | Deliver through Postmark | `EMAIL_PROVIDER=postmark`, `EMAIL_API_KEY`, `FROM_EMAIL`, `FROM_EMAIL_UPDATES` |
 
 After changing these values, restart the backend (`docker compose up -d backend`).
@@ -31,8 +31,8 @@ Email provider: smtp (EMAIL_VERIFICATION=required)
 |---|---|---|---|
 | `log` | no | nothing | not applicable |
 | `smtp` | yes | `SMTP_HOST` (plus credentials for most relays) | bounces go to the sender mailbox; see [Bounces and suppression](#bounces-and-suppression) |
-| `resend` | yes | `EMAIL_API_KEY` or `RESEND_API_KEY` | webhook at `/api/v1/webhooks/email/resend` |
-| `postmark` | yes | `EMAIL_API_KEY` | none |
+| `resend` | yes | `RESEND_API_KEY` (or `EMAIL_API_KEY`), both sender addresses, the webhook secret and the domain settings: see [Resend](#resend) | webhook at `/api/v1/webhooks/email/resend` |
+| `postmark` | yes | `EMAIL_API_KEY`, `FROM_EMAIL`, `FROM_EMAIL_UPDATES` | none |
 
 ### How the provider is chosen
 
@@ -414,7 +414,23 @@ RESEND_API_KEY=re_...
 RESEND_WEBHOOK_SECRET=whsec_...
 FROM_EMAIL=noreply@your-domain.com
 FROM_EMAIL_UPDATES=updates@your-domain.com
+EMAIL_ALLOWED_FROM_DOMAINS=your-domain.com
+EMAIL_SPF_DOMAIN=send.your-domain.com
+EMAIL_DKIM_DOMAIN=your-domain.com
+EMAIL_RETURN_PATH_DOMAIN=send.your-domain.com
+EMAIL_DMARC_POLICY=quarantine
 ```
+
+In production all of them are required, and the backend does not start until
+they are right:
+
+- Both sender addresses use a domain listed in `EMAIL_ALLOWED_FROM_DOMAINS`.
+- The SPF, DKIM and return-path domains are the ones Resend shows for your
+  verified domain. Each is an allowed domain or a subdomain of one.
+- `EMAIL_DMARC_POLICY` is `quarantine` or `reject`, the `p=` value of your
+  domain's DMARC record.
+- `RESEND_WEBHOOK_SECRET` is the `whsec_` secret Resend shows for the webhook
+  below, so add the webhook first.
 
 In the Resend dashboard, add a webhook pointing to
 `https://<your API host>/api/v1/webhooks/email/resend`. Subscribe it to the

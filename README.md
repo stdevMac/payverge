@@ -209,8 +209,9 @@ topic pages in [docs/self-hosting/](docs/self-hosting/):
 [admin and signups](docs/self-hosting/admin.md),
 [storage](docs/self-hosting/storage.md),
 [email](docs/self-hosting/email.md) (`EMAIL_PROVIDER` is `log`, `smtp`,
-`resend` or `postmark`; Resend uses `EMAIL_API_KEY` and
-`RESEND_WEBHOOK_SECRET`),
+`resend` or `postmark`; Resend needs `EMAIL_API_KEY`,
+`RESEND_WEBHOOK_SECRET` and every other setting in its
+[recipe](docs/self-hosting/email.md#resend)),
 [AI providers](docs/self-hosting/ai.md),
 [frontend runtime config](docs/self-hosting/frontend-config.md),
 [WhatsApp](docs/self-hosting/whatsapp.md).

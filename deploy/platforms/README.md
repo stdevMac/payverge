@@ -43,7 +43,9 @@ how client IPs are trusted.
    `http://<id>.<ip>.sslip.io`, and the backend refuses to start on a
    non-loopback http `PUBLIC_URL` (preflight `public_url.insecure`).
    If you set `EMAIL_PROVIDER`, also set `FROM_EMAIL` and `FROM_EMAIL_UPDATES`
-   (and for `resend`: `RESEND_API_KEY`, `EMAIL_ALLOWED_FROM_DOMAINS`);
+   (and for `resend`: `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`,
+   `EMAIL_ALLOWED_FROM_DOMAINS`, `EMAIL_SPF_DOMAIN`, `EMAIL_DKIM_DOMAIN`,
+   `EMAIL_RETURN_PATH_DOMAIN`, `EMAIL_DMARC_POLICY`);
    preflight refuses to start without them.
 4. Deploy. Sign in with `ADMIN_EMAIL` and the generated
    `SERVICE_PASSWORD_ADMIN` (shown in Environment Variables).

@@ -490,10 +490,29 @@ The backend must be the version in the set's `MANIFEST`, or newer.
 
 ### Moving to a new server
 
-1. On the new server, install the same version with `--no-start`, then
+The site is offline from step 1 until DNS points at the new server, so pick a
+quiet hour and lower the DNS record's TTL the day before. Install on the new
+server (step 2) ahead of time if you can.
+
+1. On the **old** server, stop the apps, take a fresh set, then stop the rest:
+
+   ```sh
+   docker compose stop backend frontend           # also minio, if you use it
+   docker compose run --rm backup once            # must print "set complete"
+   docker compose --profile '*' stop              # keeps all data
+   ```
+
+   Do not copy last night's set instead: every order, payment and booking made
+   after a set stays behind, and two servers cannot be merged later. If the
+   backup fails, fix that first, or run `docker compose up -d` to go back. Once
+   the new server is in use, do not run `docker compose up -d` on the old one:
+   it would take orders and email guests from old data.
+2. On the new server, install the same version with `--no-start`, then
    replace the new `.env` with your saved one.
-2. Copy the backup set into `backups/daily/` there.
-3. Start only the database, restore, then start everything:
+3. Copy the old server's whole `backups/` directory there, with the set you just
+   took. With `RCLONE_MODE=sync`, sets missing on the new server are deleted
+   from the off-site copy too.
+4. Start only the database, restore, then start everything:
 
    ```sh
    docker compose up -d postgres
@@ -501,7 +520,8 @@ The backend must be the version in the set's `MANIFEST`, or newer.
    docker compose up -d
    ```
 
-4. Point DNS at the new server.
+5. Point DNS at the new server. Keep the old server, stopped, until you have
+   checked the latest orders and payments on the new one.
 
 If the new server also gets a new domain, see [Changing the domain](#changing-the-domain).
 
@@ -527,6 +547,10 @@ RCLONE_REMOTE=offsite:payverge-backups
 # copy (default) keeps sets that were pruned here; sync mirrors the pruning.
 RCLONE_MODE=copy
 ```
+
+A set that is still being written is not uploaded. Releases up to 1.1.0 did
+upload it: you can delete any `.partial-*` directory at the remote (neither mode
+removes them).
 
 `rclone/rclone.conf` holds the remote's credentials; keep it mode 600. Use a
 remote that encrypts (rclone `crypt`) if the destination is not yours.

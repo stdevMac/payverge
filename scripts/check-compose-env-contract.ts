@@ -90,7 +90,7 @@ export function composeFiles(root: string = REPO_ROOT): string[] {
  * leaves out on purpose: it sets its own database, domain and storage.
  */
 const PLATFORM_SHARED_NAMES =
-  /^(PAYMENT_PROVIDER|STRIPE|MERCADOPAGO|GOOGLE|TELEGRAM|METRICS)_/;
+  /^(PAYMENT_PROVIDER|STRIPE|MERCADOPAGO|GOOGLE|TELEGRAM|METRICS|FROM_EMAIL|SMTP|RESEND|EMAIL(?!_TENANT))(_|$)/;
 
 type YamlLoadFn = (input: string) => unknown;
 

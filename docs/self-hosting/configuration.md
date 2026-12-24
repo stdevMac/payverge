@@ -81,7 +81,7 @@ missing every stored provider credential. See [backups.md](backups.md).
 | `APP_DOMAIN` | none | | set from `DOMAIN` | One more host added to the default redirect allow-list (only when `ALLOWED_REDIRECT_DOMAINS` is unset). |
 | `ALLOWED_ORIGINS` | `PUBLIC_URL` only | | yes | Extra comma-separated CORS and SIWE origins (another frontend host, a staging domain). |
 | `ALLOWED_REDIRECT_DOMAINS` | the `PUBLIC_URL` host plus `APP_DOMAIN` | | yes | Comma-separated hosts the backend may redirect to after OAuth and payment returns. No automatic `www.` twin: list it if you serve both. |
-| `COOKIE_DOMAIN` | host-only cookies | | yes | Set a parent domain (`example.com`) to share the session cookie across subdomains. Leave empty for a single host. |
+| `COOKIE_DOMAIN` | host-only cookies | | yes | Leave empty (recommended): the cookie then belongs to the one host. Otherwise one concrete host such as `pos.example.com`. Production refuses to start with a parent domain (`example.com` or `.example.com`). |
 | `PRIMARY_VENUE` | none | | yes | Numeric id, storefront slug (`custom_url`) or `business_id` slug of the venue served at `/`, tried in that order. The storefront slug ignores case; the `business_id` must match exactly. Unset: `/` serves the only published venue, a directory when there are several, or redirects to `/dashboard` when there are none. An unknown value logs a warning and falls back to that rule. It does not skip the operator venue picker: an owner with several venues still chooses one at `/dashboard`. Changes reach `/` within about 90 seconds (the home answer is cached). See [api/home.md](../api/home.md). |
 
 ## Edge, TLS and proxy trust
@@ -183,16 +183,16 @@ its recipient, links or codes.
 | `SMTP_FROM` | `FROM_EMAIL` | | yes | Envelope and header sender for SMTP. |
 | `SMTP_TLS` | `auto` | | yes | `auto` (STARTTLS when offered, implicit TLS on 465), `starttls`, `tls` or `none`. |
 | `RESEND_API_KEY` | none | resend | yes | Resend API key. |
-| `RESEND_WEBHOOK_SECRET` | none | | yes | Verifies Resend bounce and complaint webhooks. |
-| `EMAIL_API_KEY` | none | | yes | Provider API key for `postmark` (and a fallback for `resend`). |
-| `FROM_EMAIL` | none | | yes | Sender for transactional mail. |
-| `FROM_EMAIL_UPDATES` | `FROM_EMAIL` | | yes | Sender for product updates and digests. |
+| `RESEND_WEBHOOK_SECRET` | none | resend | yes | Verifies Resend bounce and complaint webhooks (`whsec_...`). |
+| `EMAIL_API_KEY` | none | postmark | yes | Provider API key for `postmark` (and a fallback for `resend`). |
+| `FROM_EMAIL` | none | resend, postmark | yes | Sender for transactional mail. |
+| `FROM_EMAIL_UPDATES` | `FROM_EMAIL`; none with `resend` or `postmark` | resend, postmark | yes | Sender for product updates and digests. |
 | `EMAIL_REPLY_TO` | none | | yes | `Reply-To` on outgoing mail. |
-| `EMAIL_ALLOWED_FROM_DOMAINS` | the `FROM_EMAIL` domain | | yes | Comma-separated domains a sender address may use. The production preflight rejects senders outside it. |
-| `EMAIL_SPF_DOMAIN` | none | | yes | Domain the production preflight checks for SPF. |
-| `EMAIL_DKIM_DOMAIN` | none | | yes | Domain the preflight checks for DKIM. |
-| `EMAIL_RETURN_PATH_DOMAIN` | none | | yes | Bounce domain the preflight checks. |
-| `EMAIL_DMARC_POLICY` | none | | yes | Expected DMARC policy (`quarantine`, `reject`). |
+| `EMAIL_ALLOWED_FROM_DOMAINS` | none | resend | yes | Comma-separated domains a sender address may use. With `resend` the production preflight rejects senders outside it. |
+| `EMAIL_SPF_DOMAIN` | none | resend | yes | Your SPF domain: an allowed sender domain or a subdomain of one. |
+| `EMAIL_DKIM_DOMAIN` | none | resend | yes | Your DKIM domain, same rule. |
+| `EMAIL_RETURN_PATH_DOMAIN` | none | resend | yes | Your bounce domain, same rule. |
+| `EMAIL_DMARC_POLICY` | none | resend | yes | Your DMARC policy: `quarantine` or `reject`. |
 | `EMAIL_OUTBOX_ENABLED` | `true` | | no | `false` sends synchronously instead of through the retrying outbox. |
 | `EMAIL_OUTBOX_TTL_HOURS` | `24` | | no | How long a message is retried while the mail server is unreachable or answers with a temporary error. A message that expires sooner (a code, a link, a reservation reminder) is retried only until then. |
 | `EMAIL_OUTBOX_RETENTION_DAYS` | `14` | | no | How long sent and dead outbox rows are kept. |
@@ -264,9 +264,9 @@ platform-level values. Guide: [payments.md](payments.md).
 
 | Variable | Default | Req. | Compose | Effect |
 |---|---|---|---|---|
-| `RPC_URL` | `https://mainnet.base.org` | | via flag | Backend RPC for verifying USDC transfers. Use a private RPC for volume. |
+| `RPC_URL` | `https://mainnet.base.org` | | via flag | Backend RPC for verifying USDC transfers. Use a private RPC for volume. Production accepts only Base mainnet: with a testnet RPC the backend stops at startup. |
 | `PUBLIC_RPC_URL` | public Base RPC | | yes (frontend) | RPC the browser uses. Never put a keyed RPC here. |
-| `NETWORK` | `base` | | yes (frontend) | `base` or `baseSepolia` for the wallet UI. Any other value falls back to `baseSepolia`. |
+| `NETWORK` | `base` | | yes (frontend) | `base` or `baseSepolia` for the wallet UI. Any other value falls back to `baseSepolia`. Keep `base` in production; `baseSepolia` is for the development stack. |
 | `USDC_MIN_CONFIRMATIONS` | `3` | | yes | Blocks a transfer needs before it counts as paid. |
 | `CRYPTO_REFUND_WORKER_CONCURRENCY` | built-in | | no | Parallel refund jobs. |
 | `CRYPTO_REFUND_WORKER_INTERVAL_SEC` | built-in | | no | Refund worker poll interval. |

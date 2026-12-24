@@ -411,13 +411,6 @@ if [[ $mode == check ]]; then
 	exit 0
 fi
 
-if [[ $mode == maintenance ]]; then
-	edge=0
-	rm -f "$maintenance_file"
-	log "maintenance: the edge (caddy) stays stopped until demo/reset-demo.sh --snapshot"
-	dc stop caddy >/dev/null 2>&1 || die 1 "could not stop caddy; nothing was changed"
-fi
-
 started=$SECONDS
 
 # --- 2. restore into a scratch database (the demo keeps serving) ---------------
@@ -463,6 +456,18 @@ SQL
 	fi
 	die 2 "reset failed ($reason) AND the rollback did not come back healthy; the demo may be down. Previous database: $db_name or $db_prev; check 'docker compose ps' and logs"
 }
+
+if [[ $mode == maintenance ]]; then
+	# Only now: a failed restore above must leave the site online.
+	log "maintenance: the edge (caddy) stays stopped until demo/reset-demo.sh --snapshot"
+	dc stop caddy >/dev/null 2>&1 || {
+		printf 'DROP DATABASE IF EXISTS "%s" WITH (FORCE);\n' "$db_new" | psql_admin || true
+		start_apps || true
+		die 1 "could not stop caddy; nothing was swapped"
+	}
+	edge=0
+	rm -f "$maintenance_file"
+fi
 
 log "stopping backend and frontend"
 dc stop backend frontend >/dev/null 2>&1 || {
