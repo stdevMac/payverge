@@ -78,7 +78,10 @@ PAYMENT_PROVIDER_PAYPAL_ENABLED=true
 Turn a provider on only after you have tested it end to end in that
 provider's own sandbox (Stripe test mode, PayPal sandbox) with your own test
 merchant account: connect a restaurant, take a payment, refund it, and check
-the webhook arrives. The tests in this repository do not replace that check.
+the webhook arrives. Do this on a separate test instance that does not run in
+production mode. A production server refuses Stripe test keys (`sk_test_`,
+`rk_test_`, `pk_test_`) and PayPal sandbox accounts, because a test card would
+settle a real bill. The tests in this repository do not replace that check.
 
 How the switch behaves (source: `PaymentProviderStartsEnabled` in
 `backend/internal/plugins/payment_contract.go`):
@@ -90,9 +93,9 @@ How the switch behaves (source: `PaymentProviderStartsEnabled` in
 | anything else, e.g. `false` | off | off (kill switch) |
 
 While a provider is off, the boot-time registry sync marks it inactive in the
-plugin catalog, so it is not offered to restaurants. Status reconciliation of
-payments that had already started is exempt from the switch, so turning a
-provider off does not hide money already in flight. A change takes effect on the next
+plugin catalog, so it is not offered to restaurants. Payments that had already
+started are exempt from the switch: their webhooks, refunds and status checks
+keep working, also when a restaurant turns the provider off itself. A change takes effect on the next
 backend restart (`docker compose up -d`). A platform admin who has
 overridden a plugin's active flag in the admin dashboard keeps that override;
 the boot-time sync does not change it.
@@ -111,7 +114,9 @@ Two ways for a restaurant to connect:
 - **Manual keys.** The restaurant pastes its own secret key and the signing
   secret of a webhook endpoint it created in its own Stripe dashboard,
   pointing at `https://pay.example.com/api/v1/webhooks/stripe`. No instance
-  configuration is needed.
+  configuration is needed. When a restaurant changes both its secret key and
+  its publishable key, the saved webhook secret of the old account is dropped
+  and the new one must be entered.
 - **Connect (OAuth).** The "Connect Stripe" button needs a Stripe Connect
   platform account of yours:
   1. In Stripe, enable Connect (Standard accounts) and add
@@ -138,7 +143,9 @@ environment (sandbox or live) in use:
 1. Copy the app's client ID and client secret.
 2. Add a webhook pointing at
    `https://pay.example.com/api/v1/webhooks/paypal`, subscribed to the
-   `Checkout order` and `Payment capture` events.
+   `Checkout order` and `Payment capture` events and to
+   `Customer dispute created`. Without that last one Payverge cannot tell staff
+   about a dispute.
 3. Copy the webhook ID PayPal shows for it.
 
 Enter all three in the restaurant's PayPal settings. Events are checked against
@@ -149,7 +156,8 @@ see `PRODUCT_NAME`.
 ## MercadoPago
 
 - **Manual.** The restaurant pastes its access token and the webhook secret
-  from its MercadoPago application.
+  from its MercadoPago application. When it changes both its access token and
+  its public key, it must enter the webhook secret of the new account too.
 - **OAuth.** For the "Connect MercadoPago" button, create a MercadoPago
   application of yours with the redirect URI
   `https://pay.example.com/api/v1/mercadopago/oauth/callback` and the webhook

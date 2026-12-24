@@ -91,7 +91,7 @@ func (pp *PayPalPlugin) GetConfigSchema() string {
 				"title": "Environment",
 				"description": "PayPal environment (sandbox or live)",
 				"enum": ["sandbox", "live"],
-				"default": "sandbox"
+				"default": "live"
 			},
 			"webhook_id": {
 				"type": "string",
@@ -180,10 +180,24 @@ func (pp *PayPalPlugin) Initialize(businessID uint, config map[string]interface{
 		return fmt.Errorf("paypal plugin initialization failed: environment is required (sandbox or live)")
 	}
 
+	if err := refusePayPalSandboxInProduction(environment); err != nil {
+		return err
+	}
+
 	if err := pp.testPayPalConnection(clientID, clientSecret, environment); err != nil {
 		return fmt.Errorf("paypal API connection test failed: %v", err)
 	}
 
+	return nil
+}
+
+// refusePayPalSandboxInProduction blocks saving a sandbox account and charging
+// through one on a live server: a guest could settle a real bill with play money.
+// Refunds, webhooks and reconciliation of older sandbox payments do not call it.
+func refusePayPalSandboxInProduction(environment string) error {
+	if appconfig.IsProductionMode(false) && environment != "live" {
+		return errors.New("PayPal sandbox is not allowed in production; set the environment to live and use your live PayPal credentials")
+	}
 	return nil
 }
 
@@ -210,7 +224,7 @@ func (pp *PayPalPlugin) RefundPayment(businessID uint, paymentID string, amount 
 		return errors.New("paypal refund amount cannot be negative")
 	}
 
-	config, err := pp.getConfig(businessID)
+	config, err := pp.getExistingPaymentConfig(businessID)
 	if err != nil {
 		return fmt.Errorf("failed to get PayPal config: %w", err)
 	}
@@ -254,7 +268,7 @@ func (pp *PayPalPlugin) RefundPayment(businessID uint, paymentID string, amount 
 // GetPaymentStatus gets the status of a payment from PayPal
 func (pp *PayPalPlugin) GetPaymentStatus(businessID uint, paymentID string) (string, error) {
 	// Get PayPal configuration
-	config, err := pp.pluginService.GetPluginConfig(businessID, "paypal")
+	config, err := pp.pluginService.GetPluginConfigForExistingPayment(businessID, "paypal")
 	if err != nil {
 		return "", fmt.Errorf("failed to get paypal config: %v", err)
 	}
@@ -361,13 +375,25 @@ func (pp *PayPalPlugin) getPayPalOrderStatus(clientID, clientSecret, environment
 	return status, nil
 }
 
-// Helper method to get PayPal configuration for a business
+// getConfig returns the PayPal configuration for a new charge. It fails when
+// PayPal is turned off for the business or the platform.
 func (pp *PayPalPlugin) getConfig(businessID uint) (*PayPalConfig, error) {
 	if pp == nil || pp.pluginService == nil {
 		return nil, errors.New("paypal plugin service not configured")
 	}
+	return paypalConfigFromStored(pp.pluginService.GetPluginConfig(businessID, "paypal"))
+}
 
-	config, err := pp.pluginService.GetPluginConfig(businessID, "paypal")
+// getExistingPaymentConfig is getConfig for an order that was already started or
+// captured, which stays reachable after PayPal is turned off.
+func (pp *PayPalPlugin) getExistingPaymentConfig(businessID uint) (*PayPalConfig, error) {
+	if pp == nil || pp.pluginService == nil {
+		return nil, errors.New("paypal plugin service not configured")
+	}
+	return paypalConfigFromStored(pp.pluginService.GetPluginConfigForExistingPayment(businessID, "paypal"))
+}
+
+func paypalConfigFromStored(config map[string]interface{}, err error) (*PayPalConfig, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to get PayPal config: %w", err)
 	}
@@ -493,6 +519,9 @@ func paypalCallbackBaseURL() string {
 	return strings.TrimRight(strings.TrimSpace(callbackBaseURL()), "/")
 }
 
+// paypalRawBody is a request body that is already JSON and is sent as it is.
+type paypalRawBody []byte
+
 // Helper method to make PayPal API calls
 func (pp *PayPalPlugin) makePayPalAPICall(ctx context.Context, method, endpoint string, payload interface{}, config *PayPalConfig) (map[string]interface{}, error) {
 	return pp.makePayPalAPICallWithRequestID(ctx, method, endpoint, payload, config, "")
@@ -509,7 +538,9 @@ func (pp *PayPalPlugin) makePayPalAPICallWithRequestID(ctx context.Context, meth
 
 	// Prepare request
 	var reqBody io.Reader
-	if payload != nil {
+	if raw, ok := payload.(paypalRawBody); ok {
+		reqBody = bytes.NewReader(raw)
+	} else if payload != nil {
 		jsonData, err := json.Marshal(payload)
 		if err != nil {
 			return nil, fmt.Errorf("failed to marshal payload: %w", err)
@@ -708,6 +739,9 @@ func (pp *PayPalPlugin) CreateBillPayment(businessID uint, billID uint, amount i
 	if err != nil {
 		return nil, fmt.Errorf("failed to get PayPal config: %w", err)
 	}
+	if err := refusePayPalSandboxInProduction(config.Environment); err != nil {
+		return nil, err
+	}
 
 	// Render the amount in the currency's major units with its expected
 	// decimal places ("1000" for JPY, "10.00" for USD); a hardcoded %.2f is
@@ -809,7 +843,7 @@ func (pp *PayPalPlugin) HandleWebhook(businessID uint, payload []byte, headers m
 
 	switch eventType {
 	case "CHECKOUT.ORDER.APPROVED":
-		config, err := pp.getConfig(businessID)
+		config, err := pp.getExistingPaymentConfig(businessID)
 		if err != nil {
 			return &plugins.WebhookResponse{
 				Success: false,
@@ -824,7 +858,7 @@ func (pp *PayPalPlugin) HandleWebhook(businessID uint, payload []byte, headers m
 	case "PAYMENT.CAPTURE.REFUNDED":
 		return pp.handlePaymentRefunded(businessID, webhookData)
 	case "PAYMENT.CAPTURE.REVERSED":
-		return pp.handlePaymentLifecycle(webhookData, "reversed", "Payment reversed")
+		return pp.handlePaymentReversed(webhookData)
 	case "CUSTOMER.DISPUTE.CREATED":
 		return pp.handlePayPalDispute(webhookData)
 	case "CHECKOUT.ORDER.VOIDED":
@@ -860,9 +894,8 @@ func (pp *PayPalPlugin) VerifyWebhookRequest(request plugins.WebhookVerification
 		return errors.New("PayPal webhook_id not configured")
 	}
 
-	var webhookEvent map[string]interface{}
-	if err := json.Unmarshal(request.Payload, &webhookEvent); err != nil {
-		return fmt.Errorf("invalid PayPal webhook payload: %w", err)
+	if !json.Valid(request.Payload) || !bytes.HasPrefix(bytes.TrimSpace(request.Payload), []byte("{")) {
+		return errors.New("invalid PayPal webhook payload")
 	}
 
 	transmissionID := paypalHeader(request.Headers, "PayPal-Transmission-Id")
@@ -881,14 +914,16 @@ func (pp *PayPalPlugin) VerifyWebhookRequest(request plugins.WebhookVerification
 		if webhookID == "" {
 			continue
 		}
-		verifyRequest := map[string]interface{}{
+		verifyRequest, err := paypalVerificationBody(map[string]string{
 			"auth_algo":         authAlgo,
 			"cert_url":          certURL,
 			"transmission_id":   transmissionID,
 			"transmission_sig":  transmissionSig,
 			"transmission_time": transmissionTime,
 			"webhook_id":        webhookID,
-			"webhook_event":     webhookEvent,
+		}, request.Payload)
+		if err != nil {
+			return err
 		}
 		verifyResponse, verifyErr := pp.makePayPalAPICall(context.Background(), http.MethodPost, "/v1/notifications/verify-webhook-signature", verifyRequest, config)
 		if verifyErr != nil {
@@ -904,6 +939,21 @@ func (pp *PayPalPlugin) VerifyWebhookRequest(request plugins.WebhookVerification
 		return lastErr
 	}
 	return fmt.Errorf("PayPal webhook verification failed: %s", lastStatus)
+}
+
+// paypalVerificationBody appends the received event, byte for byte, to the
+// verification fields. PayPal signs the bytes it sent, and json.Marshal would
+// compact and escape even a json.RawMessage.
+func paypalVerificationBody(fields map[string]string, event []byte) (paypalRawBody, error) {
+	encoded, err := json.Marshal(fields)
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode PayPal verification request: %w", err)
+	}
+	body := make([]byte, 0, len(encoded)+len(event)+20)
+	body = append(body, encoded[:len(encoded)-1]...)
+	body = append(body, `,"webhook_event":`...)
+	body = append(body, event...)
+	return append(body, '}'), nil
 }
 
 // Helper method to handle payment completed webhook
@@ -966,7 +1016,7 @@ func (pp *PayPalPlugin) ReconcilePayment(businessID uint, billID uint, trackerID
 	if trackerID == "" {
 		return nil, errors.New("PayPal order ID is required")
 	}
-	config, err := pp.getConfig(businessID)
+	config, err := pp.getExistingPaymentConfig(businessID)
 	if err != nil {
 		return nil, err
 	}
@@ -985,7 +1035,7 @@ func (pp *PayPalPlugin) ReconcilePayment(businessID uint, billID uint, trackerID
 		if captureErr != nil {
 			return nil, captureErr
 		}
-		return paypalCaptureWebhookResponse(capture, paypalCaptureStatus(capture, ""))
+		return paypalStoredCaptureResponse(capture, "")
 	}
 	if err != nil {
 		return nil, err
@@ -1015,7 +1065,7 @@ func (pp *PayPalPlugin) CapturePaymentReturn(businessID uint, billID uint, payme
 			Message: "Missing PayPal order ID",
 		}, nil
 	}
-	config, err := pp.getConfig(businessID)
+	config, err := pp.getExistingPaymentConfig(businessID)
 	if err != nil {
 		return nil, err
 	}
@@ -1086,8 +1136,51 @@ func (pp *PayPalPlugin) handlePaymentRefunded(businessID uint, webhookData map[s
 	}
 	response.PaymentID = captureID
 	response.TransactionID = refundID
+	response.RefundedCumulativeCents = paypalTotalRefundedCents(resource)
 	response.Message = "Payment refunded"
 	return response, nil
+}
+
+// handlePaymentReversed books money PayPal took back, for example after a lost
+// dispute. The event carries a refund object that links to the capture, and it
+// may cover only part of it.
+func (pp *PayPalPlugin) handlePaymentReversed(webhookData map[string]interface{}) (*plugins.WebhookResponse, error) {
+	response, err := pp.handlePaymentLifecycle(webhookData, "reversed", "Payment reversed")
+	if err != nil || !response.Success {
+		return response, err
+	}
+	resource, _ := webhookData["resource"].(map[string]interface{})
+	response.TransactionID = strings.TrimSpace(stringFromPayPalAny(resource["id"]))
+	captureID := paypalLinkedCaptureID(resource)
+	if captureID == "" || captureID == response.TransactionID {
+		return response, nil // the resource is the capture itself: all of it is gone
+	}
+	response.PaymentID = captureID
+	amount, _ := resource["amount"].(map[string]interface{})
+	if cents, ok := paypalMoneyCents(amount); ok {
+		response.RefundedAmountCents = &cents
+	}
+	response.RefundedCumulativeCents = paypalTotalRefundedCents(resource)
+	return response, nil
+}
+
+// paypalTotalRefundedCents returns what PayPal has returned of the capture so
+// far, this refund included, or nil when the refund object does not say or gives
+// a total smaller than the refund itself.
+func paypalTotalRefundedCents(resource map[string]interface{}) *int64 {
+	breakdown, _ := resource["seller_payable_breakdown"].(map[string]interface{})
+	total, _ := breakdown["total_refunded_amount"].(map[string]interface{})
+	cents, ok := paypalMoneyCents(total)
+	amount, _ := resource["amount"].(map[string]interface{})
+	if refund, _ := paypalMoneyCents(amount); !ok || cents < refund {
+		return nil
+	}
+	return &cents
+}
+
+func paypalMoneyCents(amount map[string]interface{}) (int64, bool) {
+	cents, err := paypalAmountStringToCents(stringFromPayPalAny(amount["value"]))
+	return cents, err == nil && cents > 0
 }
 
 func (pp *PayPalPlugin) handlePaymentLifecycle(webhookData map[string]interface{}, status, message string) (*plugins.WebhookResponse, error) {
@@ -1212,6 +1305,17 @@ func buildPayPalCallbackURL(baseURL, callbackPath string, billID uint) (string, 
 	return parsed.String(), nil
 }
 
+// paypalStoredCaptureResponse maps a capture read back from PayPal. The capture
+// says that part of it was refunded, but not how much, so the response asks for
+// a review instead of an amount.
+func paypalStoredCaptureResponse(capture map[string]interface{}, orderStatus string) (*plugins.WebhookResponse, error) {
+	response, err := paypalCaptureWebhookResponse(capture, paypalCaptureStatus(capture, orderStatus))
+	if err == nil && response.Success && strings.EqualFold(stringFromPayPalAny(capture["status"]), "PARTIALLY_REFUNDED") {
+		response.RefundNeedsReview = true
+	}
+	return response, err
+}
+
 func paypalOrderCaptureResponse(captureResponse map[string]interface{}) (*plugins.WebhookResponse, error) {
 	purchaseUnits, _ := captureResponse["purchase_units"].([]interface{})
 	for _, unitValue := range purchaseUnits {
@@ -1236,7 +1340,7 @@ func paypalOrderCaptureResponse(captureResponse map[string]interface{}) (*plugin
 					capture["invoice_id"] = invoiceID
 				}
 			}
-			return paypalCaptureWebhookResponse(capture, paypalCaptureStatus(capture, stringFromPayPalAny(captureResponse["status"])))
+			return paypalStoredCaptureResponse(capture, stringFromPayPalAny(captureResponse["status"]))
 		}
 	}
 	return &plugins.WebhookResponse{
@@ -1383,12 +1487,53 @@ func paypalRefundCaptureID(resource map[string]interface{}) string {
 		stringFromPayPalAny(resource["parent_payment"]),
 		stringFromPayPalAny(resource["sale_id"]),
 	}
-	if supplementaryData, ok := resource["supplementary_data"].(map[string]interface{}); ok {
-		if relatedIDs, ok := supplementaryData["related_ids"].(map[string]interface{}); ok {
-			candidates = append(candidates, stringFromPayPalAny(relatedIDs["capture_id"]))
+	candidates = append(candidates, paypalLinkedCaptureID(resource))
+	return pluginFirstNonEmptyPayPal(candidates...)
+}
+
+// paypalLinkedCaptureID returns the capture a refund object belongs to. PayPal's
+// refund object names it only in its "up" link, .../v2/payments/captures/{id};
+// the link is parsed, never called.
+func paypalLinkedCaptureID(resource map[string]interface{}) string {
+	supplementary, _ := resource["supplementary_data"].(map[string]interface{})
+	related, _ := supplementary["related_ids"].(map[string]interface{})
+	if id := pluginFirstNonEmptyPayPal(
+		stringFromPayPalAny(resource["capture_id"]),
+		stringFromPayPalAny(related["capture_id"]),
+	); id != "" {
+		return id
+	}
+	links, _ := resource["links"].([]interface{})
+	for _, value := range links {
+		link, _ := value.(map[string]interface{})
+		if !strings.EqualFold(stringFromPayPalAny(link["rel"]), "up") {
+			continue
+		}
+		parsed, err := url.Parse(stringFromPayPalAny(link["href"]))
+		if err != nil {
+			continue
+		}
+		if _, id, found := strings.Cut(parsed.Path, "/payments/captures/"); found && id != "" && !strings.Contains(id, "/") {
+			return id
 		}
 	}
-	return pluginFirstNonEmptyPayPal(candidates...)
+	return ""
+}
+
+// EventCaptureID returns the capture that a refund, reversal or dispute event is
+// about, or "" for any other event. The webhook handler uses it to find the
+// venue of an event that carries no bill reference.
+func EventCaptureID(event map[string]interface{}) string {
+	resource, _ := event["resource"].(map[string]interface{})
+	switch stringFromPayPalAny(event["event_type"]) {
+	case "PAYMENT.CAPTURE.REFUNDED":
+		return paypalRefundCaptureID(resource)
+	case "PAYMENT.CAPTURE.REVERSED":
+		return pluginFirstNonEmptyPayPal(paypalLinkedCaptureID(resource), stringFromPayPalAny(resource["id"]))
+	case "CUSTOMER.DISPUTE.CREATED":
+		return payPalDisputeCaptureID(resource)
+	}
+	return ""
 }
 
 func parsePayPalBillBusinessReference(reference string) (uint, uint, bool) {

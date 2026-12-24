@@ -129,6 +129,7 @@ export default function MercadoPagoConfig({
   const [formData, setFormData] = useState(() =>
     buildMercadoPagoInitialConfig(config),
   );
+  const [savedPublicKey] = useState(() => config.public_key || "");
   const [isConnecting, setIsConnecting] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
@@ -165,16 +166,25 @@ export default function MercadoPagoConfig({
     ? isValidHttpUrl(formData.base_url)
     : null;
 
+  // The server drops the saved webhook secret when both keys change, because it
+  // belongs to the previous account.
+  const needsNewWebhookSecret =
+    Boolean(savedPublicKey) &&
+    Boolean(formData.public_key) &&
+    formData.public_key !== savedPublicKey &&
+    Boolean(formData.access_token) &&
+    !isMaskedSecret(formData.access_token) &&
+    isMaskedSecret(formData.webhook_secret);
+
   const credentialsValid = {
     accessToken: isSecretSatisfied(
       formData.access_token,
       validateMercadoPagoCredential,
     ),
     publicKey: publicKeyValid === true,
-    webhookSecret: isSecretSatisfied(
-      formData.webhook_secret,
-      (v) => v.trim().length > 0,
-    ),
+    webhookSecret:
+      !needsNewWebhookSecret &&
+      isSecretSatisfied(formData.webhook_secret, (v) => v.trim().length > 0),
     baseUrl: baseUrlValid === true,
   };
 
@@ -368,6 +378,10 @@ export default function MercadoPagoConfig({
         onValueChange={(value) => handleInputChange("webhook_secret", value)}
         variant="bordered"
         labelPlacement="outside"
+        isInvalid={needsNewWebhookSecret}
+        errorMessage={
+          needsNewWebhookSecret ? t("webhookSecretAccountChanged") : undefined
+        }
         description={
           isMaskedSecret(formData.webhook_secret)
             ? t("secretSavedHint")

@@ -188,3 +188,32 @@ func TestNormalizeConfig_FirstManualSetupUnaffected(t *testing.T) {
 	assert.Equal(t, "whsec_first_setup_value", normalized["webhook_secret"])
 	assert.NoError(t, plugin.ValidateConfig(normalized))
 }
+
+// The payload is what the dashboard sends when an owner turns Stripe back on and
+// types the keys of another account over a stored Connect grant.
+func TestNormalizeConfig_OwnKeysReplaceTurnedOffGrant(t *testing.T) {
+	for _, status := range []string{"connected", "reauth_required"} {
+		t.Run(status, func(t *testing.T) {
+			pluginRow := setupStripeNormalizeDB(t)
+			business := newStripeNormalizeBusiness(t, "TurnedOffGrant")
+			require.NoError(t, database.EnableBusinessPlugin(business.ID, pluginRow.ID, map[string]interface{}{
+				"connection_mode": "oauth", "stripe_user_id": "acct_old", "oauth_status": status,
+				"access_token": "sk_live_old_grant", "refresh_token": "rt_old_grant",
+			}))
+			require.NoError(t, database.DisableBusinessPlugin(business.ID, pluginRow.ID))
+
+			plugin := NewStripePlugin(services.NewPluginService(database.GetDBWrapper()))
+			normalized, err := plugin.NormalizeConfig(business.ID, map[string]interface{}{
+				"connection_mode": "manual", "stripe_user_id": "", "oauth_status": "",
+				"access_token": "sk_live_old_grant", "refresh_token": "rt_old_grant", // restored by the handler
+				"secret_key": "sk_live_own_key_value", "publishable_key": "pk_live_own_key_value",
+			})
+			require.NoError(t, err)
+			assert.Equal(t, "manual", normalized["connection_mode"])
+			for _, key := range stripeGrantOwnedKeys {
+				assert.NotContains(t, normalized, key)
+			}
+			assert.NoError(t, plugin.ValidateConfig(normalized))
+		})
+	}
+}

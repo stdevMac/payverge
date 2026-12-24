@@ -173,6 +173,10 @@ type WebhookResponse struct {
 	// dispute (0 once reinstated). It rides on "reversed" (funds withdrawn)
 	// and "dispute_reinstated"; the handler moves the ledger by the change.
 	DisputedCents *int64 `json:"disputed_cents,omitempty"`
+	// RefundNeedsReview is set on a "completed" capture that the provider says was
+	// partly refunded without telling how much. The full capture is booked and
+	// staff are asked to check the refund.
+	RefundNeedsReview bool `json:"refund_needs_review,omitempty"`
 }
 
 // IntegrationPlugin represents a third-party integration plugin. The signatures

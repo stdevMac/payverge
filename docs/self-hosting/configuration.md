@@ -248,6 +248,9 @@ platform-level values. Guide: [payments.md](payments.md).
 | `STRIPE_WEBHOOK_SECRET` | none | | yes | Signing secret for `/api/v1/webhooks/stripe`. |
 | `STRIPE_PLUGIN_WEBHOOK_SECRET` | none | | yes | Signing secret of the per-plugin Stripe webhook. |
 | `STRIPE_CONNECT_WEBHOOK_SECRET` | none | | yes | Signing secret of the Connect webhook. Any of the three Stripe secrets is accepted on the plugin route. |
+| `STRIPE_WEBHOOK_SECRET_PREVIOUS` | none | | yes | Previous `STRIPE_WEBHOOK_SECRET`, also accepted during a rotation. |
+| `STRIPE_PLUGIN_WEBHOOK_SECRET_PREVIOUS` | none | | yes | Previous `STRIPE_PLUGIN_WEBHOOK_SECRET`, also accepted during a rotation. |
+| `STRIPE_CONNECT_WEBHOOK_SECRET_PREVIOUS` | none | | yes | Previous `STRIPE_CONNECT_WEBHOOK_SECRET`, also accepted during a rotation. |
 | `MERCADOPAGO_CLIENT_ID` | none | | yes | MercadoPago app for the OAuth "connect" button and token refresh. |
 | `MERCADOPAGO_CLIENT_SECRET` | none | | yes | Secret for the app above. |
 | `MERCADOPAGO_WEBHOOK_SECRET` | none | | yes | Signature secret for MercadoPago webhooks. |

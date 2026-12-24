@@ -74,3 +74,30 @@ describe("PayPalConfig fields", () => {
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("PayPalConfig environment", () => {
+  function firstChange(config: Record<string, unknown>) {
+    const onConfigChange = jest.fn();
+    render(
+      <PayPalConfig
+        plugin={basePlugin}
+        config={config}
+        onConfigChange={onConfigChange}
+        onSave={jest.fn()}
+        onCancel={jest.fn()}
+      />,
+    );
+    fireEvent.change(screen.getByPlaceholderText(/clientIdPlaceholder$/), {
+      target: { value: "client-1" },
+    });
+    return onConfigChange.mock.calls[0][0].environment;
+  }
+
+  it("starts a new connection on live, which production servers require", () => {
+    expect(firstChange({})).toBe("live");
+  });
+
+  it("keeps a saved sandbox environment", () => {
+    expect(firstChange({ environment: "sandbox" })).toBe("sandbox");
+  });
+});

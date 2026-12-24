@@ -436,6 +436,23 @@ func ListBusinessesWithPluginEnabled(pluginName string) ([]uint, error) {
 	return ids, nil
 }
 
+// ListBusinessesWithPlugin returns the businesses that have saved settings for
+// the named plugin, turned on or not.
+func ListBusinessesWithPlugin(pluginName string) ([]uint, error) {
+	if db == nil {
+		return nil, gorm.ErrInvalidDB
+	}
+	ids := []uint{}
+	err := db.Model(&BusinessPlugin{}).
+		Joins("JOIN plugins ON plugins.id = business_plugins.plugin_id").
+		Where("plugins.name = ?", pluginName).
+		Pluck("business_plugins.business_id", &ids).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to list businesses with plugin %q: %w", pluginName, err)
+	}
+	return ids, nil
+}
+
 // GetBusinessPluginConfig returns the configuration for a business plugin
 func GetBusinessPluginConfig(businessID uint, pluginName string) (map[string]interface{}, error) {
 	var row struct {
@@ -533,6 +550,9 @@ func GetBusinessPaymentPluginConfigs(businessID uint, pluginNames []string) (map
 	return result, nil
 }
 
+// GetBusinessPluginConfigState returns the stored configuration whether or not the
+// plugin is on, and whether the business and the platform have it on.
+// ErrBusinessPluginNotEnabled means the business never saved one.
 func GetBusinessPluginConfigState(businessID uint, pluginName string) (map[string]interface{}, bool, bool, error) {
 	var row struct {
 		Config           string `gorm:"column:config"`

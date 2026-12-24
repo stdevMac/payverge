@@ -140,7 +140,10 @@ func sendPayPalContractWebhook(t *testing.T, verificationURL, kind, eventID, pay
 	}
 	if kind == "refund" {
 		resource["id"] = "refund-" + paymentID
-		resource["supplementary_data"] = map[string]interface{}{"related_ids": map[string]interface{}{"capture_id": paymentID}}
+		resource["links"] = []interface{}{
+			map[string]interface{}{"rel": "self", "href": "https://api.paypal.com/v2/payments/refunds/refund-" + paymentID},
+			map[string]interface{}{"rel": "up", "href": "https://api.paypal.com/v2/payments/captures/" + paymentID},
+		}
 	}
 	if kind == "dispute" {
 		resource["id"] = "dispute-" + paymentID

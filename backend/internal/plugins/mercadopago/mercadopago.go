@@ -334,7 +334,7 @@ func (mp *MercadoPagoPlugin) RefundPayment(businessID uint, paymentID string, am
 		return errors.New("mercadopago refund amount cannot be negative")
 	}
 
-	config, err := mp.getConfig(businessID)
+	config, err := mp.getExistingPaymentConfig(businessID)
 	if err != nil {
 		return fmt.Errorf("failed to get MercadoPago config: %w", err)
 	}
@@ -496,7 +496,7 @@ func (m *MercadoPagoPlugin) CapturePaymentReturn(businessID uint, billID uint, p
 			Message: "Missing MercadoPago payment ID",
 		}, nil
 	}
-	config, err := m.getConfig(businessID)
+	config, err := m.getExistingPaymentConfig(businessID)
 	if err != nil {
 		return nil, err
 	}
@@ -575,7 +575,7 @@ var _ plugins.PaymentReconciler = (*MercadoPagoPlugin)(nil)
 func (m *MercadoPagoPlugin) ReconcilePayment(businessID uint, billID uint, trackerID string) (*plugins.WebhookResponse, error) {
 	trackerID = strings.TrimSpace(trackerID)
 	if strings.HasPrefix(strings.ToUpper(trackerID), "ORD") {
-		config, err := m.getConfig(businessID)
+		config, err := m.getExistingPaymentConfig(businessID)
 		if err != nil {
 			return nil, err
 		}
@@ -586,7 +586,7 @@ func (m *MercadoPagoPlugin) ReconcilePayment(businessID uint, billID uint, track
 	if !strings.HasPrefix(trackerID, "mp_tracker_") {
 		return m.CapturePaymentReturn(businessID, billID, trackerID)
 	}
-	config, err := m.getConfig(businessID)
+	config, err := m.getExistingPaymentConfig(businessID)
 	if err != nil {
 		return nil, err
 	}
@@ -660,7 +660,7 @@ func (mp *MercadoPagoPlugin) GetPaymentStatus(businessID uint, paymentID string)
 		return mercadoPagoOrderStatus(order.Status), nil
 	}
 
-	config, err := mp.getConfig(businessID)
+	config, err := mp.getExistingPaymentConfig(businessID)
 	if err != nil {
 		return "", fmt.Errorf("failed to get mercadopago config: %w", err)
 	}
@@ -1035,7 +1035,7 @@ func (m *MercadoPagoPlugin) HandleWebhook(businessID uint, payload []byte, heade
 
 	// Handle payment updates (Checkout Pro / Payments API)
 	if action == "payment.created" || action == "payment.updated" {
-		config, err := m.getConfig(businessID)
+		config, err := m.getExistingPaymentConfig(businessID)
 		if err != nil {
 			return &plugins.WebhookResponse{
 				Success: false,
@@ -1066,7 +1066,7 @@ func (m *MercadoPagoPlugin) HandleWebhook(businessID uint, payload []byte, heade
 				Message: fmt.Sprintf("Unsupported MercadoPago webhook action: %s", action),
 			}, nil
 		}
-		config, err := m.getConfig(businessID)
+		config, err := m.getExistingPaymentConfig(businessID)
 		if err != nil {
 			return &plugins.WebhookResponse{
 				Success: false,
@@ -1241,7 +1241,23 @@ func mercadoPagoDataIDFromPayload(payload []byte) string {
 	return stringFromMercadoPagoAny(webhookData["id"])
 }
 
-// Helper method to get MercadoPago configuration for a business
+// getExistingPaymentConfig is getConfig for a payment that was already started or
+// captured, which stays reachable after MercadoPago is turned off.
+func (m *MercadoPagoPlugin) getExistingPaymentConfig(businessID uint) (*MercadoPagoConfig, error) {
+	if m == nil || m.pluginService == nil {
+		return nil, errors.New("mercadopago plugin service not configured")
+	}
+
+	config, err := m.pluginService.GetPluginConfigForExistingPayment(businessID, "mercadopago")
+	if err != nil {
+		return nil, fmt.Errorf("failed to get MercadoPago config: %w", err)
+	}
+
+	return m.configFromMap(config)
+}
+
+// getConfig returns the MercadoPago configuration for a new charge. It fails when
+// MercadoPago is turned off for the business or the platform.
 func (m *MercadoPagoPlugin) getConfig(businessID uint) (*MercadoPagoConfig, error) {
 	if m == nil || m.pluginService == nil {
 		return nil, errors.New("mercadopago plugin service not configured")

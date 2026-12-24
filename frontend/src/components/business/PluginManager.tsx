@@ -342,18 +342,27 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
     setSelectedPlugin(plugin);
     setTestState({ status: "idle" });
 
-    // If plugin is already enabled, load existing configuration
+    // A plugin that was turned off keeps its settings, so load them too: an empty
+    // form would have the operator type everything again. The server answers 404
+    // when there is nothing to show.
     let nextConfig: Record<string, any> = {};
-    if (plugin.is_enabled && businessId) {
+    if (businessId) {
       try {
         const configResponse = await pluginAPI.business.getPluginConfig(
           businessId,
           plugin.id,
         );
         nextConfig = configResponse.config || {};
+        // A provider connected through its own sign-in starts over, so another
+        // account can be connected.
+        if (!plugin.is_enabled && nextConfig.connection_mode === "oauth") {
+          nextConfig = {};
+        }
       } catch (error) {
-        console.error("Failed to load plugin config:", error);
-        nextConfig = plugin.business_config || {};
+        if (plugin.is_enabled) {
+          console.error("Failed to load plugin config:", error);
+          nextConfig = plugin.business_config || {};
+        }
       }
     }
     setPluginConfig(nextConfig);

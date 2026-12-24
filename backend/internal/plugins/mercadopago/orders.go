@@ -116,7 +116,7 @@ func (m *MercadoPagoPlugin) createOrder(businessID uint, req mpOrderRequest, ide
 
 // getOrder GETs /v1/orders/{id}.
 func (m *MercadoPagoPlugin) getOrder(businessID uint, orderID string) (*mpOrder, error) {
-	config, err := m.getConfig(businessID)
+	config, err := m.getExistingPaymentConfig(businessID)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +129,7 @@ func (m *MercadoPagoPlugin) cancelOrder(businessID uint, orderID string) error {
 	if orderID == "" {
 		return errors.New("mercadopago: order id is required")
 	}
-	config, err := m.getConfig(businessID)
+	config, err := m.getExistingPaymentConfig(businessID)
 	if err != nil {
 		return err
 	}
