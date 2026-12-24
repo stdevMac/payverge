@@ -177,8 +177,11 @@ restaurant's address, and the backend checks the transfer on chain.
   production, because public endpoints rate-limit.
 - `PUBLIC_RPC_URL` is what browsers use. It is public by definition: never
   put a keyed RPC URL there.
-- `NETWORK=baseSepolia` (frontend) with a Sepolia `RPC_URL` gives a test
-  setup with test USDC.
+- A production install accepts only Base mainnet. Test USDC is free, so it could
+  settle real bills: with a Sepolia `RPC_URL` the backend stops at startup. To
+  try test USDC, run the development stack from the repository root (its
+  `docker-compose.yml`) with `NETWORK=baseSepolia` and a Sepolia
+  `RPC_URL`.
 - A transfer counts after `USDC_MIN_CONFIRMATIONS` blocks (3). A reorg
   reconciler rechecks paid transfers for `REORG_FINALITY_WINDOW_MIN` minutes.
 - For a USDC refund, you send the USDC from your own wallet and paste the

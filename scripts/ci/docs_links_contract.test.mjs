@@ -205,3 +205,24 @@ test("AGENTS.md states the default rate limits from the code", () => {
   const staff = `Staff sign-in: ${value("StaffAuthRequestsPerMinute")} req/min, burst ${value("StaffAuthBurst")}`;
   assert.ok(agents.includes(staff), `AGENTS.md must say "${staff}"`);
 });
+
+test("docs never send an operator to a setting or port the deploy stack refuses", () => {
+  const read = (rel) => readFileSync(path.join(ROOT, rel), "utf8");
+  // Only Caddy publishes ports: the backend's 8080 is not on the host.
+  assert.doesNotMatch(read("docs/runbooks/alerts.md"), /(127\.0\.0\.1|localhost):8080/);
+  // validateCookieDomain refuses a parent domain.
+  const cookie = read("docs/self-hosting/configuration.md").split("\n").find((l) => l.startsWith("| `COOKIE_DOMAIN`"));
+  assert.match(cookie, /refuses to start with a parent domain/);
+  assert.doesNotMatch(cookie, /Set a parent domain/);
+  // enforceProductionSettlementChain refuses a testnet RPC in production.
+  const usdc = read("docs/self-hosting/payments.md").split("## USDC on Base")[1];
+  assert.match(usdc, /production install accepts only Base mainnet/);
+});
+
+test("the demo's cron example logs where the crontab's own user can write", () => {
+  const jobs = readFileSync(path.join(ROOT, "deploy/demo/cron.example"), "utf8")
+    .split("\n")
+    .filter((line) => /^\S+ \S+ \S+ \S+ \S+ \//.test(line));
+  assert.equal(jobs.length, 2);
+  for (const job of jobs) assert.match(job, />>\$HOME\/[\w.-]+ 2>&1$/);
+});
