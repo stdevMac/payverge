@@ -50,7 +50,7 @@ readonly DIE_STATUS=3
 
 # Files a release (or a checkout) provides. .env, backups/ and rclone/ are the
 # operator's and are never touched by an upgrade.
-readonly DEPLOY_FILES="docker-compose.yml docker-compose.build.yml Caddyfile Caddyfile.cloudflare payverge.caddy cloudflare-cidrs.caddy .env.example README.md install.sh upgrade-postgres.sh backup/backup.sh backup/restore.sh postgres/init-app-role.sql postgres/pg18-guard.sh monitoring/alerts.yml monitoring/alerts.test.yml"
+readonly DEPLOY_FILES="docker-compose.yml docker-compose.build.yml docker-compose.drill.yml Caddyfile Caddyfile.cloudflare payverge.caddy cloudflare-cidrs.caddy .env.example README.md install.sh upgrade-postgres.sh backup/backup.sh backup/restore.sh postgres/init-app-role.sql postgres/pg18-guard.sh monitoring/alerts.yml monitoring/alerts.test.yml"
 
 domain=${PAYVERGE_DOMAIN:-}
 admin_email=${PAYVERGE_ADMIN_EMAIL:-}

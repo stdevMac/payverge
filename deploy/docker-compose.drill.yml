@@ -1,0 +1,104 @@
+# Restore drill overlay: look at a restored backup without the copy ever
+# reaching a guest, a payment provider or anyone else. Never use it for the
+# live stack. docs/self-hosting/backups.md, "Restore drill", has the steps and
+# the lines the drill's own .env needs:
+#
+#   COMPOSE_PROJECT_NAME=payverge-drill
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.drill.yml
+#
+# A restored database is a second copy of the live one: its schedulers would
+# decline and remind the same guests, and it holds the restaurants' own payment
+# and Telegram credentials. So:
+#   - the backend and frontend get no route out: the edge network becomes
+#     internal. Only Caddy also joins drill_front, which publishes its ports;
+#   - email goes to the log, and the instance's provider keys are emptied;
+#   - the backup and off-site jobs do nothing, whatever COMPOSE_PROFILES says:
+#     they could prune or mirror over the real sets.
+# DB_PASSWORD, JWT_SECRET_KEY and PLUGIN_SECRET_KEY stay as they are in .env:
+# without them the restored data cannot be read.
+name: payverge-drill
+
+services:
+  backend:
+    environment:
+      - PUBLIC_URL=https://localhost:8443
+      - APP_BASE_URL=https://localhost:8443
+      - APP_DOMAIN=localhost
+      - EDGE=none
+      - ALLOWED_ORIGINS=
+      - ALLOWED_REDIRECT_DOMAINS=
+      - COOKIE_DOMAIN=
+      - REGISTRATION_MODE=closed
+      # --- Outbound side effects: all off -----------------------------------
+      - EMAIL_PROVIDER=log
+      - EMAIL_LOG_CONTENT=false
+      - RESEND_API_KEY=
+      - EMAIL_API_KEY=
+      - SMTP_HOST=
+      - SMTP_USERNAME=
+      - SMTP_PASSWORD=
+      - TELEGRAM_TOKEN=
+      - TELEGRAM_ESCALATION_BOT_TOKEN=
+      - WHATSAPP_ENABLED=false
+      - VAPID_PUBLIC_KEY=
+      - VAPID_PRIVATE_KEY=
+      - PAYMENT_PROVIDER_STRIPE_ENABLED=false
+      - PAYMENT_PROVIDER_PAYPAL_ENABLED=false
+      - PAYMENT_PROVIDER_MERCADOPAGO_ENABLED=false
+      - STRIPE_SECRET_KEY=
+      - STRIPE_CONNECT_CLIENT_ID=
+      - MERCADOPAGO_CLIENT_ID=
+      - MERCADOPAGO_CLIENT_SECRET=
+      - LLM_BASE_URL=
+      - LLM_API_KEY=
+      - OPENROUTER_API_KEY=
+      - GOOGLE_TRANSLATE_API_KEY=
+      - GOOGLE_PLACES_API_KEY=
+      - GOOGLE_CLIENT_ID=
+      - GOOGLE_CLIENT_SECRET=
+      - RPC_URL=
+      - SENTRY_DSN=
+      - POSTHOG_API_KEY=
+      - PAYVERGE_ADMIN_MCP_TOKEN=
+      - PAYVERGE_ADMIN_MCP_TOKEN_SHA256=
+      # Local uploads, which the set holds. An external bucket is the live one:
+      # the drill must not write to it. For the bundled MinIO set
+      # DRILL_STORAGE_DRIVER=s3 and COMPOSE_PROFILES=minio in the drill's .env.
+      - STORAGE_DRIVER=${DRILL_STORAGE_DRIVER:-local}
+
+  frontend:
+    environment:
+      PUBLIC_URL: https://localhost:8443
+      EDGE: none
+      VAPID_PUBLIC_KEY: ""
+      SEO_INDEXING: "false"
+      CLOUDFLARE_INSIGHTS: ""
+      FRONTEND_SENTRY_DSN: ""
+      POSTHOG_KEY: ""
+
+  caddy:
+    environment:
+      DOMAIN: localhost
+      EDGE: none
+      TLS_TERMINATION: caddy
+      CADDY_HSTS: max-age=0
+    networks:
+      - edge
+      - drill_front
+
+  backup:
+    entrypoint: ["/bin/sh", "-c", "echo 'backups are off in a restore drill'"]
+    restart: "no"
+
+  backup-offsite:
+    entrypoint: ["/bin/sh", "-c", "echo 'off-site copies are off in a restore drill'"]
+    restart: "no"
+    environment:
+      RCLONE_REMOTE: ""
+
+networks:
+  # No route out for the containers on it.
+  edge:
+    internal: true
+  # Caddy only: a port is published only from a network that is not internal.
+  drill_front: {}

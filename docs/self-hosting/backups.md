@@ -39,13 +39,27 @@ in [configuration.md](configuration.md#deploy-stack-only).
 ## Restore drill
 
 This restores the newest set into a separate, throwaway Compose project on
-any machine with Docker, so production is never touched. Copy the newest set
-and your `.env` there first.
+any machine with Docker. Copy the newest set and your `.env` there first. The
+drill's own `.env` then gets the lines below: `docker-compose.drill.yml` cuts
+the copy off from the internet, so it cannot email a guest or reach a payment
+provider, and turns its backup jobs off. Do not skip them. A restored database
+still has pending bookings and reminders, and a normal start would act on them.
 
 ```sh
 mkdir drill && cd drill
-cp -R /opt/payverge/. .             # or unpack the same release's deploy files
+cp -RL /opt/payverge/. .            # or unpack the same release's deploy files and add your .env
 mkdir -p backups/daily && cp -R /path/to/copied/set backups/daily/
+cat >>.env <<'EOF'
+
+# Restore drill: these lines win over the ones above.
+COMPOSE_PROJECT_NAME=payverge-drill
+COMPOSE_FILE=docker-compose.yml:docker-compose.drill.yml
+COMPOSE_PROFILES=
+BACKUP_DIR=./backups
+HTTP_PORT=127.0.0.1:8080
+HTTPS_PORT=127.0.0.1:8443
+EDGE_SUBNET=172.30.1.0/24
+EOF
 docker compose -p payverge-drill up -d --wait postgres
 docker compose -p payverge-drill --profile restore run --rm restore latest --yes
 docker compose -p payverge-drill exec -T postgres \
@@ -54,10 +68,22 @@ docker compose -p payverge-drill --profile '*' down -v    # delete the drill
 ```
 
 The count should match production on the day of the set. To click through
-the restored data, also run `docker compose -p payverge-drill up -d` with
-`HTTP_PORT=127.0.0.1:8080`, `HTTPS_PORT=127.0.0.1:8443` and
-`EDGE_SUBNET=172.30.1.0/24` (the live stack holds the default subnet) set in
-the drill's `.env`, and remove it the same way.
+the restored data, before the last command also run
+`docker compose -p payverge-drill up -d`, open `https://localhost:8443` (accept
+the certificate warning) and sign in with your email and password. Google
+sign-in, AI, card payments and USDC do not work there, on purpose.
+
+- Never start a copy of the database with the plain `docker-compose.yml`. If
+  Compose says `docker-compose.drill.yml` is missing, the deploy files are from
+  an older release: take that file from a newer one, do not go on without it.
+- Keep `PLUGIN_SECRET_KEY` and the other secrets in the drill's `.env` as they
+  are, or the restored credentials cannot be read.
+- `EDGE_SUBNET` differs because the live stack holds the default one.
+- If your live `.env` sets `COMPOSE_FILE`, or you use a
+  `docker-compose.override.yml`, list those files too, with
+  `docker-compose.drill.yml` last.
+- Photos in an external S3 bucket do not show. With the bundled MinIO, set
+  `COMPOSE_PROFILES=minio` and `DRILL_STORAGE_DRIVER=s3` in the drill's `.env`.
 
 What `restore` does: it verifies `SHA256SUMS` and refuses to run while
 anything else is connected to the database. It then runs `pg_restore` into a
@@ -80,6 +106,9 @@ only the database. The backend must be the version in the set's
   compares the database and both volumes with the originals. It also checks
   that restore refuses a set with bad checksums and refuses while another
   client is connected. It ended with `all checks passed (PostgreSQL 14.22)`.
+- **Run:** `scripts/ci/deploy_drill_contract.test.mjs`, which adds the drill lines
+  above to a live `.env` and checks the resulting Compose configuration: no route
+  out, no mail, no provider key, no backup job, its own project.
 - **Not run:** the full Compose drill (backup service, `restore` service and
   the real `postgres:18` image in containers). Run the drill above on your own
   install before you rely on its backups.
@@ -91,6 +120,8 @@ A restore is also how you roll back a release: see
 
 ## Moving to a new server
 
-See [deploy/README.md](../../deploy/README.md#moving-to-a-new-server). Install
-the same version with `--no-start`, put your saved `.env` in place, copy the
-set, restore, then start and point DNS at the new server.
+See [deploy/README.md](../../deploy/README.md#moving-to-a-new-server). Stop the
+old server's backend and frontend first and take a fresh set: anything written
+after the set you copy does not move, and two running servers would both email
+your guests. Then install the same version with `--no-start` on the new one, put
+your saved `.env` in place, copy the set, restore, start and point DNS at it.
