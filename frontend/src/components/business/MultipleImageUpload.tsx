@@ -254,7 +254,7 @@ export default function MultipleImageUpload({
                                         ? t("buttons.addFirstImage") || "Add image"
                                         : t("buttons.addAnother") || "Add another"}
                                 </span>
-                                <span className="text-[10px] text-ink-500 mt-0.5">
+                                <span className="mt-0.5 hidden text-[10px] text-ink-500 [@media(hover:hover)_and_(pointer:fine)]:inline">
                                     {t("labels.orDrop") || "or drop here"}
                                 </span>
                             </>

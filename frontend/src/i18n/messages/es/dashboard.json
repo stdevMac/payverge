@@ -151,7 +151,8 @@
     "grainWeek": "esta semana",
     "weekRevenue": "Ingresos de esta semana",
     "weekPaidBills": "Cuentas cobradas esta semana",
-    "noActivityToday": "No hay actividad hoy"
+    "noActivityToday": "No hay actividad hoy",
+    "noActivityPeriod": "No hay actividad en este período"
   },
   "engagement": {
     "title": "Participación",

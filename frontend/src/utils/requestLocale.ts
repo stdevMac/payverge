@@ -92,9 +92,6 @@ export function isUnprefixedPublicPagePath(pathname: string): boolean {
  */
 export function isUnprefixedOperatorAppPath(pathname: string): boolean {
   if (explicitPathLocale(pathname)) return false;
-  if (pathname === "/business/register" || pathname.startsWith("/business/register/")) {
-    return false;
-  }
   if (pathname === "/staff/login" || pathname.startsWith("/staff/login/")) {
     return false;
   }
@@ -105,6 +102,9 @@ export function isUnprefixedOperatorAppPath(pathname: string): boolean {
     pathname === "/dashboard" ||
     pathname.startsWith("/dashboard/") ||
     pathname.startsWith("/business/") ||
+    pathname === "/forgot-password" ||
+    pathname === "/reset-password" ||
+    pathname === "/verify-email" ||
     pathname.startsWith("/admin") ||
     pathname.startsWith("/account") ||
     pathname.startsWith("/staff/")

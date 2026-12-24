@@ -61,17 +61,15 @@
     "noActiveTables": "Todas tus mesas están desactivadas",
     "openTables": "Abrir Mesas",
     "viewOpenBills": "Ver cuentas abiertas",
-    "whichCounter": "¿Qué mostrador?"
+    "whichCounter": "¿Qué mostrador?",
+    "tableHasBill": "Tiene una cuenta abierta",
+    "tableInKitchen": "Pedido todavía en la cocina"
   },
   "cart": {
     "decreaseQuantityAria": "Disminuir la cantidad de {name}",
     "quantityAria": "Cantidad de {name}",
     "increaseQuantityAria": "Aumentar la cantidad de {name}",
     "removeItemAria": "Quitar {name} de la cuenta"
-  },
-  "kitchenNote": {
-    "orderFor": "Pedido para {location}",
-    "notesLabel": "Notas:"
   },
   "buttons": {
     "cancel": "Cancelar",
@@ -102,12 +100,13 @@
   "discard": "Descartar pedido",
   "keepEditing": "Seguir editando",
   "success": {
+    "header": "Cuenta creada",
     "title": "Cuenta creada para {location}",
     "subtitle": "¿Qué sigue?",
     "viewBill": "Ver cuenta",
     "recordPayment": "Registrar pago",
     "done": "Listo",
-    "sentToKitchen": "Enviado a la cocina",
+    "sentToKitchen": "Pedido pendiente de aprobación",
     "approveHint": "Cuenta creada para {location}. Aprueba el pedido en Cocina para empezar a prepararlo.",
     "viewInKitchen": "Ver en Cocina"
   },

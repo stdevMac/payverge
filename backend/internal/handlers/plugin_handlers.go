@@ -1223,7 +1223,8 @@ func (ph *PluginHandlers) GetBusinessPluginConfig(c *gin.Context) {
 	}
 	if err != nil {
 		if errors.Is(err, database.ErrBusinessPluginNotEnabled) {
-			server.RespondWithError(c, http.StatusNotFound, server.ErrCodeBusinessNotFound, "Plugin not enabled for this business")
+			// Not set up yet is a normal state: the form opens empty.
+			c.JSON(http.StatusOK, gin.H{"config": gin.H{}})
 			return
 		}
 		log.Printf("Failed to get plugin config for business %d, plugin %s: %v", businessID, plugin.Name, err)

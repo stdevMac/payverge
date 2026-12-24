@@ -12,6 +12,12 @@ describe("guestTableNotFoundHtml", () => {
     expect(html).toContain("<title>Table | Payverge</title>");
   });
 
+  it("does not mention tables on a venue page", () => {
+    const html = guestTableNotFoundHtml("en", "Business Not Found | Payverge", "venue");
+    expect(html).toContain("This page isn't available right now");
+    expect(html).not.toMatch(/table code|QR/i);
+  });
+
   it("uses Spanish table copy for es", () => {
     const html = guestTableNotFoundHtml("es", "Mesa | Payverge");
     expect(html).toContain("No encontramos esa mesa");

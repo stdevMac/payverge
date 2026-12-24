@@ -10,8 +10,14 @@
   "logout": "Cerrar Sesión",
   "toggleMenu": "Alternar Menú",
   "profileActions": "Acciones de Perfil",
-  "staffLogin": "Acceso Personal",
+  "staffLogin": "Acceso del personal",
   "signIn": "Iniciar sesión",
+  "staffRoles": {
+    "manager": "Encargado",
+    "server": "Mesero",
+    "host": "Anfitrión",
+    "kitchen": "Cocina"
+  },
   "account": "Cuenta",
   "venues": "Tus restaurantes",
   "navigation": "Navegación"

@@ -13,7 +13,7 @@
   "enterEmail": "Enter your email",
   "password": "Password",
   "enterPassword": "Enter your password",
-  "createPasswordPlaceholder": "Create a password (min 8 characters)",
+  "createPasswordPlaceholder": "Create a password",
   "hidePassword": "Hide password",
   "showPassword": "Show password",
   "forgotPassword": "Forgot password?",
@@ -77,6 +77,12 @@
     "emailUnprovenVerify": "An account with this email already exists, but the email was never verified. Sign in with your password to get a verification link, then try Google again.",
     "emailUnverified": "Google hasn't verified that email address. Verify it with Google or sign in with your password.",
     "serverError": "Something went wrong on our side during Google sign-in. Please try again."
+  },
+  "fieldErrors": {
+    "name": "Enter your name.",
+    "email": "Enter your email.",
+    "emailInvalid": "Enter a valid email, like you@example.com.",
+    "password": "Enter your password."
   },
   "inviteErrors": {
     "required": "Enter your invite code.",

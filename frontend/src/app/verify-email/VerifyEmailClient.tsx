@@ -7,7 +7,7 @@ import { Spinner, Input, Button } from "@nextui-org/react";
 import { Mail } from "lucide-react";
 import { authAPI } from "@/api/auth";
 import { getMyBusinesses } from "@/api/business";
-import { readVerificationEmail } from "@/lib/verificationEmail";
+import { readCorrectedEmail, readVerificationEmail } from "@/lib/verificationEmail";
 import { brandLinks } from "@/config/brand";
 import { getSearchParam } from "@/utils/nextRouteParams";
 import { getApiErrorCode, getApiErrorStatus, isApiNetworkError } from "@/utils/apiError";
@@ -18,6 +18,7 @@ import {
 import { useAuth } from "@/providers/HybridAuthProvider";
 import { RouteLoadingFallback } from "@/components/ui/AsyncState";
 import { useResendCooldown } from "@/components/auth/useResendCooldown";
+import { CorrectEmailForm } from "./CorrectEmailForm";
 
 type Status =
   | "loading"
@@ -25,7 +26,8 @@ type Status =
   | "success"
   | "alreadyVerified"
   | "error"
-  | "unreachable";
+  | "unreachable"
+  | "tooManyTries";
 
 const primaryLink =
   "inline-flex min-h-11 items-center justify-center rounded-full bg-brand px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2";
@@ -65,6 +67,10 @@ function VerifyEmailPageInner() {
   const [needsRestaurant, setNeedsRestaurant] = useState(false);
   // The address sign-up mailed the link to. Never read from the URL.
   const [sentTo, setSentTo] = useState("");
+  // The address it was corrected to. The account stays under `sentTo` until
+  // the new link is opened, so asking again needs the password once more.
+  const [correctedTo, setCorrectedTo] = useState("");
+  const [correcting, setCorrecting] = useState(false);
   const [resendEmail, setResendEmail] = useState("");
   const [resendStatus, setResendStatus] = useState<"idle" | "submitting" | "sent" | "failed">("idle");
   const { secondsLeft, start: startCooldown } = useResendCooldown();
@@ -78,6 +84,7 @@ function VerifyEmailPageInner() {
         // nothing to verify yet and nothing went wrong.
         const email = readVerificationEmail();
         setSentTo(email);
+        setCorrectedTo(email && readCorrectedEmail());
         setResendEmail((current) => current || email);
         if (email) startCooldown();
         setStatus("inbox");
@@ -98,12 +105,18 @@ function VerifyEmailPageInner() {
         );
       } catch (error) {
         if (cancelled) return;
+        const httpStatus = getApiErrorStatus(error) ?? 0;
+        // Only the last case means that the link itself is no good.
         setStatus(
           getApiErrorCode(error) === "already_verified"
             ? "alreadyVerified"
-            : isApiNetworkError(error) || (getApiErrorStatus(error) ?? 0) >= 500
-              ? "unreachable"
-              : "error",
+            : httpStatus === 429
+              ? "tooManyTries"
+              : isApiNetworkError(error) ||
+                  httpStatus === 408 ||
+                  httpStatus >= 500
+                ? "unreachable"
+                : "error",
         );
       }
     }
@@ -131,16 +144,20 @@ function VerifyEmailPageInner() {
   };
 
   const copyKey = status === "alreadyVerified" ? "success" : status;
-  const labelKey = status === "unreachable" ? "error" : copyKey;
+  const canRetry = status === "unreachable" || status === "tooManyTries";
+  const labelKey = canRetry ? "error" : copyKey;
   const body = {
     loading: t("messages.verifying"),
-    inbox: sentTo
-      ? t("messages.inboxSentTo").replace("{{email}}", sentTo)
-      : t("messages.inbox"),
+    inbox: correctedTo
+      ? t("messages.inboxCorrected").replace("{{email}}", correctedTo)
+      : sentTo
+        ? t("messages.inboxSentTo").replace("{{email}}", sentTo)
+        : t("messages.inbox"),
     success: t("messages.successDefault"),
     alreadyVerified: t("messages.alreadyVerified"),
     error: t("messages.failed"),
     unreachable: t("messages.unreachable"),
+    tooManyTries: t("messages.tooManyTries"),
   }[status];
 
   const resendFailed = resendStatus === "failed" && (
@@ -163,7 +180,13 @@ function VerifyEmailPageInner() {
         <h1 className="font-title text-display-md text-ink-950 mb-4">
           {t(`headings.${copyKey}`)}
         </h1>
-        <p className="text-body text-ink-600 mb-8 [overflow-wrap:anywhere]">{body}</p>
+        {/* Announced: the outcome, and the new address after a correction. */}
+        <p
+          aria-live="polite"
+          className="text-body text-ink-600 mb-8 [overflow-wrap:anywhere]"
+        >
+          {body}
+        </p>
 
         {status === "loading" && (
           <div className="flex justify-center py-2">
@@ -188,7 +211,7 @@ function VerifyEmailPageInner() {
           </Link>
         )}
 
-        {status === "unreachable" && (
+        {canRetry && (
           <Button
             className="min-h-11 rounded-full bg-brand px-6 font-semibold text-white hover:bg-brand-dark"
             onPress={() => {
@@ -200,7 +223,22 @@ function VerifyEmailPageInner() {
           </Button>
         )}
 
-        {status === "inbox" && sentTo && (
+        {status === "inbox" && sentTo && correcting && (
+          <CorrectEmailForm
+            accountEmail={sentTo}
+            initialEmail={correctedTo || sentTo}
+            t={t}
+            onCancel={() => setCorrecting(false)}
+            onSent={(email) => {
+              setCorrectedTo(email);
+              setCorrecting(false);
+              setResendStatus("idle");
+              startCooldown();
+            }}
+          />
+        )}
+
+        {status === "inbox" && sentTo && !correcting && (
           <div className="flex flex-col items-center gap-3">
             {resendSent}
             {resendFailed}
@@ -218,14 +256,20 @@ function VerifyEmailPageInner() {
                 radius="full"
                 className="min-h-11 border-warm-300 bg-white font-medium text-ink-700 hover:bg-warm-100"
                 isLoading={resendStatus === "submitting"}
-                onPress={() => void handleResend()}
+                onPress={() =>
+                  correctedTo ? setCorrecting(true) : void handleResend()
+                }
               >
                 {t("resend.sendAgain")}
               </Button>
             )}
-            <Link href="/dashboard?auth=signup" className={quietLink}>
-              {t("actions.startAgain")}
-            </Link>
+            <button
+              type="button"
+              className={quietLink}
+              onClick={() => setCorrecting(true)}
+            >
+              {t("actions.wrongAddress")}
+            </button>
           </div>
         )}
 

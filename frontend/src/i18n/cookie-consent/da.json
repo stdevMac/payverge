@@ -2,6 +2,7 @@
   "banner": {
     "title": "Vi værdsætter dit privatliv",
     "description": "Vi bruger nødvendige cookies, så Payverge kan fungere. Med din tilladelse vil vi også gerne bruge analysecookies for at forstå, hvordan sitet bruges. Du kan ændre dit valg når som helst under \"Cookieindstillinger\" i sidefoden.",
+    "shortDescription": "Vi bruger nødvendige cookies og, hvis du siger ja, analysecookies for at se, hvordan siden bruges.",
     "acceptAll": "Accepter alle",
     "declineAll": "Afvis ikke-nødvendige",
     "customize": "Tilpas",

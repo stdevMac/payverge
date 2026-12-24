@@ -5028,6 +5028,13 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 		return err
 	}
 
+	if status == OrderStatusOrderCancelled {
+		if err := voidBillEmptiedByCancelTx(tx, &currentOrder, actor); err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
+
 	// Commit transaction
 	if err := tx.Commit().Error; err != nil {
 		return fmt.Errorf("failed to commit transaction: %w", err)
@@ -5111,7 +5118,7 @@ func CancelPendingGuestOrder(order *Order, reason string, now time.Time) (bool, 
 			}
 		}
 
-		return createBillHistoryEventsTx(tx, &Bill{ID: order.BillID, BusinessID: order.BusinessID}, []BillHistoryEvent{{
+		if err := createBillHistoryEventsTx(tx, &Bill{ID: order.BillID, BusinessID: order.BusinessID}, []BillHistoryEvent{{
 			BillID:      order.BillID,
 			BusinessID:  order.BusinessID,
 			EventType:   BillHistoryEventOrderCanceled,
@@ -5123,7 +5130,10 @@ func CancelPendingGuestOrder(order *Order, reason string, now time.Time) (bool, 
 				"previous_status":   string(OrderStatusPending),
 				"had_been_approved": false,
 			},
-		}})
+		}}); err != nil {
+			return err
+		}
+		return voidBillEmptiedByCancelTx(tx, order, "guest")
 	})
 	return updated, err
 }

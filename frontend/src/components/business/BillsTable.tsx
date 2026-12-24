@@ -17,12 +17,13 @@ import {
 } from "@/components/ui/buttonStyles";
 import {
   Eye,
+  Banknote,
   DollarSign,
   Printer as PrinterIcon,
   CheckCircle2,
 } from "lucide-react";
 import toast from "react-hot-toast";
-import { Bill } from "../../api/bills";
+import { Bill, isActiveBillStatus } from "../../api/bills";
 import { getBillLocationLabel } from "@/lib/tableLabel";
 import { isBillClosable } from "@/lib/billClosable";
 import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
@@ -52,6 +53,8 @@ interface BillsTableProps {
   loading?: boolean;
   onViewBill: (billId: number) => void;
   onCloseBill: (billId: number) => void;
+  /** Opens the bill with the payment form on top. */
+  onRecordPayment?: (billId: number) => void;
   /** Left out when new bills cannot be started here. */
   onCreateBill?: () => void;
   onResetFilters: () => void;
@@ -73,6 +76,7 @@ export const BillsTable = React.memo(function BillsTable({
   loading = false,
   onViewBill,
   onCloseBill,
+  onRecordPayment,
   onCreateBill,
   onResetFilters,
   tString,
@@ -102,7 +106,8 @@ export const BillsTable = React.memo(function BillsTable({
     isActive && !!businessId,
   );
 
-  const { canCloseBill, ...capabilities } = useBillCapabilities();
+  const { canCloseBill, canRecordPayment, ...capabilities } =
+    useBillCapabilities();
   const canCreateBill = capabilities.canCreateBill && Boolean(onCreateBill);
   const { isStaffUser } = useAuth();
   const { permissions: staffPermissions } = useStaffPermissionsContext();
@@ -175,6 +180,18 @@ export const BillsTable = React.memo(function BillsTable({
     // NextUI button labels. Keep View as the primary action; put the rest in
     // the shared ellipsis menu so every label stays fully readable.
     const overflowItems: RowActionItem[] = [];
+    if (
+      onRecordPayment &&
+      canRecordPayment &&
+      isActiveBillStatus(bill.status) &&
+      bill.total_amount > bill.paid_amount
+    ) {
+      overflowItems.push({
+        key: "record-payment",
+        label: tString("recordPayment.actions.record"),
+        icon: <Banknote className="h-4 w-4" />,
+      });
+    }
     if (canCloseBill && isBillClosable(bill)) {
       overflowItems.push({
         key: "close",
@@ -217,6 +234,7 @@ export const BillsTable = React.memo(function BillsTable({
             items={overflowItems}
             placement="bottom-end"
             onAction={(key) => {
+              if (key === "record-payment") onRecordPayment?.(bill.id);
               if (key === "close") onCloseBill(bill.id);
               if (key === "print") void handlePrintBill(bill.id);
             }}

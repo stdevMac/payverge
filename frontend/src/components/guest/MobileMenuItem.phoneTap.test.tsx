@@ -61,4 +61,27 @@ describe("MobileMenuItem on a phone", () => {
     expect(onAddToCart).toHaveBeenCalledTimes(1);
     expect(onItemClick).not.toHaveBeenCalled();
   });
+
+  it("confirms an added dish on the button, without covering the dish", () => {
+    const { container } = render(
+      <MobileMenuItem
+        item={item}
+        isAnimating
+        isAdded
+        quantity={2}
+        defaultCurrency="USD"
+        displayCurrency="USD"
+        locale="en"
+        onItemClick={jest.fn()}
+        onAddToCart={jest.fn()}
+        isOrderingEnabled
+        t={(key) => key}
+      />,
+    );
+    expect(screen.queryByText("menu.itemAdded")).toBeNull();
+    expect(container.querySelector(".absolute.inset-0")).toBeNull();
+    expect(screen.getByRole("button", { name: /menu\.added/ })).toHaveTextContent(
+      "menu.added2",
+    );
+  });
 });

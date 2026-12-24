@@ -45,6 +45,7 @@ export default function AlternativePaymentsPage() {
   const { isStaffUser, staffData } = useAuth();
   const [currency, setCurrency] = useState("USD");
   const [country, setCountry] = useState<string | null>(null);
+  const [timezone, setTimezone] = useState<string | null>(null);
 
   useEffect(() => {
     // The route param may be a numeric id OR a slug (e.g. "demo-admin-1-ai-pro").
@@ -59,6 +60,7 @@ export default function AlternativePaymentsPage() {
           if (cancelled || !biz) return;
           setCurrency((prev) => billingCurrency(biz) ?? prev);
           setCountry(biz.address?.country ?? null);
+          setTimezone(biz.timezone ?? null);
         });
       })
       .catch(() => {
@@ -154,6 +156,7 @@ export default function AlternativePaymentsPage() {
                 billId={billId}
                 currency={currency}
                 country={country}
+                businessTimezone={timezone}
                 // No placeholder total: AlternativePaymentManager derives the
                 // remaining/validation cap from the live payment breakdown it
                 // fetches for `billId`. A non-zero literal here would act as a

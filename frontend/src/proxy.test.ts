@@ -596,6 +596,8 @@ describe("proxy — unknown storefront 404 (#609)", () => {
     expect(response.headers.get("x-robots-tag")).toMatch(/noindex/i);
     const body = await response.text();
     expect(body).toContain("Business Not Found | Payverge");
+    expect(body).toContain("This page isn't available right now");
+    expect(body).not.toContain("table code");
   });
 
   it("does not 404 a resolved storefront", async () => {

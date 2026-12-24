@@ -63,12 +63,12 @@ describe("TopMenuInstantChrome", () => {
   it("renders Spanish public nav when operator locale is es", () => {
     renderChrome("es");
     expect(screen.getByRole("link", { name: /inicio/i })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /acceso personal/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /acceso del personal/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /iniciar sesión/i })).toHaveAttribute(
       "href",
       "/dashboard?auth=signin",
     );
-    expect(screen.getByRole("link", { name: /acceso personal/i })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /acceso del personal/i })).toHaveAttribute(
       "href",
       "/es/staff/login",
     );
@@ -76,7 +76,7 @@ describe("TopMenuInstantChrome", () => {
   });
 
   // #811 refined #668: the clipped-looking "Personal" staff label is restored
-  // to the es wording ("Acceso Personal", matching the footer); the rail keeps
+  // to the es wording ("Acceso del personal", matching the footer); the rail keeps
   // fitting because signIn stays short ("Ingresar").
   it("uses nowrap es-AR header CTAs so 1024px chrome does not clip (#668/#811)", () => {
     renderChrome("es-AR");
@@ -85,7 +85,7 @@ describe("TopMenuInstantChrome", () => {
     expect(signIn.className).toBe(HEADER_SIGN_IN_CLASS);
     expect(signIn.className).toMatch(/whitespace-nowrap/);
     expect(signIn.className).toMatch(/shrink-0/);
-    const staff = screen.getByRole("link", { name: "Acceso Personal" });
+    const staff = screen.getByRole("link", { name: "Acceso del personal" });
     expect(staff).toHaveAttribute("href", "/es-ar/staff/login");
     expect(staff.className).toBe(HEADER_STAFF_LINK_CLASS);
     expect(staff.className).toMatch(/whitespace-nowrap/);

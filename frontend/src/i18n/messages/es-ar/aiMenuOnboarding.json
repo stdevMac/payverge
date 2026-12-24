@@ -71,6 +71,7 @@
       "importedAlready": "Este menú ya se importó, sin tus últimos cambios. Salí de esta revisión y hacé esos cambios en tu menú."
     },
     "title": "Revisá tu menú",
+    "joinsExisting": "Los platos nuevos de {names} se agregan a la categoría que ya tenés.",
     "skipExisting": "Omitir las categorías que ya tenés: {names}"
   },
   "pasteList": {

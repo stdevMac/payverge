@@ -5,6 +5,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 
 import PluginManager from "@/components/business/PluginManager";
 import { pluginAPI } from "@/api/plugins";
+import { setInstanceForTests } from "@/hooks/useInstance";
+import { parseInstanceInfo } from "@/lib/instance/instanceInfo";
 import { businessApi } from "@/api/business";
 import { PLUGIN } from "@/constants/plugins";
 
@@ -153,6 +155,17 @@ const paymentPlugins = [
     updated_at: "",
   },
 ];
+
+// The root layout seeds this in the app; without it the page would ask the network.
+beforeAll(() =>
+  setInstanceForTests(
+    parseInstanceInfo({
+      product_name: "Payverge",
+      registration_mode: "open",
+      features: { crypto: true, email: true, telegram: true },
+    }),
+  ),
+);
 
 describe("PluginManager card rail honesty", () => {
   const venueIn = (country?: string) =>

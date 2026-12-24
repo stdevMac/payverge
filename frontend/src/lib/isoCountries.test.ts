@@ -1,5 +1,5 @@
 import { COUNTRY_OPTIONS } from "./geoDefaults";
-import { countryCodeFor, countryDisplayName, ISO_3166_ALPHA2_CODES, getAllCountryOptions } from "./isoCountries";
+import { countryCodeFor, countryDisplayName, countryMatches, ISO_3166_ALPHA2_CODES, getAllCountryOptions } from "./isoCountries";
 
 describe("isoCountries", () => {
   it("covers the full assigned ISO-3166 alpha-2 registry", () => {
@@ -52,5 +52,32 @@ describe("saved countries", () => {
       "República Argentina",
     );
     expect(countryDisplayName(undefined)).toBe("");
+  });
+});
+
+describe("countryMatches", () => {
+  const found = (typed: string, locale = "en") =>
+    getAllCountryOptions(locale)
+      .filter((option) => countryMatches(option, typed))
+      .map((option) => option.code);
+
+  it.each([
+    ["UK", "GB"],
+    ["USA", "US"],
+    ["uae", "AE"],
+    ["Holland", "NL"],
+    ["de", "DE"],
+  ])("finds %s", (typed, code) => {
+    expect(found(typed)).toContain(code);
+  });
+
+  it("ignores accents and case in the name", () => {
+    expect(found("mexico", "es")).toEqual(["MX"]);
+    expect(found("espana", "es")).toEqual(["ES"]);
+  });
+
+  it("shows every country before anything is typed and none for nonsense", () => {
+    expect(found("")).toHaveLength(249);
+    expect(found("zzzz")).toEqual([]);
   });
 });

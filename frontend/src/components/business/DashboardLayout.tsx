@@ -29,6 +29,7 @@ import DashboardShellSkeleton from "./shared/DashboardShellSkeleton";
 import { setOperatorAccessError } from "@/hooks/useOperatorAccessError";
 import { useDialogBehavior } from "@/hooks/useDialogBehavior";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { afterBackToClose, useBackToClose } from "./modals/useBackToClose";
 import { useTabScrollRestore } from "@/hooks/useTabScrollRestore";
 import { shouldReplaceDashboardWithFetchError } from "./dashboardFetchErrorPolicy";
 import { touchIconBtn } from "@/components/ui/buttonStyles";
@@ -210,6 +211,25 @@ export default function DashboardLayout({
     setTutorialOpen(false);
     setActiveTab("overview");
   }, [setActiveTab]);
+
+  // On phones the open menu takes the Back press (it ends the tour first).
+  useBackToClose(mobileDrawerOpen, () => {
+    if (tutorialOpen) handleTutorialSkip();
+    else setSidebarOpen(false);
+  });
+  // Closing the menu steps back off its history entry, which would undo a
+  // section opened at the same moment: close first, then go.
+  const openTabFromSidebar = React.useCallback(
+    (tab: string) => {
+      if (!mobileDrawerOpen || tutorialOpen) {
+        setActiveTab(tab);
+        return;
+      }
+      afterBackToClose(() => setActiveTab(tab));
+      setSidebarOpen(false);
+    },
+    [mobileDrawerOpen, setActiveTab, setSidebarOpen, tutorialOpen],
+  );
 
   const tutorialPanelRef = React.useRef<HTMLDivElement>(null);
   const tutorialTitleId = React.useId();
@@ -483,7 +503,7 @@ export default function DashboardLayout({
       <CommandPaletteProvider
         business={business}
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={openTabFromSidebar}
         setSidebarOpen={setSidebarOpen}
         allowedTabs={allowedTabs}
         isStaffUser={isStaffUser}
@@ -513,7 +533,7 @@ export default function DashboardLayout({
               <DashboardSidebar
                 business={business}
                 activeTab={activeTab}
-                setActiveTab={setActiveTab}
+                setActiveTab={openTabFromSidebar}
                 sidebarOpen={sidebarOpen}
                 setSidebarOpen={setSidebarOpen}
                 allowedTabs={allowedTabs}

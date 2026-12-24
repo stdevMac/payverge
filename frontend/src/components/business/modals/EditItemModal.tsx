@@ -32,6 +32,8 @@ import {
   tryParseLocaleDecimal,
 } from "@/lib/parseLocaleDecimal";
 import { DecimalInput } from "@/components/ui/DecimalInput";
+import { amountForInput } from "@/lib/amountForInput";
+import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import { btnPrimary } from "@/components/ui/buttonStyles";
 import { PriceSuggestion, currencyMark, isNameTaken } from "./moneyField";
 import { useChangedSinceOpen, useDiscardGuard } from "./useDiscardGuard";
@@ -149,6 +151,7 @@ export default function EditItemModal({
   isUploading = false,
   dailyLimitReached,
 }: EditItemModalProps) {
+  const { locale } = useSimpleLocale();
   // An AI photo takes up to a minute; add it to the images as they are then.
   const latestImages = useRef(itemImages);
   latestImages.current = itemImages;
@@ -379,7 +382,7 @@ export default function EditItemModal({
                     <DecimalInput
                       id={EDIT_ITEM_PRICE_ID}
                       label={tString("items.itemPrice")}
-                      placeholder={tString("items.itemPricePlaceholder")}
+                      placeholder={amountForInput(0, defaultCurrency, locale)}
                       value={itemPrice}
                       onValueChange={setItemPrice}
                       isRequired

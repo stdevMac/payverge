@@ -141,6 +141,16 @@ describe("TableManager — print-all + no-orders banner", () => {
     await waitFor(() => expect(mockPrintAll).toHaveBeenCalled());
   });
 
+  it("makes printing the one solid button until the first order", async () => {
+    render(<TableManager businessId={1} />);
+    expect(
+      await screen.findByRole("button", { name: /noOrdersBanner\.printCta/ }),
+    ).toHaveClass("bg-brand");
+    expect(
+      screen.getByRole("button", { name: /tableManager\.createTable/ }),
+    ).not.toHaveClass("bg-brand");
+  });
+
   it("consumes the celebration one-shot flag and auto-opens the print sheet once", async () => {
     window.sessionStorage.setItem("payverge_print_qr_on_open_1", "1");
     render(<TableManager businessId={1} />);

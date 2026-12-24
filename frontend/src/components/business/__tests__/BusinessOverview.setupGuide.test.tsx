@@ -189,6 +189,30 @@ it("after a cash sale, nothing says the venue cannot take payments", async () =>
   );
 });
 
+it("does not say welcome back before the first payment", async () => {
+  (getSetupStatus as jest.Mock).mockResolvedValue(
+    status({ menu: true, tables: true }),
+  );
+  renderOverview();
+  await screen.findByText("Your sales will show here after the first order.");
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+    /^Welcome to\s*Cafe Uno$/,
+  );
+});
+
+it.each(["kitchen", "host", "server", "manager"])(
+  "greets a %s with the venue name only",
+  async (staffRole) => {
+    (getSetupStatus as jest.Mock).mockResolvedValue(
+      status({ menu: true, tables: true }),
+    );
+    renderOverview({ isStaffUser: true, staffRole });
+    expect(
+      await screen.findByRole("heading", { level: 1 }),
+    ).toHaveTextContent(/^Welcome to\s*Cafe Uno$/);
+  },
+);
+
 it("a manager gets the same guide, limited to their tabs", async () => {
   mockPermissions = ["menu:read", "menu:write"];
   (getSetupStatus as jest.Mock).mockResolvedValue(

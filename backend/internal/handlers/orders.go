@@ -862,6 +862,9 @@ func UpdateOrderStatus(c *gin.Context) {
 		server.RecordVisitIfBillPaid(updatedOrder.BillID)
 	}
 	events.GetHub().PublishJSON(updatedOrder.BusinessID, "order.updated", updatedOrder)
+	if updatedOrder.Status == database.OrderStatusOrderCancelled {
+		server.PublishBillEmptiedByCancel(updatedOrder.BillID)
+	}
 	alertSvc := operational_alerts.NewService(database.GetDB())
 	alertActor := operational_alerts.Actor{Name: actor}
 	if updatedOrder.Status == database.OrderStatusApproved {

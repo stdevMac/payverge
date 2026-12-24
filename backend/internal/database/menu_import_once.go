@@ -53,7 +53,7 @@ func MenuImportContentHash(categories []MenuCategory) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// ImportMenuCategoriesOnce appends categories to the venue's menu at most once
+// ImportMenuCategoriesOnce adds categories to the venue's menu at most once
 // per key. Repeating a key with the same content returns the first result with
 // replayed set; with other content it returns ErrMenuAlreadyImported. Without a
 // key it always appends.

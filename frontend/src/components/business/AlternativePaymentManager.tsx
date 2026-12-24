@@ -20,6 +20,7 @@ import {
 } from "@nextui-org/react";
 import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { DecimalInput } from "@/components/ui/DecimalInput";
+import { PriceSuggestion } from "./modals/moneyField";
 import {
   PaymentMethod,
   amountMicroToDollars,
@@ -56,6 +57,8 @@ interface AlternativePaymentManagerProps {
   currency?: string;
   /** Business address / fiscal country — used to hide US-only tenders. */
   country?: string | null;
+  /** Request times are shown in the venue's time zone. */
+  businessTimezone?: string | null;
   /**
    * Fired after a payment is marked/confirmed. `isComplete` reflects the fresh
    * breakdown so callers can redirect only once the bill is fully settled
@@ -70,6 +73,7 @@ const AlternativePaymentManager = React.memo(
     billTotal,
     currency = "USD",
     country = null,
+    businessTimezone = null,
     onPaymentMarked,
   }: AlternativePaymentManagerProps) {
     const { locale } = useSimpleLocale();
@@ -365,6 +369,7 @@ const AlternativePaymentManager = React.memo(
                   const requestedAt = formatAlternativePaymentRequestedAt(
                     payment.timestamp,
                     locale,
+                    businessTimezone,
                   );
                   const age = formatAlternativePaymentRequestAge(
                     payment.timestamp,
@@ -541,6 +546,11 @@ const AlternativePaymentManager = React.memo(
                     </span>
                   }
                   data-testid="alt-payment-amount"
+                />
+                <PriceSuggestion
+                  value={amount}
+                  currency={currency}
+                  onAccept={setAmount}
                 />
 
                 <LabelledSelect

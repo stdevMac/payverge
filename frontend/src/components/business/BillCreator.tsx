@@ -69,12 +69,14 @@ import {
 } from "@/i18n/SimpleTranslationProvider";
 import { formatEntityName } from "@/lib/tableLabel";
 import { randomUUID } from "@/lib/randomUUID";
+import { noteOwnAction } from "@/lib/ownActions";
 import { getApiErrorCode } from "@/utils/apiError";
 import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
 import { hasPerm } from "@/constants/permissions";
 import {
   btnPrimaryNextUI,
   btnSecondaryNextUI,
+  touchIconBtn,
 } from "@/components/ui/buttonStyles";
 import PageHeader from "./shared/PageHeader";
 
@@ -163,6 +165,8 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
     useStaffPermissionsContext();
   const canOpenTab = (permission: string) =>
     !isStaff || hasPerm(staffPermissions, permission);
+  const canOpenKitchen =
+    canOpenTab("orders:read") || canOpenTab("orders:kitchen");
   // Where to go once the operator agrees to drop the order being built.
   const leaveToRef = useRef<string | null>(null);
   // The bill is saved but its kitchen order did not go through. The dialog
@@ -175,6 +179,9 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
   // table) rather than hydrating every active bill in the business just to know
   // which tables are taken. Only the occupied table id set is needed here.
   const [occupiedTableIds, setOccupiedTableIds] = useState<Set<number>>(
+    () => new Set(),
+  );
+  const [cookingTableIds, setCookingTableIds] = useState<Set<number>>(
     () => new Set(),
   );
   const [menu, setMenu] = useState<{ categories: MenuCategory[] }>({
@@ -244,14 +251,16 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
         ]);
       const tableRows = tablesResponse.tables || [];
       setTables(tableRows.map((t) => t.table));
+      const hasBill = (t: (typeof tableRows)[number]) =>
+        (t.active_bills?.length ?? 0) > 0;
       setOccupiedTableIds(
+        new Set(tableRows.filter(hasBill).map((t) => t.table.id)),
+      );
+      // Its bill is closed but an order of it is still being prepared.
+      setCookingTableIds(
         new Set(
           tableRows
-            .filter(
-              (t) =>
-                t.status === "occupied" ||
-                (t.active_bills?.length ?? 0) > 0,
-            )
+            .filter((t) => t.status === "occupied" && !hasBill(t))
             .map((t) => t.table.id),
         ),
       );
@@ -289,9 +298,8 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
   }, [isOpen, businessId, loadData]);
 
   // Pre-select the table requested via deep-link (initialTableId) once tables
-  // load. The table <Select> only renders tables WITHOUT an active bill, so
-  // selecting an occupied table here would leave the field blank (a key with no
-  // SelectItem). Instead we only auto-select when the deep-linked table is
+  // load. A table with an open bill cannot be chosen in the table <Select>, so
+  // we only auto-select when the deep-linked table is
   // actually available; if it already has an open bill we surface a warning so
   // staff don't silently start a second bill on an occupied table.
   const deepLinkHandledRef = React.useRef<number | undefined>(undefined);
@@ -321,8 +329,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
 
     deepLinkHandledRef.current = initialTableId;
     if (hasOpenBill || !match.is_active) {
-      // Cannot render this table in the Select; warn instead of leaving a blank
-      // selection that still passes handleCreateBill's truthiness check.
+      // Not a choice in the Select, so warn instead of selecting it.
       toast.error(tString("messages.tableOccupied"));
       return;
     }
@@ -561,6 +568,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
       orderRequestIdRef.current = randomUUID();
     }
     let sentToKitchen = true;
+    noteOwnAction("bill", data.bill_id);
     try {
       await createOrder(businessId, data, {
         idempotencyKey: orderRequestIdRef.current,
@@ -635,22 +643,12 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
       // Past this point the bill row exists, so a failure of the kitchen order
       // is handled by sendKitchenOrder and never reported as a failed bill.
 
-      // Then, create the kitchen order
-      // Table/counter names already embed the type word ("Table 1", "Counter
-      // 1"), so we use the name as-is — prefixing here produced kitchen notes
-      // like "Order for Counter Counter 1".
-      const orderLocation = (selectedTable ?? selectedCounter)?.name ?? "";
-      const orderForLocation = tString("kitchenNote.orderFor").replace(
-        "{location}",
-        orderLocation,
-      );
-      const orderNotes = notes.trim()
-        ? `${orderForLocation}\n\n${tString("kitchenNote.notesLabel")} ${notes.trim()}`
-        : orderForLocation;
+      // Then, create the kitchen order. The ticket names the table or counter
+      // itself, so the notes hold only what was typed.
       const orderData: CreateOrderRequest = {
         bill_id: created.bill.id,
         items_on_bill: true,
-        notes: orderNotes,
+        notes: notes.trim(),
         items: items.map((item: SelectedItem) => ({
           menu_item_name: item.name,
           menu_item_id: item.menu_item_id,
@@ -710,6 +708,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
   const resetForm = () => {
     clearFormFields();
     setOccupiedTableIds(new Set());
+    setCookingTableIds(new Set());
     setCounters([]);
     setCreatedBill(null);
     onClose();
@@ -809,13 +808,19 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
       ? formatEntityName(tString("form.counterLabel"), selectedCounter.name)
       : "";
 
-  // Filter out inactive tables and any table already occupied by an active
-  // bill (occupancy derived from the status board, not a fetch-all of bills).
-  const availableTables = tables.filter(
-    (table) => table.is_active && !occupiedTableIds.has(table.id),
+  // Occupancy comes from the status board, not a fetch-all of bills. A table
+  // with an open bill is listed with the reason it cannot be chosen.
+  const activeTables = tables.filter((table) => table.is_active);
+  const availableTables = activeTables.filter(
+    (table) => !occupiedTableIds.has(table.id),
   );
+  const tableHint = (tableId: number) => {
+    if (occupiedTableIds.has(tableId)) return tString("form.tableHasBill");
+    if (cookingTableIds.has(tableId)) return tString("form.tableInKitchen");
+    return undefined;
+  };
 
-  const hasActiveTables = tables.some((table) => table.is_active);
+  const hasActiveTables = activeTables.length > 0;
 
   // The first choice still missing. Pressing Create shows it and goes there.
   const missingChoice =
@@ -887,10 +892,11 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
               dialog, so we adopt only the header primitive here. */}
           <div id="bill-creator-title">
           <PageHeader
-            title={tString("title")}
-            subtitle={tString("header.subtitle")}
+            title={tString(createdBill ? "success.header" : "title")}
+            subtitle={createdBill ? undefined : tString("header.subtitle")}
             className="w-full"
             actions={
+              createdBill ? undefined : (
               <div className="flex flex-wrap items-center gap-2">
                 {selectedLocationLabel ? (
                   <Chip
@@ -945,6 +951,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                   </Chip>
                 ) : null}
               </div>
+              )
             }
           />
           </div>
@@ -1004,11 +1011,11 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2">
-                  {createdBill.sentToKitchen && canOpenTab("kitchen:read") ? (
+                  {createdBill.sentToKitchen && canOpenKitchen ? (
                     <Button
                       radius="full"
                       className={`min-h-11 ${btnPrimaryNextUI}`}
-                      onPress={() => leaveTo("kitchen")}
+                      onPress={() => leaveTo("kitchen&kitchenStatus=pending")}
                     >
                       {tString("success.viewInKitchen")}
                     </Button>
@@ -1112,6 +1119,9 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                           selectedKeys={
                             selectedTable ? [selectedTable.id.toString()] : []
                           }
+                          disabledKeys={activeTables
+                            .filter((table) => occupiedTableIds.has(table.id))
+                            .map((table) => table.id.toString())}
                           onSelectionChange={(keys) => {
                             const key = Array.from(keys)[0] as string;
                             const table = availableTables.find(
@@ -1126,10 +1136,12 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                             selectedCounter !== null
                           }
                         >
-                          {availableTables.map((table) => (
+                          {activeTables.map((table) => (
                             <SelectItem
                               key={table.id.toString()}
                               value={table.id.toString()}
+                              textValue={table.name}
+                              description={tableHint(table.id)}
                             >
                               {table.name}
                             </SelectItem>
@@ -1746,8 +1758,8 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                               key={item.id}
                               className="border border-warm-200/90 bg-white p-2 shadow-none"
                             >
-                              <div className="flex justify-between items-start">
-                                <div className="flex-1">
+                              <div className="flex flex-wrap items-start justify-between gap-x-2">
+                                <div className="min-w-32 flex-1">
                                   <div className="flex items-center gap-2">
                                     <p className="text-sm font-semibold text-ink-950">
                                       {item.name}
@@ -1791,8 +1803,8 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                                 <div className="flex items-center gap-1">
                                   <Button
                                     isIconOnly
-                                    size="sm"
                                     variant="light"
+                                    className={touchIconBtn}
                                     aria-label={tString(
                                       "cart.decreaseQuantityAria",
                                     ).replace("{name}", item.name)}
@@ -1838,8 +1850,8 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                                   />
                                   <Button
                                     isIconOnly
-                                    size="sm"
                                     variant="light"
+                                    className={touchIconBtn}
                                     aria-label={tString(
                                       "cart.increaseQuantityAria",
                                     ).replace("{name}", item.name)}
@@ -1854,9 +1866,9 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                                   </Button>
                                   <Button
                                     isIconOnly
-                                    size="sm"
                                     color="danger"
                                     variant="light"
+                                    className={touchIconBtn}
                                     aria-label={tString(
                                       "cart.removeItemAria",
                                     ).replace("{name}", item.name)}

@@ -174,7 +174,7 @@ export default function BusinessSettings({
     service_inclusive: false,
     phone: "",
     website: "",
-    business_type: "other",
+    business_type: "",
   });
 
   // Read-only here: it is edited in Localization and only labels the sample
@@ -292,7 +292,7 @@ export default function BusinessSettings({
           // Contact display (edited on Business Page → Contact)
           phone: business.phone || "",
           website: business.website || "",
-          business_type: business.business_type || "other",
+          business_type: business.business_type || "",
         };
         setProfile(next);
         setCurrencyCode(business.default_currency || "USD");
@@ -357,6 +357,13 @@ export default function BusinessSettings({
               ),
               business_type: profile.business_type,
             };
+      // Only what was edited: a value the server did not send loads as a blank
+      // or a default here, and must never be written over the stored one.
+      for (const field of SECTION_FIELDS[section]) {
+        if (savedProfile && profile[field] === savedProfile[field]) {
+          delete updateData[field as keyof UpdateBusinessRequest];
+        }
+      }
       // P1-12: owner-only wallet fields. Staff sessions must not submit them —
       // the backend strips them anyway (stripOwnerOnlyFieldsForStaff) and
       // discloses the drop via skipped_fields; omitting keeps the payload honest.
@@ -794,13 +801,13 @@ function BusinessProfileTab({
         <LabelledSelect
           label={tString("profile.businessType")}
           placeholder={tString("profile.businessTypePlaceholder")}
-          selectedKeys={[profile.business_type || "other"]}
+          selectedKeys={profile.business_type ? [profile.business_type] : []}
           onSelectionChange={(keys) => {
             // NextUI can fire an empty selection on mount. Ignoring it keeps
             // the profile form from lighting "unsaved changes" before any
             // operator edit (#224).
             const next = Array.from(keys)[0] as string | undefined;
-            if (!next || next === (profile.business_type || "other")) return;
+            if (!next || next === profile.business_type) return;
             handleInputChange("business_type", next);
           }}
           variant="bordered"

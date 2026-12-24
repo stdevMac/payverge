@@ -1682,6 +1682,7 @@ func main() {
 		// Email verification
 		auth.POST("/email/verify", authLimiter, authHandler.VerifyEmail)
 		auth.POST("/email/resend-verification", authLimiter, authHandler.ResendVerification)
+		auth.POST("/email/correct", authLimiter, authHandler.CorrectEmail)
 
 		// Token refresh
 		auth.POST("/refresh", sessionRefreshLimiter, server.RefreshToken)

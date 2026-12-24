@@ -10,6 +10,15 @@ jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush }),
 }));
 
+const mockToast = jest.fn();
+jest.mock("react-hot-toast", () => ({
+  __esModule: true,
+  default: Object.assign((...args: unknown[]) => mockToast(...args), {
+    success: jest.fn(),
+    error: jest.fn(),
+  }),
+}));
+
 jest.mock("next/dynamic", () => {
   return {
     __esModule: true,
@@ -252,6 +261,47 @@ describe("GuestBillPage — cashier-paid thank-you screen", () => {
     fireEvent.click(screen.getByText("bill.backToTable"));
     expect(mockPush).toHaveBeenCalledWith("/t/T1");
     expect(screen.getByText("bill.totalPaid")).toBeTruthy();
+  });
+
+  it("lists the extras of a paid dish, so the line adds up", async () => {
+    render(<GuestBillPage />);
+    await waitFor(() => expect(mockGuestBillProps).not.toBeNull(), {
+      timeout: 3000,
+    });
+    await act(async () => {
+      (mockGuestBillProps!.onBillPaidAtCashier as (b: unknown) => void)({
+        ...paidBillFixture,
+        items: [
+          {
+            name: "Steak",
+            quantity: 1,
+            subtotal: 43,
+            options: [{ name: "Pepper sauce", price_change: 3 }],
+          },
+        ],
+      });
+    });
+    expect(await screen.findByText("Pepper sauce")).toBeInTheDocument();
+    expect(screen.getByText("price-3")).toBeInTheDocument();
+  });
+
+  it("says the order was cancelled when that emptied the bill", async () => {
+    (getBillByNumber as jest.Mock).mockResolvedValue({
+      ...paidBillFixture,
+      bill: { ...paidBillFixture.bill, status: "voided" },
+    });
+    render(<GuestBillPage />);
+    await waitFor(() => expect(screen.getByTestId("guest-bill")).toBeTruthy(), {
+      timeout: 3000,
+    });
+    // The waiter card must not lie over the bill's dialogs (z-50).
+    expect(screen.getByTestId("call-waiter").parentElement!.className).not.toMatch(/z-/);
+    mockToast.mockClear();
+    await act(async () => {
+      mockOnActiveBillChange!(false);
+    });
+    await waitFor(() => expect(screen.queryByTestId("guest-bill")).toBeNull());
+    expect(mockToast.mock.calls.map(([text]) => text)).toEqual(["orders.cancelled"]);
   });
 
   it("still clears the bill when live sync reports it gone and it was not paid", async () => {

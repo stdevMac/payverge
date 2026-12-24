@@ -2,6 +2,7 @@
   "banner": {
     "title": "We value your privacy",
     "description": "We use essential cookies to make Payverge work. With your permission, we'd also like to use analytics cookies to understand how the site is used. You can change your choice anytime from \"Cookie preferences\" in the footer.",
+    "shortDescription": "We use essential cookies and, if you agree, analytics cookies to see how the site is used.",
     "acceptAll": "Accept all",
     "declineAll": "Decline non-essential",
     "customize": "Customize",

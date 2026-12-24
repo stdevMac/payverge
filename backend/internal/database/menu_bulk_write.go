@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -49,7 +51,8 @@ func ApplyMenuCategories(businessID uint, categories []MenuCategory, expectedVer
 // AppendMenuCategories merges newCategories into a business's active menu under
 // optimistic concurrency, retrying on a concurrent version bump, and creates the
 // menu when none exists. Used by the AI import + wizard rails, which hold no
-// client version. Never surfaces ErrMenuVersionConflict to the caller.
+// client version. Dishes of a category the menu has already join that category.
+// Never surfaces ErrMenuVersionConflict to the caller.
 func AppendMenuCategories(businessID uint, newCategories []MenuCategory) (uint, error) {
 	return retryMenuAppend(func() (uint, error) {
 		return appendMenuCategoriesTx(db, businessID, newCategories)
@@ -80,7 +83,7 @@ func appendMenuCategoriesTx(tx *gorm.DB, businessID uint, newCategories []MenuCa
 	menu, existing, err := getMenuByBusinessIDTx(tx, businessID)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		newMenu := &Menu{BusinessID: businessID, IsActive: true, Version: 1}
-		if err := createMenuTx(tx, newMenu, newCategories); err != nil {
+		if err := createMenuTx(tx, newMenu, joinMenuCategories(nil, newCategories)); err != nil {
 			return 0, fmt.Errorf("%w: %w", errMenuCreate, err)
 		}
 		return newMenu.Version, nil
@@ -88,6 +91,24 @@ func appendMenuCategoriesTx(tx *gorm.DB, businessID uint, newCategories []MenuCa
 	if err != nil {
 		return 0, err
 	}
-	merged := append(append([]MenuCategory{}, existing...), newCategories...)
-	return ApplyMenuCategoriesTx(tx, businessID, merged, menu.Version)
+	return ApplyMenuCategoriesTx(tx, businessID, joinMenuCategories(existing, newCategories), menu.Version)
+}
+
+// joinMenuCategories adds the dishes of a new category to the one that has its
+// name already, ignoring case and outer spaces, and appends the others. The
+// dishes and categories in existing are not changed.
+func joinMenuCategories(existing, added []MenuCategory) []MenuCategory {
+	merged := append([]MenuCategory{}, existing...)
+	for _, category := range added {
+		name := strings.TrimSpace(category.Name)
+		at := slices.IndexFunc(merged, func(other MenuCategory) bool {
+			return name != "" && strings.EqualFold(strings.TrimSpace(other.Name), name)
+		})
+		if at < 0 {
+			merged = append(merged, category)
+			continue
+		}
+		merged[at].Items = append(slices.Clone(merged[at].Items), category.Items...)
+	}
+	return merged
 }

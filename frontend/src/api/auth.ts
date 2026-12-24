@@ -210,6 +210,23 @@ async function resendVerification(email: string): Promise<{ message: string }> {
   return response.data;
 }
 
+/**
+ * Have the confirmation link of a still unverified account sent to another
+ * address. The answer is the same whether or not that address has an account.
+ */
+async function correctEmail(
+  email: string,
+  password: string,
+  newEmail: string,
+): Promise<void> {
+  await axiosInstance.post(
+    "/auth/email/correct",
+    { email, password, new_email: newEmail },
+    // A 401 here is a wrong password, not an ended session.
+    { _skipErrorToast: true, _skipAuthRefresh: true },
+  );
+}
+
 // Auth API object for easier imports
 export const authAPI = {
   register,
@@ -225,4 +242,5 @@ export const authAPI = {
   resetPassword,
   verifyEmail,
   resendVerification,
+  correctEmail,
 };

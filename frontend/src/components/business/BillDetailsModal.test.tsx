@@ -1351,10 +1351,12 @@ it("stacks footer actions so every money label is fully visible", () => {
     expect(button.className).toMatch(/sm:w-auto/);
   }
 
-  // Related to issue 373: in-card Record payment sat under the stacked
-  // footer at 390. Keep the trigger for the footer click, hide it visually.
-  const inCard = screen.getByTestId("bill-record-payment-open");
-  expect(inCard.className).toMatch(/max-sm:hidden/);
+  // Related to issue 373: the footer owns the button, the payments card does
+  // not repeat it at any width.
+  expect(screen.queryByTestId("bill-record-payment-open")).toBeNull();
+  expect(screen.getAllByRole("button", { name: "Record payment" })).toHaveLength(
+    1,
+  );
 });
 
 it("closes on Escape so the bill detail is not stuck in the URL (#106)", () => {

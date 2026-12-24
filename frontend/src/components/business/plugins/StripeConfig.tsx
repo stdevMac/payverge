@@ -543,7 +543,7 @@ export default function StripeConfig({
     <ProviderForm>
       {/* Header */}
       <div className="flex items-center gap-3">
-        <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-warm-200 bg-white shadow-sm">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-warm-200 bg-white shadow-sm">
           <Image
             src={
               resolvePluginImageSrc(plugin) ?? "/images/plugins/stripe-logo.png"

@@ -39,7 +39,10 @@ function fontStyle(font: string | undefined): string {
   return name ? ` style="font-family: ${name}, system-ui, sans-serif"` : "";
 }
 
-/** 2 columns × 3 rows per A4/Letter page. */
+/**
+ * 2 columns × 3 rows per A4/Letter page. Letter leaves 259 mm for them, so a
+ * card with a wrapped name and address must stay under 83 mm.
+ */
 const CARDS_PER_PAGE = 6;
 
 export function buildQrSheetHtml(
@@ -65,25 +68,25 @@ export function buildQrSheetHtml(
   @page { size: auto; margin: 10mm; }
   * { box-sizing: border-box; }
   body { font-family: system-ui, sans-serif; color: #1c1917; margin: 0; }
-  .sheet { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6mm; }
+  .sheet { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4mm; }
   .card {
     border: 1px dashed #d6d3d1; /* cut guide */
     border-radius: 4mm;
     min-width: 0; /* a long address wraps instead of widening its column */
-    padding: 6mm 4mm;
+    padding: 4mm;
     text-align: center;
     break-inside: avoid;
     page-break-inside: avoid; /* WebKit print engines still read this */
   }
   /* Tear cleanly into pages of ${CARDS_PER_PAGE}. */
   .card:nth-child(${CARDS_PER_PAGE}n) { break-after: page; page-break-after: always; }
-  .business { margin: 0 0 3mm; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #57534e; }
-  .qr { width: 52mm; height: 52mm; max-width: 100%; }
-  .table { margin: 3mm 0 0; font-size: 18px; font-weight: 700; }
-  .caption { margin: 1.5mm 0 0; font-size: 11px; color: #57534e; }
+  .business { margin: 0 0 2mm; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #57534e; }
+  .qr { display: block; margin: 0 auto; width: 40mm; height: 40mm; }
+  .table { margin: 1.5mm 0 0; line-height: 1.2; font-size: 18px; font-weight: 700; }
+  .caption { margin: 1mm 0 0; font-size: 11px; color: #57534e; }
   /* People type this one, so it must be readable and never leave the card. */
   .code { margin: 1mm 0 0; font-size: 11px; color: #44403c; font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
-  .powered { margin: 2mm 0 0; font-size: 10px; font-weight: 600; color: #57534e; }
+  .powered { margin: 1mm 0 0; font-size: 10px; font-weight: 600; color: #57534e; }
 </style></head><body>
 <div class="sheet">
 ${cardHtml}

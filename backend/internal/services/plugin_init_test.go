@@ -113,3 +113,38 @@ func TestInitializeDefaultPluginsMarksUnavailableCrossChainRailComingSoon(t *tes
 		require.Contains(t, translation.Content, "Todavía no disponible", "%s catalog message must say the rail is unavailable", lang)
 	}
 }
+
+// The USDC card is read in every country, so it names no card provider, and rows
+// seeded by an older version get the new text.
+func TestInitializeDefaultPluginsUpdatesUSDCMessageOnExistingRows(t *testing.T) {
+	setupDefaultPluginSeedTestDB(t)
+	usdc, err := database.CreatePlugin(database.Plugin{
+		Name:         PluginNameUSDCPayment,
+		DisplayName:  "USDC Payment",
+		Message:      "Optional crypto rail. Set up Mercado Pago first.",
+		Category:     database.PluginCategoryPayment,
+		Version:      "1.0.0",
+		Features:     `[]`,
+		ConfigSchema: `{}`,
+		IsActive:     true,
+	})
+	require.NoError(t, err)
+	require.NoError(t, database.CreateOrUpdatePluginTranslation(usdc.ID, "es", "message", "Rail cripto opcional. Activa Mercado Pago primero."))
+
+	require.NoError(t, InitializeDefaultPlugins())
+
+	stored, err := database.GetPluginByName(PluginNameUSDCPayment)
+	require.NoError(t, err)
+	messages := []string{stored.Message}
+	for _, lang := range []string{"es", "es-AR"} {
+		var translation database.PluginTranslation
+		require.NoError(t, database.GetDB().
+			Where("plugin_id = ? AND language_code = ? AND field_name = ?", usdc.ID, lang, "message").
+			First(&translation).Error)
+		messages = append(messages, translation.Content)
+	}
+	for _, message := range messages {
+		require.Contains(t, message, "USDC")
+		require.NotRegexp(t, `(?i)mercado ?pago|\brail\b`, message)
+	}
+}

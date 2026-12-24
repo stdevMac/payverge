@@ -24,6 +24,7 @@ var (
 	ErrTokenInvalid        = errors.New("invalid token")
 	ErrEmailNotVerified    = errors.New("email not verified")
 	ErrWalletAlreadyLinked = errors.New("wallet already linked to another account")
+	ErrTooManyCorrections  = errors.New("too many email corrections")
 	ErrProviderNotLinked   = errors.New("this provider is not linked to your account")
 	// ErrUnverifiedOAuthEmail is returned when an OAuth provider reports the
 	// account's email as unverified and the requested operation would merge that
@@ -53,6 +54,7 @@ type AuthService struct {
 	db                   *gorm.DB
 	verificationLimiter  *RateLimiter
 	passwordResetLimiter *RateLimiter
+	correctionLimiter    *RateLimiter
 }
 
 // NewAuthService creates a new auth service
@@ -61,6 +63,7 @@ func NewAuthService(db *gorm.DB) *AuthService {
 		db:                   db,
 		verificationLimiter:  NewRateLimiter(time.Hour, 3),
 		passwordResetLimiter: NewRateLimiter(time.Hour, 3),
+		correctionLimiter:    NewRateLimiter(time.Hour, 5),
 	}
 }
 
@@ -251,6 +254,54 @@ func (s *AuthService) ResendVerification(email string) (string, error) {
 	return token, nil
 }
 
+// CorrectUnverifiedEmail issues a link that proves newEmail and, once opened,
+// moves the still unverified account to it. The caller has checked the
+// account's password. Nothing about the account changes until then, so whether
+// newEmail already belongs to someone cannot be observed: in that case the
+// token is rotated all the same and the returned token is "".
+func (s *AuthService) CorrectUnverifiedEmail(email, newEmail string) (string, error) {
+	// Separate budgets for the account and for the inbox that gets the mail.
+	if !s.correctionLimiter.Allow("from:"+email) || !s.correctionLimiter.Allow("to:"+newEmail) {
+		return "", ErrTooManyCorrections
+	}
+	var auth UserAuth
+	if err := s.db.Select("id", "user_id").
+		Where("provider = ? AND LOWER(provider_user_id) = LOWER(?) AND email_verified = ?", "email", email, false).
+		First(&auth).Error; err != nil {
+		return "", err
+	}
+	verifications := verification.NewService(s.db)
+	// An abandoned sign-up does not hold the address, as at registration.
+	if !strings.EqualFold(email, newEmail) {
+		if _, err := verifications.ReleaseExpiredEmailReservation(newEmail, time.Now()); err != nil {
+			return "", err
+		}
+	}
+	taken, err := verifications.AddressTaken(newEmail, auth.UserID)
+	if err != nil {
+		return "", err
+	}
+	token, err := GenerateToken(32)
+	if err != nil {
+		return "", err
+	}
+	now := time.Now()
+	update := s.db.Model(&UserAuth{}).
+		Where("id = ? AND email_verified = ?", auth.ID, false).
+		Updates(map[string]interface{}{
+			"verification_token":  verification.CorrectedAddressToken(HashToken(token), newEmail),
+			"verification_expiry": now.Add(24 * time.Hour),
+			"updated_at":          now,
+		})
+	if update.Error != nil {
+		return "", update.Error
+	}
+	if update.RowsAffected != 1 || taken {
+		return "", nil
+	}
+	return token, nil
+}
+
 // CreateOrUpdateOAuthUser creates or updates a user from OAuth.
 //
 // emailVerified must reflect whether the OAuth provider actually verified the
@@ -426,12 +477,15 @@ func (s *AuthService) ResetPassword(token, newPassword string) (uint, error) {
 	// rewrote every column of the row from a stale read.
 	now := time.Now()
 	var claimed []struct{ UserID uint }
+	// A link to a corrected address was asked for with the old password, so it
+	// ends here: opened later, it would confirm the password set from this inbox.
 	if err := s.db.Raw(
 		`UPDATE user_auths
-		    SET password_hash = ?, reset_token = '', reset_expiry = NULL, updated_at = ?
+		    SET password_hash = ?, reset_token = '', reset_expiry = NULL, updated_at = ?,
+		        verification_token = CASE WHEN verification_token LIKE ? THEN '' ELSE verification_token END
 		  WHERE id = ? AND reset_token = ? AND (reset_expiry IS NULL OR reset_expiry > ?)
 		RETURNING user_id`,
-		hashedPassword, now, pending.ID, tokenHash, now,
+		hashedPassword, now, verification.AnyCorrectedAddressToken, pending.ID, tokenHash, now,
 	).Scan(&claimed).Error; err != nil {
 		return 0, err
 	}

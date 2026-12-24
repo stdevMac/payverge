@@ -10,7 +10,8 @@
     "success": "Email verified",
     "error": "This link didn't work",
     "unreachable": "We couldn't check this link",
-    "inbox": "Check your inbox"
+    "inbox": "Check your inbox",
+    "tooManyTries": "Wait a moment"
   },
   "messages": {
     "verifying": "Verifying your email...",
@@ -19,7 +20,9 @@
     "unreachable": "We couldn't reach the server to check this link. Your link may still work.",
     "alreadyVerified": "This email is already verified. You can sign in.",
     "inbox": "We sent you a link to confirm your email. Open it to finish creating your account.",
-    "inboxSentTo": "We sent a link to {{email}}. Open it to finish creating your account."
+    "inboxSentTo": "We sent a link to {{email}}. Open it to finish creating your account.",
+    "inboxCorrected": "We sent a link to {{email}}. Open it to finish creating your account. If that address already has an account, no link arrives: sign in instead.",
+    "tooManyTries": "Too many tries in a short time. Your link may still work. Wait a moment and try again."
   },
   "actions": {
     "contactSupport": "Contact support",
@@ -27,7 +30,7 @@
     "continueToDashboard": "Continue to dashboard",
     "setUpRestaurant": "Set up your restaurant",
     "goToSignIn": "Go to sign in",
-    "startAgain": "Wrong address? Start again"
+    "wrongAddress": "Wrong address? Correct it"
   },
   "resend": {
     "sent": "If your account is unverified, a fresh link is on its way.",
@@ -38,5 +41,20 @@
     "nothingYetWait": "Nothing yet? Check your spam folder or send it again in {{seconds}} s.",
     "nothingYet": "Nothing yet? Check your spam folder or send it again.",
     "sendAgain": "Send it again"
+  },
+  "correct": {
+    "emailLabel": "Correct email address",
+    "passwordLabel": "Your password",
+    "passwordHint": "The one you chose at sign-up",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "submit": "Send the link here",
+    "cancel": "Go back",
+    "emailInvalid": "Enter a valid email, like you@example.com.",
+    "passwordRequired": "Enter your password.",
+    "wrongPassword": "This password doesn't match your account.",
+    "tooManyTries": "Too many tries. Wait a while and try again.",
+    "notNeeded": "This account is already confirmed. You can sign in.",
+    "failed": "We couldn't send the link. Check your connection and try again."
   }
 }

@@ -98,6 +98,7 @@ export interface Business {
   // Kitchen and Orders feature toggle
   kitchen_enabled?: boolean;
   orders_enabled?: boolean;
+  counter_enabled?: boolean;
   // CRM feature toggle
   crm_enabled?: boolean;
   // Delivery settings
@@ -291,6 +292,8 @@ export const createBusiness = async (
   const response = options
     ? await axiosInstance.post<Business>("/inside/businesses", businessData, {
         headers: { "Idempotency-Key": options.idempotencyKey },
+        // The form shows the error next to its button.
+        _skipErrorToast: true,
       })
     : await axiosInstance.post<Business>("/inside/businesses", businessData);
   return validateBusiness(response.data);

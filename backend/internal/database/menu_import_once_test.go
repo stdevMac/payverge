@@ -82,3 +82,44 @@ func TestImportMenuCategoriesOnce_FailedImportKeepsTheKeyFree(t *testing.T) {
 	require.False(t, replayed)
 	require.Equal(t, []string{"Mains", "Drinks"}, menuCategoryNames(t, venue.ID))
 }
+
+// Pasting more drinks later fills the category that is there.
+func TestImportMenuCategoriesOnce_JoinsACategoryOfTheSameName(t *testing.T) {
+	setupTestDB(t)
+	require.NoError(t, db.AutoMigrate(&Business{}, &Menu{}, &MenuImportReceipt{}))
+	venue := &Business{BusinessId: "join-import", Name: "Join"}
+	require.NoError(t, db.Create(venue).Error)
+	_, err := AppendMenuCategories(venue.ID, []MenuCategory{
+		{Name: "Drinks", Description: "Cold", Items: []MenuItem{{Name: "Water", Price: 2}}},
+		{Name: "Mains", Items: []MenuItem{{Name: "Pie", Price: 9}}},
+	})
+	require.NoError(t, err)
+	_, before, err := GetMenuByBusinessID(venue.ID)
+	require.NoError(t, err)
+
+	more := []MenuCategory{
+		{Name: " drinks ", Items: []MenuItem{{Name: "Tea", Price: 2.5}, {Name: "Water", Price: 3}}},
+		{Name: "Brunch", Items: []MenuItem{{Name: "Pancakes", Price: 9}}},
+		{Name: "brunch", Items: []MenuItem{{Name: "Waffles", Price: 8}}},
+		{Name: "", Items: []MenuItem{{Name: "Loose", Price: 1}}},
+	}
+	hash, err := MenuImportContentHash(more)
+	require.NoError(t, err)
+	for _, wantReplay := range []bool{false, true} {
+		_, replayed, err := ImportMenuCategoriesOnce(venue.ID, more, "key-1", hash)
+		require.NoError(t, err)
+		require.Equal(t, wantReplay, replayed)
+
+		_, after, err := GetMenuByBusinessID(venue.ID)
+		require.NoError(t, err)
+		require.Equal(t, []string{"Drinks", "Mains", "Brunch", ""}, menuCategoryNames(t, venue.ID))
+		require.Equal(t, before[0].ID, after[0].ID)
+		require.Equal(t, "Cold", after[0].Description)
+		require.Len(t, after[0].Items, 3)
+		require.Equal(t, before[0].Items[0], after[0].Items[0], "dishes on the menu stay as they are")
+		require.Equal(t, "Tea", after[0].Items[1].Name)
+		require.NotEmpty(t, after[0].Items[1].ID)
+		require.Equal(t, before[1], after[1])
+		require.Len(t, after[2].Items, 2, "also when a list repeats its own heading")
+	}
+}

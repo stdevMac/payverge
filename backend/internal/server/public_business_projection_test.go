@@ -184,3 +184,17 @@ func TestStaffBusinessProjectionEmitsAdminLockFields(t *testing.T) {
 		t.Errorf("closed_at = %v, want %v", proj["closed_at"], closedAt)
 	}
 }
+
+// A manager edits these in Settings. A field missing here loads as the form's
+// default, which a save could then write over the owner's value.
+func TestStaffBusinessProjectionEmitsEditableSettings(t *testing.T) {
+	proj := staffBusinessProjection(&database.Business{
+		ID: 1, Name: "Cafe", BusinessType: "restaurant", ServiceDayStartMinute: 240,
+	})
+	if got := proj["business_type"]; got != "restaurant" {
+		t.Errorf("business_type = %v, want restaurant", got)
+	}
+	if got := proj["service_day_start_minute"]; got != 240 {
+		t.Errorf("service_day_start_minute = %v, want 240", got)
+	}
+}

@@ -11,7 +11,7 @@
   "enterName": "Ingresá tu nombre",
   "enterEmail": "Ingresá tu correo",
   "enterPassword": "Ingresá tu contraseña",
-  "createPasswordPlaceholder": "Creá una contraseña (mínimo 8 caracteres)",
+  "createPasswordPlaceholder": "Creá una contraseña",
   "passwordTooLong": "Esa contraseña es demasiado larga. Usá una más corta.",
   "passwordRequirement": "Usá al menos 8 caracteres",
   "emailNotVerified": "Tu correo todavía no está verificado. Revisá tu bandeja de entrada y usá el enlace de verificación antes de iniciar sesión.",
@@ -44,6 +44,12 @@
   "genericAuthError": "Algo salió mal. Intentalo de nuevo.",
   "tooManySignInAttempts": "Demasiados intentos de acceso. Esperá un minuto e intentalo de nuevo.",
   "googleExistingAccountsOnly": "El acceso con Google funciona solo si ya tenés una cuenta en este sitio.",
+  "fieldErrors": {
+    "name": "Escribí tu nombre.",
+    "email": "Escribí tu correo.",
+    "emailInvalid": "Escribí un correo válido, como tu@ejemplo.com.",
+    "password": "Escribí tu contraseña."
+  },
   "inviteErrors": {
     "required": "Escribí tu código de invitación.",
     "expired": "Este código de invitación no es correcto o venció. Revisalo o pedí uno nuevo.",

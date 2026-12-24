@@ -13,7 +13,7 @@
   "enterEmail": "Ingresa tu correo",
   "password": "Contraseña",
   "enterPassword": "Ingresa tu contraseña",
-  "createPasswordPlaceholder": "Crea una contraseña (mínimo 8 caracteres)",
+  "createPasswordPlaceholder": "Crea una contraseña",
   "hidePassword": "Ocultar contraseña",
   "showPassword": "Mostrar contraseña",
   "forgotPassword": "¿Olvidaste tu contraseña?",
@@ -77,6 +77,12 @@
     "emailUnprovenVerify": "Ya existe una cuenta con este correo, pero nunca se verificó. Inicia sesión con tu contraseña para recibir un enlace de verificación y luego prueba Google de nuevo.",
     "emailUnverified": "Google no ha verificado ese correo. Verifícalo con Google o inicia sesión con tu contraseña.",
     "serverError": "Algo salió mal de nuestro lado durante el acceso con Google. Inténtalo de nuevo."
+  },
+  "fieldErrors": {
+    "name": "Escribe tu nombre.",
+    "email": "Escribe tu correo.",
+    "emailInvalid": "Escribe un correo válido, como tu@ejemplo.com.",
+    "password": "Escribe tu contraseña."
   },
   "inviteErrors": {
     "required": "Escribe tu código de invitación.",

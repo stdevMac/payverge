@@ -485,22 +485,39 @@ func (h *AuthHandler) mintOperatorSession(c *gin.Context, user *database.User, p
 	return token, nil
 }
 
-func (h *AuthHandler) buildVerificationLink(token string) string {
-	return getFrontendBaseURL() + "/verify-email?token=" + url.QueryEscape(token)
+func (h *AuthHandler) buildVerificationLink(token, language string) string {
+	return accountMailLink("/verify-email", token, language)
+}
+
+// accountMailLink adds the account's language to a mailed link. Account pages do
+// not follow the browser's language, and the mail is often opened in a browser
+// that holds no saved choice.
+func accountMailLink(path, token, language string) string {
+	link := getFrontendBaseURL() + path + "?token=" + url.QueryEscape(token)
+	if language = strings.TrimSpace(language); locales.IsOperatorLocale(language) {
+		link += "&lang=" + url.QueryEscape(language)
+	}
+	return link
 }
 
 func (h *AuthHandler) sendVerificationEmail(email, name, token string) error {
-	verifyLink := h.buildVerificationLink(token)
-	displayName := strings.TrimSpace(name)
-	if displayName == "" {
-		displayName = strings.Split(email, "@")[0]
-	}
 	var user database.User
 	if err := h.db.Where("LOWER(email) = LOWER(?)", email).First(&user).Error; err != nil {
 		user.LanguageSelected = "" // graceful fallback → EmailFamily default
 	}
-	lang := locales.EmailFamily(user.LanguageSelected)
-	return h.emailServer.SendEmailVerificationEmail([]string{email}, displayName, verifyLink, lang)
+	verifyLink := h.buildVerificationLink(token, user.LanguageSelected)
+	if strings.TrimSpace(name) == "" {
+		name = user.Name
+	}
+	return h.mailVerificationLink(email, name, user.LanguageSelected, verifyLink)
+}
+
+func (h *AuthHandler) mailVerificationLink(email, name, language, verifyLink string) error {
+	displayName := strings.TrimSpace(name)
+	if displayName == "" {
+		displayName = strings.Split(email, "@")[0]
+	}
+	return h.emailServer.SendEmailVerificationEmail([]string{email}, displayName, verifyLink, locales.EmailFamily(language))
 }
 
 // Register handles email/password registration
@@ -671,7 +688,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
-	verifyLink := h.buildVerificationLink(verificationToken)
+	verifyLink := h.buildVerificationLink(verificationToken, user.LanguageSelected)
 	message := "Account created. Check your email to verify your account before signing in."
 	if err := h.sendVerificationEmail(user.Email, user.Name, verificationToken); err != nil {
 		logger.Logger.Errorf("[Auth] Failed to send verification email: %v", err)
@@ -791,7 +808,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 			// token=="" (rate-limited / already verified) keeps the
 			// check-your-inbox message without minting anything.
 			if token, tokenErr := h.authService.ResendVerification(req.Email); tokenErr == nil && token != "" {
-				verifyLink := h.buildVerificationLink(token)
+				verifyLink := h.buildVerificationLink(token, "")
 				if emailErr := h.sendVerificationEmail(req.Email, "", token); emailErr != nil {
 					logger.Logger.Errorf("[Auth] Failed to resend verification email: %v", emailErr)
 					message = "Email not verified. We generated a new verification link for you."
@@ -1450,14 +1467,12 @@ func (h *AuthHandler) RequestPasswordReset(c *gin.Context) {
 		return
 	}
 
-	// Build the password reset link
-	resetLink := getFrontendBaseURL() + "/reset-password?token=" + url.QueryEscape(token)
-
 	// Send password reset email
 	var user database.User
 	if err := h.db.Where("LOWER(email) = LOWER(?)", req.Email).First(&user).Error; err != nil {
 		user.LanguageSelected = ""
 	}
+	resetLink := accountMailLink("/reset-password", token, user.LanguageSelected)
 	lang := locales.EmailFamily(user.LanguageSelected)
 	if err := h.emailServer.SendPasswordResetEmail([]string{req.Email}, resetLink, lang); err != nil {
 		logger.Logger.Errorf("[Auth] Failed to send password reset email: %v", err)
@@ -1491,6 +1506,89 @@ func (h *AuthHandler) ResendVerification(c *gin.Context) {
 		}
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "If your account is unverified, a fresh link is on its way."})
+}
+
+type CorrectEmailRequest struct {
+	Email    string `json:"email" binding:"required,email"`
+	Password string `json:"password" binding:"required"`
+	NewEmail string `json:"new_email" binding:"required,email"`
+}
+
+// CorrectEmail lets the owner of a still unverified account, proven by its
+// password, have the verification link sent to another address. The account
+// moves there when that link is opened, so the invitation it used stays used
+// once. The answer is the same whether or not the new address has an account.
+func (h *AuthHandler) CorrectEmail(c *gin.Context) {
+	var req CorrectEmailRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		server.RespondBindError(c, err)
+		return
+	}
+	req.Email = NormalizeEmail(req.Email)
+	req.NewEmail = NormalizeEmail(req.NewEmail)
+	if !ValidateEmail(req.NewEmail) {
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid email address")
+		return
+	}
+
+	// The same lockout as sign-in: this must not be a second way to guess.
+	err := h.loginThrottle.Attempt(c.Request.Context(), req.Email, PasswordLoginThrottleKind, ErrInvalidCredentials, func() error {
+		_, lerr := h.authService.LoginWithEmail(req.Email, req.Password)
+		return lerr
+	})
+	var locked *auththrottle.LockedError
+	switch {
+	case errors.Is(err, ErrEmailNotVerified):
+		// The only account this is for.
+	case err == nil:
+		server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "This account does not need its email confirmed. Sign in instead.")
+		return
+	case errors.Is(err, ErrInvalidCredentials):
+		server.RespondWithError(c, http.StatusUnauthorized, server.ErrCodeInvalidCredentials, "Invalid email or password")
+		return
+	case errors.As(err, &locked), errors.Is(err, auththrottle.ErrUnavailable):
+		server.RespondWithError(c, http.StatusTooManyRequests, server.ErrCodeRateLimited, "Too many attempts. Please try again later.")
+		return
+	default:
+		logger.Logger.Errorf("[Auth] Email correction sign-in check failed: %v", err)
+		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to change the email address")
+		return
+	}
+
+	var user database.User
+	if err := h.db.Select("id", "name", "role", "language_selected", "deleted_at").
+		Where("LOWER(email) = LOWER(?)", req.Email).First(&user).Error; err != nil {
+		logger.Logger.Errorf("[Auth] Email correction could not load the account: %v", err)
+		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to change the email address")
+		return
+	}
+	if user.DeletedAt != nil || user.Role == string(structs.RoleAdmin) {
+		server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "This account's email address cannot be changed here")
+		return
+	}
+
+	token, err := h.authService.CorrectUnverifiedEmail(req.Email, req.NewEmail)
+	if errors.Is(err, ErrTooManyCorrections) {
+		server.RespondWithError(c, http.StatusTooManyRequests, server.ErrCodeRateLimited, "Too many attempts. Please try again later.")
+		return
+	}
+	if err != nil {
+		logger.Logger.Errorf("[Auth] Email correction failed: %v", err)
+		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to change the email address")
+		return
+	}
+	if token != "" {
+		link := h.buildVerificationLink(token, user.LanguageSelected)
+		// In the background, so that the response time does not tell a free
+		// address from a taken one.
+		go func() {
+			if err := h.mailVerificationLink(req.NewEmail, user.Name, user.LanguageSelected, link); err != nil {
+				metrics.AuthOperations.WithLabelValues("verification_resend_failure").Inc()
+				logger.Logger.Errorf("[Auth] Failed to send the verification email to a corrected address: %v", err)
+			}
+		}()
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "If this address can be used, a link is on its way."})
 }
 
 // ResetPassword resets the password

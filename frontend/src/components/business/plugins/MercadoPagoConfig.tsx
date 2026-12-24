@@ -426,8 +426,10 @@ export default function MercadoPagoConfig({
     }
   };
 
+  // flex + gap, not space-y: space-y overrides the top margin NextUI gives a field
+  // with an outside label, and the label lands on the line above.
   const renderManualCredentialsForm = () => (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       <Input
         id={ACCESS_TOKEN_ID}
         autoComplete="off"
@@ -571,7 +573,7 @@ export default function MercadoPagoConfig({
     <ProviderForm>
       {/* Header */}
       <div className="flex items-center gap-3">
-        <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-warm-200 bg-white shadow-sm">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-warm-200 bg-white shadow-sm">
           <Image
             src="/images/plugins/mercadopago.png"
             alt="MercadoPago"
@@ -758,7 +760,7 @@ export default function MercadoPagoConfig({
         <h4 className={`${mercadoSectionTitleClass} mb-4`}>
           {t("apiConfiguration")}
         </h4>
-        <div className="space-y-4">
+        <div className="flex flex-col gap-4">
           <LabelledSelect
             label={
               <>

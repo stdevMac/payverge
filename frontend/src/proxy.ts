@@ -376,7 +376,7 @@ async function resolveStorefrontResponse(
       ? (locale as StorefrontLocale)
       : defaultLocale;
     return persistPathLocaleCookie(
-      new NextResponse(guestTableNotFoundHtml(pageLocale, "Business Not Found | Payverge"), {
+      new NextResponse(guestTableNotFoundHtml(pageLocale, "Business Not Found | Payverge", "venue"), {
         status: 404,
         headers: {
           "Content-Type": "text/html; charset=utf-8",

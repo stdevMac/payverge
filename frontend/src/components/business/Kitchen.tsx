@@ -69,6 +69,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import {
   btnGhostIcon,
   btnPrimaryNextUI,
+  btnQuietDanger,
 } from "@/components/ui/buttonStyles";
 import { PremiumPanel } from "./premium";
 import { deliveryPaymentState } from "./deliveryPaymentState";
@@ -95,11 +96,15 @@ import { humanizeDurationMinutes } from "@/utils/humanizeDuration";
 import ConfirmationModal from "./modals/ConfirmationModal";
 import { useConnectivity } from "@/contexts/ConnectivityContext";
 import { useTapGuard } from "@/hooks/useTapGuard";
+import { forgetOwnAction, noteOwnAction } from "@/lib/ownActions";
 import { billingCurrency } from "@/utils/billingCurrency";
 import {
   kitchenBoardGate,
   kitchenEnabledFromBusiness,
 } from "./kitchenEnabled";
+
+/** The label is always whole: too narrow a card moves the button down. */
+const CARD_ACTION_CLASS = "min-h-11 min-w-fit flex-1";
 
 type MenuItemRef = {
   categoryId: string;
@@ -240,6 +245,11 @@ const Kitchen: React.FC<KitchenProps> = ({
     "approved",
     (v) => ["approved", "in_kitchen", "ready", "all"].includes(String(v)),
   );
+  const [viewMode, setViewMode] = useSessionTabState<"list" | "kds">(
+    businessId ? `payverge_kitchen_viewmode:${businessId}` : null,
+    "list",
+    (v) => v === "list" || v === "kds",
+  );
   // #794: table rows deep-link leftover-kitchen tickets via
   // ?tab=kitchen&kitchenStatus=<queue>. Honor the param once on landing
   // (over the session-restored queue), then strip it so refreshes and the
@@ -248,8 +258,14 @@ const Kitchen: React.FC<KitchenProps> = ({
   const deepLinkKitchenStatus = searchParams?.get("kitchenStatus") ?? null;
   const deepLinkAppliedRef = useRef(false);
   useEffect(() => {
-    if (deepLinkAppliedRef.current || !deepLinkKitchenStatus) return;
+    if (!deepLinkKitchenStatus) {
+      deepLinkAppliedRef.current = false;
+      return;
+    }
+    if (deepLinkAppliedRef.current) return;
     deepLinkAppliedRef.current = true;
+    // The kitchen display has no orders waiting for approval; the list does.
+    if (deepLinkKitchenStatus === "pending") setViewMode("list");
     if (["approved", "in_kitchen", "ready", "all"].includes(deepLinkKitchenStatus)) {
       setActiveTab(deepLinkKitchenStatus);
     }
@@ -260,12 +276,7 @@ const Kitchen: React.FC<KitchenProps> = ({
     const nextUrl =
       url.pathname + (url.searchParams.toString() ? `?${url.searchParams}` : "");
     router.replace(nextUrl, { scroll: false });
-  }, [deepLinkKitchenStatus, setActiveTab, router]);
-  const [viewMode, setViewMode] = useSessionTabState<"list" | "kds">(
-    businessId ? `payverge_kitchen_viewmode:${businessId}` : null,
-    "list",
-    (v) => v === "list" || v === "kds",
-  );
+  }, [deepLinkKitchenStatus, setActiveTab, setViewMode, router]);
   const [actionLoading, setActionLoading] = useState<number | null>(null);
   const [fallbackOrdersCapped, setFallbackOrdersCapped] = useState(false);
   const [cancelModalOrder, setCancelModalOrder] = useState<Order | null>(null);
@@ -690,10 +701,12 @@ const Kitchen: React.FC<KitchenProps> = ({
       "kitchen_approve",
     );
     setActionLoading(orderId);
+    noteOwnAction("approval", orderId);
     try {
       await onOrderStatusChange(orderId, "approved", "kitchen");
       setPendingOrders((prev) => prev.filter((o) => o.id !== orderId));
     } catch (error) {
+      forgetOwnAction("approval", orderId);
       console.error("Error approving order:", error);
       toast.error(
         tString("needsApproval.approveError").replace(
@@ -732,6 +745,9 @@ const Kitchen: React.FC<KitchenProps> = ({
               }
             : o,
         ),
+      );
+      setPendingOrders((prev) =>
+        prev.filter((o) => o.id !== cancelModalOrder.id),
       );
       setCancelModalOrder(null);
       setCancelReason("");
@@ -1092,6 +1108,15 @@ const Kitchen: React.FC<KitchenProps> = ({
                 >
                   {tString("needsApproval.approve")}
                 </Button>
+                <Button
+                  variant="light"
+                  radius="full"
+                  className={`-mt-1 min-h-11 ${btnQuietDanger}`}
+                  isDisabled={actionLoading === order.id}
+                  onPress={() => openCancelModal(order)}
+                >
+                  {tString("cancelOrder")}
+                </Button>
               </li>
             );
           })}
@@ -1203,7 +1228,7 @@ const Kitchen: React.FC<KitchenProps> = ({
             data-testid="kitchen-board-empty"
           />
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(18rem,100%),1fr))] gap-4">
             {filteredOrders.map((order) => {
               const fulfillmentLines =
                 fulfillmentByOrderId.get(order.id) ??
@@ -1332,9 +1357,7 @@ const Kitchen: React.FC<KitchenProps> = ({
                           )}
                         </span>
                       </div>}
-                      {fulfillmentLines
-                        .slice(0, 3)
-                        .map((item, index) => {
+                      {fulfillmentLines.map((item, index) => {
                           const allergens =
                             (item.menu_item_id &&
                               allergensByItemId[item.menu_item_id]) ||
@@ -1348,7 +1371,7 @@ const Kitchen: React.FC<KitchenProps> = ({
                                 <span className="font-semibold text-ink-900">
                                   {item.quantity}x
                                 </span>
-                                <span className="text-sm text-ink-800">
+                                <span className="min-w-0 break-words text-sm text-ink-800">
                                   {item.menu_item_name}
                                 </span>
                               </div>
@@ -1374,19 +1397,6 @@ const Kitchen: React.FC<KitchenProps> = ({
                             </div>
                           );
                         })}
-                      {fulfillmentLines.length > 3 && (
-                        <div className="text-center text-xs font-medium text-ink-500">
-                          {tString(
-                            countKey(
-                              "order.moreItems",
-                              fulfillmentLines.length - 3,
-                            ),
-                          ).replace(
-                            "{count}",
-                            (fulfillmentLines.length - 3).toString(),
-                          )}
-                        </div>
-                      )}
                       {displayNote && (
                         <div className="mt-2 rounded-2xl border border-amber-200 bg-amber-50 p-3">
                           <p className="mb-1 text-xs font-semibold text-amber-900">
@@ -1398,10 +1408,8 @@ const Kitchen: React.FC<KitchenProps> = ({
                               {tString("order.notes")}
                             </span>
                           </p>
-                          <p className="line-clamp-2 text-xs leading-5 text-amber-900">
-                            {displayNote.length > 60
-                              ? `${displayNote.substring(0, 60)}...`
-                              : displayNote}
+                          <p className="whitespace-pre-wrap break-words text-xs leading-5 text-amber-900">
+                            {displayNote}
                           </p>
                         </div>
                       )}
@@ -1422,7 +1430,7 @@ const Kitchen: React.FC<KitchenProps> = ({
                 {canUpdateOrderStatus && !isTerminal ? (
                   // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- structural stop-propagation wrapper
                   <div
-                    className="flex gap-2 mt-3 pt-3 border-t border-warm-200"
+                    className="mt-3 flex flex-wrap gap-2 border-t border-warm-200 pt-3"
                     onClick={(event) => event.stopPropagation()}
                   >
                     {paymentState && (
@@ -1437,55 +1445,51 @@ const Kitchen: React.FC<KitchenProps> = ({
                     )}
                     {order.status === "pending" && !paymentState && (
                       <Button
-                        size="sm"
                         radius="full"
                         color="warning"
-                        startContent={<CheckCircle className="w-3 h-3" />}
+                        startContent={<CheckCircle className="w-4 h-4" />}
                         onPress={() => approvePendingOrder(order.id)}
                         isLoading={actionLoading === order.id}
-                        className="flex-1"
+                        className={CARD_ACTION_CLASS}
                       >
                         {tString("needsApproval.approve")}
                       </Button>
                     )}
                     {order.status === "approved" && (
                       <Button
-                        size="sm"
                         radius="full"
-                        startContent={<Play className="w-3 h-3" />}
+                        startContent={<Play className="w-4 h-4" />}
                         onPress={() =>
                           updateOrderStatusHandler(order.id, "in_kitchen")
                         }
                         isLoading={actionLoading === order.id}
-                        className={`flex-1 ${btnPrimaryNextUI}`}
+                        className={`${CARD_ACTION_CLASS} ${btnPrimaryNextUI}`}
                       >
                         {tString("buttons.startCooking")}
                       </Button>
                     )}
                     {order.status === "in_kitchen" && (
                       <Button
-                        size="sm"
                         color="success"
-                        startContent={<CheckCircle className="w-3 h-3" />}
+                        startContent={<CheckCircle className="w-4 h-4" />}
                         onPress={() =>
                           updateOrderStatusHandler(order.id, "ready")
                         }
                         isLoading={actionLoading === order.id}
-                        className="flex-1"
+                        className={CARD_ACTION_CLASS}
                       >
                         {tString("buttons.markReady")}
                       </Button>
                     )}
                     {order.status === "ready" && (
                       <Button
-                        size="sm"
                         color="default"
-                        startContent={<CheckCircle className="w-3 h-3" />}
+                        startContent={<CheckCircle className="w-4 h-4" />}
                         onPress={() =>
                           updateOrderStatusHandler(order.id, "delivered")
                         }
                         isLoading={actionLoading === order.id}
-                        className="flex-1"
+                        className={CARD_ACTION_CLASS}
                       >
                         {tString("buttons.markDelivered")}
                       </Button>
@@ -1495,9 +1499,9 @@ const Kitchen: React.FC<KitchenProps> = ({
                       order.status === "in_kitchen" ||
                       order.status === "ready") && (
                       <Button
-                        size="sm"
-                        variant="bordered"
-                        color="danger"
+                        variant="light"
+                        radius="full"
+                        className={`min-h-11 max-sm:w-full ${btnQuietDanger}`}
                         onPress={() => openCancelModal(order)}
                       >
                         {tString("cancelOrder")}

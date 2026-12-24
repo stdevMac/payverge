@@ -39,7 +39,7 @@ describe("CookieConsent localized banner", () => {
   beforeEach(() => localStorage.clear());
 
   it.each(cases)(
-    "renders stacked unclipped actions in $locale",
+    "renders unclipped actions in $locale",
     async ({ locale, title, accept, customize, decline }) => {
       jest
         .spyOn(i18n, "useSimpleLocale")
@@ -62,7 +62,7 @@ describe("CookieConsent localized banner", () => {
       const card = screen.getByTestId("cookie-consent-card");
       expect(card.className).not.toMatch(/24dvh|200px/);
       expect(card.className).not.toMatch(/overflow-y-auto/);
-      expect(acceptBtn.className).toMatch(/w-full/);
+      expect(acceptBtn.className).toMatch(/flex-1/);
       expect(acceptBtn.closest("[class*='overflow-y-auto']")).toBeNull();
     },
   );

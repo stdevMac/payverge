@@ -27,6 +27,8 @@ import { AIImageTools } from "../MenuBuilder/components/AIImageTools";
 import type { DailyLimitInfo } from "../MenuBuilder/hooks/useMenuMutations";
 import TagSelector from "../TagSelector";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { amountForInput } from "@/lib/amountForInput";
+import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import { DecimalInput } from "@/components/ui/DecimalInput";
 import { useModalOpenKey } from "@/hooks/useModalOpenKey";
 import { btnPrimary, btnSecondary } from "@/components/ui/buttonStyles";
@@ -148,6 +150,7 @@ export default function AddItemModal({
   isUploading = false,
   dailyLimitReached,
 }: AddItemModalProps) {
+  const { locale } = useSimpleLocale();
   // An AI photo takes up to a minute; add it to the images as they are then.
   const latestImages = useRef(itemImages);
   latestImages.current = itemImages;
@@ -226,7 +229,11 @@ export default function AddItemModal({
     setShowMissing(false);
     setDetailsOpen(false);
     if (isOpen && addedCount > 0) {
-      document.getElementById(ADD_ITEM_NAME_ID)?.focus();
+      document.getElementById(ADD_ITEM_NAME_ID)?.focus({ preventScroll: true });
+      // Back to the top, where the line says what was just added.
+      document
+        .getElementById(ADD_ITEM_FORM_ID)
+        ?.firstElementChild?.scrollIntoView?.({ block: "center" });
     }
   }, [isOpen, addedCount]);
 
@@ -357,7 +364,7 @@ export default function AddItemModal({
                 <DecimalInput
                   id={ADD_ITEM_PRICE_ID}
                   label={tString("items.itemPrice")}
-                  placeholder={tString("items.itemPricePlaceholder")}
+                  placeholder={amountForInput(0, defaultCurrency, locale)}
                   value={itemPrice}
                   onValueChange={setItemPrice}
                   // L3-2: string state + tryParse (null for garbage). No

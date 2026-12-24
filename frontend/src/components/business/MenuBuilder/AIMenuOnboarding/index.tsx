@@ -8,6 +8,7 @@ import AIWizard from "./AIWizard";
 import PasteList from "./PasteList";
 import MenuReviewEditor from "./MenuReviewEditor";
 import ConfirmationModal from "../../modals/ConfirmationModal";
+import { useBackToClose } from "../../modals/useBackToClose";
 import { btnSecondary } from "@/components/ui/buttonStyles";
 import { useInstance } from "@/hooks/useInstance";
 import { ExtractedMenu, GeneratedMenu } from "@/api/business";
@@ -53,6 +54,8 @@ export default function AIMenuOnboarding({
     const [isWizardBusy, setIsWizardBusy] = useState(false);
     const [listText, setListText] = useState("");
     const [confirmingBack, setConfirmingBack] = useState(false);
+    // Back on the question means "keep working".
+    useBackToClose(confirmingBack, () => setConfirmingBack(false));
     const { locale } = useSimpleLocale();
     const t = (key: string, params?: Record<string, string | number>) => getTranslation(`aiMenuOnboarding.${key}`, locale, params);
 
@@ -150,6 +153,7 @@ export default function AIMenuOnboarding({
                     description={copy("discardBack")}
                     confirmLabel={copy("discardConfirm")}
                     cancelLabel={copy("discardKeep")}
+                    isDanger
                 />
             </motion.div>
     ) : null;

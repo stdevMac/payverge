@@ -73,7 +73,13 @@ export default function TableModals({
   const [nameMissing, setNameMissing] = React.useState(false);
 
   React.useEffect(() => {
-    if (isCreateOpen) setNameMissing(false);
+    if (!isCreateOpen) return;
+    setNameMissing(false);
+    // Typing replaces the suggested name and Enter adds the table. On a touch
+    // screen this would only open the keyboard over the dialog.
+    if (!window.matchMedia?.("(hover: hover) and (pointer: fine)").matches) return;
+    nameRef.current?.focus();
+    nameRef.current?.select();
   }, [isCreateOpen]);
 
   const handleSubmit = (e: React.FormEvent) => {

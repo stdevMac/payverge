@@ -95,6 +95,7 @@ var Rules = []Rule{
 	{Method: http.MethodPost, Path: "/api/v1/auth/password/reset-request", Kind: KindAccount, Action: "changing passwords"},
 	{Method: http.MethodPost, Path: "/api/v1/auth/password/reset", Kind: KindAccount, Action: "changing passwords"},
 	{Method: http.MethodPost, Path: "/api/v1/auth/email/resend-verification", Kind: KindAccount, Action: "changing email addresses"},
+	{Method: http.MethodPost, Path: "/api/v1/auth/email/correct", Kind: KindAccount, Action: "changing email addresses"},
 	{Method: http.MethodPost, Path: "/api/v1/auth/wallet/link", Kind: KindAccount, Action: "linking wallets"},
 	{Method: http.MethodDelete, Path: "/api/v1/auth/wallet/unlink", Kind: KindAccount, Action: "unlinking wallets"},
 	{Method: http.MethodPut, Path: "/api/v1/inside/update_user", Kind: KindAccount, Action: "editing the demo account profile"},

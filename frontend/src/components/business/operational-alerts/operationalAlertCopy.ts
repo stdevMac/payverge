@@ -503,8 +503,11 @@ const EN: Partial<Record<OperationalAlertType, AlertCopy>> = {
     body: (v) => `Order #${v.order_number ?? ""} needs review`,
   },
   kitchen_order_ready: {
-    title: (v) => `Kitchen order #${v.order_number ?? ""}`.trim(),
-    body: (v) => `Order #${v.order_number ?? ""} is ready for kitchen`,
+    title: (v) =>
+      v.table_name
+        ? `${formatEntityName("Table", String(v.table_name))}: order approved`
+        : `Order #${v.order_number ?? ""} approved`,
+    body: () => "The kitchen can start cooking.",
   },
   reservation_new: {
     title: () => "New reservation",
@@ -592,8 +595,11 @@ const ES: Partial<Record<OperationalAlertType, AlertCopy>> = {
     body: (v) => `El pedido #${v.order_number ?? ""} necesita revisión`,
   },
   kitchen_order_ready: {
-    title: (v) => `Pedido de cocina #${v.order_number ?? ""}`.trim(),
-    body: (v) => `El pedido #${v.order_number ?? ""} está listo para cocina`,
+    title: (v) =>
+      v.table_name
+        ? `${formatEntityName("Mesa", String(v.table_name))}: pedido aprobado`
+        : `Pedido #${v.order_number ?? ""} aprobado`,
+    body: () => "La cocina ya puede empezar.",
   },
   reservation_new: {
     title: () => "Nueva reserva",

@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
+import { noteOwnAction } from "@/lib/ownActions";
 import {
   act,
   fireEvent,
@@ -775,7 +776,43 @@ describe("OperationalAlertsProvider", () => {
       expect(await screen.findByText("New order, Table 1")).toBeInTheDocument();
       expect(screen.getByText("Order #A-1 needs review")).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Review" }));
-      expect(mockPush).toHaveBeenCalledWith("/business/42/dashboard?tab=bills");
+      expect(mockPush).toHaveBeenCalledWith("/business/42/dashboard?tab=kitchen&kitchenStatus=pending");
+    });
+
+    it("leaves out what this person has just done here", async () => {
+      await ready();
+      noteOwnAction("bill", 5);
+      createOrder({ order_number: "A-1", bill_id: 5, table_name: "Table 1" });
+      createOrder({ order_number: "A-2", bill_id: 6, table_name: "Table 2" });
+      expect(await screen.findByText("New order, Table 2")).toBeInTheDocument();
+      expect(screen.queryByText("New order, Table 1")).toBeNull();
+    });
+
+    it("announces an approved order calmly, and not to who approved it", async () => {
+      await ready();
+      const approved = (orderId: number) =>
+        act(() => {
+          globalThis.__lastAlertSSEOptions?.onEvent({
+            type: "alert.created",
+            data: makeAlert({
+              id: 200 + orderId,
+              alert_type: "kitchen_order_ready",
+              resource_type: "order",
+              resource_id: orderId,
+              priority: "urgent",
+              metadata: { order_number: "A-9", table_name: "Table 1" },
+            }) as unknown as Record<string, unknown>,
+          });
+        });
+      noteOwnAction("approval", 31);
+      approved(31);
+      expect(mockShowInfo).not.toHaveBeenCalled();
+      approved(32);
+      expect(mockShowInfo).toHaveBeenCalledWith(
+        "Table 1: order approved",
+        "The kitchen can start cooking.",
+      );
+      expect(mockShowWarning).not.toHaveBeenCalled();
     });
 
     it("keeps the order number when there is no table", async () => {
@@ -800,7 +837,7 @@ describe("OperationalAlertsProvider", () => {
         fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
         await waitFor(() =>
           expect(mockPush).toHaveBeenCalledWith(
-            "/business/42/dashboard?tab=bills",
+            "/business/42/dashboard?tab=kitchen&kitchenStatus=pending",
           ),
         );
         expect(hasUnsavedChanges()).toBe(false);

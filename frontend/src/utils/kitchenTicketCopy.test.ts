@@ -117,7 +117,6 @@ describe("kitchen ticket item count pluralization (#827)", () => {
     );
     expect(kitchen).toMatch(/kitchenItemsToPrepareLabel\(/);
     expect(kitchen).toMatch(/countKey\(\s*"needsApproval\.items"/);
-    expect(kitchen).toMatch(/countKey\(\s*"order\.moreItems"/);
   });
 });
 

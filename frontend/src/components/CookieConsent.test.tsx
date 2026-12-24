@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen, act, within, waitFor } from "@testing-library/react";
+import { render, screen, act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CookieConsent } from "./CookieConsent";
 import { CookieConsentProvider } from "@/contexts/CookieConsentContext";
@@ -118,7 +118,7 @@ describe("CookieConsent banner", () => {
 
   // Issue 355: Accept all must be fully visible at 390px (no max-h clip)
   // and desktop must be a slim bottom bar, not a modal on pricing/hero CTAs.
-  it("shows stacked full-width actions without clipping Accept all", async () => {
+  it("shows Accept and Decline side by side without clipping them", async () => {
     renderBanner();
     await screen.findByText(/We value your privacy/i);
     const dialog = screen.getByRole("dialog");
@@ -137,23 +137,27 @@ describe("CookieConsent banner", () => {
     expect(card.className).not.toMatch(/overflow-y-auto/);
     expect(accept.closest("[class*='overflow-y-auto']")).toBeNull();
 
-    // Three full-width stacked actions on mobile: Accept all, Customize, Decline.
-    expect(actions.className).toMatch(/flex-col/);
-    expect(actions.className).not.toMatch(/grid-cols-2/);
+    // Two equal 44 px answers in one row, which wrap when a language is long.
+    expect(actions.className).toMatch(/flex-wrap/);
+    expect(actions.className).not.toMatch(/flex-col/);
     const buttons = within(actions).getAllByRole("button");
-    expect(buttons).toHaveLength(3);
+    expect(buttons).toHaveLength(2);
     expect(buttons[0]).toHaveAccessibleName(/Accept all/i);
-    expect(buttons[1]).toHaveAccessibleName(/Customize/i);
-    expect(buttons[2]).toHaveAccessibleName(/Decline non-essential/i);
+    expect(buttons[1]).toHaveAccessibleName(/Decline non-essential/i);
     buttons.forEach((btn) => {
-      expect(btn.className).toMatch(/w-full/);
+      expect(btn.className).toMatch(/flex-1/);
+      expect(btn.className).toMatch(/(?:^|\s)min-h-11/);
     });
+    // Customize is a quiet link next to the privacy policy.
+    expect(
+      screen.getByRole("button", { name: /Customize/i }).parentElement,
+    ).toContainElement(screen.getByRole("link", { name: /Privacy Policy/i }));
 
     // Desktop is a flush bottom bar, not a centered max-w-3xl modal.
     expect(card.className).toMatch(/md:max-w-none/);
     expect(card.className).toMatch(/md:rounded-none/);
     expect(card.className).not.toMatch(/max-w-3xl/);
-    expect(actions.className).toMatch(/md:flex-row/);
+    expect(actions.className).toMatch(/md:flex-nowrap/);
   });
 
   // Category explainer stays collapsed until Customize so the default 390
@@ -191,7 +195,7 @@ describe("CookieConsent banner", () => {
     ).toBeInTheDocument();
   });
 
-  it("moves focus into the banner on load without trapping Tab (#437)", async () => {
+  it("leaves focus alone on load and does not trap Tab (#437)", async () => {
     const user = userEvent.setup();
     render(
       <CookieConsentProvider>
@@ -202,15 +206,17 @@ describe("CookieConsent banner", () => {
     );
     const dialog = await screen.findByRole("dialog");
     expect(dialog).not.toHaveAttribute("aria-modal");
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: /Accept all/i })).toHaveFocus(),
-    );
-    // Let the delayed focus retries finish before focus moves to the form.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 200));
     });
+    // Enter on a fresh page must not accept analytics cookies.
+    expect(document.body).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("link", { name: /Privacy Policy/i })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("button", { name: /Customize/i })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: /Accept all/i })).toHaveFocus();
     await user.tab();
     expect(
       screen.getByRole("button", { name: /Decline non-essential/i }),
@@ -230,12 +236,6 @@ describe("CookieConsent banner", () => {
       </CookieConsentProvider>,
     );
     const accept = await screen.findByRole("button", { name: /Accept all/i });
-    await waitFor(() => expect(accept).toHaveFocus());
-    // Let the delayed focus retries finish before focus moves to the form.
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    });
-
     await user.click(screen.getByLabelText("email"));
     await user.keyboard("{Escape}");
     expect(localStorage.getItem(CONSENT_STORAGE_KEY)).toBeNull();

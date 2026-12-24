@@ -60,7 +60,7 @@ export default function PasswordField({
             onClick={() => setVisible((current) => !current)}
             aria-label={visible ? hideLabel : showLabel}
             aria-pressed={visible}
-            className="rounded-sm text-ink-400 hover:text-ink-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1"
+            className="-mr-3 flex h-11 w-11 flex-none items-center justify-center rounded-full text-ink-500 hover:text-ink-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
           >
             {visible ? (
               <EyeOff aria-hidden="true" className="h-5 w-5" />
@@ -74,7 +74,7 @@ export default function PasswordField({
             "border-2 border-warm-200 bg-white hover:border-warm-300",
         }}
       />
-      {minimumLength && minimumLengthLabel ? (
+      {minimumLength && minimumLengthLabel && !isInvalid ? (
         <p
           role="status"
           aria-live="polite"

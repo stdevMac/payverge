@@ -4,18 +4,12 @@ import React, {
   Suspense,
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import {
-  Autocomplete,
-  AutocompleteItem,
-  Button,
-  Input,
-} from "@nextui-org/react";
+import { Button, Input } from "@nextui-org/react";
 import { ArrowLeft } from "lucide-react";
 import { useAccount } from "wagmi";
 import {
@@ -41,7 +35,6 @@ import {
   getDefaultsForCountry,
   unsupportedLocalCurrency,
 } from "@/lib/geoDefaults";
-import { getAllCountryOptions } from "@/lib/isoCountries";
 import { randomUUID } from "@/lib/randomUUID";
 import { useAuth } from "@/providers/HybridAuthProvider";
 import { useUserStore } from "@/store/useUserStore";
@@ -49,10 +42,12 @@ import {
   getBusinessDashboardPath,
   getBusinessFirstValuePath,
 } from "@/utils/businessUrl";
+import { isApiNetworkError } from "@/utils/apiError";
 import { localizedErrorMessage } from "@/utils/localizedError";
 import { getSearchParam } from "@/utils/nextRouteParams";
 import { timezoneCity } from "@/utils/timezones";
 import { BusinessTypeChips } from "./_BusinessTypeChips";
+import { CountryField } from "./_CountryField";
 import { currencyLabel, guessCountry, venueTimeZone } from "./_placeGuess";
 import {
   buildRegistrationDraft,
@@ -183,14 +178,6 @@ function BusinessRegisterPageInner() {
   };
   const t = (key: string): string => translate(`businessRegister.${key}`);
 
-  // The way back leads to the operator dashboard ("/" is a venue page now).
-  // #720: Spanish operators keep their locale via ?lang=, which proxy.ts
-  // honours on operator routes.
-  const homeHref =
-    locale === "en" ? "/dashboard" : `/dashboard?lang=${locale.toLowerCase()}`;
-
-  const countryOptions = useMemo(() => getAllCountryOptions(locale), [locale]);
-
   usePageTracking();
   const trackClick = useClickTracking();
 
@@ -302,6 +289,16 @@ function BusinessRegisterPageInner() {
       cancelled = true;
     };
   }, [ready, isAuthenticated, router, searchParams, checkAttempt]);
+
+  // The way back leads to the operator dashboard ("/" is a venue page now).
+  // #720: Spanish operators keep their locale via ?lang=, which proxy.ts
+  // honours on operator routes. The dashboard sends an owner without a
+  // restaurant here, so ?venues=all keeps the link from coming straight back.
+  const homeQuery = new URLSearchParams({
+    ...(mayCreate && { venues: "all" }),
+    ...(locale !== "en" && { lang: locale.toLowerCase() }),
+  }).toString();
+  const homeHref = homeQuery ? `/dashboard?${homeQuery}` : "/dashboard";
 
   const checkAgain = () => {
     setCheckFailed(false);
@@ -424,7 +421,11 @@ function BusinessRegisterPageInner() {
       router.push(getBusinessFirstValuePath(business));
     } catch (workspaceError) {
       creatingRef.current = false;
-      setError(localizedErrorMessage(workspaceError, locale));
+      setError(
+        isApiNetworkError(workspaceError)
+          ? translate("authModal.networkError")
+          : localizedErrorMessage(workspaceError, locale),
+      );
       setCreating(false);
     }
   };
@@ -617,35 +618,18 @@ function BusinessRegisterPageInner() {
           />
 
           <div className="space-y-2">
-            <Autocomplete
-              ref={countryRef}
-              label={t("businessInfo.fields.country.label")}
-              placeholder={t("businessInfo.fields.country.placeholder")}
-              aria-label={t("businessInfo.fields.country.label")}
-              defaultItems={countryOptions}
-              selectedKey={country || null}
-              onSelectionChange={(key) => {
+            <CountryField
+              inputRef={countryRef}
+              value={country}
+              onChange={(code) => {
                 setCountryTouched(true);
-                setAddress("country", (key as string) || "");
+                setAddress("country", code);
               }}
-              onClose={() => setCountryTouched(true)}
-              isRequired
+              showMissing={submitted}
               isDisabled={creating}
-              validationBehavior="aria"
-              isInvalid={(submitted || countryTouched) && !country}
-              errorMessage={
-                (submitted || countryTouched) && !country
-                  ? t("businessInfo.fields.country.required")
-                  : ""
-              }
-              variant="bordered"
-              size="lg"
-              inputProps={{ classNames: inputClassNames }}
-            >
-              {(c) => (
-                <AutocompleteItem key={c.code}>{c.name}</AutocompleteItem>
-              )}
-            </Autocomplete>
+              locale={locale}
+              t={t}
+            />
             <p
               aria-live="polite"
               data-testid="register-place-hint"
@@ -658,7 +642,11 @@ function BusinessRegisterPageInner() {
                       "{localCurrency}",
                       currencyLabel(localCurrency, locale),
                     )} `}
-                  {t("businessInfo.localeHint")
+                  {t(
+                    localCurrency
+                      ? "businessInfo.timeHint"
+                      : "businessInfo.localeHint",
+                  )
                     .replace(
                       "{currency}",
                       currencyLabel(
@@ -855,7 +843,7 @@ function BusinessRegisterPageInner() {
       />
 
       <div className="min-h-screen border-t border-warm-200 bg-warm-50">
-        <div className="mx-auto max-w-xl px-4 py-4 sm:px-6 sm:py-8">
+        <div className="mx-auto max-w-xl px-4 pb-4 pt-[4.5rem] sm:px-6 sm:pb-8 sm:pt-20 md:pt-24">
           <Link
             href={homeHref}
             className="mb-2 inline-flex min-h-11 items-center gap-1.5 rounded-md px-1 text-sm font-medium text-ink-600 transition-colors hover:text-ink-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"

@@ -80,7 +80,8 @@ describe("CartModal", () => {
     expect(screen.getByText("common.tax")).toBeInTheDocument();
     expect(screen.getByText("common.serviceFee")).toBeInTheDocument();
     expect(screen.getByText("common.total")).toBeInTheDocument();
-    expect(screen.getByText("18.4")).toBeInTheDocument();
+    expect(screen.getAllByText("18.4")).toHaveLength(2);
+    expect(screen.getByTestId("cart-order-total")).toHaveTextContent("18.4");
   });
 
   it("renders cart items", () => {
@@ -218,7 +219,8 @@ describe("CartModal", () => {
     expect(screen.getByText("4")).toBeInTheDocument();
     // ...and the reduced total (16 of a 20 cart) is what the guest sees, proving
     // the promo is folded into the total (the pre-fix bug left the total at 20).
-    expect(screen.getByText("16")).toBeInTheDocument();
+    expect(screen.getAllByText("16")).toHaveLength(2);
+    expect(screen.getByTestId("cart-order-total")).toHaveTextContent("16");
   });
 
   it("applied-promo message falls back to the offer name when no code is present (PROMO-001)", () => {
@@ -265,6 +267,15 @@ describe("CartModal", () => {
       />,
     );
     expect(screen.getByText(/"code":"Auto Deal"/)).toBeInTheDocument();
+  });
+
+  it("closes on the Back button instead of leaving the menu", () => {
+    const onClose = jest.fn();
+    render(<CartModal {...nyCartProps} onClose={onClose} />);
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("shows place order button", () => {
@@ -370,7 +381,7 @@ describe("CartModal", () => {
         quoteValid
       />,
     );
-    placeOrder = screen.getByRole("button", { name: "menu.placeOrder" });
+    placeOrder = screen.getByRole("button", { name: /^menu\.placeOrder/ });
     expect(placeOrder).toBeEnabled();
     fireEvent.click(placeOrder);
     expect(onSubmitOrder).toHaveBeenCalledTimes(1);
@@ -586,6 +597,7 @@ describe("CartModal clear-cart safety (#419)", () => {
     expect(clear.className).toMatch(/w-12/);
     expect(clear.className).not.toMatch(/px-4/);
     expect(place).toBeDisabled();
+    expect(screen.getByText("Tap again to clear")).toBeInTheDocument();
 
     fireEvent.click(clear);
     expect(onClearCart).toHaveBeenCalledTimes(1);

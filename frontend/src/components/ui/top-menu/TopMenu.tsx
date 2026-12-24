@@ -209,6 +209,12 @@ export const TopMenu = ({ onReady }: { onReady?: () => void }) => {
     return Array.isArray(result) ? result[0] || key : (result as string);
   };
 
+  // A role this build has no name for falls back to "Account".
+  const staffRoleLabel = (role?: string): string =>
+    ["manager", "server", "host", "kitchen"].includes(role ?? "")
+      ? tString(`staffRoles.${role}`)
+      : tString("account");
+
   const labels = {
     home: tString("home"),
     staffLogin: tString("staffLogin"),
@@ -417,12 +423,15 @@ export const TopMenu = ({ onReady }: { onReady?: () => void }) => {
                 className="h-auto py-3 gap-2 opacity-100 cursor-default"
                 textValue="Profile Info"
               >
-                <div className="font-semibold text-ink-950 text-base">
-                  {oauthUserName || staffData?.name || "User"}
-                </div>
+                {/* A wallet account may have no name: its address stands alone. */}
+                {(oauthUserName || staffData?.name) && (
+                  <div className="font-semibold text-ink-950 text-base">
+                    {oauthUserName || staffData?.name}
+                  </div>
+                )}
                 <div className="text-xs text-ink-500 truncate max-w-[180px]">
                   {isStaffUser
-                    ? `Staff - ${staffData?.role}`
+                    ? staffRoleLabel(staffData?.role)
                     : oauthUserEmail || address}
                 </div>
               </DropdownItem>
@@ -560,12 +569,14 @@ export const TopMenu = ({ onReady }: { onReady?: () => void }) => {
                       )}
                       <div>
                         <span className="font-bold text-ink-950 block">
-                          {oauthUserName || staffData?.name || "User"}
+                          {oauthUserName || staffData?.name || tString("account")}
                         </span>
-                        <span className="text-xs text-ink-500">
+                        <span className="block max-w-[180px] truncate text-xs text-ink-500">
                           {isStaffUser
-                            ? `Staff - ${staffData?.role}`
-                            : "Account"}
+                            ? staffRoleLabel(staffData?.role)
+                            : oauthUserName
+                              ? tString("account")
+                              : oauthUserEmail || address}
                         </span>
                       </div>
                     </>
@@ -578,7 +589,7 @@ export const TopMenu = ({ onReady }: { onReady?: () => void }) => {
                 <button
                   type="button"
                   onClick={() => setIsMenuOpen(false)}
-                  className="p-2 rounded-full hover:bg-warm-100 text-ink-500 transition-colors"
+                  className="flex h-11 w-11 flex-none items-center justify-center rounded-full hover:bg-warm-100 text-ink-500 transition-colors"
                   aria-label={labels.toggleMenuAria}
                 >
                   <X size={24} />

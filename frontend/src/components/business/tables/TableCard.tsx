@@ -44,11 +44,25 @@ export default function TableCard({
           <span className="truncate">{table.name}</span>
           <ChevronRight className="h-4 w-4 shrink-0 text-ink-400" aria-hidden />
         </button>
-        {table.is_active ? (
-          <StatusChip kind="table" status={table.status} labelOverride={statusLabel} />
-        ) : (
-          <StatusChip tone="neutral" label={tString("tableStatus.inactive")} />
-        )}
+        <div className="flex shrink-0 items-center gap-1">
+          {table.is_active ? (
+            <StatusChip kind="table" status={table.status} labelOverride={statusLabel} />
+          ) : (
+            <StatusChip tone="neutral" label={tString("tableStatus.inactive")} />
+          )}
+          {businessId != null && onHostActionComplete ? (
+            <span className="-mr-2">
+              <TableHostActions
+                businessId={businessId}
+                table={table}
+                targets={hostTargets}
+                onChanged={onHostActionComplete}
+                nextReservationTime={nextReservationLabel}
+                tString={tString}
+              />
+            </span>
+          ) : null}
+        </div>
       </div>
 
       <p className="text-sm text-ink-600">
@@ -96,18 +110,6 @@ export default function TableCard({
             <ExternalLink className="h-4 w-4" aria-hidden />
             {tString("card.seeAsGuest")}
           </a>
-        ) : null}
-        {businessId != null && onHostActionComplete ? (
-          <span className="ml-auto">
-            <TableHostActions
-              businessId={businessId}
-              table={table}
-              targets={hostTargets}
-              onChanged={onHostActionComplete}
-              nextReservationTime={nextReservationLabel}
-              tString={tString}
-            />
-          </span>
         ) : null}
       </div>
     </li>

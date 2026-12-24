@@ -137,7 +137,7 @@
       "crypto": "Crypto",
       "cash": "Cash",
       "card": "Card",
-      "mercadopago": "Mercado Pago",
+      "mercadopago": "Card or Mercado Pago",
       "venmo": "Venmo",
       "other": "Other",
       "unknown": "Payment"
@@ -156,6 +156,7 @@
       "submit": "Mark as received",
       "cashReceived": "Cash received",
       "change": "Change: {amount}",
+      "stillToPay": "Still to pay: {amount}",
       "quickAmounts": "Quick amounts"
     },
     "toasts": {
@@ -188,10 +189,17 @@
       "message": "Requests waiting for confirmation may be missing here. Try again.",
       "retry": "Try again"
     },
+    "discard": {
+      "title": "Leave without recording?",
+      "description": "The payment has not been recorded yet.",
+      "keep": "Keep editing",
+      "leave": "Leave"
+    },
     "drawer": {
       "label": "Cash in the drawer now",
       "hint": "We use this to check your cash at closing.",
       "invalid": "Enter the cash in the drawer. Use 0 if it is empty.",
+      "unreadable": "Write the amount without a thousands separator, for example 1500.",
       "askManager": "Taking cash needs an open cash drawer. Ask a manager to open the drawer.",
       "checkAgain": "Check again",
       "stillClosed": "The cash drawer is still closed."

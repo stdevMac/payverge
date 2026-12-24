@@ -898,3 +898,45 @@ describe("BillCreator retry after a lost response", () => {
     expect(new Set([keyOf(0), keyOf(1), keyOf(2)]).size).toBe(3);
   });
 });
+
+describe("tables that cannot be chosen, or look taken", () => {
+  it("lists them with the reason, and a cleared table can be chosen", async () => {
+    primeHappyLoad([]);
+    mockGetTablesWithStatus.mockResolvedValue({
+      tables: [
+        {
+          table: { id: 1, name: "Free 1", is_active: true },
+          status: "available",
+          active_bills: [],
+        },
+        {
+          table: { id: 2, name: "Bill 2", is_active: true },
+          status: "occupied",
+          active_bills: [{ id: 9, table_id: 2 }],
+        },
+        {
+          table: { id: 3, name: "Cooking 3", is_active: true },
+          status: "occupied",
+          active_bills: [],
+        },
+      ],
+    });
+    render(
+      <BillCreator
+        isOpen
+        onClose={jest.fn()}
+        businessId={1}
+        onBillCreated={jest.fn()}
+      />,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: /billCreator\.form\.selectTable/ }),
+    );
+    const taken = await screen.findByRole("option", { name: /Bill 2/ });
+    expect(taken).toHaveAttribute("aria-disabled", "true");
+    expect(taken).toHaveTextContent("billCreator.form.tableHasBill");
+    const cooking = screen.getByRole("option", { name: /Cooking 3/ });
+    expect(cooking).not.toHaveAttribute("aria-disabled", "true");
+    expect(cooking).toHaveTextContent("billCreator.form.tableInKitchen");
+  });
+});

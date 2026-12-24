@@ -2,7 +2,7 @@
 import NextImage from "next/image";
 
 import React from "react";
-import { Button, Chip, Badge } from "@nextui-org/react";
+import { Button, Chip } from "@nextui-org/react";
 import { Plus, Check } from "lucide-react";
 import { MenuItem, Offer } from "../../api/business";
 import { ImageCarousel } from "./ImageCarousel";
@@ -102,18 +102,6 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
     <div
       className={`relative ${itemOrderable ? "bg-white" : "bg-warm-50"} rounded-2xl overflow-hidden transition-all duration-200 shadow-sm hover:shadow-md ${isAnimating ? "ring-2 ring-emerald-500 shadow-lg" : ""}`}
     >
-      {/* Success Animation */}
-      {isAnimating && (
-        <div className="absolute inset-0 bg-emerald-500/10 flex items-center justify-center z-20">
-          <div className="bg-emerald-700 text-white px-3 py-1.5 rounded-full flex items-center gap-2 motion-safe:animate-pulse">
-            <Check className="w-4 h-4" />
-            <span className="text-sm font-medium">
-              {t("menu.itemAdded", { quantity })}
-            </span>
-          </div>
-        </div>
-      )}
-
       {/* Unavailable Badge — suppressed in Closed Mode (banner owns the message) */}
       {showUnavailableBadge && (
         <div className="absolute top-2 right-2 bg-rose-600 text-white text-xs px-2 py-1 rounded-full font-medium z-10">
@@ -296,17 +284,17 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
                   }`}
                 startContent={
                   isAdded ? (
-                    <Badge
-                      content={quantity}
-                      size="sm"
-                      color="success"
-                      className="font-bold"
-                    >
-                      <Check className="w-4 h-4" />
-                    </Badge>
+                    <Check className="w-4 h-4" />
                   ) : (
                     <Plus className="w-4 h-4" />
                   )
+                }
+                endContent={
+                  isAdded && quantity > 0 ? (
+                    <span className="rounded-full bg-emerald-700 px-1.5 text-xs font-bold tabular-nums leading-5 text-white">
+                      {quantity}
+                    </span>
+                  ) : null
                 }
                 aria-label={formatControlName(
                   isAdded ? t("menu.added") : t("menu.add"),

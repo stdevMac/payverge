@@ -27,7 +27,7 @@ describe("guest checkout contrast", () => {
     expect(cartSource).not.toContain("opacity: 1");
     expect(cartSource).toContain('className="text-xs text-ink-600"');
     expect(cartSource).toContain(
-      'className="text-xs text-rose-700 hover:bg-rose-50 hover:text-rose-800"',
+      'className="h-11 text-xs text-rose-700 hover:bg-rose-50 hover:text-rose-800"',
     );
     expect(cartSource).toContain(
       'className="flex items-center gap-2 text-sm font-medium text-brand-dark hover:text-brand-800"',

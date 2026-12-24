@@ -78,6 +78,27 @@ describe("VerifyEmailClient invalid token (#457)", () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    [429, "verifyEmail.messages.tooManyTries"],
+    [408, "verifyEmail.messages.unreachable"],
+  ])("does not call the link bad after a %s", async (status, message) => {
+    (authAPI.verifyEmail as jest.Mock)
+      .mockRejectedValueOnce({ status, response: { status, data: {} } })
+      .mockResolvedValue({ message: "ok" });
+    render(<VerifyEmailClient />);
+    // Announced to screen readers when it replaces "Verifying".
+    expect(await screen.findByText(message)).toHaveAttribute(
+      "aria-live",
+      "polite",
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "verifyEmail.actions.tryAgain" }),
+    );
+    expect(
+      await screen.findByText("verifyEmail.headings.success"),
+    ).toBeInTheDocument();
+  });
+
   it("keeps the resend form and says so when the request failed", async () => {
     (authAPI.verifyEmail as jest.Mock).mockRejectedValue(new Error("bad"));
     (authAPI.resendVerification as jest.Mock)

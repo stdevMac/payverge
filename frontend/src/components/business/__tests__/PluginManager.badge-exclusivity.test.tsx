@@ -5,6 +5,8 @@ import { render, screen, waitFor } from "@testing-library/react";
 
 import PluginManager from "@/components/business/PluginManager";
 import { pluginAPI } from "@/api/plugins";
+import { setInstanceForTests } from "@/hooks/useInstance";
+import { parseInstanceInfo } from "@/lib/instance/instanceInfo";
 
 jest.mock("@/api/plugins", () => ({
   pluginAPI: {
@@ -108,6 +110,17 @@ jest.mock("react-hot-toast", () => ({
  * QuickBooks/Tax Reports historically badged as both Active/Enabled and
  * Coming Soon when the two flags were rendered independently.
  */
+// The root layout seeds this in the app; without it the page would ask the network.
+beforeAll(() =>
+  setInstanceForTests(
+    parseInstanceInfo({
+      product_name: "Payverge",
+      registration_mode: "open",
+      features: { crypto: true, email: true, telegram: true },
+    }),
+  ),
+);
+
 describe("PluginManager badge exclusivity", () => {
   beforeEach(() => {
     jest.clearAllMocks();

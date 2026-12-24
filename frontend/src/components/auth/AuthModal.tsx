@@ -11,10 +11,10 @@ import {
   Divider,
 } from "@nextui-org/react";
 import { AccessibleInput } from "@/components/ui/AccessibleInput";
-import { KeyRound, Mail, User, Loader2, Wallet } from "lucide-react";
+import { KeyRound, Mail, User, Loader2, Wallet, X } from "lucide-react";
 import { authAPI } from "@/api/auth";
 import { apiErrorDetail, getApiErrorData, getLocalizedApiError } from "@/utils/apiError";
-import { isPasswordTooLong } from "@/lib/fieldValidation";
+import { isPasswordTooLong, isValidEmail } from "@/lib/fieldValidation";
 import { mapLoginRequestError } from "@/utils/loginRequestError";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
@@ -53,6 +53,8 @@ interface AuthModalProps {
   /** Shown until the first attempt, e.g. why a Google sign-in came back. */
   initialError?: string;
 }
+
+type FieldErrors = Partial<Record<"name" | "email" | "password", string>>;
 
 export function readVerificationError(data: any): {
   requiresVerification: boolean;
@@ -189,12 +191,27 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
   const showInviteOnlyNotice =
     activeTab === "signup" && inviteOnly && !signupFormAvailable;
   const showTabSwitcher = !signupClosed && signupFormAvailable;
+  // Errors of the name, email and password fields; the invite has its own.
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const clearFieldError = (field: keyof FieldErrors) =>
+    setFieldErrors((current) => ({ ...current, [field]: undefined }));
+  const nameRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const inviteRef = useRef<HTMLInputElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
 
+  const inviteErrorFromServer = useRef(false);
   useEffect(() => {
-    if (inviteError) inviteRef.current?.focus();
+    // The form's own check already focused the first bad field.
+    if (inviteError && inviteErrorFromServer.current) inviteRef.current?.focus();
+    inviteErrorFromServer.current = false;
   }, [inviteError]);
+
+  // The message sits above the form, which may be scrolled down to its button.
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [error]);
 
   // Reset form when modal opens/closes or tab changes
   useEffect(() => {
@@ -202,17 +219,23 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
       setActiveTab(defaultTab);
       setError("");
       setInviteError("");
+      setFieldErrors({});
       setNeedsVerification(false);
       if (revealInvite) setInviteRevealed(true);
       const params = new URLSearchParams(window.location.search);
       const linkedInvite = params.get("invite_code") ?? "";
-      if (linkedInvite) setInviteCode(linkedInvite);
+      if (linkedInvite) {
+        setInviteCode(linkedInvite);
+        // Emptying the field to correct the code must not take the form away.
+        setInviteRevealed(true);
+      }
     }
   }, [isOpen, defaultTab, revealInvite]);
 
   useEffect(() => {
     setError("");
     setInviteError("");
+    setFieldErrors({});
     setNeedsVerification(false);
   }, [activeTab]);
 
@@ -226,7 +249,10 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
   const showInviteRefusal = (err: unknown): boolean => {
     const key = inviteErrorKey(getApiErrorData(err));
     if (!key) return false;
-    if (activeTab === "signup" && showInviteField) setInviteError(t(key));
+    if (activeTab === "signup" && showInviteField) {
+      inviteErrorFromServer.current = true;
+      setInviteError(t(key));
+    }
     else setError(t(key));
     return true;
   };
@@ -244,29 +270,47 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
     }
   };
 
+  /**
+   * Checks the form in the page's language (the browser's own messages follow
+   * the browser), marks every bad field and focuses the first one.
+   */
+  const validateFields = (): boolean => {
+    const signingUp = activeTab === "signup";
+    const errors: FieldErrors = {};
+    if (signingUp && !name.trim()) errors.name = t("fieldErrors.name");
+    if (!email.trim()) errors.email = t("fieldErrors.email");
+    else if (!isValidEmail(email)) errors.email = t("fieldErrors.emailInvalid");
+    if (!password) errors.password = t("fieldErrors.password");
+    else if (signingUp && password.length < 8)
+      errors.password = t("passwordTooShort");
+    else if (signingUp && isPasswordTooLong(password))
+      errors.password = t("passwordTooLong");
+    const inviteMissing = signingUp && inviteRequired && !inviteCode.trim();
+
+    setFieldErrors(errors);
+    setInviteError(inviteMissing ? t("inviteErrors.required") : "");
+    const firstBad = errors.name
+      ? nameRef
+      : inviteMissing
+        ? inviteRef
+        : errors.email
+          ? emailRef
+          : errors.password
+            ? passwordRef
+            : null;
+    firstBad?.current?.focus();
+    return firstBad === null;
+  };
+
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    setInviteError("");
     setNeedsVerification(false);
+    if (!validateFields()) return;
     setIsLoading(true);
 
     try {
       if (activeTab === "signup") {
-        // Validation
-        const passwordProblem =
-          password.length < 8
-            ? "passwordTooShort"
-            : isPasswordTooLong(password)
-              ? "passwordTooLong"
-              : null;
-        if (passwordProblem) {
-          setError(t(passwordProblem));
-          passwordRef.current?.focus();
-          setIsLoading(false);
-          return;
-        }
-
         const response = await authAPI.register({
           email,
           password,
@@ -513,41 +557,30 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
       onClose={onClose}
       size="md"
       placement="center"
+      // The body scrolls, so title, close button and language link stay in
+      // reach on a short screen.
+      scrollBehavior="inside"
       aria-label={closeLabel}
       classNames={{
         backdrop: "bg-black/50 backdrop-blur-sm",
-        base: "border border-gray-200 bg-white",
+        base: "my-2 max-h-[calc(100%-1rem)] border border-gray-200 bg-white sm:my-2",
         header: "border-b border-gray-200",
         body: "py-6",
-        closeButton: "hover:bg-gray-100 active:bg-gray-200",
       }}
-      closeButton={
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label={closeLabel}
-          className="absolute right-1.5 top-1.5 z-10 flex h-11 w-11 items-center justify-center rounded-full hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-        >
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
-        </button>
-      }
+      // NextUI replaces the class and label of a `closeButton` element.
+      hideCloseButton
     >
       <ModalContent>
         {() => (
           <>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={closeLabel}
+              className="absolute right-1.5 top-1.5 z-10 flex h-11 w-11 items-center justify-center rounded-full text-gray-600 hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            >
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
             <ModalHeader className="flex flex-col gap-1">
               <h2 className="pr-8 text-xl tracking-wide text-gray-900">
                 {activeTab === "signin" ? t("welcomeBack")
@@ -585,7 +618,7 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
               <div className="flex gap-2 mb-4">
                 <Button
                   variant={activeTab === "signin" ? "flat" : "light"}
-                  className={`flex-1 ${
+                  className={`min-h-11 flex-1 ${
                     activeTab === "signin"
                       ? "!bg-gray-900 !text-white"
                       : "text-gray-700"
@@ -596,7 +629,7 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
                 </Button>
                 <Button
                   variant={activeTab === "signup" ? "flat" : "light"}
-                  className={`flex-1 ${
+                  className={`min-h-11 flex-1 ${
                     activeTab === "signup"
                       ? "!bg-gray-900 !text-white"
                       : "text-gray-700"
@@ -644,7 +677,7 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
 
               {/* Error Message */}
               {(error || (initialError && !isLoading)) && !needsVerification && (
-                <div role="alert" className="bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-xl text-sm mb-4">
+                <div ref={errorRef} role="alert" className="scroll-m-6 bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-xl text-sm mb-4">
                   {error || initialError}
                 </div>
               )}
@@ -671,15 +704,21 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
               )}
 
               {/* Email/Password Form */}
-              <form onSubmit={handleEmailAuth} className="space-y-4">
+              <form onSubmit={handleEmailAuth} noValidate className="space-y-4">
                 {activeTab === "signup" && (
                   <>
                     <AccessibleInput
                       type="text"
                       label={t("fullName")}
                       placeholder={t("enterName")}
+                      ref={nameRef}
                       value={name}
-                      onChange={(e) => setName(e.target.value)}
+                      onChange={(e) => {
+                        setName(e.target.value);
+                        clearFieldError("name");
+                      }}
+                      isInvalid={Boolean(fieldErrors.name)}
+                      errorMessage={fieldErrors.name}
                       startContent={<User className="w-5 h-5 text-gray-400" />}
                       autoComplete="name"
                       classNames={{
@@ -716,8 +755,14 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
                   type="email"
                   label={t("email")}
                   placeholder={t("enterEmail")}
+                  ref={emailRef}
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    clearFieldError("email");
+                  }}
+                  isInvalid={Boolean(fieldErrors.email)}
+                  errorMessage={fieldErrors.email}
                   startContent={<Mail className="w-5 h-5 text-gray-400" />}
                   autoComplete="email"
                   classNames={{
@@ -734,7 +779,12 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
                       : t("enterPassword")
                   }
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    clearFieldError("password");
+                  }}
+                  isInvalid={Boolean(fieldErrors.password)}
+                  errorMessage={fieldErrors.password}
                   autoComplete={activeTab === "signup" ? "new-password" : "current-password"}
                   showLabel={t("showPassword")}
                   hideLabel={t("hidePassword")}

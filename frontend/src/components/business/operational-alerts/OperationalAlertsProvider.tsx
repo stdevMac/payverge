@@ -27,6 +27,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useToast } from "@/contexts/ToastContext";
 import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
 import { hasPerm } from "@/constants/permissions";
+import { isOwnAction } from "@/lib/ownActions";
 import {
   clearAll as clearUnsavedChanges,
   hasUnsavedChanges,
@@ -225,6 +226,22 @@ const alertAllowsBrowserNotification = (
   return true;
 };
 
+/** Announces something this person did here a moment ago. */
+const isOwnAlert = (alert: OperationalAlert): boolean => {
+  switch (alert.alert_type) {
+    case "payment_received":
+      return isOwnAction("payment", alert.metadata?.bill_id);
+    case "order_new":
+      return isOwnAction("bill", alert.metadata?.bill_id);
+    case "bill_new":
+      return isOwnAction("bill", alert.resource_id);
+    case "kitchen_order_ready":
+      return isOwnAction("approval", alert.resource_id);
+    default:
+      return false;
+  }
+};
+
 const showAlertBrowserNotification = (
   alert: OperationalAlert,
   settings: OperationalAlertSettings | null,
@@ -291,11 +308,17 @@ export function OperationalAlertsProvider({
   const router = useRouter();
   const pathname = usePathname();
   const { isStaff, permissions } = useStaffPermissionsContext();
-  // Orders are approved at the top of Bills; staff without Bills do it in
-  // Kitchen. Read through a ref: the toast outlives the render that made it.
+  // Orders are approved or cancelled at the top of Kitchen; staff without
+  // Kitchen do it in Bills. Read through a ref: the toast outlives the render
+  // that made it. `kitchenStatus` leaves the kitchen display, which shows only
+  // approved orders.
   const openOrders = useCallback(() => {
     const tab =
-      !isStaff || hasPerm(permissions, "bills:read") ? "bills" : "kitchen";
+      !isStaff ||
+      hasPerm(permissions, "orders:read") ||
+      hasPerm(permissions, "orders:kitchen")
+        ? "kitchen&kitchenStatus=pending"
+        : "bills";
     router.push(`${pathname}?tab=${tab}`);
   }, [isStaff, pathname, permissions, router]);
   const [askingToLeave, setAskingToLeave] = useState(false);
@@ -464,7 +487,8 @@ export function OperationalAlertsProvider({
         // structured metadata + alert_type; present the operator's locale. (R3-AI-8)
         // Toasts respect the per-type `enabled` preference (see
         // alertTypeAllowsToast) — disabled types stay in the list/badges only.
-        if (alertTypeAllowsToast(settings, alert.alert_type)) {
+        const isOwn = isOwnAlert(alert);
+        if (!isOwn && alertTypeAllowsToast(settings, alert.alert_type)) {
           const localized = localizeAlert(alert, locale);
           if (alert.alert_type === "order_new" && !hasUnsavedChanges()) {
             const actions = orderAlertActions(locale);
@@ -476,7 +500,8 @@ export function OperationalAlertsProvider({
               dismissLabel: actions.dismiss,
               onReview: () => reviewOrdersRef.current(),
             });
-          } else if (isUrgent) {
+          } else if (isUrgent && alert.alert_type !== "kitchen_order_ready") {
+            // An approved order is good news, not a warning.
             toast.showWarning?.(localized.title, localized.body || undefined);
           } else {
             toast.showInfo?.(localized.title, localized.body || undefined);
@@ -485,7 +510,7 @@ export function OperationalAlertsProvider({
         // Visuals (toast, badges, counts) render in every tab; only the
         // sound-leader tab plays audio / posts browser notifications so
         // operators with multiple tabs open don't get a chorus of alerts.
-        if (isSoundLeader.current) {
+        if (!isOwn && isSoundLeader.current) {
           showAlertBrowserNotification(alert, settings, locale);
         }
         const overrides = getLocalAlertSoundOverrides();

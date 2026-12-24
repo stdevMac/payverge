@@ -100,7 +100,7 @@ var defaultSeedPlugins = []database.Plugin{
 		Name:        PluginNameUSDCPayment,
 		DisplayName: "USDC Payment",
 		Description: "Optional: let guests pay in USDC. Settlement follows network confirmation; funds arrive in your settlement wallet afterward. Guests pay the applicable network fee.",
-		Message:     "Optional crypto rail. Not required for dinner service — set up Mercado Pago or another checkout method first.",
+		Message:     "Optional: let guests pay with USDC. You do not need it to take cash or cards.",
 		Image:       "/images/plugins/usdc.png",
 		Category:    "payment",
 		Version:     "1.0.0",
@@ -111,7 +111,7 @@ var defaultSeedPlugins = []database.Plugin{
 					"enabled": {
 						"type": "boolean",
 						"title": "Accept USDC at checkout",
-						"description": "Allow guests to pay with USDC (optional crypto rail)",
+						"description": "Allow guests to pay with USDC",
 						"default": true
 					},
 					"show_recommended": {
@@ -345,8 +345,8 @@ var spanishTranslations = map[string]map[string]string{
 	"usdc_payment": {
 		"display_name": "Pago con USDC",
 		"description":  "Opcional: deja que los clientes paguen en USDC. El dinero llega a tu billetera de liquidación cuando se confirma el pago.",
-		"message":      "Rail cripto opcional. No es necesario para el servicio de cena — activa Mercado Pago u otros métodos de cobro primero.",
-		"features":     `["Checkout cripto opcional","Se acredita en tu billetera de liquidación","El cliente paga la comisión de red","Valor estable en USDC","Actívalo solo si lo necesitás"]`,
+		"message":      "Opcional: deja que los clientes paguen con USDC. No lo necesitas para cobrar en efectivo o con tarjeta.",
+		"features":     `["Checkout cripto opcional","Se acredita en tu billetera de liquidación","El cliente paga la comisión de red","Valor estable en USDC","Actívalo solo si lo necesitas"]`,
 	},
 	"cross_chain_payment": {
 		"display_name": "Pago con Cualquier Token",
@@ -403,7 +403,7 @@ var argentineSpanishTranslations = map[string]map[string]string{
 	"usdc_payment": {
 		"display_name": "Pago con USDC",
 		"description":  "Opcional: dejá que los clientes paguen en USDC. El dinero llega a tu billetera de liquidación cuando se confirma el pago.",
-		"message":      "Rail cripto opcional. No es necesario para el servicio de cena — activá Mercado Pago u otros métodos de cobro primero.",
+		"message":      "Opcional: dejá que los clientes paguen con USDC. No lo necesitás para cobrar en efectivo o con tarjeta.",
 		"features":     `["Checkout cripto opcional","Se acredita en tu billetera de liquidación","El cliente paga la comisión de red","Valor estable en USDC","Activalo solo si lo necesitás"]`,
 	},
 	"cross_chain_payment": {

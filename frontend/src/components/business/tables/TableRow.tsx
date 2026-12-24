@@ -331,10 +331,10 @@ export default function TableRow({
           />
         )}
       </td>
-      <td className="px-3 py-3 text-ink-700 tabular-nums">
+      <td className="hidden px-3 py-3 text-ink-700 tabular-nums xl:table-cell">
         {covers != null ? covers : <span className="text-ink-400">—</span>}
       </td>
-      <td className="px-3 py-3 text-ink-700">
+      <td className="hidden px-3 py-3 text-ink-700 xl:table-cell">
         {table.server_name ? (
           <span className="block max-w-[8rem] truncate" title={table.server_name}>
             {table.server_name}
@@ -390,7 +390,7 @@ export default function TableRow({
         )}
       </td>
       <td
-        className={`px-3 py-3 ${agingToneClass(lastSeenMinutes)}`}
+        className={`hidden px-3 py-3 2xl:table-cell ${agingToneClass(lastSeenMinutes)}`}
         data-testid="table-last-seen-age"
       >
         {timeAgo(table.last_seen, tString)}
@@ -398,7 +398,7 @@ export default function TableRow({
       {/* Show the operator-facing table_code ("CORE-T01") instead of
           the internal DB primary key. Long slug codes must not wrap and
           steal width from the Name column (host Live View). */}
-      <td className="px-3 py-3 w-[9rem] max-w-[9rem]">
+      <td className="hidden px-3 py-3 w-[9rem] max-w-[9rem] 2xl:table-cell">
         <span
           className="block truncate font-mono text-xs uppercase tracking-wider text-ink-600"
           title={table.table_code}
@@ -406,7 +406,12 @@ export default function TableRow({
           {table.table_code}
         </span>
       </td>
-      <td className="px-3 py-3">
+      {/* Stays in view when the row is wider than the screen. */}
+      <td
+        className={`sticky right-0 px-3 py-3 group-hover:bg-warm-50 ${
+          table.is_active ? "bg-white" : "bg-warm-50"
+        }`}
+      >
         <div className="flex items-center gap-1 justify-end">
           {businessId != null && onHostActionComplete ? (
             <TableHostActions

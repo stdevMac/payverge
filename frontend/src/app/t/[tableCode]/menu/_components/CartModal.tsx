@@ -25,6 +25,7 @@ import {
 import { shouldShowFiscalIdentityFields } from "@/lib/fiscalIdentityAvailability";
 import { getApiErrorStatus } from "@/utils/apiError";
 import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 
 interface CartModalProps {
   isOpen: boolean;
@@ -121,6 +122,8 @@ export default function CartModal({
   // the first-visit cookie banner is pinned. Keep the banner out of the way
   // while the cart is open; it returns, still unanswered, when the cart closes.
   useSuppressCookieBanner(isOpen);
+  // Back closes the cart instead of leaving the menu under it.
+  useBackToClose(isOpen, onClose);
 
   const [promoInput, setPromoInput] = useState("");
   const [promoError, setPromoError] = useState("");
@@ -384,7 +387,7 @@ export default function CartModal({
                               "accessibility.decreaseItemQuantity",
                               { name: item.name },
                             )}
-                            className="h-9 min-w-9 rounded-full text-ink-700 hover:bg-white"
+                            className="h-11 min-w-11 rounded-full text-ink-700 hover:bg-white"
                             onPress={() => {
                               const nextQty = item.quantity - 1;
                               if (nextQty <= 0) {
@@ -421,7 +424,7 @@ export default function CartModal({
                               "accessibility.increaseItemQuantity",
                               { name: item.name },
                             )}
-                            className="h-9 min-w-9 rounded-full bg-brand text-white hover:bg-brand-dark"
+                            className="h-11 min-w-11 rounded-full bg-brand text-white hover:bg-brand-dark"
                             onPress={() => {
                               const nextQty = item.quantity + 1;
                               announce(
@@ -443,7 +446,7 @@ export default function CartModal({
                           aria-label={t("accessibility.removeNamedItem", {
                             name: item.name,
                           })}
-                          className="text-xs text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+                          className="h-11 text-xs text-rose-700 hover:bg-rose-50 hover:text-rose-800"
                           startContent={
                             <Trash2
                               className="h-3.5 w-3.5"
@@ -653,7 +656,7 @@ export default function CartModal({
                       isIconOnly
                       aria-label={t("menu.removePromo")}
                       onPress={handleRemovePromo}
-                      className="h-7 min-w-7 rounded-full text-ink-400 hover:bg-rose-50 hover:text-rose-600"
+                      className="h-11 min-w-11 rounded-full text-ink-400 hover:bg-rose-50 hover:text-rose-600"
                     >
                       <X className="h-3.5 w-3.5" strokeWidth={2} />
                     </Button>
@@ -745,6 +748,11 @@ export default function CartModal({
                   ) : null}
                 </div>
               ) : null}
+              {confirmClear ? (
+                <p role="status" className="text-end text-sm text-rose-700">
+                  {t("menu.clearCartConfirm")}
+                </p>
+              ) : null}
               <div className="flex w-full gap-2">
                 <Button
                   type="button"
@@ -764,6 +772,19 @@ export default function CartModal({
                   {orderLoading
                     ? t("menu.orderProcessing")
                     : t("menu.placeOrder")}
+                  {!orderLoading && !quotePending && !quoteError && quoteValid ? (
+                    <span
+                      data-testid="cart-order-total"
+                      className="font-mono tabular-nums"
+                    >
+                      <CurrencyPrice
+                        amount={promotionPreview.finalTotal}
+                        fromCurrency={businessCurrencies.default_currency}
+                        displayCurrency={businessCurrencies.display_currency}
+                        locale={moneyLocale}
+                      />
+                    </span>
+                  ) : null}
                 </Button>
                 <Button
                   type="button"

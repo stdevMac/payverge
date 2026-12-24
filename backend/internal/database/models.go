@@ -1421,7 +1421,7 @@ type StaffLoginCode struct {
 type StaffRole string
 
 const (
-	StaffRoleManager StaffRole = "manager" // Can manage menu, tables, bills (no financial settings)
+	StaffRoleManager StaffRole = "manager" // Runs the venue, incl. taxes and payment apps (no payroll or payout wallets)
 	StaffRoleServer  StaffRole = "server"  // Can view tables, create/close bills
 	StaffRoleHost    StaffRole = "host"    // Can view tables, seat guests
 	StaffRoleKitchen StaffRole = "kitchen" // Can view orders, mark items ready

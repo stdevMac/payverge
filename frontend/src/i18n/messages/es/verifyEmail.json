@@ -10,7 +10,8 @@
     "success": "Correo verificado",
     "error": "Este enlace no funcionó",
     "unreachable": "No pudimos revisar este enlace",
-    "inbox": "Revisa tu correo"
+    "inbox": "Revisa tu correo",
+    "tooManyTries": "Espera un momento"
   },
   "messages": {
     "verifying": "Verificando tu correo...",
@@ -19,7 +20,9 @@
     "unreachable": "No pudimos conectar con el servidor para revisar este enlace. Puede que todavía funcione.",
     "alreadyVerified": "Este correo ya está verificado. Ya puedes iniciar sesión.",
     "inbox": "Te enviamos un enlace para confirmar tu correo. Ábrelo para terminar de crear tu cuenta.",
-    "inboxSentTo": "Enviamos un enlace a {{email}}. Ábrelo para terminar de crear tu cuenta."
+    "inboxSentTo": "Enviamos un enlace a {{email}}. Ábrelo para terminar de crear tu cuenta.",
+    "inboxCorrected": "Enviamos un enlace a {{email}}. Ábrelo para terminar de crear tu cuenta. Si ese correo ya tiene una cuenta, no llegará ningún enlace: inicia sesión.",
+    "tooManyTries": "Demasiados intentos en poco tiempo. Puede que tu enlace todavía funcione. Espera un momento e inténtalo de nuevo."
   },
   "actions": {
     "contactSupport": "Contactar con soporte",
@@ -27,7 +30,7 @@
     "continueToDashboard": "Ir al panel",
     "setUpRestaurant": "Configurar tu restaurante",
     "goToSignIn": "Ir a iniciar sesión",
-    "startAgain": "¿Correo equivocado? Empieza de nuevo"
+    "wrongAddress": "¿Correo equivocado? Corrígelo"
   },
   "resend": {
     "sent": "Si tu cuenta no está verificada, te enviaremos un nuevo enlace.",
@@ -38,5 +41,20 @@
     "nothingYetWait": "¿No llegó? Mira en spam o vuelve a enviarlo en {{seconds}} s.",
     "nothingYet": "¿No llegó? Mira en spam o vuelve a enviarlo.",
     "sendAgain": "Volver a enviar"
+  },
+  "correct": {
+    "emailLabel": "Correo correcto",
+    "passwordLabel": "Tu contraseña",
+    "passwordHint": "La que elegiste al registrarte",
+    "showPassword": "Mostrar contraseña",
+    "hidePassword": "Ocultar contraseña",
+    "submit": "Enviar el enlace aquí",
+    "cancel": "Volver",
+    "emailInvalid": "Escribe un correo válido, como tu@ejemplo.com.",
+    "passwordRequired": "Escribe tu contraseña.",
+    "wrongPassword": "Esta contraseña no coincide con tu cuenta.",
+    "tooManyTries": "Demasiados intentos. Espera un rato e inténtalo de nuevo.",
+    "notNeeded": "Esta cuenta ya está confirmada. Puedes iniciar sesión.",
+    "failed": "No pudimos enviar el enlace. Revisa tu conexión e inténtalo de nuevo."
   }
 }

@@ -204,6 +204,29 @@ describe("TopMenu right rail", () => {
     ).toBeInTheDocument();
   });
 
+  it("never shows the word Menu as the name of a wallet account without one", async () => {
+    mockPathname = "/account";
+    mockIsConnected = true;
+    mockAddress = "0xabc";
+    mockAuthState = { ...signedOutAuthState, isWeb3User: true };
+    render(<TopMenu onReady={jest.fn()} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "navigation.toggleMenuAria" }),
+    );
+    const drawer = await screen.findByRole("dialog");
+    // "navigation.profile" is the word "Menu".
+    expect(drawer).not.toHaveTextContent("navigation.profile");
+    expect(drawer).toHaveTextContent("navigation.account0xabc");
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "navigation.profileActionsAria",
+        hidden: true,
+      }),
+    );
+    await screen.findByRole("menu", { hidden: true });
+    expect(screen.queryByText("navigation.profile")).toBeNull();
+  });
+
   it("public register route nav contains no Admin link (even for admins)", () => {
     mockPathname = "/business/register";
     mockIsAdmin = true;

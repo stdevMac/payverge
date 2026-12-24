@@ -8,13 +8,24 @@
   "messages": {
     "alreadyVerified": "Este correo ya está verificado. Ya podés iniciar sesión.",
     "inbox": "Te enviamos un enlace para confirmar tu correo. Abrilo para terminar de crear tu cuenta.",
-    "inboxSentTo": "Enviamos un enlace a {{email}}. Abrilo para terminar de crear tu cuenta."
+    "inboxSentTo": "Enviamos un enlace a {{email}}. Abrilo para terminar de crear tu cuenta.",
+    "inboxCorrected": "Enviamos un enlace a {{email}}. Abrilo para terminar de crear tu cuenta. Si ese correo ya tiene una cuenta, no va a llegar ningún enlace: iniciá sesión.",
+    "tooManyTries": "Demasiados intentos en poco tiempo. Puede que tu enlace todavía funcione. Esperá un momento e intentá de nuevo."
   },
   "headings": {
-    "inbox": "Revisá tu correo"
+    "inbox": "Revisá tu correo",
+    "tooManyTries": "Esperá un momento"
   },
   "labels": {},
   "actions": {
-    "startAgain": "¿Correo equivocado? Empezá de nuevo"
+    "wrongAddress": "¿Correo equivocado? Corregilo"
+  },
+  "correct": {
+    "submit": "Enviar el enlace acá",
+    "emailInvalid": "Escribí un correo válido, como tu@ejemplo.com.",
+    "passwordRequired": "Escribí tu contraseña.",
+    "tooManyTries": "Demasiados intentos. Esperá un rato e intentá de nuevo.",
+    "notNeeded": "Esta cuenta ya está confirmada. Podés iniciar sesión.",
+    "failed": "No pudimos enviar el enlace. Revisá tu conexión e intentá de nuevo."
   }
 }

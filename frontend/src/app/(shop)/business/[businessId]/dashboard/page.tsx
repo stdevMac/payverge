@@ -139,6 +139,7 @@ import { getSearchParam } from "@/utils/nextRouteParams";
 import { OperationalAlertsProvider } from "@/components/business/operational-alerts/OperationalAlertsProvider";
 import BrowserPrintAgent from "@/components/business/printers/BrowserPrintAgent";
 import DashboardPwaRecorder from "@/components/pwa/DashboardPwaRecorder";
+import { isOwnAction } from "@/lib/ownActions";
 import { useBrowserPrintStation } from "@/components/business/printers/useBrowserPrintStation";
 import { DashboardTabTransition } from "@/components/business/premium";
 import {
@@ -249,7 +250,10 @@ function SSEToastBridge({
           // Money-moment celebration only (not a toast). The toast for this
           // event is owned by OperationalAlertsProvider (payment_received
           // alert), so no fallback toast here either.
-          celebrate(event.data);
+          // The person who recorded it already saw the result in the form.
+          if (!isOwnAction("payment", event.data?.bill_id)) {
+            celebrate(event.data);
+          }
           break;
         }
         case "chat.announcement": {

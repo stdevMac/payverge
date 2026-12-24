@@ -16,7 +16,7 @@ import { Business, getMyBusinesses } from "@/api/business";
 
 import { analyticsApi, DashboardSummary } from "@/api/analytics";
 import { BusinessOverviewList } from "@/components/dashboard/BusinessOverviewList";
-import { LayoutDashboard, AlertCircle } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import Link from "next/link";
 import { Button, Card, CardBody } from "@nextui-org/react";
 import {
@@ -30,6 +30,7 @@ import {
   getBusinessDashboardPath,
   getOperatorDashboardPath,
 } from "@/utils/businessUrl";
+import { btnPrimaryNextUI } from "@/components/ui/buttonStyles";
 import { rememberOpenVenue } from "@/utils/openVenueMemory";
 import { errMessage, getApiErrorStatus } from "@/utils/apiError";
 import {
@@ -287,6 +288,13 @@ function DashboardInner() {
         router.replace(getBusinessDashboardPath(data[0]));
         return;
       }
+      // Nothing to choose from yet: a new owner goes straight to the form.
+      // `?venues=all` is the form's way back to this page.
+      if (data.length === 0 && !showAllVenues && !isStaffUser) {
+        setRedirectingToVenue(true);
+        router.replace("/business/register");
+        return;
+      }
       setBusinesses(data);
       setLoadedOk(true);
 
@@ -312,7 +320,7 @@ function DashboardInner() {
     } finally {
       if (!stale()) setLoading(false);
     }
-  }, [loadStatsForBusinesses, router, showAllVenues]);
+  }, [loadStatsForBusinesses, router, showAllVenues, isStaffUser]);
 
   // The signed-in principal this page loaded for. The orchestration below
   // latches on `authChecked`, so without this a principal switch (sign out,
@@ -554,7 +562,7 @@ function DashboardInner() {
           ></div>
         </div>
 
-        <div className="relative z-10 grid min-h-screen grid-cols-1 md:grid-cols-2 max-w-7xl mx-auto">
+        <div className="relative z-10 grid min-h-screen grid-cols-1 md:grid-cols-2">
           <div className="flex items-center justify-center px-6 py-16">
             <div className="text-center max-w-md mx-auto">
               <h1 className="font-title text-4xl md:text-5xl text-ink-900 mb-4">
@@ -636,6 +644,8 @@ function DashboardInner() {
     );
   }
 
+  const noVenues = loadedOk && businesses.length === 0;
+
   return (
     <div className="min-h-screen bg-warm-50 relative overflow-hidden font-sans">
       {/* Network-error banner — sticky top-of-fold */}
@@ -652,28 +662,30 @@ function DashboardInner() {
         </div>
       )}
 
-      <div className="relative z-10 max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-16">
+      <div className="relative z-10 max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 pb-12 pt-20 lg:pb-16 lg:pt-24">
         {/* Header Section — flattened to the shared PageHeader idiom (L17):
             serif font-title, left-aligned, quiet subtitle. The twin ~500px blur
             orbs and the pulse-dot marketing hero read as an over-designed
             landing page, not an operator surface (don't-overdesign-dashboards).
             The badge keeps a quiet glass chrome (bg-white/70 backdrop-blur-md
             replaces the undefined `transparent-glass` class) with no pulse. */}
-        <header className="mb-14">
-          <div className="flex flex-col gap-3">
-            <span className="inline-flex w-fit items-center gap-2 px-3 py-1 bg-white/70 backdrop-blur-md border border-warm-200 rounded-full shadow-sm">
-              <span className="text-xs font-semibold text-ink-600 uppercase tracking-widest">
-                {tString("badge")}
+        {!noVenues && (
+          <header className="mb-14">
+            <div className="flex flex-col gap-3">
+              <span className="inline-flex w-fit items-center gap-2 px-3 py-1 bg-white/70 backdrop-blur-md border border-warm-200 rounded-full shadow-sm">
+                <span className="text-xs font-semibold text-ink-600 uppercase tracking-widest">
+                  {tString("badge")}
+                </span>
               </span>
-            </span>
-            <h1 className="font-title text-2xl tracking-tight text-ink-900 sm:text-3xl">
-              {tString("title")}
-            </h1>
-            <p className="max-w-2xl text-sm leading-6 text-ink-500">
-              {tString("subtitle")}
-            </p>
-          </div>
-        </header>
+              <h1 className="font-title text-2xl tracking-tight text-ink-900 sm:text-3xl">
+                {tString("title")}
+              </h1>
+              <p className="max-w-2xl text-sm leading-6 text-ink-500">
+                {tString("subtitle")}
+              </p>
+            </div>
+          </header>
+        )}
 
         {/* Error Alert */}
         {error && (
@@ -702,22 +714,21 @@ function DashboardInner() {
 
         {/* Businesses Section */}
         <section>
-          {loadedOk && businesses.length === 0 ? (
-            <Card className="border border-ink-300 shadow-sm p-12 lg:p-24 text-center">
-              <CardBody className="flex flex-col items-center">
-                <div className="w-20 h-20 bg-ink-50 rounded-3xl flex items-center justify-center mb-8 border border-ink-100 text-ink-400">
-                  <LayoutDashboard className="w-10 h-10" />
-                </div>
-                <h3 className="text-2xl font-bold text-ink-900 tracking-tight mb-4">
+          {noVenues ? (
+            <Card className="mx-auto max-w-2xl border border-warm-200 p-4 shadow-sm sm:p-10">
+              <CardBody className="flex flex-col items-center text-center">
+                <h1 className="mb-3 font-title text-3xl text-ink-900 [text-wrap:balance]">
                   {tString("businesses.noneTitle")}
-                </h3>
-                <p className="text-ink-700 max-w-md mx-auto mb-10 text-lg leading-relaxed">
+                </h1>
+                <p className="mx-auto mb-8 max-w-md text-base leading-relaxed text-ink-700">
                   {tString("businesses.noneDescription")}
                 </p>
                 <Button
                   as={Link}
                   href="/business/register"
-                  className="bg-ink-900 text-white font-semibold px-10 py-7 rounded-2xl shadow-lg hover:shadow-xl hover:bg-ink-800 transition-all duration-300 text-lg"
+                  radius="full"
+                  size="lg"
+                  className={btnPrimaryNextUI}
                 >
                   {tString("businesses.createFirst")}
                 </Button>

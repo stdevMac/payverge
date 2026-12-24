@@ -61,17 +61,15 @@
     "noActiveTables": "All your tables are turned off",
     "openTables": "Open Tables",
     "viewOpenBills": "View open bills",
-    "whichCounter": "Which counter?"
+    "whichCounter": "Which counter?",
+    "tableHasBill": "Has an open bill",
+    "tableInKitchen": "Order still in the kitchen"
   },
   "cart": {
     "decreaseQuantityAria": "Decrease quantity of {name}",
     "quantityAria": "Quantity of {name}",
     "increaseQuantityAria": "Increase quantity of {name}",
     "removeItemAria": "Remove {name} from bill"
-  },
-  "kitchenNote": {
-    "orderFor": "Order for {location}",
-    "notesLabel": "Notes:"
   },
   "buttons": {
     "cancel": "Cancel",
@@ -102,12 +100,13 @@
   "discard": "Discard order",
   "keepEditing": "Keep editing",
   "success": {
+    "header": "Bill created",
     "title": "Bill created for {location}",
     "subtitle": "What next?",
     "viewBill": "View bill",
     "recordPayment": "Record payment",
     "done": "Done",
-    "sentToKitchen": "Sent to the kitchen",
+    "sentToKitchen": "Order waiting for approval",
     "approveHint": "Bill created for {location}. Approve the order in Kitchen so cooking can start.",
     "viewInKitchen": "View in Kitchen"
   },

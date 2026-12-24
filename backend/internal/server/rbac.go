@@ -292,7 +292,8 @@ func IsOwnerOnlyPermission(permission string) bool {
 // StaffRolePermissions defines the default permissions for each staff role
 var StaffRolePermissions = map[database.StaffRole][]Permission{
 	database.StaffRoleManager: {
-		// Business Operations (no financial access)
+		// Business Operations (profile, taxes and service rates; payout wallets
+		// stay owner-only, see stripOwnerOnlyFieldsForStaff)
 		PermBusinessRead, PermBusinessWrite, PermBusinessSettings,
 
 		// Staff Management (full control)

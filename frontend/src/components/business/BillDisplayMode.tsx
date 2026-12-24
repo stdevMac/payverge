@@ -1635,6 +1635,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                       compact
                       canRecordPayment={canRecordPayment}
                       country={country}
+                      businessTimezone={businessTimezone}
                     />
                   ) : null}
                 </div>

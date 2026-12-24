@@ -5,6 +5,8 @@ import { render, screen, within } from "@testing-library/react";
 
 import PluginManager from "@/components/business/PluginManager";
 import { pluginAPI } from "@/api/plugins";
+import { setInstanceForTests } from "@/hooks/useInstance";
+import { parseInstanceInfo } from "@/lib/instance/instanceInfo";
 
 jest.mock("@/api/plugins", () => ({
   pluginAPI: {
@@ -80,6 +82,17 @@ function plugin(id: number, name: string, comingSoon = false) {
     updated_at: "",
   };
 }
+
+// The root layout seeds this in the app; without it the page would ask the network.
+beforeAll(() =>
+  setInstanceForTests(
+    parseInstanceInfo({
+      product_name: "Payverge",
+      registration_mode: "open",
+      features: { crypto: true, email: true, telegram: true },
+    }),
+  ),
+);
 
 describe("PluginManager catalog counts (#379)", () => {
   it("does not count the enabled plugin as Available", async () => {

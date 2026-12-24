@@ -65,6 +65,7 @@ import { countKey } from "@/i18n/countForm";
 import LiveTableGrid, { ActiveBillInfo } from "./staff/LiveTableGrid";
 import ReservationsTodayCard from "./ReservationsTodayCard";
 import PageHeader from "./shared/PageHeader";
+import { btnSecondary } from "@/components/ui/buttonStyles";
 import { PremiumPanel } from "./premium";
 import DashboardTabLoadingSkeleton from "./shared/DashboardTabLoadingSkeleton";
 import { useSiteUrl } from "@/hooks/useSiteUrl";
@@ -487,27 +488,13 @@ export default function BusinessOverview({
       ? 0
       : (inventorySummary?.low_stock_items ?? 0);
   // Role-specific content helpers
-  const getWelcomeMessage = () => {
-    if (!isStaffUser) {
-      const setupDone = setupStatus
-        ? setupStatus.required_done
-        : business.onboarding_completed_at !== null;
-      return tString(setupDone ? "welcome.title" : "welcome.titleSetup");
-    }
-
-    switch (staffRole) {
-      case "kitchen":
-        return tString("roleSpecific.kitchen.welcome.title");
-      case "host":
-        return tString("roleSpecific.host.welcome.title");
-      case "server":
-        return tString("roleSpecific.server.welcome.title");
-      case "manager":
-        return tString("roleSpecific.manager.welcome.title");
-      default:
-        return tString("welcome.title");
-    }
-  };
+  // "Welcome back" only once the venue has taken a payment.
+  const getWelcomeMessage = () =>
+    tString(
+      !isStaffUser && setupStatus?.has_first_paid_bill
+        ? "welcome.title"
+        : "welcome.titleSetup",
+    );
 
   // #795: the owner subtitle claims "ready to accept payments" only with
   // evidence: an enabled rail or a bill already paid. While the guide leads,
@@ -881,15 +868,21 @@ export default function BusinessOverview({
             ),
             tab: "bills",
           },
-          {
-            key: "counter",
-            icon: Coffee,
-            title: tString("roleSpecificActions.server.counterService.title"),
-            description: tString(
-              "roleSpecificActions.server.counterService.description",
-            ),
-            tab: "counter",
-          },
+          ...(business.counter_enabled
+            ? [
+                {
+                  key: "counter",
+                  icon: Coffee,
+                  title: tString(
+                    "roleSpecificActions.server.counterService.title",
+                  ),
+                  description: tString(
+                    "roleSpecificActions.server.counterService.description",
+                  ),
+                  tab: "counter",
+                },
+              ]
+            : []),
         ];
 
       case "manager":
@@ -1055,12 +1048,14 @@ export default function BusinessOverview({
                     {tString("roleSpecific.server.tablesTitle")}
                   </h2>
                 </div>
-                <button
-                  onClick={() => onNavigateToTab?.("counter")}
-                  className="inline-flex min-h-11 items-center justify-center rounded-xl bg-brand px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-brand/15 transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
-                >
-                  {tString("roleSpecific.server.counterShortcut")}
-                </button>
+                {business.counter_enabled ? (
+                  <button
+                    onClick={() => onNavigateToTab?.("counter")}
+                    className={`${btnSecondary} justify-center`}
+                  >
+                    {tString("roleSpecific.server.counterShortcut")}
+                  </button>
+                ) : null}
               </div>
               {tablesError ? (
                 <StaleWidgetBanner onRetry={() => void handleRefresh()} />
@@ -1148,9 +1143,7 @@ export default function BusinessOverview({
                   <div
                     data-testid="overview-secondary-strip"
                     role="list"
-                    className={`grid grid-cols-1 sm:grid-cols-2 gap-3 ${
-                      canSeeAnalytics ? "xl:grid-cols-3" : "xl:grid-cols-4"
-                    }`}
+                    className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
                   >
                     {canSeeAnalytics ? (
                       <>
@@ -1202,6 +1195,33 @@ export default function BusinessOverview({
                             hint={summaryHint(undefined)}
                             loading={loading}
                             onClick={() => onNavigateToTab?.("kitchen")}
+                          />
+                        </div>
+                        <div
+                          role="listitem"
+                          className="min-w-0"
+                          data-testid="overview-week-metrics"
+                        >
+                          <Metric
+                            size="card"
+                            label={tString("avgTicket") || "Avg Ticket"}
+                            value={summaryValue(
+                              <CurrencyPrice
+                                amount={
+                                  dashboardData?.week?.average_ticket ?? 0
+                                }
+                                fromCurrency={
+                                  business.default_currency || "USD"
+                                }
+                                displayCurrency={
+                                  business.display_currency || "USD"
+                                }
+                                locale={intlLocale}
+                              />,
+                            )}
+                            hint={summaryHint(weekHint)}
+                            loading={loading}
+                            onClick={() => onNavigateToTab?.("analytics")}
                           />
                         </div>
                       </>
@@ -1292,44 +1312,6 @@ export default function BusinessOverview({
                       </>
                     )}
                   </div>
-                  {canSeeAnalytics ? (
-                    <div
-                      data-testid="overview-week-metrics"
-                      className="rounded-2xl border border-warm-200/80 bg-warm-50/60 p-3 sm:p-4"
-                    >
-                      <p className="mb-3 text-label uppercase text-ink-500">
-                        {tString("thisWeek") || "This week"}
-                      </p>
-                      <div
-                        role="list"
-                        className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3"
-                      >
-                        <div role="listitem" className="min-w-0 sm:col-span-1">
-                          <Metric
-                            size="card"
-                            label={tString("avgTicket") || "Avg Ticket"}
-                            value={summaryValue(
-                              <CurrencyPrice
-                                amount={
-                                  dashboardData?.week?.average_ticket ?? 0
-                                }
-                                fromCurrency={
-                                  business.default_currency || "USD"
-                                }
-                                displayCurrency={
-                                  business.display_currency || "USD"
-                                }
-                                locale={intlLocale}
-                              />,
-                            )}
-                            hint={summaryHint(weekHint)}
-                            loading={loading}
-                            onClick={() => onNavigateToTab?.("analytics")}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  ) : null}
                 </div>
               );
             })()}

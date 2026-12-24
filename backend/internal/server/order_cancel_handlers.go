@@ -133,6 +133,7 @@ func CancelOrder(c *gin.Context) {
 
 	RecordVisitIfBillPaid(order.BillID)
 	publishOrderCancelledEvent(business.ID, uint(orderID), order.BillID, req.Reason, actor)
+	PublishBillEmptiedByCancel(order.BillID)
 
 	c.JSON(http.StatusOK, gin.H{
 		"message":  "Order cancelled",
@@ -241,6 +242,7 @@ func GuestCancelOrder(c *gin.Context) {
 
 	RecordVisitIfBillPaid(order.BillID)
 	publishOrderCancelledEvent(table.BusinessID, uint(orderID), order.BillID, req.Reason, "guest")
+	PublishBillEmptiedByCancel(order.BillID)
 
 	c.JSON(http.StatusOK, gin.H{
 		"message":  "Order cancelled",
@@ -299,4 +301,26 @@ func publishOrderCancelledEvent(businessID, orderID, billID uint, reason, cancel
 		"reason":       reason,
 		"cancelled_by": cancelledBy,
 	})
+}
+
+// PublishBillEmptiedByCancel tells the dashboard and the table's guests that a
+// cancelled order was the last thing on its bill, so the bill is voided and the
+// table free, as after ClearTable. It does nothing for any other bill.
+func PublishBillEmptiedByCancel(billID uint) {
+	db := database.GetDB()
+	if db == nil || billID == 0 {
+		return
+	}
+	var bill database.Bill
+	if err := db.Select("id", "business_id", "table_id", "status").First(&bill, billID).Error; err != nil {
+		log.Printf("check whether bill %d was emptied by a cancelled order: %v", billID, err)
+		return
+	}
+	if bill.Status != database.BillStatusVoided {
+		return
+	}
+	events.GetHub().PublishJSON(bill.BusinessID, "bill.closed", gin.H{"bill_id": bill.ID, "table_id": bill.TableID})
+	events.NotifyTableBillChanged(&bill)
+	invalidateOwnerHomeCaches(bill.BusinessID)
+	invalidateReservationAvailability(bill.BusinessID)
 }

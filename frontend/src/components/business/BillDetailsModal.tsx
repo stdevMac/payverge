@@ -42,6 +42,8 @@ import { createBillPrintJob } from "@/api/print";
 import { BillVoidRefundActions } from "./BillVoidRefundActions";
 import { OrderLineExtras } from "./OrderTicketLines";
 import { BillRecordPayment } from "./BillRecordPayment";
+import { useBackToClose } from "./modals/useBackToClose";
+import { btnSecondaryNextUI } from "../ui/buttonStyles";
 import { useBillCapabilities } from "@/hooks/useBillCapabilities";
 import { useWaitingOrderIds } from "@/hooks/useWaitingOrderIds";
 import { OperatorBillNumber } from "./OperatorBillNumber";
@@ -370,6 +372,8 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
   const [settledStepOpen, setSettledStepOpen] = useState(false);
   // Counts footer presses; each one opens this dialog's own payment form.
   const [recordPaymentRequest, setRecordPaymentRequest] = useState(0);
+  // While a guest waits for "Confirm received", that is the main button.
+  const [waitingRequests, setWaitingRequests] = useState(0);
   const { isStaffUser } = useAuth();
   const { permissions: staffPermissions } = useStaffPermissionsContext();
   const canPrint = !isStaffUser || hasPerm(staffPermissions, "print:bill");
@@ -500,6 +504,14 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isOpen, onClose]);
 
+  useBackToClose(isOpen && bill !== null, () => {
+    if (isEditing) {
+      setIsEditing(false);
+      return;
+    }
+    onClose();
+  });
+
   if (!bill) return null;
 
   const formatCurrency = (amount: number) =>
@@ -573,6 +585,11 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
   const canWriteFiscal = isEditableBill && capabilities.canEditBill;
   const isPayableBill = isActiveBillStatus(bill.bill.status);
   const remainingAmount = bill.bill.total_amount - bill.bill.paid_amount;
+  // A closed bill still says how it was paid.
+  const hasConfirmedPayments = [
+    ...(bill.bill.payments ?? []),
+    ...(bill.bill.alternative_payments ?? []),
+  ].some((payment) => payment.status === "confirmed");
 
   const getNumericDetail = (entry: BillHistoryEvent, key: string) => {
     const value = entry.details?.[key];
@@ -745,7 +762,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
       size={isEditing ? "5xl" : "2xl"}
       scrollBehavior="inside"
       classNames={{
-        base: "max-h-[90vh] rounded-3xl border border-warm-200 bg-white shadow-2xl shadow-warm-900/15",
+        base: "max-h-[90vh] overflow-hidden rounded-3xl border border-warm-200 bg-white shadow-2xl shadow-warm-900/15",
         body: "py-6",
       }}
     >
@@ -840,9 +857,9 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
 
                   return (
                     <div key={index} className="space-y-1">
-                      <div className="flex justify-between items-center gap-3">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-sm text-ink-950 font-medium truncate">
+                      <div className="flex justify-between items-start gap-3">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <span className="min-w-0 break-words text-sm text-ink-950 font-medium">
                             {item.name || tString("unknownItem")}
                           </span>
                           {getItemType(item) !== "menu_item" && (
@@ -856,12 +873,12 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                             </Chip>
                           )}
                         </div>
-                        <div className="flex items-center gap-3 text-sm flex-shrink-0 whitespace-nowrap">
+                        <div className="flex flex-col-reverse items-end gap-x-3 text-sm tabular-nums flex-shrink-0 whitespace-nowrap sm:flex-row sm:items-center">
                           <span className="text-warm-700">
                             {item.quantity || 1} &times;{" "}
                             {formatCurrency(item.price)}
                           </span>
-                          <span className="font-semibold text-ink-950 text-right">
+                          <span className="min-w-20 font-semibold text-ink-950 text-right">
                             {formatCurrency(item.subtotal)}
                           </span>
                         </div>
@@ -1054,7 +1071,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
             )}
           </div>
 
-          {billId != null && (isPayableBill || settledStepOpen) ? (
+          {billId != null && (isPayableBill || settledStepOpen || hasConfirmedPayments) ? (
             <BillRecordPayment
               billId={billId}
               billNumber={bill.bill.bill_number}
@@ -1073,6 +1090,8 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
               canPrint={canPrint}
               onPrintReceipt={handlePrintBill}
               onSettledStepChange={setSettledStepOpen}
+              onWaitingRequestsChange={setWaitingRequests}
+              businessTimezone={businessTimezone}
               country={fiscalCountry ?? country}
             />
           ) : null}
@@ -1261,8 +1280,15 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
             )}
             {isPayableBill && canRecordPayment && remainingAmount > 0 && (
               <Button
-                color="primary"
-                className={`${BILL_DETAILS_FOOTER_BUTTON_CLASS} bg-brand font-semibold text-white`}
+                {...(waitingRequests > 0
+                  ? {
+                      variant: "bordered" as const,
+                      className: `${BILL_DETAILS_FOOTER_BUTTON_CLASS} ${btnSecondaryNextUI}`,
+                    }
+                  : {
+                      color: "primary" as const,
+                      className: `${BILL_DETAILS_FOOTER_BUTTON_CLASS} bg-brand font-semibold text-white`,
+                    })}
                 onPress={() => setRecordPaymentRequest((n) => n + 1)}
               >
                 {tString("recordPayment.actions.record")}

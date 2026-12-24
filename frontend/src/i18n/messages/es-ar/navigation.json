@@ -1,4 +1,7 @@
 {
-  "staffLogin": "Acceso Personal",
-  "signIn": "Ingresar"
+  "staffLogin": "Acceso del personal",
+  "signIn": "Ingresar",
+  "staffRoles": {
+    "server": "Mozo"
+  }
 }

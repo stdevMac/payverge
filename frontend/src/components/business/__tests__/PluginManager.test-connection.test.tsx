@@ -5,6 +5,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import PluginManager from "@/components/business/PluginManager";
 import { pluginAPI } from "@/api/plugins";
+import { setInstanceForTests } from "@/hooks/useInstance";
+import { parseInstanceInfo } from "@/lib/instance/instanceInfo";
 
 jest.mock("@/api/plugins", () => ({
   pluginAPI: {
@@ -102,6 +104,17 @@ const stripePlugin = {
   created_at: "",
   updated_at: "",
 };
+
+// The root layout seeds this in the app; without it the page would ask the network.
+beforeAll(() =>
+  setInstanceForTests(
+    parseInstanceInfo({
+      product_name: "Payverge",
+      registration_mode: "open",
+      features: { crypto: true, email: true, telegram: true },
+    }),
+  ),
+);
 
 describe("PluginManager test connection", () => {
   beforeEach(() => {

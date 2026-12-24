@@ -15,7 +15,8 @@
       },
       "country": {
         "placeholder": "Seleccioná tu país",
-        "required": "Seleccioná tu país. Define tu moneda y zona horaria."
+        "required": "Seleccioná tu país. Define tu moneda y zona horaria.",
+        "noMatch": "No encontramos ese país. Revisá cómo está escrito."
       },
       "ownerName": {
         "placeholder": "Escribí tu nombre",
@@ -25,7 +26,8 @@
         "required": "Escribí un correo."
       }
     },
-    "localeHint": "Precios en {currency}, hora de {city}. Podés cambiarlo en Configuración."
+    "localeHint": "Precios en {currency}, hora de {city}. Podés cambiarlo en Configuración.",
+    "timeHint": "Hora de {city}. Podés cambiarlo en Configuración."
   },
   "errors": {
     "invalidEmail": "Escribí un correo válido."

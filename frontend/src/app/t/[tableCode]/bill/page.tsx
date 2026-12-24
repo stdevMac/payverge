@@ -46,6 +46,8 @@ import LoyaltyEarnedCard from "../../../../components/guest/LoyaltyEarnedCard";
 import GuestFiscalReceiptCard from "../../../../components/table/GuestFiscalReceiptCard";
 import CRMSignupCard from "../../../../components/guest/CRMSignupCard";
 import CallWaiterButton from "../../../../components/guest/CallWaiterButton";
+import { BillItemOptions } from "../../../../components/guest/BillItemOptions";
+import { ORDER_CANCELLED_TOAST_ID } from "../../../../components/guest/guestPaymentToast";
 import { guestBillStatusKey } from "../../../../components/guest/guestLandingBill";
 import { getRouteParam } from "@/utils/nextRouteParams";
 import { SplittingAPI } from "@/api/splitting";
@@ -484,10 +486,16 @@ function GuestBillPageContent() {
     // the paid status. Read the bill once by its guest token so a cashier
     // payment lands on the thank-you receipt instead of an empty table.
     const token = tryGuestBillRef(currentBill.bill);
-    const clear = () => {
+    const clear = (status?: string) => {
       setCurrentBill(null);
       setBillLoadFailed(false);
-      toast(t("bill.billClosedMessage"));
+      // Cancelling the only order voids its empty bill. The id is shared with
+      // GuestBill, so the guest reads it once.
+      if (status === "voided") {
+        toast(t("orders.cancelled"), { id: ORDER_CANCELLED_TOAST_ID });
+      } else {
+        toast(t("bill.billClosedMessage"));
+      }
     };
     if (!token) {
       clear();
@@ -515,10 +523,10 @@ function GuestBillPageContent() {
             handleBillPaidAtCashier(latest);
             return;
           }
-          clear();
+          clear(status);
         }),
       )
-      .catch(() => settle(clear));
+      .catch(() => settle(() => clear()));
   }, [currentBill, handleBillPaidAtCashier, loadTableData, t]);
 
   const { connected: liveConnected } = useGuestBillSync({
@@ -978,6 +986,12 @@ function GuestBillPageContent() {
                     <p className="font-mono text-xs tabular-nums text-ink-500">
                       {t("bill.qtyLabel", { quantity: item.quantity })}
                     </p>
+                    <BillItemOptions
+                      options={item.options}
+                      defaultCurrency={businessCurrencies.default_currency}
+                      displayCurrency={businessCurrencies.display_currency}
+                      locale={moneyLocale}
+                    />
                   </div>
                   <p className="font-mono text-sm font-semibold tabular-nums text-ink-900">
                     <CurrencyPrice
@@ -1095,6 +1109,7 @@ function GuestBillPageContent() {
           <LoyaltyEarnedCard
             tableCode={tableCode}
             billNumber={paidBill.bill.bill_number}
+            crmEnabled={tableData.business.crm_enabled}
           />
           <GuestFiscalReceiptCard
             billToken={
@@ -1371,7 +1386,7 @@ function GuestBillPageContent() {
               {t("bill.browseMenu")}
             </Link>
           </div>
-          <div className="pointer-events-none relative z-[60] mt-5">
+          <div className="mt-5">
             <CallWaiterButton tableCode={tableCode} />
           </div>
         </div>
@@ -1482,7 +1497,7 @@ function GuestBillPageContent() {
           liveConnected={liveConnected}
           liveRevision={liveRevision}
         />
-        <div className="pointer-events-none relative z-[60] mt-5">
+        <div className="mt-5">
           <CallWaiterButton tableCode={tableCode} />
         </div>
       </div>

@@ -151,7 +151,8 @@
     "grainWeek": "this week",
     "weekRevenue": "Revenue this week",
     "weekPaidBills": "Paid bills this week",
-    "noActivityToday": "No activity today"
+    "noActivityToday": "No activity today",
+    "noActivityPeriod": "No activity in this period"
   },
   "engagement": {
     "title": "Engagement",

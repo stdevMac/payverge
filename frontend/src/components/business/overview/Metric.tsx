@@ -73,7 +73,7 @@ export default function Metric({
     "transition-all",
     VARIANT_CLASSES[variant],
     isHero ? "flex flex-col px-8 py-10" : "",
-    isCard ? "flex flex-col px-5 py-6" : "",
+    isCard ? "flex h-full flex-col px-5 py-6" : "",
     isInline ? "flex items-center gap-3 px-4 py-3 rounded-xl" : "",
     hoverClass,
     interactive && !isInline

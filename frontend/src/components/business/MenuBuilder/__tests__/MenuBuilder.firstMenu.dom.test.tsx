@@ -341,3 +341,40 @@ describe("the next step", () => {
     expect(screen.queryByTestId("menu-next-step")).not.toBeInTheDocument();
   });
 });
+
+describe("one solid button", () => {
+  const solid = () =>
+    [...screen.queryAllByRole("button"), ...screen.queryAllByRole("link")]
+      .filter((element) => /(^| )bg-brand( |$)/.test(element.className))
+      .map((element) => element.textContent);
+
+  it("leaves an empty menu to its cards", async () => {
+    await open();
+    expect(screen.getByText("Build it by hand")).toBeInTheDocument();
+    expect(screen.queryByTestId("menu-paste-list")).not.toBeInTheDocument();
+    expect(solid()).toEqual([]);
+  });
+
+  it("is the first dish while there are only categories", async () => {
+    mockMenu = [
+      { name: "Mains", description: "", items: [] },
+      { name: "Drinks", description: "", items: [] },
+    ];
+    await open();
+    expect(solid()).toEqual(["Add item"]);
+  });
+
+  it("is the way to the tables while the venue is set up", async () => {
+    mockQuery = "tab=menu&onboarding=first-value";
+    mockMenu = [{ name: "Mains", description: "", items: [dish] }];
+    await open();
+    await screen.findByTestId("menu-next-step");
+    expect(solid()).toEqual(["Set up tables"]);
+  });
+
+  it("is the new category afterwards", async () => {
+    mockMenu = [{ name: "Mains", description: "", items: [dish] }];
+    await open();
+    expect(solid()).toEqual(["Add category"]);
+  });
+});

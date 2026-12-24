@@ -5,6 +5,7 @@ import {
   screen,
   fireEvent,
   waitFor,
+  within,
 } from "@testing-library/react";
 import TableDetailModal from "../TableDetailModal";
 
@@ -138,6 +139,67 @@ describe("TableDetailModal", () => {
     expect(link).toHaveAttribute("href", "/t/AI-T01");
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));
+  });
+
+  it("keeps Close and the download in view, and the risky actions in the page", () => {
+    render(
+      <TableDetailModal
+        table={table}
+        open
+        onClose={jest.fn()}
+        businessId={1}
+        onDelete={jest.fn()}
+        onToggleActive={jest.fn()}
+      />,
+    );
+    const footer = within(document.querySelector("footer") as HTMLElement);
+    expect(footer.getByRole("button", { name: "Download PNG" })).toBeInTheDocument();
+    expect(footer.getAllByRole("button")).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Download PNG" })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /Delete table/i })).toBeInTheDocument();
+  });
+
+  it("warns above the code when phones cannot open the address", () => {
+    const env = window as { __PAYVERGE_ENV__?: unknown };
+    env.__PAYVERGE_ENV__ = { PUBLIC_URL: "http://192.168.1.20:8080" };
+    try {
+      render(
+        <TableDetailModal table={table} open onClose={jest.fn()} businessId={1} />,
+      );
+      const warning = screen.getByText(/Phones can't open this address/);
+      expect(
+        warning.compareDocumentPosition(screen.getByLabelText("table qr")) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    } finally {
+      delete env.__PAYVERGE_ENV__;
+    }
+  });
+
+  it("lets Back close the deactivate question first, then the table", async () => {
+    const onClose = jest.fn();
+    render(
+      <TableDetailModal
+        table={table}
+        open
+        onClose={onClose}
+        businessId={1}
+        onToggleActive={jest.fn()}
+      />,
+    );
+    const back = () =>
+      act(async () => {
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+    fireEvent.click(screen.getByRole("button", { name: /Deactivate table/i }));
+    expect(await screen.findByText(/hides it from the floor plan/i)).toBeInTheDocument();
+    await back();
+    await waitFor(() =>
+      expect(screen.queryByText(/hides it from the floor plan/i)).toBeNull(),
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    await back();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("stays out of the DOM when open is false", () => {

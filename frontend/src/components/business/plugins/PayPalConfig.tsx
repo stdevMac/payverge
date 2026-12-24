@@ -212,7 +212,7 @@ export default function PayPalConfig({
     <ProviderForm>
       {/* Header */}
       <div className="flex items-center gap-3">
-        <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-warm-200 bg-white shadow-sm">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-warm-200 bg-white shadow-sm">
           <Image
             src={
               resolvePluginImageSrc(plugin) ?? "/images/plugins/paypal-logo.png"
@@ -281,7 +281,9 @@ export default function PayPalConfig({
         <h4 className={`${paypalSectionTitleClass} mb-4`}>
           {t("apiConfiguration")}
         </h4>
-        <div className="space-y-4">
+        {/* flex + gap, not space-y: space-y overrides the top margin NextUI gives
+            a field with an outside label, and the label lands on the line above. */}
+        <div className="flex flex-col gap-4">
           <LabelledSelect
             label={t("environment")}
             description={t("environmentDescription")}
@@ -308,7 +310,7 @@ export default function PayPalConfig({
           <div className="border-t border-warm-200/80" />
 
           {/* API Credentials */}
-          <div className="space-y-4">
+          <div className="flex flex-col gap-4">
             <div className={paypalHelpBoxClass}>
               <p className="mb-1 font-medium">{t("credentialsHelpTitle")}</p>
               <ol className="list-inside list-decimal space-y-1">

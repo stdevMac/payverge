@@ -767,7 +767,6 @@
         "aiGenerationDescription": "Generá un diagrama profesional de 'vista explosionada' de tu plato basado en su descripción e ingredientes.",
         "itemNamePlaceholder": "Ingresá nombre del plato",
         "itemDescriptionPlaceholder": "Ingresá descripción del plato",
-        "itemPricePlaceholder": "Ingresá precio",
         "optionNamePlaceholder": "Ingresá nombre de opción",
         "optionUnfinished": "Completá este extra con nombre y precio, o vaciá los dos campos.",
         "optionPricePlaceholder": "Ingresá precio adicional",
@@ -1043,7 +1042,7 @@
       "nextReservation": "Reservada {time}",
       "openBillTitle": "Abrir cuenta",
       "openBillAria": "Abrir cuenta de {name}",
-      "inKitchenLeftover": "En cocina · comanda pendiente",
+      "inKitchenLeftover": "Sin cuenta abierta · comida en cocina",
       "inKitchenLeftoverAria": "Abrir las comandas de cocina de {name}",
       "search": {
         "noResultsDescription": "Ninguna mesa coincide con tus criterios de búsqueda. Probá ajustar tus términos de búsqueda o filtros."

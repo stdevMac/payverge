@@ -27,6 +27,8 @@ import {
   type Plugin as BasePlugin,
 } from "@/api/plugins";
 import { PLUGIN } from "@/constants/plugins";
+import { useInstance } from "@/hooks/useInstance";
+import type { InstanceFeatures } from "@/lib/instance/instanceInfo";
 import { resolvePluginImageSrc } from "@/utils/pluginImages";
 import {
   isCardPaymentPlugin,
@@ -88,24 +90,42 @@ const PLUGIN_CATEGORIES = {
   marketing: { label: "Marketing & CRM", icon: Puzzle, color: "danger" },
 };
 
-type PluginStatusTone = "available" | "comingSoon" | "enabled" | "error";
+type PluginStatusTone =
+  | "available"
+  | "comingSoon"
+  | "enabled"
+  | "error"
+  | "notSetUp";
+
+/** Plugins that need something the server itself must have configured. */
+const PLUGIN_SERVER_FEATURE: Record<string, keyof InstanceFeatures> = {
+  [PLUGIN.usdcPayment]: "crypto",
+  [PLUGIN.crossChainPayment]: "crypto",
+  [PLUGIN.telegram]: "telegram",
+  [PLUGIN.dailyEmailReport]: "email",
+  [PLUGIN.weeklyEmailReport]: "email",
+};
 
 const pluginStatusChipTone: Record<PluginStatusTone, StatusTone> = {
   available: "info",
   comingSoon: "warn",
   enabled: "success",
   error: "danger",
+  notSetUp: "neutral",
 };
 
 interface PluginManagerProps {
   businessId: string;
 }
 
-function getPluginStatus(plugin: APIPlugin): PluginStatusTone {
+function getPluginStatus(
+  plugin: APIPlugin,
+  isServerOff: boolean,
+): PluginStatusTone {
   if (plugin.coming_soon) return "comingSoon";
   if (plugin.is_enabled && plugin.last_status === "error") return "error";
   if (plugin.is_enabled) return "enabled";
-  return "available";
+  return isServerOff ? "notSetUp" : "available";
 }
 
 /** Footer readiness copy is derived from the same single status as the chip. */
@@ -123,12 +143,13 @@ function footerStatusKey(tone: PluginStatusTone): "waitlist" | "configured" | "r
 
 function PluginStatusBadge({
   plugin,
+  tone,
   label,
 }: {
   plugin: APIPlugin;
+  tone: PluginStatusTone;
   label: string;
 }) {
-  const tone = getPluginStatus(plugin);
   const chip = <StatusChip tone={pluginStatusChipTone[tone]} label={label} />;
 
   // An erroring plugin carries its diagnostic in last_error — surface it on
@@ -182,6 +203,20 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
   // Translation setup
   const { locale } = useSimpleLocale();
   const currentLanguage = locale;
+  const { isOff } = useInstance();
+  const statusOf = (plugin: APIPlugin) => {
+    const feature = PLUGIN_SERVER_FEATURE[plugin.name];
+    return getPluginStatus(plugin, feature !== undefined && isOff(feature));
+  };
+  const footerTextFor = (plugin: APIPlugin): string => {
+    const status = statusOf(plugin);
+    if (status !== "notSetUp") return t(`status.${footerStatusKey(status)}`);
+    const text = getTranslation(
+      `common.featureUnavailable.${PLUGIN_SERVER_FEATURE[plugin.name]}.title`,
+      currentLanguage,
+    );
+    return Array.isArray(text) ? text[0] : (text as string);
+  };
 
   // Operational lock (admin suspend/close) and RBAC access
   const { hasAccess, loading: accessLoading } = useBusinessAccess(businessId);
@@ -366,8 +401,8 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
     setTestState({ status: "idle" });
 
     // A plugin that was turned off keeps its settings, so load them too: an empty
-    // form would have the operator type everything again. The server answers 404
-    // when there is nothing to show.
+    // form would have the operator type everything again. Nothing saved yet comes
+    // back as an empty config.
     let nextConfig: Record<string, any> = {};
     if (businessId) {
       try {
@@ -638,7 +673,7 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
     (plugin) => plugin.is_enabled && !plugin.coming_soon,
   ).length;
   const availableCount = plugins.filter(
-    (plugin) => !plugin.coming_soon && !plugin.is_enabled,
+    (plugin) => statusOf(plugin) === "available",
   ).length;
   const comingSoonCount = plugins.filter((plugin) => plugin.coming_soon).length;
   const attentionCount = plugins.filter(
@@ -663,7 +698,23 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
     !loadError &&
     (!hasSearch || visibleCount === 0);
   const statusLabelFor = (plugin: APIPlugin) =>
-    t(`status.${getPluginStatus(plugin)}`);
+    t(`status.${statusOf(plugin)}`);
+
+  // Without its server part a plugin cannot be turned on here; the same dialog
+  // then explains how.
+  const renderTurnOnButton = (plugin: APIPlugin) => {
+    const needsServer = statusOf(plugin) === "notSetUp";
+    return (
+      <button
+        onClick={() => handlePluginEnable(plugin)}
+        className={
+          needsServer ? `${btnSecondary} shrink-0` : btnPrimaryCompact
+        }
+      >
+        {t(needsServer ? "howToTurnOn" : "enable")}
+      </button>
+    );
+  };
 
   return (
     <DashboardTabShell
@@ -871,6 +922,7 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
                           </div>
                           <PluginStatusBadge
                             plugin={plugin}
+                            tone={statusOf(plugin)}
                             label={statusLabelFor(plugin)}
                           />
                         </div>
@@ -914,8 +966,8 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
                         </div>
 
                         <div className="mt-auto flex items-center justify-between gap-3 border-t border-warm-200/70 pt-4">
-                          <span className="text-xs font-medium text-ink-500">
-                            {t(`status.${footerStatusKey(getPluginStatus(plugin))}`)}
+                          <span className="min-w-0 text-xs font-medium text-ink-500">
+                            {footerTextFor(plugin)}
                           </span>
                           {plugin.coming_soon ? (
                             <button
@@ -943,12 +995,7 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
                               </button>
                             </div>
                           ) : (
-                            <button
-                              onClick={() => handlePluginEnable(plugin)}
-                              className={btnPrimaryCompact}
-                            >
-                              {t("enable")}
-                            </button>
+                            renderTurnOnButton(plugin)
                           )}
                         </div>
                       </PremiumPanel>
@@ -1006,6 +1053,7 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
                                 </Tooltip>
                                 <PluginStatusBadge
                                   plugin={plugin}
+                                  tone={statusOf(plugin)}
                                   label={statusLabelFor(plugin)}
                                 />
                               </div>
@@ -1024,8 +1072,12 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
                           </div>
 
                           <div className="flex w-full items-center justify-between gap-3 border-t border-warm-100 pt-3 sm:w-auto sm:justify-end sm:border-t-0 sm:pt-0">
-                            <span className="text-xs font-medium text-ink-500 sm:hidden">
-                              {t(`status.${footerStatusKey(getPluginStatus(plugin))}`)}
+                            <span
+                              className={`min-w-0 text-xs font-medium text-ink-500 ${
+                                statusOf(plugin) === "notSetUp" ? "" : "sm:hidden"
+                              }`}
+                            >
+                              {footerTextFor(plugin)}
                             </span>
                             {plugin.coming_soon ? (
                               <button
@@ -1053,12 +1105,7 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
                                 </button>
                               </div>
                             ) : (
-                              <button
-                                onClick={() => handlePluginEnable(plugin)}
-                                className={btnPrimaryCompact}
-                              >
-                                {t("enable")}
-                              </button>
+                              renderTurnOnButton(plugin)
                             )}
                           </div>
                         </div>

@@ -861,6 +861,9 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
             // Missing means unknown, which is not the same as no order yet.
             (!setupStatus.required_done || setupStatus.has_first_order === false));
 
+    // Its button leads to the tables, so nothing else on the page is solid.
+    const hasNextStep = isSettingUp && dishCount > 0 && can("tables:read");
+
     // Item Option Handlers
     const addOption = () => {
         // The modal now gates the Add button on a finite, non-negative parse and
@@ -959,7 +962,8 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                                 onPress={() => setIsPrintStudioOpen(true)}
                             />
                         ) : null}
-                        {selectedTab === "menu" ? (
+                        {/* An empty menu offers the same choices as cards. */}
+                        {selectedTab === "menu" && !isMenuEmpty ? (
                             <AddSourceMenu
                                 tString={tString}
                                 onAddCategory={onAddCategoryClick}
@@ -968,6 +972,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                                 onPasteList={() => openAIFeature("paste")}
                                 canAddCategory={canEditCategories}
                                 canImport={canWriteMenu}
+                                isPrimary={dishCount > 0 && !hasNextStep}
                             />
                         ) : null}
                     </>

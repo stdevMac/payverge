@@ -5,8 +5,9 @@ import userEvent from "@testing-library/user-event";
 import type { ExtractedMenu } from "@/api/business";
 import MenuReviewEditor from "../MenuReviewEditor";
 
+let mockLocale = "en";
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
-  useSimpleLocale: () => ({ locale: "en", setLocale: jest.fn() }),
+  useSimpleLocale: () => ({ locale: mockLocale, setLocale: jest.fn() }),
   getTranslation: (
     key: string,
     _locale: string,
@@ -66,6 +67,7 @@ async function setup(price: string, currency = "ARS") {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockLocale = "en";
   mockImport.mockResolvedValue({ requires_confirmation: false });
 });
 
@@ -219,7 +221,8 @@ describe("a menu that has dishes already", () => {
 
   it("says that this adds to it, and imports everything unless told otherwise", async () => {
     const user = renderOnto(["mains "]);
-    expect(screen.getByText(`${K}.addsToMenu`)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`${K}.addsToMenu`))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`${K}.joinsExisting`))).toBeInTheDocument();
     expect(screen.getByRole("checkbox")).not.toBeChecked();
     await user.click(importButton());
     await waitFor(() => expect(mockImport).toHaveBeenCalled());
@@ -299,4 +302,118 @@ describe("an import that fails", () => {
     await fail(Object.assign(new Error("offline"), { code: "ERR_NETWORK", offline: true }));
     expect(await screen.findByRole("alert")).toHaveTextContent(`${K}.errors.importMenu`);
   });
+});
+
+describe("the starting price", () => {
+  it.each([
+    ["en", "USD", "17.5", "17.50"],
+    ["es-AR", "ARS", "24.900,50", "24900,50"],
+    ["en", "USD", ".75", "0.75"],
+    ["es", "CLP", "9.800", "9800"],
+  ])("in %s and %s shows %p as %p", async (locale, currency, printed, shown) => {
+    mockLocale = locale;
+    const user = await setup(printed, currency);
+    expect(priceField()).toHaveValue(shown);
+    // Leaving the field untouched changes nothing.
+    await user.click(priceField());
+    await user.tab();
+    expect(priceField()).toHaveValue(shown);
+  });
+
+  it("keeps a discount when its field is only visited", async () => {
+    render(
+      <MenuReviewEditor
+        businessId={7}
+        extractedMenu={menuWith("10", [{ name: "Half", price: "-3.00" }])}
+        currency="USD"
+        onImport={jest.fn()}
+        onCancel={jest.fn()}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(priceField("Half"));
+    await user.tab();
+    await user.click(importButton());
+    await waitFor(() => expect(mockImport).toHaveBeenCalled());
+    expect(importedItems()[0].options[0].price_change).toBe(-3);
+  });
+});
+
+describe("a dish that was taken for a category", () => {
+  const setupTwo = (currentCategories?: { name: string }[]) => {
+    const [mains] = menuWith("10").categories;
+    const pie = { ...mains.items[0], name: "Pie" };
+    render(
+      <MenuReviewEditor
+        businessId={7}
+        extractedMenu={{
+          ...menuWith("10"),
+          categories: [mains, { name: "Philly cheesesteak", items: [pie] }],
+        }}
+        currency="USD"
+        onImport={jest.fn()}
+        onCancel={jest.fn()}
+        currentCategories={currentCategories}
+      />,
+    );
+    return userEvent.setup();
+  };
+  const imported = () =>
+    mockImport.mock.calls[0][1].map(
+      ({ name, items }: { name: string; items: { name: string }[] }) => [
+        name,
+        items.map((item) => item.name),
+      ],
+    );
+
+  it("goes back to the category above, with the dishes under it", async () => {
+    const user = setupTwo();
+    await user.click(
+      screen.getByRole("button", { name: `${K}.turnIntoDishAria:Philly cheesesteak` }),
+    );
+    // It has no price yet, so that is the next thing to type.
+    await waitFor(() => expect(priceField("Philly cheesesteak")).toHaveFocus());
+    await user.type(priceField("Philly cheesesteak"), "13");
+    await user.click(importButton());
+    await waitFor(() => expect(mockImport).toHaveBeenCalled());
+    expect(imported()).toEqual([["Mains", ["Soup", "Philly cheesesteak", "Pie"]]]);
+  });
+
+  it("is not lost in a category above that is skipped", async () => {
+    const user = setupTwo([{ name: "Mains" }]);
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(
+      screen.getByRole("button", { name: `${K}.turnIntoDishAria:Philly cheesesteak` }),
+    );
+    await waitFor(() => expect(priceField("Philly cheesesteak")).toHaveFocus());
+    await user.type(priceField("Philly cheesesteak"), "13");
+    await user.click(importButton());
+    await waitFor(() => expect(mockImport).toHaveBeenCalled());
+    expect(imported()).toEqual([
+      ["aiMenuOnboarding.pasteList.fallbackCategory", ["Philly cheesesteak", "Pie"]],
+    ]);
+  });
+
+  it("gets a category of its own when it came first", async () => {
+    const user = setupTwo();
+    await user.click(screen.getByRole("button", { name: `${K}.turnIntoDishAria:Mains` }));
+    await user.type(priceField("Mains"), "13");
+    await user.click(importButton());
+    await waitFor(() => expect(mockImport).toHaveBeenCalled());
+    expect(imported()[0]).toEqual([
+      "aiMenuOnboarding.pasteList.fallbackCategory",
+      ["Mains", "Soup"],
+    ]);
+  });
+});
+
+it("opens an empty description on request", async () => {
+  const user = await setup("10");
+  const field = () => screen.queryByRole("textbox", { name: `${K}.itemDescriptionAria:Soup` });
+  expect(field()).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: `${K}.addDescriptionAria:Soup` }));
+  await waitFor(() => expect(field()).toHaveFocus());
+  await user.type(field()!, "Hot");
+  await user.clear(field()!);
+  expect(field()).toBeInTheDocument();
 });

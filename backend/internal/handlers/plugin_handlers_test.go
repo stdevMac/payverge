@@ -1862,7 +1862,9 @@ func TestGetBusinessPluginConfig_UsesPublicConfigProvider(t *testing.T) {
 	assert.NotContains(t, resp.Config, "secret_encrypted")
 }
 
-func TestGetBusinessPluginConfig_ReturnsNotFoundWhenPluginNotEnabled(t *testing.T) {
+// A provider nobody has set up yet is a normal state, not an error; only an
+// unknown plugin is "not found".
+func TestGetBusinessPluginConfig_ReturnsEmptyConfigWhenNeverSaved(t *testing.T) {
 	setupHandlerTestDB(t)
 	require.NoError(t, database.GetDB().AutoMigrate(&database.Plugin{}, &database.BusinessPlugin{}))
 
@@ -1884,11 +1886,18 @@ func TestGetBusinessPluginConfig_ReturnsNotFoundWhenPluginNotEnabled(t *testing.
 	})
 	router.GET("/inside/businesses/:id/plugins/:plugin_id/config", server.RoleBasedAccessMiddleware(string(server.PermPluginsConfig)), handler.GetBusinessPluginConfig)
 
-	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/inside/businesses/%d/plugins/%d/config", business.ID, plugin.ID), nil)
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, req)
+	get := func(pluginID uint) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/inside/businesses/%d/plugins/%d/config", business.ID, pluginID), nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
 
-	assert.Equal(t, http.StatusNotFound, w.Code)
+	w := get(plugin.ID)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.JSONEq(t, `{"config":{}}`, w.Body.String())
+
+	assert.Equal(t, http.StatusNotFound, get(plugin.ID+999).Code)
 }
 
 func TestCreatePluginPayment_UsesOutstandingBillAmountAndTip(t *testing.T) {

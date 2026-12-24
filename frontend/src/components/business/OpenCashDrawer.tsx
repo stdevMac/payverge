@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Button } from "@nextui-org/react";
 import toast from "react-hot-toast";
 import { cashRegisterApi } from "@/api/cashRegister";
@@ -14,6 +14,7 @@ import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
 import { chargesWholeUnits } from "@/lib/currencyUnits";
 import { parseChargedAmount } from "@/lib/parseLocaleDecimal";
 import { asDollars } from "@/types/money";
+import { PriceSuggestion } from "./modals/moneyField";
 
 interface OpenCashDrawerProps {
   businessId: number | string;
@@ -23,6 +24,8 @@ interface OpenCashDrawerProps {
   /** Why the drawer is needed here. */
   message: string;
   onOpened: () => void;
+  /** Scrolls the question into view and focuses it, when a press asked for it. */
+  autoFocus?: boolean;
   tString: (key: string) => string;
 }
 
@@ -33,6 +36,7 @@ export function OpenCashDrawer({
   suggestedFloat,
   message,
   onOpened,
+  autoFocus = false,
   tString,
 }: OpenCashDrawerProps) {
   const { isStaff, permissions } = useStaffPermissionsContext();
@@ -49,6 +53,15 @@ export function OpenCashDrawer({
       mountedRef.current = false;
     };
   }, []);
+
+  const boxRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!autoFocus) return;
+    boxRef.current?.scrollIntoView?.({ block: "center" });
+    boxRef.current
+      ?.querySelector<HTMLElement>("input, button")
+      ?.focus({ preventScroll: true });
+  }, [autoFocus]);
 
   const value = parseChargedAmount(float, currency);
   const invalid = value === null || value < 0;
@@ -98,6 +111,7 @@ export function OpenCashDrawer({
   if (!mayOpen) {
     return (
       <div
+        ref={boxRef}
         className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
         data-testid="cash-session-warning"
         role="status"
@@ -118,12 +132,13 @@ export function OpenCashDrawer({
 
   return (
     <div
+      ref={boxRef}
       className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
       data-testid="cash-session-warning"
       role="group"
       aria-label={message}
     >
-      <p>{message}</p>
+      <p role="status">{message}</p>
       <DecimalInput
         label={tString("recordPayment.drawer.label")}
         description={tString("recordPayment.drawer.hint")}
@@ -142,10 +157,19 @@ export function OpenCashDrawer({
         isInvalid={invalid && (attempted || float.trim() !== "")}
         errorMessage={
           invalid && (attempted || float.trim() !== "")
-            ? tString("recordPayment.drawer.invalid")
+            ? tString(
+                value === null && float.trim() !== ""
+                  ? "recordPayment.drawer.unreadable"
+                  : "recordPayment.drawer.invalid",
+              )
             : undefined
         }
         data-testid="cash-session-opening-float"
+      />
+      <PriceSuggestion
+        value={float}
+        currency={currency}
+        onAccept={setFloat}
       />
       <Button
         radius="full"

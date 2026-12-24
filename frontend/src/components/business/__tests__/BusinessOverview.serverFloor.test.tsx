@@ -221,6 +221,28 @@ describe("BusinessOverview — server floor", () => {
     expect(analyticsApi.getDashboardSummary).not.toHaveBeenCalled();
   });
 
+  it("offers counters only where they are in use, and never as the main button", async () => {
+    getFloor.mockResolvedValue({ tables: [row(1, "available")] });
+    const view = renderWithQuery(
+      <BusinessOverview business={fakeBusiness} isStaffUser staffRole="server" />,
+    );
+    await screen.findByText("T1");
+    expect(screen.queryByText(/counterShortcut$/)).toBeNull();
+    expect(screen.queryByText(/counterService\.title$/)).toBeNull();
+    view.unmount();
+
+    renderWithQuery(
+      <BusinessOverview
+        business={{ ...fakeBusiness, counter_enabled: true }}
+        isStaffUser
+        staffRole="server"
+      />,
+    );
+    const shortcut = await screen.findByText(/counterShortcut$/);
+    expect(shortcut.className).not.toMatch(/(^|\s)bg-brand(\s|$)/);
+    expect(screen.getByText(/counterService\.title$/)).toBeInTheDocument();
+  });
+
   it("shows an error with retry when the floor fails to load", async () => {
     getFloor.mockRejectedValueOnce(new Error("down"));
     renderWithQuery(

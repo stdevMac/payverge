@@ -43,6 +43,7 @@ import { getApiErrorCode, getApiErrorStatus } from "@/utils/apiError";
 import { intlLocaleFor } from "@/utils/intlLocale";
 import { DATE_TIME_SHORT, formatBusinessDateTime } from "@/utils/businessTime";
 import { operatorTenderLabel } from "@/lib/operatorBillNumber";
+import { PriceSuggestion } from "./modals/moneyField";
 import { CashRegisterSkeleton } from "./CashRegisterSkeleton";
 import { PremiumPanel } from "./premium";
 import { sectionHeadingClass } from "@/components/ui/headingStyles";
@@ -912,6 +913,11 @@ export default function CashRegisterDashboard({
                     value={openingFloat}
                   />
                 </label>
+                <PriceSuggestion
+                  value={openingFloat}
+                  currency={businessCurrency}
+                  onAccept={setOpeningFloat}
+                />
                 {openingFloatInvalid ? (
                   <span
                     id="cash-register-opening-float-hint"
@@ -1112,6 +1118,11 @@ export default function CashRegisterDashboard({
                       </span>
                     ) : null}
                   </label>
+                  <PriceSuggestion
+                    value={movementAmount}
+                    currency={businessCurrency}
+                    onAccept={setMovementAmount}
+                  />
                   <label className={labelClass()}>
                     {t("reason")}
                     <input
@@ -1816,6 +1827,11 @@ export default function CashRegisterDashboard({
                   </span>
                 ) : null}
               </label>
+              <PriceSuggestion
+                value={countedCash}
+                currency={businessCurrency}
+                onAccept={setCountedCash}
+              />
               {closeTotalsReady &&
               expectedCashPreview !== null &&
               countedCashPreview !== null ? (

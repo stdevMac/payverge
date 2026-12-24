@@ -76,7 +76,9 @@ import {
   getOpenBillByTableCode,
   getMenuByTableCode,
   getBusinessByTableCode,
+  getBillByNumber,
   guestBillRef,
+  tryGuestBillRef,
   setBillFiscalCustomerByNumber,
 } from "../../../../api/bills";
 import {
@@ -130,6 +132,7 @@ import {
   type BlockedReasonKind,
 } from "@/components/guest/menuItemAvailability";
 import CartModal from "./_components/CartModal";
+import { ORDER_CANCELLED_TOAST_ID } from "@/components/guest/guestPaymentToast";
 import OrderSuccessModal from "./_components/OrderSuccessModal";
 import {
   guestOrderErrorInfo,
@@ -924,7 +927,9 @@ function GuestMenuPageContent() {
 
   const filteredCategories = useMemo(() => {
     if (!activeSearch && selectedFilters.size === 0) {
-      return translatedCategories;
+      // Same rule as below: a heading and a chip with nothing under them only
+      // cost the guest a tap.
+      return translatedCategories.filter((category) => category.items?.length);
     }
 
     return translatedCategories
@@ -2198,11 +2203,28 @@ function GuestMenuPageContent() {
         void loadTableData({ silent: true });
         return;
       }
-      if (currentBill) {
-        setCurrentBill(null);
+      if (!currentBill) return;
+      setCurrentBill(null);
+      const billEnded = () => {
         clearCart();
         toast(t("bill.billClosedMessage"));
+      };
+      const token = tryGuestBillRef(currentBill.bill);
+      if (!token) {
+        billEnded();
+        return;
       }
+      // A bill that emptied because its order was cancelled is voided. The
+      // visit goes on, so what the guest is choosing now stays in the cart.
+      void getBillByNumber(token)
+        .then((latest) => {
+          if (latest?.bill?.status === "voided") {
+            toast(t("orders.cancelled"), { id: ORDER_CANCELLED_TOAST_ID });
+          } else {
+            billEnded();
+          }
+        })
+        .catch(billEnded);
     },
     [clearCart, currentBill, loadTableData, t],
   );

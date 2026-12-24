@@ -712,8 +712,10 @@ func TestGuestCancelOrder_WritesBillHistoryAndResolvesAlert(t *testing.T) {
 
 	// X-5: guest cancellation is visible in the bill audit trail.
 	var events []database.BillHistoryEvent
-	require.NoError(t, database.GetDB().Where("bill_id = ?", bill.ID).Find(&events).Error)
-	require.Len(t, events, 1)
+	require.NoError(t, database.GetDB().Where("bill_id = ?", bill.ID).Order("id ASC").Find(&events).Error)
+	require.Len(t, events, 2)
+	// It was the only order of a bill that guests opened, so the table is freed.
+	assert.Equal(t, database.BillHistoryEventBillVoided, events[1].EventType)
 	assert.Equal(t, database.BillHistoryEventOrderCanceled, events[0].EventType)
 	assert.Equal(t, "guest", events[0].Actor)
 	require.NotNil(t, events[0].OrderID)

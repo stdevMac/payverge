@@ -57,6 +57,28 @@ export function getAllCountryOptions(locale: string = "en"): IsoCountryOption[] 
 const plain = (text: string) =>
   text.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
 
+/** Names people type that the official display name does not contain. */
+const COUNTRY_ALIASES: Record<string, readonly string[]> = {
+  AE: ["uae", "eau"],
+  GB: ["uk", "england", "scotland", "wales", "inglaterra", "escocia", "gales"],
+  NL: ["holland", "holanda"],
+  US: ["usa", "america", "eeuu", "ee.uu."],
+};
+
+/** Whether a country belongs in the list while someone types `typed`. */
+export function countryMatches(
+  { name, code }: IsoCountryOption,
+  typed: string,
+): boolean {
+  const query = plain(typed);
+  if (!query || plain(name).includes(query)) return true;
+  if (query.length < 2) return false;
+  return (
+    code.toLowerCase() === query ||
+    (COUNTRY_ALIASES[code] ?? []).some((alias) => alias.startsWith(query))
+  );
+}
+
 let codeByName: Map<string, string> | null = null;
 
 /**

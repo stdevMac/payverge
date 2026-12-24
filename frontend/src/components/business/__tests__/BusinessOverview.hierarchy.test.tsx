@@ -228,11 +228,10 @@ describe("BusinessOverview — visual hierarchy", () => {
       ).toBeGreaterThan(0),
     );
 
-    // Primary strip holds today/live metrics only; avg ticket lives in the
-    // separate "This week" subgroup so the 7-day window isn't mixed in.
+    // Avg ticket is the fourth card; its hint names the 7-day window.
     const items = within(strip).getAllByRole("listitem");
     expect(items.length).toBeGreaterThanOrEqual(2);
-    expect(items.length).toBeLessThanOrEqual(3);
+    expect(items.length).toBeLessThanOrEqual(4);
     for (const item of items) {
       expect(item.className).not.toMatch(/md:col-span-3/);
       expect(item.className).not.toMatch(/2xl:col-span-2/);
@@ -265,7 +264,7 @@ describe("BusinessOverview — visual hierarchy", () => {
 
   it("each stat card renders a scope hint so windows aren't mixed without a label", async () => {
     // Owner view (non-staff) sees the analytics path: hintToday + hintLive in
-    // the primary strip, and thisWeek under the This week subgroup.
+    // the primary strip, and thisWeek on the avg ticket card.
     renderWithQuery(<BusinessOverview business={fakeBusiness} />);
     await screen.findByTestId("overview-secondary-strip");
     // Wait for the dashboard fetch to settle so the cards drop their
@@ -291,8 +290,12 @@ describe("BusinessOverview — visual hierarchy", () => {
   it("keeps primary strip on a balanced grid (no oversized hero)", async () => {
     renderWithQuery(<BusinessOverview business={fakeBusiness} />);
     const strip = await screen.findByTestId("overview-secondary-strip");
-    expect(strip.className).toMatch(/xl:grid-cols-3/);
+    expect(strip.className).toMatch(/xl:grid-cols-4/);
     expect(strip.className).toMatch(/sm:grid-cols-2/);
+    // Cards fill their grid cell, so a card without a hint is as tall as the rest.
+    for (const card of strip.querySelectorAll("[data-size=card]")) {
+      expect(card.className).toMatch(/(^|\s)h-full(\s|$)/);
+    }
     // Guard against the old asymmetric hero layout regression.
     expect(strip.className).not.toMatch(/2xl:grid-cols-5/);
     expect(strip.className).not.toMatch(/auto-fit/);

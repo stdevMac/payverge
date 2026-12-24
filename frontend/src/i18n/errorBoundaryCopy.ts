@@ -33,6 +33,9 @@ export type BoundaryCopy = {
   tableNotFoundTitle: string;
   /** Table-code 404 body for dead / rotated QR codes. */
   tableNotFoundBody: string;
+  /** 404 of a venue page that is hidden or does not exist. */
+  venueNotFoundTitle: string;
+  venueNotFoundBody: string;
   goHome: string;
   scanLabel: string;
   scanTitle: string;
@@ -69,6 +72,9 @@ const COPY: Record<string, BoundaryCopy> = {
     tableNotFoundTitle: "We couldn't find that table",
     tableNotFoundBody:
       "That table code isn't active. The QR code may be old, or the table may have been reset. Ask staff for a current code.",
+    venueNotFoundTitle: "This page isn't available right now",
+    venueNotFoundBody:
+      "The address may be misspelled, or the restaurant has taken its page offline for now.",
     goHome: "Go to homepage",
     scanLabel: "Scan error",
     scanTitle: "We couldn't open the scanner.",
@@ -103,6 +109,9 @@ const COPY: Record<string, BoundaryCopy> = {
     tableNotFoundTitle: "No encontramos esa mesa",
     tableNotFoundBody:
       "Ese código de mesa no está activo. El QR puede ser antiguo o la mesa se reinició. Pide al personal un código actual.",
+    venueNotFoundTitle: "Esta página no está disponible ahora",
+    venueNotFoundBody:
+      "Puede que la dirección tenga un error o que el restaurante haya ocultado su página por ahora.",
     goHome: "Ir al inicio",
     scanLabel: "Error de escaneo",
     scanTitle: "No pudimos abrir el escáner.",
@@ -139,6 +148,9 @@ const COPY: Record<string, BoundaryCopy> = {
     tableNotFoundTitle: "No encontramos esa mesa",
     tableNotFoundBody:
       "Ese código de mesa no está activo. El QR puede ser viejo o la mesa se reinició. Pedile al personal un código actual.",
+    venueNotFoundTitle: "Esta página no está disponible ahora",
+    venueNotFoundBody:
+      "Puede que la dirección tenga un error o que el restaurante haya ocultado su página por ahora.",
     goHome: "Ir al inicio",
     scanLabel: "Error de escaneo",
     scanTitle: "No pudimos abrir el escáner.",
@@ -174,6 +186,9 @@ const COPY: Record<string, BoundaryCopy> = {
     tableNotFoundTitle: "Nous n'avons pas trouvé cette table",
     tableNotFoundBody:
       "Ce code de table n'est pas actif. Le QR est peut-être ancien, ou la table a été réinitialisée. Demandez un code actuel au personnel.",
+    venueNotFoundTitle: "Cette page n'est pas disponible pour le moment",
+    venueNotFoundBody:
+      "L'adresse contient peut-être une erreur, ou le restaurant a masqué sa page pour l'instant.",
     goHome: "Aller à l'accueil",
     scanLabel: "Erreur de scan",
     scanTitle: "Nous n'avons pas pu ouvrir le scanner.",
@@ -210,6 +225,9 @@ const COPY: Record<string, BoundaryCopy> = {
     tableNotFoundTitle: "Wir konnten diesen Tisch nicht finden",
     tableNotFoundBody:
       "Dieser Tischcode ist nicht aktiv. Der QR-Code ist möglicherweise alt oder der Tisch wurde zurückgesetzt. Fragen Sie das Personal nach einem aktuellen Code.",
+    venueNotFoundTitle: "Diese Seite ist gerade nicht verfügbar",
+    venueNotFoundBody:
+      "Vielleicht enthält die Adresse einen Tippfehler, oder das Restaurant hat seine Seite vorübergehend ausgeblendet.",
     goHome: "Zur Startseite",
     scanLabel: "Scan-Fehler",
     scanTitle: "Wir konnten den Scanner nicht öffnen.",
@@ -247,6 +265,9 @@ const COPY: Record<string, BoundaryCopy> = {
     tableNotFoundTitle: "لم نعثر على تلك الطاولة",
     tableNotFoundBody:
       "رمز الطاولة هذا غير نشط. قد يكون رمز QR قديماً أو أُعيد ضبط الطاولة. اطلب من الموظفين رمزاً حديثاً.",
+    venueNotFoundTitle: "هذه الصفحة غير متاحة حالياً",
+    venueNotFoundBody:
+      "قد يكون في العنوان خطأ، أو أن المطعم أخفى صفحته مؤقتاً.",
     goHome: "الذهاب إلى الصفحة الرئيسية",
     scanLabel: "خطأ في المسح",
     scanTitle: "تعذّر فتح الماسح.",
@@ -281,6 +302,9 @@ const COPY: Record<string, BoundaryCopy> = {
     tableNotFoundTitle: "Não encontramos essa mesa",
     tableNotFoundBody:
       "Esse código de mesa não está ativo. O QR pode ser antigo ou a mesa foi reiniciada. Peça à equipe um código atual.",
+    venueNotFoundTitle: "Esta página não está disponível no momento",
+    venueNotFoundBody:
+      "O endereço pode estar errado ou o restaurante ocultou a página por enquanto.",
     goHome: "Ir para a página inicial",
     scanLabel: "Erro de leitura",
     scanTitle: "Não foi possível abrir o scanner.",
@@ -316,6 +340,9 @@ const COPY: Record<string, BoundaryCopy> = {
     tableNotFoundTitle: "Non abbiamo trovato questo tavolo",
     tableNotFoundBody:
       "Quel codice tavolo non è attivo. Il QR potrebbe essere vecchio o il tavolo è stato reimpostato. Chiedi al personale un codice aggiornato.",
+    venueNotFoundTitle: "Questa pagina non è disponibile al momento",
+    venueNotFoundBody:
+      "L'indirizzo potrebbe contenere un errore, oppure il ristorante ha nascosto la pagina per ora.",
     goHome: "Vai alla home",
     scanLabel: "Errore di scansione",
     scanTitle: "Non siamo riusciti ad aprire lo scanner.",
@@ -352,6 +379,9 @@ const COPY: Record<string, BoundaryCopy> = {
     tableNotFoundTitle: "找不到该桌位",
     tableNotFoundBody:
       "该桌位码当前未激活。二维码可能已过期，或桌位已被重置。请向工作人员索取当前桌码。",
+    venueNotFoundTitle: "此页面暂时无法访问",
+    venueNotFoundBody:
+      "网址可能有误，或者餐厅暂时隐藏了页面。",
     goHome: "前往首页",
     scanLabel: "扫描错误",
     scanTitle: "我们无法打开扫描器。",
@@ -387,6 +417,9 @@ const COPY: Record<string, BoundaryCopy> = {
     tableNotFoundTitle: "テーブルが見つかりません",
     tableNotFoundBody:
       "そのテーブルコードは現在有効ではありません。QRコードが古いか、テーブルがリセットされた可能性があります。スタッフに新しいコードをお尋ねください。",
+    venueNotFoundTitle: "このページは現在ご覧いただけません",
+    venueNotFoundBody:
+      "アドレスが間違っているか、お店がページを一時的に非公開にしている可能性があります。",
     goHome: "ホームへ移動",
     scanLabel: "スキャンエラー",
     scanTitle: "スキャナーを開けませんでした。",
@@ -422,6 +455,9 @@ const COPY: Record<string, BoundaryCopy> = {
     tableNotFoundTitle: "테이블을 찾을 수 없습니다",
     tableNotFoundBody:
       "해당 테이블 코드가 활성화되어 있지 않습니다. QR 코드가 오래되었거나 테이블이 초기화되었을 수 있습니다. 직원에게 현재 코드를 요청하세요.",
+    venueNotFoundTitle: "지금은 이 페이지를 볼 수 없습니다",
+    venueNotFoundBody:
+      "주소가 잘못되었거나 식당에서 페이지를 잠시 숨겼을 수 있습니다.",
     goHome: "홈으로 이동",
     scanLabel: "스캔 오류",
     scanTitle: "스캐너를 열 수 없습니다.",
@@ -456,6 +492,9 @@ const COPY: Record<string, BoundaryCopy> = {
     tableNotFoundTitle: "वह टेबल नहीं मिली",
     tableNotFoundBody:
       "यह टेबल कोड अभी सक्रिय नहीं है। QR कोड पुराना हो सकता है या टेबल रीसेट हुई हो। स्टाफ से वर्तमान कोड माँगें।",
+    venueNotFoundTitle: "यह पेज अभी उपलब्ध नहीं है",
+    venueNotFoundBody:
+      "हो सकता है कि पते में गलती हो या रेस्तरां ने फ़िलहाल अपना पेज छिपा दिया हो।",
     goHome: "होम पेज पर जाएं",
     scanLabel: "स्कैन त्रुटि",
     scanTitle: "हम स्कैनर नहीं खोल सके।",
@@ -490,6 +529,9 @@ const COPY: Record<string, BoundaryCopy> = {
     tableNotFoundTitle: "We konden die tafel niet vinden",
     tableNotFoundBody:
       "Die tafelcode is niet actief. De QR-code is mogelijk oud of de tafel is gereset. Vraag het personeel om een actuele code.",
+    venueNotFoundTitle: "Deze pagina is nu niet beschikbaar",
+    venueNotFoundBody:
+      "Misschien staat er een fout in het adres, of heeft het restaurant de pagina tijdelijk verborgen.",
     goHome: "Naar de startpagina",
     scanLabel: "Scanfout",
     scanTitle: "We konden de scanner niet openen.",
@@ -524,6 +566,9 @@ const COPY: Record<string, BoundaryCopy> = {
     tableNotFoundTitle: "Vi fant ikke det bordet",
     tableNotFoundBody:
       "Den bordkoden er ikke aktiv. QR-koden kan være gammel, eller bordet er tilbakestilt. Be personalet om en gjeldende kode.",
+    venueNotFoundTitle: "Denne siden er ikke tilgjengelig akkurat nå",
+    venueNotFoundBody:
+      "Adressen kan være feil, eller restauranten har skjult siden sin inntil videre.",
     goHome: "Gå til forsiden",
     scanLabel: "Skannfeil",
     scanTitle: "Vi kunne ikke åpne skanneren.",
@@ -559,6 +604,9 @@ const COPY: Record<string, BoundaryCopy> = {
     tableNotFoundTitle: "Vi kunne ikke finde det bord",
     tableNotFoundBody:
       "Den bordkode er ikke aktiv. QR-koden kan være gammel, eller bordet er blevet nulstillet. Spørg personalet om en aktuel kode.",
+    venueNotFoundTitle: "Denne side er ikke tilgængelig lige nu",
+    venueNotFoundBody:
+      "Adressen kan være forkert, eller restauranten har skjult sin side indtil videre.",
     goHome: "Gå til forsiden",
     scanLabel: "Scanningsfejl",
     scanTitle: "Vi kunne ikke åbne scanneren.",
@@ -593,6 +641,9 @@ const COPY: Record<string, BoundaryCopy> = {
     tableNotFoundTitle: "Vi kunde inte hitta det bordet",
     tableNotFoundBody:
       "Den bordskoden är inte aktiv. QR-koden kan vara gammal eller så har bordet återställts. Be personalen om en aktuell kod.",
+    venueNotFoundTitle: "Den här sidan är inte tillgänglig just nu",
+    venueNotFoundBody:
+      "Adressen kan vara fel, eller så har restaurangen dolt sin sida tills vidare.",
     goHome: "Gå till startsidan",
     scanLabel: "Skanningsfel",
     scanTitle: "Vi kunde inte öppna skannern.",
@@ -627,6 +678,9 @@ const COPY: Record<string, BoundaryCopy> = {
     tableNotFoundTitle: "Nie znaleźliśmy tego stolika",
     tableNotFoundBody:
       "Ten kod stolika nie jest aktywny. Kod QR może być stary albo stolik został zresetowany. Poproś obsługę o aktualny kod.",
+    venueNotFoundTitle: "Ta strona jest teraz niedostępna",
+    venueNotFoundBody:
+      "W adresie może być błąd albo restauracja na razie ukryła swoją stronę.",
     goHome: "Przejdź do strony głównej",
     scanLabel: "Błąd skanowania",
     scanTitle: "Nie udało się otworzyć skanera.",
@@ -662,6 +716,9 @@ const COPY: Record<string, BoundaryCopy> = {
     tableNotFoundTitle: "Мы не нашли этот стол",
     tableNotFoundBody:
       "Этот код стола сейчас неактивен. QR-код может быть устаревшим, или стол сбросили. Попросите у персонала актуальный код.",
+    venueNotFoundTitle: "Эта страница сейчас недоступна",
+    venueNotFoundBody:
+      "Возможно, в адресе ошибка или ресторан временно скрыл свою страницу.",
     goHome: "На главную",
     scanLabel: "Ошибка сканирования",
     scanTitle: "Не удалось открыть сканер.",
@@ -697,6 +754,9 @@ const COPY: Record<string, BoundaryCopy> = {
     tableNotFoundTitle: "O masayı bulamadık",
     tableNotFoundBody:
       "Bu masa kodu etkin değil. QR kod eski olabilir veya masa sıfırlanmış olabilir. Personelden güncel bir kod isteyin.",
+    venueNotFoundTitle: "Bu sayfa şu anda kullanılamıyor",
+    venueNotFoundBody:
+      "Adres yanlış olabilir veya restoran sayfasını şimdilik gizlemiş olabilir.",
     goHome: "Ana sayfaya git",
     scanLabel: "Tarama hatası",
     scanTitle: "Tarayıcıyı açamadık.",
@@ -732,6 +792,9 @@ const COPY: Record<string, BoundaryCopy> = {
     tableNotFoundTitle: "ไม่พบโต๊ะนั้น",
     tableNotFoundBody:
       "รหัสโต๊ะนี้ยังไม่ใช้งาน รหัส QR อาจเก่าหรือโต๊ะถูกรีเซ็ต ขอรหัสปัจจุบันจากพนักงาน",
+    venueNotFoundTitle: "หน้านี้ยังไม่พร้อมใช้งานในขณะนี้",
+    venueNotFoundBody:
+      "ที่อยู่อาจไม่ถูกต้อง หรือร้านอาจซ่อนหน้าไว้ชั่วคราว",
     goHome: "ไปที่หน้าแรก",
     scanLabel: "ข้อผิดพลาดในการสแกน",
     scanTitle: "เราไม่สามารถเปิดเครื่องสแกนได้",
@@ -766,6 +829,9 @@ const COPY: Record<string, BoundaryCopy> = {
     tableNotFoundTitle: "Chúng tôi không tìm thấy bàn đó",
     tableNotFoundBody:
       "Mã bàn đó hiện không hoạt động. Mã QR có thể đã cũ hoặc bàn đã được đặt lại. Hãy hỏi nhân viên mã hiện tại.",
+    venueNotFoundTitle: "Trang này hiện không khả dụng",
+    venueNotFoundBody:
+      "Địa chỉ có thể bị sai, hoặc nhà hàng tạm thời ẩn trang của mình.",
     goHome: "Về trang chủ",
     scanLabel: "Lỗi quét",
     scanTitle: "Chúng tôi không thể mở trình quét.",

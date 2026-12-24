@@ -990,7 +990,6 @@
     "roleSpecific": {
       "kitchen": {
         "welcome": {
-          "title": "Bienvenido a Operaciones de Cocina",
           "subtitle": "Gestiona pedidos, rastrea el estado de preparación y coordina las operaciones de cocina."
         },
         "stats": {
@@ -999,13 +998,11 @@
       },
       "host": {
         "welcome": {
-          "title": "Bienvenido al Panel de Anfitrión",
           "subtitle": "Gestiona la asignación de mesas, relaciones con huéspedes y operaciones de recepción."
         }
       },
       "server": {
         "welcome": {
-          "title": "Bienvenido al Panel de Servicio",
           "subtitle": "Maneja pedidos, gestiona mesas y brinda excelente servicio al cliente."
         },
         "tablesLabel": "Tu salón",
@@ -1014,7 +1011,6 @@
       },
       "manager": {
         "welcome": {
-          "title": "Bienvenido al Panel de Gestión",
           "subtitle": "Supervisa operaciones, gestiona personal y monitorea el rendimiento del negocio."
         }
       }
@@ -2282,7 +2278,6 @@
         "optionsLabel": "Opciones:",
         "itemNamePlaceholder": "Ingresa nombre del plato",
         "itemDescriptionPlaceholder": "Ingresa descripción del plato",
-        "itemPricePlaceholder": "Ingresa precio",
         "addAllergen": "Agregar alérgeno",
         "addDietaryTag": "Agregar etiqueta dietética",
         "addOption": "Agregar opción",
@@ -3016,7 +3011,7 @@
       "roles": {
         "manager": {
           "label": "Gerente",
-          "description": "Maneja el día a día: menú, mesas, cuentas, horarios y chat del equipo — sin configuraciones financieras"
+          "description": "Lleva el día a día: menú, mesas, cuentas, horarios y chat del equipo. También la configuración, los impuestos y las apps de pago, pero no la nómina ni las billeteras de cobro."
         },
         "server": {
           "label": "Mesero",
@@ -3136,7 +3131,7 @@
           "kitchen": "Puede ver órdenes y marcar elementos como listos. Acceso limitado a operaciones de cocina.",
           "host": "Puede gestionar asignación de mesas y ver información básica. Acceso a operaciones de recepción.",
           "server": "Puede tomar órdenes, gestionar cuentas y manejar servicio al cliente. Operaciones completas de servicio.",
-          "manager": "Acceso completo a operaciones del negocio incluyendo menú, personal y analíticas. No puede acceder a configuraciones financieras."
+          "manager": "Lleva el restaurante: menú, equipo, analíticas, configuración, impuestos y apps de pago. No puede cambiar la nómina ni las billeteras de cobro."
         },
         "labels": {
           "currentRole": "Rol Actual:"
@@ -3321,8 +3316,6 @@
       "order": {
         "itemsToPrepare_one": "{count} artículo para preparar",
         "itemsToPrepare_other": "{count} artículos para preparar",
-        "moreItems_one": "+{count} artículo más",
-        "moreItems_other": "+{count} artículos más",
         "notes": "Notas del pedido",
         "billPrefix": "Cuenta n.º {billId}",
         "viewBillAria": "Ver cuenta #{billId}",
@@ -3487,7 +3480,7 @@
       "nextReservation": "Reservada {time}",
       "openBillTitle": "Abrir cuenta",
       "openBillAria": "Abrir cuenta de {name}",
-      "inKitchenLeftover": "En cocina · comanda pendiente",
+      "inKitchenLeftover": "Sin cuenta abierta · comida en cocina",
       "inKitchenLeftoverAria": "Abrir las comandas de cocina de {name}",
       "billItemsOne": "{count} artículo",
       "billItemsOther": "{count} artículos",
@@ -3944,7 +3937,8 @@
         "error": "Revisar",
         "configured": "Configurado",
         "ready": "Listo para habilitar",
-        "waitlist": "En planes"
+        "waitlist": "En planes",
+        "notSetUp": "Falta configurar"
       },
       "cardRailCallout": {
         "description": "Ya puedes cobrar en efectivo. Activa {name} para cobrar con tarjeta.",
@@ -4422,6 +4416,7 @@
         "fail": "No se pudo conectar. Revisa tus credenciales.",
         "error": "No se pudo conectar con el proveedor de pagos. Inténtalo de nuevo."
       },
+      "howToTurnOn": "Cómo activarlo",
       "cardsNotOffered": "Los pagos con tarjeta no están activados en este servidor. Puedes cobrar en efectivo."
     }
   },

@@ -81,6 +81,15 @@ interface BusinessCurrencySettings {
   display_currency: string;
 }
 
+/** The fields that differ from what was loaded. The rest is never sent. */
+function editedFields<T extends object>(next: T, loaded: T | null): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(next).filter(
+      ([field, value]) => value !== loaded?.[field as keyof T],
+    ),
+  ) as Partial<T>;
+}
+
 interface SectionStatus {
   type: "success" | "error";
   message: string;
@@ -348,10 +357,10 @@ const CurrencySettings = forwardRef<
       setCurrencyStatus(null);
 
       // Save currency settings
-      await businessApi.updateBusiness(businessId, {
-        default_currency: settings.default_currency,
-        display_currency: settings.display_currency,
-      });
+      await businessApi.updateBusiness(
+        businessId,
+        editedFields(settings, originalSettings),
+      );
 
       setOriginalSettings({ ...settings });
       setCurrencyStatus({
@@ -367,7 +376,7 @@ const CurrencySettings = forwardRef<
     } finally {
       setSavingCurrency(false);
     }
-  }, [businessId, settings, tString]);
+  }, [businessId, originalSettings, settings, tString]);
 
   const handleSaveVenue = useCallback(async () => {
     if (!venueSettings) {
@@ -376,10 +385,10 @@ const CurrencySettings = forwardRef<
     try {
       setSavingVenue(true);
       setVenueStatus(null);
-      await businessApi.updateBusiness(businessId, {
-        timezone: venueSettings.timezone,
-        service_day_start_minute: venueSettings.service_day_start_minute,
-      });
+      await businessApi.updateBusiness(
+        businessId,
+        editedFields(venueSettings, originalVenueSettings),
+      );
       setOriginalVenueSettings({ ...venueSettings });
       setVenueStatus({
         type: "success",
@@ -394,7 +403,7 @@ const CurrencySettings = forwardRef<
     } finally {
       setSavingVenue(false);
     }
-  }, [businessId, tString, venueSettings]);
+  }, [businessId, originalVenueSettings, tString, venueSettings]);
 
   const handleSaveLanguage = useCallback(async () => {
     try {

@@ -328,7 +328,6 @@ func determineBusinessOwnerLanguage(business *database.Business) string {
 // create/update handler paths.
 var (
 	businessEthAddressRegex = regexp.MustCompile("^0x[0-9a-fA-F]{40}$")
-	businessSlugStripRegex  = regexp.MustCompile(`[^a-z0-9-]`)
 )
 
 // payoutWalletsMustDiffer reports whether both payout wallets are set and equal
@@ -472,13 +471,13 @@ type GenerateBusinessIdResponse struct {
 
 // generateUniqueBusinessId generates a unique business ID based on name and random bytes
 func generateUniqueBusinessId(name string) (string, error) {
-	// Create a base from the business name (lowercase, replace spaces with hyphens)
-	nameBase := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(name), " ", "-"))
-	// Remove any non-alphanumeric characters except hyphens
-	nameBase = businessSlugStripRegex.ReplaceAllString(nameBase, "")
-	// Limit to 20 characters
+	// Same folding as the public address, so the two read alike.
+	nameBase := database.SlugifyDisplayName(name)
 	if len(nameBase) > 20 {
-		nameBase = nameBase[:20]
+		nameBase = strings.Trim(nameBase[:20], "-")
+	}
+	if nameBase == "" {
+		nameBase = "venue"
 	}
 
 	// Generate 4 random bytes for uniqueness

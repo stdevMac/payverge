@@ -25,7 +25,7 @@ jest.mock("next/navigation", () => ({
 // viewport — so scrolling any /pricing plan card to the top of the viewport
 // still parks its Start-trial / Talk-to-us button under the banner. Measured
 // on live payverge.io/pricing at 390x844, banner rect top 516 vs CTA bottoms
-// 522 / 545 / 545 => covered. Clamping the description to two lines and
+// 522 / 545 / 545 => covered. Shortening the description to one sentence and
 // tightening the policy link once the visitor scrolls shortens the banner.
 // The purpose and the /privacy-policy link stay visible.
 
@@ -36,6 +36,9 @@ jest.mock("@/i18n/OperatorLocaleProvider", () => {
     useSimpleLocale: () => ({ locale: "en", setLocale: () => {} }),
   };
 });
+
+/** The compact text is one whole sentence, never a cut-off one. */
+const SHORT = /^We use essential cookies and, if you agree, analytics cookies [^…]*\.$/;
 
 function renderBanner() {
   return render(
@@ -85,16 +88,16 @@ describe("CookieConsent compaction on scroll (#800)", () => {
 
     const description = screen.getByTestId("cookie-consent-description");
     expect(description).toBeInTheDocument();
-    expect(description.className).toMatch(/line-clamp-2/);
+    expect(description).toHaveTextContent(SHORT);
     const link = screen.getByRole("link", {
       name: /Read our Privacy Policy/i,
     });
     expect(link).toHaveAttribute("href", "/privacy-policy");
-    expect(link.className).toMatch(/\bmt-1\b/);
-    expect(link.className).not.toMatch(/\bmt-2\b/);
+    expect(link.parentElement!.className).toMatch(/\bmt-1\b/);
+    expect(link.parentElement!.className).not.toMatch(/\bmt-2\b/);
   });
 
-  it("keeps the title and all three actions in the compact form", async () => {
+  it("keeps the title and all three choices in the compact form", async () => {
     renderBanner();
     await screen.findByText(/We value your privacy/i);
     scrollTo(200);
@@ -108,24 +111,22 @@ describe("CookieConsent compaction on scroll (#800)", () => {
 
     const actions = screen.getByTestId("cookie-consent-actions");
     const buttons = within(actions).getAllByRole("button");
-    expect(buttons).toHaveLength(3);
+    expect(buttons).toHaveLength(2);
     expect(buttons[0]).toHaveAccessibleName(/Accept all/i);
-    expect(buttons[1]).toHaveAccessibleName(/Customize/i);
-    expect(buttons[2]).toHaveAccessibleName(/Decline non-essential/i);
+    expect(buttons[1]).toHaveAccessibleName(/Decline non-essential/i);
+    expect(screen.getByRole("button", { name: /Customize/i })).toBeVisible();
   });
 
-  it("keeps the #355 unclipped stacked-action layout while compact", async () => {
+  it("keeps the #355 unclipped actions while compact", async () => {
     renderBanner();
     await screen.findByText(/We value your privacy/i);
     scrollTo(200);
 
     const card = screen.getByTestId("cookie-consent-card");
     const actions = screen.getByTestId("cookie-consent-actions");
-    expect(actions.className).toMatch(/flex-col/);
-    expect(actions.className).not.toMatch(/grid-cols-2/);
     within(actions)
       .getAllByRole("button")
-      .forEach((btn) => expect(btn.className).toMatch(/w-full/));
+      .forEach((btn) => expect(btn.className).toMatch(/flex-1/));
     expect(card.className).not.toMatch(/24dvh|200px|32dvh|45dvh|520/);
     expect(card.className).not.toMatch(/overflow-y-auto/);
     expect(
@@ -143,7 +144,7 @@ describe("CookieConsent compaction on scroll (#800)", () => {
       "cookie-consent-description",
     );
     expect(compactDescription).toBeInTheDocument();
-    expect(compactDescription.className).toMatch(/line-clamp-2/);
+    expect(compactDescription).toHaveTextContent(SHORT);
     expect(
       screen.getByRole("link", { name: /Read our Privacy Policy/i }),
     ).toHaveAttribute("href", "/privacy-policy");
@@ -154,12 +155,12 @@ describe("CookieConsent compaction on scroll (#800)", () => {
       "cookie-consent-description",
     );
     expect(expandedDescription).toBeInTheDocument();
-    expect(expandedDescription.className).not.toMatch(/line-clamp-2/);
+    expect(expandedDescription).not.toHaveTextContent(SHORT);
     const link = screen.getByRole("link", {
       name: /Read our Privacy Policy/i,
     });
     expect(link).toHaveAttribute("href", "/privacy-policy");
-    expect(link.className).toMatch(/\bmt-2\b/);
+    expect(link.parentElement!.className).toMatch(/\bmt-2\b/);
     expect(
       screen.getByText(/Required for the site to function/i),
     ).toBeInTheDocument();
@@ -173,7 +174,7 @@ describe("CookieConsent compaction on scroll (#800)", () => {
       "cookie-consent-description",
     );
     expect(compactDescription).toBeInTheDocument();
-    expect(compactDescription.className).toMatch(/line-clamp-2/);
+    expect(compactDescription).toHaveTextContent(SHORT);
     expect(screen.getByRole("link")).toHaveAttribute(
       "href",
       "/privacy-policy",
@@ -185,8 +186,8 @@ describe("CookieConsent compaction on scroll (#800)", () => {
       "cookie-consent-description",
     );
     expect(expandedDescription).toBeInTheDocument();
-    expect(expandedDescription.className).not.toMatch(/line-clamp-2/);
-    expect(screen.getByRole("link").className).toMatch(/\bmt-2\b/);
+    expect(expandedDescription).not.toHaveTextContent(SHORT);
+    expect(screen.getByRole("link").parentElement!.className).toMatch(/\bmt-2\b/);
   });
 
   it("ignores sub-threshold scroll jitter", async () => {

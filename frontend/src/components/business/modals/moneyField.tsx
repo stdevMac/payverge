@@ -2,7 +2,12 @@
 
 import React from "react";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
-import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { getTranslation } from "@/i18n/getTranslation";
+import {
+  isForeignDollars,
+  stripCurrencySign,
+  tryParseLocaleDecimal,
+} from "@/lib/parseLocaleDecimal";
 import { chargesWholeUnits } from "@/lib/currencyUnits";
 import { intlLocaleFor } from "@/utils/intlLocale";
 import { deriveCurrencyPrefix } from "../delivery/currencyPrefix";
@@ -24,17 +29,22 @@ export function currencyMark(currency: string): React.ReactNode {
  */
 export function thousandsReading(text: string, currency: string): number | null {
   if (tryParseLocaleDecimal(text, { currency }) !== null) return null;
-  const typed = text.replace(/\p{Sc}/gu, "").trim();
+  if (isForeignDollars(text, currency)) return null;
+  const typed = stripCurrencySign(text);
   return /^[1-9]\d{0,2}[.,]\d{3}$/.test(typed)
     ? Number(typed.replace(/\D/, ""))
     : null;
 }
 
+const DID_YOU_MEAN_KEY =
+  "businessDashboard.dashboard.menuBuilder.items.didYouMean";
+
 interface PriceSuggestionProps {
   value: string;
   currency: string;
   onAccept: (text: string) => void;
-  tString: (key: string, params?: Record<string, string | number>) => string;
+  /** Left out by dialogs that do not use the menu builder's texts. */
+  tString?: (key: string, params?: Record<string, string | number>) => string;
 }
 
 export function PriceSuggestion({
@@ -59,7 +69,9 @@ export function PriceSuggestion({
       onClick={() => onAccept(String(amount))}
       className="inline-flex min-h-11 items-center rounded-lg px-1 text-left text-sm font-semibold text-brand-dark underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand [@media(hover:hover)_and_(pointer:fine)]:min-h-8"
     >
-      {tString("items.didYouMean", { amount: shown })}
+      {tString
+        ? tString("items.didYouMean", { amount: shown })
+        : getTranslation(DID_YOU_MEAN_KEY, locale, { amount: shown })}
     </button>
   );
 }

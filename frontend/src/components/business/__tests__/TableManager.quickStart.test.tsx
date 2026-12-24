@@ -102,6 +102,24 @@ describe("first tables", () => {
     expect(toast.success).toHaveBeenCalledWith("12 tables are ready");
   });
 
+  it("stays at the top, where the next step is, after creating tables", async () => {
+    const focus = jest.spyOn(HTMLElement.prototype, "focus");
+    render(
+      <div data-dashboard-scroller="true" data-testid="scroller">
+        <TableManager businessId={1} />
+      </div>,
+    );
+    const create = await screen.findByRole("button", { name: "Create 10 tables" });
+    const scroller = screen.getByTestId("scroller");
+    scroller.scrollTop = 240;
+    focus.mockClear();
+    fireEvent.click(create);
+    await screen.findByText("Table 10");
+    await waitFor(() => expect(scroller.scrollTop).toBe(0));
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    focus.mockRestore();
+  });
+
   it("takes a typed number and Enter, within 1 to 100", async () => {
     const user = userEvent.setup();
     render(<TableManager businessId={1} />);
@@ -148,6 +166,27 @@ describe("one more table", () => {
     expect(seats).toHaveAttribute("max", "99");
   });
 
+  it("has the suggested name ready to type over with a mouse", async () => {
+    const matchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      ...matchMedia(query),
+      matches: query === "(hover: hover) and (pointer: fine)",
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+    })) as typeof window.matchMedia;
+    try {
+      api.getTablesWithStatus.mockResolvedValue(withStatus("Table 1"));
+      render(<TableManager businessId={1} />);
+      await screen.findByText("Table 1");
+      const dialog = await openDialog();
+      const name = dialog.getByRole<HTMLInputElement>("textbox");
+      expect(name).toHaveFocus();
+      expect([name.selectionStart, name.selectionEnd]).toEqual([0, "Table 2".length]);
+    } finally {
+      window.matchMedia = matchMedia;
+    }
+  });
+
   it("warns about a repeated name without blocking it", async () => {
     api.getTablesWithStatus.mockResolvedValue(withStatus("Table 1", "Table 2"));
     api.createTableWithQR.mockResolvedValue(table(3, "table 1"));
@@ -188,6 +227,15 @@ describe("the list", () => {
     const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
     expect(headers[0]).toBe("Name");
     expect(headers.at(-2)).toBe("Code");
+  });
+
+  it("keeps a row's actions in view on a narrow screen", async () => {
+    api.getTablesWithStatus.mockResolvedValue(withStatus("Table 1"));
+    render(<TableManager businessId={1} />);
+    await screen.findByText("Table 1");
+    const cell = screen.getByRole("link", { name: /guest/i }).closest("td");
+    expect(cell).toHaveClass("sticky", "right-0", "bg-white");
+    expect(screen.getAllByRole("columnheader").at(-1)).toHaveClass("sticky", "right-0");
   });
 
   it("shows cards on a phone, each with its QR and guest view", async () => {

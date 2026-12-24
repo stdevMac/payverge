@@ -29,6 +29,11 @@ import {
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
 import { StatusChip } from "@/components/ui/StatusChip";
+import {
+  btnPrimaryNextUI,
+  btnSecondaryNextUI,
+} from "@/components/ui/buttonStyles";
+import { useBackToClose } from "../modals/useBackToClose";
 import ConfirmationModal from "../modals/ConfirmationModal";
 import { TableRowData } from "./TableRow";
 import { markQRPreviewed } from "@/api/onboarding";
@@ -238,7 +243,12 @@ export default function TableDetailModal({
     isOpen: isDeactivateOpen,
     onOpen: onDeactivateOpen,
     onOpenChange: onDeactivateOpenChange,
+    onClose: onDeactivateClose,
   } = useDisclosure();
+
+  // The Back button closes the question first, then the table.
+  useBackToClose(open, onClose);
+  useBackToClose(isDeactivateOpen, onDeactivateClose);
 
   const runToggleActive = useCallback(async () => {
     if (!onToggleActive) return;
@@ -290,6 +300,12 @@ export default function TableDetailModal({
             </ModalHeader>
 
             <ModalBody className="gap-5">
+              {privateHost ? (
+                <p className="text-sm text-amber-800">
+                  {tTables("printAll.privateBody", { host: privateHost })}
+                </p>
+              ) : null}
+
               {/* QR preview */}
               <div
                 ref={canvasWrapRef}
@@ -306,12 +322,6 @@ export default function TableDetailModal({
                   onRendered={handleQRRendered}
                 />
               </div>
-
-              {privateHost ? (
-                <p className="text-sm text-amber-800">
-                  {tTables("printAll.privateBody", { host: privateHost })}
-                </p>
-              ) : null}
 
               {/* URL row + Copy */}
               <div className="flex items-center gap-2 rounded-xl border border-warm-100 bg-white px-3 py-2">
@@ -338,13 +348,6 @@ export default function TableDetailModal({
 
               {/* QR actions */}
               <div className="flex flex-wrap gap-2">
-                <Button
-                  className="bg-brand text-white hover:bg-brand-dark"
-                  startContent={<Download className="w-4 h-4" />}
-                  onPress={handleDownload}
-                >
-                  {tString("downloadPng")}
-                </Button>
                 {onCustomizeQR && (
                   <Button
                     variant="bordered"
@@ -497,36 +500,54 @@ export default function TableDetailModal({
                   )}
                 </div>
               )}
+
+              {/* Out of the footer: next to the main actions these are one slip
+                  away, and on a phone they hid the download. */}
+              {(onToggleActive || onDelete) && (
+                <div className="flex flex-wrap items-center gap-2 border-t border-warm-100 pt-3">
+                  {onToggleActive && (
+                    <Button
+                      variant="light"
+                      className="min-h-11"
+                      isLoading={saving}
+                      onPress={handleToggleActiveClick}
+                    >
+                      {table.is_active
+                        ? tString("deactivateTable")
+                        : tString("activateTable")}
+                    </Button>
+                  )}
+                  {onDelete && (
+                    <Button
+                      variant="light"
+                      color="danger"
+                      className="min-h-11"
+                      startContent={<Trash2 className="w-4 h-4" />}
+                      onPress={onDelete}
+                    >
+                      {tString("deleteTable")}
+                    </Button>
+                  )}
+                </div>
+              )}
             </ModalBody>
 
-            <ModalFooter className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                {onToggleActive && (
-                  <Button
-                    size="sm"
-                    variant="light"
-                    isLoading={saving}
-                    onPress={handleToggleActiveClick}
-                  >
-                    {table.is_active
-                      ? tString("deactivateTable")
-                      : tString("activateTable")}
-                  </Button>
-                )}
-                {onDelete && (
-                  <Button
-                    size="sm"
-                    variant="light"
-                    color="danger"
-                    startContent={<Trash2 className="w-4 h-4" />}
-                    onPress={onDelete}
-                  >
-                    {tString("deleteTable")}
-                  </Button>
-                )}
-              </div>
-              <Button variant="bordered" onPress={close}>
+            <ModalFooter className="flex flex-wrap items-center justify-end gap-3">
+              <Button
+                variant="bordered"
+                radius="full"
+                className={`min-h-11 ${btnSecondaryNextUI}`}
+                onPress={close}
+              >
                 {tString("close")}
+              </Button>
+              <Button
+                radius="full"
+                className={`min-h-11 ${btnPrimaryNextUI}`}
+                startContent={<Download className="w-4 h-4" />}
+                onPress={handleDownload}
+              >
+                {tString("downloadPng")}
               </Button>
             </ModalFooter>
           </>

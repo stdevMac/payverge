@@ -1,16 +1,15 @@
 import React, { useEffect, useState } from "react";
 import {
-    Button,
     Modal,
     ModalBody,
     ModalContent,
-    ModalFooter,
     ModalHeader,
 } from "@nextui-org/react";
 import AIMenuOnboarding from "../AIMenuOnboarding";
 import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
 import { useDialogInitialFocus } from "@/hooks/useDialogInitialFocus";
 import { useModalOpenKey } from "@/hooks/useModalOpenKey";
+import ConfirmationModal from "../../modals/ConfirmationModal";
 import { useBackToClose } from "../../modals/useBackToClose";
 
 interface AIMenuOnboardingModalProps {
@@ -107,35 +106,16 @@ export function AIMenuOnboardingModal({
                 </ModalBody>
             </ModalContent>
         </Modal>
-        <Modal
+        <ConfirmationModal
             isOpen={isOpen && hasUnsavedWork && confirmingDiscard}
-            onClose={() => setConfirmingDiscard(false)}
-            size="sm"
-        >
-            <ModalContent>
-                <ModalHeader>{tString("aiOnboarding.discardTitle")}</ModalHeader>
-                <ModalBody className="text-sm text-ink-600">
-                    {tString("aiOnboarding.discardBody")}
-                </ModalBody>
-                <ModalFooter>
-                    <Button
-                        variant="flat"
-                        onPress={() => setConfirmingDiscard(false)}
-                    >
-                        {tString("aiOnboarding.discardKeep")}
-                    </Button>
-                    <Button
-                        color="danger"
-                        onPress={() => {
-                            setConfirmingDiscard(false);
-                            onClose();
-                        }}
-                    >
-                        {tString("aiOnboarding.discardConfirm")}
-                    </Button>
-                </ModalFooter>
-            </ModalContent>
-        </Modal>
+            onOpenChange={() => setConfirmingDiscard(false)}
+            onConfirm={onClose}
+            title={tString("aiOnboarding.discardTitle")}
+            description={tString("aiOnboarding.discardBody")}
+            confirmLabel={tString("aiOnboarding.discardConfirm")}
+            cancelLabel={tString("aiOnboarding.discardKeep")}
+            isDanger
+        />
         </>
     );
 }

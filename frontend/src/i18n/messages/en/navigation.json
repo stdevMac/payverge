@@ -12,6 +12,12 @@
   "profileActions": "Profile Actions",
   "staffLogin": "Staff Login",
   "signIn": "Sign in",
+  "staffRoles": {
+    "manager": "Manager",
+    "server": "Server",
+    "host": "Host",
+    "kitchen": "Kitchen"
+  },
   "account": "Account",
   "venues": "Your restaurants",
   "navigation": "Navigation"

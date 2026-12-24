@@ -202,3 +202,33 @@ describe("BillsTable actions overflow", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("Record payment in the row menu", () => {
+  const openMenu = () => {
+    forceDesktopTable();
+    fireEvent.click(screen.getByTestId("bill-row-overflow"));
+  };
+
+  it("opens the payment form of a bill with money left to pay", async () => {
+    forceDesktopTable();
+    const onRecordPayment = jest.fn();
+    render(
+      <BillsTable
+        {...baseProps}
+        bills={[makeBill({ paid_amount: asDollars(5) })]}
+        onRecordPayment={onRecordPayment}
+      />,
+    );
+    openMenu();
+    fireEvent.click(await screen.findByText("recordPayment.actions.record"));
+    await waitFor(() => expect(onRecordPayment).toHaveBeenCalledWith(1));
+  });
+
+  it("is not there once the bill is covered", async () => {
+    forceDesktopTable();
+    render(<BillsTable {...baseProps} onRecordPayment={jest.fn()} />);
+    openMenu();
+    await screen.findByText("Print");
+    expect(screen.queryByText("recordPayment.actions.record")).toBeNull();
+  });
+});

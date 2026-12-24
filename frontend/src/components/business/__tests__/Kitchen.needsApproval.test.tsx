@@ -59,7 +59,7 @@ jest.mock("@/providers/HybridAuthProvider", () => ({
 }));
 
 import Kitchen from "@/components/business/Kitchen";
-import type { Order } from "@/api/orders";
+import { cancelOrder, type Order } from "@/api/orders";
 
 const pendingOrder: Order = {
   id: 7,
@@ -230,3 +230,53 @@ it.each([
     expect(screen.getAllByRole("button", { name: APPROVE_BTN })).toHaveLength(2);
   },
 );
+
+it("can cancel an order that waits for approval", async () => {
+  renderKitchen();
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "businessDashboard.dashboard.kitchenManager.cancelOrder",
+    }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByRole("textbox"), {
+    target: { value: "Sold out" },
+  });
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: /cancelConfirm/ }),
+  );
+  await waitFor(() =>
+    expect(cancelOrder).toHaveBeenCalledWith(1, 7, "Sold out"),
+  );
+  // Nobody can approve it after that, also before the next refresh.
+  await waitFor(() =>
+    expect(screen.queryByTestId("needs-approval-banner")).toBeNull(),
+  );
+});
+
+it("shows every dish and the whole note on a board ticket", async () => {
+  const names = ["Soup", "Steak", "Pasta", "Salad", "Flan"];
+  const note = `No nuts anywhere, ${"please ".repeat(12)}thank you`;
+  renderKitchen(jest.fn(), [
+    {
+      ...pendingOrder,
+      status: "approved",
+      notes: note,
+      items: JSON.stringify(
+        names.map((name, i) => ({
+          id: `i${i}`,
+          menu_item_name: name,
+          quantity: 1,
+          price: 1,
+          options: [],
+          special_requests: "",
+          subtotal: 1,
+        })),
+      ),
+    } as Order,
+  ]);
+  for (const name of names) {
+    expect(await screen.findByText(name)).toBeInTheDocument();
+  }
+  expect(screen.getByText(note)).toBeInTheDocument();
+});

@@ -19,7 +19,8 @@
       "country": {
         "label": "Country",
         "placeholder": "Select your country",
-        "required": "Select your country. It sets your currency and time zone."
+        "required": "Select your country. It sets your currency and time zone.",
+        "noMatch": "No country found. Check the spelling."
       },
       "city": {
         "label": "City (optional)",
@@ -41,6 +42,7 @@
       "edit": "Edit"
     },
     "localeHint": "Prices in {currency}, {city} time. Change it any time in Settings.",
+    "timeHint": "{city} time. Change it any time in Settings.",
     "unsupportedCurrency": "We don't support {localCurrency} yet, so prices will be in US dollars.",
     "businessTypes": {
       "restaurant": "Restaurant",

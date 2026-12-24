@@ -21,6 +21,8 @@ interface AddSourceMenuProps {
     canAddCategory?: boolean;
     /** Both import paths write the whole menu (menu:write). */
     canImport?: boolean;
+    /** False while something else on the page is the next thing to do. */
+    isPrimary?: boolean;
 }
 
 /**
@@ -40,6 +42,7 @@ export function AddSourceMenu({
     onPasteList,
     canAddCategory = true,
     canImport = true,
+    isPrimary = true,
 }: AddSourceMenuProps) {
     // The AI wizard and the scan need an LLM provider; a pasted list does not.
     const aiOff = useInstance().isOff("ai");
@@ -71,7 +74,7 @@ export function AddSourceMenu({
             : []),
     ];
     return (
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
             {canImport && aiOff && onPasteList ? (
                 // One way in needs no menu.
                 <Button
@@ -122,9 +125,10 @@ export function AddSourceMenu({
             {canAddCategory ? (
                 <Button
                     radius="full"
+                    variant={isPrimary ? "solid" : "bordered"}
                     onPress={onAddCategory}
                     aria-label={tString("add.ariaLabel")}
-                    className={btnPrimaryNextUI}
+                    className={isPrimary ? btnPrimaryNextUI : btnSecondaryNextUI}
                     startContent={<Plus className="w-4 h-4" />}
                 >
                     {tString("add.label")}

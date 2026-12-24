@@ -163,3 +163,22 @@ func BenchmarkCreateOrderNewAlert(b *testing.B) {
 		})
 	}
 }
+
+func TestCreateKitchenReadyAlertNamesTheTable(t *testing.T) {
+	db, atTable, atCounter := setupOrderTableNameDB(t, nil)
+	svc := NewService(db)
+	for orderID, bill := range map[uint]database.Bill{21: atTable, 22: atCounter} {
+		require.NoError(t, svc.CreateKitchenReadyAlert(context.Background(), database.Order{
+			ID: orderID, BusinessID: bill.BusinessID, BillID: bill.ID, OrderNumber: "A-21",
+		}))
+	}
+	metadata := func(orderID uint) map[string]any {
+		var alert database.OperationalAlert
+		require.NoError(t, db.Where("resource_id = ? AND alert_type = ?", orderID, database.OperationalAlertTypeKitchenOrderReady).First(&alert).Error)
+		out := map[string]any{}
+		require.NoError(t, json.Unmarshal(alert.Metadata, &out))
+		return out
+	}
+	assert.Equal(t, "Table 7", metadata(21)["table_name"])
+	assert.NotContains(t, metadata(22), "table_name")
+}

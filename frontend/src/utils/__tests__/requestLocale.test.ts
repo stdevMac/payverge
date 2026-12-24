@@ -125,6 +125,24 @@ describe("resolveOperatorRequestLocale — path source of truth (#37)", () => {
     ).toBe("es-AR");
   });
 
+  it.each([
+    "/dashboard",
+    "/business/register",
+    "/forgot-password",
+    "/reset-password",
+    "/verify-email",
+  ])("uses the picked language on %s, never the browser's", (pathname) => {
+    const acceptLanguage = "es-GT,es;q=0.9";
+    expect(resolveOperatorRequestLocale({ pathname, acceptLanguage })).toBe("en");
+    expect(
+      resolveOperatorRequestLocale({
+        pathname,
+        explicitLocale: "es",
+        acceptLanguage: "en-US",
+      }),
+    ).toBe("es");
+  });
+
   it("keeps unprefixed public pages English even when auth cookie is Spanish", () => {
     expect(
       resolveOperatorRequestLocale({

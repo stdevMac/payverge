@@ -22,9 +22,10 @@ import { motion, AnimatePresence } from "framer-motion";
 import { ExtractedMenu, MenuCategory, MenuItem, MenuSanitizeReport, importExtractedMenu, regenerateMenuItemImage } from "@/api/business";
 import { asDollars } from "@/types/money";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { amountForInput } from "@/lib/amountForInput";
 import { DecimalInput } from "@/components/ui/DecimalInput";
 import { useInstance } from "@/hooks/useInstance";
-import { touchIconBtn } from "@/components/ui/buttonStyles";
+import { btnPrimaryNextUI, btnSecondaryNextUI, touchIconBtn } from "@/components/ui/buttonStyles";
 import { PriceSuggestion, isNameTaken } from "../../modals/moneyField";
 import { deriveCurrencyPrefix } from "../../delivery/currencyPrefix";
 import { mapExtractedMenu, unreadPriceTexts } from "./MenuReviewEditor.transform";
@@ -35,6 +36,9 @@ import { getApiErrorCode, getApiErrorStatus, isApiNetworkError, isOfflineError }
 import { surfaceBackendError } from "@/utils/localizedError";
 import { allergenDisplayName } from "@/utils/allergenLabel";
 import MenuSanitizationReview from "./MenuSanitizationReview";
+
+const quietAction =
+    "inline-flex min-h-11 items-center rounded-lg text-left text-sm font-medium text-brand-dark underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand [@media(hover:hover)_and_(pointer:fine)]:min-h-8";
 
 interface MenuReviewEditorProps {
     businessId: number;
@@ -131,6 +135,14 @@ export default function MenuReviewEditor({
         }, 50);
     };
 
+    // An empty description is a small button until it is asked for.
+    const [describing, setDescribing] = useState<ReadonlySet<string>>(new Set());
+    const descriptionId = (id?: string) => `menu-review-description-${id ?? ""}`;
+    const openDescription = (id = "") => {
+        setDescribing((ids) => new Set(ids).add(id));
+        setTimeout(() => document.getElementById(descriptionId(id))?.focus(), 50);
+    };
+
     // One key for this review: importing it again after a lost answer adds nothing.
     const [importKey] = useState(randomUUID);
     const [isImporting, setIsImporting] = useState(false);
@@ -184,17 +196,20 @@ export default function MenuReviewEditor({
         onDeleteOpen();
     };
 
+    /** The categories after a removed one move up by one. */
+    const closeGapAt = (catIndex: number) =>
+        setExpanded((keys) => new Set(
+            Array.from(keys, Number)
+                .filter((key) => key !== catIndex)
+                .map((key) => String(key > catIndex ? key - 1 : key)),
+        ));
+
     const confirmDelete = () => {
         if (!deleteTarget) return;
 
         if (deleteTarget.type === 'category') {
             setCategories((prev) => prev.filter((_, i) => i !== deleteTarget.catIndex));
-            // The rows after it move up by one.
-            setExpanded((keys) => new Set(
-                Array.from(keys, Number)
-                    .filter((key) => key !== deleteTarget.catIndex)
-                    .map((key) => String(key > deleteTarget.catIndex ? key - 1 : key)),
-            ));
+            closeGapAt(deleteTarget.catIndex);
         } else if (deleteTarget.itemIndex !== undefined) {
             setCategories((prev) => {
                 const updated = [...prev];
@@ -206,6 +221,36 @@ export default function MenuReviewEditor({
             });
         }
         onDeleteClose();
+    };
+
+    // A dish without a price can look like a heading. It goes back, with the
+    // dishes under it, to the category above. A skipped category is not
+    // imported, so nothing goes in there.
+    const handleTurnIntoDish = (catIndex: number) => {
+        const { name, items } = categories[catIndex];
+        const dishes = [newDish(name), ...items];
+        let above = catIndex - 1;
+        while (above >= 0 && isSkipped(categories[above])) above -= 1;
+        if (above < 0) {
+            const fallback = getTranslation("aiMenuOnboarding.pasteList.fallbackCategory", locale) as string;
+            setCategories((prev) =>
+                prev.map((category, i) =>
+                    i === catIndex ? { ...category, name: fallback, items: dishes } : category,
+                ),
+            );
+        } else {
+            setCategories((prev) =>
+                prev
+                    .map((category, i) =>
+                        i === above
+                            ? { ...category, items: [...category.items, ...dishes] }
+                            : category,
+                    )
+                    .filter((_, i) => i !== catIndex),
+            );
+            closeGapAt(catIndex);
+        }
+        showField(above < 0 ? catIndex : above, dishes[0].id);
     };
 
     const handleOptionPrice = (
@@ -227,22 +272,23 @@ export default function MenuReviewEditor({
         );
     };
 
+    const newDish = (name: string): MenuItem => ({
+        id: `new-${Math.random().toString(36).slice(2)}`,
+        name,
+        description: "",
+        price: asDollars(0),
+        is_available: true,
+        allergens: [],
+        dietary_tags: [],
+        options: [],
+    });
+
     const handleAddItem = (catIndex: number) => {
         setCategories((prev) => {
             const updated = [...prev];
-            const newItem: MenuItem = {
-                id: `new-${Math.random().toString(36).slice(2)}`,
-                name: t("newItem") as string,
-                description: "",
-                price: asDollars(0),
-                is_available: true,
-                allergens: [],
-                dietary_tags: [],
-                options: [],
-            };
             updated[catIndex] = {
                 ...updated[catIndex],
-                items: [...updated[catIndex].items, newItem],
+                items: [...updated[catIndex].items, newDish(t("newItem"))],
             };
             return updated;
         });
@@ -349,51 +395,32 @@ export default function MenuReviewEditor({
     };
 
     return (
-        <div className="space-y-8 max-w-5xl mx-auto pb-20">
-            {/* Header */}
-            <motion.div
-                initial={{ opacity: 0, y: -20 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="sticky top-0 z-30 flex flex-col items-center justify-between gap-4 rounded-b-2xl border-b border-warm-200 bg-warm-50/90 py-4 backdrop-blur-md sm:flex-row"
-            >
-                <div className="text-center sm:text-left">
-                    <h2 className="text-2xl font-bold text-brand">
-                        {t("title")}
-                    </h2>
-                    <p className="text-sm font-medium text-ink-600">
-                        {[
-                            extractedMenu.restaurant_name,
-                            countOf(categories.length, "categoryCount"),
-                            countOf(totalItems, "itemCount"),
-                        ].filter(Boolean).join(" • ")}
-                    </p>
-                </div>
-                <div className="flex gap-3 w-full sm:w-auto">
-                    <Button
-                        variant="flat"
-                        onPress={() => onCancel(isEdited)}
-                        className="flex-1 sm:flex-none h-11 rounded-xl"
-                    >
-                        {t("cancel")}
-                    </Button>
-                    <Button
-                        color="primary"
-                        onPress={() => handleImport(false)}
-                        isLoading={isImporting}
-                        isDisabled={sanitizationReview !== null}
-                        className="flex-1 sm:flex-none h-11 rounded-xl bg-brand shadow-lg shadow-brand/20 font-bold"
-                        startContent={!isImporting && <Save className="w-4 h-4" />}
-                    >
-                        {t("import")}
-                    </Button>
-                </div>
-            </motion.div>
+        <div className="mx-auto max-w-5xl space-y-6">
+            <div>
+                <h2 className="text-2xl font-bold text-brand">
+                    {t("title")}
+                </h2>
+                <p className="text-sm font-medium text-ink-600">
+                    {[
+                        extractedMenu.restaurant_name,
+                        countOf(categories.length, "categoryCount"),
+                        countOf(totalItems, "itemCount"),
+                    ].filter(Boolean).join(" • ")}
+                </p>
+            </div>
 
             {currentCategories.length > 0 && (
                 <div className="flex gap-3 rounded-2xl border border-brand/15 bg-brand/5 p-4 text-sm text-ink-700">
                     <Info className="mt-0.5 h-4 w-4 shrink-0 text-brand" aria-hidden />
                     <div>
-                        <p>{t("addsToMenu")}</p>
+                        <p>
+                            {t("addsToMenu")}
+                            {repeated.length > 0 && !skipExisting
+                                ? ` ${t("joinsExisting", {
+                                      names: repeated.map(({ name }) => name.trim()).join(", "),
+                                  })}`
+                                : ""}
+                        </p>
                         {repeated.length > 0 && (
                             <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-3 font-medium">
                                 <input
@@ -421,30 +448,6 @@ export default function MenuReviewEditor({
             >
                 {missingCount > 0 ? countOf(missingCount, "missingPrices") : ""}
             </p>
-
-            {/* Error */}
-            <AnimatePresence>
-                {error && (
-                    <motion.div
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: "auto" }}
-                        exit={{ opacity: 0, height: 0 }}
-                        role="alert"
-                    >
-                        <Card className="border-rose-200 bg-rose-50 shadow-sm">
-                            <CardBody className="p-4 flex flex-row items-center gap-3">
-                                <AlertCircle className="w-5 h-5 text-rose-600" />
-                                <div className="flex-1">
-                                    <span className="font-medium text-rose-700">{error}</span>
-                                </div>
-                                <Button isIconOnly size="sm" variant="light" aria-label={t("dismissError")} onPress={() => setError(null)}>
-                                    <X className="w-4 h-4" />
-                                </Button>
-                            </CardBody>
-                        </Card>
-                    </motion.div>
-                )}
-            </AnimatePresence>
 
             {/* L3-3: portal above the parent AI modal so Esc / focus stay on
                 the review; parent is non-dismissable while this is mounted.
@@ -484,21 +487,16 @@ export default function MenuReviewEditor({
                             isSkipped(category) ? "opacity-60" : ""
                         }`}
                     >
-                        <div className="flex items-center gap-2 px-4 py-3">
+                        <div className="flex items-center gap-2 px-4 pt-3">
                             <Input
                                 value={category.name}
                                 size="sm"
                                 variant="underlined"
-                                className="min-w-0 flex-1 sm:max-w-[250px]"
+                                className="min-w-0 flex-1"
                                 aria-label={t("categoryNameAria", { name: categoryName })}
                                 onChange={(e) => handleCategoryNameChange(catIndex, e.target.value)}
                                 classNames={{ input: "text-lg font-bold" }}
                             />
-                            <Chip size="sm" variant="flat" className="mr-auto shrink-0 bg-brand/10 font-bold text-brand-dark">
-                                {isSkipped(category)
-                                    ? t("skipped")
-                                    : countOf(category.items.length, "itemCount")}
-                            </Chip>
                             <Button
                                 isIconOnly
                                 size="sm"
@@ -535,9 +533,26 @@ export default function MenuReviewEditor({
                                 />
                             </Button>
                         </div>
+                        <div className="flex flex-wrap items-center gap-x-4 px-4 pb-2">
+                            <Chip size="sm" variant="flat" className="shrink-0 bg-brand/10 font-bold text-brand-dark">
+                                {isSkipped(category)
+                                    ? t("skipped")
+                                    : countOf(category.items.length, "itemCount")}
+                            </Chip>
+                            {isExpanded && !isSkipped(category) && category.name.trim() ? (
+                                <button
+                                    type="button"
+                                    onClick={() => handleTurnIntoDish(catIndex)}
+                                    aria-label={t("turnIntoDishAria", { name: categoryName })}
+                                    className={quietAction}
+                                >
+                                    {t("turnIntoDish")}
+                                </button>
+                            ) : null}
+                        </div>
                         {isExpanded ? (
-                        <div className="px-4 pb-5">
-                        <div className="space-y-4">
+                        <div className="px-2 pb-4 sm:px-4">
+                        <div className="space-y-3">
                             <AnimatePresence mode="popLayout">
                                 {category.items.map((item, itemIndex) => (
                                     <motion.div
@@ -545,15 +560,15 @@ export default function MenuReviewEditor({
                                         initial={{ opacity: 0, scale: 0.98 }}
                                         animate={{ opacity: 1, scale: 1 }}
                                         exit={{ opacity: 0, scale: 0.95 }}
-                                        transition={{ duration: 0.2, delay: itemIndex * 0.05 }}
+                                        transition={{ duration: 0.2 }}
                                     >
                                         <Card className={`border bg-white/75 shadow-none ${
                                             needsAttention(item) && !isSkipped(category)
                                                 ? "border-amber-400"
                                                 : "border-warm-200/90"
                                         }`}>
-                                            <CardBody className="p-4 sm:p-5">
-                                                <div className="flex flex-col sm:flex-row gap-6">
+                                            <CardBody className="p-3 sm:p-4">
+                                                <div className="flex flex-col gap-4 sm:flex-row">
                                                     {/* Without AI there is no photo to show or make here. */}
                                                     {item.image || !aiOff ? (
                                                     <div className="relative h-20 w-20 sm:h-28 sm:w-28 flex-shrink-0 group">
@@ -594,12 +609,12 @@ export default function MenuReviewEditor({
                                                     ) : null}
 
                                                     {/* Details Section */}
-                                                    <div className="flex-1 space-y-4">
-                                                        <div className="flex flex-col sm:flex-row items-start justify-between gap-4">
+                                                    <div className="min-w-0 flex-1 space-y-2">
+                                                        <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
                                                             <Input
                                                                 value={item.name}
                                                                 variant="underlined"
-                                                                className="font-bold text-lg flex-1"
+                                                                className="min-w-0 flex-1 basis-full text-lg font-bold sm:basis-0"
                                                                 aria-label={t("itemNameAria", {
                                                                     name: fieldIdentity(item.name, "unnamedItem"),
                                                                 })}
@@ -611,7 +626,7 @@ export default function MenuReviewEditor({
                                                             <div className="flex flex-col items-start gap-1">
                                                             <DecimalInput
                                                                 id={fieldId(item.id)}
-                                                                value={priceTexts[item.id ?? ""] ?? (item.price > 0 ? String(item.price) : "")}
+                                                                value={priceTexts[item.id ?? ""] ?? (item.price > 0 ? amountForInput(item.price, currency, locale) : "")}
                                                                 min={0}
                                                                 currency={currency}
                                                                 isInvalid={priceUnread(item) || priceMissing(item)}
@@ -648,28 +663,54 @@ export default function MenuReviewEditor({
                                                                 }}
                                                             />
                                                             </div>
+                                                            <Button
+                                                                isIconOnly
+                                                                size="sm"
+                                                                variant="light"
+                                                                color="danger"
+                                                                aria-label={t("deleteItem")}
+                                                                onPress={() => handleDeleteItem(catIndex, itemIndex)}
+                                                                className={`${touchIconBtn} ml-auto`}
+                                                            >
+                                                                <Trash2 className="h-4 w-4" aria-hidden />
+                                                            </Button>
                                                         </div>
 
-                                                        <div className="relative">
+                                                        {item.description || describing.has(item.id ?? "") ? (
                                                             <Textarea
+                                                                id={descriptionId(item.id)}
                                                                 value={item.description}
                                                                 variant="flat"
                                                                 size="sm"
-                                                                minRows={2}
-                                                                placeholder={t("descriptionPlaceholder") as string}
+                                                                minRows={1}
+                                                                placeholder={t("descriptionPlaceholder")}
                                                                 aria-label={t("itemDescriptionAria", {
                                                                     name: fieldIdentity(item.name, "unnamedItem"),
                                                                 })}
                                                                 className="text-sm"
                                                                 onChange={(e) => handleItemChange(catIndex, itemIndex, 'description', e.target.value)}
+                                                                // Clearing the text must not take the field away.
+                                                                onFocus={() => setDescribing((ids) => new Set(ids).add(item.id ?? ""))}
                                                                 classNames={{
                                                                     input: "bg-transparent",
                                                                     inputWrapper: "bg-warm-50/70"
                                                                 }}
                                                             />
-                                                        </div>
+                                                        ) : (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openDescription(item.id)}
+                                                                aria-label={t("addDescriptionAria", {
+                                                                    name: fieldIdentity(item.name, "unnamedItem"),
+                                                                })}
+                                                                className={quietAction}
+                                                            >
+                                                                {t("addDescription")}
+                                                            </button>
+                                                        )}
 
                                                         {/* Allergens and Tags */}
+                                                        {item.allergens?.length || item.dietary_tags?.length ? (
                                                         <div className="flex flex-wrap gap-2">
                                                             <AnimatePresence>
                                                                 {item.allergens?.map((allergen, i) => (
@@ -713,6 +754,7 @@ export default function MenuReviewEditor({
                                                                 </Chip>
                                                             ))}
                                                         </div>
+                                                        ) : null}
 
                                                         {item.options?.length ? (
                                                             <ul aria-label={t("addOns")} className="space-y-2">
@@ -722,8 +764,7 @@ export default function MenuReviewEditor({
                                                                         <DecimalInput
                                                                             id={fieldId(option.id)}
                                                                             aria-label={t("itemPriceAria", { name: option.name })}
-                                                                            value={priceTexts[option.id ?? ""] ?? String(option.price_change ?? 0)}
-                                                                            min={0}
+                                                                            value={priceTexts[option.id ?? ""] ?? amountForInput(option.price_change ?? 0, currency, locale)}
                                                                             currency={currency}
                                                                             isInvalid={addOnUnread(option.id)}
                                                                             errorMessage={addOnUnread(option.id) ? t("needsPrice") : undefined}
@@ -743,21 +784,6 @@ export default function MenuReviewEditor({
                                                                 ))}
                                                             </ul>
                                                         ) : null}
-                                                    </div>
-
-                                                    {/* Row Actions */}
-                                                    <div className="flex sm:flex-col justify-end gap-2">
-                                                        <Button
-                                                            isIconOnly
-                                                            size="sm"
-                                                            variant="light"
-                                                            color="danger"
-                                                            aria-label={t("deleteItem")}
-                                                            onPress={() => handleDeleteItem(catIndex, itemIndex)}
-                                                            className={`${touchIconBtn} rounded-xl hover:bg-rose-50`}
-                                                        >
-                                                            <Trash2 className="w-5 h-5" />
-                                                        </Button>
                                                     </div>
                                                 </div>
                                             </CardBody>
@@ -801,6 +827,53 @@ export default function MenuReviewEditor({
                     {t("addCategory")}
                 </Button>
             </motion.div>
+
+            {/* At the foot of the dialog, over its bottom padding, so the price
+                that is being typed stays in sight above the keyboard. */}
+            <div className="sticky -bottom-6 z-30 -mx-6 -mb-6 border-t border-warm-200 bg-warm-50 px-6 py-3">
+                <AnimatePresence>
+                    {error && (
+                        <motion.div
+                            initial={{ opacity: 0, height: 0 }}
+                            animate={{ opacity: 1, height: "auto" }}
+                            exit={{ opacity: 0, height: 0 }}
+                            role="alert"
+                        >
+                            <Card className="mb-3 border-rose-200 bg-rose-50 shadow-none">
+                                <CardBody className="flex flex-row items-center gap-3 px-4 py-2">
+                                    <AlertCircle className="h-5 w-5 shrink-0 text-rose-600" aria-hidden />
+                                    <div className="flex-1">
+                                        <span className="font-medium text-rose-700">{error}</span>
+                                    </div>
+                                    <Button isIconOnly size="sm" variant="light" className={touchIconBtn} aria-label={t("dismissError")} onPress={() => setError(null)}>
+                                        <X className="w-4 h-4" />
+                                    </Button>
+                                </CardBody>
+                            </Card>
+                        </motion.div>
+                    )}
+                </AnimatePresence>
+                <div className="flex gap-3 sm:justify-end">
+                    <Button
+                        variant="bordered"
+                        radius="full"
+                        onPress={() => onCancel(isEdited)}
+                        className={`h-11 flex-1 sm:flex-none ${btnSecondaryNextUI}`}
+                    >
+                        {t("cancel")}
+                    </Button>
+                    <Button
+                        radius="full"
+                        onPress={() => handleImport(false)}
+                        isLoading={isImporting}
+                        isDisabled={sanitizationReview !== null}
+                        className={`h-11 flex-1 sm:flex-none ${btnPrimaryNextUI}`}
+                        startContent={!isImporting && <Save className="h-4 w-4 shrink-0" aria-hidden />}
+                    >
+                        {t("import")}
+                    </Button>
+                </div>
+            </div>
 
             {/* Delete Confirmation Modal */}
             <Modal

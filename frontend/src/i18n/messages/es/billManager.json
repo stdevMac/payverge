@@ -137,7 +137,7 @@
       "crypto": "Cripto",
       "cash": "Efectivo",
       "card": "Tarjeta",
-      "mercadopago": "Mercado Pago",
+      "mercadopago": "Tarjeta o Mercado Pago",
       "venmo": "Venmo",
       "other": "Otro",
       "unknown": "Pago"
@@ -150,12 +150,13 @@
       "tipHint": "Se registra aparte de la cuenta. No se descuenta del vuelto.",
       "method": "Método de pago",
       "note": "Nota (opcional)",
-      "notePlaceholder": "Mesa 4, walk-in, etc.",
+      "notePlaceholder": "Mesa 4, sin reserva, etc.",
       "noteHint": "Para tu registro — no se muestra al cliente.",
       "cancel": "Cancelar",
       "submit": "Marcar como recibido",
       "cashReceived": "Efectivo recibido",
       "change": "Vuelto: {amount}",
+      "stillToPay": "Falta pagar: {amount}",
       "quickAmounts": "Montos rápidos"
     },
     "toasts": {
@@ -188,10 +189,17 @@
       "message": "Pueden faltar aquí solicitudes pendientes de confirmar. Intenta de nuevo.",
       "retry": "Reintentar"
     },
+    "discard": {
+      "title": "¿Salir sin registrar el pago?",
+      "description": "El pago todavía no está registrado.",
+      "keep": "Seguir editando",
+      "leave": "Salir"
+    },
     "drawer": {
       "label": "Efectivo en la caja ahora",
       "hint": "Lo usamos para revisar la caja al cierre.",
       "invalid": "Escribe el efectivo que hay en la caja. Usa 0 si está vacía.",
+      "unreadable": "Escribe el monto sin separador de miles, por ejemplo 1500.",
       "askManager": "Para cobrar en efectivo la caja tiene que estar abierta. Pide a un gerente que abra la caja.",
       "checkAgain": "Comprobar de nuevo",
       "stillClosed": "La caja sigue cerrada."

@@ -72,13 +72,19 @@ describe("createBusiness idempotency contract", () => {
       1,
       "/inside/businesses",
       request,
-      { headers: { "Idempotency-Key": options.idempotencyKey } },
+      {
+        headers: { "Idempotency-Key": options.idempotencyKey },
+        _skipErrorToast: true,
+      },
     );
     expect(axiosInstance.post).toHaveBeenNthCalledWith(
       2,
       "/inside/businesses",
       request,
-      { headers: { "Idempotency-Key": options.idempotencyKey } },
+      {
+        headers: { "Idempotency-Key": options.idempotencyKey },
+        _skipErrorToast: true,
+      },
     );
   });
 });

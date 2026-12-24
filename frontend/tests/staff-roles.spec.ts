@@ -172,7 +172,7 @@ test.describe.serial("staff dashboard fixes", () => {
       const page = await kitchenContext.newPage();
       await page.goto(`/business/${BUSINESS_ID}/dashboard?tab=overview`);
       await expect(
-        page.getByText(/Welcome to Kitchen Operations/).first(),
+        page.getByRole("heading", { level: 1, name: /^Welcome to/ }),
       ).toBeVisible({ timeout: 15_000 });
       // The Kitchen tab must be findable as a sidebar nav item regardless
       // of how many pending orders exist.

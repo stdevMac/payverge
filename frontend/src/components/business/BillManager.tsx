@@ -55,6 +55,8 @@ const BillDetailsModal = dynamic(
 // SSE-relevant change while open. "Show older" re-fetches the full history.
 const DEFAULT_BILL_HISTORY_LIMIT = 50;
 import { KitchenOrdersToggle } from "./KitchenOrdersToggle";
+import { afterBackToClose } from "./modals/useBackToClose";
+import { forgetOwnAction, noteOwnAction } from "@/lib/ownActions";
 import CloseBillModal from "./modals/CloseBillModal";
 import BillDisplayMode from "./BillDisplayMode";
 import SegmentedTabs from "./shared/SegmentedTabs";
@@ -515,55 +517,62 @@ export const BillManager: React.FC<BillManagerProps> = ({
   const currentTabTo = activeTab === "active" ? activeDateTo : historyDateTo;
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const url = new URL(window.location.href);
-    const params = url.searchParams;
+    let cancelled = false;
+    afterBackToClose(() => {
+      if (cancelled) return;
+      const url = new URL(window.location.href);
+      const params = url.searchParams;
 
-    // This effect reads the LIVE window.location, which router.push has already
-    // updated — so during the stale commit described above it can see deep-link
-    // params this component has not adopted yet. Deleting one here would erase
-    // the operator's link before it ever took effect (and leave no trace in the
-    // address bar that it carried anything), so only clear a value we have
-    // actually consumed.
-    if (activeTab === "history") {
-      params.set("billTab", "history");
-    } else if ((params.get("billTab") ?? "") === lastUrlBillTab) {
-      params.delete("billTab");
-    }
-    if (billPage > 1) {
-      params.set("billPage", String(billPage));
-    } else {
-      params.delete("billPage");
-    }
-    if (debouncedSearchQuery.trim()) {
-      params.set("billSearch", debouncedSearchQuery.trim());
-    } else {
-      params.delete("billSearch");
-    }
-    if (currentTabFrom) {
-      params.set("billFrom", currentTabFrom);
-    } else {
-      params.delete("billFrom");
-    }
-    if (currentTabTo) {
-      params.set("billTo", currentTabTo);
-    } else {
-      params.delete("billTo");
-    }
-    if (activeTab === "history" && historyStatusFilter !== "all") {
-      params.set("billStatus", historyStatusFilter);
-    } else {
-      params.delete("billStatus");
-    }
-    if (customerFilter) {
-      params.set("billCustomer", String(customerFilter));
-    } else if ((params.get("billCustomer") ?? "") === lastUrlBillCustomer) {
-      params.delete("billCustomer");
-    }
+      // This effect reads the LIVE window.location, which router.push has already
+      // updated — so during the stale commit described above it can see deep-link
+      // params this component has not adopted yet. Deleting one here would erase
+      // the operator's link before it ever took effect (and leave no trace in the
+      // address bar that it carried anything), so only clear a value we have
+      // actually consumed.
+      if (activeTab === "history") {
+        params.set("billTab", "history");
+      } else if ((params.get("billTab") ?? "") === lastUrlBillTab) {
+        params.delete("billTab");
+      }
+      if (billPage > 1) {
+        params.set("billPage", String(billPage));
+      } else {
+        params.delete("billPage");
+      }
+      if (debouncedSearchQuery.trim()) {
+        params.set("billSearch", debouncedSearchQuery.trim());
+      } else {
+        params.delete("billSearch");
+      }
+      if (currentTabFrom) {
+        params.set("billFrom", currentTabFrom);
+      } else {
+        params.delete("billFrom");
+      }
+      if (currentTabTo) {
+        params.set("billTo", currentTabTo);
+      } else {
+        params.delete("billTo");
+      }
+      if (activeTab === "history" && historyStatusFilter !== "all") {
+        params.set("billStatus", historyStatusFilter);
+      } else {
+        params.delete("billStatus");
+      }
+      if (customerFilter) {
+        params.set("billCustomer", String(customerFilter));
+      } else if ((params.get("billCustomer") ?? "") === lastUrlBillCustomer) {
+        params.delete("billCustomer");
+      }
 
-    const nextUrl = url.pathname + (params.toString() ? `?${params}` : "");
-    if (nextUrl !== window.location.pathname + window.location.search) {
-      router.replace(nextUrl, { scroll: false });
-    }
+      const nextUrl = url.pathname + (params.toString() ? `?${params}` : "");
+      if (nextUrl !== window.location.pathname + window.location.search) {
+        router.replace(nextUrl, { scroll: false });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [
     activeTab,
     billPage,
@@ -689,17 +698,20 @@ export const BillManager: React.FC<BillManagerProps> = ({
   }, [globalBills, viewMode, loadRecentCompleted]);
 
   // Strip one deep-link param from the URL while preserving every other query
-  // param (tab, billPage, filters, …).
+  // param (tab, billPage, filters, …). Runs after a closing dialog has left
+  // the browser history, which would bring the old address back.
   const clearSearchParam = React.useCallback(
     (name: string) => {
       if (typeof window === "undefined") return;
-      const url = new URL(window.location.href);
-      if (!url.searchParams.has(name)) return;
-      url.searchParams.delete(name);
-      const nextUrl =
-        url.pathname +
-        (url.searchParams.toString() ? `?${url.searchParams}` : "");
-      router.replace(nextUrl, { scroll: false });
+      afterBackToClose(() => {
+        const url = new URL(window.location.href);
+        if (!url.searchParams.has(name)) return;
+        url.searchParams.delete(name);
+        const nextUrl =
+          url.pathname +
+          (url.searchParams.toString() ? `?${url.searchParams}` : "");
+        router.replace(nextUrl, { scroll: false });
+      });
     },
     [router],
   );
@@ -888,6 +900,17 @@ export const BillManager: React.FC<BillManagerProps> = ({
     })();
   }, [globalBills, showBillDetails, selectedBill, refreshOpenBill]);
 
+  const handleRecordPayment = (billId: number) => {
+    setRecordPaymentBillId(billId);
+    void handleViewBill(billId);
+  };
+
+  // A payment request whose bill failed to load must not open the form here.
+  const handlePlainView = (billId: number) => {
+    setRecordPaymentBillId(null);
+    void handleViewBill(billId);
+  };
+
   // Opens confirmation modal instead of closing directly
   const handleCloseBill = (billId: number) => {
     setCloseBillConfirm(billId);
@@ -913,9 +936,11 @@ export const BillManager: React.FC<BillManagerProps> = ({
       "bill_order_approve",
     );
     setActionLoading(orderId);
+    noteOwnAction("approval", orderId);
     try {
       await onOrderStatusChange(orderId, "approved", "staff");
     } catch (error) {
+      forgetOwnAction("approval", orderId);
       console.error("Error approving order:", error);
       // The parent optimistically flips the status then rolls back + re-throws
       // "so callers can show UI feedback" — honor that contract with a toast.
@@ -1312,10 +1337,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
         initialTableId={deepLinkTableId}
         currency={billsCurrency}
         onViewBill={handleViewBill}
-        onRecordPayment={(billId) => {
-          setRecordPaymentBillId(billId);
-          void handleViewBill(billId);
-        }}
+        onRecordPayment={handleRecordPayment}
       />
 
       <CloseBillModal
@@ -1596,8 +1618,9 @@ export const BillManager: React.FC<BillManagerProps> = ({
                     isActive={true}
                     actionLoading={actionLoading}
                     loading={listFetching}
-                    onViewBill={handleViewBill}
+                    onViewBill={handlePlainView}
                     onCloseBill={handleCloseBill}
+                    onRecordPayment={handleRecordPayment}
                     onCreateBill={
                       canCreateBill ? () => setShowBillCreator(true) : undefined
                     }
@@ -1661,8 +1684,9 @@ export const BillManager: React.FC<BillManagerProps> = ({
                     isActive={false}
                     actionLoading={actionLoading}
                     loading={listFetching}
-                    onViewBill={handleViewBill}
+                    onViewBill={handlePlainView}
                     onCloseBill={handleCloseBill}
+                    onRecordPayment={handleRecordPayment}
                     onCreateBill={
                       canCreateBill ? () => setShowBillCreator(true) : undefined
                     }

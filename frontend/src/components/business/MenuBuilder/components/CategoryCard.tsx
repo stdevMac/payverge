@@ -118,6 +118,10 @@ export function CategoryCard({
               editLanguageName,
           );
 
+    // The one solid button of a menu that has categories but no dishes yet.
+    const isFirstDishNext =
+        originalCategoryIndex === 0 && menu.every(({ items }) => !items?.length);
+
     const categoryContent = (
         <section className="group/cat rounded-3xl border border-warm-200/80 bg-white/70 p-4 shadow-[0_18px_46px_rgba(46,42,37,0.055)] backdrop-blur-sm sm:p-5">
             <div className="pointer-events-none -mx-4 -mt-4 mb-4 h-px bg-white/90 sm:-mx-5 sm:-mt-5" />
@@ -166,7 +170,7 @@ export function CategoryCard({
                         }}
                         disabled={!canMutate}
                         title={mutateBlockedTitle}
-                        className="inline-flex h-11 [@media(hover:hover)_and_(pointer:fine)]:h-8 items-center gap-1 rounded-xl bg-brand px-3 text-xs font-semibold text-white shadow-sm shadow-brand/20 transition hover:-translate-y-px hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex h-11 [@media(hover:hover)_and_(pointer:fine)]:h-8 items-center gap-1 rounded-xl border border-warm-300 bg-white px-3 text-xs font-semibold text-ink-700 transition-colors hover:bg-warm-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         <Plus className="w-3.5 h-3.5" />
                         {tString("buttons.addItem")}
@@ -246,7 +250,11 @@ export function CategoryCard({
                         }}
                         disabled={!canMutate}
                         title={mutateBlockedTitle}
-                        className="inline-flex h-11 [@media(hover:hover)_and_(pointer:fine)]:h-9 items-center gap-1.5 rounded-xl bg-brand px-4 text-xs font-semibold text-white shadow-sm shadow-brand/20 transition hover:-translate-y-px hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50"
+                        className={`inline-flex h-11 [@media(hover:hover)_and_(pointer:fine)]:h-9 items-center gap-1.5 rounded-xl border px-4 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-50 ${
+                            isFirstDishNext
+                                ? "border-brand bg-brand text-white hover:bg-brand-dark"
+                                : "border-warm-300 bg-white text-ink-700 hover:bg-warm-100"
+                        }`}
                     >
                         <Plus className="w-3.5 h-3.5" />
                         {tString("buttons.addItem")}

@@ -82,10 +82,12 @@ import Toolbar from "./shared/Toolbar";
 import { EmptyState } from "@/components/ui/EmptyState";
 import {
   btnGhostIcon,
+  btnPrimary,
   btnPrimaryNextUI,
   btnSecondary,
   btnSecondaryNextUI,
 } from "@/components/ui/buttonStyles";
+import { afterBackToClose, useBackToClose } from "./modals/useBackToClose";
 import SpacesOverview from "./spaces/SpacesOverview";
 import type { CreateSpacePath } from "./spaces/CreateSpaceModal";
 import { billingCurrency } from "@/utils/billingCurrency";
@@ -260,7 +262,7 @@ function FirstServiceBanner({
           <p className="mt-1 text-xs text-ink-500">{tString("guestLiveNotice")}</p>
         ) : null}
       </div>
-      <div className="flex flex-wrap items-center gap-x-5">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
         {ordered ? (
           <Link
             href={billId ? `?tab=bills&billId=${billId}` : "?tab=bills"}
@@ -270,7 +272,8 @@ function FirstServiceBanner({
           </Link>
         ) : (
           <>
-            <button type="button" onClick={onPrint} className={link}>
+            <button type="button" onClick={onPrint} className={btnPrimary}>
+              <Printer className="h-4 w-4" aria-hidden />
               {tString("noOrdersBanner.printCta")}
             </button>
             {guestHref ? (
@@ -353,9 +356,11 @@ export default function TableManager({
     if (!params.has("tableId")) return;
     params.delete("tableId");
     const qs = params.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname || "", {
-      scroll: false,
-    });
+    afterBackToClose(() =>
+      router.replace(qs ? `${pathname}?${qs}` : pathname || "", {
+        scroll: false,
+      }),
+    );
   }, [pathname, router, searchParams]);
 
   const setTablesViewAndUrl = useCallback(
@@ -641,6 +646,11 @@ export default function TableManager({
     onClose: onApplyAllClose,
   } = useDisclosure();
 
+  // These open over the table's own dialog, so Back has to close them first.
+  useBackToClose(isCustomizeOpen && customizingTable !== null, onCustomizeClose);
+  useBackToClose(isDeleteOpen, onDeleteClose);
+  useBackToClose(isApplyAllOpen, onApplyAllClose);
+
   const loadTables = useCallback(async () => {
     try {
       setIsLoading(true);
@@ -793,7 +803,10 @@ export default function TableManager({
   useEffect(() => {
     if (!focusListRef.current || tables.length === 0) return;
     focusListRef.current = false;
-    listRef.current?.focus();
+    // Without a jump: the next step, printing the codes, is at the top.
+    listRef.current?.focus({ preventScroll: true });
+    const scroller = listRef.current?.closest("[data-dashboard-scroller]");
+    if (scroller) scroller.scrollTop = 0;
   }, [tables.length]);
 
   const handleCreateMany = async (names: string[]) => {
@@ -972,6 +985,10 @@ export default function TableManager({
     await runApplyToAll(customization);
   };
 
+  const showFirstService = rows.length > 0 && firstService.paid === false;
+  const hasOtherMainAction =
+    tables.length === 0 || (showFirstService && firstService.ordered === false);
+
   const isPhone = useMediaQuery("(max-width: 767px)");
   const hostTargets = useMemo(
     () =>
@@ -1044,10 +1061,11 @@ export default function TableManager({
             </Button>
             {tableCaps.canCreate && (
               <Button
-                // While the tab is empty, its question is the main action.
-                variant={tables.length === 0 ? "bordered" : "solid"}
+                // An empty tab and a venue without orders have another main
+                // action further down.
+                variant={hasOtherMainAction ? "bordered" : "solid"}
                 className={
-                  tables.length === 0 ? btnSecondaryNextUI : btnPrimaryNextUI
+                  hasOtherMainAction ? btnSecondaryNextUI : btnPrimaryNextUI
                 }
                 radius="full"
                 onPress={openCreate}
@@ -1227,7 +1245,7 @@ export default function TableManager({
       {/* PV-LIVE-20260720-009: open service calls (table + reason + ack/handle) */}
       <ServiceCallsQueue businessId={businessId} />
 
-      {rows.length > 0 && firstService.paid === false && (
+      {showFirstService && (
         <FirstServiceBanner
           ordered={firstService.ordered}
           billId={rows.find((row) => row.active_bill)?.active_bill?.id}
@@ -1279,7 +1297,7 @@ export default function TableManager({
             {/* Auto layout + min-width: table-fixed crushed NAME / CURRENT BILL
                 into one-letter columns at 1280 + sidebar. */}
             <table
-              className="w-full min-w-[72rem] text-sm"
+              className="w-full min-w-[44rem] text-sm xl:min-w-[58rem] 2xl:min-w-[72rem]"
               data-testid="tables-live-table"
             >
               <thead className="bg-warm-50 text-ink-500 text-xs uppercase tracking-wider">
@@ -1287,13 +1305,13 @@ export default function TableManager({
                   <th className="px-3 py-2 text-left min-w-[8rem] whitespace-nowrap">{tString("columns.name")}</th>
                   <th className="px-3 py-2 text-left w-16 whitespace-nowrap">{tString("columns.seats")}</th>
                   <th className="px-3 py-2 text-left w-36 whitespace-nowrap">{tString("columns.status")}</th>
-                  <th className="px-3 py-2 text-left w-20 whitespace-nowrap">{tString("columns.covers")}</th>
-                  <th className="px-3 py-2 text-left w-28 whitespace-nowrap">{tString("columns.server")}</th>
+                  <th className="hidden px-3 py-2 text-left w-20 whitespace-nowrap xl:table-cell">{tString("columns.covers")}</th>
+                  <th className="hidden px-3 py-2 text-left w-28 whitespace-nowrap xl:table-cell">{tString("columns.server")}</th>
                   <th className="px-3 py-2 text-left w-28 whitespace-nowrap">{tString("columns.seated")}</th>
                   <th className="px-3 py-2 text-left min-w-[9rem] whitespace-nowrap">{tString("columns.currentBill")}</th>
-                  <th className="px-3 py-2 text-left w-28 whitespace-nowrap">{tString("columns.lastSeen")}</th>
-                  <th className="px-3 py-2 text-left w-[9rem] whitespace-nowrap">{tString("columns.code")}</th>
-                  <th className="px-3 py-2 text-right w-40 whitespace-nowrap">
+                  <th className="hidden px-3 py-2 text-left w-28 whitespace-nowrap 2xl:table-cell">{tString("columns.lastSeen")}</th>
+                  <th className="hidden px-3 py-2 text-left w-[9rem] whitespace-nowrap 2xl:table-cell">{tString("columns.code")}</th>
+                  <th className="sticky right-0 bg-warm-50 px-3 py-2 text-right w-40 whitespace-nowrap">
                     <span className="sr-only">{tString("columns.actions")}</span>
                   </th>
                 </tr>

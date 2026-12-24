@@ -28,7 +28,10 @@ import GuestBillSplitPanel from "../splitting/GuestBillSplitPanel";
 import { SplittingAPI } from "@/api/splitting";
 import { requestAlternativePayment } from "@/api/alternativePayments";
 import { PaymentMethod, asMoneyString } from "@/types/alternativePayments";
-import { guestPaymentToastMessage } from "@/components/guest/guestPaymentToast";
+import {
+  guestPaymentToastMessage,
+  ORDER_CANCELLED_TOAST_ID,
+} from "@/components/guest/guestPaymentToast";
 import { resolveBillItemTranslatedName } from "@/components/guest/billItemTranslation";
 import { BillItemOptions } from "./BillItemOptions";
 import { useGuestTranslation } from "../../i18n/GuestTranslationProvider";
@@ -533,7 +536,9 @@ const GuestBill: React.FC<GuestBillProps> = ({
       try {
         await guestCancelOrder(tableCode, orderId);
         guestCancelledIdsRef.current.add(orderId);
-        toast.success(t("orders.cancelled"));
+        toast.success(t("orders.cancelled"), {
+          id: ORDER_CANCELLED_TOAST_ID,
+        });
         await loadPendingOrders();
       } catch (error: unknown) {
         // Always refresh: a 409 means kitchen state moved; the stale Pending
@@ -1288,9 +1293,10 @@ const GuestBill: React.FC<GuestBillProps> = ({
                         (item: OrderItem, itemIndex: number) => (
                           <li
                             key={`${order.id}-${itemIndex}`}
-                            className="flex items-start justify-between gap-3"
                           >
-                            <div className="min-w-0 flex-1">
+                            {/* No prices: the same dishes are priced in the bill
+                                itself, and twice reads as charged twice. */}
+                            <div>
                               <p className="text-sm font-medium text-ink-900">
                                 <span className="text-ink-500">
                                   {item.quantity} ×
@@ -1306,7 +1312,10 @@ const GuestBill: React.FC<GuestBillProps> = ({
                                 )}
                               </p>
                               <BillItemOptions
-                                options={item.options}
+                                options={item.options?.map(({ name }) => ({
+                                  name,
+                                  price_change: asDollars(0),
+                                }))}
                                 defaultCurrency={defaultCurrency}
                                 displayCurrency={displayCurrency}
                                 locale={moneyLocale}
@@ -1318,14 +1327,6 @@ const GuestBill: React.FC<GuestBillProps> = ({
                                 </p>
                               )}
                             </div>
-                            <span className="font-mono text-sm tabular-nums text-ink-500">
-                              <CurrencyPrice
-                                amount={item.subtotal}
-                                fromCurrency={defaultCurrency}
-                                displayCurrency={displayCurrency}
-                                locale={moneyLocale}
-                              />
-                            </span>
                           </li>
                         ),
                       )}

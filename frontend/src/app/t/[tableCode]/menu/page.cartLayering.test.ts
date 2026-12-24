@@ -54,9 +54,8 @@ describe("guest menu cart pointer layering", () => {
     expect(callWaiterSource).toMatch(
       /className="pointer-events-auto relative z-10/,
     );
-    expect(billSource).toMatch(
-      /pointer-events-none relative z-\[60\][\s\S]*?<CallWaiterButton/,
-    );
+    // The same on the bill, where it painted the card over the pay dialogs.
+    expect(billSource).not.toMatch(/z-\[[^\]]*\][^>]*>\s*<CallWaiterButton/);
   });
 
   it("clears guest chrome with --guest-nav-height instead of magic rem pads", () => {

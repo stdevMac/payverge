@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
+import { isOwnAction } from "@/lib/ownActions";
 import { BillCreator } from "../BillCreator";
 
 const mockCreateBill = jest.fn();
@@ -174,5 +175,27 @@ it("says the order went to the kitchen and links there", async () => {
     screen.getByRole("button", { name: "billCreator.success.viewInKitchen" }),
   );
   expect(onClose).toHaveBeenCalled();
-  expect(mockPush).toHaveBeenCalledWith("/business/1/dashboard?tab=kitchen");
+  expect(mockPush).toHaveBeenCalledWith("/business/1/dashboard?tab=kitchen&kitchenStatus=pending");
+});
+
+it("drops the empty order header and sends no made-up note", async () => {
+  seedHappyPath();
+  render(
+    <BillCreator
+      isOpen
+      onClose={jest.fn()}
+      businessId={1}
+      onBillCreated={jest.fn()}
+      initialTableId={1}
+    />,
+  );
+  fireEvent.click(await screen.findByText("Soup"));
+  fireEvent.click(await screen.findByText(/billCreator\.buttons\.createBill/));
+  expect(
+    await screen.findByText("billCreator.success.header"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("billCreator.header.subtitle")).toBeNull();
+  expect(screen.queryByText(/billCreator\.header\.itemsSelected/)).toBeNull();
+  expect(mockCreateOrder.mock.calls[0][1]).toMatchObject({ notes: "" });
+  expect(isOwnAction("bill", 77)).toBe(true);
 });

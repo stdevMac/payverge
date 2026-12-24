@@ -39,12 +39,14 @@ func TestImportExtractedMenu_RepeatingAKeyImportsOnce(t *testing.T) {
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
 		return w.Code, response
 	}
-	categoryCount := func() int {
+	// Importing "Mains" again adds its dishes to the same category.
+	dishCount := func() int {
 		_, categories, err := database.GetMenuByBusinessID(business.ID)
 		if err != nil {
 			return 0
 		}
-		return len(categories)
+		require.Len(t, categories, 1)
+		return len(categories[0].Items)
 	}
 
 	// "gold_dust" is dropped, so this asks for a confirmation first. That answer
@@ -53,27 +55,27 @@ func TestImportExtractedMenu_RepeatingAKeyImportsOnce(t *testing.T) {
 	status, response := post(`{`+dishes+`}`, "review-1")
 	require.Equal(t, http.StatusOK, status)
 	require.Equal(t, true, response["requires_confirmation"])
-	require.Zero(t, categoryCount())
+	require.Zero(t, dishCount())
 
 	confirmed := `{"confirm_sanitization":true,` + dishes + `}`
 	status, first := post(confirmed, "review-1")
 	require.Equal(t, http.StatusOK, status, first)
-	require.Equal(t, 1, categoryCount())
+	require.Equal(t, 1, dishCount())
 
 	status, again := post(confirmed, "review-1")
 	require.Equal(t, http.StatusOK, status, again)
 	require.Equal(t, first, again)
-	require.Equal(t, 1, categoryCount())
+	require.Equal(t, 1, dishCount())
 
 	status, response = post(strings.Replace(confirmed, "Soup", "Stew", 1), "review-1")
 	require.Equal(t, http.StatusConflict, status)
 	require.Equal(t, ErrCodeMenuAlreadyImported, response["code"])
-	require.Equal(t, 1, categoryCount())
+	require.Equal(t, 1, dishCount())
 
 	status, _ = post(confirmed, strings.Repeat("k", database.MaxMenuImportKeyLen+1))
 	require.Equal(t, http.StatusBadRequest, status)
 
 	status, _ = post(confirmed, "")
 	require.Equal(t, http.StatusOK, status, "a client without a key still imports")
-	require.Equal(t, 2, categoryCount())
+	require.Equal(t, 2, dishCount())
 }

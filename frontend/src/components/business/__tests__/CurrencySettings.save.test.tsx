@@ -95,6 +95,26 @@ describe("CurrencySettings load and save", () => {
     );
   });
 
+  it("saves only the time setting that was edited", async () => {
+    // No service_day_start_minute in the answer: the form cannot know it.
+    const ref = React.createRef<CurrencySettingsHandle>();
+    render(<CurrencySettings ref={ref} businessId={1} />);
+    fireEvent.click(await screen.findByTestId("venue-timezone-select"));
+    fireEvent.click(await screen.findByRole("option", { name: "Bogotá" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("venue-timezone-select")).toHaveTextContent(
+        "Bogotá",
+      ),
+    );
+    await act(async () => {
+      await ref.current?.save();
+    });
+    expect(businessApi.updateBusiness).toHaveBeenCalledTimes(1);
+    expect(businessApi.updateBusiness).toHaveBeenCalledWith(1, {
+      timezone: "America/Bogota",
+    });
+  });
+
   it("still offers an unlisted zone after another one is picked and saved", async () => {
     getBusiness.mockResolvedValue({
       default_currency: "USD",

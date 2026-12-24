@@ -597,6 +597,14 @@ func (s *Service) orderTableName(ctx context.Context, order database.Order) stri
 }
 
 func (s *Service) CreateKitchenReadyAlert(ctx context.Context, order database.Order) error {
+	metadata := map[string]any{
+		"order_id":     order.ID,
+		"order_number": order.OrderNumber,
+		"bill_id":      order.BillID,
+	}
+	if tableName := s.orderTableName(ctx, order); tableName != "" {
+		metadata["table_name"] = tableName
+	}
 	_, err := s.UpsertAlert(ctx, UpsertAlertInput{
 		BusinessID:   order.BusinessID,
 		AlertType:    database.OperationalAlertTypeKitchenOrderReady,
@@ -605,11 +613,7 @@ func (s *Service) CreateKitchenReadyAlert(ctx context.Context, order database.Or
 		Priority:     database.OperationalAlertPriorityUrgent,
 		Title:        fmt.Sprintf("Kitchen order #%s", order.OrderNumber),
 		Body:         fmt.Sprintf("Order #%s is ready for kitchen", order.OrderNumber),
-		Metadata: map[string]any{
-			"order_id":     order.ID,
-			"order_number": order.OrderNumber,
-			"bill_id":      order.BillID,
-		},
+		Metadata:     metadata,
 	})
 	return err
 }

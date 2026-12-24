@@ -88,6 +88,31 @@ function localeUsesDecimalComma(locale: string): boolean {
   }
 }
 
+/**
+ * An amount without its currency sign: "R$ 20", "MX$20", "20 €", "1500円".
+ * Full-width digits and separators, as Japanese keyboards type them, become
+ * plain ones. Letters without a sign stay, so the amount is refused.
+ */
+export function stripCurrencySign(raw: string): string {
+  return raw
+    .replace(/[\uFF0C\uFF0E\uFF10-\uFF19]/g, (char) =>
+      String.fromCharCode(char.charCodeAt(0) - 0xfee0),
+    )
+    .replace(/^(\s*-?\s*)\p{L}{1,3}(?=\p{Sc})/u, "$1")
+    .replace(/\p{Sc}/gu, "")
+    .replace(/[円圓元원]\s*$/, "")
+    .trim();
+}
+
+/** "US$20" or "u$20" where another currency is charged: not 20 pesos. */
+export function isForeignDollars(raw: string, currency: string): boolean {
+  return (
+    currency !== "" &&
+    !currency.startsWith("USD") &&
+    /^\s*-?\s*US?\$/i.test(raw)
+  );
+}
+
 /** "1.234.567" and the Indian "1,00,000"; the last group always has 3 digits. */
 function isGrouped(text: string, separator: string): boolean {
   const groups = text.split(separator);
@@ -115,7 +140,8 @@ function parseMoneyCore(
   currency: string,
   opts: ParseLocaleDecimalOptions,
 ): number | null {
-  const unsigned = raw.replace(/\p{Sc}/gu, "").trim();
+  if (isForeignDollars(raw, currency)) return null;
+  const unsigned = stripCurrencySign(raw);
   const negative = unsigned.startsWith("-");
   const body = (negative ? unsigned.slice(1).trim() : unsigned)
     .replace(/\s/g, " ")

@@ -19,7 +19,8 @@
       "country": {
         "label": "País",
         "placeholder": "Selecciona tu país",
-        "required": "Selecciona tu país. Define tu moneda y zona horaria."
+        "required": "Selecciona tu país. Define tu moneda y zona horaria.",
+        "noMatch": "No encontramos ese país. Revisa cómo está escrito."
       },
       "city": {
         "label": "Ciudad (opcional)",
@@ -41,6 +42,7 @@
       "edit": "Editar"
     },
     "localeHint": "Precios en {currency}, hora de {city}. Puedes cambiarlo en Configuración.",
+    "timeHint": "Hora de {city}. Puedes cambiarlo en Configuración.",
     "unsupportedCurrency": "Todavía no admitimos {localCurrency}, así que los precios estarán en dólares.",
     "businessTypes": {
       "restaurant": "Restaurante",

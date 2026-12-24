@@ -9,7 +9,7 @@
 import React from "react";
 import fs from "fs";
 import path from "path";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { CookieConsent } from "../CookieConsent";
 import { CookieConsentProvider } from "@/contexts/CookieConsentContext";
 
@@ -63,8 +63,28 @@ describe("CookieConsent guest chrome overlap (#947 / #863)", () => {
       screen.getByRole("link", { name: /Read our Privacy Policy/i }),
     ).toHaveAttribute("href", "/privacy-policy");
     const actions = screen.getByTestId("cookie-consent-actions");
-    expect(within(actions).getAllByRole("button")).toHaveLength(3);
+    expect(within(actions).getAllByRole("button")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /Customize/i })).toBeVisible();
   });
+
+  it("leaves no see-through strip between the table navigation and the banner", async () => {
+    renderBanner();
+    expect(await screen.findByRole("dialog")).toHaveClass("bg-warm-50");
+  });
+
+  it.each(["/dashboard", "/es/business/register", "/verify-email"])(
+    "lands compact on the short account page %s",
+    async (pathname) => {
+      mockPathname = pathname;
+      renderBanner();
+      await screen.findByText(/We value your privacy/i);
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("cookie-consent-description"),
+        ).toHaveTextContent(/^We use essential cookies and, if you agree/),
+      );
+    },
+  );
 
   it("lands compact on a locale-prefixed storefront so Pedir is not covered", async () => {
     mockPathname = "/es-ar/b/parrilla-quebracho-azul";

@@ -40,6 +40,7 @@ jest.mock("@/components/business/payments/MercadoPagoQRCharge", () => ({
 }));
 
 import { getTranslation } from "@/i18n/getTranslation";
+import { isOwnAction } from "@/lib/ownActions";
 import { PaymentMethod } from "@/types/alternativePayments";
 import { BillRecordPayment } from "../BillRecordPayment";
 
@@ -52,12 +53,16 @@ const drawerRequired = {
 const tString = (key: string) =>
   getTranslation(`billManager.${key}`, "en") as string;
 
-function renderPayment(remaining = 32.5, currency = "USD") {
+function renderPayment(
+  remaining = 32.5,
+  currency = "USD",
+  billStatus: React.ComponentProps<typeof BillRecordPayment>["billStatus"] = "open",
+) {
   render(
     <BillRecordPayment
       billId={5}
       billNumber="B-5"
-      billStatus="open"
+      billStatus={billStatus}
       currency={currency}
       remainingAmount={remaining}
       onPaymentRecorded={jest.fn()}
@@ -267,4 +272,120 @@ describe("a guest's cash request with the drawer closed", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
     expect(mockMarkPayment).toHaveBeenCalledTimes(2);
   });
+});
+
+it("says what is left when the amount is below the balance", async () => {
+  renderPayment();
+  await openForm();
+  expect(screen.getByTestId("record-payment-change")).toBeEmptyDOMElement();
+  typeCash("20");
+  expect(screen.getByTestId("record-payment-change")).toHaveTextContent(
+    "Still to pay: $12.50",
+  );
+});
+
+it("offers the amount meant by a thousands separator, as cash and as tip", async () => {
+  renderPayment(18300, "ARS");
+  await openForm();
+  typeCash("20.000");
+  fireEvent.click(submit());
+  expect(mockMarkPayment).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: /Did you mean/ }));
+  expect(screen.getByTestId("record-payment-change")).toHaveTextContent(
+    /Change: .*1,700/,
+  );
+  fireEvent.change(screen.getByLabelText("Tip (optional)"), {
+    target: { value: "1.500" },
+  });
+  await userEvent.click(screen.getByRole("button", { name: /Did you mean/ }));
+  fireEvent.click(submit());
+  await waitFor(() =>
+    expect(mockMarkPayment).toHaveBeenCalledWith(
+      undefined,
+      "18300.00",
+      PaymentMethod.CASH,
+      undefined,
+      expect.objectContaining({ tipAmount: "1500.00" }),
+    ),
+  );
+});
+
+it("asks before a typed amount is dropped, but not for an untouched form", async () => {
+  renderPayment();
+  await openForm();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Mark as received" })).toBeNull(),
+  );
+
+  await openForm();
+  typeCash("20");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(await screen.findByText("Leave without recording?")).toBeInTheDocument();
+  expect(screen.getByLabelText("Cash received")).toHaveValue("20");
+});
+
+it("marks the payment as this person's own only when it was recorded", async () => {
+  mockMarkPayment.mockResolvedValue({ success: false, message: "no" });
+  renderPayment();
+  await openForm();
+  fireEvent.click(submit());
+  await waitFor(() => expect(toast.error).toHaveBeenCalled());
+  await waitFor(() => expect(isOwnAction("payment", 5)).toBe(false));
+  mockMarkPayment.mockResolvedValue({ success: true });
+  await waitFor(() => expect(submit()).toBeEnabled());
+  fireEvent.click(submit());
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Mark as received" })).toBeNull(),
+  );
+  expect(isOwnAction("payment", 5)).toBe(true);
+});
+
+it("brings the drawer question into view after Confirm received", async () => {
+  const scroll = jest.fn();
+  Element.prototype.scrollIntoView = scroll;
+  mockPending = [
+    {
+      id: "17",
+      billId: "5",
+      participantName: "Jane",
+      participantAddress: "guest",
+      amount: "32500000",
+      paymentMethod: PaymentMethod.CASH,
+      timestamp: Date.now(),
+      status: "pending",
+    },
+  ];
+  mockGetCurrent.mockResolvedValue({ session: null });
+  mockMarkPayment.mockResolvedValue(drawerRequired);
+  renderPayment();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm received" }));
+  const float = await screen.findByLabelText("Cash in the drawer now");
+  await waitFor(() => expect(float).toHaveFocus());
+  expect(scroll).toHaveBeenCalled();
+
+  fireEvent.change(float, { target: { value: "1.500" } });
+  expect(screen.getByRole("button", { name: /Did you mean/ })).toBeVisible();
+  expect(
+    screen.getByText(/without a thousands separator, for example 1500\.$/),
+  ).toBeInTheDocument();
+});
+
+it("offers no Confirm received for a request left on a closed bill", () => {
+  mockPending = [
+    {
+      id: "17",
+      billId: "5",
+      participantName: "Jane",
+      participantAddress: "guest",
+      amount: "32500000",
+      paymentMethod: PaymentMethod.CASH,
+      timestamp: Date.now(),
+      status: "pending",
+    },
+  ];
+  renderPayment(0, "USD", "closed");
+  expect(screen.getByText("Jane")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Confirm received" })).toBeNull();
+  expect(screen.queryByText("Awaiting staff")).toBeNull();
 });

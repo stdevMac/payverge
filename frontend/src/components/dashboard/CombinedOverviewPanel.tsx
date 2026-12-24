@@ -118,7 +118,7 @@ export function CombinedOverviewPanel({
                     ariaLabel={t("overview.panel.trendTitle")}
                     emptyLabel={
                       showTodayEmpty
-                        ? t("overview.noActivityToday")
+                        ? t("overview.noActivityPeriod")
                         : t("overview.panel.noData")
                     }
                     locale={locale}

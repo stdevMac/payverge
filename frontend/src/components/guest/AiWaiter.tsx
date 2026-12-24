@@ -1037,10 +1037,12 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
                 )
               : null}
             {/* Floating button, clear of the dock that publishes
-                --guest-nav-height and of the home indicator. */}
+                --guest-nav-height and of the home indicator. Hidden while the
+                cookie banner is open: lifted above it, the button covers the
+                page's own actions. */}
             {floating ? (
             <div
-                className="fixed end-6 z-40 bottom-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom)+0.75rem)]"
+                className="fixed end-6 z-40 [[data-cookie-banner]_&]:hidden bottom-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom)+0.75rem)]"
             >
                 <AnimatePresence>
                     {nudgeVisible && !isOpen ? (
@@ -1262,7 +1264,7 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
                                   size="sm"
                                   variant="flat"
                                   radius="full"
-                                  className="h-8 border border-warm-200 bg-white text-[11px] text-ink-600 hover:bg-warm-50"
+                                  className="h-auto min-h-11 max-w-full whitespace-normal border border-warm-200 bg-white py-1.5 text-start text-xs text-ink-600 hover:bg-warm-50"
                                   onPress={() => {
                                     if (vegetarianDishes) {
                                       appendLocalTurn(

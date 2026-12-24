@@ -990,7 +990,6 @@
     "roleSpecific": {
       "kitchen": {
         "welcome": {
-          "title": "Welcome to Kitchen Operations",
           "subtitle": "Manage orders, track preparation status, and coordinate kitchen operations."
         },
         "stats": {
@@ -999,13 +998,11 @@
       },
       "host": {
         "welcome": {
-          "title": "Welcome to Host Dashboard",
           "subtitle": "Manage table seating, guest relations, and front-of-house operations."
         }
       },
       "server": {
         "welcome": {
-          "title": "Welcome to Service Dashboard",
           "subtitle": "Handle orders, manage tables, and provide excellent customer service."
         },
         "tablesLabel": "Your floor",
@@ -1014,7 +1011,6 @@
       },
       "manager": {
         "welcome": {
-          "title": "Welcome to Management Dashboard",
           "subtitle": "Oversee operations, manage staff, and monitor business performance."
         }
       }
@@ -2282,7 +2278,6 @@
         "optionsLabel": "Options:",
         "itemNamePlaceholder": "Enter item name",
         "itemDescriptionPlaceholder": "Enter item description",
-        "itemPricePlaceholder": "Enter price",
         "addAllergen": "Add allergen",
         "addDietaryTag": "Add dietary tag",
         "addOption": "Add option",
@@ -3016,7 +3011,7 @@
       "roles": {
         "manager": {
           "label": "Manager",
-          "description": "Runs day-to-day: menu, tables, bills, schedule, and team chat — no financial settings"
+          "description": "Runs the day to day: menu, tables, bills, schedule and team chat. Also settings, taxes and payment apps, but not payroll or payout wallets."
         },
         "server": {
           "label": "Server",
@@ -3136,7 +3131,7 @@
           "kitchen": "Can view orders and mark items as ready. Limited access to kitchen operations.",
           "host": "Can manage table seating and view basic information. Access to front-of-house operations.",
           "server": "Can take orders, manage bills, and handle customer service. Full service operations.",
-          "manager": "Full access to business operations including menu, staff, and analytics. Cannot access financial settings."
+          "manager": "Runs the restaurant: menu, team, analytics, settings, taxes and payment apps. Cannot change payroll or payout wallets."
         },
         "labels": {
           "currentRole": "Current Role:"
@@ -3321,8 +3316,6 @@
       "order": {
         "itemsToPrepare_one": "{count} item to prepare",
         "itemsToPrepare_other": "{count} items to prepare",
-        "moreItems_one": "+{count} more item",
-        "moreItems_other": "+{count} more items",
         "notes": "Order notes",
         "billPrefix": "Bill #{billId}",
         "viewBillAria": "View bill #{billId}",
@@ -3509,7 +3502,7 @@
       "nextReservation": "Reserved {time}",
       "openBillTitle": "Open bill",
       "openBillAria": "Open bill for {name}",
-      "inKitchenLeftover": "In kitchen · leftover",
+      "inKitchenLeftover": "No open bill · food in kitchen",
       "inKitchenLeftoverAria": "Open kitchen tickets for {name}",
       "billItemsOne": "{count} item",
       "billItemsOther": "{count} items",
@@ -3944,7 +3937,8 @@
         "error": "Needs review",
         "configured": "Configured",
         "ready": "Ready to turn on",
-        "waitlist": "Planned"
+        "waitlist": "Planned",
+        "notSetUp": "Needs setup"
       },
       "cardRailCallout": {
         "description": "Cash works today. Turn on {name} to take cards.",
@@ -4328,7 +4322,7 @@
         "usdcPayment": {
           "configuration": "Configuration",
           "enablePayments": "Accept USDC at checkout",
-          "enablePaymentsDesc": "Optional crypto rail — guests can pay with USDC if you turn this on",
+          "enablePaymentsDesc": "Optional: guests can pay with USDC if you turn this on",
           "showRecommended": "Highlight at checkout",
           "showRecommendedDesc": "Show USDC as a recommended payment method (off by default)",
           "features": {
@@ -4422,6 +4416,7 @@
         "fail": "Connection failed. Please check your credentials.",
         "error": "Couldn't reach the payment provider. Please try again."
       },
+      "howToTurnOn": "How to turn it on",
       "cardsNotOffered": "Card payments are not switched on for this server. You can take cash."
     }
   },

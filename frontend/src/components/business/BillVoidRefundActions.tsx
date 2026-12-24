@@ -25,6 +25,7 @@ import {
   voidBill,
 } from "@/api/bills";
 import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import { useWithManagerPin } from "@/components/business/managerPin/ManagerPinProvider";
 import { CryptoRefundPanel } from "@/components/business/CryptoRefundPanel";
 import { useBillCapabilities } from "@/hooks/useBillCapabilities";
@@ -172,6 +173,12 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
   const [refundReason, setRefundReason] = useState("");
   const [refundPaymentId, setRefundPaymentId] = useState<string>("");
   const [refundSubmitting, setRefundSubmitting] = useState(false);
+  useBackToClose(voidOpen, () => {
+    if (!voidSubmitting) setVoidOpen(false);
+  });
+  useBackToClose(refundOpen, () => {
+    if (!refundSubmitting) setRefundOpen(false);
+  });
 
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditEntries, setAuditEntries] = useState<BillAuditEntry[]>([]);
