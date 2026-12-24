@@ -225,6 +225,7 @@ function renderWidget() {
   return render(
     <OpsAssistantWidget
       businessId={7}
+      viewerKey="user:1"
       activeTab="overview"
       dock="content"
     />,
@@ -323,6 +324,7 @@ describe("OpsAssistantWidget", () => {
     view.rerender(
       <OpsAssistantWidget
         businessId={7}
+        viewerKey="user:1"
         activeTab="overview"
         dock="content"
       />,
@@ -646,6 +648,7 @@ describe("OpsAssistantWidget", () => {
     view.rerender(
       <OpsAssistantWidget
         businessId={8}
+        viewerKey="user:1"
         activeTab="overview"
         dock="content"
       />,
@@ -672,6 +675,35 @@ describe("OpsAssistantWidget", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("starts empty when someone else signs in on the same tab", async () => {
+    const api = jest.requireMock("@/api/opsAssistant") as {
+      readOpsSession: jest.Mock;
+      listOpsThreadMessages: jest.Mock;
+    };
+    api.readOpsSession.mockImplementation((_id: number, viewer: string) =>
+      viewer === "user:1" ? { threadId: 55 } : null,
+    );
+    api.listOpsThreadMessages.mockResolvedValue({
+      messages: [{ id: 1, role: "user", content: "Owner question" }],
+    });
+
+    const view = renderWidget();
+    fireEvent.click(screen.getByRole("button", { name: "fabLabel" }));
+    expect(await screen.findByText("Owner question")).toBeInTheDocument();
+
+    view.rerender(
+      <OpsAssistantWidget
+        businessId={7}
+        viewerKey="staff:9"
+        activeTab="overview"
+        dock="content"
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("Owner question")).not.toBeInTheDocument(),
+    );
+  });
+
   it("drops an in-flight ask and clears its transient state when the business changes", async () => {
     const ask = deferred<Awaited<ReturnType<typeof askOpsAssistant>>>();
     mockAskOpsAssistant.mockReturnValueOnce(ask.promise);
@@ -683,6 +715,7 @@ describe("OpsAssistantWidget", () => {
     view.rerender(
       <OpsAssistantWidget
         businessId={8}
+        viewerKey="user:1"
         activeTab="overview"
         dock="content"
       />,
@@ -735,6 +768,7 @@ describe("OpsAssistantWidget", () => {
     view.rerender(
       <OpsAssistantWidget
         businessId={8}
+        viewerKey="user:1"
         activeTab="overview"
         dock="content"
       />,
@@ -763,6 +797,7 @@ describe("OpsAssistantWidget", () => {
     render(
       <OpsAssistantWidget
         businessId={7}
+        viewerKey="user:1"
         activeTab="overview"
         dock="content"
         hideFab
@@ -778,6 +813,7 @@ describe("OpsAssistantWidget", () => {
     render(
       <OpsAssistantWidget
         businessId={7}
+        viewerKey="user:1"
         activeTab="overview"
         openSignal={1}
         dock="content"
@@ -804,6 +840,7 @@ describe("OpsAssistantWidget", () => {
     const view = render(
       <OpsAssistantWidget
         businessId={7}
+        viewerKey="user:1"
         activeTab="overview"
         openSignal={1}
         dock="content"
@@ -820,6 +857,7 @@ describe("OpsAssistantWidget", () => {
     view.rerender(
       <OpsAssistantWidget
         businessId={7}
+        viewerKey="user:1"
         activeTab="overview"
         openSignal={1}
         dock="content"
@@ -857,6 +895,7 @@ describe("OpsAssistantWidget", () => {
     view.rerender(
       <OpsAssistantWidget
         businessId={7}
+        viewerKey="user:1"
         activeTab="overview"
         dock="content"
       />,
@@ -1084,7 +1123,7 @@ describe("OpsAssistantWidget", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "newConversation" }));
-    expect(api.writeOpsSession).toHaveBeenCalledWith(7, undefined);
+    expect(api.writeOpsSession).toHaveBeenCalledWith(7, "user:1", undefined);
     expect(screen.queryByText("Answer.")).not.toBeInTheDocument();
   });
 
@@ -1129,7 +1168,12 @@ describe("OpsAssistantWidget", () => {
     });
 
     view.rerender(
-      <OpsAssistantWidget businessId={7} activeTab="menu" dock="content" />,
+      <OpsAssistantWidget
+        businessId={7}
+        viewerKey="user:1"
+        activeTab="menu"
+        dock="content"
+      />,
     );
     await act(async () => {
       ask.resolve({
@@ -1150,13 +1194,14 @@ describe("OpsAssistantWidget", () => {
     expect(screen.getByPlaceholderText("placeholder")).toHaveValue(
       "next draft",
     );
-    expect(api.writeOpsSession).toHaveBeenCalledWith(7, 12);
+    expect(api.writeOpsSession).toHaveBeenCalledWith(7, "user:1", 12);
   });
 
   it("offers feedback only to staff who may submit it", async () => {
     const staffWidget = (
       <OpsAssistantWidget
         businessId={7}
+        viewerKey="user:1"
         activeTab="overview"
         dock="content"
         isStaffUser
@@ -1174,6 +1219,7 @@ describe("OpsAssistantWidget", () => {
     view.rerender(
       <OpsAssistantWidget
         businessId={7}
+        viewerKey="user:1"
         activeTab="menu"
         dock="content"
         isStaffUser

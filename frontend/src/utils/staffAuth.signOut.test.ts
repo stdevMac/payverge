@@ -62,3 +62,10 @@ it("signs out when no service worker is registered", async () => {
   setServiceWorker({ getRegistration: async () => undefined });
   await expect(clearStaffSession()).resolves.toBeUndefined();
 });
+
+it("forgets the assistant conversation of whoever signed out", async () => {
+  sessionStorage.setItem("payverge_ops_session_7_staff:9", '{"threadId":1}');
+  sessionStorage.setItem("payverge_director_handoff_7", '{"prompt":"x"}');
+  await clearStaffSession();
+  expect(sessionStorage).toHaveLength(0);
+});

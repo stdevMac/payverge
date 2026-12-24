@@ -1,3 +1,7 @@
+import {
+  DIRECTOR_HANDOFF_PREFIX,
+  OPS_SESSION_PREFIX,
+} from "@/utils/assistantSession";
 import { axiosInstance } from "./tools/instance";
 import type {
   ChatAction,
@@ -233,17 +237,21 @@ export async function submitOpsFeedback(
   return data;
 }
 
-/** Stable tab-scoped session key for resumable Ops conversations. */
-function opsSessionKey(businessId: number) {
-  return `payverge_ops_session_${businessId}`;
+/**
+ * Tab-scoped key for resumable Ops conversations. `viewerKey` names the
+ * signed-in person, so the next one on a shared device starts fresh.
+ */
+function opsSessionKey(businessId: number, viewerKey: string) {
+  return `${OPS_SESSION_PREFIX}${businessId}_${viewerKey}`;
 }
 
 export function readOpsSession(
   businessId: number,
+  viewerKey: string | null,
 ): { threadId?: number } | null {
-  if (typeof window === "undefined") return null;
+  if (typeof window === "undefined" || !viewerKey) return null;
   try {
-    const raw = sessionStorage.getItem(opsSessionKey(businessId));
+    const raw = sessionStorage.getItem(opsSessionKey(businessId, viewerKey));
     return raw ? (JSON.parse(raw) as { threadId?: number }) : null;
   } catch {
     return null;
@@ -252,15 +260,16 @@ export function readOpsSession(
 
 export function writeOpsSession(
   businessId: number,
+  viewerKey: string | null,
   threadId: number | undefined,
 ) {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || !viewerKey) return;
   if (!threadId) {
-    sessionStorage.removeItem(opsSessionKey(businessId));
+    sessionStorage.removeItem(opsSessionKey(businessId, viewerKey));
     return;
   }
   sessionStorage.setItem(
-    opsSessionKey(businessId),
+    opsSessionKey(businessId, viewerKey),
     JSON.stringify({ threadId }),
   );
 }
@@ -270,7 +279,7 @@ export function newClientRequestId(): string {
 }
 
 function directorHandoffKey(businessId: number) {
-  return `payverge_director_handoff_${businessId}`;
+  return `${DIRECTOR_HANDOFF_PREFIX}${businessId}`;
 }
 
 export function writeDirectorHandoff(businessId: number, prompt: string) {

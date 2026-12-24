@@ -435,9 +435,16 @@ export default function BusinessDashboardPage({
     isWeb3User,
     isStaffUser,
     isOAuthUser,
-    oauthData: _oauthData,
+    oauthData,
+    walletAddress,
     staffData,
   } = useAuth();
+  // Who is signed in, for what this tab remembers per person.
+  const viewerKey = staffData
+    ? `staff:${staffData.id}`
+    : oauthData
+      ? `user:${oauthData.userId}`
+      : walletAddress && `wallet:${walletAddress.toLowerCase()}`;
 
   // Analytics tracking
   usePageTracking();
@@ -2019,6 +2026,7 @@ export default function BusinessDashboardPage({
                 isConnected={isConnected}
                 allowedTabs={allowedTabs}
                 isStaffUser={isStaffUser}
+                viewerKey={viewerKey}
                 staffData={staffData}
                 globalOrders={globalOrders}
                 globalOrdersLoaded={globalOrdersLoaded}

@@ -4,6 +4,7 @@ import {
   resolveStaffTabs,
   type StaffTabResolveOpts,
 } from "@/constants/staffTabAccess";
+import { clearAssistantSessions } from "@/utils/assistantSession";
 import { apiCache } from "@/utils/cache";
 import { releasePushSubscription } from "@/utils/releasePushSubscription";
 
@@ -54,6 +55,7 @@ export const clearStaffSession = async (): Promise<void> => {
   await released;
   clearStaffData();
   apiCache.endSession();
+  clearAssistantSessions();
 };
 
 /**

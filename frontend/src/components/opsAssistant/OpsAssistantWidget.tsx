@@ -80,6 +80,8 @@ const statusLabelKeys: Record<AssistantResponse["status"], string> = {
 
 interface OpsAssistantWidgetProps {
   businessId: number;
+  /** Names the signed-in person; a change drops the previous conversation. */
+  viewerKey: string | null;
   activeTab: string;
   isStaffUser?: boolean;
   openSignal?: number;
@@ -91,6 +93,7 @@ interface OpsAssistantWidgetProps {
 
 export default function OpsAssistantWidget({
   businessId,
+  viewerKey,
   activeTab,
   isStaffUser,
   openSignal = 0,
@@ -206,7 +209,7 @@ export default function OpsAssistantWidget({
     let current = true;
     const generation = requestGenerationRef.current + 1;
     requestGenerationRef.current = generation;
-    const saved = readOpsSession(businessId);
+    const saved = readOpsSession(businessId, viewerKey);
     setInput("");
     setLoading(false);
     setFailedMessage(null);
@@ -258,7 +261,7 @@ export default function OpsAssistantWidget({
             }),
           );
         }
-        writeOpsSession(businessId, undefined);
+        writeOpsSession(businessId, viewerKey, undefined);
         setThreadId(undefined);
       });
     return () => {
@@ -269,7 +272,7 @@ export default function OpsAssistantWidget({
     };
     // Not keyed on the dashboard tab: a tab change must keep the draft, the
     // conversation and an answer still on its way.
-  }, [businessId]);
+  }, [businessId, viewerKey]);
 
   useEffect(() => {
     // Restore focus to the launcher when the panel closes.
@@ -322,7 +325,7 @@ export default function OpsAssistantWidget({
         });
         if (requestGenerationRef.current !== generation) return;
         setThreadId(res.thread.id);
-        writeOpsSession(businessId, res.thread.id);
+        writeOpsSession(businessId, viewerKey, res.thread.id);
         setLastAssistantMessageId(res.assistant_message?.id);
         setPendingRequestId(null);
         setMessages((m) => [
@@ -354,7 +357,7 @@ export default function OpsAssistantWidget({
         }
       }
     },
-    [activeTab, businessId, locale, threadId],
+    [activeTab, businessId, locale, threadId, viewerKey],
   );
 
   const sendMessage = useCallback(
@@ -387,9 +390,9 @@ export default function OpsAssistantWidget({
     setPendingRequestId(null);
     setLastAssistantMessageId(undefined);
     setLoading(false);
-    writeOpsSession(businessId, undefined);
+    writeOpsSession(businessId, viewerKey, undefined);
     trackEvent("ops_assistant_new_conversation", {});
-  }, [businessId]);
+  }, [businessId, viewerKey]);
 
   const onFeedback = useCallback(
     async (vote: "up" | "down") => {
