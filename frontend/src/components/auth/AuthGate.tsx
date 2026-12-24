@@ -31,7 +31,7 @@ export function shouldWallSessionError({
   return true;
 }
 
-function readSessionHint(): boolean {
+export function readSessionHint(): boolean {
   if (typeof window === "undefined") return false;
   try {
     return window.localStorage.getItem(SESSION_HINT_KEY) === "1";

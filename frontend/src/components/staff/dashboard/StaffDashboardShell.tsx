@@ -10,6 +10,7 @@ import React, {
 import { useRouter, useSearchParams } from "next/navigation";
 import { Spinner } from "@nextui-org/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { readSessionHint } from "@/components/auth/AuthGate";
 import { useAuth } from "@/providers/HybridAuthProvider";
 import {
   useSimpleLocale,
@@ -54,7 +55,8 @@ import DashboardPwaRecorder from "@/components/pwa/DashboardPwaRecorder";
 export default function StaffDashboardShell() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { isInitialized, isLoading, isStaffUser, staffData } = useAuth();
+  const { isInitialized, isLoading, isStaffUser, sessionInfoError, staffData } =
+    useAuth();
   const { locale } = useSimpleLocale();
   const pwaInstall = usePwaInstall();
   const [installPending, setInstallPending] = useState(false);
@@ -263,11 +265,13 @@ export default function StaffDashboardShell() {
   );
 
   // Auth guard: once auth has resolved, a non-staff visitor is bounced to login.
+  // While an unclear session check is being retried, wait on this page.
   useEffect(() => {
+    if (sessionInfoError && readSessionHint()) return;
     if (isInitialized && !isLoading && !isStaffUser) {
       router.replace("/staff/login");
     }
-  }, [isInitialized, isLoading, isStaffUser, router]);
+  }, [isInitialized, isLoading, isStaffUser, sessionInfoError, router]);
 
   const roleName = useMemo(() => {
     if (!staffData) return "";

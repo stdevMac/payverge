@@ -91,6 +91,29 @@ describe("admin layout (client gate)", () => {
     expect(mockReplace).toHaveBeenCalledWith("/dashboard");
   });
 
+  it("waits on the page while an unclear session check is retried", () => {
+    localStorage.setItem("payverge_had_session", "1");
+    mockUseAuth.mockReturnValue({
+      isInitialized: true,
+      isLoading: false,
+      sessionInfoError: true,
+      oauthData: null,
+      staffData: null,
+    });
+    mockUseUserStore.mockReturnValue({ user: null });
+
+    render(
+      <AdminLayoutClient>
+        <div>admin page</div>
+      </AdminLayoutClient>,
+    );
+    localStorage.clear();
+
+    expect(screen.getByRole("status")).toBeTruthy();
+    expect(screen.queryByText("admin page")).toBeNull();
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
   it("renders admin chrome for admin sessions", () => {
     mockUseAuth.mockReturnValue({
       isInitialized: true,

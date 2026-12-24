@@ -755,6 +755,7 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
     clearAuthSource();
     apiCache.setFingerprint(null);
     clearAssistantSessions();
+    setSessionInfoError(false);
     setIsInitialized(true);
   }, [clearAuthSource, clearUser, updateStaffData]);
 
@@ -944,6 +945,8 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
           refreshCleanupRef.current?.();
           refreshCleanupRef.current = null;
           setIsSessionExpired(false);
+          // A definite answer, also after an earlier unclear one: sign in again.
+          setSessionInfoError(false);
           setIsInitialized(true);
           setIsLoading(false);
           return;
