@@ -402,7 +402,7 @@ var sendAdminNewSignupEmailHook = services.SendAdminNewSignupEmailForBusiness
 
 // Business update request
 type UpdateBusinessRequest struct {
-	Name string `json:"name"`
+	Name *string `json:"name"`
 	// A blank logo or wallet leaves the stored value; the Clear flags empty it.
 	Logo             *string                   `json:"logo"`
 	Address          *database.BusinessAddress `json:"address"`
@@ -971,6 +971,12 @@ func UpdateBusiness(c *gin.Context) {
 		return
 	}
 
+	// Blank, not absent: the owner emptied the field.
+	if req.Name != nil && strings.TrimSpace(*req.Name) == "" {
+		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "The business name cannot be empty")
+		return
+	}
+
 	if !req.foldClearFlags() {
 		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "A field cannot be set and cleared in the same request")
 		return
@@ -1003,8 +1009,8 @@ func UpdateBusiness(c *gin.Context) {
 	}
 
 	// Update business fields
-	if req.Name != "" {
-		business.Name = req.Name
+	if req.Name != nil {
+		business.Name = strings.TrimSpace(*req.Name)
 	}
 	if req.Logo != nil {
 		business.Logo = *req.Logo

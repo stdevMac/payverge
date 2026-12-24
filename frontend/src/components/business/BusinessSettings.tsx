@@ -343,7 +343,7 @@ export default function BusinessSettings({
               service_inclusive: profile.service_inclusive,
             }
           : {
-              name: profile.name,
+              name: profile.name.trim(),
               ...clearableBusinessField(
                 "logo",
                 profile.logo,
@@ -488,6 +488,15 @@ export default function BusinessSettings({
 
   const handleSave = async () => {
     const section = activeTab === "payments" ? "payments" : "profile";
+
+    if (section === "profile" && !profile.name.trim()) {
+      showError(
+        tString("messages.updateFailedTitle"),
+        tString("profile.businessNameRequired"),
+        6000,
+      );
+      return;
+    }
 
     // H3/M17: never persist invalid payment settings when saving payments.
     if (section === "payments" && !paymentValid) {
@@ -767,6 +776,8 @@ function BusinessProfileTab({
           value={profile.name}
           onValueChange={(value) => handleInputChange("name", value)}
           isRequired
+          isInvalid={!profile.name.trim()}
+          errorMessage={tString("profile.businessNameRequired")}
           variant="bordered"
         />
 

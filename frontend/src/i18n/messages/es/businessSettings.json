@@ -61,6 +61,7 @@
     "operatingHoursSavedDescription": "Horarios de operación guardados correctamente.",
     "businessName": "Nombre del Negocio",
     "businessNamePlaceholder": "Ingresa el nombre de tu negocio",
+    "businessNameRequired": "El nombre del negocio es obligatorio.",
     "phoneNumber": "Número de Teléfono",
     "phonePlaceholder": "+1 (555) 123-4567",
     "websiteUrl": "URL del Sitio Web",

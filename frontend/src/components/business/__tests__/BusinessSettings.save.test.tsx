@@ -130,6 +130,17 @@ beforeEach(() => {
 });
 
 describe("BusinessSettings saves", () => {
+  it("does not save an empty business name", async () => {
+    render(<BusinessSettings businessId={1} />);
+    fireEvent.change(await screen.findByDisplayValue("Demo"), {
+      target: { value: "  " },
+    });
+    expect(screen.getByText("Enter the business name.")).toBeInTheDocument();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(mockShowError).toHaveBeenCalled());
+    expect(updateBusiness).not.toHaveBeenCalled();
+  });
+
   it("keeps the other sub-tab's edits unsaved after a save", async () => {
     render(<BusinessSettings businessId={1} />);
     fireEvent.change(await screen.findByDisplayValue("Demo"), {

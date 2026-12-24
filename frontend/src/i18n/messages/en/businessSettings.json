@@ -61,6 +61,7 @@
     "operatingHoursSavedDescription": "Operating hours saved successfully.",
     "businessName": "Business Name",
     "businessNamePlaceholder": "Enter your business name",
+    "businessNameRequired": "Enter the business name.",
     "phoneNumber": "Phone Number",
     "phonePlaceholder": "+1 (555) 123-4567",
     "websiteUrl": "Website URL",
