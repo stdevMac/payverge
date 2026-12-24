@@ -321,11 +321,12 @@ func resolveQuoteSecret() []byte {
 }
 
 // defaultMaxPaymentAmountCents is the global sanity ceiling on a single payment:
-// $1,000,000 expressed in integer cents. Settlement amounts are the
+// 1,000,000,000 in the venue's currency, expressed in integer cents (about
+// USD 60,000 in rupiah, so a large bill passes in every currency). Settlement amounts are the
 // integer-cents unit contract (DB stores int64 cents; see models_json.go).
 // A caller that mistakenly sends dollars-as-int would 100x-overstate the
 // amount; this ceiling turns that silent corruption into a hard rejection.
-const defaultMaxPaymentAmountCents int64 = 100_000_000
+const defaultMaxPaymentAmountCents int64 = 100_000_000_000
 
 // resolveMaxPaymentAmountCents reads MAX_PAYMENT_AMOUNT_CENTS once. A missing,
 // blank, non-numeric, or non-positive value falls back to the default so a
@@ -1623,11 +1624,14 @@ func normalizeContextUint(value interface{}) (uint, bool) {
 	return 0, false
 }
 
-// CryptoPaymentRequest represents a crypto payment request
+// CryptoPaymentRequest represents a crypto payment request. Amounts are in the
+// venue's currency, so the lte caps here and on the quote only keep cents and
+// USDC micro-units inside int64 (a dinner costs millions of rupiah). The real
+// limits are the balance left on the bill and guardCryptoTip, at quote time.
 type CryptoPaymentRequest struct {
 	TransactionHash   string  `json:"transaction_hash" binding:"required"`
-	AmountPaid        float64 `json:"amount_paid" binding:"required,gt=0,lte=1000000"`
-	TipAmount         float64 `json:"tip_amount" binding:"gte=0,lte=100000"`
+	AmountPaid        float64 `json:"amount_paid" binding:"required,gt=0,lte=100000000000"`
+	TipAmount         float64 `json:"tip_amount" binding:"gte=0,lte=100000000000"`
 	PaymentMethod     string  `json:"payment_method" binding:"required"`
 	BlockchainNetwork string  `json:"blockchain_network"`
 	QuoteToken        string  `json:"quote_token" binding:"required"`
@@ -1663,8 +1667,8 @@ func (h *PaymentHandler) getGuestBillByToken(c *gin.Context) (*database.Bill, er
 // cryptoQuoteRequest is the input to the quote endpoint: the local-currency
 // amount and tip the guest intends to pay (dollars).
 type cryptoQuoteRequest struct {
-	AmountPaid    float64 `json:"amount_paid" binding:"required,gt=0,lte=1000000"`
-	TipAmount     float64 `json:"tip_amount" binding:"gte=0,lte=100000"`
+	AmountPaid    float64 `json:"amount_paid" binding:"required,gt=0,lte=100000000000"`
+	TipAmount     float64 `json:"tip_amount" binding:"gte=0,lte=100000000000"`
 	SplitShareID  *uint   `json:"split_share_id"`
 	PaymentMethod string  `json:"payment_method"`
 }
@@ -1857,6 +1861,26 @@ func reserveGuestPaymentSplitShare(c *gin.Context, bill *database.Bill, splitSha
 	return share, true
 }
 
+// reserveGuestCryptoSettlementShare is reserveGuestPaymentSplitShare for a guest
+// reporting a transfer. When this transfer already settled the share, the
+// guest is retrying after a lost reply: the share is returned as it is, so the
+// settlement answers "already processed" instead of a conflict.
+func reserveGuestCryptoSettlementShare(c *gin.Context, bill *database.Bill, splitShareID *uint, txHash string) (*database.BillSplitShare, bool) {
+	if bill != nil && splitShareID != nil {
+		if guestSessionID, ok := getExistingGuestSession(c); ok {
+			share, err := database.FindBillSplitShareSettledBy(*splitShareID, bill.ID, guestSessionID, txHash)
+			if err != nil {
+				server.RespondWithError(c, http.StatusInternalServerError, "", "Failed to reserve split share")
+				return nil, false
+			}
+			if share != nil {
+				return share, true
+			}
+		}
+	}
+	return reserveGuestPaymentSplitShare(c, bill, splitShareID)
+}
+
 // guardCryptoPaymentAmountWithinRemaining rejects an amount that exceeds the
 // cashier remaining: total − paid − pending payments of others − held split
 // shares (same definition as CreatePendingRequest). reservedByThisQuote
@@ -1882,6 +1906,21 @@ func guardCryptoPaymentAmountWithinRemaining(c *gin.Context, bill *database.Bill
 		return false
 	}
 	return true
+}
+
+// maxCryptoTipFloorCents is the tip any bill may carry, in the venue's
+// currency. Above it a tip is compared with the bill.
+const maxCryptoTipFloorCents int64 = 10_000_000
+
+// guardCryptoTip refuses a mistyped tip before the guest sends USDC for it,
+// since a tip is not limited by the balance. It allows ten times the bill,
+// which holds in currencies where a normal tip is above 100,000.
+func guardCryptoTip(c *gin.Context, bill *database.Bill, tipCents int64) bool {
+	if tipCents <= maxCryptoTipFloorCents || tipCents/10 <= bill.TotalAmount {
+		return true
+	}
+	server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Tip is too large for this bill")
+	return false
 }
 
 // guardCryptoQuoteBillPayable rejects crypto-quote issuance for bills that can
@@ -2021,6 +2060,10 @@ func (h *PaymentHandler) IssueCryptoQuote(c *gin.Context) {
 		return
 	}
 
+	if !guardCryptoTip(c, bill, tipCents) {
+		return
+	}
+
 	localCents := amountCents + tipCents
 	currency := h.billCurrency(bill.BusinessID)
 	rate := 1.0
@@ -2144,7 +2187,7 @@ func (h *PaymentHandler) ProcessCryptoPayment(c *gin.Context) {
 	}
 
 	var splitShare *database.BillSplitShare
-	if share, ok := reserveGuestPaymentSplitShare(c, bill, req.SplitShareID); !ok {
+	if share, ok := reserveGuestCryptoSettlementShare(c, bill, req.SplitShareID, req.TransactionHash); !ok {
 		return
 	} else if share != nil {
 		splitShare = share
@@ -2358,8 +2401,8 @@ func (h *PaymentHandler) ProcessCryptoPayment(c *gin.Context) {
 // CrossChainPaymentRequest represents a cross-chain payment via LI.FI
 type CrossChainPaymentRequest struct {
 	TransactionHash string  `json:"transaction_hash" binding:"required"`
-	AmountPaid      float64 `json:"amount_paid" binding:"required,gt=0,lte=1000000"`
-	TipAmount       float64 `json:"tip_amount" binding:"gte=0,lte=100000"`
+	AmountPaid      float64 `json:"amount_paid" binding:"required,gt=0,lte=100000000000"`
+	TipAmount       float64 `json:"tip_amount" binding:"gte=0,lte=100000000000"`
 	SourceChain     string  `json:"source_chain" binding:"required"`
 	SourceToken     string  `json:"source_token" binding:"required"`
 	LifiRouteId     string  `json:"lifi_route_id"`
@@ -2426,7 +2469,7 @@ func (h *PaymentHandler) ProcessCrossChainPayment(c *gin.Context) {
 	}
 
 	var splitShare *database.BillSplitShare
-	if share, ok := reserveGuestPaymentSplitShare(c, bill, req.SplitShareID); !ok {
+	if share, ok := reserveGuestCryptoSettlementShare(c, bill, req.SplitShareID, req.TransactionHash); !ok {
 		return
 	} else if share != nil {
 		splitShare = share

@@ -252,7 +252,7 @@ platform-level values. Guide: [payments.md](payments.md).
 | `MERCADOPAGO_CLIENT_SECRET` | none | | yes | Secret for the app above. |
 | `MERCADOPAGO_WEBHOOK_SECRET` | none | | yes | Signature secret for MercadoPago webhooks. |
 | `MERCADOPAGO_WEBHOOK_SECRET_PREVIOUS` | none | | yes | Previous secret, also accepted during a rotation. |
-| `MAX_PAYMENT_AMOUNT_CENTS` | `100000000` (1,000,000.00) | | yes | Hard ceiling on one payment. Invalid values fall back to the default. |
+| `MAX_PAYMENT_AMOUNT_CENTS` | `100000000000` (1,000,000,000.00) | | yes | Hard ceiling on one cash or card payment request, in the venue's currency. Invalid values fall back to the default. |
 | `CRYPTO_QUOTE_SECRET` | derived from `JWT_SECRET_KEY` | | yes | Signs locked crypto price quotes. |
 | `QUOTE_RATE_MAX_AGE_MINUTES` | `360` | | yes | Oldest exchange rate a quote may lock. |
 | `EXCHANGE_RATE_MAX_STEP_FACTOR` | `10` | | no | A new rate more than this factor away from the last one is rejected as corrupt. |
