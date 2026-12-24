@@ -513,6 +513,91 @@ func TestAddBillItem_AllowsZeroPriceItems(t *testing.T) {
 	assert.Equal(t, 0.0, response.Items[0].Subtotal)
 }
 
+// A venue can still have dishes that 1.1.0 saved with finer prices. Orders sell
+// them, so staff must be able to add them to a bill; a typed price must be exact.
+func TestAddBillItem_AcceptsStoredFinerPrice(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		currency             string
+		stored, typed, added float64
+	}{
+		{"KWD", 12.255, 12.254, 12.26},
+		{"JPY", 1200.5, 1200.25, 1200.5},
+	} {
+		t.Run(tc.currency, func(t *testing.T) {
+			gormDB := setupStaffHandlerTestDB(t)
+			require.NoError(t, gormDB.AutoMigrate(&database.Table{}, &database.Bill{}, &database.Payment{}, &database.BillHistoryEvent{}, &database.Menu{}))
+			createSQLiteBusinessRegressionBillItemsTable(t, gormDB)
+
+			business := createOwnedBusiness(t, "0xOwnerA", "Old Prices "+tc.currency)
+			business.DefaultCurrency = tc.currency
+			require.NoError(t, gormDB.Save(business).Error)
+			require.NoError(t, gormDB.Create(&database.Menu{
+				BusinessID: business.ID, IsActive: true, Version: 1,
+				Categories: fmt.Sprintf(`[{"name":"Mains","items":[{"id":"old","name":"Old","price":%v}]}]`, tc.stored),
+			}).Error)
+			bill := &database.Bill{BusinessID: business.ID, BillNumber: "OLD-" + tc.currency, Status: database.BillStatusOpen}
+			require.NoError(t, gormDB.Create(bill).Error)
+
+			router := gin.New()
+			router.Use(func(c *gin.Context) {
+				c.Set("token_type", "web3")
+				c.Set("address", "0xOwnerA")
+			})
+			router.POST("/bills/:bill_id/items", AddBillItem)
+			add := func(itemID string, price float64) *httptest.ResponseRecorder {
+				return performBusinessJSONRequest(t, router, http.MethodPost, fmt.Sprintf("/bills/%d/items", bill.ID), map[string]any{
+					"menu_item_id": itemID, "name": "Old", "price": price, "quantity": 1,
+				})
+			}
+
+			require.Equal(t, http.StatusBadRequest, add("old", tc.typed).Code)
+			require.Equal(t, http.StatusBadRequest, add("other", tc.stored).Code)
+
+			w := add("old", tc.stored)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var response struct {
+				Items []database.BillItem `json:"items"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+			require.Len(t, response.Items, 1)
+			assert.Equal(t, tc.added, response.Items[0].Subtotal)
+		})
+	}
+}
+
+// 1.1.0 had no limit on a bill line, so a larger one must still go down step by step.
+func TestAdjustBillItem_LargeLineCanGoDownButNotUp(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	gormDB := setupStaffHandlerTestDB(t)
+	require.NoError(t, gormDB.AutoMigrate(&database.Table{}, &database.Bill{}, &database.Payment{}, &database.BillHistoryEvent{}, &database.Order{}))
+	createSQLiteBusinessRegressionBillItemsTable(t, gormDB)
+
+	business := createOwnedBusiness(t, "0xOwnerA", "Many Beers")
+	bill := &database.Bill{BusinessID: business.ID, BillNumber: "BEERS-001", Status: database.BillStatusOpen}
+	require.NoError(t, database.CreateBill(bill, []database.BillItem{
+		{ID: "beer", MenuItemID: "beer", Name: "Beer", Price: 5, Quantity: 100, Subtotal: 500},
+	}))
+
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("token_type", "web3")
+		c.Set("address", "0xOwnerA")
+	})
+	router.PATCH("/bills/:bill_id/items/:item_id", AdjustBillItem)
+	_, items, err := database.GetBillByID(bill.ID)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	set := func(quantity int) *httptest.ResponseRecorder {
+		return performBusinessJSONRequest(t, router, http.MethodPatch, fmt.Sprintf("/bills/%d/items/%s", bill.ID, items[0].ID), map[string]any{"quantity": quantity})
+	}
+
+	require.Equal(t, http.StatusBadRequest, set(101).Code)
+	w := set(99)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, http.StatusBadRequest, set(100).Code)
+}
+
 func TestExportPaymentHistory_ReturnsPaymentCSV(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	gormDB := setupStaffHandlerTestDB(t)

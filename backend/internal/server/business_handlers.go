@@ -1855,6 +1855,22 @@ func UpdateBill(c *gin.Context) {
 	})
 }
 
+// isStoredMenuItemPrice reports whether the menu lists this dish at this price.
+func isStoredMenuItemPrice(businessID uint, itemID string, price float64) bool {
+	_, categories, err := database.GetMenuByBusinessID(businessID)
+	if err != nil {
+		return false
+	}
+	for _, category := range categories {
+		for _, item := range category.Items {
+			if item.ID == itemID {
+				return item.Price == price
+			}
+		}
+	}
+	return false
+}
+
 // AddBillItem adds an item to an existing bill
 func AddBillItem(c *gin.Context) {
 	billID, err := strconv.ParseUint(c.Param("bill_id"), 10, 32)
@@ -1904,7 +1920,10 @@ func AddBillItem(c *gin.Context) {
 		return
 	}
 
-	if !money.IsChargeablePrice(*req.Price, business.DefaultCurrency) {
+	// A dish that an older version saved with a finer price can still be sold, as
+	// in an order.
+	if !money.IsChargeablePrice(*req.Price, business.DefaultCurrency) &&
+		!isStoredMenuItemPrice(business.ID, req.MenuItemID, *req.Price) {
 		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, unchargeablePriceMessage(business.DefaultCurrency))
 		return
 	}
@@ -1991,7 +2010,7 @@ func AdjustBillItem(c *gin.Context) {
 		return
 	}
 
-	bill, _, err := database.GetBillByID(uint(billID))
+	bill, items, err := database.GetBillByID(uint(billID))
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Bill not found"})
 		return
@@ -2022,7 +2041,7 @@ func AdjustBillItem(c *gin.Context) {
 	case !req.Void && req.Quantity != nil && *req.Quantity <= 0:
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Quantity must be greater than zero"})
 		return
-	case req.Quantity != nil && *req.Quantity > services.MaxOrderItemQuantity:
+	case req.Quantity != nil && billQuantityTooLarge([]database.BillItem{{ID: itemID, Quantity: *req.Quantity}}, items):
 		respondBillQuantityTooLarge(c)
 		return
 	}
