@@ -127,6 +127,27 @@ The two `X-Request-Id` errors look like this:
 
 Both are checked before any order is written, so retrying them is safe.
 
+## Delivery quote
+
+`POST /api/v1/businesses/{id}/delivery/quote` answers whether a venue delivers
+to an address, and at what price. It creates nothing.
+
+- With only `delivery_address`, it returns the fee, times and minimums.
+- With `items` (the same shape as an order's `items`) and an optional
+  `promo_code`, the server prices the cart. The response then has a `pricing`
+  object: `subtotal`, `discount`, `net_subtotal`, `tax` and `service_fee`.
+  `order_subtotal` in the request is ignored in that case.
+
+The order minimum and the free-delivery amount compare against `subtotal`, the
+price **before** discounts. An automatic offer therefore never pushes an order
+below the minimum. Tax and the service fee are charged on `net_subtotal`.
+Placing the order (`POST /api/v1/businesses/{id}/delivery/orders`) uses the same
+rules.
+
+Quotes are limited to 60 requests per minute and orders to 30 for each client, counted
+separately. A dish that is sold out returns `400` with the code
+`item_unavailable` from both.
+
 ## Source
 
 - Handler: `backend/internal/server/guest_handlers.go` (`CreateGuestOrder`).

@@ -13,7 +13,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/testdb"
 )
 
-func setupHospitalityServiceTestDB(t *testing.T) *gorm.DB {
+func setupHospitalityServiceTestDB(t testing.TB) *gorm.DB {
 	t.Helper()
 
 	db := testdb.OpenSQLite(t, &gorm.Config{})

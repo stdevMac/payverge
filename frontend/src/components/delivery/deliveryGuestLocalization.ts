@@ -12,6 +12,11 @@ type TranslateFn = (key: string) => unknown;
 
 /** Backend error-message patterns → guest translation keys. */
 const BACKEND_ERROR_KEYS: Array<[RegExp, string]> = [
+  // First: the dish name in it may contain any word matched below.
+  [
+    /^(menu item|bundle) .*(unavailable|not found)/i,
+    "menu.orderErrorItemUnavailableGeneric",
+  ],
   [/email is required/i, "businessPage.guestDelivery.emailRequired"],
   [/capacity/i, "businessPage.deliveryQuote.capacityFull"],
   [/outside.*delivery area|zone/i, "businessPage.deliveryQuote.outsideArea"],

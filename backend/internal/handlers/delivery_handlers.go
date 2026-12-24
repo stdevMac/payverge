@@ -197,6 +197,10 @@ func deliveryValidationCode(err error) string {
 	if err == nil {
 		return serverhelpers.ErrCodeInvalidInput
 	}
+	var orderErr *services.OrderValidationError
+	if errors.As(err, &orderErr) {
+		return orderErr.Code
+	}
 	msg := strings.ToLower(err.Error())
 	switch {
 	case strings.Contains(msg, "delivery fee cannot be negative"),
@@ -1254,6 +1258,10 @@ func (h *DeliveryHandler) QuoteDelivery(c *gin.Context) {
 	if err != nil {
 		if errors.Is(err, services.ErrDeliveryScopedNotFound) {
 			serverhelpers.RespondWithError(c, http.StatusNotFound, serverhelpers.ErrCodeBusinessNotFound, "business not found")
+			return
+		}
+		if errors.Is(err, services.ErrDeliveryValidation) {
+			serverhelpers.RespondWithError(c, http.StatusBadRequest, deliveryValidationCode(err), deliveryCreateErrorMessage(err))
 			return
 		}
 		// Non-sentinel errors may contain raw DB/GORM detail — log server-side

@@ -15,8 +15,8 @@ func TestPublicGuestCreateOrderRoute_SitsBesideQuote(t *testing.T) {
 	assert.Contains(t, src,
 		`publicRoutes.POST("/businesses/:business_id/delivery/quote", deliveryQuoteRateLimit, deliveryHandler.QuoteDelivery)`)
 	assert.Contains(t, src,
-		`publicRoutes.POST("/businesses/:business_id/delivery/orders", deliveryQuoteRateLimit, deliveryHandler.GuestDeliveryCheckout)`,
-		"storefront create-order must share the quote path prefix, not 404")
+		`publicRoutes.POST("/businesses/:business_id/delivery/orders", deliveryOrderRateLimit, deliveryHandler.GuestDeliveryCheckout)`,
+		"storefront create-order must share the quote path prefix, not 404, and not the budget cart quotes spend")
 	assert.Contains(t, src,
 		`publicRoutes.GET("/businesses/:business_id/delivery-settings", deliverySettingsRateLimit, deliveryHandler.GetDeliverySettings)`,
 		"page loads read the settings and must not spend the budget guests order with")

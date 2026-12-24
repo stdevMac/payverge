@@ -117,9 +117,7 @@ func BusinessRateLimit(requestsPerMinute int) gin.HandlerFunc {
 // limiter a no-op, leaving delivery-number enumeration unthrottled.
 //
 // Keep this conservative: a higher burst expands the attack window for
-// abuse-sensitive endpoints (AI prompts, search). The delivery quote +
-// re-quote + checkout sequence is currently the highest legitimate burst
-// at 3, served by burst=5.
+// abuse-sensitive endpoints (AI prompts, search).
 func BusinessRateLimitWithBurst(requestsPerMinute int, burst int) gin.HandlerFunc {
 	limiter := NewRateLimiter(rate.Every(time.Minute/time.Duration(requestsPerMinute)), burst)
 

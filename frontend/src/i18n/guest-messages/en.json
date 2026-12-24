@@ -363,6 +363,7 @@
       "addMoreForMinimum": "Add {amount} more to meet the delivery minimum.",
       "belowMinimum": "Order subtotal ({subtotal}) is below the delivery minimum ({minimum}).",
       "feeChanged": "Your order has changed; please review the updated delivery fee ({fee}) and click Place Order again to confirm.",
+      "totalChanged": "Your total is now {total}. Check it and click Place order again.",
       "feeLabel": "Fee",
       "updated": "updated",
       "nameRequired": "Please enter your name.",

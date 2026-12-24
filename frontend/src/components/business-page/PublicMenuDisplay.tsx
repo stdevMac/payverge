@@ -51,6 +51,7 @@ import type { FulfillmentContext } from "@/hooks/useFulfillmentContext";
 import GuestDeliveryCheckout, {
   CartItem,
 } from "@/components/delivery/GuestDeliveryCheckout";
+import { useDeliveryCartQuote } from "@/components/delivery/useDeliveryCartQuote";
 import {
   getRadiusClass,
   getShadowClass,
@@ -510,8 +511,13 @@ export default function PublicMenuDisplay({
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
 
   const cartItemCount = cart.reduce((s, i) => s + i.quantity, 0);
+  const cartQuote = useDeliveryCartQuote(
+    businessId,
+    cart,
+    fulfillmentContext?.delivery_address,
+  );
   // Whole cents, so float residue cannot miss an order minimum by a hair.
-  const cartSubtotalValue = roundDollars(
+  const catalogSubtotal = roundDollars(
     cart.reduce(
       (sum, item) =>
         sum +
@@ -522,30 +528,41 @@ export default function PublicMenuDisplay({
     ),
   );
 
+  // Offers are applied by the server. Until its prices are in, catalog prices.
+  const cartSubtotalValue = cartQuote?.pricing?.subtotal ?? catalogSubtotal;
+  const cartDiscount = cartQuote?.pricing?.discount ?? 0;
+
   // Effective delivery fee against the LIVE cart subtotal (DLV-GUEST-3): the
   // stored quote was taken at address time (subtotal=0), so its delivery_fee
   // is always the base fee. Mirror GuestDeliveryCheckout's effectiveBaseFee —
   // once the cart meets free_delivery_minimum, the fee shown here is 0 so the
   // cart footer and the checkout modal can never contradict each other.
-  const effectiveDeliveryFee = fulfillmentContext
+  const effectiveDeliveryFee = cartQuote
+    ? cartQuote.delivery_fee
+    : fulfillmentContext
     ? fulfillmentContext.quote.free_delivery_minimum > 0 &&
       cartSubtotalValue >= fulfillmentContext.quote.free_delivery_minimum
       ? 0
       : fulfillmentContext.quote.delivery_fee
     : 0;
 
-  const cartTaxAmount = percentageCharge(
-    cartSubtotalValue,
-    taxRate,
-    businessCurrencies.default_currency,
-  );
-  const cartServiceFeeAmount = percentageCharge(
-    cartSubtotalValue,
-    serviceFeeRate,
-    businessCurrencies.default_currency,
-  );
+  const cartTaxAmount =
+    cartQuote?.pricing?.tax ??
+    percentageCharge(
+      cartSubtotalValue,
+      taxRate,
+      businessCurrencies.default_currency,
+    );
+  const cartServiceFeeAmount =
+    cartQuote?.pricing?.service_fee ??
+    percentageCharge(
+      cartSubtotalValue,
+      serviceFeeRate,
+      businessCurrencies.default_currency,
+    );
   const cartGrandTotal =
-    cartSubtotalValue +
+    cartSubtotalValue -
+    cartDiscount +
     cartTaxAmount +
     cartServiceFeeAmount +
     effectiveDeliveryFee;
@@ -2125,7 +2142,7 @@ export default function PublicMenuDisplay({
                 >
                   {t("menu.viewCart")} ·{" "}
                   {fmtCurrency(
-                    cartSubtotalValue,
+                    cartSubtotalValue - cartDiscount,
                     businessCurrencies.default_currency,
                   )}
                 </Button>
@@ -2248,6 +2265,20 @@ export default function PublicMenuDisplay({
                       </div>
                       {fulfillmentContext ? (
                         <>
+                          {cartDiscount > 0 && (
+                            <div
+                              className="flex justify-between text-sm text-gray-700"
+                              data-testid="cart-discount"
+                            >
+                              <span>{t("bill.discount")}</span>
+                              <span>
+                                {fmtCurrency(
+                                  -cartDiscount,
+                                  businessCurrencies.default_currency,
+                                )}
+                              </span>
+                            </div>
+                          )}
                           {cartTaxAmount > 0 && (
                             <div className="flex justify-between text-sm text-gray-700">
                               <span>
@@ -2382,6 +2413,7 @@ export default function PublicMenuDisplay({
           businessName={businessName}
           fulfillmentContext={fulfillmentContext}
           cart={cart}
+          cartQuote={cartQuote}
           onSuccess={clearCart}
           currency={businessCurrencies.default_currency}
           taxRate={taxRate}

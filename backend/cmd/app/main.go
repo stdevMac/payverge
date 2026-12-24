@@ -2394,16 +2394,17 @@ func main() {
 		publicRoutes.POST("/guest/bill/:bill_token/cross-chain-payment", guestOrderRateLimiter.RateLimit(), paymentHandler.ProcessCrossChainPayment)
 
 		// Public Delivery Routes (for guests)
-		// 30/min sustained, burst 5 — the checkout flow fires quote +
-		// re-quote-at-checkout + delivery/orders in close succession.
-		deliveryQuoteRateLimit := middleware.BusinessRateLimitWithBurst(30, 5)
+		// The storefront quotes again after each cart change, so quotes have
+		// their own budget and can never use up the one orders are placed with.
+		deliveryQuoteRateLimit := middleware.BusinessRateLimitWithBurst(60, 20)
+		deliveryOrderRateLimit := middleware.BusinessRateLimitWithBurst(30, 5)
 		// Every storefront page load reads the settings, more than once on the way
-		// to checkout, so the reads have their own budget (#292). Sharing the one
-		// above refused orders from guests behind one public IP.
+		// to checkout, so the reads have their own budget (#292). Sharing the order
+		// budget refused orders from guests behind one public IP.
 		deliverySettingsRateLimit := middleware.BusinessRateLimitWithBurst(60, 20)
 		publicRoutes.GET("/businesses/:business_id/delivery-settings", deliverySettingsRateLimit, deliveryHandler.GetDeliverySettings)
 		publicRoutes.POST("/businesses/:business_id/delivery/quote", deliveryQuoteRateLimit, deliveryHandler.QuoteDelivery)
-		publicRoutes.POST("/businesses/:business_id/delivery/orders", deliveryQuoteRateLimit, deliveryHandler.GuestDeliveryCheckout)
+		publicRoutes.POST("/businesses/:business_id/delivery/orders", deliveryOrderRateLimit, deliveryHandler.GuestDeliveryCheckout)
 		// M-track: per-client tracking limiter (IPv6 per /64); polled every 15 s
 		// by the guest track and pay pages, so sized above two polling tabs.
 		deliveryTrackRateLimit := middleware.AuthRateLimiter(120, 20)

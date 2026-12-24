@@ -363,6 +363,7 @@
       "addMoreForMinimum": "최소 배달 주문 금액을 충족하려면 {amount}를 더 추가하세요.",
       "belowMinimum": "주문 소계 ({subtotal})가 최소 배달 주문 금액 ({minimum})보다 낮습니다.",
       "feeChanged": "주문이 변경되었습니다. 업데이트된 배달 요금 ({fee})을 검토하고 다시 주문하기를 눌러 확정해 주세요.",
+      "totalChanged": "총합이 {total}(으)로 변경되었습니다. 확인한 후 주문하기를 다시 눌러 주세요.",
       "feeLabel": "요금",
       "updated": "업데이트됨",
       "nameRequired": "이름을 입력해 주세요.",

@@ -363,6 +363,7 @@
       "addMoreForMinimum": "Voeg {amount} meer toe om het minimum bestelbedrag te halen.",
       "belowMinimum": "Bestelsubtotaal ({subtotal}) is onder het minimum bestelbedrag ({minimum}).",
       "feeChanged": "Je bestelling is gewijzigd; controleer de bijgewerkte bezorgkosten ({fee}) en klik opnieuw op Bestelling plaatsen om te bevestigen.",
+      "totalChanged": "Het totaal is nu {total}. Controleer het en klik opnieuw op Bestelling plaatsen.",
       "feeLabel": "Kosten",
       "updated": "bijgewerkt",
       "nameRequired": "Voer je naam in.",

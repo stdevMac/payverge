@@ -363,6 +363,7 @@
       "addMoreForMinimum": "Thêm {amount} nữa để đạt mức tối thiểu giao hàng.",
       "belowMinimum": "Tổng phụ ({subtotal}) thấp hơn mức tối thiểu giao hàng ({minimum}).",
       "feeChanged": "Đơn hàng đã thay đổi; vui lòng xem lại phí giao hàng ({fee}) và nhấn Đặt đơn lại để xác nhận.",
+      "totalChanged": "Tổng cộng hiện là {total}. Hãy kiểm tra và nhấn Đặt đơn lại.",
       "feeLabel": "Phí",
       "updated": "đã cập nhật",
       "nameRequired": "Vui lòng nhập tên của bạn.",

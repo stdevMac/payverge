@@ -363,6 +363,7 @@
       "addMoreForMinimum": "Tilføj {amount} mere for at opfylde leveringsminimum.",
       "belowMinimum": "Ordresubtotal ({subtotal}) er under leveringsminimum ({minimum}).",
       "feeChanged": "Din ordre er ændret; gennemgå venligst det opdaterede leveringsgebyr ({fee}) og klik på Afgiv ordre igen for at bekræfte.",
+      "totalChanged": "Totalen er nu {total}. Tjek den, og klik på Afgiv ordre igen.",
       "feeLabel": "Gebyr",
       "updated": "opdateret",
       "nameRequired": "Indtast venligst dit navn.",

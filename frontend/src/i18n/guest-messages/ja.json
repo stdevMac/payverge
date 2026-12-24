@@ -363,6 +363,7 @@
       "addMoreForMinimum": "最低注文金額を満たすには、あと {amount} 必要です。",
       "belowMinimum": "ご注文の小計（{subtotal}）が最低注文金額（{minimum}）を下回っています。",
       "feeChanged": "ご注文内容が変更されました。更新された配送料（{fee}）をご確認のうえ、もう一度「注文する」をクリックして確定してください。",
+      "totalChanged": "合計が{total}に変わりました。ご確認のうえ、もう一度「注文する」をクリックしてください。",
       "feeLabel": "手数料",
       "updated": "更新済み",
       "nameRequired": "お名前を入力してください。",

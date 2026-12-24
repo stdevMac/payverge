@@ -1372,6 +1372,32 @@ func TestGuestDeliveryCheckout_InternalErrorDoesNotLeakRawMessage(t *testing.T) 
 	assert.NotContains(t, body2, "failed to get", "wrapped error prefix must not leak")
 }
 
+// A dish that sells out while the guest checks out is reported as such, by both
+// the cart quote and the checkout.
+func TestGuestDelivery_SoldOutDishReturnsItemUnavailable(t *testing.T) {
+	setupHandlerTestDB(t)
+	require.NoError(t, database.GetDB().AutoMigrate(&database.Menu{}, &database.DeliverySettings{}))
+	biz := createActivePublicBusiness(t)
+	require.NoError(t, database.GetDB().Create(&database.Menu{BusinessID: biz.ID, IsActive: true,
+		Categories: `[{"id":"c","name":"Mains","items":[{"id":"pie","name":"Pie","price":10,"is_available":false}]}]`}).Error)
+	body := `{"customer_name":"Alice","customer_phone":"5551112222","customer_email":"alice@example.com",
+		"delivery_address":{"street":"1 Main","city":"Anywhere","country":"US"},
+		"items":[{"menu_item_id":"pie","menu_item_name":"Pie","quantity":1,"price":10}]}`
+	handler := NewDeliveryHandler(services.NewDeliveryService(database.GetDB(), nil))
+
+	for name, call := range map[string]gin.HandlerFunc{"quote": handler.QuoteDelivery, "checkout": handler.GuestDeliveryCheckout} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{{Key: "business_id", Value: fmt.Sprintf("%d", biz.ID)}}
+		c.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		call(c)
+		assert.Equal(t, http.StatusBadRequest, w.Code, name)
+		assert.Contains(t, w.Body.String(), `"item_unavailable"`, name)
+		assert.Contains(t, w.Body.String(), "'Pie' is currently unavailable", name)
+	}
+}
+
 // --- Finding 2: CreateDriver must reject a staff_id from another business ---
 
 func TestCreateDriver_RejectsStaffFromAnotherBusiness(t *testing.T) {
