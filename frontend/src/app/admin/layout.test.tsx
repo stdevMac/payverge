@@ -114,6 +114,27 @@ describe("admin layout (client gate)", () => {
     expect(mockReplace).not.toHaveBeenCalled();
   });
 
+  it("keeps a known wallet admin's page during an unclear session check", () => {
+    localStorage.setItem("payverge_had_session", "1");
+    mockUseAuth.mockReturnValue({
+      isInitialized: true,
+      isLoading: false,
+      sessionInfoError: true,
+      oauthData: null,
+      staffData: null,
+    });
+    mockUseUserStore.mockReturnValue({ user: { role: "admin" } });
+
+    render(
+      <AdminLayoutClient>
+        <div>admin page</div>
+      </AdminLayoutClient>,
+    );
+    localStorage.clear();
+
+    expect(screen.getByText("admin page")).toBeTruthy();
+  });
+
   it("renders admin chrome for admin sessions", () => {
     mockUseAuth.mockReturnValue({
       isInitialized: true,

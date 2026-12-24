@@ -47,7 +47,11 @@ export default function AdminLayoutClient({
   const isPending =
     !isInitialized ||
     isLoading ||
-    (sessionInfoError && !oauthData && !staffData && readSessionHint());
+    (sessionInfoError &&
+      !isAdmin &&
+      !oauthData &&
+      !staffData &&
+      readSessionHint());
 
   useEffect(() => {
     if (isPending) return;
