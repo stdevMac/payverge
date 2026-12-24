@@ -748,6 +748,19 @@ func pretouchPaymentWebhookFailureSeries() {
 	}
 }
 
+// pretouchAlertedSeries publishes at zero the other label sets that
+// deploy/monitoring/alerts.yml watches with increase(), which ignores the first
+// value of a new series: without a zero, the first failure raises no alert.
+// The channels are database.FiscalDeliveryChannel*.
+func pretouchAlertedSeries() {
+	for _, plugin := range paymentWebhookFailurePlugins {
+		PaymentWebhookUnsupportedActions.WithLabelValues(plugin, "capture_pending.expired").Add(0)
+	}
+	for _, channel := range []string{"artifact", "email", "print"} {
+		FiscalDeliveryDeadLetters.WithLabelValues(channel).Add(0)
+	}
+}
+
 func Init() {
 	registerOnce.Do(register)
 }
@@ -813,6 +826,7 @@ func register() {
 	prometheus.MustRegister(FiscalDeliveryDuration)
 	prometheus.MustRegister(PaymentWebhookProcessingFailures)
 	pretouchPaymentWebhookFailureSeries()
+	pretouchAlertedSeries()
 
 	// Register User operation metrics
 	prometheus.MustRegister(UserOperations)

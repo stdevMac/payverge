@@ -119,3 +119,38 @@ tests:
             exp_annotations:
               summary: "Emails dead-lettered (receipt: provider_rejected)"
               description: "1 receipt email(s) reached the terminal failed state in the last hour (reason provider_rejected). Check EMAIL_PROVIDER, its API key and the sending domain."
+
+  # The backend exports a template and reason only from their first failure on,
+  # so the series starts at 1 and increase() alone never sees it.
+  - interval: 1m
+    input_series:
+      - series: 'payverge_email_outbox_failed_total{template="receipt", reason="provider_rejected", instance="backend:8080", job="payverge-backend"}'
+        values: '_x10 1x120'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: PayvergeEmailDeadLetters
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: PayvergeEmailDeadLetters
+        exp_alerts:
+          - exp_labels: {severity: warning, template: receipt, reason: provider_rejected}
+            exp_annotations:
+              summary: "Emails dead-lettered (receipt: provider_rejected)"
+              description: "1 receipt email(s) reached the terminal failed state in the last hour (reason provider_rejected). Check EMAIL_PROVIDER, its API key and the sending domain."
+      - eval_time: 90m
+        alertname: PayvergeEmailDeadLetters
+        exp_alerts: []
+
+  # A new series that keeps growing: every failure of the hour is counted.
+  - interval: 1m
+    input_series:
+      - series: 'payverge_email_outbox_failed_total{template="receipt", reason="provider_rejected", instance="backend:8080", job="payverge-backend"}'
+        values: '_x10 1x5 3x30'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PayvergeEmailDeadLetters
+        exp_alerts:
+          - exp_labels: {severity: warning, template: receipt, reason: provider_rejected}
+            exp_annotations:
+              summary: "Emails dead-lettered (receipt: provider_rejected)"
+              description: "3 receipt email(s) reached the terminal failed state in the last hour (reason provider_rejected). Check EMAIL_PROVIDER, its API key and the sending domain."
