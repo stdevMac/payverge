@@ -751,6 +751,12 @@ func (ph *PluginHandlers) GetPlugin(c *gin.Context) {
 	c.JSON(http.StatusOK, plugin)
 }
 
+// editablePluginColumns are the catalog fields an admin may change.
+var editablePluginColumns = []string{
+	"display_name", "description", "message", "image", "category", "version",
+	"features", "config_schema", "coming_soon", "is_active",
+}
+
 // UpdatePlugin updates a plugin (admin only)
 func (ph *PluginHandlers) UpdatePlugin(c *gin.Context) {
 	idStr := c.Param("id")
@@ -776,23 +782,31 @@ func (ph *PluginHandlers) UpdatePlugin(c *gin.Context) {
 		return
 	}
 
-	updatedPlugin, err := database.UpdatePlugin(uint(id), updates)
+	columns := make([]string, 0, len(raw))
+	for _, column := range editablePluginColumns {
+		value := raw[column]
+		// A plugin cannot lose its name or category.
+		if value == nil || (value == "" && (column == "display_name" || column == "category")) {
+			continue
+		}
+		columns = append(columns, column)
+	}
+	before, err := database.GetPluginByID(uint(id))
+	if err != nil {
+		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Plugin not found")
+		return
+	}
+	updatedPlugin, err := database.UpdatePlugin(uint(id), updates, columns)
 	if err != nil {
 		log.Printf("Failed to update plugin %d: %v", id, err)
 		server.RespondWithError(c, http.StatusInternalServerError, "", "Internal server error")
 		return
 	}
 
-	if _, touched := raw["is_active"]; touched {
-		if err := database.GetDB().Model(&database.Plugin{}).Where("id = ?", id).
-			Update("admin_active_override", true).Error; err != nil {
-			log.Printf("Failed to mark plugin %d admin override: %v", id, err)
-		}
-	}
-
-	// If message was updated, automatically create/update translations
-	if updates.Message != "" {
-		ph.updatePluginTranslations(uint(id), updates.Message)
+	// The editor sends the message with every save. Only a new one is translated,
+	// or a translation written by hand would be lost.
+	if updatedPlugin.Message != before.Message {
+		ph.updatePluginTranslations(uint(id), updatedPlugin.Message)
 	}
 
 	c.JSON(http.StatusOK, gin.H{"plugin": updatedPlugin})
@@ -826,29 +840,16 @@ func (ph *PluginHandlers) DeactivatePlugin(c *gin.Context) {
 		return
 	}
 
-	// Get the plugin first
-	plugin, err := database.GetPluginByID(uint(id))
-	if err != nil {
+	if _, err := database.GetPluginByID(uint(id)); err != nil {
 		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeBusinessNotFound, "Plugin not found")
 		return
 	}
 
-	// Update the plugin to set is_active to false. UpdatePlugin uses GORM's
-	// Updates(struct), which silently SKIPS is_active=false (a zero value), so the
-	// old call was a no-op and the admin Deactivate button did nothing.
-	// UpdatePluginForSync writes is_active via an explicit Select so false actually
-	// persists (the other Selected columns are re-written with their current
-	// values, an idempotent no-op).
-	plugin.IsActive = false
-	updatedPlugin, err := database.UpdatePluginForSync(uint(id), *plugin)
+	updatedPlugin, err := database.SetPluginActive(uint(id), false)
 	if err != nil {
 		log.Printf("Failed to deactivate plugin %d: %v", id, err)
 		server.RespondWithError(c, http.StatusInternalServerError, "", "Internal server error")
 		return
-	}
-	if err := database.GetDB().Model(&database.Plugin{}).Where("id = ?", id).
-		Update("admin_active_override", true).Error; err != nil {
-		log.Printf("Failed to mark plugin %d admin override: %v", id, err)
 	}
 
 	c.JSON(http.StatusOK, gin.H{
@@ -1167,6 +1168,13 @@ func (ph *PluginHandlers) GetBusinessPluginConfig(c *gin.Context) {
 
 // Helper function to update plugin translations
 func (ph *PluginHandlers) updatePluginTranslations(pluginID uint, message string) {
+	if message == "" {
+		if err := database.DeletePluginTranslations(pluginID, "message"); err != nil {
+			log.Printf("Failed to clear message translations for plugin %d: %v", pluginID, err)
+		}
+		return
+	}
+
 	// Create English translation (default)
 	err := database.CreateOrUpdatePluginTranslation(pluginID, "en", "message", message)
 	if err != nil {
@@ -1188,8 +1196,9 @@ func (ph *PluginHandlers) updatePluginTranslations(pluginID uint, message string
 			}
 		}
 	} else {
-		// Fallback: use the same message for Spanish if translation service is not available
-		err = database.CreateOrUpdatePluginTranslation(pluginID, "es", "message", message)
+		// Without a translator Spanish falls back to the English text, but never
+		// over a translation that is already there.
+		err = database.CreatePluginTranslationIfMissing(pluginID, "es", "message", message)
 		if err != nil {
 			log.Printf("Failed to create Spanish fallback translation for plugin %d: %v", pluginID, err)
 		}

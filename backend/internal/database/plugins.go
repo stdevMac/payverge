@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -134,21 +135,30 @@ func GetPluginByName(name string) (*Plugin, error) {
 }
 
 // UpdatePlugin updates a plugin (admin only)
-func UpdatePlugin(id uint, updates Plugin) (*Plugin, error) {
+// It writes exactly the given columns, so a flag can be turned off and a text
+// cleared. A chosen is_active outranks the plugin's own default from then on.
+func UpdatePlugin(id uint, updates Plugin, columns []string) (*Plugin, error) {
 	var plugin Plugin
 	if err := db.First(&plugin, id).Error; err != nil {
 		return nil, fmt.Errorf("plugin not found")
 	}
 
-	if err := db.Model(&plugin).Updates(updates).Error; err != nil {
+	if len(columns) == 0 {
+		return &plugin, nil
+	}
+	if slices.Contains(columns, "is_active") {
+		updates.AdminActiveOverride = true
+		columns = append(slices.Clone(columns), "admin_active_override")
+	}
+	if err := db.Model(&plugin).Select(columns).Updates(updates).Error; err != nil {
 		return nil, fmt.Errorf("failed to update plugin: %w", err)
 	}
-	return &plugin, nil
+	return GetPluginByID(id)
 }
 
 // UpdatePluginForSync updates a plugin row from the authoritative Go registry
-// (SyncPluginsToDatabase). Unlike UpdatePlugin — which keeps partial-update
-// semantics for the admin PATCH endpoint by relying on GORM's zero-value skip —
+// (SyncPluginsToDatabase). Unlike UpdatePlugin — which writes only
+// the columns the admin PATCH endpoint received —
 // this path always writes the registry-managed columns via an explicit Select,
 // so that a zero value propagates. This matters most for is_active: GORM's
 // Updates(struct) silently skips is_active=false, which meant a plugin whose Go
@@ -183,16 +193,18 @@ func TogglePluginActive(id uint) (*Plugin, error) {
 		return nil, fmt.Errorf("plugin not found")
 	}
 
-	newStatus := !plugin.IsActive
-	if err := db.Model(&plugin).Updates(map[string]interface{}{
-		"is_active":             newStatus,
+	return SetPluginActive(id, !plugin.IsActive)
+}
+
+// SetPluginActive records the admin's choice, which outranks the plugin's own
+// default when plugins are synced at startup.
+func SetPluginActive(id uint, active bool) (*Plugin, error) {
+	if err := db.Model(&Plugin{}).Where("id = ?", id).Updates(map[string]interface{}{
+		"is_active":             active,
 		"admin_active_override": true,
 	}).Error; err != nil {
-		return nil, fmt.Errorf("failed to toggle plugin status: %w", err)
+		return nil, fmt.Errorf("failed to set plugin status: %w", err)
 	}
-
-	plugin.IsActive = newStatus
-	plugin.AdminActiveOverride = true
 	return GetPluginByID(id)
 }
 
@@ -782,6 +794,24 @@ func CreateOrUpdatePluginTranslation(pluginID uint, languageCode, fieldName, con
 		return fmt.Errorf("failed to create/update plugin translation: %w", err)
 	}
 
+	return nil
+}
+
+// CreatePluginTranslationIfMissing leaves an existing translation as it is.
+func CreatePluginTranslationIfMissing(pluginID uint, languageCode, fieldName, content string) error {
+	translation := PluginTranslation{PluginID: pluginID, LanguageCode: languageCode, FieldName: fieldName, Content: content}
+	if err := db.Where("plugin_id = ? AND language_code = ? AND field_name = ?", pluginID, languageCode, fieldName).
+		FirstOrCreate(&translation).Error; err != nil {
+		return fmt.Errorf("failed to create plugin translation: %w", err)
+	}
+	return nil
+}
+
+// DeletePluginTranslations removes the translations of a text that was cleared.
+func DeletePluginTranslations(pluginID uint, fieldName string) error {
+	if err := db.Where("plugin_id = ? AND field_name = ?", pluginID, fieldName).Delete(&PluginTranslation{}).Error; err != nil {
+		return fmt.Errorf("failed to delete plugin translations: %w", err)
+	}
 	return nil
 }
 
