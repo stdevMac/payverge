@@ -331,7 +331,8 @@ func (s *MenuAIService) ExtractMenuFromImages(ctx context.Context, businessID ui
 		return nil, fmt.Errorf("AI extraction failed: %w", err)
 	}
 
-	if resp == nil || resp.Text == "" {
+	cut := resp != nil && strings.EqualFold(strings.TrimSpace(resp.FinishReason), "length")
+	if resp == nil || (resp.Text == "" && !cut) {
 		return nil, fmt.Errorf("no response from AI")
 	}
 	textResponse := cleanJSONResponse(resp.Text)
@@ -340,6 +341,9 @@ func (s *MenuAIService) ExtractMenuFromImages(ctx context.Context, businessID ui
 	var aiData aiMenuData
 	if err := json.Unmarshal([]byte(textResponse), &aiData); err != nil {
 		logAIStructuredFailure(ctx, "extraction", resp, err)
+		if cut {
+			return nil, ErrExtractedMenuTooLarge
+		}
 		return nil, fmt.Errorf("%w: extraction", llm.ErrStructuredOutput)
 	}
 	// 4. Map to Public Struct (snake_case)
@@ -823,6 +827,9 @@ func (s *MenuAIService) continueConversation(ctx context.Context, sessionID uint
 // ErrGeneratedMenuTooLarge means the model ran out of output before the menu was
 // complete. Asking again gives the same result; the owner must ask for less.
 var ErrGeneratedMenuTooLarge = errors.New("generated menu exceeds the output limit")
+
+// ErrExtractedMenuTooLarge is the same for a menu read from photos.
+var ErrExtractedMenuTooLarge = errors.New("extracted menu exceeds the output limit")
 
 // wizardMenuMaxTokens fits about 100 dishes with descriptions and options
 // (100-150 tokens each). The old 4096 cut menus of 30 to 40 dishes.

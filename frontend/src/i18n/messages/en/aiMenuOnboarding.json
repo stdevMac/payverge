@@ -74,7 +74,8 @@
       "fileUnreadable": "We couldn't read this file. Please select it again from your computer.",
       "loadInputsFailed": "We couldn't read the uploaded pages. Select the file again.",
       "providerFailed": "The AI service could not process this menu. Try again in a few minutes, or ask your administrator to check the AI settings.",
-      "emptyResult": "No dishes were found in this file. Try a clearer photo or a PDF with readable text."
+      "emptyResult": "No dishes were found in this file. Try a clearer photo or a PDF with readable text.",
+      "menuTooLarge": "This menu is too long to read in one go. Import it in parts, with fewer pages each time."
     },
     "success": {
       "title": "Menu Extracted Successfully!",

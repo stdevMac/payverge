@@ -22,6 +22,7 @@ const (
 	MenuExtractionErrLoadInputs  = "load_inputs_failed"
 	MenuExtractionErrProvider    = "provider_failed"
 	MenuExtractionErrEmptyResult = "empty_result"
+	MenuExtractionErrTooLarge    = "menu_too_large"
 	MenuExtractionErrInternal    = "internal_error"
 	MenuExtractionErrMaxAttempts = "max_attempts_exceeded"
 )
@@ -227,7 +228,11 @@ func (w *MenuExtractionWorker) process(parent context.Context, jobID uint) {
 		}
 		// A provider error and the per-job timeout both count as a failed attempt.
 		log.Printf("menu extraction provider job=%d: %v", jobID, extractErr)
-		w.fail(claim.Job, token, MenuExtractionErrProvider, isRetryableExtractionError(extractErr))
+		code := MenuExtractionErrProvider
+		if errors.Is(extractErr, ErrExtractedMenuTooLarge) {
+			code = MenuExtractionErrTooLarge
+		}
+		w.fail(claim.Job, token, code, isRetryableExtractionError(extractErr))
 		return
 	}
 	if menu == nil {
@@ -276,10 +281,12 @@ func (w *MenuExtractionWorker) fail(job database.MenuExtractionJob, token, publi
 
 // isRetryableExtractionError reports whether the same request may succeed a few
 // seconds later. A rejected key, missing credit, an invalid request, a spent
-// budget and a policy refusal need somebody to change something first.
+// budget, a policy refusal and a menu that does not fit in the output need
+// somebody to change something first.
 func isRetryableExtractionError(err error) bool {
 	for _, permanent := range []error{
 		llm.ErrAuth, llm.ErrBudgetExceeded, llm.ErrUnpricedModel, llm.ErrMissingBusinessID, llm.ErrPrivacyPolicy,
+		ErrExtractedMenuTooLarge,
 	} {
 		if errors.Is(err, permanent) {
 			return false

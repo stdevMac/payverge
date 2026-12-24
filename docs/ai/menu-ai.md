@@ -73,7 +73,9 @@ sequenceDiagram
   [menu_extraction_worker.go](../../backend/internal/services/menu_extraction_worker.go)
   claims jobs atomically and runs each under a timeout. The handler only
   wakes it. If no worker is running, `process` answers `503 worker_unavailable`.
-  The job row stores public error codes, never raw provider errors.
+  The job row stores public error codes, never raw provider errors. A menu
+  whose JSON is cut at the output limit fails with `menu_too_large` and is not
+  retried; the owner is asked to import it in parts.
 - **The prompt** (`buildExtractionPrompt`) asks the model to keep the menu's
   original language, check every page, and return a bounding box for each
   dish photo. `CropAndUploadImages` then cuts those photos out.

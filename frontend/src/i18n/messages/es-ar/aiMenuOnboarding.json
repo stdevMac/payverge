@@ -28,7 +28,8 @@
       "fileUnreadable": "No pudimos leer este archivo. Volvé a seleccionarlo desde tu computadora.",
       "loadInputsFailed": "No pudimos leer las páginas subidas. Volvé a seleccionar el archivo.",
       "providerFailed": "El servicio de IA no pudo procesar este menú. Intentá de nuevo en unos minutos o pedile a tu administrador que revise la configuración de IA.",
-      "emptyResult": "No se encontraron platos en este archivo. Probá con una foto más nítida o un PDF con texto legible."
+      "emptyResult": "No se encontraron platos en este archivo. Probá con una foto más nítida o un PDF con texto legible.",
+      "menuTooLarge": "Este menú es demasiado largo para leerlo de una vez. Importalo por partes, con menos páginas cada vez."
     },
     "success": {
       "subtitle": "Revisá y editá el menú extraído a continuación"
