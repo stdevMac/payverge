@@ -3057,6 +3057,7 @@ func AdjustBillItemWithOrderChange(
 		beforeSubtotal := bill.Subtotal
 		beforeTotal := bill.TotalAmount
 		targetItem := items[itemIndex]
+		itemsBefore := slices.Clone(items)
 		var historyEvent *BillHistoryEvent
 
 		if voidItem {
@@ -3067,7 +3068,7 @@ func AdjustBillItemWithOrderChange(
 
 			items = append(items[:itemIndex], items[itemIndex+1:]...)
 			items = withoutBundleComponents(items, targetItem)
-			recomputed, err := recomputeBillOfferDiscountsTx(tx, bill.BusinessID, business.DefaultCurrency, items)
+			recomputed, err := recomputeBillOfferDiscountsTx(tx, bill.BusinessID, business.DefaultCurrency, itemsBefore, items, targetItem)
 			if err != nil {
 				return err
 			}
@@ -3137,7 +3138,7 @@ func AdjustBillItemWithOrderChange(
 			NormalizeBillItemLineMoney(&items[itemIndex])
 			editedItem := items[itemIndex]
 			scaleBundleComponents(items, editedItem, targetItem.Quantity)
-			recomputed, err := recomputeBillOfferDiscountsTx(tx, bill.BusinessID, business.DefaultCurrency, items)
+			recomputed, err := recomputeBillOfferDiscountsTx(tx, bill.BusinessID, business.DefaultCurrency, itemsBefore, items, targetItem)
 			if err != nil {
 				return err
 			}
