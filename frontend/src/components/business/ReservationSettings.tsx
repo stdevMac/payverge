@@ -562,21 +562,6 @@ export default function ReservationSettings({
               />
             )}
             <Input
-              label={t("holdDuration")}
-              type="number"
-              value={settings.hold_duration_minutes.toString()}
-              onValueChange={(value) =>
-                setSettings({
-                  ...settings,
-                  hold_duration_minutes: parseIntegerInput(value, settings.hold_duration_minutes),
-                })
-              }
-              min={0}
-              endContent={<span className={reservationSettingsUnitClass}>{t("minutesUnit")}</span>}
-              description={t("holdDurationDesc")}
-              classNames={reservationSettingsInputClassNames}
-            />
-            <Input
               label={t("noShowGracePeriod")}
               type="number"
               value={settings.no_show_grace_minutes.toString()}
