@@ -444,7 +444,9 @@ func TestCustomerTableCheckInReactivatesInactiveConnection(t *testing.T) {
 	require.Equal(t, 3, reactivated.VisitCount)
 }
 
-func TestCustomerTableCheckInRejectsDifferentClaimedCustomer(t *testing.T) {
+// Only one guest can earn points on a bill, but everyone at the table may join
+// the venue's rewards.
+func TestCustomerTableCheckInSecondGuestJoinsWithoutTakingTheBill(t *testing.T) {
 	db := setupServerTestDB(t)
 	customerA := createTestCustomer(t, db, "first@example.com")
 	customerB := createTestCustomer(t, db, "second@example.com")
@@ -462,41 +464,32 @@ func TestCustomerTableCheckInRejectsDifferentClaimedCustomer(t *testing.T) {
 
 	router.ServeHTTP(w, req)
 
-	require.Equal(t, http.StatusConflict, w.Code)
-	require.Contains(t, w.Body.String(), "bill_customer_conflict")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var body struct {
+		CustomerBusiness struct {
+			CustomerID uint `json:"customer_id"`
+			BusinessID uint `json:"business_id"`
+		} `json:"customer_business"`
+		BillAttached bool  `json:"bill_attached"`
+		BillID       *uint `json:"bill_id"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	require.False(t, body.BillAttached)
+	require.Nil(t, body.BillID)
+	require.Equal(t, customerB.ID, body.CustomerBusiness.CustomerID)
+	require.Equal(t, business.ID, body.CustomerBusiness.BusinessID)
+	require.NotContains(t, w.Body.String(), customerA.Email, "the other guest stays private")
 
 	var updated database.Bill
 	require.NoError(t, db.First(&updated, bill.ID).Error)
 	require.NotNil(t, updated.CRMCustomerID)
 	require.Equal(t, customerA.ID, *updated.CRMCustomerID)
-}
-
-func TestCustomerTableCheckInConflictDoesNotConnectLosingCustomer(t *testing.T) {
-	db := setupServerTestDB(t)
-	customerA := createTestCustomer(t, db, "winner@example.com")
-	customerB := createTestCustomer(t, db, "loser@example.com")
-	business := createTestBusiness(t, db)
-	table := createTestTable(t, db, business.ID, "T-CHECKIN-NO-CONNECTION")
-	bill := createOpenBillForTable(t, db, business.ID, table.ID)
-	require.NoError(t, db.Model(&database.Bill{}).Where("id = ?", bill.ID).Update("crm_customer_id", customerA.ID).Error)
-
-	router := gin.New()
-	router.POST("/customer/table/:code/check-in", CustomerAuthenticationMiddleware(), CheckInCustomerToTable)
-
-	req := httptest.NewRequest(http.MethodPost, "/customer/table/T-CHECKIN-NO-CONNECTION/check-in", nil)
-	req.AddCookie(&http.Cookie{Name: "customer_token", Value: createCustomerTokenForTest(t, customerB.ID)})
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	require.Equal(t, http.StatusConflict, w.Code)
-	require.Contains(t, w.Body.String(), "bill_customer_conflict")
 
 	var count int64
 	require.NoError(t, db.Model(&database.CustomerBusiness{}).
-		Where("customer_id = ? AND business_id = ?", customerB.ID, business.ID).
+		Where("customer_id = ? AND business_id = ? AND is_active = ?", customerB.ID, business.ID, true).
 		Count(&count).Error)
-	require.Zero(t, count)
+	require.EqualValues(t, 1, count)
 }
 
 func BenchmarkCustomerTableCheckInSQLite(b *testing.B) {
