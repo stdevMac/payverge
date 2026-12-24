@@ -76,6 +76,17 @@ export default function RowActionsMenu({
   const focusTrigger = () =>
     triggerWrapRef.current?.querySelector("button")?.focus();
 
+  // A React Aria table moves focus that reaches a cell to its first control, and
+  // takes over the focus a closing dialog gives back. Neither may reach it here
+  // (see onFocus below for the first).
+  useEffect(() => {
+    const wrap = triggerWrapRef.current;
+    const keep = (event: Event) => event.stopPropagation();
+    wrap?.addEventListener("react-aria-focus-scope-restore", keep);
+    return () =>
+      wrap?.removeEventListener("react-aria-focus-scope-restore", keep);
+  }, []);
+
   const updatePosition = useCallback(() => {
     const trigger = triggerWrapRef.current;
     if (!trigger) return;
@@ -179,7 +190,6 @@ export default function RowActionsMenu({
       className={className}
       onClick={stopRowClick}
       onKeyDown={onWrapKeyDown}
-      // React Aria tables move focus that reaches a cell to its first control.
       onFocus={stopRowClick}
       role="presentation"
     >

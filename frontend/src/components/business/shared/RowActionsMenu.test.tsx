@@ -1,6 +1,17 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import {
+  Modal,
+  ModalContent,
+  Table,
+  TableBody,
+  TableCell,
+  TableColumn,
+  TableHeader,
+  TableRow,
+} from "@nextui-org/react";
 import { Pencil, Trash2 } from "lucide-react";
 
 import RowActionsMenu, { type RowActionItem } from "./RowActionsMenu";
@@ -202,24 +213,46 @@ describe("RowActionsMenu", () => {
     expect(screen.queryByRole("menuitem", { name: "Edit" })).not.toBeInTheDocument();
   });
 
-  // A React Aria table answers a focus that reaches the cell by moving it to
-  // the cell's first control.
-  it("keeps the focus on its button inside a table", () => {
-    const onCellFocus = jest.fn();
-    render(
-      <div role="gridcell" tabIndex={-1} onFocus={onCellFocus}>
-        <RowActionsMenu
-          aria-label="Row actions"
-          items={items}
-          onAction={jest.fn()}
-        />
-      </div>,
-    );
+  it("gets the focus back inside a table when its dialog closes", async () => {
+    function Rows() {
+      const [open, setOpen] = React.useState(false);
+      return (
+        <>
+          <Table aria-label="Rows">
+            <TableHeader>
+              <TableColumn>Actions</TableColumn>
+            </TableHeader>
+            <TableBody>
+              <TableRow key="1">
+                <TableCell>
+                  <button type="button">View</button>
+                  <RowActionsMenu
+                    aria-label="Row actions"
+                    items={items}
+                    onAction={() => setOpen(true)}
+                  />
+                </TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+          <Modal isOpen={open} onOpenChange={setOpen} disableAnimation>
+            <ModalContent>Edit form</ModalContent>
+          </Modal>
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    render(<Rows />);
 
     const trigger = screen.getByRole("button", { name: "Row actions" });
-    trigger.focus();
-    expect(trigger).toHaveFocus();
-    expect(onCellFocus).not.toHaveBeenCalled();
+    await user.click(trigger);
+    await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    await screen.findByRole("dialog");
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    await waitFor(() => expect(trigger).toHaveFocus());
   });
 
   it("positions the portaled menu below the trigger", async () => {
