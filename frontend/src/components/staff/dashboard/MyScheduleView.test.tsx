@@ -212,6 +212,25 @@ describe("MyScheduleView", () => {
     await waitFor(() => expect(mockToast.showSuccess).toHaveBeenCalledWith("Shift given up"));
   });
 
+  it("names the same day and time in the sheet as in the list, on the venue's clock", async () => {
+    mockedSettings.get.mockResolvedValue({ week_start_day: 1, timezone: "Asia/Tokyo" });
+    mockedSchedule.get.mockResolvedValue({
+      schedule: { id: 1, status: "published" },
+      shifts: [
+        {
+          ...futureShift(),
+          starts_at: "2099-01-15T20:00:00Z",
+          ends_at: "2099-01-16T02:00:00Z",
+        },
+      ],
+    });
+    renderView();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Offer shift" }));
+    // 2099-01-16 05:00 in Tokyo is a Friday; still the 15th in UTC.
+    expect(await screen.findByText(/16.* · 5:00/)).toBeInTheDocument();
+  });
+
   it("offer-for-cover choice calls requestSwap(swap)", async () => {
     mockedSchedule.get.mockResolvedValue({
       schedule: { id: 1, status: "published" },

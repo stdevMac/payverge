@@ -96,6 +96,13 @@ function formatTimeRange(
   return `${fmt.format(new Date(shift.starts_at))} – ${fmt.format(new Date(shift.ends_at))}`;
 }
 
+/** The day a shift starts, on the same clock as formatTimeRange. */
+function shiftDateKey(shift: Shift, timeZone: string | undefined): string {
+  return timeZone
+    ? businessDateKey(shift.starts_at, timeZone)
+    : localDateKey(new Date(shift.starts_at));
+}
+
 function formatDayHeading(dateKey: string, locale: string): string {
   const [y, m, d] = dateKey.split("-").map(Number);
   return new Intl.DateTimeFormat(intlLocaleFor(locale), {
@@ -228,9 +235,7 @@ export default function MyScheduleView({ staff, labels, locale }: MyScheduleView
       .sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
     const byDay = new Map<string, Shift[]>();
     for (const shift of own) {
-      const key = timeZone
-        ? businessDateKey(shift.starts_at, timeZone)
-        : localDateKey(new Date(shift.starts_at));
+      const key = shiftDateKey(shift, timeZone);
       const bucket = byDay.get(key);
       if (bucket) bucket.push(shift);
       else byDay.set(key, [shift]);
@@ -407,7 +412,7 @@ export default function MyScheduleView({ staff, labels, locale }: MyScheduleView
 
       {sheetShift ? (
         <OfferCoverSheet
-          shiftLabel={`${formatDayHeading(localDateKey(new Date(sheetShift.starts_at)), locale)} · ${formatTimeRange(sheetShift, locale, timeZone)}`}
+          shiftLabel={`${formatDayHeading(shiftDateKey(sheetShift, timeZone), locale)} · ${formatTimeRange(sheetShift, locale, timeZone)}`}
           busy={requestMutation.isPending}
           onOffer={() => requestMutation.mutate({ shiftId: sheetShift.id, kind: "swap" })}
           onGiveUp={() => requestMutation.mutate({ shiftId: sheetShift.id, kind: "giveup" })}
