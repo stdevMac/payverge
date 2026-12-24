@@ -597,7 +597,8 @@
         "subtitle": "Elegí los idiomas que admite tu menú."
       },
       "aiOnboarding": {
-        "drawerSubtitle": "Elegí por dónde empezar — nosotros nos encargamos del resto."
+        "drawerSubtitle": "Elegí por dónde empezar — nosotros nos encargamos del resto.",
+        "discardBody": "El menú todavía no está guardado. Si cerrás ahora, se pierde junto con tus cambios."
       },
       "languages": {
         "selectLanguages": "Seleccioná idiomas a soportar",

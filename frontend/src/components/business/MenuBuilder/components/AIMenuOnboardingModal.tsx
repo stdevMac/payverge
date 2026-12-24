@@ -1,8 +1,10 @@
 import React, { useState } from "react";
 import {
+    Button,
     Modal,
     ModalBody,
     ModalContent,
+    ModalFooter,
     ModalHeader,
 } from "@nextui-org/react";
 import AIMenuOnboarding from "../AIMenuOnboarding";
@@ -31,6 +33,11 @@ export function AIMenuOnboardingModal({
 }: AIMenuOnboardingModalProps) {
     // L3-3: while sanitization review is up, Esc must not close this modal.
     const [allowDismiss, setAllowDismiss] = useState(true);
+    // Kept apart from the flag above: when the sanitization review closes, the
+    // menu under it is still unsaved.
+    const [hasUnsavedWork, setHasUnsavedWork] = useState(false);
+    const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+    const canDismiss = allowDismiss && !hasUnsavedWork;
     // L3-13: remount body when reopened during exit fade so state cannot leak.
     const openKey = useModalOpenKey(isOpen);
     const dialogRef = useDialogInitialFocus(isOpen);
@@ -38,15 +45,18 @@ export function AIMenuOnboardingModal({
     useSuppressCookieBanner(isOpen);
 
     return (
+        <>
         <Modal
             ref={dialogRef}
             isOpen={isOpen}
-            onClose={onClose}
+            onClose={() =>
+                hasUnsavedWork ? setConfirmingDiscard(true) : onClose()
+            }
             size="4xl"
             scrollBehavior="inside"
             backdrop="blur"
-            isDismissable={allowDismiss}
-            isKeyboardDismissDisabled={!allowDismiss}
+            isDismissable={canDismiss}
+            isKeyboardDismissDisabled={!canDismiss}
             classNames={{
                 base: "bg-warm-50 max-h-[92vh]",
                 header: "border-b border-warm-200/60",
@@ -74,9 +84,40 @@ export function AIMenuOnboardingModal({
                         onBlockingOverlayChange={(blocking) =>
                             setAllowDismiss(!blocking)
                         }
+                        onUnsavedWorkChange={setHasUnsavedWork}
                     />
                 </ModalBody>
             </ModalContent>
         </Modal>
+        <Modal
+            isOpen={isOpen && confirmingDiscard}
+            onClose={() => setConfirmingDiscard(false)}
+            size="sm"
+        >
+            <ModalContent>
+                <ModalHeader>{tString("aiOnboarding.discardTitle")}</ModalHeader>
+                <ModalBody className="text-sm text-ink-600">
+                    {tString("aiOnboarding.discardBody")}
+                </ModalBody>
+                <ModalFooter>
+                    <Button
+                        variant="flat"
+                        onPress={() => setConfirmingDiscard(false)}
+                    >
+                        {tString("aiOnboarding.discardKeep")}
+                    </Button>
+                    <Button
+                        color="danger"
+                        onPress={() => {
+                            setConfirmingDiscard(false);
+                            onClose();
+                        }}
+                    >
+                        {tString("aiOnboarding.discardConfirm")}
+                    </Button>
+                </ModalFooter>
+            </ModalContent>
+        </Modal>
+        </>
     );
 }

@@ -16,6 +16,8 @@ interface AIMenuOnboardingProps {
     initialTab?: "pdf" | "wizard";
     /** L3-3: true while sanitization review owns Esc (parent must not dismiss). */
     onBlockingOverlayChange?: (blocking: boolean) => void;
+    /** True while closing would lose an import: one is running or under review. */
+    onUnsavedWorkChange?: (unsaved: boolean) => void;
 }
 
 type View = "selection" | "review";
@@ -26,16 +28,24 @@ export default function AIMenuOnboarding({
     onImportComplete,
     initialTab = "pdf",
     onBlockingOverlayChange,
+    onUnsavedWorkChange,
 }: AIMenuOnboardingProps) {
     const [view, setView] = useState<View>("selection");
     const [extractedMenu, setExtractedMenu] = useState<ExtractedMenu | null>(null);
     const [selectedTab, setSelectedTab] = useState<"pdf" | "wizard">(initialTab);
+    const [isToolBusy, setIsToolBusy] = useState(false);
     const { locale } = useSimpleLocale();
     const t = (key: string, params?: Record<string, string | number>) => getTranslation(`aiMenuOnboarding.${key}`, locale, params);
 
     useEffect(() => {
         setSelectedTab(initialTab);
     }, [initialTab]);
+
+    const hasUnsavedWork = view === "review" || isToolBusy;
+    useEffect(() => {
+        onUnsavedWorkChange?.(hasUnsavedWork);
+        return () => onUnsavedWorkChange?.(false);
+    }, [hasUnsavedWork, onUnsavedWorkChange]);
 
     const handleExtracted = (menu: ExtractedMenu) => {
         setExtractedMenu(menu);
@@ -198,11 +208,13 @@ export default function AIMenuOnboarding({
                         <PDFDigitizer
                             businessId={businessId}
                             onExtracted={handleExtracted}
+                            onBusyChange={setIsToolBusy}
                         />
                     ) : (
                         <AIWizard
                             businessId={businessId}
                             onMenuGenerated={handleGeneratedMenu}
+                            onBusyChange={setIsToolBusy}
                         />
                     )}
                 </motion.div>

@@ -1825,7 +1825,11 @@
       },
       "aiOnboarding": {
         "drawerTitle": "Generar o importar un menú",
-        "drawerSubtitle": "Elige por dónde empezar — nosotros nos encargamos del resto."
+        "drawerSubtitle": "Elige por dónde empezar — nosotros nos encargamos del resto.",
+        "discardTitle": "¿Descartar este menú?",
+        "discardBody": "El menú aún no está guardado. Si cierras ahora, se perderá junto con tus cambios.",
+        "discardConfirm": "Descartar",
+        "discardKeep": "Seguir trabajando"
       },
       "search": {
         "placeholder": "Buscar elementos del menú...",

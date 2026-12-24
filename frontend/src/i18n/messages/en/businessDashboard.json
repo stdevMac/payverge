@@ -1825,7 +1825,11 @@
       },
       "aiOnboarding": {
         "drawerTitle": "Generate or import a menu",
-        "drawerSubtitle": "Pick a starting point — we'll handle the boilerplate."
+        "drawerSubtitle": "Pick a starting point — we'll handle the boilerplate.",
+        "discardTitle": "Discard this menu?",
+        "discardBody": "The menu is not saved yet. If you close now, it and your changes are lost.",
+        "discardConfirm": "Discard",
+        "discardKeep": "Keep working"
       },
       "search": {
         "placeholder": "Search menu items...",
