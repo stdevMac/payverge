@@ -190,7 +190,7 @@ func (h *PaymentHandler) RefundBillPayment(c *gin.Context) {
 		}
 
 		server.UpdateCompVoidAudit(c, func(entry *database.CompVoidAudit) {
-			amount := refundedPayment.Amount
+			amount := database.AlternativePaymentTotalCents(*refundedPayment)
 			// The routes carry no business ID, so the middleware left it empty.
 			entry.BusinessID = bill.BusinessID
 			entry.AmountCents = &amount

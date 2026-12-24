@@ -69,12 +69,14 @@ export interface CashRegisterUnassignedResponse {
 }
 
 interface CashRegisterUnassignedItem {
+  /** Not unique alone: a payment taken and refunded has a row for each. */
   id: number;
+  kind: "sale" | "refund";
   bill_id: number;
   bill_number: string;
   table_name: string;
   participant_name: string;
-  /** Cash value of this tender, in dollars (wire contract). */
+  /** Cash value in dollars (wire contract); negative for a refund. */
   amount: Dollars;
   status: string;
   created_at: string;

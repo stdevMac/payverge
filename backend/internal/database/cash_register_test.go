@@ -445,6 +445,60 @@ func TestListUnassignedCashAlternativePaymentsMatchesSummary(t *testing.T) {
 	require.NotEqual(t, page[0].ID, page2[0].ID)
 }
 
+// A refund made while the register was closed is listed too, so the count and
+// the negative total can be explained.
+func TestListUnassignedCashAlternativePaymentsShowsRefunds(t *testing.T) {
+	db := openCashRegisterAttachSQLiteTestDB(t)
+	business := createCashRegisterTestBusiness(t, db, "unassigned-list-refunds")
+	session := createCashRegisterTestOpenSession(t, db, business.ID, 0)
+
+	// The sale was in a session, the refund was not.
+	assignedSaleBill := createCashRegisterTestBill(t, db, business.ID, "refund-only")
+	assignedSale := createCashRegisterTestAlternativePayment(t, db, assignedSaleBill.ID, database.PaymentMethodCash, database.AltPaymentStatusRefunded, 2000)
+	require.NoError(t, db.Create(&database.CashRegisterMovement{
+		BusinessID: business.ID, SessionID: session.ID, MovementType: database.CashRegisterMovementTypeCashSale,
+		AmountCents: 2000, Reason: "cash payment", AlternativePaymentID: &assignedSale.ID, BillID: &assignedSaleBill.ID,
+		ActorLabel: "cashier", OccurredAt: time.Now(),
+	}).Error)
+	// Neither the sale nor the refund was in a session.
+	bothBill := createCashRegisterTestBill(t, db, business.ID, "sale-and-refund")
+	both := createCashRegisterTestAlternativePayment(t, db, bothBill.ID, database.PaymentMethodCash, database.AltPaymentStatusRefunded, 1500)
+	refundedAt := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
+	require.NoError(t, db.Model(&database.AlternativePayment{}).Where("id = ?", both.ID).UpdateColumn("updated_at", refundedAt).Error)
+
+	count, totalCents, err := database.UnassignedCashAlternativePaymentSummary(db, business.ID)
+	require.NoError(t, err)
+	require.Equal(t, int64(-2000), totalCents)
+
+	items, total, err := database.ListUnassignedCashAlternativePayments(db, business.ID, 50, 0)
+	require.NoError(t, err)
+	require.Equal(t, count, total)
+	require.Len(t, items, 3)
+	var sum int64
+	amounts := map[string]int64{}
+	for _, item := range items {
+		sum += item.AmountCents
+		amounts[fmt.Sprintf("%s:%s", item.BillNumber, item.Kind)] = item.AmountCents
+	}
+	require.Equal(t, totalCents, sum)
+	require.Equal(t, map[string]int64{
+		assignedSaleBill.BillNumber + ":refund": -2000,
+		bothBill.BillNumber + ":sale":           1500,
+		bothBill.BillNumber + ":refund":         -1500,
+	}, amounts)
+	require.True(t, items[0].CreatedAt.Equal(refundedAt), "a refund is dated when it was made")
+
+	// Paging covers every row once, also for the payment that has two.
+	seen := map[string]bool{}
+	for offset := 0; offset < 3; offset++ {
+		page, _, err := database.ListUnassignedCashAlternativePayments(db, business.ID, 1, offset)
+		require.NoError(t, err)
+		require.Len(t, page, 1)
+		seen[fmt.Sprintf("%d:%s", page[0].ID, page[0].Kind)] = true
+	}
+	require.Len(t, seen, 3)
+}
+
 // TestListUnassignedCashAlternativePaymentsExcludesAssigned asserts a tender that
 // already has a cash-sale movement recorded is excluded from the list (matches
 // the summary's crm.id IS NULL predicate).

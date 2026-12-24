@@ -1655,7 +1655,7 @@ export default function CashRegisterDashboard({
                     </thead>
                     <tbody className={tableBody}>
                       {(unassignedListQuery.data?.items ?? []).map((item) => (
-                        <tr key={item.id}>
+                        <tr key={`${item.kind}-${item.id}`}>
                           <td className={`${tableBodyCell} text-ink-950`}>
                             {/* R2-10: bill_number (with #) -> participant name
                                 -> #bill_id. operatorBillDisplayNumber alone
@@ -1667,6 +1667,11 @@ export default function CashRegisterDashboard({
                               bill_number: item.bill_number,
                               participant_name: item.participant_name,
                             })}
+                            {item.kind === "refund" ? (
+                              <span className="block text-xs text-ink-500">
+                                {t("movementTypes.cash_refund")}
+                              </span>
+                            ) : null}
                           </td>
                           <td
                             className={`${tableBodyCell} font-medium text-ink-950`}

@@ -705,6 +705,7 @@ describe("CashRegisterDashboard", () => {
           bill_number: "B-10",
           table_name: "",
           participant_name: "Cash",
+          kind: "sale",
           amount: asDollars(25),
           status: "confirmed",
           created_at: "2026-06-27T12:00:00Z",
@@ -726,6 +727,39 @@ describe("CashRegisterDashboard", () => {
     expect(within(dialog).getByText("$25.00")).toBeInTheDocument();
   });
 
+  it("lists a payment taken and refunded without a session as two rows", async () => {
+    const consoleError = jest.spyOn(console, "error").mockImplementation();
+    setupApi({ unassigned: { total: asDollars(0), count: 2 } });
+    const row = {
+      id: 5,
+      bill_id: 9,
+      bill_number: "B-9",
+      table_name: "",
+      participant_name: "",
+      status: "refunded",
+      created_at: "2026-06-19T10:00:00Z",
+    };
+    mockedApi.listUnassigned.mockResolvedValue({
+      items: [
+        { ...row, kind: "refund", amount: asDollars(-20) },
+        { ...row, kind: "sale", amount: asDollars(20) },
+      ],
+      total: 2,
+    });
+
+    renderDashboard();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /^Unassigned cash.*Inspect/ }),
+    );
+
+    expect(await screen.findAllByText("#B-9")).toHaveLength(2);
+    expect(screen.getAllByText(/cash_refund|Cash refund/)).toHaveLength(1);
+    expect(
+      consoleError.mock.calls.filter((call) => /same key/.test(String(call[0]))),
+    ).toEqual([]);
+    consoleError.mockRestore();
+  });
+
   // R2-10: a tender with a bill_id but no bill_number must still read as the
   // person who paid — not as a bare internal number.
   it("labels an unassigned tender without a bill number by participant", async () => {
@@ -738,6 +772,7 @@ describe("CashRegisterDashboard", () => {
           bill_number: "",
           table_name: "",
           participant_name: "Ana",
+          kind: "sale",
           amount: asDollars(25),
           status: "confirmed",
           created_at: "2026-06-27T12:00:00Z",
@@ -748,6 +783,7 @@ describe("CashRegisterDashboard", () => {
           bill_number: "",
           table_name: "",
           participant_name: "",
+          kind: "sale",
           amount: asDollars(20),
           status: "confirmed",
           created_at: "2026-06-27T12:05:00Z",

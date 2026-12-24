@@ -268,6 +268,7 @@ func (h *CashRegisterHandler) ListUnassigned(c *gin.Context) {
 	// summary endpoint's centsToDollars conversion.
 	type unassignedItemDTO struct {
 		ID              uint    `json:"id"`
+		Kind            string  `json:"kind"`
 		BillID          uint    `json:"bill_id"`
 		BillNumber      string  `json:"bill_number"`
 		TableName       string  `json:"table_name"`
@@ -280,6 +281,7 @@ func (h *CashRegisterHandler) ListUnassigned(c *gin.Context) {
 	for _, it := range items {
 		out = append(out, unassignedItemDTO{
 			ID:              it.ID,
+			Kind:            it.Kind,
 			BillID:          it.BillID,
 			BillNumber:      it.BillNumber,
 			TableName:       it.TableName,
