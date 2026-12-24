@@ -31,15 +31,31 @@ func BillDeliveryChargesTx(tx *gorm.DB, bill *Bill) (int64, error) {
 	return min(extra, live), nil
 }
 
+// CalledOff tells that a delivery was cancelled or failed.
+func (d *DeliveryOrder) CalledOff() bool {
+	return d.Status == DeliveryStatusCancelled || d.Status == DeliveryStatusFailed
+}
+
 // SplitDeliveryCharges returns the delivery fee and driver tip that a bill's
-// stored total carries, for documents that list them. fee and tip are those of
-// the bill's delivery. Both are 0 when the total is just the bill's lines, as
-// after a delivery was called off.
-func SplitDeliveryCharges(bill *Bill, fee, tip int64) (int64, int64) {
+// stored total carries, for documents that list them. deliveries are all those of
+// the bill: a merged check can have several. Both are 0 when the total is just the
+// bill's lines. A delivery called off before the payment is no longer in the
+// total, one called off later still is: live ones come first, called-off ones only
+// explain what is left.
+func SplitDeliveryCharges(bill *Bill, deliveries []DeliveryOrder) (fee, tip int64) {
 	gross := bill.Subtotal + bill.TaxAmount + bill.ServiceFeeAmount
-	extra := bill.TotalAmount - NetBillTotalCents(gross, bill.LoyaltyDiscountCents)
-	fee = max(min(fee, extra), 0)
-	tip = max(min(tip, extra-fee), 0)
+	rest := max(bill.TotalAmount-NetBillTotalCents(gross, bill.LoyaltyDiscountCents), 0)
+	for _, calledOff := range []bool{false, true} {
+		for i := range deliveries {
+			d := &deliveries[i]
+			if d.CalledOff() != calledOff {
+				continue
+			}
+			f := min(d.DeliveryFee, rest)
+			t := min(d.DriverTip, rest-f)
+			fee, tip, rest = fee+f, tip+t, rest-f-t
+		}
+	}
 	return fee, tip
 }
 

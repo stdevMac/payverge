@@ -121,20 +121,8 @@ func receiptEmailRows(db *gorm.DB, bill *database.Bill, items []database.BillIte
 			Where("bill_id = ?", bill.ID).Order("id").Find(&deliveries).Error; err != nil {
 			logger.Logger.Warnf("Receipt of bill %d: failed to load delivery charges: %v", bill.ID, err)
 		}
-		// A merged check can carry several deliveries. One called off before the
-		// payment is no longer in the total, one called off later still is: live
-		// ones come first, called-off ones only explain what is left.
-		var fee, tip int64
-		for _, calledOff := range []bool{false, true} {
-			for _, d := range deliveries {
-				if (d.Status == database.DeliveryStatusCancelled || d.Status == database.DeliveryStatusFailed) != calledOff {
-					continue
-				}
-				f := min(d.DeliveryFee, rest)
-				t := min(d.DriverTip, rest-f)
-				fee, tip, rest = fee+f, tip+t, rest-f-t
-			}
-		}
+		fee, tip := database.SplitDeliveryCharges(bill, deliveries)
+		rest -= fee + tip
 		add("delivery_fee", fee)
 		add("driver_tip", tip)
 	}

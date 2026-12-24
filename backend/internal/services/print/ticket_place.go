@@ -17,6 +17,9 @@ type ticketPlace struct {
 	table    string
 	counter  string
 	delivery database.DeliveryOrder // ID 0 when the bill is not a delivery
+	// deliveries are all of the bill's, for the charges: a merged check can have
+	// several. The ticket names only the one in delivery.
+	deliveries []database.DeliveryOrder
 }
 
 // loadTicketPlace resolves the place of a bill loaded with its Table and totals.
@@ -35,18 +38,27 @@ func loadTicketPlace(ctx context.Context, db *gorm.DB, bill database.Bill) ticke
 	} else if bill.CounterID != nil {
 		place.counter, _ = database.CounterName(db.WithContext(ctx), bill.BusinessID, bill.CounterID)
 	}
-	delivery := loadBillDelivery(ctx, db, bill)
-	calledOff := delivery.Status == database.DeliveryStatusCancelled || delivery.Status == database.DeliveryStatusFailed
-	if calledOff && !hasCharges && place.table+place.counter != "" {
+	deliveries := loadBillDeliveries(ctx, db, bill)
+	if len(deliveries) == 0 {
 		return place
 	}
-	place.delivery = delivery
+	delivery := deliveries[0]
+	for _, d := range deliveries {
+		if !d.CalledOff() {
+			delivery = d
+			break
+		}
+	}
+	if delivery.CalledOff() && !hasCharges && place.table+place.counter != "" {
+		return place
+	}
+	place.delivery, place.deliveries = delivery, deliveries
 	return place
 }
 
-// loadBillDelivery returns the bill's latest delivery, with ID 0 when it has none.
-func loadBillDelivery(ctx context.Context, db *gorm.DB, bill database.Bill) database.DeliveryOrder {
-	var delivery database.DeliveryOrder
+// loadBillDeliveries returns the bill's deliveries, latest first.
+func loadBillDeliveries(ctx context.Context, db *gorm.DB, bill database.Bill) []database.DeliveryOrder {
+	var deliveries []database.DeliveryOrder
 	_ = db.WithContext(ctx).Model(&database.DeliveryOrder{}).
 		Select("id", "status", "delivery_number", "customer_name", "customer_phone",
 			"delivery_street", "delivery_apartment", "delivery_city", "delivery_state",
@@ -54,14 +66,14 @@ func loadBillDelivery(ctx context.Context, db *gorm.DB, bill database.Bill) data
 			"delivery_instructions", "contactless_delivery", "leave_at_door",
 			"delivery_fee", "driver_tip").
 		Where("bill_id = ? AND business_id = ?", bill.ID, bill.BusinessID).
-		Order("id DESC").Limit(1).
-		Find(&delivery).Error
-	return delivery
+		Order("id DESC").
+		Find(&deliveries).Error
+	return deliveries
 }
 
 // charges returns the delivery fee and driver tip in the bill's total, in cents.
 func (p ticketPlace) charges(bill *database.Bill) (fee, tip int64) {
-	return database.SplitDeliveryCharges(bill, p.delivery.DeliveryFee, p.delivery.DriverTip)
+	return database.SplitDeliveryCharges(bill, p.deliveries)
 }
 
 func (p ticketPlace) deliveryInfo() *formatters.DeliveryInfo {

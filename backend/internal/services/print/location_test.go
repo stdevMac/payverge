@@ -150,6 +150,23 @@ func TestTicketsMarkADelivery_OnATableOrCounterBill(t *testing.T) {
 	}
 }
 
+// A merged check can hold two deliveries. Its total has both fees and tips, and
+// the paper lists them in full.
+func TestBillsOfAMergedCheckListEveryDeliveryCharge(t *testing.T) {
+	f := placeFixture(t)
+	d := *f.delivery(t)
+	d.ID, d.OrderID, d.DeliveryNumber, d.DeliveryFee, d.DriverTip = 0, nil, "DEL-10", 200, 100
+	requireNoErr(t, f.db.Create(&d).Error)
+	f.updateBill(t, map[string]interface{}{"total_amount": 2200})
+	for kind, html := range f.print(t, "en") {
+		if kind == database.PrintJobKindBill || kind == database.PrintJobKindReceipt {
+			expectText(t, kind, html, []string{
+				`Delivery fee</span><span class="amount">7.00<`, `Driver tip</span><span class="amount">4.00<`,
+			}, nil)
+		}
+	}
+}
+
 // Food of a delivery that was called off stays at the counter.
 func TestTicketsForgetACalledOffDeliveryAtTheCounter(t *testing.T) {
 	f := placeFixture(t)
