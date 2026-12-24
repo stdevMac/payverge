@@ -428,6 +428,11 @@ const TOOLS = [
         ...categoryRefProperties,
         name: { type: "string", minLength: 1, maxLength: 200, description: "New name." },
         description: { type: "string", maxLength: 2000, description: "New description." },
+        confirm_sanitization: {
+          type: "boolean",
+          default: false,
+          description: "Save even if the backend must remove unsupported allergens or tags, or unpriced dishes, already stored in this category.",
+        },
         ...dryRunProperties,
       },
       ["business_id"],
@@ -1034,14 +1039,16 @@ async function updateMenuCategory(args, ctx) {
   const category = resolveCategory(menu.categories, args);
   const path = businessPath(args.business_id, `/menu/category/${encodeURIComponent(category.id)}`);
   const changes = stripUndefined({ name: args.name, description: args.description });
-  // The backend replaces the whole category, items included: resend them
-  // with their stored (not inventory-derived) availability.
+  // Resend the items, with their stored (not inventory-derived) availability.
+  // A backend before 1.1.0 reads a missing list as "delete every dish", and no
+  // public route tells its version.
   const buildBody = (target, version) => ({
     name: target.name,
     description: target.description ?? "",
     ...changes,
     items: (target.items ?? []).map(storedMenuItem),
     version,
+    ...(args.confirm_sanitization ? { confirm_sanitization: true } : {}),
   });
   const body = buildBody(category, menu.version);
   let diff = categoryDiff(category, body);
@@ -1067,6 +1074,10 @@ async function updateMenuCategory(args, ctx) {
     diff = categoryDiff(current, retryBody);
     return ctx.owner.put(path, retryBody);
   });
+  throwIfSanitizationReview(
+    response,
+    "Nothing was saved. Dishes already in this category hold values the backend no longer accepts. Fix them with payverge_update_menu_item, or call again with confirm_sanitization=true: that removes the reported values, and any reported dish, from the menu.",
+  );
   return menuWriteResult(response, { diff, warnings, category: response?.category ? projectCategory(response.category) : undefined });
 }
 
@@ -2089,7 +2100,7 @@ function errorResult(err) {
 // ---------------------------------------------------------------------------
 // Minimal JSON Schema validator (the subset the tool schemas use).
 
-function validateArgs(schema, value, path = "arguments") {
+export function validateArgs(schema, value, path = "arguments") {
   const problems = [];
   check(schema, value, path, problems);
   return problems;

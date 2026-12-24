@@ -20,12 +20,15 @@
 #     plain HTTP for DOMAIN with no redirect and no HTTPS listener, the client
 #     address from the trusted server in front, the same headers; and the
 #     entrypoint refuses it with EDGE=cloudflare or an unknown value;
-#   - both Caddyfiles validate for DOMAIN=localhost and a public name.
+#   - DOMAIN set to an IP address: a client that sends no SNI gets the
+#     certificate for that address, from outside the container;
+#   - both Caddyfiles validate for DOMAIN=localhost, an IP address and a public
+#     name.
 #
 # Needs docker, curl and awk. Binds 127.0.0.1 only.
 #   CADDY_IMAGE           image to test (default: the one deploy/docker-compose.yml pins)
 #   EDGE_TEST_PREFIX      container/network name prefix (default payverge-edge-test)
-#   EDGE_TEST_PORT_BASE   first of eight host ports (default 28440)
+#   EDGE_TEST_PORT_BASE   first of ten host ports (default 28440)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -40,10 +43,11 @@ EDGE="$PREFIX-edge"
 CF="$PREFIX-cf"
 LB="$PREFIX-lb"
 PX="$PREFIX-px"
+IP="$PREFIX-ip"
 WORK="$(mktemp -d)"
 
 cleanup() {
-	docker rm -f "$STUB" "$EDGE" "$CF" "$LB" "$PX" >/dev/null 2>&1 || true
+	docker rm -f "$STUB" "$EDGE" "$CF" "$LB" "$PX" "$IP" >/dev/null 2>&1 || true
 	docker network rm "$NET" >/dev/null 2>&1 || true
 	rm -rf "$WORK"
 }
@@ -51,7 +55,7 @@ trap cleanup EXIT
 
 fail() {
 	echo "deploy-caddy-edge: FAIL: $*" >&2
-	for c in "$EDGE" "$CF" "$LB" "$PX"; do
+	for c in "$EDGE" "$CF" "$LB" "$PX" "$IP"; do
 		docker logs --tail 20 "$c" >&2 2>/dev/null || true
 	done
 	exit 1
@@ -66,7 +70,7 @@ caddy_files=(
 )
 
 # 1. Both Caddyfiles validate, with and without the optional settings.
-for domain in localhost example.com; do
+for domain in localhost 192.0.2.10 example.com; do
 	for file in Caddyfile Caddyfile.cloudflare; do
 		docker run --rm "${caddy_files[@]}" \
 			-e DOMAIN="$domain" -e CADDY_ACME_EMAIL_OPTION="email ops@example.com" \
@@ -273,5 +277,24 @@ grep -qix 'strict-transport-security: max-age=31536000' <<<"$headers" || fail "T
 ! curl -sk --max-time 5 --resolve "localhost:$((BASE + 7)):127.0.0.1" -o /dev/null "https://localhost:$((BASE + 7))/" ||
 	fail "TLS_TERMINATION=proxy must not serve HTTPS"
 pass "TLS_TERMINATION=proxy"
+
+# 10. DOMAIN is an IP address. curl, like browsers, sends no SNI for one. The
+# container's own address differs from DOMAIN, as on a real host, so only
+# default_sni finds the certificate. --cacert checks that it is for DOMAIN.
+IP_HTTPS="$((BASE + 9))"
+start_edge "$IP" Caddyfile "$((BASE + 8))" "$IP_HTTPS" -e DOMAIN=192.0.2.10
+ip_get() { # ip_get PATH [curl args...]
+	local path=$1
+	shift
+	curl -s --max-time 10 --connect-to "192.0.2.10:$IP_HTTPS:127.0.0.1:$IP_HTTPS" "$@" "https://192.0.2.10:$IP_HTTPS$path"
+}
+for _ in $(seq 1 30); do
+	ip_get / -k -o /dev/null && break
+	sleep 1
+done
+[[ $(ip_get /api/v1/health/live -k) == "backend path=/api/v1/health/live "* ]] || fail "DOMAIN=192.0.2.10 must answer a client that sends no SNI"
+docker exec "$IP" cat /data/caddy/pki/authorities/local/root.crt >"$WORK/ip-root.crt"
+[[ $(ip_get /dashboard --cacert "$WORK/ip-root.crt") == "frontend path=/dashboard "* ]] || fail "the certificate for DOMAIN=192.0.2.10 must name that address"
+pass "DOMAIN as an IP address"
 
 echo "deploy-caddy-edge: all checks passed ($IMAGE)"

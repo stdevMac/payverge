@@ -1,4 +1,4 @@
-import { ToolError, createConfigTools, explainError, resolveDryRun } from "./configTools.mjs";
+import { ToolError, createConfigTools, explainError, resolveDryRun, validateArgs } from "./configTools.mjs";
 
 const DEFAULT_LIMIT = 25;
 
@@ -6,6 +6,7 @@ const DRY_RUN_PROPERTIES = {
   dry_run: { type: "boolean", description: "Default true: describe the action without calling the backend. Set false to apply." },
   dryRun: { type: "boolean", description: "Alias of dry_run." },
 };
+const BUSINESS_REF = { oneOf: [{ type: "number", minimum: 1 }, { type: "string" }] };
 const ADMIN_READ = { readOnlyHint: true, openWorldHint: false };
 const ADMIN_WRITE = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false };
 
@@ -95,9 +96,9 @@ const toolDefinitions = [
     description: "Fetch admin detail for a business by numeric id or business id string. When PAYVERGE_MCP_BUSINESS_IDS is set, only a listed numeric id is accepted.",
     inputSchema: {
       type: "object",
-      required: ["id"],
       properties: {
-        id: { oneOf: [{ type: "number", minimum: 1 }, { type: "string" }] },
+        id: { ...BUSINESS_REF, description: "The business. Required, here or as businessId." },
+        businessId: { ...BUSINESS_REF, description: "Alias of id." },
       },
     },
   },
@@ -107,7 +108,8 @@ const toolDefinitions = [
     inputSchema: {
       type: "object",
       properties: {
-        businessId: { oneOf: [{ type: "number", minimum: 1 }, { type: "string" }] },
+        businessId: BUSINESS_REF,
+        id: { ...BUSINESS_REF, description: "Alias of businessId." },
         component: { type: "string", description: "Filter recent error logs by component." },
         source: { type: "string", description: "Filter recent error logs by source." },
       },
@@ -177,6 +179,7 @@ function normalizeAllowList(businessAllowList) {
 
 const adminDefinitions = toolDefinitions.map((tool) => ({
   ...tool,
+  inputSchema: { ...tool.inputSchema, additionalProperties: false },
   annotations: ADMIN_MUTATING.has(tool.name) ? ADMIN_WRITE : ADMIN_READ,
 }));
 
@@ -227,6 +230,7 @@ export function createPayvergeTools({ client, ownerClient, publicClient, options
         hint: "Previews (dry_run=true) still work. Unset PAYVERGE_MCP_READ_ONLY and restart the MCP server to apply changes.",
       });
     }
+    assertKnownArguments(name, args);
     if (BUSINESS_SCOPED_ADMIN_TOOLS.has(name)) {
       const business = assertAdminBusinessAllowed(allowList, resolveAdminBusinessRef(args));
       args = { ...args, id: undefined, businessId: business };
@@ -253,6 +257,20 @@ export function createPayvergeTools({ client, ownerClient, publicClient, options
       default:
         throw new Error(`Unknown tool: ${name}`);
     }
+  }
+}
+
+// A misspelled filter would return unfiltered rows. Only the names are checked:
+// the handlers clamp limits and accept ids given as text.
+function assertKnownArguments(name, args) {
+  const { properties } = toolDefinitions.find((tool) => tool.name === name).inputSchema;
+  const names = Object.fromEntries(Object.keys(properties).map((key) => [key, {}]));
+  const problems = validateArgs({ type: "object", properties: names, additionalProperties: false }, args);
+  if (problems.length > 0) {
+    throw new ToolError("invalid_arguments", `Invalid arguments for ${name}`, {
+      details: problems,
+      hint: "Fix the listed fields; the input schema is in tools/list.",
+    });
   }
 }
 

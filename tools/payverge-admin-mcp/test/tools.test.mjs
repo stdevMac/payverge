@@ -376,3 +376,38 @@ test("without an allow-list the admin business tools still take either spelling"
   assert.deepEqual(client.calls.map((call) => call.path), ["/admin/businesses/demo-bistro/detail"]);
 });
 
+
+test("admin tools refuse an argument they do not know instead of ignoring it", async () => {
+  const client = fakeClient({});
+  const tools = createPayvergeTools({ client });
+  const misspelled = await tools.callTool("payverge_list_error_logs", { components: "payments" });
+  assert.equal(misspelled.structuredContent.error.code, "invalid_arguments");
+  assert.deepEqual(misspelled.structuredContent.error.details, ["arguments.components is not a known field"]);
+  for (const tool of tools.listTools()) {
+    assert.equal(tool.inputSchema.additionalProperties, false, tool.name);
+    const result = await tools.callTool(tool.name, { id: 1, not_a_field: true });
+    assert.equal(result.structuredContent.error.code, "invalid_arguments", tool.name);
+  }
+  assert.equal(client.calls.length, 0);
+});
+
+test("admin tools still take numbers as text, out-of-range limits and the dryRun alias", async () => {
+  const client = fakeClient({ "GET /admin/errors": { errors: [], total: 0 } });
+  const tools = createPayvergeTools({ client });
+  const errors = await tools.callTool("payverge_list_error_logs", { limit: 5000, offset: "3" });
+  assert.equal(errors.isError, undefined);
+  assert.equal(client.calls[0].query.limit, 200);
+  const preview = await tools.callTool("payverge_requeue_fiscal_job", { id: "7", dryRun: true });
+  assert.equal(preview.structuredContent.dry_run, true);
+});
+
+test("both spellings of the business id are in the schemas of the admin business tools", async () => {
+  const tools = createPayvergeTools({ client: fakeClient({}) });
+  for (const name of ["payverge_inspect_business", "payverge_diagnose_issue"]) {
+    const { inputSchema } = tools.listTools().find((tool) => tool.name === name);
+    assert.ok(inputSchema.properties.id && inputSchema.properties.businessId, name);
+    assert.equal(inputSchema.required, undefined, name);
+  }
+  const missing = await tools.callTool("payverge_inspect_business", {});
+  assert.equal(missing.isError, true);
+});

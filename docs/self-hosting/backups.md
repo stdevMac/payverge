@@ -17,7 +17,8 @@ reference is in [deploy/README.md](../../deploy/README.md#backups).
 | `rclone/rclone.conf` | no | Keep it with `.env`. |
 
 Sets land in `./backups` (`BACKUP_DIR`) at `BACKUP_TIME` (03:30 UTC by
-default), with 7 daily, 4 weekly and 6 monthly sets kept. To keep a set longer,
+default), with 7 daily, 4 weekly and 6 monthly sets kept. If the server was off
+at that time, the set is taken when it starts again. To keep a set longer,
 rename its directory (`daily/before-menu-change`): it is then never deleted
 for you, and `restore latest` skips it; restore it by its name. The variables are
 in [configuration.md](configuration.md#deploy-stack-only).

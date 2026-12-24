@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -108,14 +109,12 @@ func (rl *SimpleRateLimiter) isAllowed(ip string) bool {
 	now := time.Now()
 	cutoff := now.Add(-rl.window)
 
-	// Remove old requests outside the time window
-	var validRequests []time.Time
-	for _, reqTime := range visitor.requests {
-		if reqTime.After(cutoff) {
-			validRequests = append(validRequests, reqTime)
-		}
+	// Drop the requests outside the window: they are at the front, in time
+	// order. In place, because every API request comes through here.
+	expired := sort.Search(len(visitor.requests), func(i int) bool { return visitor.requests[i].After(cutoff) })
+	if expired > 0 {
+		visitor.requests = visitor.requests[:copy(visitor.requests, visitor.requests[expired:])]
 	}
-	visitor.requests = validRequests
 
 	// Check if we're within the rate limit
 	if len(visitor.requests) >= rl.rate {

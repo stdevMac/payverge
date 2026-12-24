@@ -421,7 +421,9 @@ disk space until the daily set is pruned. Change the retention with
 `BACKUP_KEEP_DAILY`, `BACKUP_KEEP_WEEKLY` and `BACKUP_KEEP_MONTHLY`, and the
 location with `BACKUP_DIR`.
 
-The job also takes a set as soon as it starts with an empty `backups/daily`.
+The job also takes a set as soon as it starts with an empty `backups/daily`, or
+when `BACKUP_TIME` passed while the server was off. A server that is switched
+off every night therefore gets its daily set when it is switched on again.
 On a fresh install it first waits up to 10 minutes for the backend to create
 the database schema. A set of a database with no schema stays in `daily/` and
 never becomes a weekly or monthly set.
@@ -702,7 +704,10 @@ refuse to click through the local-CA certificate warning.
 
 ### Rate limiting
 
-The backend limits API requests per client address. Caddy here is the stock
+The backend limits API requests per client address, 1200 a minute by default.
+Guests and staff on the restaurant's Wi-Fi share one address; if they are
+refused during a busy service, raise `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` in
+`.env`. Caddy here is the stock
 image and adds no limits of its own, so page requests to the frontend are not
 rate limited. Put a CDN or WAF with rate limiting (Cloudflare, for example) in
 front of an instance that is exposed to heavy or abusive traffic.
@@ -796,9 +801,12 @@ terminate TLS and forward to Caddy over plain HTTP (see
 `--http-port 8080 --https-port 8443` moves Caddy to other ports; a public
 certificate still needs 80 and 443.
 
-**The installer says a database volume already exists.** An earlier install
-left its data behind, but its `.env` is gone. Put the old `.env` back, or
-delete the old data (see [Uninstall](#uninstall)).
+**The installer says Payverge is already installed, or that this host already
+has a Payverge database.** It ran for a directory with no `.env`, while the
+real install is in another one. The default is `/opt/payverge` for root (and
+with `sudo`) and `~/payverge` for any other user. Run the `install.sh` in the
+real directory, or pass that directory with `--dir`. If the `.env` is lost, put
+a copy back: the data cannot be read without it.
 
 ## Uninstall
 

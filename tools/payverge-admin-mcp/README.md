@@ -195,6 +195,7 @@ sees to `PAYVERGE_ADMIN_MCP_ALLOWED_IPS`.
 
 - **Validated input.** Inputs are checked against each tool's JSON schema before any request is made.
   Unknown fields are rejected, and a bad input returns `invalid_arguments` with one line per problem.
+  The platform-admin tools reject unknown fields too, but clamp an out-of-range `limit` or `offset`.
 - **Preview first.** Every write tool defaults to `dry_run: true` and returns the exact request it would
   send, a field-by-field `diff` where it applies, and `warnings`. Call it again with `dry_run: false` to
   apply. `dryRun` is accepted as an alias.
@@ -205,7 +206,9 @@ sees to `PAYVERGE_ADMIN_MCP_ALLOWED_IPS`.
 - **Sanitization review.** When the backend would drop fields from a menu write (for example an unknown
   allergen or an out-of-range price), it saves nothing, and every menu tool (category and item writes and
   both import modes) fails with `sanitization_review_required`; `error.details` holds the backend's
-  report. Fix the input, or pass `confirm_sanitization: true` to save without the dropped fields.
+  report. Fix the input, or pass `confirm_sanitization: true` to save without the dropped fields. For
+  `payverge_update_menu_category` the report is about dishes already in the category, which the tool
+  re-sends: confirming removes those values, or a dish without a valid price, from the menu.
 - **Optimistic locking.** Menu writes carry the menu `version`. On `MENU_VERSION_CONFLICT` the tool
   re-reads the menu, applies only your changes to what is stored now, and retries once. It returns
   `conflict` without saving when the other save changed the same field, or on a second conflict.
