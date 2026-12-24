@@ -415,7 +415,7 @@ func restoreStoredPluginSecrets(businessID uint, pluginName string, incoming map
 	if err != nil {
 		return nil, err
 	}
-	if pluginName == "stripe" && stripeAccountChanged(incoming, existing) {
+	if providerAccountChanged(pluginName, incoming, existing) {
 		// The signing secrets belong to the previous account and would reject
 		// every webhook of the new one.
 		for _, key := range []string{"webhook_secret", "webhook_secret_previous"} {
@@ -428,14 +428,25 @@ func restoreStoredPluginSecrets(businessID uint, pluginName string, incoming map
 	return restoreMaskedSecrets(incoming, existing), nil
 }
 
-// stripeAccountChanged reports a save that replaces both the secret and the
-// publishable key: another Stripe account, or a move from test to live keys. A
-// rolled secret key keeps its publishable key.
-func stripeAccountChanged(incoming, existing map[string]interface{}) bool {
-	secret := stringFromConfigMap(incoming, "secret_key")
-	publishable := stringFromConfigMap(incoming, "publishable_key")
-	return secret != "" && secret != maskedSecretValue && secret != stringFromConfigMap(existing, "secret_key") &&
-		publishable != "" && publishable != stringFromConfigMap(existing, "publishable_key")
+// providerAccountKeys are the secret and the public key a venue pastes for its own
+// account, for the providers that sign webhooks with a separate secret.
+var providerAccountKeys = map[string][2]string{
+	"stripe":      {"secret_key", "publishable_key"},
+	"mercadopago": {"access_token", "public_key"},
+}
+
+// providerAccountChanged reports a save that replaces both the secret and the
+// public key: another account, or a move from test to live keys. A rolled secret
+// key keeps its public key.
+func providerAccountChanged(pluginName string, incoming, existing map[string]interface{}) bool {
+	keys, ok := providerAccountKeys[pluginName]
+	if !ok {
+		return false
+	}
+	secret := stringFromConfigMap(incoming, keys[0])
+	public := stringFromConfigMap(incoming, keys[1])
+	return secret != "" && secret != maskedSecretValue && secret != stringFromConfigMap(existing, keys[0]) &&
+		public != "" && public != stringFromConfigMap(existing, keys[1])
 }
 
 func (ph *PluginHandlers) validatePluginConfiguration(pluginName string, config map[string]interface{}) error {

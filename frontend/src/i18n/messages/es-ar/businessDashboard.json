@@ -1207,6 +1207,7 @@
           "connectWithMercadoPago": "Conectar con Mercado Pago",
           "getCredentials": "Obtené Credenciales de MercadoPago",
           "selectOperatingCountry": "Seleccioná tu país de operación de MercadoPago",
+          "webhookSecretAccountChanged": "Estás cambiando las dos claves. Ingresá también el secreto de webhook de la cuenta nueva: el guardado es de la cuenta anterior.",
           "goToDeveloperPanel": "Andá a tu",
           "navigateToCredentials": "Navegá a \"Tus integraciones\" → \"Credenciales\"",
           "copyCredentials": "Copiá tu \"Token de acceso\" y \"Clave pública\"",

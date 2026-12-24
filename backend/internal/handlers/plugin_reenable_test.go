@@ -91,6 +91,38 @@ func TestReenablePlugin_OtherAccountDropsOldWebhookSecret(t *testing.T) {
 	}
 }
 
+func TestReenablePlugin_OtherMercadoPagoAccountDropsOldWebhookSecret(t *testing.T) {
+	stored := map[string]interface{}{
+		"access_token": "APP_USR-stored-token-1234567890", "public_key": "APP_USR-stored-public-1234567890",
+		"webhook_secret": "mp-stored-secret", "webhook_secret_previous": "mp-older-secret",
+	}
+	for name, tc := range map[string]struct {
+		publicKey, submitted, want, wantPrevious string
+	}{
+		"other account, secret left alone": {"APP_USR-other-public-1234567890", maskedSecretValue, "", ""},
+		"other account, new secret":        {"APP_USR-other-public-1234567890", "mp-other-secret", "mp-other-secret", ""},
+		"rolled access token":              {"APP_USR-stored-public-1234567890", maskedSecretValue, "mp-stored-secret", "mp-older-secret"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			businessID := prepareProviderContractDatabase(t, "mercadopago", map[string]interface{}{})
+			var plugin database.Plugin
+			require.NoError(t, database.GetDB().Where("name = ?", "mercadopago").First(&plugin).Error)
+			require.NoError(t, database.EnableBusinessPlugin(businessID, plugin.ID, stored))
+			require.NoError(t, database.DisableBusinessPlugin(businessID, plugin.ID))
+
+			w := callPluginConfig(t, http.MethodPost, businessID, plugin.ID, map[string]interface{}{
+				"access_token": "APP_USR-other-token-1234567890", "public_key": tc.publicKey, "webhook_secret": tc.submitted,
+			})
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			config, err := database.GetBusinessPluginConfig(businessID, "mercadopago")
+			require.NoError(t, err)
+			require.Equal(t, "APP_USR-other-token-1234567890", config["access_token"])
+			require.Equal(t, tc.want, stringFromConfigMap(config, "webhook_secret"))
+			require.Equal(t, tc.wantPrevious, stringFromConfigMap(config, "webhook_secret_previous"))
+		})
+	}
+}
+
 // Rolling only the secret key is the same account.
 func TestUpdatePlugin_RolledSecretKeepsWebhookSecret(t *testing.T) {
 	businessID, pluginID := setupTurnedOffStripe(t)

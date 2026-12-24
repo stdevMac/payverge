@@ -4039,6 +4039,7 @@
           "publicKeyPlaceholder": "APP_USR-… Clave Pública de producción",
           "webhookSecretPlaceholder": "Secreto de Webhooks de MercadoPago",
           "webhookSecretDescription": "Requerido para verificar notificaciones de pago de MercadoPago",
+          "webhookSecretAccountChanged": "Estás cambiando las dos claves. Ingresa también el secreto de webhook de la cuenta nueva: el guardado es de la cuenta anterior.",
           "credentialsConfigured": "Credenciales de MercadoPago configuradas exitosamente",
           "mode": "Modo",
           "testMode": "Modo de Prueba",

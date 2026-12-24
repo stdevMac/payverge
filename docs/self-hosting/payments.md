@@ -156,7 +156,8 @@ see `PRODUCT_NAME`.
 ## MercadoPago
 
 - **Manual.** The restaurant pastes its access token and the webhook secret
-  from its MercadoPago application.
+  from its MercadoPago application. When it changes both its access token and
+  its public key, it must enter the webhook secret of the new account too.
 - **OAuth.** For the "Connect MercadoPago" button, create a MercadoPago
   application of yours with the redirect URI
   `https://pay.example.com/api/v1/mercadopago/oauth/callback` and the webhook

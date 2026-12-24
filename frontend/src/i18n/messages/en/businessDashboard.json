@@ -4039,6 +4039,7 @@
           "publicKeyPlaceholder": "APP_USR-… production Public Key",
           "webhookSecretPlaceholder": "Secret from MercadoPago Webhooks",
           "webhookSecretDescription": "Required to verify MercadoPago payment notifications",
+          "webhookSecretAccountChanged": "You are changing both keys. Enter the webhook secret of the new account too: the saved one belongs to the old account.",
           "credentialsConfigured": "MercadoPago credentials configured successfully",
           "mode": "Mode",
           "testMode": "Test Mode",
