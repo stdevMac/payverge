@@ -162,10 +162,15 @@ export function useMarketingSettings(
   const loadError = hasSnapshot ? null : stickyLoadError;
   const retryingLoad = Boolean(loadError) && !hasSnapshot && query.isFetching;
 
+  // Same object until the stored settings change, so a re-render of the page
+  // does not look like new settings to the drawer.
+  const settings = React.useMemo(
+    () => normalizeMarketingSettings(query.data ?? defaultMarketingSettings()),
+    [query.data],
+  );
+
   return {
-    settings: normalizeMarketingSettings(
-      query.data ?? defaultMarketingSettings(),
-    ),
+    settings,
     hasSnapshot,
     loading:
       (query.isLoading || (!hasSnapshot && query.isFetching)) && !loadError,
