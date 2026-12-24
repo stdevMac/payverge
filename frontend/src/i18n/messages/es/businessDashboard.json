@@ -4399,6 +4399,7 @@
       "invalidNumber": "Ingresa valores numéricos válidos antes de guardar este artículo.",
       "invalidCurrentQuantity": "La cantidad actual no puede ser negativa.",
       "invalidReorderThreshold": "El umbral de reposición no puede ser negativo.",
+      "ambiguousCostPerUnit": "Ese costo se puede leer de dos formas. Escribe {decimal} si es un decimal o {thousands} si son miles.",
       "invalidCostPerUnit": "Ingresa un costo de 0 o más. Escríbelo sin separador de miles, por ejemplo 1500 o 1500,50.",
       "saveItem": "No se pudo guardar el artículo de inventario.",
       "deleteItem": "No se pudo eliminar el artículo de inventario.",

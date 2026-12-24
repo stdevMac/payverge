@@ -4399,6 +4399,7 @@
       "invalidNumber": "Enter valid numeric values before saving this item.",
       "invalidCurrentQuantity": "Current quantity cannot be negative.",
       "invalidReorderThreshold": "Reorder threshold cannot be negative.",
+      "ambiguousCostPerUnit": "This cost can be read two ways. Write {decimal} if it is a decimal or {thousands} if it is thousands.",
       "invalidCostPerUnit": "Enter a cost of 0 or more. Write it without a thousands separator, for example 1500 or 1500.50.",
       "saveItem": "Failed to save inventory item.",
       "deleteItem": "Failed to delete inventory item.",

@@ -1317,6 +1317,7 @@
       "selectAdjustmentItem": "Seleccioná un artículo de inventario para ajustar.",
       "nonZeroQuantity": "Ingresá un cambio de cantidad distinto de cero.",
       "loadHint": "Revisá tu conexión e intentá de nuevo. Tu inventario no cambió.",
+      "ambiguousCostPerUnit": "Ese costo se puede leer de dos formas. Escribí {decimal} si es un decimal o {thousands} si son miles.",
       "invalidCostPerUnit": "Ingresá un costo de 0 o más. Escribilo sin separador de miles, por ejemplo 1500 o 1500,50."
     },
     "settings": {

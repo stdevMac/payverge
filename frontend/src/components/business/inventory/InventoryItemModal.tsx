@@ -19,6 +19,7 @@ import { Coins, PackagePlus, Save } from "lucide-react";
 import { InventoryItem, inventoryApi } from "@/api/inventory";
 import {
   INVENTORY_FRACTION_DIGITS,
+  ambiguousCostChoices,
   inventoryCostText,
   parseInventoryCost,
   parseInventoryDecimal,
@@ -84,7 +85,7 @@ function parseOptionalNumber(value: string): number | undefined {
 }
 
 interface InventoryItemModalTranslator {
-  (key: string): string;
+  (key: string, params?: Record<string, string>): string;
 }
 
 export interface InventoryItemModalProps {
@@ -169,6 +170,16 @@ export default function InventoryItemModal({
     onClose();
   }, [onClose]);
 
+  const costError = useCallback(() => {
+    if (!form.costPerUnit.trim()) return undefined;
+    const cost = parseInventoryCost(form.costPerUnit, currency);
+    if (cost !== null && cost >= 0) return undefined;
+    const choices = ambiguousCostChoices(form.costPerUnit, currency);
+    return choices
+      ? t("errors.ambiguousCostPerUnit", choices)
+      : t("errors.invalidCostPerUnit");
+  }, [form.costPerUnit, currency, t]);
+
   const handleSubmit = useCallback(async () => {
     if (saving) return; // double-submit guard; the audit flagged this pattern.
 
@@ -182,8 +193,7 @@ export default function InventoryItemModal({
 
     if (
       (currentQuantity !== undefined && !Number.isFinite(currentQuantity)) ||
-      (reorderThreshold !== undefined && !Number.isFinite(reorderThreshold)) ||
-      (costPerUnit !== undefined && !Number.isFinite(costPerUnit))
+      (reorderThreshold !== undefined && !Number.isFinite(reorderThreshold))
     ) {
       setFieldError(t("errors.invalidNumber"));
       return;
@@ -200,8 +210,9 @@ export default function InventoryItemModal({
       setFieldError(t("errors.invalidReorderThreshold"));
       return;
     }
-    if (costPerUnit !== undefined && costPerUnit < 0) {
-      setFieldError(t("errors.invalidCostPerUnit"));
+    const costProblem = costError();
+    if (costProblem) {
+      setFieldError(costProblem);
       return;
     }
 
@@ -264,6 +275,7 @@ export default function InventoryItemModal({
     t,
     includeQuantity,
     currency,
+    costError,
   ]);
 
   return (
@@ -420,22 +432,8 @@ export default function InventoryItemModal({
                   min={0}
                   maxFractionDigits={INVENTORY_FRACTION_DIGITS}
                   currency={currency}
-                  isInvalid={
-                    form.costPerUnit.trim() !== "" &&
-                    (() => {
-                      const n = parseInventoryCost(form.costPerUnit, currency);
-                      return n === null || n < 0;
-                    })()
-                  }
-                  errorMessage={
-                    form.costPerUnit.trim() !== "" &&
-                    (() => {
-                      const n = parseInventoryCost(form.costPerUnit, currency);
-                      return n === null || n < 0;
-                    })()
-                      ? t("errors.invalidCostPerUnit")
-                      : undefined
-                  }
+                  isInvalid={costError() !== undefined}
+                  errorMessage={costError()}
                   startContent={
                     <Coins className="h-4 w-4 text-ink-400" aria-hidden="true" />
                   }

@@ -381,10 +381,11 @@ export default function InventoryManager({
   });
 
   const t = useCallback(
-    (key: string): string => {
+    (key: string, params?: Record<string, string | number>): string => {
       const result = getTranslation(
         `businessDashboard.inventoryManager.${key}`,
         locale,
+        params,
       );
       return Array.isArray(result) ? result[0] || key : (result as string);
     },

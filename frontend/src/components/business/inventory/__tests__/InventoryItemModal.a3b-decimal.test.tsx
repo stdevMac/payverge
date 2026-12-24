@@ -15,6 +15,8 @@ jest.mock("@/api/inventory", () => ({
   },
 }));
 
+import { inventoryApi } from "@/api/inventory";
+import { getTranslation } from "@/i18n/getTranslation";
 import { inventoryCostText, parseInventoryCost } from "../inventoryDecimal";
 
 const t = (key: string) => {
@@ -105,6 +107,66 @@ describe("A3b InventoryItemModal DecimalInput fields", () => {
     fireEvent.change(cost, { target: { value: typed } });
     if (invalid) expect(cost).toHaveAttribute("aria-invalid", "true");
     else expect(cost).not.toHaveAttribute("aria-invalid", "true");
+  });
+
+  it.each([
+    ["en", "1.375", "Write 1.3750 if it is a decimal or 1375 if it is thousands."],
+    ["es", "1,375", "Escribe 1,3750 si es un decimal o 1375 si son miles."],
+    ["es-AR", "1,375", "Escribí 1,3750 si es un decimal o 1375 si son miles."],
+  ] as const)("in %s says how to write the cost %p", async (locale, typed, message) => {
+    const createItem = inventoryApi.createItem as jest.Mock;
+    createItem.mockReset().mockResolvedValue({});
+    render(
+      <InventoryItemModal
+        isOpen
+        onClose={jest.fn()}
+        mode="create"
+        initial={null}
+        businessId={1}
+        categories={[]}
+        onSaved={jest.fn()}
+        currency="EUR"
+        t={(key, params) =>
+          getTranslation(
+            `businessDashboard.inventoryManager.${key}`,
+            locale,
+            params,
+          ) as string
+        }
+      />,
+    );
+    const save = getTranslation(
+      "businessDashboard.inventoryManager.itemForm.createButton",
+      locale,
+    ) as string;
+    const name = getTranslation(
+      "businessDashboard.inventoryManager.itemForm.fields.name",
+      locale,
+    ) as string;
+    fireEvent.change(screen.getByLabelText(name, { exact: false }), {
+      target: { value: "Flour" },
+    });
+    const cost = await screen.findByTestId("inventory-cost-per-unit");
+    fireEvent.change(cost, { target: { value: typed } });
+    expect(screen.getByText(message, { exact: false })).toBeInTheDocument();
+
+    // Save explains it too, instead of the generic "not a number" text.
+    fireEvent.click(screen.getByText(save));
+    await waitFor(() =>
+      expect(screen.getAllByText(message, { exact: false })).toHaveLength(2),
+    );
+    expect(createItem).not.toHaveBeenCalled();
+
+    fireEvent.change(cost, { target: { value: `${typed}0` } });
+    fireEvent.blur(cost);
+    expect(cost).not.toHaveAttribute("aria-invalid", "true");
+    fireEvent.click(screen.getByText(save));
+    await waitFor(() =>
+      expect(createItem).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ cost_per_unit: 1.375 }),
+      ),
+    );
   });
 
   it("shows a stored 1.125 so that saving keeps it", () => {
