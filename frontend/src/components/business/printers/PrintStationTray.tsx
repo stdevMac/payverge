@@ -48,7 +48,7 @@ export function PrintStationTray({
   return (
     <div
       data-testid="print-station-tray"
-      className="fixed bottom-4 right-4 z-40 max-w-xs rounded-xl border border-warm-200 bg-white/95 p-3 text-xs shadow-md backdrop-blur"
+      className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-40 lg:bottom-4 max-w-xs rounded-xl border border-warm-200 bg-white/95 p-3 text-xs shadow-md backdrop-blur"
       role="status"
       aria-live="polite"
     >
