@@ -226,6 +226,22 @@ func TestRenderReceiptPDFPrintsDeclaredCustomerCondition(t *testing.T) {
 	}
 }
 
+// An invoice issued after 21:00 in Argentina is already tomorrow in UTC. The PDF
+// must carry the Argentine date, like the QR and the authorization.
+func TestIssueDateDisplayUsesArgentineDate(t *testing.T) {
+	at := time.Date(2027, 1, 1, 0, 40, 0, 0, time.UTC)
+	require.Equal(t, "31/12/2026", issueDateDisplay(database.FiscalReceipt{IssuedAt: &at}))
+	require.Equal(t, "31/12/2026", issueDateDisplay(database.FiscalReceipt{CreatedAt: at}))
+
+	// A date adopted from the authority is Argentine midnight, stored in UTC.
+	adopted := time.Date(2026, 12, 31, 3, 0, 0, 0, time.UTC)
+	require.Equal(t, "31/12/2026", issueDateDisplay(database.FiscalReceipt{IssuedAt: &adopted}))
+
+	// The CAE expiry is stored as midnight UTC of its date and must not shift.
+	expiry := time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC)
+	require.Equal(t, "10/01/2027", caeExpiryDisplay(database.FiscalReceipt{AuthExpiresAt: &expiry}))
+}
+
 // The PDF prints the split that was declared, not 21% of the total.
 func TestReceiptAmountsPrintDeclaredSplit(t *testing.T) {
 	receipt := database.FiscalReceipt{ReceiptType: "factura_b", TotalAmountCents: 12550}

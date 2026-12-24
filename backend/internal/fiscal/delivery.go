@@ -174,13 +174,14 @@ func receiptNumberDisplay(receipt database.FiscalReceipt, settings database.Busi
 }
 
 // issueDateDisplay formats the receipt issue date (DD/MM/YYYY). Falls back to the
-// created timestamp when IssuedAt is nil.
+// created timestamp when IssuedAt is nil. Both are UTC instants; an Argentine
+// document carries the Argentine civil date, like its QR.
 func issueDateDisplay(receipt database.FiscalReceipt) string {
 	if receipt.IssuedAt != nil && !receipt.IssuedAt.IsZero() {
-		return receipt.IssuedAt.Format("02/01/2006")
+		return receipt.IssuedAt.In(display.ArgentinaLocation).Format("02/01/2006")
 	}
 	if !receipt.CreatedAt.IsZero() {
-		return receipt.CreatedAt.Format("02/01/2006")
+		return receipt.CreatedAt.In(display.ArgentinaLocation).Format("02/01/2006")
 	}
 	return "—"
 }
