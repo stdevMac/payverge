@@ -194,20 +194,19 @@ func discountBasisOf(items []BillItem, cohort billDiscountCohort, matches func(*
 }
 
 // scaledOfferDiscountCents carries the discount a guest was given over to the
-// changed lines when the offer no longer explains it. Percentages follow the
-// eligible subtotal and per-plate amounts the quantity; an amount off the whole
-// check stays. An offer that now targets other dishes follows the whole cohort.
-func scaledOfferDiscountCents(offer *Offer, given int64, before, after, allBefore, allAfter discountBasis, currency string) int64 {
-	switch {
-	case before.cents <= 0 && allBefore.cents > 0:
-		return scaleCents(given, allAfter.cents, allBefore.cents, currency)
-	case offer.DiscountType == "fixed" && offerScopeIsCheckWide(offer.ApplicableTo):
-	case offer.DiscountType == "fixed" && before.qty > 0:
-		return scaleCents(given, int64(after.qty), int64(before.qty), currency)
-	case before.cents > 0:
-		return scaleCents(given, after.cents, before.cents, currency)
+// changed lines when the offer no longer explains it. The offer's current type
+// says nothing about the terms it had, so the discount keeps its share of the
+// eligible subtotal: a smaller order never gets a larger share off. A discount
+// larger than what the offer now covers was given on other dishes and follows
+// the whole cohort. limit is what the discount may not exceed.
+func scaledOfferDiscountCents(given int64, before, after, allBefore, allAfter discountBasis, currency string) (cents, limit int64) {
+	if given > before.cents {
+		before, after = allBefore, allAfter
 	}
-	return given
+	if before.cents <= 0 {
+		return given, after.cents
+	}
+	return scaleCents(given, after.cents, before.cents, currency), after.cents
 }
 
 // scaleCents rounds once, to the smallest amount the currency can be charged in.
@@ -234,7 +233,7 @@ func scaleCents(cents, numerator, denominator int64, currency string) int64 {
 //
 // A line stores the offer it came from but not its terms. When the offer no
 // longer yields the discount the line had before the change, it was edited
-// after the guests ordered: they keep the terms they were given.
+// after the guests ordered: they keep the share they were given.
 func recomputeBillOfferDiscountsTx(tx *gorm.DB, businessID uint, currency string, before, items []BillItem, changed BillItem) ([]BillItem, error) {
 	own := billDiscountCohortOf(&changed)
 	offerIDSet := map[uint]struct{}{}
@@ -321,10 +320,7 @@ func recomputeBillOfferDiscountsTx(tx *gorm.DB, businessID uint, currency string
 			eligibleBefore := discountBasisOf(before, own, matches)
 			derived := min(offerRawDiscountCents(offer, eligibleBefore.cents, eligibleBefore.qty, currency), eligibleBefore.cents, was.room)
 			if derived != was.cents {
-				discountCents = scaledOfferDiscountCents(offer, was.cents, eligibleBefore, eligible, allBefore, allAfter, currency)
-				if eligibleBefore.cents <= 0 {
-					limit = allAfter.cents
-				}
+				discountCents, limit = scaledOfferDiscountCents(was.cents, eligibleBefore, eligible, allBefore, allAfter, currency)
 			}
 		}
 		discountCents = min(discountCents, limit, remainingCap)

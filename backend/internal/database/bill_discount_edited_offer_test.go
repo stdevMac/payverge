@@ -1,6 +1,7 @@
 package database
 
 import (
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -84,6 +85,74 @@ func TestAdjustBillItemKeepsTheTermsOfAnOfferEditedLater(t *testing.T) {
 		require.NoError(t, err)
 		requireDiscount(t, items, editedOfferDiscount, 9)
 	})
+}
+
+// The edited offer says nothing about the terms the discount was given on, so a
+// changed type or scope must not turn a partial discount into a free bill.
+func TestAdjustBillItemKeepsTheShareOfAnOfferWithNewTypeOrScope(t *testing.T) {
+	item, drink, mains := "item", "drink", "mains"
+	twoDishes := []BillItem{
+		drinksLine(editedOfferDrink, nil, 10, 1),
+		{ID: editedOfferOther, MenuItemID: "steak", Name: "Steak", Price: 90, Quantity: 1, Subtotal: 90, ItemType: "menu_item"},
+	}
+	for _, tc := range []struct {
+		name      string
+		offer     Offer
+		edit      map[string]interface{}
+		lines     []BillItem
+		given     float64
+		void      string
+		wantTotal float64
+	}{
+		{
+			name:  "percentage to an amount off the check",
+			offer: Offer{DiscountType: "percentage", DiscountValue: 50},
+			edit:  map[string]interface{}{"discount_type": "fixed", "discount_value": 10},
+			lines: []BillItem{drinksLine(editedOfferDrink, nil, 10, 5), drinksLine(editedOfferOther, nil, 10, 5)},
+			given: 50, void: editedOfferOther, wantTotal: 25,
+		},
+		{
+			name:  "amount per plate to an amount off the check",
+			offer: Offer{DiscountType: "fixed", DiscountValue: 5, ApplicableTo: item, TargetID: &drink},
+			edit:  map[string]interface{}{"applicable_to": "all", "target_id": nil, "discount_value": 10},
+			lines: []BillItem{drinksLine(editedOfferDrink, nil, 10, 5), drinksLine(editedOfferOther, nil, 10, 5)},
+			given: 50, void: editedOfferOther, wantTotal: 25,
+		},
+		{
+			name:  "percentage to an amount per plate",
+			offer: Offer{DiscountType: "percentage", DiscountValue: 50, ApplicableTo: "category", TargetID: &mains},
+			edit:  map[string]interface{}{"discount_type": "fixed", "discount_value": 3},
+			lines: twoDishes,
+			given: 50, void: editedOfferOther, wantTotal: 5,
+		},
+		{
+			name:  "whole check to one cheap dish",
+			offer: Offer{DiscountType: "percentage", DiscountValue: 50},
+			edit:  map[string]interface{}{"applicable_to": item, "target_id": drink},
+			lines: twoDishes,
+			given: 50, void: editedOfferOther, wantTotal: 5,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setupOrderTestDB(t)
+			biz := helperBusiness(t, 0, 0)
+			require.NoError(t, db.Create(&Menu{
+				BusinessID: biz.ID, IsActive: true,
+				Categories: `[{"id":"mains","name":"Mains","items":[{"id":"drink","name":"Drink"},{"id":"steak","name":"Steak"}]}]`,
+			}).Error)
+			offer := helperOffer(t, biz.ID, tc.offer.DiscountType, tc.offer.DiscountValue)
+			if tc.offer.ApplicableTo != "" {
+				editOffer(t, offer, map[string]interface{}{"applicable_to": tc.offer.ApplicableTo, "target_id": tc.offer.TargetID})
+			}
+			lines := append(append([]BillItem{}, tc.lines...), offerDiscountLine(editedOfferDiscount, offer.ID, nil, tc.given))
+			bill := helperBill(t, biz, lines, 100-tc.given)
+			editOffer(t, offer, tc.edit)
+
+			updated, _, err := AdjustBillItem(bill.ID, tc.void, "manager", nil, true, "spilled")
+			require.NoError(t, err)
+			require.Equal(t, int64(math.Round(tc.wantTotal*100)), updated.TotalAmount)
+		})
+	}
 }
 
 func TestAdjustBillItemLeavesTheDiscountsOfOtherOrders(t *testing.T) {
