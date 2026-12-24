@@ -335,10 +335,60 @@ describe("ScheduleBuilder", () => {
     );
     // ONE transactional call with the from/to week keys, not N per-shift POSTs.
     await waitFor(() =>
-      expect(mockedSchedule.copyWeek).toHaveBeenCalledWith("42", prevKey, currentKey, false),
+      expect(mockedSchedule.copyWeek).toHaveBeenCalledWith("42", prevKey, currentKey, true),
     );
     expect(mockedSchedule.createShift).not.toHaveBeenCalled();
     await waitFor(() => expect(mockShowSuccess).toHaveBeenCalled());
+  });
+
+  it("does not offer the copy until the week has loaded", async () => {
+    mockedSchedule.get.mockRejectedValue(new Error("offline"));
+    renderBuilder();
+    expect(
+      await screen.findByText("dashboardSchedule.error", undefined, { timeout: 4000 }),
+    ).toBeInTheDocument();
+    const copy = screen.getByRole("button", { name: "dashboardSchedule.copyWeek.action" });
+    expect(copy).toBeDisabled();
+  });
+
+  it("says the copied shifts are live when the week is already published", async () => {
+    mockedSchedule.get.mockResolvedValue({
+      schedule: { id: 5, business_id: 42, week_start: "2026-06-29", status: "published", published_at: "", published_by_staff_id: null, notes: "", created_at: "", updated_at: "" },
+      shifts: [],
+    });
+    mockedSchedule.copyWeek.mockResolvedValue({ created: 3, skipped: 0 });
+    renderBuilder();
+    await waitFor(() => expect(screen.getByText("Dana")).toBeInTheDocument());
+    await userEvent.click(
+      screen.getByRole("button", { name: "dashboardSchedule.copyWeek.action" }),
+    );
+    await waitFor(() =>
+      expect(mockShowSuccess).toHaveBeenCalledWith(
+        "dashboardSchedule.copyWeek.successTitle",
+        "dashboardSchedule.copyWeek.successBodyPublished",
+      ),
+    );
+  });
+
+  it("does not send the assignee when only other fields of a shift change", async () => {
+    const day = weekStartKey(new Date(), 1, "UTC");
+    mockedSchedule.get.mockResolvedValue({
+      schedule: { id: 5, business_id: 42, week_start: day, status: "published", published_at: "", published_by_staff_id: null, notes: "", created_at: "", updated_at: "" },
+      shifts: [
+        { id: 21, business_id: 42, schedule_id: 5, staff_id: 7, position_id: 3, starts_at: `${day}T10:00:00Z`, ends_at: `${day}T18:00:00Z`, break_minutes: 0, status: "filled", published: true, notes: "", created_by_staff_id: 1, reminded_at: null, created_at: "", updated_at: "" },
+      ],
+    });
+    mockedSchedule.updateShift.mockResolvedValue({});
+    renderBuilder();
+    await waitFor(() => expect(screen.getByText("Dana")).toBeInTheDocument());
+    await userEvent.click(screen.getAllByRole("button", { name: /10:00/ })[0]);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "dashboardSchedule.editor.save" }),
+    );
+    await waitFor(() => expect(mockedSchedule.updateShift).toHaveBeenCalled());
+    const payload = mockedSchedule.updateShift.mock.calls[0][2];
+    expect(payload.position_id).toBe(3);
+    expect(payload.staff_id).toBeUndefined();
   });
 
   it("refetches the labor preview after a copy-week", async () => {

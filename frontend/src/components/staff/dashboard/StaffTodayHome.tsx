@@ -186,6 +186,11 @@ export default function StaffTodayHome({
     void queryClient.invalidateQueries({ queryKey: openKey });
     void queryClient.invalidateQueries({ queryKey: mineKey });
   }, [queryClient, openKey, mineKey]);
+  // A decided swap or claim can hand a shift to me, or take one away.
+  const invalidateScheduleAndCoverage = useCallback(() => {
+    invalidateSchedule();
+    invalidateCoverage();
+  }, [invalidateSchedule, invalidateCoverage]);
 
   // Live-refresh the home the same way the dedicated surfaces do: a published /
   // moved shift or any coverage event changes what's shown here too.
@@ -195,15 +200,12 @@ export default function StaffTodayHome({
     onShiftAssigned: invalidateSchedule,
     onShiftUpdated: invalidateSchedule,
     onOpenShiftClaimed: invalidateCoverage,
-    onOpenShiftDecided: invalidateCoverage,
+    onOpenShiftDecided: invalidateScheduleAndCoverage,
     onSwapRequested: invalidateCoverage,
     onSwapAccepted: invalidateCoverage,
-    onSwapDecided: invalidateCoverage,
+    onSwapDecided: invalidateScheduleAndCoverage,
     // Events emitted during an SSE gap were never delivered — resync both feeds.
-    onReconnect: () => {
-      invalidateSchedule();
-      invalidateCoverage();
-    },
+    onReconnect: invalidateScheduleAndCoverage,
   });
 
   const positionsById = useMemo(() => {

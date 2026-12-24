@@ -140,11 +140,19 @@ export default function ApprovalsPanel({
       }),
     [queryClient, businessId],
   );
-  // A decided coverage request leaves the queue AND enters history — refresh both.
-  const invalidateCoverageAndHistory = useCallback(() => {
+  // A decided coverage request leaves the queue, enters history AND can hand the
+  // shift to someone else — refresh all three, grid and labor footer included.
+  // (Not every ["schedule"] key: the schedule settings live there too.)
+  const invalidateCoverageDecided = useCallback(() => {
     void invalidateCoverage();
     void invalidateHistory();
-  }, [invalidateCoverage, invalidateHistory]);
+    void queryClient.invalidateQueries({
+      queryKey: ["schedule", businessId, "week"],
+    });
+    void queryClient.invalidateQueries({
+      queryKey: ["schedule", businessId, "laborPreview"],
+    });
+  }, [invalidateCoverage, invalidateHistory, queryClient, businessId]);
 
   // A new request or a decision elsewhere should refresh the queue live —
   // time-off AND coverage (a coworker claims/accepts, a manager decides).
@@ -160,15 +168,15 @@ export default function ApprovalsPanel({
     onTimeOffRequested: invalidate,
     onTimeOffDecided: invalidateTimeOffDecided,
     onOpenShiftClaimed: invalidateCoverage,
-    onOpenShiftDecided: invalidateCoverageAndHistory,
+    onOpenShiftDecided: invalidateCoverageDecided,
     onSwapRequested: invalidateCoverage,
     onSwapAccepted: invalidateCoverage,
-    onSwapDecided: invalidateCoverageAndHistory,
+    onSwapDecided: invalidateCoverageDecided,
     // Events emitted during an SSE gap were never delivered — resync every
     // queue this panel feeds (pending time-off + overlays, coverage, history).
     onReconnect: () => {
       invalidateTimeOffDecided();
-      invalidateCoverageAndHistory();
+      invalidateCoverageDecided();
     },
   });
 
@@ -210,8 +218,7 @@ export default function ApprovalsPanel({
         decision: approve ? "approve" : "deny",
       }),
     onSuccess: (_data, vars) => {
-      void invalidateCoverage();
-      void invalidateHistory(); // a decided request now belongs to history
+      invalidateCoverageDecided();
       toast.showSuccess(vars.approve ? t("approveSuccess") : t("denySuccess"));
     },
     onError: () => toast.showError(t("decisionError")),

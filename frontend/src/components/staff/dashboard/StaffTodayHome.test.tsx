@@ -1,12 +1,14 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import StaffTodayHome, {
   type StaffTodayHomeLabels,
 } from "./StaffTodayHome";
 import type { TodayCardLabels } from "./TodayCard";
 import type { StaffData } from "@/utils/staffAuth";
+import { scheduleApi } from "@/api/schedule";
+import { useStaffRealtime } from "@/hooks/useStaffRealtime";
 
 jest.mock("@/hooks/useStaffRealtime", () => ({
   useStaffRealtime: jest.fn(),
@@ -166,6 +168,22 @@ describe("StaffTodayHome layout priority", () => {
     // Staff-facing guard: never a dollar amount.
     expect(document.body.textContent).not.toMatch(/\$\d/);
   });
+});
+
+describe("StaffTodayHome live refresh", () => {
+  it.each(["onSwapDecided", "onOpenShiftDecided"] as const)(
+    "refetches my shifts on %s",
+    async (event) => {
+      renderHome();
+      const get = scheduleApi.get as jest.Mock;
+      await waitFor(() => expect(get).toHaveBeenCalled());
+      await screen.findByRole("region", { name: "Your next shift" });
+      const before = get.mock.calls.length;
+      const handlers = (useStaffRealtime as jest.Mock).mock.lastCall[0];
+      act(() => handlers[event]());
+      await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(before));
+    },
+  );
 });
 
 describe("StaffTodayHome pending requests", () => {
