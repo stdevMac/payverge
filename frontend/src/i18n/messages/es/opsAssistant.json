@@ -48,10 +48,5 @@
     "retry": "Reintentar",
     "contactPrompt": "¿Sigues con dudas?",
     "contactCta": "Pide ayuda"
-  },
-  "nudge": {
-    "setupIncomplete": "Configuración {completed}/{total} — ¿necesitas ayuda?",
-    "cta": "Abrir asistente",
-    "dismiss": "Ocultar"
   }
 }

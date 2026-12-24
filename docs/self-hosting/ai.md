@@ -37,6 +37,21 @@ pricing and privacy rules differ between them:
 The resolution lives in `backend/internal/config/llm.go` (`LLMIsOpenRouter`,
 `LLMBaseURLIsLocal`). Startup wiring is in `backend/cmd/app/oss_llm.go`.
 
+### Adding a menu without AI
+
+Scanning a menu and the menu chat need a provider. Without one, the menu tab
+offers **Paste a list** instead: one dish per line with its price, and a line
+without a price starts a category.
+
+```text
+Starters
+Soup of the day  8
+Garden salad  9.50
+```
+
+Rows copied from a spreadsheet work too. The owner checks every name and price
+before anything is added, and a dish without a price has to get one first.
+
 ### Recipes
 
 ```bash

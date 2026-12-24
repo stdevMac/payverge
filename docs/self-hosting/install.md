@@ -146,11 +146,15 @@ and sign-in links from the Team page yourself.
    A new restaurant's public page is live as soon as you create it, so `/`
    serves it to guests within about 90 seconds, even before the menu is
    ready. To take it offline while you set up, turn the page off in the
-   **Storefront** tab of its dashboard; its table QR codes stop working
-   until you turn it back on. With several
+   **Storefront** tab of its dashboard. Its table QR codes keep working,
+   but online delivery stops until you turn it back on. With several
    published venues `/` lists them; set `PRIMARY_VENUE` to pin one
    ([configuration.md](configuration.md)). Platform admin tools stay at
    `/admin`.
+   The setup card on the restaurant's Overview always names the next step:
+   menu, tables, QR codes, then a test order and its first payment. No AI,
+   card provider or printer is needed: paste your menu as a list
+   ([ai.md](ai.md#adding-a-menu-without-ai)) and take the payment in cash.
 3. Invite the people who will run restaurants. Sign-ups need an invite code
    by default (`REGISTRATION_MODE=invite`).
 4. Set up email ([email.md](email.md)) so invites, receipts and password

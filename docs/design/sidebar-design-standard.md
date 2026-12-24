@@ -216,7 +216,7 @@ There are exactly three shapes:
 | Permanently remove an item (Plugin "Disable", Settings "Remove" logo, table row "Delete") | Red text-only link: `text-red-600 hover:text-red-700`, no border | In the card / row of the thing being removed |
 | Cancel a billing-cycle subscription | Red text-only link, inside the Subscription card body | Subscription tab only |
 
-There is no "filled red destructive button" anywhere in the system. The Business Page "Disable Page" filled-red button is the outlier and must be reverted.
+There is no "filled red destructive button" anywhere in the system. The Storefront "Disable page" filled-red button is the outlier and must be reverted.
 
 ### Rationale
 

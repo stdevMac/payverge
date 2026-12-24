@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { CommandPaletteProvider } from "../CommandPaletteProvider";
 import {
   resetInstanceCacheForTests,
@@ -8,6 +8,11 @@ import {
 import { parseInstanceInfo } from "@/lib/instance/instanceInfo";
 
 // Operator-tier translation provider: echo the leaf key so assertions are stable.
+jest.mock("@/config/publicConfig", () => ({
+  ...jest.requireActual("@/config/publicConfig"),
+  getSiteUrl: () => "https://eat.example.com",
+}));
+
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   useSimpleLocale: () => ({ locale: "en" }),
   getTranslation: (key: string) => key.split(".").pop(),
@@ -113,6 +118,19 @@ describe("CommandPaletteProvider", () => {
     // Action labels come from the (mocked) leaf keys.
     expect(screen.getByText("viewStorefront")).toBeInTheDocument();
     expect(screen.getByText("copyStorefrontLink")).toBeInTheDocument();
+  });
+
+  it("copies the public address of the venue page, like the QR codes", async () => {
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    renderProvider();
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    fireEvent.click(screen.getByText("copyStorefrontLink"));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        "https://eat.example.com/b/test-bistro",
+      ),
+    );
   });
 
   describe("instance AI gate", () => {

@@ -53,3 +53,37 @@ export function getAllCountryOptions(locale: string = "en"): IsoCountryOption[] 
     name: display?.of(code) ?? code,
   })).sort((a, b) => a.name.localeCompare(b.name, locale));
 }
+
+const plain = (text: string) =>
+  text.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
+
+let codeByName: Map<string, string> | null = null;
+
+/**
+ * The ISO code for a saved country: the code itself, or its English or Spanish
+ * name, as older venues typed it. Null for anything else.
+ */
+export function countryCodeFor(saved: string): string | null {
+  const code = saved.trim().toUpperCase();
+  if (ISO_3166_ALPHA2_CODES.includes(code)) return code;
+  codeByName ??= new Map(
+    ["es", "en"].flatMap((locale) =>
+      getAllCountryOptions(locale).map((c) => [plain(c.name), c.code] as const),
+    ),
+  );
+  return codeByName.get(plain(saved)) ?? null;
+}
+
+/** A saved country to show: a code by its name, anything else as written. */
+export function countryDisplayName(
+  saved: string | null | undefined,
+  locale: string = "en",
+): string {
+  const text = (saved ?? "").trim();
+  if (!ISO_3166_ALPHA2_CODES.includes(text)) return text;
+  try {
+    return new Intl.DisplayNames([locale, "en"], { type: "region" }).of(text) ?? text;
+  } catch {
+    return text;
+  }
+}

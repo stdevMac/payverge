@@ -91,6 +91,10 @@ sequenceDiagram
   bumps the menu version, so a [director](director-console.md) proposal
   computed on the old menu will no longer apply.
 
+The review screen asks for a price before it imports: a dish without one, or
+with zero, has to be given a price or deleted, so the server drops it only when
+another client sends it.
+
 ## Setup wizard
 
 `StartWizardSession`, `ContinueWizardConversation` and
@@ -134,8 +138,12 @@ one, the extraction, wizard, dish-image and marketing-image routes answer
 `503 ai_not_configured` (see
 [ai_entitlements.go](../../backend/internal/server/ai_entitlements.go)). The
 marketing caption route answers `200` with `ai_available: false`, so the UI
-can fall back to manual entry. Menus can always be built by hand in the menu
-editor.
+can fall back to manual entry. Menus can still be
+typed in the menu editor or pasted as a list, one dish and price per line. The
+list is read in the browser
+([menuListParser.ts](../../frontend/src/lib/menuListParser.ts)) and goes
+through the same review and `POST /ai/import-extracted-menu`, which needs no
+model.
 
 ## Known limitations
 

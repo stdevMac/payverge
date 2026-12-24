@@ -51,31 +51,43 @@ func ApplyMenuCategories(businessID uint, categories []MenuCategory, expectedVer
 // menu when none exists. Used by the AI import + wizard rails, which hold no
 // client version. Never surfaces ErrMenuVersionConflict to the caller.
 func AppendMenuCategories(businessID uint, newCategories []MenuCategory) (uint, error) {
+	return retryMenuAppend(func() (uint, error) {
+		return appendMenuCategoriesTx(db, businessID, newCategories)
+	})
+}
+
+// errMenuCreate marks a failed first-menu insert: another request may have just
+// created the menu, so the append is tried again on top of it.
+var errMenuCreate = errors.New("failed to create menu")
+
+func retryMenuAppend(attempt func() (uint, error)) (uint, error) {
 	const maxAttempts = 5
 	var lastErr error
-	for attempt := 0; attempt < maxAttempts; attempt++ {
-		menu, existing, err := GetMenuByBusinessID(businessID)
-		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				newMenu := &Menu{BusinessID: businessID, IsActive: true, Version: 1}
-				if cErr := CreateMenu(newMenu, newCategories); cErr != nil {
-					lastErr = cErr
-					continue // a racing create -> next loop finds the menu and CAS-merges
-				}
-				return newMenu.Version, nil
-			}
+	for i := 0; i < maxAttempts; i++ {
+		version, err := attempt()
+		if err == nil {
+			return version, nil
+		}
+		if !errors.Is(err, ErrMenuVersionConflict) && !errors.Is(err, errMenuCreate) {
 			return 0, err
 		}
-		merged := append(append([]MenuCategory{}, existing...), newCategories...)
-		v, aErr := ApplyMenuCategories(businessID, merged, menu.Version)
-		if aErr == nil {
-			return v, nil
-		}
-		if errors.Is(aErr, ErrMenuVersionConflict) {
-			lastErr = aErr
-			continue
-		}
-		return 0, aErr
+		lastErr = err
 	}
 	return 0, lastErr
+}
+
+func appendMenuCategoriesTx(tx *gorm.DB, businessID uint, newCategories []MenuCategory) (uint, error) {
+	menu, existing, err := getMenuByBusinessIDTx(tx, businessID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		newMenu := &Menu{BusinessID: businessID, IsActive: true, Version: 1}
+		if err := createMenuTx(tx, newMenu, newCategories); err != nil {
+			return 0, fmt.Errorf("%w: %w", errMenuCreate, err)
+		}
+		return newMenu.Version, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	merged := append(append([]MenuCategory{}, existing...), newCategories...)
+	return ApplyMenuCategoriesTx(tx, businessID, merged, menu.Version)
 }

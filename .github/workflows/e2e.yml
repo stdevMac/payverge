@@ -5,6 +5,9 @@
 # It is not part of `ci-ok`: a compose build plus the journeys takes most of
 # half an hour, which is too slow for every push.
 #
+# The guest menu tap runs on two phone profiles as well: Chromium as Android
+# and WebKit as iPhone.
+#
 # Boot strategy: .github/e2e/ci.env.fixture is a committed, non-secret, CI-only env
 # file with ENV=production, so the backend runs its production preflight
 # (backend/internal/config/production_preflight.go). Every URL points at
@@ -98,11 +101,11 @@ jobs:
               -v ON_ERROR_STOP=1 -f - < backend/scripts/verify_demo_seed.sql
           done
 
-      - name: Install frontend dependencies and Chromium
+      - name: Install frontend dependencies and browsers
         working-directory: frontend
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium webkit
 
       - name: Run journey specs
         working-directory: frontend
@@ -132,6 +135,9 @@ jobs:
             printer-flow recent-alerts-pointer \
             --project=chromium
           npx playwright test assistant-v2 --project=chromium
+          # Needs a phone user agent and touch, which desktop Chromium lacks.
+          npx playwright test guest-phone-tap \
+            --project=android-chrome --project=iphone-webkit
 
       - name: Run release specs
         working-directory: frontend

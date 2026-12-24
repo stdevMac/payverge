@@ -291,7 +291,7 @@ const TOOLS = [
   {
     name: "payverge_get_setup_status",
     title: "Get setup checklist",
-    description: "Read the first-run setup checklist for a business (profile, tables, menu, staff, payments, layout) with what is done and what is missing.",
+    description: "Read the first-run setup checklist for a business (profile, tables, menu, staff, payments, layout) with what is done and what is missing. required_completed and required_total count only what is needed before taking orders. A pending staff invitation completes the staff step. has_first_order and pending_invites are absent when unknown.",
     inputSchema: objectSchema({ business_id: businessIdSchema }, ["business_id"]),
     annotations: readAnnotations,
     auth: "owner",
@@ -1470,7 +1470,7 @@ async function inviteStaff(args, ctx) {
       dry_run: true,
       request: { method: "POST", path, body },
       conflicts,
-      notes: ["The backend emails the invitation link. With EMAIL_PROVIDER=log no email is sent; the link is written to the backend log only when EMAIL_LOG_CONTENT=true, otherwise copy it from the dashboard staff page."],
+      notes: ["The backend emails the invitation link. With EMAIL_PROVIDER=log no email is sent; the link is written to the backend log only when EMAIL_LOG_CONTENT=true, otherwise copy it from the dashboard's Team tab."],
       next: conflicts.length > 0 ? "Resolve the conflicts first." : "Call again with dry_run=false to send the invitation.",
     };
   }
@@ -1486,7 +1486,7 @@ async function inviteStaff(args, ctx) {
   if (response?.invitation_url) {
     result.invitation_url = args.reveal_invitation_url
       ? response.invitation_url
-      : "[redacted: one-time credential; pass reveal_invitation_url=true to include it, or copy it from the dashboard staff page]";
+      : "[redacted: one-time credential; pass reveal_invitation_url=true to include it, or copy it from the dashboard's Team tab]";
   }
   if (response?.email_sent === false) {
     result.hint = "The invitation email was not sent. Share the link from the dashboard (Staff > pending invitation > copy link), or check EMAIL_PROVIDER.";
@@ -1539,7 +1539,7 @@ async function paymentPluginStatus(args, ctx) {
     payments_ready: response?.payments_ready,
     enabled_payment_count: response?.enabled_payment_count,
     plugins,
-    note: "Credentials are never read by this tool. Configure plugins in the dashboard (Settings > Plugins).",
+    note: "Credentials are never read by this tool. Configure them in the dashboard's Payments & apps tab.",
   };
   if (args.include_catalog) {
     const catalog = await ctx.owner.get("/inside/plugins");

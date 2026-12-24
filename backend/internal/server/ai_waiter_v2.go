@@ -366,7 +366,10 @@ func classifyWaiterV2Intent(locale, userMessage string, snapshot WaiterMenuSnaps
 		return waiterIntentPairing, matched
 	}
 	unavailableMatched := waiterUnavailableMatched(matched)
-	if services.DetectAlternativeIntent(locale, userMessage) && len(matched) == 0 && dietaryRec {
+	// In some languages "vegetarian options" uses the word for "alternatives". A
+	// diet is a filter, so it must not get the unfiltered alternatives list.
+	if len(matched) == 0 && len(services.DetectDietaryTags(locale, userMessage)) > 0 &&
+		services.DetectAlternativeIntent(locale, userMessage) {
 		return waiterIntentRecommendation, matched
 	}
 	if services.DetectAlternativeIntent(locale, userMessage) || (services.DetectRecommendationIntent(locale, userMessage) && unavailableMatched) {
@@ -631,8 +634,9 @@ func finalizeWaiterDietaryPick(
 			})
 			return
 		}
-		response.Answer.Content = services.ClarifyItemMessage(locale)
-		response.Status = assistantcontract.StatusNeedsClarification
+		// No dish on offer carries the label. The labels are optional, so say that
+		// instead of claiming the menu has nothing.
+		response.Answer.Content = services.DietNotLabelledMessage(locale)
 		return
 	}
 

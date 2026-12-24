@@ -85,7 +85,7 @@
     "postalCode": "Código Postal",
     "postalPlaceholder": "Código postal",
     "country": "País",
-    "countryPlaceholder": "Nombre del país",
+    "countryPlaceholder": "Elige un país",
     "businessType": "Tipo de negocio",
     "businessTypePlaceholder": "Selecciona un tipo"
   },
@@ -499,8 +499,8 @@
     "effectiveDateValue": "Al guardar · {{date}}",
     "effectiveDateDescription": "Estas tasas aplican a cuentas nuevas en cuanto guardes. Todavía no se puede programar un cambio futuro.",
     "effectiveDateOpenBillsNote": "Las cuentas abiertas en el piso conservan sus totales actuales; solo las nuevas usan las tasas guardadas.",
-    "taxInclusiveNote": "El impuesto se sigue sumando a la cuenta. Si tus precios ya lo incluyen, pon la tasa en 0.",
-    "serviceFeeInclusiveNote": "La tarifa de servicio se sigue sumando a la cuenta. Si tus precios ya la incluyen, pon la tarifa en 0."
+    "taxInclusiveNote": "Este interruptor todavía no cambia la cuenta: el impuesto se sigue sumando. Si tus precios ya lo incluyen, pon la tasa en 0.",
+    "serviceFeeInclusiveNote": "Este interruptor todavía no cambia la cuenta: la tarifa de servicio se sigue sumando. Si tus precios ya la incluyen, pon la tarifa en 0."
   },
   "design": {
     "title": "Diseño y Marca",

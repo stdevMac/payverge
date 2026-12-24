@@ -31,7 +31,8 @@ import {
   TelegramIcon,
   WhatsappIcon,
 } from "@/components/icons/brands";
-import { brandLinks, DEFAULT_BRAND_LINKS } from "@/config/brand";
+import { brandLinks } from "@/config/brand";
+import { requestHelpHref } from "@/lib/requestHelp";
 import {
   useSimpleLocale,
   getTranslation,
@@ -69,19 +70,6 @@ import { navigateToVenuesOverview } from "@/utils/businessUrl";
 
 /** Tabs that need an LLM; the sidebar's "AI" header is only shown with one. */
 const AI_MODEL_TABS: ReadonlySet<string> = new Set(["ai-waiter", "director-console"]);
-
-/**
- * Where "Request help" goes: this install's own mailbox or support page, else
- * the guide for whoever runs it. The project's issue tracker is not a help desk
- * for a restaurant.
- */
-function requestHelpHref(): string {
-  if (brandLinks.contactEmail) return `mailto:${brandLinks.contactEmail}`;
-  if (brandLinks.supportUrl !== DEFAULT_BRAND_LINKS.supportUrl) {
-    return brandLinks.supportUrl;
-  }
-  return `${brandLinks.repoUrl}/blob/main/docs/self-hosting/README.md`;
-}
 
 interface DashboardSidebarProps {
   business: Business;

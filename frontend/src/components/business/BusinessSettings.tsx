@@ -1,5 +1,6 @@
 "use client";
 
+import { countryDisplayName } from "@/lib/isoCountries";
 import dynamic from "next/dynamic";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
@@ -873,7 +874,7 @@ function BusinessProfileTab({
                   profile.address.city,
                   profile.address.state,
                   profile.address.postal_code,
-                  profile.address.country,
+                  countryDisplayName(profile.address.country, currentLocale),
                 ]
                   .map((p) => p?.trim())
                   .filter(Boolean)

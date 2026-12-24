@@ -56,7 +56,7 @@ func TestTransactionalSend_CarriesNoListUnsubscribeHeaders(t *testing.T) {
 	t.Setenv("UNSUBSCRIBE_TOKEN_SECRET", "header-test-secret")
 
 	server, provider := newHeaderCaptureServer(t)
-	require.NoError(t, server.SendGettingStartedEmail([]string{"owner@example.com"}, "Owner", "https://payverge.io/business/1/dashboard", "en"))
+	require.NoError(t, server.SendGettingStartedEmail([]string{"owner@example.com"}, "Owner", "https://payverge.io/business/1/dashboard", "en", false))
 
 	require.Len(t, provider.sent, 1)
 	msg := provider.sent[0]

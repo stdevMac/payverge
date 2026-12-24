@@ -80,11 +80,8 @@ export interface ServiceProgress {
 export function resolveServiceProgress(
   status: SetupStatusResponse,
   {
-    qrOpened,
     ordersAwaitingApproval,
   }: {
-    /** The QR sheet was opened from this card. */
-    qrOpened: boolean;
     /** Orders waiting in Kitchen; null while the live board is loading. */
     ordersAwaitingApproval: number | null;
   },
@@ -106,6 +103,6 @@ export function resolveServiceProgress(
 
   let next: ServiceStepId;
   if (order === "done") next = approve === "done" ? "pay" : "approve";
-  else next = status.qr_previewed || qrOpened ? "order" : "print";
+  else next = status.qr_previewed ? "order" : "print";
   return { order, approve, pay, next };
 }

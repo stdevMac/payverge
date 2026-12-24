@@ -37,6 +37,11 @@ jest.mock("@/components/business/payments/MercadoPagoQRCharge", () => ({
   MercadoPagoQRCharge: () => null,
 }));
 
+const mockStaff = { isStaff: false, permissions: [] as string[] };
+jest.mock("@/contexts/StaffPermissionsContext", () => ({
+  useStaffPermissionsContext: () => mockStaff,
+}));
+
 import { PaymentMethod } from "@/types/alternativePayments";
 import { BillRecordPayment } from "../BillRecordPayment";
 
@@ -69,6 +74,8 @@ beforeEach(() => {
   mockMarkPayment.mockClear();
   mockGetCurrent.mockReset();
   mockOpenSession.mockReset();
+  mockStaff.isStaff = false;
+  mockStaff.permissions = [];
 });
 
 it("disables Cash Mark as received while the cash session is still unknown", async () => {
@@ -179,5 +186,41 @@ it("lets Card record while the cash session is still unknown", async () => {
       undefined,
       expect.objectContaining({ participantName: "B-5" }),
     );
+  });
+});
+
+describe("staff who may take payments but not open the drawer", () => {
+  beforeEach(() => {
+    mockStaff.isStaff = true;
+    mockStaff.permissions = ["bills:payment", "cash_register:read"];
+  });
+
+  it("asks for a manager, and goes on once the drawer is open", async () => {
+    mockGetCurrent.mockResolvedValue({ session: null });
+    renderRecordPayment();
+    openModal();
+
+    expect(await screen.findByTestId("cash-session-warning")).toHaveTextContent(
+      "recordPayment.drawer.askManager",
+    );
+    expect(screen.queryByTestId("cash-session-open-drawer")).toBeNull();
+    expect(screen.queryByTestId("cash-session-opening-float")).toBeNull();
+
+    mockGetCurrent.mockResolvedValue({ session: { status: "open" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "recordPayment.drawer.checkAgain" }),
+    );
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    expect(mockOpenSession).not.toHaveBeenCalled();
+  });
+
+  it("offers the drawer to staff who may open it", async () => {
+    mockStaff.permissions = ["bills:payment", "cash_register:operate"];
+    mockGetCurrent.mockResolvedValue({ session: null });
+    renderRecordPayment();
+    openModal();
+    expect(
+      await screen.findByTestId("cash-session-open-drawer"),
+    ).toBeInTheDocument();
   });
 });

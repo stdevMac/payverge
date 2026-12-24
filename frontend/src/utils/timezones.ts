@@ -153,6 +153,14 @@ export function getTimezoneLabel(timezone: string): string {
   return option ? option.label : timezone;
 }
 
+/** The label a person can read: the common name, else the zone's city. */
+export function readableTimezone(timezone: string): string {
+  const label = getTimezoneLabel(currentZoneName(timezone));
+  return label.includes("/") && !label.includes(" ")
+    ? timezoneCity(timezone)
+    : label;
+}
+
 /** The city of a zone for running text: no region, no zone abbreviation. */
 export function timezoneCity(timezone: string): string {
   const label = getTimezoneLabel(currentZoneName(timezone));

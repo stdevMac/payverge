@@ -84,6 +84,8 @@ func init() {
 - Handlers: `internal/server/space_handlers.go`, `space_scan_handlers.go`
 - Domain service: `internal/spaces/` (layout validate/publish, `AssignLegacyTables`)
 - Models: `internal/database/space_models.go`, table placement columns on `Table` (`space_id`, `pos_*_mm`, …) — **nullable**; create/update table APIs remain name/capacity/QR-only
+- Setup status (`GET /businesses/:id/setup-status`): `required_completed`/`required_total` count profile, tables and menu; `has_first_order` and `pending_invites` are left out when their lookup fails (unknown, not zero); a pending invitation completes the staff step
+- Bulk tables: `POST /businesses/:id/tables/bulk` (`internal/database/table_bulk_create.go`), 1–100 names in one transaction, existing names skipped
 - Setup status: optional `steps.layout` (published space count) — does **not** affect `required_done` / `total_count` / `all_done`
 - Scan worker env: `SPACE_SCAN_SESSION_TTL_MINUTES`, `SPACE_SCAN_MAX_UPLOAD_BYTES`, `SPACE_SCAN_RAW_RETENTION_DAYS`, `SPACE_SCAN_MAX_FRAMES`
 Then blank-import in `main.go`. Active: `stripe`, `paypal`, `mercadopago`, `telegram`, `trustpilot`.

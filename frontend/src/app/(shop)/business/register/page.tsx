@@ -201,9 +201,14 @@ function BusinessRegisterPageInner() {
   const [countryTouched, setCountryTouched] = useState(false);
   // "press": the button was pressed before the session was known.
   // "account": the dialog the button opened has signed the visitor in.
-  const [pending, setPending] = useState<"press" | "account" | null>(null);
+  // "check": it waits to hear whether the account has a restaurant already.
+  const [pending, setPending] = useState<"press" | "account" | "check" | null>(
+    null,
+  );
   // Known not to have a restaurant yet, or asked for another one with ?new=1.
   const [mayCreate, setMayCreate] = useState(false);
+  const [checkFailed, setCheckFailed] = useState(false);
+  const [checkAttempt, setCheckAttempt] = useState(0);
   const [authOpen, setAuthOpen] = useState(false);
   const [authDialog, setAuthDialog] = useState<AuthDialog>({ tab: "signup" });
   const [cameBackSignedIn, setCameBackSignedIn] = useState(false);
@@ -288,13 +293,20 @@ function BusinessRegisterPageInner() {
         else setMayCreate(true);
       })
       .catch(() => {
-        // Stay on the form if listing fails (network / auth edge).
-        if (!cancelled) setMayCreate(true);
+        // Unknown is not "none": creating now could add a second restaurant.
+        if (cancelled) return;
+        setCheckFailed(true);
+        setPending(null);
       });
     return () => {
       cancelled = true;
     };
-  }, [ready, isAuthenticated, router, searchParams]);
+  }, [ready, isAuthenticated, router, searchParams, checkAttempt]);
+
+  const checkAgain = () => {
+    setCheckFailed(false);
+    setCheckAttempt((attempt) => attempt + 1);
+  };
 
   // Restore the saved draft once, on mount, so browser navigation cannot replay
   // an old draft over later edits.
@@ -439,6 +451,11 @@ function BusinessRegisterPageInner() {
       openAuth({ tab: "signup", thenCreate: true });
       return;
     }
+    if (!mayCreate) {
+      if (checkFailed) checkAgain();
+      setPending("check");
+      return;
+    }
     void createRestaurant();
   };
 
@@ -449,7 +466,7 @@ function BusinessRegisterPageInner() {
     if (!pending || !ready) return;
     // Someone may have signed in to an account that has a restaurant already:
     // that one opens instead of a second one being published.
-    if (pending === "account" && !(isAuthenticated && mayCreate)) return;
+    if (pending !== "press" && !(isAuthenticated && mayCreate)) return;
     setPending(null);
     submitLatest.current();
   }, [pending, ready, isAuthenticated, mayCreate]);
@@ -766,12 +783,28 @@ function BusinessRegisterPageInner() {
               {error}
             </p>
           )}
+          {checkFailed && (
+            <div
+              role="alert"
+              className="flex flex-col items-start gap-1 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+            >
+              <p>{t("messages.checkFailed")}</p>
+              <button
+                type="button"
+                onClick={checkAgain}
+                className="inline-flex min-h-11 items-center rounded-md font-medium underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+              >
+                {t("messages.tryAgain")}
+              </button>
+            </div>
+          )}
           <Button
             ref={submitRef}
             type="submit"
             isLoading={
               creating ||
               pending === "press" ||
+              pending === "check" ||
               (pending === "account" && isAuthenticated)
             }
             size="lg"

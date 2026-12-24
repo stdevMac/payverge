@@ -100,4 +100,60 @@ describe("InvitationTable", () => {
       await screen.findByRole("button", { name: "invitations.copied" }),
     ).toBeInTheDocument();
   });
+
+  it.each([
+    ["the link cannot be fetched", "invitations.linkFailed", () => mockedGetInvitationLink.mockRejectedValue(new Error("no"))],
+    [
+      "the browser refuses the clipboard",
+      // The link itself, to select and copy by hand.
+      "accept-invitation?token=t",
+      () => {
+        mockedGetInvitationLink.mockResolvedValue({
+          invitation_id: 11,
+          invitation_url: "https://eat.example.com/staff/accept-invitation?token=t",
+          expires_at: baseInvitation.expires_at,
+        });
+        jest
+          .spyOn(navigator.clipboard, "writeText")
+          .mockRejectedValue(new Error("NotAllowedError"));
+      },
+    ],
+  ])("says so when %s", async (_why, shown, arrange) => {
+    render(
+      <InvitationTable
+        invitations={[baseInvitation]}
+        businessId="42"
+        getRoleLabel={getRoleLabel}
+        tString={tString}
+        formatDate={formatDate}
+        isInvitationExpired={() => false}
+        handleResendInvitation={jest.fn()}
+        handleRevokeInvitation={jest.fn()}
+      />,
+    );
+    const user = userEvent.setup();
+    arrange();
+    await user.click(
+      screen.getByRole("button", { name: "invitations.copyLink" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(shown);
+  });
+
+  it("gives every row action a 44 px touch target", () => {
+    render(
+      <InvitationTable
+        invitations={[baseInvitation, { ...baseInvitation, id: 12, status: "expired" }]}
+        businessId="42"
+        getRoleLabel={getRoleLabel}
+        tString={tString}
+        formatDate={formatDate}
+        isInvitationExpired={() => false}
+        handleResendInvitation={jest.fn()}
+        handleRevokeInvitation={jest.fn()}
+      />,
+    );
+    for (const button of screen.getAllByRole("button")) {
+      expect(button.className).toMatch(/(^| )(h-11|min-h-11)( |$)/);
+    }
+  });
 });

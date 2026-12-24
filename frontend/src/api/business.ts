@@ -1310,11 +1310,17 @@ export const getMenuExtractionJob = async (
   return response.data;
 };
 
+/**
+ * Adds the reviewed dishes to the menu. Repeating the call with the same
+ * `idempotencyKey` adds them once: the server answers with the first result, or
+ * with 409 `menu_already_imported` when the dishes changed in between.
+ */
 export const importExtractedMenu = async (
   businessId: number,
   categories: MenuCategory[],
-  currency?: string,
-  confirmSanitization = false,
+  currency: string | undefined,
+  confirmSanitization: boolean,
+  idempotencyKey: string,
 ): Promise<MenuImportResponse> => {
   const response = await axiosInstance.post<MenuImportResponse>(
     `/inside/businesses/${businessId}/ai/import-extracted-menu`,
@@ -1323,6 +1329,7 @@ export const importExtractedMenu = async (
       currency,
       confirm_sanitization: confirmSanitization,
     },
+    { headers: { "Idempotency-Key": idempotencyKey } },
   );
   return response.data;
 };

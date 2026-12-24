@@ -116,6 +116,32 @@ func TestRespondLaunchInviteAdmissionErrorRegistrationClosed(t *testing.T) {
 	require.Equal(t, "registration_closed", body.Params["reason"])
 }
 
+// Wallet sign-up answers with the same params.reason values as email sign-up
+// (respondInviteRefused in internal/auth), so the dialog can explain the code.
+func TestRespondLaunchInviteAdmissionErrorGivesTheInviteReason(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tt := range []struct {
+		err    error
+		status int
+		reason string
+	}{
+		{ErrLaunchInviteRequired, http.StatusForbidden, "invite_required"},
+		{ErrLaunchInviteExpired, http.StatusForbidden, "invite_expired"},
+		{ErrLaunchCohortFull, http.StatusConflict, "invite_full"},
+		{ErrLaunchInviteAlreadyClaimed, http.StatusConflict, "invite_already_claimed"},
+	} {
+		t.Run(tt.reason, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			require.True(t, respondLaunchInviteAdmissionError(c, tt.err))
+			require.Equal(t, tt.status, w.Code)
+			var body ErrorResponse
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+			require.Equal(t, tt.reason, body.Params["reason"])
+		})
+	}
+}
+
 func TestGetPlatformRegistrationMode(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, mode := range []config.RegistrationModeValue{config.RegistrationModeInvite, config.RegistrationModeOpen, config.RegistrationModeClosed} {

@@ -17,7 +17,7 @@
     "startConversation": "Empezar",
     "inputPlaceholder": "Escribe tu respuesta...",
     "sendAria": "Enviar mensaje",
-    "generateMenu": "Generar Menú",
+    "generateMenu": "Generar menú",
     "cancel": "Cancelar",
     "dismiss": "Cerrar",
     "retryResponse": "Reintentar esta respuesta",
@@ -26,9 +26,9 @@
       "startSession": "No se pudo iniciar la sesión",
       "sendMessage": "No se pudo enviar el mensaje",
       "generateMenu": "No se pudo generar el menú",
-      "generationCancelled": "Se detuvo. Toca Generar Menú para intentar de nuevo.",
-      "generateRetry": "No se pudo crear el menú. Toca Generar Menú para intentar de nuevo.",
-      "menuTooLarge": "Este menú es demasiado grande para crearlo de una vez. Pide menos platos y toca Generar Menú otra vez.",
+      "generationCancelled": "Se detuvo. Toca Generar menú para intentar de nuevo.",
+      "generateRetry": "No se pudo crear el menú. Toca Generar menú para intentar de nuevo.",
+      "menuTooLarge": "Este menú es demasiado grande para crearlo de una vez. Pide menos platos y toca Generar menú otra vez.",
       "structuredOutput": "La respuesta de la IA quedó incompleta. Tus respuestas están guardadas; vuelve a intentarlo.",
       "replyDelayed": "Esta respuesta está tardando más de lo normal. Tu mensaje está guardado y la respuesta se sigue preparando. Reintenta para recuperarla sin volver a escribir."
     },
@@ -138,7 +138,8 @@
       "invalidPrice": "Revisa el precio de {name}. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
       "priceMissing": "Agrega el precio de {name}.",
       "nothingToImport": "No queda nada para importar.",
-      "importUnknown": "Se cortó la conexión, así que este menú quizá ya se importó. Mira tu menú antes de intentarlo de nuevo."
+      "importUnknown": "Se cortó la conexión, así que este menú quizá ya se importó. Impórtalo de nuevo para asegurarte. No se agregará nada dos veces.",
+      "importedAlready": "Este menú ya se importó, sin tus últimos cambios. Sal de esta revisión y haz esos cambios en tu menú."
     },
     "keep": "Cancelar",
     "itemCount": "{count} platos",

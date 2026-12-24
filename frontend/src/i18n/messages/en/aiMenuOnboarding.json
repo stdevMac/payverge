@@ -138,7 +138,8 @@
       "invalidPrice": "Check the price of {name}. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
       "priceMissing": "Add a price for {name}.",
       "nothingToImport": "There is nothing left to import.",
-      "importUnknown": "The connection dropped, so this menu may already be imported. Look at your menu before you try again."
+      "importUnknown": "The connection dropped, so this menu may already be imported. Import it again to make sure. Nothing will be added twice.",
+      "importedAlready": "This menu was already imported, without your latest changes. Leave this review and make those changes in your menu."
     },
     "keep": "Cancel",
     "itemCount": "{count} items",

@@ -482,6 +482,10 @@ func GetBusinessDefaults(businessID uint) (string, string, error) {
 
 // CreateMenu creates a new menu for a business
 func CreateMenu(menu *Menu, categories []MenuCategory) error {
+	return createMenuTx(db, menu, categories)
+}
+
+func createMenuTx(tx *gorm.DB, menu *Menu, categories []MenuCategory) error {
 	ensureMenuEntityIDs(categories)
 	// Convert categories to JSON string for database storage
 	categoriesJSON, err := json.Marshal(categories)
@@ -490,7 +494,7 @@ func CreateMenu(menu *Menu, categories []MenuCategory) error {
 	}
 	menu.Categories = string(categoriesJSON)
 
-	if err := db.Create(menu).Error; err != nil {
+	if err := tx.Create(menu).Error; err != nil {
 		return fmt.Errorf("failed to create menu: %w", err)
 	}
 	return nil
@@ -498,8 +502,12 @@ func CreateMenu(menu *Menu, categories []MenuCategory) error {
 
 // GetMenuByBusinessID retrieves the active menu for a business
 func GetMenuByBusinessID(businessID uint) (*Menu, []MenuCategory, error) {
+	return getMenuByBusinessIDTx(db, businessID)
+}
+
+func getMenuByBusinessIDTx(tx *gorm.DB, businessID uint) (*Menu, []MenuCategory, error) {
 	var menu Menu
-	if err := db.Where("business_id = ? AND is_active = ?", businessID, true).First(&menu).Error; err != nil {
+	if err := tx.Where("business_id = ? AND is_active = ?", businessID, true).First(&menu).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil, fmt.Errorf("menu not found: %w", gorm.ErrRecordNotFound)
 		}

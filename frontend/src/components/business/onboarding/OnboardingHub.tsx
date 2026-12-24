@@ -57,9 +57,6 @@ const dismissedKey = (id: number) => `payverge_hub_celebration_dismissed_${id}`;
 const serviceSeenKey = (id: number) => `payverge_hub_service_seen_${id}`;
 // The day this browser last saw the venue unpaid.
 const unpaidDayKey = (id: number) => `payverge_hub_unpaid_day_${id}`;
-// The server records a printed sheet. Someone who opens it and does not print
-// moves on too, instead of being asked for it forever.
-const qrOpenedKey = (id: number) => `payverge_hub_qr_opened_${id}`;
 
 const linkButton =
   "inline-flex min-h-11 items-center rounded-md px-1 text-sm font-medium text-ink-600 underline-offset-2 transition-colors hover:text-ink-900 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand";
@@ -444,7 +441,6 @@ export default function OnboardingHub({
       `payverge_print_qr_on_open_${businessId}`,
       "1",
     );
-    window.localStorage.setItem(qrOpenedKey(businessId), "1");
     onNavigateToTab("tables");
   };
 
@@ -595,7 +591,6 @@ export default function OnboardingHub({
 
   const renderService = () => {
     const progress = resolveServiceProgress(status, {
-      qrOpened: readFlag(qrOpenedKey(businessId)),
       ordersAwaitingApproval,
     });
     // No table code to open: the codes themselves are on the Tables tab.

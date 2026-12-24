@@ -873,7 +873,9 @@
       },
       "invitations": {
         "adjustSearch": "Intentá ajustar tus criterios de búsqueda o filtros",
-        "expiryHint": "Los enlaces de invitación funcionan 7 días. Renová uno para obtener otro."
+        "expiryHint": "Los enlaces de invitación funcionan 7 días. Renová uno para obtener otro.",
+        "copyFailed": "No se pudo copiar. Seleccioná el enlace y copialo a mano.",
+        "linkFailed": "No se pudo obtener el enlace de la invitación. Intentá de nuevo."
       },
       "error": {
         "retry": "Reintentar",

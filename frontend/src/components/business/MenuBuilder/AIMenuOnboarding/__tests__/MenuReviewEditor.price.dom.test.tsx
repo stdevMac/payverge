@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ExtractedMenu } from "@/api/business";
 import MenuReviewEditor from "../MenuReviewEditor";
@@ -264,9 +264,35 @@ describe("an import that fails", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(`${K}.errors.importMenu`);
   });
 
-  it("does not invite a second import when the first may have worked", async () => {
+  it("says when the first may have worked, and repeats it with the same key", async () => {
     await fail(Object.assign(new Error("timeout of 30000ms exceeded"), { code: "ECONNABORTED" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(`${K}.errors.importUnknown`);
+
+    mockImport.mockResolvedValueOnce({ requires_confirmation: false });
+    await userEvent.click(importButton());
+    await waitFor(() => expect(mockImport).toHaveBeenCalledTimes(2));
+    const [first, second] = mockImport.mock.calls.map((call) => call[4]);
+    expect(first).toEqual(expect.stringMatching(/^[0-9a-f-]{36}$/));
+    expect(second).toBe(first);
+  });
+
+  it("says that the menu is in already when it was edited after a lost answer", async () => {
+    await fail(
+      Object.assign(new Error("409"), {
+        response: { status: 409, data: { code: "menu_already_imported", error: "x" } },
+      }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(`${K}.errors.importedAlready`);
+  });
+
+  it("uses another key for another review", async () => {
+    await setup("8");
+    await userEvent.click(importButton());
+    cleanup();
+    await setup("8");
+    await userEvent.click(importButton());
+    await waitFor(() => expect(mockImport).toHaveBeenCalledTimes(2));
+    expect(mockImport.mock.calls[0][4]).not.toBe(mockImport.mock.calls[1][4]);
   });
 
   it("says nothing was imported when the device was offline", async () => {

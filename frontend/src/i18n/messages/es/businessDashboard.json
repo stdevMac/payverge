@@ -847,7 +847,7 @@
     "close": "Cerrar"
   },
   "footer": {
-    "requestHelp": "Solicitar Ayuda",
+    "requestHelp": "Solicitar ayuda",
     "urgentSupport": "Soporte Urgente",
     "bookCall": "Agendar Llamada",
     "language": "Idioma",
@@ -2985,7 +2985,9 @@
         },
         "copyLink": "Copiar enlace de invitación",
         "copied": "Enlace copiado",
-        "revokeTooltip": "Revocar invitación"
+        "revokeTooltip": "Revocar invitación",
+        "copyFailed": "No se pudo copiar. Selecciona el enlace y cópialo a mano.",
+        "linkFailed": "No se pudo obtener el enlace de la invitación. Inténtalo de nuevo."
       },
       "modals": {
         "invite": {

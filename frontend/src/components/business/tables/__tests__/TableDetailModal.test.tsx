@@ -174,3 +174,66 @@ describe("TableDetailModal", () => {
     expect(screen.getByText(/3 items/i)).toBeInTheDocument();
   });
 });
+
+describe("TableDetailModal seats", () => {
+  const setup = (onCapacityChange: jest.Mock) => {
+    render(
+      <TableDetailModal
+        table={table}
+        open
+        onClose={jest.fn()}
+        businessId={1}
+        onCapacityChange={onCapacityChange}
+      />,
+    );
+    return {
+      seats: screen.getByRole("spinbutton"),
+      plus: screen.getByRole("button", { name: /increase|more|add/i }),
+      minus: screen.getByRole("button", { name: /decrease|fewer|less|remove/i }),
+    };
+  };
+  const deferred = () => {
+    const calls: Array<{ value: number; ok: () => void; fail: () => void }> = [];
+    const save = jest.fn(
+      (value: number) =>
+        new Promise<void>((resolve, reject) => {
+          calls.push({ value, ok: () => resolve(), fail: () => reject(new Error("no")) });
+        }),
+    );
+    return { calls, save };
+  };
+
+  it("sends one save at a time and ends on the last value", async () => {
+    const { calls, save } = deferred();
+    const { seats, plus } = setup(save);
+    fireEvent.change(seats, { target: { value: "6" } });
+    fireEvent.blur(seats);
+    fireEvent.click(plus);
+    fireEvent.click(plus);
+    expect(save).toHaveBeenCalledTimes(1);
+    await act(async () => calls[0].ok());
+    expect(calls.map((call) => call.value)).toEqual([6, 8]);
+    await act(async () => calls[1].ok());
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(seats).toHaveValue(8);
+  });
+
+  it("saves a return to the first value made while another save runs", async () => {
+    const { calls, save } = deferred();
+    const { plus, minus } = setup(save);
+    fireEvent.click(plus);
+    fireEvent.click(minus);
+    await act(async () => calls[0].ok());
+    expect(calls.map((call) => call.value)).toEqual([5, 4]);
+  });
+
+  it("shows the stored number again when the last save fails", async () => {
+    const { calls, save } = deferred();
+    const { seats, plus } = setup(save);
+    fireEvent.click(plus);
+    fireEvent.click(plus);
+    await act(async () => calls[0].ok());
+    await act(async () => calls[1].fail());
+    expect(seats).toHaveValue(5);
+  });
+});

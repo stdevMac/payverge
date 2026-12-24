@@ -150,8 +150,9 @@ func setupStepURL(dashboardURL, step string) string {
 
 // SendGettingStartedEmail sends the day-1 guide. missingSteps are the required
 // steps still open, most important first; with none, the venue is ready and the
-// email suggests a test order instead.
-func (e *EmailServer) SendGettingStartedEmail(to []string, ownerName, dashboardURL, language string, missingSteps ...string) error {
+// email suggests a test order instead. cardsOffered says whether this server has
+// a card provider to connect; without one the email mentions cash only.
+func (e *EmailServer) SendGettingStartedEmail(to []string, ownerName, dashboardURL, language string, cardsOffered bool, missingSteps ...string) error {
 	steps := make([]map[string]string, 0, len(missingSteps))
 	for _, step := range missingSteps {
 		steps = append(steps, map[string]string{"step": step, "url": setupStepURL(dashboardURL, step)})
@@ -164,6 +165,7 @@ func (e *EmailServer) SendGettingStartedEmail(to []string, ownerName, dashboardU
 		"owner_name":    ownerName,
 		"dashboard_url": buttonURL,
 		"missing_steps": steps,
+		"cards_offered": cardsOffered,
 	}, language)
 }
 

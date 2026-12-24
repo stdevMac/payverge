@@ -18,7 +18,8 @@
     "descriptionPlaceholder": "Contales a los clientes sobre tu restaurante, cocina y lo que te hace especial...",
     "logoDescription": "Subí el logo de tu negocio. Aparece en menús y recibos.",
     "locationDescription": "Dónde te pueden encontrar los clientes",
-    "businessTypePlaceholder": "Seleccioná un tipo"
+    "businessTypePlaceholder": "Seleccioná un tipo",
+    "countryPlaceholder": "Elegí un país"
   },
   "customUrlInput": {
     "defaultDescription": "Creá una URL personalizada para la página de tu negocio",
@@ -93,8 +94,8 @@
     "sampleCheckDescription": "Vista en vivo para un subtotal de {{amount}} con las tasas de arriba — lo que cobraría una cuenta nueva después de guardar.",
     "effectiveDateDescription": "Estas tasas aplican a cuentas nuevas en cuanto guardes. Todavía no se puede programar un cambio futuro.",
     "effectiveDateOpenBillsNote": "Las cuentas abiertas en el piso conservan sus totales actuales; solo las nuevas usan las tasas guardadas.",
-    "taxInclusiveNote": "El impuesto se sigue sumando a la cuenta. Si tus precios ya lo incluyen, poné la tasa en 0.",
-    "serviceFeeInclusiveNote": "La tarifa de servicio se sigue sumando a la cuenta. Si tus precios ya la incluyen, poné la tarifa en 0."
+    "taxInclusiveNote": "Este interruptor todavía no cambia la cuenta: el impuesto se sigue sumando. Si tus precios ya lo incluyen, poné la tasa en 0.",
+    "serviceFeeInclusiveNote": "Este interruptor todavía no cambia la cuenta: la tarifa de servicio se sigue sumando. Si tus precios ya la incluyen, poné la tarifa en 0."
   },
   "design": {
     "comingSoonDescription": "Personalizá los colores, fuentes y diseño de tu menú"

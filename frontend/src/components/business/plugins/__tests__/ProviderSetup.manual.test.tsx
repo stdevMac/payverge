@@ -6,11 +6,13 @@
  */
 import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import toast from "react-hot-toast";
 
 import StripeConfig from "../StripeConfig";
 import PayPalConfig from "../PayPalConfig";
 import MercadoPagoConfig from "../MercadoPagoConfig";
+import { ProviderFormFooter } from "../ProviderSetup";
 import { businessPluginAPI } from "@/api/plugins";
 
 jest.mock("@/api/plugins", () => ({
@@ -306,5 +308,36 @@ describe("Mercado Pago country", () => {
   it("says when Mercado Pago does not serve the venue's country", () => {
     setup(MercadoPagoConfig, { businessCountry: "US" });
     expect(screen.getByRole("note")).toHaveTextContent(/Mercado Pago only works in/);
+  });
+});
+
+describe("Enter", () => {
+  it.each([
+    ["Stripe", StripeConfig, /^Secret key/],
+    ["PayPal", PayPalConfig, /^Client ID/i],
+    ["Mercado Pago", MercadoPagoConfig, /^Access token/],
+  ] as const)("%s: acts like Save", async (_name, Component, label) => {
+    const { onSave } = setup(Component, { connectAvailable: false });
+    const field = screen.getByLabelText(label);
+    const form = field.closest("form");
+    expect(form).not.toBeNull();
+    // Nothing else in the form may take the key press.
+    expect(form?.querySelectorAll('[type="submit"], button:not([type])')).toHaveLength(1);
+    await userEvent.type(field, "{Enter}");
+    // Still incomplete: Save names what is missing instead of saving.
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByTestId("provider-form-blockers")).not.toBeEmptyDOMElement();
+  });
+
+  it("saves a complete form once", async () => {
+    const onSave = jest.fn();
+    render(
+      <form onSubmit={(event) => event.preventDefault()}>
+        <input aria-label="Key" />
+        <ProviderFormFooter blockers={[]} onSave={onSave} onCancel={jest.fn()} />
+      </form>,
+    );
+    await userEvent.type(screen.getByLabelText("Key"), "{Enter}");
+    expect(onSave).toHaveBeenCalledTimes(1);
   });
 });

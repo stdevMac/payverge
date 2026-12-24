@@ -174,7 +174,8 @@ are covered in
   with it. At most 3 codes are sent per hour per address. Five wrong codes from
   one client for one email within 15 minutes block that client. Twenty failures
   for one email lock all of that email's staff memberships for 15 minutes and
-  void the outstanding codes.
+  void the outstanding codes. The sign-in page hides this form when the instance
+  reports email as off (`features.email`).
 - **Sign-in link.** For a venue without email, the owner or a staff member with
   `staff:invite` creates a link for one active member
   (`POST /api/v1/inside/businesses/:id/staff/:staffId/sign-in-link`) and hands

@@ -106,7 +106,8 @@
       "message": "Pueden faltar acá solicitudes pendientes de confirmar. Intentá de nuevo."
     },
     "drawer": {
-      "invalid": "Escribí el efectivo que hay en la caja. Usá 0 si está vacía."
+      "invalid": "Escribí el efectivo que hay en la caja. Usá 0 si está vacía.",
+      "askManager": "Para cobrar en efectivo la caja tiene que estar abierta. Pedile a un gerente que abra la caja."
     }
   },
   "cryptoRefund": {

@@ -61,7 +61,7 @@ func TestGettingStartedListsOnlyWhatIsMissing(t *testing.T) {
 	} {
 		t.Run(language, func(t *testing.T) {
 			send := func(missing ...string) string {
-				require.NoError(t, server.SendGettingStartedEmail([]string{"owner@bistro.example"}, "Alex", testDashboardURL, language, missing...))
+				require.NoError(t, server.SendGettingStartedEmail([]string{"owner@bistro.example"}, "Alex", testDashboardURL, language, true, missing...))
 				return provider.body
 			}
 
@@ -81,6 +81,29 @@ func TestGettingStartedListsOnlyWhatIsMissing(t *testing.T) {
 			require.NotContains(t, body, m.tables)
 			require.Contains(t, body, m.testOrder)
 			require.NotContains(t, body, "/dashboard?tab=")
+		})
+	}
+}
+
+// Card providers are switched off by default in production, so the email must
+// not send an owner looking for something this server does not have.
+func TestGettingStartedMentionsCardsOnlyWhenOffered(t *testing.T) {
+	server, provider := newBodyCaptureServer(t)
+	for language, m := range map[string]struct{ cards, cash string }{
+		"en":    {"Add cards", "cash"},
+		"es":    {"Agrega tarjetas", "efectivo"},
+		"es-AR": {"Agregá tarjetas", "efectivo"},
+	} {
+		t.Run(language, func(t *testing.T) {
+			send := func(cardsOffered bool) string {
+				require.NoError(t, server.SendGettingStartedEmail([]string{"owner@bistro.example"}, "Alex", testDashboardURL, language, cardsOffered))
+				return provider.body
+			}
+			require.Contains(t, send(true), m.cards)
+			body := send(false)
+			require.Contains(t, body, m.cash)
+			require.NotContains(t, body, "card")
+			require.NotContains(t, body, "tarjeta")
 		})
 	}
 }

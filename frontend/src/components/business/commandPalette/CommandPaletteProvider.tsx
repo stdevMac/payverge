@@ -1,5 +1,6 @@
 "use client";
 
+import { getSiteUrl } from "@/config/publicConfig";
 import React from "react";
 import {
   useSimpleLocale,
@@ -425,7 +426,7 @@ export function CommandPaletteProvider({
           break;
         case "copy-link":
           if (business?.custom_url && typeof navigator !== "undefined" && navigator.clipboard) {
-            const url = `${window.location.origin}/b/${business.custom_url}`;
+            const url = `${getSiteUrl()}/b/${business.custom_url}`;
             void runWithFeedback(
               () => navigator.clipboard.writeText(url),
               {

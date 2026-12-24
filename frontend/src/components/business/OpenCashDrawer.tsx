@@ -5,7 +5,12 @@ import { Button } from "@nextui-org/react";
 import toast from "react-hot-toast";
 import { cashRegisterApi } from "@/api/cashRegister";
 import { DecimalInput } from "@/components/ui/DecimalInput";
-import { btnPrimaryNextUI } from "@/components/ui/buttonStyles";
+import {
+  btnPrimaryNextUI,
+  btnSecondaryNextUI,
+} from "@/components/ui/buttonStyles";
+import { hasPerm } from "@/constants/permissions";
+import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
 import { chargesWholeUnits } from "@/lib/currencyUnits";
 import { parseChargedAmount } from "@/lib/parseLocaleDecimal";
 import { asDollars } from "@/types/money";
@@ -30,6 +35,8 @@ export function OpenCashDrawer({
   onOpened,
   tString,
 }: OpenCashDrawerProps) {
+  const { isStaff, permissions } = useStaffPermissionsContext();
+  const mayOpen = !isStaff || hasPerm(permissions, "cash_register:operate");
   const [float, setFloat] = useState(() =>
     suggestedFloat.toFixed(chargesWholeUnits(currency) ? 0 : 2),
   );
@@ -73,6 +80,41 @@ export function OpenCashDrawer({
       if (mountedRef.current) setOpening(false);
     }
   };
+
+  const checkAgain = async () => {
+    if (opening) return;
+    setOpening(true);
+    try {
+      const current = await cashRegisterApi.getCurrent(String(businessId));
+      if (current?.session?.status === "open") onOpened();
+      else toast(tString("recordPayment.drawer.stillClosed"));
+    } catch {
+      toast.error(tString("recordPayment.errors.cashSessionLookupFailed"));
+    } finally {
+      if (mountedRef.current) setOpening(false);
+    }
+  };
+
+  if (!mayOpen) {
+    return (
+      <div
+        className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+        data-testid="cash-session-warning"
+        role="status"
+      >
+        <p>{tString("recordPayment.drawer.askManager")}</p>
+        <Button
+          radius="full"
+          variant="bordered"
+          className={`min-h-11 ${btnSecondaryNextUI}`}
+          isLoading={opening}
+          onPress={() => void checkAgain()}
+        >
+          {tString("recordPayment.drawer.checkAgain")}
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <div

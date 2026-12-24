@@ -34,8 +34,9 @@
         Scan a table code with your phone, order a coffee, then approve it in Kitchen.
     </li>
     <li style="margin:0 0 12px 0;">
-        <strong>Choose how to get paid</strong><br />
-        You can take cash today. Add cards when you're ready.
+        {{ if $.cards_offered }}<strong>Choose how to get paid</strong><br />
+        You can take cash today. Add cards when you're ready.{{ else }}<strong>Take the payment</strong><br />
+        Take cash at the table and record it on the bill.{{ end }}
     </li>
     {{ end }}
 </ol>

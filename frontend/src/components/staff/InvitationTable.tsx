@@ -15,6 +15,7 @@ import * as StaffAPI from "../../api/staff";
 import IconTile from "@/components/ui/IconTile";
 import { tableClassNames } from "../business/shared/tableStyles";
 import { sectionHeadingClass } from "@/components/ui/headingStyles";
+import { touchIconBtn } from "@/components/ui/buttonStyles";
 import { StatusChip, type StatusTone } from "../ui/StatusChip";
 
 type PendingInvitation = StaffAPI.StaffInvitation;
@@ -68,18 +69,24 @@ export default function InvitationTable({
   // staff:invite-gated getInvitationLink.
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [copyingId, setCopyingId] = useState<number | null>(null);
+  // `link` is there when only the clipboard refused: it can be copied by hand.
+  const [copyFailure, setCopyFailure] = useState<{ link?: string } | null>(
+    null,
+  );
   const copyInviteLink = async (invitation: PendingInvitation) => {
+    setCopyFailure(null);
+    let link: string | undefined;
     try {
       setCopyingId(invitation.id);
-      const { invitation_url: url } = await StaffAPI.getInvitationLink(
+      ({ invitation_url: link } = await StaffAPI.getInvitationLink(
         businessId,
         invitation.id,
-      );
-      await navigator.clipboard.writeText(url);
+      ));
+      await navigator.clipboard.writeText(link);
       setCopiedId(invitation.id);
       setTimeout(() => setCopiedId((cur) => (cur === invitation.id ? null : cur)), 2000);
     } catch {
-      // Link fetch or clipboard failed — leave the button as-is.
+      setCopyFailure({ link });
     } finally {
       setCopyingId((cur) => (cur === invitation.id ? null : cur));
     }
@@ -127,6 +134,25 @@ export default function InvitationTable({
         </div>
       </div>
       <div className="p-6">
+        {copyFailure ? (
+          <div
+            role="alert"
+            className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+          >
+            <p>
+              {tString(
+                copyFailure.link
+                  ? "invitations.copyFailed"
+                  : "invitations.linkFailed",
+              )}
+            </p>
+            {copyFailure.link ? (
+              <code className="mt-2 block select-all break-all rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs text-ink-800">
+                {copyFailure.link}
+              </code>
+            ) : null}
+          </div>
+        ) : null}
         <Table
           aria-label={tString("invitations.tableAria")}
           removeWrapper
@@ -195,7 +221,7 @@ export default function InvitationTable({
                               : "invitations.copyLink",
                           )}
                           onPress={() => void copyInviteLink(invitation)}
-                          className="text-ink-600 hover:text-brand"
+                          className={`${touchIconBtn} text-ink-600 hover:text-brand`}
                         >
                           {copiedId === invitation.id ? (
                             <Check className="w-4 h-4 text-emerald-600" />
@@ -216,7 +242,7 @@ export default function InvitationTable({
                               invitation.name,
                             )
                           }
-                          className="text-ink-600 hover:text-brand"
+                          className={`${touchIconBtn} text-ink-600 hover:text-brand`}
                         >
                           <RefreshCw className="w-4 h-4" />
                         </Button>
@@ -232,7 +258,7 @@ export default function InvitationTable({
                               invitation.name,
                             )
                           }
-                          className="bg-brand/10 text-xs font-medium text-brand"
+                          className="h-11 bg-brand/10 text-xs font-medium text-brand [@media(hover:hover)_and_(pointer:fine)]:h-8"
                         >
                           {tString("invitations.inviteAgain")}
                         </Button>
@@ -253,7 +279,7 @@ export default function InvitationTable({
                               invitation.name,
                             )
                           }
-                          className="text-ink-600 hover:text-danger"
+                          className={`${touchIconBtn} text-ink-600 hover:text-danger`}
                         >
                           <Ban className="w-4 h-4" />
                         </Button>

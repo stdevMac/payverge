@@ -21,21 +21,44 @@ func TestBrowserReleaseConfigsAdvertiseEverySupportedEngine(t *testing.T) {
 }
 
 // TestBrowserReleaseWorkflowsInstallEveryEngine: the public E2E workflow runs
-// the compose journeys in Chromium only. Every `playwright test` names the
-// project, so a new config project cannot start running without a browser
-// install. Firefox and WebKit stay available locally through the config.
+// the compose journeys in Chromium, and the guest menu tap on an Android and an
+// iPhone profile. Every `playwright test` names its projects, so a new config
+// project cannot start running without a browser install. Firefox stays
+// available locally through the config.
 func TestBrowserReleaseWorkflowsInstallEveryEngine(t *testing.T) {
 	source := readRepoFile(t, ".github", "workflows", "e2e.yml")
-	if !strings.Contains(source, "npx playwright install --with-deps chromium\n") {
-		t.Error("e2e.yml must install Chromium with its system dependencies")
+	if !strings.Contains(source, "npx playwright install --with-deps chromium webkit\n") {
+		t.Error("e2e.yml must install Chromium and WebKit with their system dependencies")
 	}
+	// Projects whose browser the workflow installs.
+	installed := map[string]bool{"chromium": true, "android-chrome": true, "iphone-webkit": true}
 	runs := regexp.MustCompile(`npx playwright test(?:[^\n]*\\\n)*[^\n]*`).FindAllString(source, -1)
 	if len(runs) == 0 {
 		t.Fatal("e2e.yml runs no playwright test")
 	}
+	project := regexp.MustCompile(`--project=(\S+)`)
+	phoneTap := map[string]bool{}
 	for _, run := range runs {
-		if !strings.Contains(run, "--project=chromium") {
-			t.Errorf("e2e.yml: %q must pass --project=chromium", run)
+		names := project.FindAllStringSubmatch(run, -1)
+		if len(names) == 0 {
+			t.Errorf("e2e.yml: %q must name its --project", run)
+		}
+		isPhoneTap := strings.Contains(run, "guest-phone-tap")
+		for _, name := range names {
+			if !installed[name[1]] {
+				t.Errorf("e2e.yml: %q runs project %s, whose browser is not installed", run, name[1])
+			}
+			if isPhoneTap {
+				phoneTap[name[1]] = true
+			} else if name[1] != "chromium" {
+				t.Errorf("e2e.yml: %q must pass --project=chromium", run)
+			}
+		}
+	}
+	// The Add buttons once ignored taps on phones while every desktop run passed.
+	for _, name := range []string{"android-chrome", "iphone-webkit"} {
+		if !phoneTap[name] {
+			t.Errorf("e2e.yml must run guest-phone-tap on %s", name)
 		}
 	}
 }

@@ -65,7 +65,8 @@
     "creating": "Creando {name}...",
     "backToDashboard": "Volver al panel",
     "signedInAs": "Iniciaste sesión como {email}. Revisa tus datos y crea tu restaurante.",
-    "stepProgress": "Paso {current} de {total}"
+    "checkFailed": "No pudimos comprobar si ya tienes un restaurante, así que no se creó nada. Inténtalo de nuevo.",
+    "tryAgain": "Intentar de nuevo"
   },
   "publishNotice": "Tu restaurante tendrá una página web pública al instante. Puedes ocultarla cuando quieras en Página del local."
 }

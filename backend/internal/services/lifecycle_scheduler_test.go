@@ -35,7 +35,7 @@ func TestLifecycleSchedulerEmailHelpers_SkipWhenEmailServerUnavailable(t *testin
 	}{
 		{
 			name: "getting_started",
-			call: func() error { return scheduler.sendGettingStartedEmail(business, nil) },
+			call: func() error { return scheduler.sendGettingStartedEmail(business, false, nil) },
 		},
 	}
 
@@ -77,6 +77,7 @@ func migrateSetupStatusTables(t *testing.T, db *gorm.DB) {
 		&database.Staff{},
 		&database.Plugin{},
 		&database.BusinessPlugin{},
+		&database.Bill{},
 	))
 }
 

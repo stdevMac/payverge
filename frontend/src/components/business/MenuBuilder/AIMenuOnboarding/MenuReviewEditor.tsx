@@ -30,7 +30,8 @@ import { deriveCurrencyPrefix } from "../../delivery/currencyPrefix";
 import { mapExtractedMenu, unreadPriceTexts } from "./MenuReviewEditor.transform";
 import { useSimpleLocale, getTranslation } from "@/i18n/SimpleTranslationProvider";
 import { DIETARY_TAGS } from "@/constants/menu-tags";
-import { getApiErrorStatus, isApiNetworkError, isOfflineError } from "@/utils/apiError";
+import { randomUUID } from "@/lib/randomUUID";
+import { getApiErrorCode, getApiErrorStatus, isApiNetworkError, isOfflineError } from "@/utils/apiError";
 import { surfaceBackendError } from "@/utils/localizedError";
 import { allergenDisplayName } from "@/utils/allergenLabel";
 import MenuSanitizationReview from "./MenuSanitizationReview";
@@ -130,6 +131,8 @@ export default function MenuReviewEditor({
         }, 50);
     };
 
+    // One key for this review: importing it again after a lost answer adds nothing.
+    const [importKey] = useState(randomUUID);
     const [isImporting, setIsImporting] = useState(false);
     const [regeneratingImage, setRegeneratingImage] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -314,6 +317,7 @@ export default function MenuReviewEditor({
                 toImport,
                 extractedMenu.currency,
                 confirmSanitization,
+                importKey,
             );
             if (response.requires_confirmation) {
                 setSanitizationReview(response.sanitization);
@@ -322,8 +326,13 @@ export default function MenuReviewEditor({
             setSanitizationReview(null);
             onImport();
         } catch (err: unknown) {
-            // Importing twice adds every dish twice, so do not invite a retry
-            // when the server may have finished without an answer reaching us.
+            if (getApiErrorCode(err) === "menu_already_imported") {
+                setSanitizationReview(null);
+                setError(t("errors.importedAlready"));
+                return;
+            }
+            // The server may have finished without an answer reaching us, so do
+            // not claim that nothing was imported. Trying again is safe.
             const mayHaveWorked =
                 !isOfflineError(err) &&
                 (isApiNetworkError(err) || [502, 504].includes(getApiErrorStatus(err) ?? 0));

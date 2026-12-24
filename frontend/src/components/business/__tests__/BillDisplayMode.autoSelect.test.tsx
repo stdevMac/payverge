@@ -129,6 +129,37 @@ it("loads the default selection instead of aborting its own fetch", async () => 
   expect(signal.aborted).toBe(false);
 });
 
+it("lists the extras that make a line cost more", async () => {
+  mockGetBill.mockResolvedValue({
+    bill: openBill,
+    items: [
+      {
+        id: "1",
+        name: "Margherita",
+        quantity: 1,
+        price: 10,
+        subtotal: 12,
+        options: [{ id: "x", name: "Extra cheese", price_change: 2 }],
+      },
+    ],
+    history: [],
+  });
+  render(
+    <BillDisplayMode
+      bills={[openBill]}
+      orders={{}}
+      onExit={jest.fn()}
+      onCloseBill={jest.fn()}
+      onCreateBill={jest.fn()}
+      onBillUpdated={jest.fn()}
+      businessId={42}
+      tString={(key: string) => key}
+      currency="USD"
+    />,
+  );
+  expect(await screen.findByText(/\+ Extra cheese \(\+\$2/)).toBeInTheDocument();
+});
+
 it("leaves browser key combinations alone and keeps the plain shortcuts", async () => {
   const onCloseBill = jest.fn();
   const onCreateBill = jest.fn();

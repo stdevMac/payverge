@@ -292,8 +292,9 @@ venue; without one the API answers `409 cash_session_required` ("Open a cash
 register session before recording cash"). Card and other manual methods are
 not gated.
 
-From the dashboard: open the cash-register tab and start a session (enter the
-opening float), then record the cash payment on the bill.
+From the dashboard: record the cash payment on the bill. If the drawer is
+closed, the payment window asks how much cash is in it and opens it. You can also
+open it beforehand in the cash-register tab.
 
 From the API (owner or a staff role with `cash_register:operate`):
 

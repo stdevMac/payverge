@@ -13,6 +13,8 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/emails"
 	"github.com/stdevmac/payverge/backend/internal/logger"
 	"github.com/stdevmac/payverge/backend/internal/schedclaim"
+
+	"gorm.io/gorm"
 )
 
 // LifecycleScheduler manages business lifecycle email campaigns
@@ -130,6 +132,14 @@ func (ls *LifecycleScheduler) checkGettingStartedEmails() {
 		return
 	}
 
+	if len(businesses) == 0 {
+		return
+	}
+	cardsOffered, err := cardProviderOffered(database.GetDB())
+	if err != nil {
+		log.Printf("getting started card-provider lookup failed: %v", err)
+	}
+
 	emailsSent := 0
 	for _, business := range businesses {
 		if !ls.claimCampaign(context.Background(), business.ID, "getting_started_email_sent_at") {
@@ -143,7 +153,18 @@ func (ls *LifecycleScheduler) checkGettingStartedEmails() {
 		} else {
 			missingSteps = status.MissingRequiredSteps()
 		}
-		if err := ls.sendGettingStartedEmail(&business, missingSteps); err != nil {
+		if len(missingSteps) == 0 {
+			paid, err := database.BusinessHasPaidBill(business.ID)
+			if err != nil {
+				log.Printf("getting started paid-bill lookup failed for business %d: %v", business.ID, err)
+				ls.releaseCampaign(business.ID, "getting_started_email_sent_at")
+				continue
+			}
+			if paid {
+				continue // Already trading. The kept claim means it is not checked again.
+			}
+		}
+		if err := ls.sendGettingStartedEmail(&business, cardsOffered, missingSteps); err != nil {
 			log.Printf("Failed to send getting started email to business %d: %v", business.ID, err)
 			ls.releaseCampaign(business.ID, "getting_started_email_sent_at")
 		} else {
@@ -264,8 +285,19 @@ func ownerEmailUnverified(business *database.Business) bool {
 	return cnt > 0
 }
 
+// cardProviderOffered reports whether owners can connect a card provider on this
+// server: at startup the catalog marks the providers that are switched off as
+// inactive. The dashboard's payment chooser applies the same rule.
+func cardProviderOffered(db *gorm.DB) (bool, error) {
+	var offered int64
+	err := db.Model(&database.Plugin{}).
+		Where("name IN ? AND is_active = ? AND coming_soon = ?", []string{"stripe", "paypal", "mercadopago"}, true, false).
+		Count(&offered).Error
+	return offered > 0, err
+}
+
 // sendGettingStartedEmail sends the day-1 guide with only the steps still open.
-func (ls *LifecycleScheduler) sendGettingStartedEmail(business *database.Business, missingSteps []string) error {
+func (ls *LifecycleScheduler) sendGettingStartedEmail(business *database.Business, cardsOffered bool, missingSteps []string) error {
 	if business == nil || business.Email == "" || emails.EmailServerInstance == nil {
 		return nil
 	}
@@ -279,6 +311,7 @@ func (ls *LifecycleScheduler) sendGettingStartedEmail(business *database.Busines
 		business.OwnerName,
 		BuildBusinessDashboardURL(business),
 		language,
+		cardsOffered,
 		missingSteps...,
 	); err != nil {
 		return fmt.Errorf("failed to send getting started email: %w", err)

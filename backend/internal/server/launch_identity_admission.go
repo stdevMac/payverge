@@ -122,13 +122,25 @@ func respondLaunchInviteAdmissionError(c *gin.Context, err error) bool {
 		RespondWithErrorParams(c, http.StatusForbidden, ErrCodeForbidden,
 			"Registration is closed on this instance", map[string]interface{}{"reason": "registration_closed"})
 		return true
-	case errors.Is(err, ErrLaunchInviteRequired), errors.Is(err, ErrLaunchInviteExpired):
-		RespondWithError(c, http.StatusForbidden, ErrCodeForbidden, "A valid launch invitation is required")
+	case errors.Is(err, ErrLaunchInviteRequired):
+		respondInviteReason(c, http.StatusForbidden, ErrCodeForbidden, "invite_required", "A valid launch invitation is required")
 		return true
-	case errors.Is(err, ErrLaunchCohortFull), errors.Is(err, ErrLaunchInviteAlreadyClaimed):
-		RespondWithError(c, http.StatusConflict, ErrCodeConflict, "This launch invitation is no longer available")
+	case errors.Is(err, ErrLaunchInviteExpired):
+		respondInviteReason(c, http.StatusForbidden, ErrCodeForbidden, "invite_expired", "A valid launch invitation is required")
+		return true
+	case errors.Is(err, ErrLaunchCohortFull):
+		respondInviteReason(c, http.StatusConflict, ErrCodeConflict, "invite_full", "This launch invitation is no longer available")
+		return true
+	case errors.Is(err, ErrLaunchInviteAlreadyClaimed):
+		respondInviteReason(c, http.StatusConflict, ErrCodeConflict, "invite_already_claimed", "This launch invitation is no longer available")
 		return true
 	default:
 		return false
 	}
+}
+
+// respondInviteReason sends the params.reason values that email sign-up sends
+// (respondInviteRefused in internal/auth); the sign-up dialog explains each one.
+func respondInviteReason(c *gin.Context, status int, code, reason, message string) {
+	RespondWithErrorParams(c, status, code, message, map[string]interface{}{"reason": reason})
 }

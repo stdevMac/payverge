@@ -36,6 +36,25 @@ cd backend
 go test -short ./internal/services/operational_alerts -run '^$' -bench BenchmarkCreateOrderNewAlert -benchmem -benchtime=2000x -count=3
 ```
 
+# Creating many tables in one request (2026-12-24)
+
+`POST /businesses/:id/tables/bulk` creates up to 100 tables in one transaction. Before,
+the dashboard sent one request per table. Both rows create 20 tables; the times leave out
+the HTTP requests that are saved.
+
+macOS arm64 (Apple M3), in-memory SQLite, `-count=3`, shared machine. Not measured on
+Postgres.
+
+| `CreateTwentyTablesSQLite` | µs/op | B/op | allocs/op |
+|---|---:|---:|---:|
+| 20 single creates (before) | 916–955 | 586 KB | 5,414 |
+| One bulk call (after) | 230–241 | 246 KB | 1,739 |
+
+```bash
+cd backend
+go test -short ./internal/server -run '^$' -bench BenchmarkCreateTwentyTablesSQLite -benchmem -count=3
+```
+
 # Counting a PIN or password guess before comparing it (2026-12-23)
 
 An accepted PIN or password now takes a short transaction with two writes plus the

@@ -32,6 +32,7 @@ import { isAbortError } from "../../api/tools/abort";
 import { formatCurrency as formatCurrencyIntl } from "../../api/currency";
 import { formatPreparedUnits } from "@/utils/formatPreparedUnits";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
+import { OrderLineExtras } from "./OrderTicketLines";
 import { BillItemEditor } from "./BillItemEditor";
 import { waitingOrderIdsOf } from "@/utils/waitingOrderIds";
 import { BillRecordPayment } from "./BillRecordPayment";
@@ -1407,6 +1408,10 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                                 <p className="mt-1 text-sm text-ink-500">
                                   {formatCurrency(item.price)}
                                 </p>
+                                <OrderLineExtras
+                                  options={item.options}
+                                  formatMoney={formatCurrency}
+                                />
                               </div>
                               <p className="text-sm font-semibold text-ink-900">
                                 {formatCurrency(item.subtotal)}

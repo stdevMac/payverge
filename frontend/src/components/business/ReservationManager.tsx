@@ -72,7 +72,7 @@ import {
   formatBusinessTime,
   resolveBusinessTimeZone,
 } from "@/utils/businessTime";
-import { getTimezoneLabel } from "@/utils/timezones";
+import { readableTimezone } from "@/utils/timezones";
 import {
   instantToWallTime,
   nextBookableWallTime,
@@ -2595,7 +2595,7 @@ export default function ReservationManager({
                           {tWithFallback("timesShownInTimezone").replace(
                             "{tz}",
                             // N-4: human label ("New York (EST/EDT)"), not raw IANA.
-                            getTimezoneLabel(businessTimezone),
+                            readableTimezone(businessTimezone),
                           )}
                         </p>
                       ) : null}

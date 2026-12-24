@@ -22,7 +22,7 @@ import { useOperationalAlerts } from "../useOperationalAlerts";
 import { getChatSoundPrefs } from "@/utils/chatSoundPrefs";
 import { queryKeys } from "@/api/queryKeys";
 import { Toaster } from "react-hot-toast";
-import { clearAll, setDirty } from "@/hooks/unsavedChangesRegistry";
+import { clearAll, hasUnsavedChanges, setDirty } from "@/hooks/unsavedChangesRegistry";
 
 declare global {
   var __lastAlertSSEOptions:
@@ -782,6 +782,39 @@ describe("OperationalAlertsProvider", () => {
       await ready();
       createOrder({ order_number: "A-2", bill_id: 6 });
       expect(await screen.findByText("New order #A-2")).toBeInTheDocument();
+    });
+
+    describe("when an edit started after the toast appeared", () => {
+      const reviewWhileDirty = async () => {
+        await ready();
+        createOrder({ order_number: "A-4", bill_id: 8, table_name: "Table 3" });
+        const review = await screen.findByRole("button", { name: "Review" });
+        setDirty("menu-item", true);
+        fireEvent.click(review);
+        expect(mockPush).not.toHaveBeenCalled();
+        expect(await screen.findByText("Unsaved changes")).toBeInTheDocument();
+      };
+
+      it("asks, and leaves once the changes are given up", async () => {
+        await reviewWhileDirty();
+        fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+        await waitFor(() =>
+          expect(mockPush).toHaveBeenCalledWith(
+            "/business/42/dashboard?tab=bills",
+          ),
+        );
+        expect(hasUnsavedChanges()).toBe(false);
+      });
+
+      it("asks, and stays when the person keeps editing", async () => {
+        await reviewWhileDirty();
+        fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+        await waitFor(() =>
+          expect(screen.queryByText("Unsaved changes")).toBeNull(),
+        );
+        expect(mockPush).not.toHaveBeenCalled();
+        expect(hasUnsavedChanges()).toBe(true);
+      });
     });
 
     it("does not lead away from an unsaved form", async () => {

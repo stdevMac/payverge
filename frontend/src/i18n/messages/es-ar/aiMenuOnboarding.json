@@ -5,9 +5,9 @@
     "retryResponse": "Reintentá esta respuesta",
     "errors": {
       "structuredOutput": "La respuesta de la IA quedó incompleta. Tus respuestas están guardadas; reintentá esta respuesta.",
-      "generationCancelled": "Se detuvo. Tocá Generar Menú para intentar de nuevo.",
-      "generateRetry": "No se pudo crear el menú. Tocá Generar Menú para intentar de nuevo.",
-      "menuTooLarge": "Este menú es demasiado grande para crearlo de una vez. Pedí menos platos y tocá Generar Menú otra vez.",
+      "generationCancelled": "Se detuvo. Tocá Generar menú para intentar de nuevo.",
+      "generateRetry": "No se pudo crear el menú. Tocá Generar menú para intentar de nuevo.",
+      "menuTooLarge": "Este menú es demasiado grande para crearlo de una vez. Pedí menos platos y tocá Generar menú otra vez.",
       "replyDelayed": "Esta respuesta está tardando más de lo normal. Tu mensaje está guardado y la respuesta se sigue preparando. Reintentá para recuperarla sin volver a escribir."
     },
     "title": "Describí tu comida"
@@ -67,7 +67,8 @@
       "invalidPrice": "Revisá el precio de {name}. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
       "importMenu": "No se pudo importar el menú. No se perdió nada; intentá de nuevo.",
       "priceMissing": "Agregá el precio de {name}.",
-      "importUnknown": "Se cortó la conexión, así que este menú quizá ya se importó. Mirá tu menú antes de intentar de nuevo."
+      "importUnknown": "Se cortó la conexión, así que este menú quizá ya se importó. Importalo de nuevo para asegurarte. No se va a agregar nada dos veces.",
+      "importedAlready": "Este menú ya se importó, sin tus últimos cambios. Salí de esta revisión y hacé esos cambios en tu menú."
     },
     "title": "Revisá tu menú",
     "skipExisting": "Omitir las categorías que ya tenés: {names}"

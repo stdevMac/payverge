@@ -191,7 +191,10 @@
     "drawer": {
       "label": "Cash in the drawer now",
       "hint": "We use this to check your cash at closing.",
-      "invalid": "Enter the cash in the drawer. Use 0 if it is empty."
+      "invalid": "Enter the cash in the drawer. Use 0 if it is empty.",
+      "askManager": "Taking cash needs an open cash drawer. Ask a manager to open the drawer.",
+      "checkAgain": "Check again",
+      "stillClosed": "The cash drawer is still closed."
     }
   },
   "confirmation": {

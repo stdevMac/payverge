@@ -34,8 +34,9 @@
         Escanea el código de una mesa con tu teléfono, pide un café y apruébalo en Cocina.
     </li>
     <li style="margin:0 0 12px 0;">
-        <strong>Elige cómo cobrar</strong><br />
-        Ya puedes cobrar en efectivo. Agrega tarjetas cuando quieras.
+        {{ if $.cards_offered }}<strong>Elige cómo cobrar</strong><br />
+        Ya puedes cobrar en efectivo. Agrega tarjetas cuando quieras.{{ else }}<strong>Cobra la cuenta</strong><br />
+        Cobra en efectivo en la mesa y regístralo en la cuenta.{{ end }}
     </li>
     {{ end }}
 </ol>

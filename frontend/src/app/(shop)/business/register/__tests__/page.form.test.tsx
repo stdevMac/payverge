@@ -256,6 +256,56 @@ describe("signed in", () => {
     expect(mockRouter.replace).toHaveBeenCalledWith("/business/mine/dashboard");
   });
 
+  describe("when the list of restaurants cannot be loaded", () => {
+    beforeEach(() => {
+      draft({ name: "Bodegón", business_type: "bar", address: { country: "AR" } });
+      mockList.mockRejectedValue(new Error("offline"));
+    });
+    const alertText = /couldn't check whether you already have a restaurant/i;
+
+    it("creates nothing and offers to try again", async () => {
+      await renderPage();
+      expect(await screen.findByRole("alert")).toHaveTextContent(alertText);
+      fireEvent.click(cta());
+      await waitFor(() => expect(mockList).toHaveBeenCalledTimes(2));
+      expect(await screen.findByRole("alert")).toHaveTextContent(alertText);
+      expect(cta()).toBeEnabled();
+      expect(mockCreate).not.toHaveBeenCalled();
+    });
+
+    it("creates once the check gets through", async () => {
+      await renderPage();
+      await screen.findByRole("alert");
+      mockList.mockResolvedValue([]);
+      fireEvent.click(cta());
+      await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+      expect(screen.queryByText(alertText)).toBeNull();
+    });
+
+    it("opens the restaurant it finds on retry", async () => {
+      await renderPage();
+      mockList.mockResolvedValue([{ id: 2, business_id: "mine" }]);
+      fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+      await waitFor(() =>
+        expect(mockRouter.replace).toHaveBeenCalledWith(
+          "/business/mine/dashboard",
+        ),
+      );
+      expect(mockCreate).not.toHaveBeenCalled();
+    });
+  });
+
+  it("does not create before the list of restaurants has answered", async () => {
+    draft({ name: "Bodegón", business_type: "bar", address: { country: "AR" } });
+    let answer!: (list: unknown[]) => void;
+    mockList.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await renderPage();
+    fireEvent.click(cta());
+    expect(mockCreate).not.toHaveBeenCalled();
+    await act(async () => answer([]));
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+  });
+
   it("asks for one more press after coming back from Google", async () => {
     draft({ name: "Bodegón", business_type: "bar", address: { country: "AR" } });
     sessionStorage.setItem("payverge_register_awaiting_account", "1");

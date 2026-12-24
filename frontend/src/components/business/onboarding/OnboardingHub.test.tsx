@@ -761,6 +761,35 @@ it("celebration: print CTA sets the one-shot flag and navigates to Tables", asyn
   expect(baseProps.onNavigateToTab).toHaveBeenCalledWith("tables");
 });
 
+it("still asks for the codes when the sheet was opened but not printed", async () => {
+  const notPrinted = {
+    ...completeStatus,
+    qr_previewed: false,
+    has_first_order: false,
+    has_first_paid_bill: false,
+  };
+  (getSetupStatus as jest.Mock)
+    .mockResolvedValueOnce(notPrinted)
+    .mockResolvedValueOnce(notPrinted);
+  const props = {
+    ...baseProps,
+    onboardingCompletedAt: new Date().toISOString(),
+  };
+  const first = render(<OnboardingHub {...props} />);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: /setupProgress\.celebration\.printCta/,
+    }),
+  );
+  first.unmount();
+  render(<OnboardingHub {...props} />);
+  expect(
+    await screen.findByRole("button", {
+      name: /setupProgress\.celebration\.printCta/,
+    }),
+  ).toBeInTheDocument();
+});
+
 it("walks through the first service: order, approve, take the payment", async () => {
   const step = async (
     flags: Record<string, unknown>,

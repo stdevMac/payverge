@@ -191,7 +191,10 @@
     "drawer": {
       "label": "Efectivo en la caja ahora",
       "hint": "Lo usamos para revisar la caja al cierre.",
-      "invalid": "Escribe el efectivo que hay en la caja. Usa 0 si está vacía."
+      "invalid": "Escribe el efectivo que hay en la caja. Usa 0 si está vacía.",
+      "askManager": "Para cobrar en efectivo la caja tiene que estar abierta. Pide a un gerente que abra la caja.",
+      "checkAgain": "Comprobar de nuevo",
+      "stillClosed": "La caja sigue cerrada."
     }
   },
   "confirmation": {

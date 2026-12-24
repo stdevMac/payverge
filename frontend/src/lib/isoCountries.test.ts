@@ -1,5 +1,5 @@
 import { COUNTRY_OPTIONS } from "./geoDefaults";
-import { ISO_3166_ALPHA2_CODES, getAllCountryOptions } from "./isoCountries";
+import { countryCodeFor, countryDisplayName, ISO_3166_ALPHA2_CODES, getAllCountryOptions } from "./isoCountries";
 
 describe("isoCountries", () => {
   it("covers the full assigned ISO-3166 alpha-2 registry", () => {
@@ -31,5 +31,26 @@ describe("isoCountries", () => {
     expect(codes.has("NZ")).toBe(true);
     expect(codes.has("TR")).toBe(true);
     expect(codes.has("ZA")).toBe(true);
+  });
+});
+
+describe("saved countries", () => {
+  it.each([
+    ["ar", "AR"],
+    ["Argentina", "AR"],
+    ["  méxico ", "MX"],
+    ["Brazil", "BR"],
+    ["Narnia", null],
+    ["", null],
+  ])("reads %p as %p", (saved, code) => {
+    expect(countryCodeFor(saved)).toBe(code);
+  });
+
+  it("shows a code by its name and keeps other text", () => {
+    expect(countryDisplayName("ES", "es")).toBe("España");
+    expect(countryDisplayName("República Argentina", "es")).toBe(
+      "República Argentina",
+    );
+    expect(countryDisplayName(undefined)).toBe("");
   });
 });

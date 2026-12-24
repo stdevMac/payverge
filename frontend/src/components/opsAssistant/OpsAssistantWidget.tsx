@@ -31,7 +31,7 @@ import {
 } from "@/i18n/SimpleTranslationProvider";
 import { isSafeHref } from "@/components/chat/extractLeakedActions";
 import { trackEvent } from "@/utils/analytics";
-import { brandLinks } from "@/config/brand";
+import { requestHelpHref } from "@/lib/requestHelp";
 import type { AssistantAction, AssistantResponse } from "@/types/assistant";
 import {
   assistantEventProperties,
@@ -492,7 +492,7 @@ export default function OpsAssistantWidget({
               <span>
                 {t("errors.contactPrompt")}{" "}
                 <a
-                  href={brandLinks.supportUrl}
+                  href={requestHelpHref()}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-brand underline hover:text-brand-700"

@@ -48,10 +48,5 @@
     "retry": "Try again",
     "contactPrompt": "Still stuck?",
     "contactCta": "Ask for help"
-  },
-  "nudge": {
-    "setupIncomplete": "Setup is {completed}/{total} complete — need help finishing?",
-    "cta": "Open Assistant",
-    "dismiss": "Dismiss"
   }
 }

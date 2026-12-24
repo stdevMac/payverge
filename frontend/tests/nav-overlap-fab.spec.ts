@@ -7,40 +7,21 @@ const TABLE_CODE =
   process.env.PLAYWRIGHT_AI_TABLE_CODE || seededTableCode("ai-pro", 1);
 const MOBILE = { width: 390, height: 844 };
 
-// Seed the menu cart via localStorage before navigating, so the FAB cart pill
-// renders and we can measure whether it occludes the last menu content.
-const seededCart = JSON.stringify({
-  items: [
-    {
-      itemType: "menu_item",
-      name: "Truffle Labneh Tart",
-      price: 56,
-      quantity: 2,
-      menuItemId: "demo-truffle-labneh",
-    },
-  ],
-  timestamp: Date.now(),
-  tableCode: TABLE_CODE,
-});
-
-test("menu — FAB cart vs last content at scroll bottom", async ({ page }, testInfo) => {
+test("menu — cart bar vs last content at scroll bottom", async ({ page }, testInfo) => {
   await prepareGuestPage(page);
   await page.setViewportSize(MOBILE);
-
-  // Pre-seed localStorage on the same origin before the menu page hydrates.
-  await page.goto(`/t/${TABLE_CODE}`, { waitUntil: "domcontentloaded" });
-  await page.evaluate(
-    ([key, value]) => {
-      localStorage.setItem(key, value);
-    },
-    [`payverge_cart_${TABLE_CODE}`, seededCart],
-  );
 
   const response = await page.goto(`/t/${TABLE_CODE}/menu`, {
     waitUntil: "networkidle",
     timeout: 30000,
   });
   expect(response?.status()).toBe(200);
+  // A real dish: the server prices the cart, and an unknown one adds a warning.
+  await page
+    .getByRole("button", { name: /^add(,|\s|$)/i })
+    .first()
+    .click();
+  await expect(page.getByTestId("guest-cart-bar")).toBeVisible();
   await page.waitForTimeout(1500);
 
   // Scroll to the absolute bottom
@@ -48,7 +29,7 @@ test("menu — FAB cart vs last content at scroll bottom", async ({ page }, test
   await page.waitForTimeout(500);
 
   await page.screenshot({
-    path: testInfo.outputPath("scroll-bottom-menu-with-fab.png"),
+    path: testInfo.outputPath("scroll-bottom-menu-with-cart-bar.png"),
     fullPage: false,
   });
 
@@ -56,12 +37,23 @@ test("menu — FAB cart vs last content at scroll bottom", async ({ page }, test
     const nav = document.querySelector<HTMLElement>(
       '[data-testid="persistent-guest-nav"]',
     );
-    const fab = Array.from(
-      document.querySelectorAll("button.fixed.left-1\\/2"),
-    )[0] as HTMLElement | undefined;
+    const bar = document.querySelector<HTMLElement>(
+      '[data-testid="guest-cart-bar"]',
+    );
+    // Content of the page itself: chrome that is pinned to the screen does not
+    // scroll with it.
+    const isPinned = (el: HTMLElement) => {
+      for (let node: HTMLElement | null = el; node; node = node.parentElement) {
+        if (["fixed", "sticky"].includes(getComputedStyle(node).position)) {
+          return true;
+        }
+      }
+      return false;
+    };
 
     const navRect = nav?.getBoundingClientRect();
-    const fabRect = fab?.getBoundingClientRect();
+    const barRect = bar?.getBoundingClientRect();
+    const barButtonRect = bar?.querySelector("button")?.getBoundingClientRect();
 
     // Find the last leaf content visible on screen
     const SELECTOR = "p, h1, h2, h3, button, a, span, [class*='font-mono']";
@@ -70,10 +62,10 @@ test("menu — FAB cart vs last content at scroll bottom", async ({ page }, test
       .filter((el) => {
         const r = el.getBoundingClientRect();
         const cs = getComputedStyle(el);
-        if (nav && (el === nav || nav.contains(el))) return false;
-        if (fab && (el === fab || fab.contains(el))) return false;
+        if (isPinned(el)) return false;
         if (cs.display === "none" || cs.visibility === "hidden") return false;
-        if (r.width === 0 || r.height === 0) return false;
+        // Screen-reader-only text is one pixel wide.
+        if (r.width <= 1 || r.height <= 1) return false;
         return r.top < window.innerHeight && r.bottom > 0;
       })
       .sort(
@@ -93,9 +85,8 @@ test("menu — FAB cart vs last content at scroll bottom", async ({ page }, test
     return {
       viewportHeight: window.innerHeight,
       nav: navRect ? { top: navRect.top, height: navRect.height } : null,
-      fab: fabRect
-        ? { top: fabRect.top, bottom: fabRect.bottom, height: fabRect.height }
-        : null,
+      bar: barRect ? { top: barRect.top, bottom: barRect.bottom } : null,
+      barButtonBottom: barButtonRect?.bottom ?? null,
       lastContent: last
         ? {
             tag: lastTag,
@@ -104,28 +95,20 @@ test("menu — FAB cart vs last content at scroll bottom", async ({ page }, test
             top: lastRect!.top,
           }
         : null,
-      fabCoversContent:
-        last && fabRect
-          ? lastRect!.bottom > fabRect.top && lastRect!.top < fabRect.bottom
-          : null,
-      navCoversContent:
-        last && navRect ? lastRect!.bottom > navRect.top : null,
-      contentClearsFab:
-        last && fabRect ? fabRect.top - lastRect!.bottom : null,
     };
   });
 
-  console.warn("\n=== menu with FAB ===");
-  console.warn(JSON.stringify(measurements, null, 2));
-  if (measurements.fab) {
-    console.warn(
-      measurements.fabCoversContent
-        ? `❌ FAB OVERLAPS last content`
-        : `✅ Last content clears FAB by ${measurements.contentClearsFab}px`,
-    );
-  } else {
-    console.warn("⚠️  FAB not rendered — cart did not seed correctly");
-  }
+  console.warn(`menu with cart bar: ${JSON.stringify(measurements, null, 2)}`);
 
+  expect(measurements.bar).not.toBeNull();
   expect(measurements.nav).not.toBeNull();
+  // The bar runs down behind the navigation; its button must stay above it.
+  expect(measurements.barButtonBottom!).toBeLessThanOrEqual(
+    measurements.nav!.top + 1,
+  );
+  expect(measurements.lastContent).not.toBeNull();
+  expect(
+    measurements.lastContent!.bottom,
+    `"${measurements.lastContent!.text}" is covered by the cart bar`,
+  ).toBeLessThanOrEqual(measurements.bar!.top + 1);
 });

@@ -85,7 +85,7 @@
     "postalCode": "Postal Code",
     "postalPlaceholder": "Postal code",
     "country": "Country",
-    "countryPlaceholder": "Country name",
+    "countryPlaceholder": "Choose a country",
     "businessType": "Business type",
     "businessTypePlaceholder": "Select a type"
   },
@@ -499,8 +499,8 @@
     "effectiveDateValue": "On save · {{date}}",
     "effectiveDateDescription": "These rates apply to new bills as soon as you save. Scheduling a future rate change is not available yet.",
     "effectiveDateOpenBillsNote": "Open bills already on the floor keep their current totals; only new checks use the saved rates.",
-    "taxInclusiveNote": "Tax is still added to the bill. If your prices already include tax, set the rate to 0.",
-    "serviceFeeInclusiveNote": "The service fee is still added to the bill. If your prices already include it, set the fee to 0."
+    "taxInclusiveNote": "This switch does not change the bill yet: tax is still added on top. If your prices already include tax, set the rate to 0.",
+    "serviceFeeInclusiveNote": "This switch does not change the bill yet: the service fee is still added on top. If your prices already include it, set the fee to 0."
   },
   "design": {
     "title": "Design & Branding",

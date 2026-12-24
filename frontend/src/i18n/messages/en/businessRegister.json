@@ -65,7 +65,8 @@
     "creating": "Creating {name}...",
     "backToDashboard": "Back to dashboard",
     "signedInAs": "You're signed in as {email}. Check your details and create your restaurant.",
-    "stepProgress": "Step {current} of {total}"
+    "checkFailed": "We couldn't check whether you already have a restaurant, so nothing was created. Try again.",
+    "tryAgain": "Try again"
   },
   "publishNotice": "Your restaurant gets a public web page right away. You can hide it any time in Storefront."
 }

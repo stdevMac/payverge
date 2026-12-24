@@ -570,6 +570,26 @@ type guestCreateOrderRequest struct {
 	PromoCode string                  `json:"promo_code"`
 }
 
+// orderWithBillForStaff returns the new order with the bill summary and table
+// name that the staff order list shows, from what checkout already loaded. The
+// guest's own response does not use this copy.
+func orderWithBillForStaff(result services.GuestCheckoutResult, currency string) database.Order {
+	bill := result.Bill
+	order := result.Order
+	order.Currency = currency
+	order.Bill = database.Bill{
+		ID: bill.ID, BusinessID: bill.BusinessID, TableID: bill.TableID, CounterID: bill.CounterID,
+		BillNumber: bill.BillNumber, Notes: bill.Notes, Status: bill.Status, Currency: currency,
+		Subtotal: bill.Subtotal, TaxAmount: bill.TaxAmount, ServiceFeeAmount: bill.ServiceFeeAmount,
+		TotalAmount: bill.TotalAmount, PaidAmount: bill.PaidAmount, TipAmount: bill.TipAmount,
+		CreatedByStaffID: bill.CreatedByStaffID, ClosedByStaffID: bill.ClosedByStaffID,
+		CRMCustomerID: bill.CRMCustomerID,
+		CreatedAt:     bill.CreatedAt, UpdatedAt: bill.UpdatedAt, ClosedAt: bill.ClosedAt,
+	}
+	order.Bill.Table = database.Table{ID: bill.TableID, Name: result.TableName}
+	return order
+}
+
 // CreateGuestOrder creates an order from a guest (public endpoint)
 func CreateGuestOrder(c *gin.Context) {
 	tableCode := c.Param("code")
@@ -679,13 +699,14 @@ func CreateGuestOrder(c *gin.Context) {
 				log.Printf("guest order.created snapshot hydrate failed: order_id=%d error=%v", result.Order.ID, herr)
 				result.Order.Items = ""
 			}
-			orderBytes, marshalErr := json.Marshal(result.Order)
+			staffOrder := orderWithBillForStaff(result, database.BusinessBillingCurrency(business))
+			orderBytes, marshalErr := json.Marshal(staffOrder)
 			if marshalErr == nil {
 				events.GetHub().Publish(events.BusinessEvent{
 					BusinessID: result.Order.BusinessID, Type: "order.created", Data: orderBytes, Timestamp: time.Now(),
 				})
 			}
-			if alertErr := operational_alerts.NewService(database.GetDB()).CreateOrderNewAlert(c.Request.Context(), result.Order); alertErr != nil {
+			if alertErr := operational_alerts.NewService(database.GetDB()).CreateOrderNewAlert(c.Request.Context(), staffOrder); alertErr != nil {
 				log.Printf("failed to create guest order operational alert: business_id=%d order_id=%d error=%v", result.Order.BusinessID, result.Order.ID, alertErr)
 			}
 			emitGuestOrderPlaced(business.BusinessId, len(result.Quote.Lines))

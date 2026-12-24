@@ -31,7 +31,8 @@
     "invalidEmail": "Escribí un correo válido."
   },
   "messages": {
-    "signedInAs": "Iniciaste sesión como {email}. Revisá tus datos y creá tu restaurante."
+    "signedInAs": "Iniciaste sesión como {email}. Revisá tus datos y creá tu restaurante.",
+    "checkFailed": "No pudimos comprobar si ya tenés un restaurante, así que no se creó nada. Intentá de nuevo."
   },
   "publishNotice": "Tu restaurante va a tener una página web pública al instante. Podés ocultarla cuando quieras en Página del local."
 }

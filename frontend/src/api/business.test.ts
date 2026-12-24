@@ -233,7 +233,7 @@ describe("business api", () => {
     (axiosInstance.post as jest.Mock).mockResolvedValue({ data: response });
     const categories = [{ name: "Mains", description: "", items: [] }];
 
-    await importExtractedMenu(42, categories, "USD", true);
+    await importExtractedMenu(42, categories, "USD", true, "review-1");
 
     expect(axiosInstance.post).toHaveBeenCalledWith(
       "/inside/businesses/42/ai/import-extracted-menu",
@@ -242,6 +242,7 @@ describe("business api", () => {
         currency: "USD",
         confirm_sanitization: true,
       },
+      { headers: { "Idempotency-Key": "review-1" } },
     );
   });
 

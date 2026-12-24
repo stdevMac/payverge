@@ -135,6 +135,22 @@ export function formBlockers(
     }));
 }
 
+/**
+ * The form around a provider's fields. Enter in a field presses Save, the only
+ * submit button; ProviderFormFooter does the work in its click handler.
+ */
+export function ProviderForm({ children }: { children: React.ReactNode }) {
+  return (
+    <form
+      noValidate
+      onSubmit={(event) => event.preventDefault()}
+      className="space-y-6"
+    >
+      {children}
+    </form>
+  );
+}
+
 interface ProviderFormFooterProps {
   blockers: FormBlocker[];
   onSave: () => void;
@@ -211,7 +227,7 @@ export function ProviderFormFooter({
         <button type="button" onClick={onCancel} className={btnSecondary}>
           {t("cancel")}
         </button>
-        <button type="button" onClick={handleSave} className={btnPrimary}>
+        <button type="submit" onClick={handleSave} className={btnPrimary}>
           {t("save")}
         </button>
       </div>

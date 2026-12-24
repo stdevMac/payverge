@@ -826,7 +826,11 @@ export default function TableManager({
       const updated = await businessApi.updateTableDetails(selectedTable.id, {
         name: newName.trim(),
       });
-      setTables(tables.map((t) => (t.table.id === updated.id ? { ...t, table: updated } : t)));
+      setTables((current) =>
+        current.map((t) =>
+          t.table.id === updated.id ? { ...t, table: updated } : t,
+        ),
+      );
     } catch (err) {
       toast.error(
         getSafeApiErrorMessage(err, tString("error.updateTable")),
@@ -839,12 +843,15 @@ export default function TableManager({
   // through the same axios path and refresh the row from the response.
   const handleCapacityChange = async (capacity: number) => {
     if (!selectedTable || !Number.isFinite(capacity) || capacity < 1) return;
-    if (capacity === selectedTable.capacity) return;
     try {
       const updated = await businessApi.updateTableDetails(selectedTable.id, {
         capacity,
       });
-      setTables(tables.map((t) => (t.table.id === updated.id ? { ...t, table: updated } : t)));
+      setTables((current) =>
+        current.map((t) =>
+          t.table.id === updated.id ? { ...t, table: updated } : t,
+        ),
+      );
     } catch (err) {
       toast.error(
         getSafeApiErrorMessage(err, tString("error.updateTable")),
@@ -860,7 +867,11 @@ export default function TableManager({
       const updated = await businessApi.updateTableDetails(selectedTable.id, {
         is_active: !selectedTable.is_active,
       });
-      setTables(tables.map((t) => (t.table.id === updated.id ? { ...t, table: updated } : t)));
+      setTables((current) =>
+        current.map((t) =>
+          t.table.id === updated.id ? { ...t, table: updated } : t,
+        ),
+      );
     } catch (err) {
       toast.error(
         getSafeApiErrorMessage(err, tString("error.updateTable")),

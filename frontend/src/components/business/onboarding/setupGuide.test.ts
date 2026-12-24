@@ -104,7 +104,7 @@ describe("resolveGuideView", () => {
 });
 
 describe("resolveServiceProgress", () => {
-  const at = { qrOpened: false, ordersAwaitingApproval: 0 };
+  const at = { ordersAwaitingApproval: 0 };
 
   it.each([
     [
@@ -114,13 +114,7 @@ describe("resolveServiceProgress", () => {
       ["todo", "todo", "todo", "print"],
     ],
     [
-      "codes printed",
-      { has_first_order: false, has_first_paid_bill: false },
-      { ...at, qrOpened: true },
-      ["todo", "todo", "todo", "order"],
-    ],
-    [
-      "codes seen on another device",
+      "codes printed or seen, on any device",
       {
         has_first_order: false,
         has_first_paid_bill: false,

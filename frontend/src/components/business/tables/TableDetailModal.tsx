@@ -186,25 +186,47 @@ export default function TableDetailModal({
     }
   }, [table.name, onRename, tString]);
 
+  // Seat saves go one after another, so the last number chosen is the one that
+  // stays. A number chosen while a save runs waits, replacing any other waiting.
+  const waitingSeats = useRef<{
+    value: number;
+    save: NonNullable<typeof onCapacityChange>;
+  } | null>(null);
+  const savingSeats = useRef(false);
+
   const commitCapacity = useCallback(
     async (next: number) => {
       if (!Number.isFinite(next)) return;
       const bounded = Math.max(1, Math.min(MAX_TABLE_SEATS, Math.trunc(next)));
       setCapacityDraft(bounded);
-      if (bounded === table.capacity || !onCapacityChange) return;
+      if (!onCapacityChange) return;
+      if (!savingSeats.current && bounded === table.capacity) return;
+      waitingSeats.current = { value: bounded, save: onCapacityChange };
+      if (savingSeats.current) return;
+
+      savingSeats.current = true;
       setSaving(true);
-      try {
-        await onCapacityChange(bounded);
-      } catch {
-        // Resync the stepper to the last-persisted value on failure.
-        setCapacityDraft(
-          Number.isFinite(table.capacity) && table.capacity > 0
-            ? table.capacity
-            : 4,
-        );
-      } finally {
-        setSaving(false);
+      let stored = table.capacity;
+      while (waitingSeats.current) {
+        const { value, save }: { value: number; save: typeof onCapacityChange } =
+          waitingSeats.current;
+        waitingSeats.current = null;
+        if (value === stored) continue;
+        try {
+          await save(value);
+          stored = value;
+        } catch {
+          // The parent already said so. Show what is stored, unless a newer
+          // number is about to be saved.
+          if (!waitingSeats.current) {
+            setCapacityDraft(
+              Number.isFinite(stored) && stored > 0 ? stored : 4,
+            );
+          }
+        }
       }
+      savingSeats.current = false;
+      setSaving(false);
     },
     [table.capacity, onCapacityChange],
   );

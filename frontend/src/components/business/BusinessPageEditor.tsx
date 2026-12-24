@@ -1097,12 +1097,10 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                                             <IconTile icon={AlertTriangle} />
                                             <div className="min-w-0 flex-1">
                                                 <h3 className={sectionTitleClass}>
-                                                    {tStringSettings("businessPage.dangerZone.title") ||
-                                                        "Unpublish this page"}
+                                                    {tStringSettings("businessPage.dangerZone.title")}
                                                 </h3>
                                                 <p className={sectionDescriptionClass}>
-                                                    {tStringSettings("businessPage.dangerZone.description") ||
-                                                        "Takes the public page offline. Table QR codes that open this page will stop working until you publish again."}
+                                                    {tStringSettings("businessPage.dangerZone.description")}
                                                 </p>
                                             </div>
                                         </div>

@@ -77,7 +77,7 @@ Set `PAYVERGE_OWNER_EMAIL` and `PAYVERGE_OWNER_PASSWORD`; set both or neither. T
 - **No secrets in output.** Neither the password nor the token appears in any output or error. The email
   is shown redacted (`o***@example.com`).
 
-The account must be the business owner. Staff accounts sign in with an emailed one-time code, which an
+The account must be the business owner. Staff accounts sign in with an emailed one-time code or a sign-in link, which an
 unattended process cannot complete.
 
 ### Session token (`PAYVERGE_OWNER_TOKEN`)

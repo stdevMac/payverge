@@ -1,5 +1,6 @@
 "use client";
 
+import { countryDisplayName } from "@/lib/isoCountries";
 import React from "react";
 import { MapPin, Phone, Clock, Navigation, Zap } from "lucide-react";
 import {
@@ -164,12 +165,13 @@ export default function BusinessFooter({
   )?.currentLanguage;
   const radiusClass = getRadiusClass(designSettings.corner_radius);
 
+  const country = countryDisplayName(business.address?.country, guestLocale);
   const addressParts = [
     business.address?.street,
     [business.address?.city, business.address?.state]
       .filter(Boolean)
       .join(", "),
-    [business.address?.postal_code, business.address?.country]
+    [business.address?.postal_code, country]
       .filter(Boolean)
       .join(" "),
   ].filter((part): part is string => Boolean(part));
@@ -180,7 +182,7 @@ export default function BusinessFooter({
         business.address?.city,
         business.address?.state,
         business.address?.postal_code,
-        business.address?.country,
+        country,
       ]
         .filter(Boolean)
         .join(", ")

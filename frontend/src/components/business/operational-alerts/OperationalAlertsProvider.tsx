@@ -27,7 +27,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { useToast } from "@/contexts/ToastContext";
 import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
 import { hasPerm } from "@/constants/permissions";
-import { hasUnsavedChanges } from "@/hooks/unsavedChangesRegistry";
+import {
+  clearAll as clearUnsavedChanges,
+  hasUnsavedChanges,
+} from "@/hooks/unsavedChangesRegistry";
+import ConfirmationModal from "@/components/business/modals/ConfirmationModal";
 import { showOrderAlertToast } from "./showOrderAlertToast";
 import { useSSEEvents, type SSEEvent } from "@/hooks/useSSEEvents";
 import { useSoundLeadership } from "@/hooks/useSoundLeadership";
@@ -36,7 +40,10 @@ import {
   getLocalAlertSoundOverrides,
 } from "@/utils/operationalAlertSound";
 import { getChatSoundPrefs } from "@/utils/chatSoundPrefs";
-import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
+import {
+  getTranslation,
+  useSimpleLocale,
+} from "@/i18n/SimpleTranslationProvider";
 import {
   localizeAlert,
   localizeClaimConflict,
@@ -286,13 +293,17 @@ export function OperationalAlertsProvider({
   const { isStaff, permissions } = useStaffPermissionsContext();
   // Orders are approved at the top of Bills; staff without Bills do it in
   // Kitchen. Read through a ref: the toast outlives the render that made it.
-  const reviewOrders = useCallback(() => {
-    // Leaving would drop an edit that started after the toast appeared.
-    if (hasUnsavedChanges()) return;
+  const openOrders = useCallback(() => {
     const tab =
       !isStaff || hasPerm(permissions, "bills:read") ? "bills" : "kitchen";
     router.push(`${pathname}?tab=${tab}`);
   }, [isStaff, pathname, permissions, router]);
+  const [askingToLeave, setAskingToLeave] = useState(false);
+  const reviewOrders = useCallback(() => {
+    // Leaving would drop an edit that started after the toast appeared.
+    if (hasUnsavedChanges()) setAskingToLeave(true);
+    else openOrders();
+  }, [openOrders]);
   const reviewOrdersRef = useRef(reviewOrders);
   useEffect(() => {
     reviewOrdersRef.current = reviewOrders;
@@ -741,9 +752,25 @@ export function OperationalAlertsProvider({
     ],
   );
 
+  const unsavedCopy = (key: string) =>
+    String(getTranslation(`businessDashboard.unsavedChanges.${key}`, locale));
+
   return (
     <OperationalAlertsContext.Provider value={value}>
       {children}
+      <ConfirmationModal
+        isOpen={askingToLeave}
+        onOpenChange={() => setAskingToLeave(false)}
+        title={unsavedCopy("title")}
+        description={unsavedCopy("description")}
+        confirmLabel={unsavedCopy("discard")}
+        cancelLabel={unsavedCopy("keepEditing")}
+        isDanger
+        onConfirm={() => {
+          clearUnsavedChanges();
+          openOrders();
+        }}
+      />
     </OperationalAlertsContext.Provider>
   );
 }

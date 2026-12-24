@@ -288,6 +288,14 @@ export default function ConvertingBusinessLandingPage({
     goToDelivery();
   }, [goToDelivery]);
 
+  const showAssistant = !previewMode && shouldShowAiWaiter(business);
+  // Floating, the assistant's button covers the "Add" buttons of the menu, so
+  // there it sits in the tab bar, which stays in view.
+  const assistantInTabBar = showAssistant && visibleTab === "menu";
+  const [assistantSlot, setAssistantSlot] = useState<HTMLDivElement | null>(
+    null,
+  );
+
   const fontFamilyClass = resolveStorefrontFontClass(designSettings.font_family);
   const patternId = isStorefrontPattern(designSettings.background_pattern)
     ? designSettings.background_pattern
@@ -366,14 +374,21 @@ export default function ConvertingBusinessLandingPage({
         logoUrl={displayBusiness.logo}
         primaryCta={stickyPrimaryCta}
         rightSlot={
-          languageSelectorEnabled ? (
-            <FloatingLanguageSelectorBusiness
-              variant="inline"
-              businessId={business.id}
-              businessLanguages={business.business_languages!}
-              supportedLanguages={business.supported_languages!}
-              previewMode={previewMode}
-            />
+          languageSelectorEnabled || assistantInTabBar ? (
+            <>
+              {languageSelectorEnabled ? (
+                <FloatingLanguageSelectorBusiness
+                  variant="inline"
+                  businessId={business.id}
+                  businessLanguages={business.business_languages!}
+                  supportedLanguages={business.supported_languages!}
+                  previewMode={previewMode}
+                />
+              ) : null}
+              {assistantInTabBar ? (
+                <div ref={setAssistantSlot} className="flex pl-2" />
+              ) : null}
+            </>
           ) : null
         }
       />
@@ -505,7 +520,7 @@ export default function ConvertingBusinessLandingPage({
       {/* AI Waiter Concierge — never in preview: mounting it opens a real
           assistant session and emits assistant analytics from the dashboard.
           Gate on backend ai_available (plan + toggle), not leftover settings. */}
-      {!previewMode && shouldShowAiWaiter(business) && (
+      {showAssistant && (
         <OptionalWidget name="AiWaiter">
           <AiWaiter
             businessId={business.id}
@@ -517,6 +532,7 @@ export default function ConvertingBusinessLandingPage({
             language={currentLanguage}
             onAddToCart={() => {}}
             mode="concierge"
+            triggerSlot={assistantInTabBar ? assistantSlot : undefined}
           />
         </OptionalWidget>
       )}

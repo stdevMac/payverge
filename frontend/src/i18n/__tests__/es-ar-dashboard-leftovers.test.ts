@@ -22,7 +22,7 @@ describe("es-AR dashboard leftovers (#915)", () => {
     ["dashboard.authentication.subtitleEmail", /^Iniciá sesión/],
     ["billCreator.messages.tableOccupied", /Cerrala primero o elegí/],
     ["billManager.recordPayment.empty", /Usá Registrar pago/],
-    ["aiMenuOnboarding.wizard.errors.generateRetry", /Tocá Generar Menú/],
+    ["aiMenuOnboarding.wizard.errors.generateRetry", /Tocá Generar menú/],
     ["directorConsole.errors.deleteFailed", /Intentá nuevamente/],
     ["authModal.genericAuthError", /Intentalo de nuevo/],
     ["spacesTables.scan.mobile.doneBody", /abrí el panel/],
@@ -31,6 +31,18 @@ describe("es-AR dashboard leftovers (#915)", () => {
     ["itemCustomizer.requiredMissing", /^Elegí: /],
   ])("uses voseo in %s", (key, expected) => {
     expect(getTranslation(key, "es-AR")).toMatch(expected);
+  });
+
+  it("names the wizard button exactly as the button reads", () => {
+    const button = getTranslation(
+      "aiMenuOnboarding.wizard.generateMenu",
+      "es-AR",
+    ) as string;
+    for (const key of ["generationCancelled", "generateRetry", "menuTooLarge"]) {
+      expect(
+        getTranslation(`aiMenuOnboarding.wizard.errors.${key}`, "es-AR"),
+      ).toContain(button);
+    }
   });
 
   it.each(["en", "es", "es-AR"] as const)(

@@ -37,6 +37,8 @@ type GuestCheckoutResult struct {
 	Order  database.Order
 	Quote  Quote
 	Replay bool
+	// TableName is the table's name read under the checkout lock; empty on a replay.
+	TableName string
 }
 
 // OrderQuoteProjection is the authoritative, read-only pricing and
@@ -273,7 +275,7 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 			}
 		}
 
-		result = GuestCheckoutResult{Bill: bill, Order: order, Quote: quote}
+		result = GuestCheckoutResult{Bill: bill, Order: order, Quote: quote, TableName: table.Name}
 		return nil
 	})
 	if err != nil {

@@ -16,6 +16,7 @@ describe("missingTranslationReporter", () => {
     jest.spyOn(console, "warn").mockImplementation(() => {});
     Object.defineProperty(global, "window", {
       configurable: true,
+      writable: true,
       value: { location: { pathname: "/business/1/dashboard" } },
     });
   });
@@ -24,10 +25,12 @@ describe("missingTranslationReporter", () => {
     jest.restoreAllMocks();
     Object.defineProperty(global, "window", {
       configurable: true,
+      writable: true,
       value: originalWindow,
     });
     Object.defineProperty(global, "navigator", {
       configurable: true,
+      writable: true,
       value: originalNavigator,
     });
     global.fetch = originalFetch;
@@ -42,6 +45,7 @@ describe("missingTranslationReporter", () => {
     const sendBeacon = jest.fn();
     Object.defineProperty(global, "navigator", {
       configurable: true,
+      writable: true,
       value: { sendBeacon },
     });
 
@@ -61,6 +65,7 @@ describe("missingTranslationReporter", () => {
     const fetchMock = jest.fn().mockResolvedValue({ ok: true });
     Object.defineProperty(global, "navigator", {
       configurable: true,
+      writable: true,
       value: {},
     });
     global.fetch = fetchMock;
@@ -86,6 +91,7 @@ describe("missingTranslationReporter", () => {
     const sendBeacon = jest.fn();
     Object.defineProperty(global, "navigator", {
       configurable: true,
+      writable: true,
       value: { sendBeacon },
     });
 

@@ -63,7 +63,8 @@ was changed after the database was created. Put the old value back.
 `EMAIL_PROVIDER` no email is sent; the backend log only records that a message
 existed, not its link or code. Set up a provider: [email.md](email.md).
 
-**A staff member cannot sign in because no code arrives.** On the Team page,
+**A staff member cannot sign in because no code arrives, or the sign-in page
+asks for no code.** Without an email provider codes are not offered. On the Team page,
 the owner or a manager presses the key button on that person's row and sends
 them the link. It works once and expires after 10 minutes. No email provider
 is needed.
@@ -97,10 +98,12 @@ both stay off until `PAYMENT_PROVIDER_STRIPE_ENABLED=true` or
 configured for that provider, `401` that the secret is wrong. See
 [payments.md](payments.md#webhook-secrets).
 
-**"Connect Stripe" or "Connect MercadoPago" does nothing or errors.** The
-platform OAuth app is not configured (the backend logs `OAuth not configured`
-at boot), or its redirect URI does not match
-[payments.md](payments.md#urls-the-providers-call) exactly.
+**There is no "Connect" button for Stripe or MercadoPago.** The platform OAuth
+app is not configured (the backend logs `OAuth not configured` at boot).
+Restaurants can paste their own keys instead.
+
+**"Connect Stripe" or "Connect MercadoPago" errors.** Its redirect URI does not
+match [payments.md](payments.md#urls-the-providers-call) exactly.
 
 **Restaurants must reconnect every provider after a restore or a move.**
 `PLUGIN_SECRET_KEY` differs from the one the backup was taken with. Put the

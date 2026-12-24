@@ -34,6 +34,7 @@ import {
 } from "./configFields";
 import {
   ConnectUnavailableNote,
+  ProviderForm,
   ProviderFormFooter,
   WebhookAddress,
   formBlockers,
@@ -539,7 +540,7 @@ export default function StripeConfig({
   );
 
   return (
-    <div className="space-y-6">
+    <ProviderForm>
       {/* Header */}
       <div className="flex items-center gap-3">
         <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-warm-200 bg-white shadow-sm">
@@ -753,6 +754,6 @@ export default function StripeConfig({
           </ModalFooter>
         </ModalContent>
       </Modal>
-    </div>
+    </ProviderForm>
   );
 }

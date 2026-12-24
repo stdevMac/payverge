@@ -658,7 +658,7 @@ test.describe.serial("C10 cross-stack user contracts", () => {
     await authenticateOwner(page);
     await page.goto(`/business/${businessId}/dashboard?tab=bills`);
     await page
-      .getByRole("button", { name: /Create Bill/i })
+      .getByRole("button", { name: /Create bill/i })
       .first()
       .click();
     const counterTrigger = page.getByRole("button", {
@@ -692,7 +692,7 @@ test.describe.serial("C10 cross-stack user contracts", () => {
     await expect(burgerRow).toBeVisible();
     await burgerRow.click();
     await expect(page.getByText(/1 items? selected/i).first()).toBeVisible();
-    const submit = page.getByRole("button", { name: /Create Bill/i }).last();
+    const submit = page.getByRole("button", { name: /Create bill/i }).last();
     await expect(submit).toBeEnabled();
 
     // Race another operator into the same counter after this draft selected it
@@ -784,6 +784,14 @@ test.describe.serial("C10 cross-stack user contracts", () => {
       `c10-second-${stamp}@payverge.test`,
     );
     await inviteAndAcceptStaff(second.id, staffEmail, "Casey C10");
+    // The code form is only offered where the server can send the code. With
+    // email off, staff sign in with a link made in Team instead.
+    const instance = await api.get(`${API_BASE}/instance`);
+    expect(instance.status(), await instance.text()).toBe(200);
+    expect(
+      (await instance.json()).features.email,
+      "this contract needs a stack with EMAIL_PROVIDER other than log",
+    ).toBe(true);
     const loginCode = String((Date.now() % 900_000) + 100_000);
     runSQL(
       `INSERT INTO staff_login_codes (staff_id, code, expires_at, used, created_at) ` +
@@ -809,7 +817,7 @@ test.describe.serial("C10 cross-stack user contracts", () => {
     });
     await page.goto("/staff/login");
     await page.getByLabel("Enter your email").fill(staffEmail.toUpperCase());
-    await page.getByRole("button", { name: "Send Code" }).click();
+    await page.getByRole("button", { name: "Send code" }).click();
     await page.getByLabel("Enter verification code").fill(loginCode);
     const membershipChoiceResponsePromise = page.waitForResponse(
       (response) =>
@@ -1317,11 +1325,21 @@ test.describe.serial("C10 cross-stack user contracts", () => {
       .getByRole("button", { name: "Import a menu from PDF or AI" })
       .click();
     await page.getByRole("menuitem", { name: /Generate with AI/i }).click();
-    await page.getByRole("button", { name: /Start Conversation/i }).click();
+    await page.getByRole("button", { name: /Start conversation/i }).click();
     await page.getByPlaceholder("Type your response...").fill("A taco menu");
     await page.getByRole("button", { name: /Send message/i }).click();
     await page.getByRole("button", { name: /^Generate/i }).click();
-    await page.getByRole("button", { name: /Import to Menu/i }).click();
+    const importMenu = page.getByRole("button", { name: /Import to menu/i });
+    await importMenu.click();
+
+    // A dish without a price stops the import and says which one it is.
+    await expect(
+      page.getByText("Add a price for Free sample.", { exact: true }),
+    ).toBeVisible();
+    expect(importBodies).toHaveLength(0);
+    // Too high for the server, which drops the dish and has to say so.
+    await page.getByLabel("Price for Free sample").fill("10000000");
+    await importMenu.click();
 
     const review = page.getByRole("alertdialog", {
       name: "Review menu changes",
