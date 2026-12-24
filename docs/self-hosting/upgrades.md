@@ -50,8 +50,6 @@ curl -fsS https://pay.example.com/api/v1/health/ready
 Then reload every open dashboard, kitchen and staff tab, so that none keeps
 running the old version.
 
-None of these commands were run for this page.
-
 ## Rolling back
 
 Migrations only go forward, and an older backend refuses to start on a newer

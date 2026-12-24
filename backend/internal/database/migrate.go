@@ -175,20 +175,22 @@ func LatestMigrationVersion(migrationsPath string) (int64, error) {
 }
 
 // dirtyMigrationError returns a structured, actionable error for a dirty
-// migration state. A dirty state means a migration's SQL started executing but
-// did not complete, leaving schema_migrations with dirty=true. The database is
-// now in an undefined, partially-migrated state and must not serve traffic
-// until the issue is manually resolved.
+// migration state. A dirty state means a migration was started but never marked as
+// complete, leaving schema_migrations with dirty=true. A file wrapped in BEGIN
+// and COMMIT was applied completely or not at all; any other may have run in
+// part. Either way the database must not serve traffic until someone checks.
 //
-// The error message deliberately includes the runbook path so operators have a
+// The error message deliberately includes the paths of the guides so operators have a
 // concrete next step at the point of failure, with no need to search
 // documentation while the server is down.
 func dirtyMigrationError(version uint) error {
 	return fmt.Errorf(
 		"database is in dirty state at migration version %d — "+
-			"the migration partially applied and did not complete; "+
-			"manual recovery is required before the server can start. "+
-			"See docs/runbooks/migration-dirty-recovery.md for step-by-step instructions.",
+			"the migration was interrupted, and manual recovery is required "+
+			"before the server can start. A migration that runs as one transaction "+
+			"was applied completely or not at all. "+
+			"See \"If the upgrade was interrupted\" in docs/self-hosting/upgrades.md, "+
+			"or docs/runbooks/migration-dirty-recovery.md for step-by-step instructions.",
 		version,
 	)
 }

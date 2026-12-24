@@ -3,9 +3,11 @@
 **When to use this runbook:** The backend starts up and immediately exits with an error like:
 
 ```
-database is in dirty state at migration version 90 — the migration partially
-applied and did not complete; manual recovery is required before the server can
-start. See docs/runbooks/migration-dirty-recovery.md for step-by-step instructions.
+database is in dirty state at migration version 90 — the migration was
+interrupted, and manual recovery is required before the server can start. A
+migration that runs as one transaction was applied completely or not at all. See
+"If the upgrade was interrupted" in docs/self-hosting/upgrades.md, or
+docs/runbooks/migration-dirty-recovery.md for step-by-step instructions.
 ```
 
 A "dirty" migration means a migration's SQL began executing but did not finish

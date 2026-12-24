@@ -39,6 +39,15 @@ func TestDirtyMigrationError(t *testing.T) {
 	if !strings.Contains(msg, runbookPath) {
 		t.Errorf("error message does not reference the recovery runbook (%s): %q", runbookPath, msg)
 	}
+
+	// The upgrade guide has the short steps, and says that the migration was
+	// applied completely or not at all. The message must agree with it.
+	if !strings.Contains(msg, "docs/self-hosting/upgrades.md") {
+		t.Errorf("error message does not reference the upgrade guide: %q", msg)
+	}
+	if strings.Contains(msg, "partially") {
+		t.Errorf("error message says the migration was applied in part: %q", msg)
+	}
 }
 
 // TestDirtyMigrationErrorDifferentVersions guards against a regression where
