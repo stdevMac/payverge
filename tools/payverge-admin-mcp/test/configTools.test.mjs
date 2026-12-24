@@ -425,6 +425,36 @@ test("update_menu_category keeps a concurrent rename when it changes only the de
   assert.equal(out.diff[0].changed, false);
 });
 
+// The category's stored dishes are resent and checked again, so older data can
+// need the same confirmation as any other menu write.
+test("update_menu_category explains a sanitization review and can be confirmed", async () => {
+  const { backend, tools } = runtime({
+    "GET /inside/businesses/1/menu": menuFixture(),
+    "PUT /inside/businesses/1/menu/category/cat-1": (request) => (request.body.confirm_sanitization ? { version: 4 } : SANITIZATION_REVIEW),
+  });
+  const args = { business_id: 1, category_id: "cat-1", name: "Main courses", dry_run: false };
+  const review = await call(tools, "payverge_update_menu_category", args);
+  assertSanitizationError(review, "update category");
+  assert.match(review.structuredContent.error.hint, /removes/);
+  assert.match(review.structuredContent.error.hint, /payverge_update_menu_item/);
+  assert.equal("confirm_sanitization" in backend.writes()[0].body, false);
+
+  const preview = (await call(tools, "payverge_update_menu_category", { ...args, dry_run: true, confirm_sanitization: true })).structuredContent;
+  assert.equal(preview.request.body.confirm_sanitization, true);
+  const saved = (await call(tools, "payverge_update_menu_category", { ...args, confirm_sanitization: true })).structuredContent;
+  assert.equal(saved.saved, true);
+  assert.equal(backend.writes()[1].body.confirm_sanitization, true);
+});
+
+test("update_menu_category keeps the confirmation when it retries a version conflict", async () => {
+  const { backend, tools } = runtime({
+    "GET /inside/businesses/1/menu": sequence(menuFixture(3), menuFixture(4)),
+    "PUT /inside/businesses/1/menu/category/cat-1": sequence(MENU_CONFLICT, { version: 5 }),
+  });
+  await call(tools, "payverge_update_menu_category", { business_id: 1, category_id: "cat-1", name: "Main courses", confirm_sanitization: true, dry_run: false });
+  assert.deepEqual(backend.writes().map((write) => write.body.confirm_sanitization), [true, true]);
+});
+
 test("update_menu_category resends the items and warns that sort_order resets", async () => {
   const { backend, tools } = runtime({
     "GET /inside/businesses/1/menu": menuFixture(),
