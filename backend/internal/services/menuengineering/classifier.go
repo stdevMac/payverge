@@ -89,7 +89,8 @@ func actionFor(q Quadrant) string {
 // median land on the favorable side (>= popularity, <= food-cost%). QtySold==0
 // is never high-popularity (0 >= 0 must not count), so unsold rows land in
 // puzzle/dog. Items missing complete cost cannot be placed on the margin axis
-// and are counted in ItemsNeedingCost.
+// and are counted in ItemsNeedingCost. Dishes sold without a price of their own
+// (only inside combos) have no known margin and are left out.
 //
 // Dishes preserves the input Report.Items ordering (food-cost% desc, then
 // MenuItemID, as emitted by foodcost.Analyze); callers must not assume any
@@ -99,10 +100,13 @@ func Classify(r foodcost.Report) Report {
 
 	complete := make([]foodcost.ItemMargin, 0, len(r.Items))
 	for _, it := range r.Items {
-		if it.HasCompleteCost {
-			complete = append(complete, it)
-		} else {
+		switch {
+		case !it.HasCompleteCost:
 			out.ItemsNeedingCost++
+		case it.QtySold > 0 && it.AvgPrice <= 0:
+			// No price, so no margin to place it by.
+		default:
+			complete = append(complete, it)
 		}
 	}
 

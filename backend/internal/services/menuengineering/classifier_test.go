@@ -343,3 +343,17 @@ func TestClassify_RevenueShareIgnoresComboUnits(t *testing.T) {
 	require.InDelta(t, 0.5, shares[byID(r)["burger"].Quadrant], 1e-9)
 	require.InDelta(t, 600, byID(r)["burger"].Revenue, 1e-9)
 }
+
+// A dish sold only inside combos has no price, so its margin is unknown: it must
+// not be placed as a Star with 0% food cost.
+func TestClassify_LeavesOutDishesSoldOnlyInCombos(t *testing.T) {
+	in := foodcost.Report{Period: "week", HasSales: true, Items: []foodcost.ItemMargin{
+		item("a", 0.20, 40, 10, 2), item("b", 0.40, 50, 10, 4), item("c", 0.45, 4, 8, 3.6),
+		{MenuItemID: "fries", MenuItemName: "Fries", QtySold: 50, UnitCost: 9, HasCompleteCost: true},
+	}}
+	r := Classify(in)
+	require.NotContains(t, byID(r), "fries")
+	require.Len(t, r.Dishes, 3)
+	require.True(t, r.Sparse, "only the placed dishes count")
+	require.Zero(t, r.ItemsNeedingCost, "its cost is known")
+}
