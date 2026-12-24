@@ -152,6 +152,34 @@ func TestStaffSignInLimitFitsAShiftStart(t *testing.T) {
 	require.True(t, limited, "a flood of sign-in calls must still be limited")
 }
 
+// Every tablet in a venue renews its session at opening time, right after some
+// failed logins from the same address. None of them may be refused.
+func TestSessionRefreshHasItsOwnLimit(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	require.NoError(t, err)
+	assert.Contains(t, string(src), `auth.POST("/refresh", sessionRefreshLimiter, server.RefreshToken)`)
+	assert.Contains(t, string(src), `max(middleware.SessionRefreshRequestsPerMinute, intEnv("AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE", 10))`)
+	assert.Contains(t, string(src), `max(middleware.SessionRefreshBurst, intEnv("AUTH_RATE_LIMIT_BURST", 3))`)
+
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	ok := func(c *gin.Context) { c.Status(http.StatusOK) }
+	r.POST("/login", middleware.AuthRateLimiter(10, 3), ok)
+	r.POST("/refresh", middleware.AuthRateLimiter(middleware.SessionRefreshRequestsPerMinute, middleware.SessionRefreshBurst), ok)
+	const venue = "203.0.113.7"
+	for i := 0; i < 5; i++ {
+		guestSweepRequest(t, r, http.MethodPost, "/login", venue)
+	}
+	for device := 1; device <= 15; device++ {
+		require.Equal(t, http.StatusOK, guestSweepRequest(t, r, http.MethodPost, "/refresh", venue), "device %d", device)
+	}
+	limited := false
+	for i := 0; i < middleware.SessionRefreshRequestsPerMinute && !limited; i++ {
+		limited = guestSweepRequest(t, r, http.MethodPost, "/refresh", venue) == http.StatusTooManyRequests
+	}
+	require.True(t, limited, "a flood of renewals must still be limited")
+}
+
 // TestRateLimitWiring_MainGoApplication asserts that main.go still wires
 // authLimiter and publicFormLimiter onto the sensitive public POST endpoints
 // called out in the Round 3 audit. This is a structural regression guard:
@@ -269,8 +297,8 @@ func TestCustomerRoutesUseTrustedOrigin(t *testing.T) {
 		"customer session routes should require trusted origins for mutations")
 	assert.Contains(t, sessionGroup, `customerSessionRoutes.GET("/session-info"`,
 		"customer session-info should remain on the trusted-origin guarded group; the middleware skips GET")
-	assert.Contains(t, sessionGroup, `customerSessionRoutes.POST("/refresh", authLimiter`,
-		"customer refresh should preserve authLimiter")
+	assert.Contains(t, sessionGroup, `customerSessionRoutes.POST("/refresh", sessionRefreshLimiter`,
+		"customer refresh should be rate limited apart from sign-in")
 	assert.Contains(t, sessionGroup, `customerSessionRoutes.POST("/logout"`,
 		"customer logout should be registered on the guarded customer session group")
 

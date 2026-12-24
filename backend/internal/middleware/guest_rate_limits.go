@@ -48,4 +48,11 @@ const (
 	// server.VerifyLoginCode, not here.
 	StaffAuthRequestsPerMinute = 30
 	StaffAuthBurst             = 10
+
+	// SessionRefreshRequestsPerMinute and SessionRefreshBurst limit session
+	// renewal per IP, apart from sign-in: every tablet in a venue renews within
+	// seconds of opening time. Keyed by IP, not by the refresh cookie, which is
+	// unverified here, so made-up tokens cannot get a fresh allowance each.
+	SessionRefreshRequestsPerMinute = 60
+	SessionRefreshBurst             = 20
 )
