@@ -64,6 +64,27 @@ export interface ItemStats {
   popularity_rank: number
 }
 
+/** Totals over every item sold in the period, including those past the list cap. */
+export interface ItemSummary {
+  item_count: number
+  items_sold: number
+  /** After offer discounts. */
+  revenue: Dollars
+  offer_discounts: Dollars
+  categories: Array<{
+    name: string
+    item_count: number
+    total_sold: number
+    revenue: Dollars
+  }>
+}
+
+export interface ItemPerformance {
+  /** Best sellers by revenue, at most 100. */
+  items: ItemStats[]
+  summary: ItemSummary
+}
+
 interface RawTipAnalytics {
   total_tips?: number
   tip_count?: number
@@ -338,13 +359,23 @@ export const analyticsApi = {
   getItemAnalytics: async (
     businessId: string,
     period: string = 'week'
-  ): Promise<ItemStats[]> => {
+  ): Promise<ItemPerformance> => {
     const response = await axiosInstance.get(
       `/inside/businesses/${businessId}/analytics/items?period=${period}`
     )
-    return (response.data.data ?? []).map((item: RawItemStats) =>
-      normalizeItemStats(item)
-    )
+    const summary = response.data.summary
+    return {
+      items: (response.data.data ?? []).map((item: RawItemStats) =>
+        normalizeItemStats(item)
+      ),
+      summary: {
+        item_count: summary?.item_count ?? 0,
+        items_sold: summary?.items_sold ?? 0,
+        revenue: asDollars(summary?.revenue ?? 0),
+        offer_discounts: asDollars(summary?.offer_discounts ?? 0),
+        categories: summary?.categories ?? [],
+      },
+    }
   },
 
   // Get live bills for real-time monitoring

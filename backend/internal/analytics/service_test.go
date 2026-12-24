@@ -1689,6 +1689,19 @@ func TestGetPopularItemsCombosAndDiscounts(t *testing.T) {
 	for _, item := range top {
 		assert.NotEqual(t, ItemTypeDiscount, item.ItemType, "an offer is not a best seller")
 	}
+
+	// The list is cut, the totals are not.
+	list, summary, err := service.GetItemPerformance(business.ID, 1, "today", time.UTC)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	assert.Equal(t, 3, summary.ItemCount)
+	assert.Equal(t, 4+1+1, summary.ItemsSold)
+	assert.InDelta(t, 53.95, summary.Revenue, 0.0001)
+	assert.InDelta(t, 2.4, summary.OfferDiscounts, 0.0001)
+	require.Len(t, summary.Categories, 1)
+	assert.Equal(t, "General", summary.Categories[0].Name)
+	assert.Equal(t, 3, summary.Categories[0].ItemCount)
+	assert.InDelta(t, summary.Revenue+summary.OfferDiscounts, summary.Categories[0].Revenue, 0.0001)
 }
 
 func TestGetPopularItemsRecognizedQuantityKeepsHalfPaidLine(t *testing.T) {

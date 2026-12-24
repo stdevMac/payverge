@@ -560,6 +560,66 @@ func (s *AnalyticsService) GetPopularItemsInWindow(businessID uint, limit int, s
 	return result, nil
 }
 
+// ItemSummary totals every item sold in a period, including those past the list cap.
+type ItemSummary struct {
+	ItemCount int     `json:"item_count"`
+	ItemsSold int     `json:"items_sold"`
+	Revenue   float64 `json:"revenue"` // after offer discounts
+	// OfferDiscounts is the amount taken off by automatic offers (positive). The
+	// categories add up to Revenue plus this amount.
+	OfferDiscounts float64               `json:"offer_discounts"`
+	Categories     []ItemCategorySummary `json:"categories"` // highest revenue first
+}
+
+// ItemCategorySummary is one menu category of an ItemSummary.
+type ItemCategorySummary struct {
+	Name      string  `json:"name"`
+	ItemCount int     `json:"item_count"`
+	TotalSold int     `json:"total_sold"`
+	Revenue   float64 `json:"revenue"`
+}
+
+// GetItemPerformance returns the best-selling items (at most limit, capped at
+// MaxPopularItemsLimit) and totals over all of them. One aggregate query: the
+// categories live in the menu JSON, so the totals cannot be made in SQL.
+func (s *AnalyticsService) GetItemPerformance(businessID uint, limit int, period string, loc *time.Location) ([]ItemStats, ItemSummary, error) {
+	summary := ItemSummary{Categories: []ItemCategorySummary{}}
+	all, err := s.GetPopularItems(businessID, 0, period, loc)
+	if err != nil {
+		return nil, summary, err
+	}
+	if limit <= 0 || limit > MaxPopularItemsLimit {
+		limit = MaxPopularItemsLimit
+	}
+	items := make([]ItemStats, 0, min(limit, len(all)))
+	categoryIndex := map[string]int{}
+	for _, item := range all {
+		summary.Revenue += item.Revenue
+		if item.ItemType == ItemTypeDiscount {
+			summary.OfferDiscounts -= item.Revenue
+			continue
+		}
+		if len(items) < limit {
+			items = append(items, item)
+		}
+		i, ok := categoryIndex[item.Category]
+		if !ok {
+			i = len(summary.Categories)
+			categoryIndex[item.Category] = i
+			summary.Categories = append(summary.Categories, ItemCategorySummary{Name: item.Category})
+		}
+		summary.ItemCount++
+		summary.ItemsSold += item.TotalSold
+		summary.Categories[i].ItemCount++
+		summary.Categories[i].TotalSold += item.TotalSold
+		summary.Categories[i].Revenue += item.Revenue
+	}
+	sort.SliceStable(summary.Categories, func(i, j int) bool {
+		return summary.Categories[i].Revenue > summary.Categories[j].Revenue
+	})
+	return items, summary, nil
+}
+
 // GetTipAnalytics returns tip statistics for a period
 func (s *AnalyticsService) GetTipAnalytics(businessID uint, period string, loc *time.Location) (*TipReport, error) {
 	loc = locOrUTC(loc)

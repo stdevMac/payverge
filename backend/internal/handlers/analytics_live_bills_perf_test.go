@@ -19,6 +19,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
+	"github.com/stdevmac/payverge/backend/internal/analytics"
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/server"
 )
@@ -269,7 +270,14 @@ func TestAnalyticsPopularItemsClampsOversizedLimit(t *testing.T) {
 			created_at DATETIME
 		)
 	`).Error)
-	before := len(recorder.statements)
+	paidAt := time.Now().UTC()
+	bill := database.Bill{BusinessID: business.ID, BillNumber: "MANY-ITEMS", TotalAmount: 12000, PaidAmount: 12000, Status: database.BillStatusPaid, CreatedAt: paidAt, UpdatedAt: paidAt}
+	require.NoError(t, database.GetDB().Create(&bill).Error)
+	require.NoError(t, database.GetDB().Create(&database.Payment{BillID: bill.ID, PayerAddr: "0xmany", Amount: 12000, TxHash: "many-items", Status: database.PaymentStatusConfirmed, PaymentMethod: "crypto", ConfirmedAt: &paidAt, CreatedAt: paidAt, UpdatedAt: paidAt}).Error)
+	for i := 0; i < 120; i++ {
+		require.NoError(t, database.GetDB().Exec(`INSERT INTO bill_items (id, bill_id, menu_item_id, name, price, quantity, subtotal, created_at) VALUES (?, ?, ?, ?, 1, 1, 1, ?)`,
+			fmt.Sprintf("line-%d", i), bill.ID, fmt.Sprintf("dish-%d", i), fmt.Sprintf("Dish %d", i), paidAt).Error)
+	}
 
 	handler := NewAnalyticsHandler(database.GetDBWrapper())
 	w := httptest.NewRecorder()
@@ -280,11 +288,14 @@ func TestAnalyticsPopularItemsClampsOversizedLimit(t *testing.T) {
 	handler.GetItemAnalytics(c)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 
-	limits := sqlLimitValues(recorder.statements[before:])
-	require.NotEmpty(t, limits, "expected a LIMIT clause, got %v", recorder.statements[before:])
-	for _, n := range limits {
-		assert.LessOrEqual(t, n, 100)
+	var body struct {
+		Data    []analytics.ItemStats `json:"data"`
+		Summary analytics.ItemSummary `json:"summary"`
 	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	assert.Len(t, body.Data, 100)
+	assert.Equal(t, 120, body.Summary.ItemCount, "the totals cover the items past the cap")
+	assert.InDelta(t, 120, body.Summary.Revenue, 0.0001)
 }
 
 var sqlLimitPattern = regexp.MustCompile(`(?i)\blimit\s+(\d+)`)
