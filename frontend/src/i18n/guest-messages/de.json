@@ -1512,7 +1512,8 @@
     "transferNeedsStaffBody": "Wir konnten diese Überweisung nicht automatisch der Rechnung zuordnen. Zeigen Sie dem Personal den Transaktions-Hash unten. Bezahlen Sie nicht noch einmal.",
     "noBrowserWallet": "In diesem Browser wurde keine Wallet gefunden. Öffnen Sie diese Seite im Browser Ihrer Wallet-App oder wählen Sie eine andere Zahlungsmethode.",
     "walletConnectRejected": "Die Verbindung zur Wallet wurde abgelehnt. Versuchen Sie es erneut, wenn Sie bereit sind.",
-    "walletConnectFailed": "Verbindung zu Ihrer Wallet nicht möglich. Bitte versuchen Sie es erneut."
+    "walletConnectFailed": "Verbindung zu Ihrer Wallet nicht möglich. Bitte versuchen Sie es erneut.",
+    "walletWrongNetwork": "Ihre Wallet ist in einem anderen Netzwerk. Wechseln Sie zu {network} und versuchen Sie es erneut."
   },
   "paymentStatus": {
     "cancelledBody": "Ihre Zahlung per {method} wurde storniert.",

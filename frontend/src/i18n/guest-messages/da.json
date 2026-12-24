@@ -1512,7 +1512,8 @@
     "transferNeedsStaffBody": "Vi kunne ikke føje overførslen til regningen automatisk. Vis personalet transaktionshashen nedenfor. Betal ikke igen.",
     "noBrowserWallet": "Der blev ikke fundet nogen wallet i denne browser. Åbn siden i din wallet-apps browser, eller vælg en anden betalingsmetode.",
     "walletConnectRejected": "Forbindelsen til din wallet blev afvist. Prøv igen, når du er klar.",
-    "walletConnectFailed": "Kunne ikke oprette forbindelse til din wallet. Prøv igen."
+    "walletConnectFailed": "Kunne ikke oprette forbindelse til din wallet. Prøv igen.",
+    "walletWrongNetwork": "Din wallet er på et andet netværk. Skift den til {network}, og prøv igen."
   },
   "paymentStatus": {
     "cancelledBody": "Din {method}-betaling blev annulleret.",

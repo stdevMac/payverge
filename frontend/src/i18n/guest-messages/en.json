@@ -1512,7 +1512,8 @@
     "transferNeedsStaffBody": "We could not add this transfer to the bill automatically. Show staff the transaction hash below. Do not pay again.",
     "noBrowserWallet": "No wallet was found in this browser. Open this page in your wallet app's browser, or choose another payment method.",
     "walletConnectRejected": "The wallet connection was declined. Try again when you are ready.",
-    "walletConnectFailed": "Could not connect to your wallet. Please try again."
+    "walletConnectFailed": "Could not connect to your wallet. Please try again.",
+    "walletWrongNetwork": "Your wallet is on another network. Switch it to {network} and try again."
   },
   "paymentStatus": {
     "cancelledBody": "Your {method} payment was cancelled.",

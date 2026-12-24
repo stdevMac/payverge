@@ -1512,7 +1512,8 @@
     "transferNeedsStaffBody": "Nie udało się automatycznie dodać tego przelewu do rachunku. Pokaż obsłudze poniższy hash transakcji. Nie płać ponownie.",
     "noBrowserWallet": "W tej przeglądarce nie znaleziono portfela. Otwórz tę stronę w przeglądarce aplikacji portfela lub wybierz inną metodę płatności.",
     "walletConnectRejected": "Połączenie z portfelem zostało odrzucone. Spróbuj ponownie, gdy zechcesz.",
-    "walletConnectFailed": "Nie udało się połączyć z portfelem. Spróbuj ponownie."
+    "walletConnectFailed": "Nie udało się połączyć z portfelem. Spróbuj ponownie.",
+    "walletWrongNetwork": "Twój portfel jest w innej sieci. Przełącz go na {network} i spróbuj ponownie."
   },
   "paymentStatus": {
     "cancelledBody": "Twoja płatność {method} została anulowana.",

@@ -6,7 +6,6 @@ import React, {
   useState,
   useCallback,
   useEffect,
-  useRef,
 } from "react";
 import {
   createConfig,
@@ -17,9 +16,8 @@ import {
   useConnect,
   useDisconnect,
   useChainId,
-  useSwitchChain,
-  useWalletClient,
 } from "wagmi";
+import { getConnection, getWalletClient, switchChain } from "wagmi/actions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { errMessage } from "@/utils/apiError";
 import type { WalletClient } from "viem";
@@ -129,19 +127,43 @@ function classifyConnectError(error: unknown): WalletConnectError {
   return "failed";
 }
 
+// useChainId() is the config's chain: it stays on a listed chain while the
+// wallet is on one the app does not know, and useWalletClient() then has no
+// client at all. So ask the wallet itself, switch it, and take a client after.
+async function walletClientOn(chainId: number): Promise<WalletClient> {
+  const { connector } = getConnection(crossChainWagmiConfig);
+  if ((await connector?.getChainId()) !== chainId) {
+    await switchChain(crossChainWagmiConfig, {
+      chainId: chainId as (typeof supportedChains)[number]["id"],
+    });
+  }
+  // Throws unless the wallet really is on chainId.
+  return getWalletClient(crossChainWagmiConfig, {
+    chainId: chainId as (typeof supportedChains)[number]["id"],
+  });
+}
+
+// Hands LI.FI the wallet on the chain the next step needs.
+async function lifiWalletClientOn(chainId: number): Promise<WalletClient> {
+  const client = await walletClientOn(chainId);
+  setLiFiWalletClient(client, lifiWalletClientOn);
+  return client;
+}
+
 // Context for cross-chain wallet state
 interface CrossChainWalletContextType {
   address: `0x${string}` | undefined;
   isConnected: boolean;
   chainId: number | undefined;
   isConnecting: boolean;
-  walletClient: WalletClient | undefined;
   connectInjected: () => void;
   /** Why the last connection attempt failed; null while one is running. */
   connectError: WalletConnectError | null;
   connectWalletConnect: () => void;
   disconnect: () => void;
-  switchChain: (chainId: number) => Promise<void>;
+  /** The wallet on `chainId`, switching it first if needed. Rejects when the
+   *  wallet does not end up on that chain. */
+  walletClientOn: (chainId: number) => Promise<WalletClient>;
   hasWalletConnect: boolean;
   // Payment execution
   paymentProgress: PaymentProgress;
@@ -168,39 +190,13 @@ function CrossChainWalletInner({ children }: { children: React.ReactNode }) {
     null,
   );
   const { disconnect: wagmiDisconnect } = useDisconnect();
-  const { switchChainAsync } = useSwitchChain();
-  const { data: walletClient } = useWalletClient();
 
-  // Refs to keep latest values for LI.FI SDK callbacks
-  const walletClientRef = useRef(walletClient);
-  const switchChainAsyncRef = useRef(switchChainAsync);
-
-  // Update refs when values change
-  useEffect(() => {
-    walletClientRef.current = walletClient;
-    switchChainAsyncRef.current = switchChainAsync;
-  }, [walletClient, switchChainAsync]);
-
-  // Initialize LI.FI SDK and sync wallet client
   useEffect(() => {
     if (!lifiInitialized) {
       initializeLiFi();
       lifiInitialized = true;
     }
-
-    // Update LI.FI SDK with current wallet client
-    if (walletClient) {
-      setLiFiWalletClient(walletClient, async (targetChainId: number) => {
-        if (switchChainAsyncRef.current) {
-          await switchChainAsyncRef.current({ chainId: targetChainId });
-          return walletClientRef.current;
-        }
-        return walletClientRef.current;
-      });
-    } else {
-      setLiFiWalletClient(undefined);
-    }
-  }, [walletClient]);
+  }, []);
 
   const connectInjected = useCallback(() => {
     const injectedConnector = connectors.find((c) => c.id === "injected");
@@ -223,15 +219,6 @@ function CrossChainWalletInner({ children }: { children: React.ReactNode }) {
     wagmiDisconnect();
     setLiFiWalletClient(undefined);
   }, [wagmiDisconnect]);
-
-  const switchChain = useCallback(
-    async (targetChainId: number) => {
-      if (switchChainAsync) {
-        await switchChainAsync({ chainId: targetChainId });
-      }
-    },
-    [switchChainAsync],
-  );
 
   const hasWalletConnect = connectors.some((c) => c.id === "walletConnect");
 
@@ -256,7 +243,7 @@ function CrossChainWalletInner({ children }: { children: React.ReactNode }) {
       onSuccess?: (txHash: string, executedRoute: RouteExtended) => void,
       onError?: (error: string) => void,
     ) => {
-      if (!address || !walletClient) {
+      if (!address) {
         const error = "Wallet not connected";
         setPaymentProgress({
           status: "error",
@@ -275,6 +262,7 @@ function CrossChainWalletInner({ children }: { children: React.ReactNode }) {
       });
 
       try {
+        await lifiWalletClientOn(route.fromChainId);
         const executedRoute = await executeRoute(getLiFiClient(), route, {
           updateRouteHook: (updatedRoute) => {
             let currentStep = 0;
@@ -325,7 +313,7 @@ function CrossChainWalletInner({ children }: { children: React.ReactNode }) {
         onError?.(errorMessage);
       }
     },
-    [address, walletClient],
+    [address],
   );
 
   const value: CrossChainWalletContextType = {
@@ -333,12 +321,11 @@ function CrossChainWalletInner({ children }: { children: React.ReactNode }) {
     isConnected,
     chainId,
     isConnecting: isPending,
-    walletClient,
     connectInjected,
     connectError,
     connectWalletConnect,
     disconnect,
-    switchChain,
+    walletClientOn,
     hasWalletConnect,
     paymentProgress,
     executePayment,

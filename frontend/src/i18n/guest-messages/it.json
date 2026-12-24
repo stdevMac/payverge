@@ -1512,7 +1512,8 @@
     "transferNeedsStaffBody": "Non siamo riusciti ad aggiungere automaticamente questo trasferimento al conto. Mostra al personale l'hash della transazione qui sotto. Non pagare di nuovo.",
     "noBrowserWallet": "Nessun wallet trovato in questo browser. Apri questa pagina nel browser della tua app wallet o scegli un altro metodo di pagamento.",
     "walletConnectRejected": "La connessione al wallet è stata rifiutata. Riprova quando vuoi.",
-    "walletConnectFailed": "Impossibile connettersi al tuo wallet. Riprova."
+    "walletConnectFailed": "Impossibile connettersi al tuo wallet. Riprova.",
+    "walletWrongNetwork": "Il tuo wallet è su un'altra rete. Passa a {network} e riprova."
   },
   "paymentStatus": {
     "cancelledBody": "Il tuo pagamento {method} è stato annullato.",

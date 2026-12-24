@@ -1512,7 +1512,8 @@
     "transferNeedsStaffBody": "Nous n'avons pas pu ajouter ce transfert à l'addition automatiquement. Montrez au personnel le hash de transaction ci-dessous. Ne payez pas une deuxième fois.",
     "noBrowserWallet": "Aucun portefeuille n'a été trouvé dans ce navigateur. Ouvrez cette page dans le navigateur de votre application de portefeuille ou choisissez un autre moyen de paiement.",
     "walletConnectRejected": "La connexion au portefeuille a été refusée. Réessayez quand vous êtes prêt.",
-    "walletConnectFailed": "Impossible de se connecter à votre portefeuille. Veuillez réessayer."
+    "walletConnectFailed": "Impossible de se connecter à votre portefeuille. Veuillez réessayer.",
+    "walletWrongNetwork": "Votre portefeuille est sur un autre réseau. Passez-le sur {network} et réessayez."
   },
   "paymentStatus": {
     "cancelledBody": "Votre paiement {method} a été annulé.",

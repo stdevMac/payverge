@@ -1512,7 +1512,8 @@
     "transferNeedsStaffBody": "No pudimos agregar esta transferencia a la cuenta automáticamente. Mostrale al personal el hash de la transacción que aparece abajo. No vuelvas a pagar.",
     "noBrowserWallet": "No se encontró ninguna billetera en este navegador. Abrí esta página en el navegador de tu app de billetera o elegí otro método de pago.",
     "walletConnectRejected": "Se rechazó la conexión con la billetera. Intentalo de nuevo cuando quieras.",
-    "walletConnectFailed": "No se pudo conectar con tu billetera. Intentalo de nuevo."
+    "walletConnectFailed": "No se pudo conectar con tu billetera. Intentalo de nuevo.",
+    "walletWrongNetwork": "Tu billetera está en otra red. Cambiala a {network} e intentalo de nuevo."
   },
   "paymentStatus": {
     "cancelledBody": "Tu pago con {method} fue cancelado.",
