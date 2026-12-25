@@ -233,11 +233,100 @@ it("shows what a refund elsewhere changed on an open paid bill", async () => {
   expect(mockGetBill).toHaveBeenCalledTimes(1);
 });
 
-it("leaves an open bill in the live list to that list", async () => {
+it("leaves changes of a bill in the live list to that list", async () => {
   renderManager({ globalBills: [bill()] });
   fireEvent.click(await screen.findByText("view"));
   await screen.findByTestId("details");
-  expect(mockSSE?.enabled).toBe(false);
+  mockGetBill.mockClear();
+  act(() => mockSSE?.onEvent({ type: "bill.updated", data: { bill_id: 7 } }));
+  expect(mockGetBill).not.toHaveBeenCalled();
+});
+
+describe("an open bill window while others work on the bill", () => {
+  const open = async () => {
+    const manager = (globalBills: Bill[]) => (
+      <BillManager
+        businessId={1}
+        globalBills={globalBills}
+        globalOrders={{}}
+        kitchenEnabled
+        kitchenStatusLoading={false}
+        onKitchenStatusChange={jest.fn()}
+        onOrderStatusChange={jest.fn()}
+      />
+    );
+    const { rerender } = render(manager([bill()]));
+    fireEvent.click(await screen.findByText("view"));
+    await screen.findByText(/total:10/);
+    mockGetBill.mockClear();
+    return (globalBills: Bill[]) => rerender(manager(globalBills));
+  };
+
+  it.each(["bill.closed", "bill.abandoned"])(
+    "reloads once on %s, though its row leaves the live list as well",
+    async (type) => {
+      const setLive = await open();
+      mockGetBill.mockResolvedValue({
+        bill: bill({ status: "closed", total_amount: 11 }),
+        items: [],
+      });
+      act(() => mockSSE?.onEvent({ type, data: { bill_id: 8 } }));
+      expect(mockGetBill).not.toHaveBeenCalled();
+      act(() => mockSSE?.onEvent({ type, data: { bill_id: 7 } }));
+      setLive([]);
+      expect(await screen.findByText(/total:11/)).toBeInTheDocument();
+      expect(mockGetBill).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("reloads when the bill left the live list and the event was missed", async () => {
+    const setLive = await open();
+    mockGetBill.mockResolvedValue({
+      bill: bill({ status: "paid", total_amount: 12 }),
+      items: [],
+    });
+    setLive([bill({ id: 9 })]);
+    expect(await screen.findByText(/total:12/)).toBeInTheDocument();
+    setLive([bill({ id: 9, total_amount: 3 })]);
+    expect(mockGetBill).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again when a second change arrives during a reload", async () => {
+    const setLive = await open();
+    let answerFirst: (value: unknown) => void = () => undefined;
+    mockGetBill.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerFirst = resolve;
+      }),
+    );
+    mockGetBill.mockResolvedValue({
+      bill: bill({ paid_amount: 8, total_amount: 14 }),
+      items: [],
+    });
+    setLive([bill({ paid_amount: 5 })]);
+    expect(mockGetBill).toHaveBeenCalledTimes(1);
+    // Another bill's news is no reason to ask again, a second payment is.
+    setLive([bill({ paid_amount: 5 }), bill({ id: 9 })]);
+    setLive([bill({ paid_amount: 8 }), bill({ id: 9 })]);
+    expect(mockGetBill).toHaveBeenCalledTimes(1);
+    await act(async () =>
+      answerFirst({ bill: bill({ paid_amount: 5, total_amount: 13 }), items: [] }),
+    );
+    expect(await screen.findByText(/total:14/)).toBeInTheDocument();
+    expect(mockGetBill).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks once when nothing changed during the reload", async () => {
+    const setLive = await open();
+    mockGetBill.mockResolvedValue({
+      bill: bill({ paid_amount: 5, total_amount: 13 }),
+      items: [],
+    });
+    setLive([bill({ paid_amount: 5 })]);
+    setLive([bill({ paid_amount: 5 }), bill({ id: 9 })]);
+    expect(await screen.findByText(/total:13/)).toBeInTheDocument();
+    expect(mockGetBill).toHaveBeenCalledTimes(1);
+  });
 });
 
 it("opens the payment form only for the press that asked for it", async () => {

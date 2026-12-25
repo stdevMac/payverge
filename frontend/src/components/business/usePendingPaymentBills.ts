@@ -96,6 +96,7 @@ export function usePendingPaymentBills(
           clearRequest(billId, requestId);
           break;
         case "bill.closed":
+        case "bill.abandoned":
           clearBill(billId);
           break;
         case "bill.updated":

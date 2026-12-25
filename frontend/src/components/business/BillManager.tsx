@@ -77,6 +77,14 @@ import { isForeignBill } from "@/utils/isForeignBill";
 import { waitingOrderIdsOf } from "@/utils/waitingOrderIds";
 import { resolveBillsListHonesty } from "./billsListHonesty";
 
+/** Whether two copies of a bill differ in what the open bill window shows. */
+const billRowChanged = (a: Bill, b: Bill) =>
+  a.updated_at !== b.updated_at ||
+  a.paid_amount !== b.paid_amount ||
+  a.total_amount !== b.total_amount ||
+  a.tip_amount !== b.tip_amount ||
+  a.status !== b.status;
+
 interface BillManagerProps {
   businessId: number;
   globalBills?: Bill[];
@@ -899,59 +907,91 @@ export const BillManager: React.FC<BillManagerProps> = ({
   // the details modal is open, re-fetch the open bill so "Remaining" can't go
   // stale while a guest pays by QR (which would invite a duplicate manual
   // payment). We only refetch when the open bill's own row actually changed
-  // (updated_at / money / status), guarded by an in-flight ref so a burst of
-  // events can't stack refetches. refreshOpenBill drops any superseded response.
-  const prevGlobalBillsForOpenRef = useRef(globalBills);
+  // (updated_at / money / status). One request runs at a time; a change that
+  // arrives meanwhile runs once more afterwards, since the answer on its way may
+  // be older than the change.
   const refreshingOpenBillRef = useRef(false);
+  const refreshOpenBillAgainRef = useRef(false);
+  const refreshOpenBillFromLive = React.useCallback(async () => {
+    if (refreshingOpenBillRef.current) {
+      refreshOpenBillAgainRef.current = true;
+      return;
+    }
+    refreshingOpenBillRef.current = true;
+    try {
+      do {
+        refreshOpenBillAgainRef.current = false;
+        const billId = openBillIdRef.current;
+        if (billId === null) return;
+        await refreshOpenBill(billId);
+      } while (refreshOpenBillAgainRef.current);
+    } finally {
+      refreshingOpenBillRef.current = false;
+    }
+  }, [refreshOpenBill]);
+
+  // The bill whose closing event was handled already: its row leaving
+  // globalBills right after is the same news.
+  const closedEventBillIdRef = useRef<number | null>(null);
+  const prevGlobalBillsForOpenRef = useRef(globalBills);
   useEffect(() => {
     const prev = prevGlobalBillsForOpenRef.current;
     prevGlobalBillsForOpenRef.current = globalBills;
     if (prev === globalBills) return; // skip initial value / unchanged reference
     if (!showBillDetails || !selectedBill) return;
-    const openId = selectedBill.bill.id;
-    const liveRow = globalBills?.find((b) => b.id === openId);
-    if (!liveRow) return; // bill left the active set: see the events below
     const current = selectedBill.bill;
-    const changed =
-      liveRow.updated_at !== current.updated_at ||
-      liveRow.paid_amount !== current.paid_amount ||
-      liveRow.total_amount !== current.total_amount ||
-      liveRow.tip_amount !== current.tip_amount ||
-      liveRow.status !== current.status;
-    if (!changed) return;
-    if (refreshingOpenBillRef.current) return;
-    refreshingOpenBillRef.current = true;
-    void (async () => {
-      try {
-        await refreshOpenBill(openId);
-      } finally {
-        refreshingOpenBillRef.current = false;
+    const liveRow = globalBills?.find((b) => b.id === current.id);
+    const prevRow = prev?.find((b) => b.id === current.id);
+    if (!liveRow) {
+      // It left the active set: paid, closed or merged somewhere else.
+      if (
+        prevRow &&
+        isActiveBillStatus(current.status) &&
+        closedEventBillIdRef.current !== current.id
+      ) {
+        void refreshOpenBillFromLive();
       }
-    })();
-  }, [globalBills, showBillDetails, selectedBill, refreshOpenBill]);
+      return;
+    }
+    closedEventBillIdRef.current = null;
+    if (!billRowChanged(liveRow, current)) return;
+    // The running request answers for the row it was sent for, not a newer one.
+    if (
+      refreshingOpenBillRef.current &&
+      prevRow &&
+      !billRowChanged(liveRow, prevRow)
+    ) {
+      return;
+    }
+    void refreshOpenBillFromLive();
+  }, [globalBills, showBillDetails, selectedBill, refreshOpenBillFromLive]);
 
   // A paid or closed bill is not in globalBills any more, but a refund or a
-  // cancelled order still changes what has to go back to the guest.
-  const settledOpenBillId =
-    showBillDetails &&
-    selectedBill &&
-    !globalBills?.some((bill) => bill.id === selectedBill.bill.id)
-      ? selectedBill.bill.id
-      : null;
+  // cancelled order still changes what has to go back to the guest. Closing is
+  // listened for on every open bill, since that event itself removes the row.
+  const openBillId =
+    showBillDetails && selectedBill ? selectedBill.bill.id : null;
+  const openBillIsLive =
+    openBillId !== null && !!globalBills?.some((bill) => bill.id === openBillId);
   useSSEEvents({
     businessId,
-    enabled: settledOpenBillId !== null,
+    enabled: openBillId !== null,
     onEvent: (event: SSEEvent) => {
-      if (
-        settledOpenBillId !== null &&
-        (event.type === "bill.updated" || event.type === "payment.received") &&
-        Number(event.data.bill_id) === settledOpenBillId
+      if (openBillId === null || Number(event.data.bill_id) !== openBillId) {
+        return;
+      }
+      if (event.type === "bill.closed" || event.type === "bill.abandoned") {
+        closedEventBillIdRef.current = openBillId;
+        void refreshOpenBillFromLive();
+      } else if (
+        !openBillIsLive &&
+        (event.type === "bill.updated" || event.type === "payment.received")
       ) {
-        void refreshOpenBill(settledOpenBillId);
+        void refreshOpenBillFromLive();
       }
     },
     onReconnect: () => {
-      if (settledOpenBillId !== null) void refreshOpenBill(settledOpenBillId);
+      if (openBillId !== null && !openBillIsLive) void refreshOpenBillFromLive();
     },
   });
 
