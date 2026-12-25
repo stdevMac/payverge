@@ -6,6 +6,18 @@ and versioning rules are described in
 [docs/governance/RELEASING.md](governance/RELEASING.md), and the project
 follows [Semantic Versioning](https://semver.org/).
 
+## [1.3.0](https://github.com/stdevMac/payverge/compare/v1.2.0...v1.3.0) (2026-12-25)
+
+
+### Features
+
+* first week experience for owners, staff and guests, on Next.js 16 ([#128](https://github.com/stdevMac/payverge/issues/128)) ([509937a](https://github.com/stdevMac/payverge/commit/509937a0d3b074d28a5f29f28a69052f991fde69))
+
+
+### Fixes
+
+* **printing:** never claim a second ticket while one is held ([#124](https://github.com/stdevMac/payverge/issues/124)) ([7c3265c](https://github.com/stdevMac/payverge/commit/7c3265c60806e777e20fd5991de5d58ea075fe9f))
+
 ## [1.2.0](https://github.com/stdevMac/payverge/compare/v1.1.0...v1.2.0) (2026-12-24)
 
 This release fixes several hundred problems, big and small, found in a review of the
