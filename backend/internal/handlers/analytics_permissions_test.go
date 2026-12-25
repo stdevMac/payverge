@@ -147,6 +147,43 @@ func TestDashboardSummaryIncludesOpenChecksAndKitchenTickets(t *testing.T) {
 	assert.EqualValues(t, 1, response.Data.Today.OrderCount, "today's orders must count kitchen tickets, not paid bills")
 }
 
+func TestDashboardSummaryDoesNotCallAPartPaidBillClosed(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupAccountingHandlerDB(t)
+	business := createAccountingHandlerBusiness(t, "0xClosedToday")
+	now := time.Now().UTC()
+	for i, status := range []database.BillStatus{database.BillStatusPartial, database.BillStatusPaid} {
+		bill := &database.Bill{
+			BusinessID: business.ID, BillNumber: fmt.Sprintf("CLOSED-TODAY-%d", i), TotalAmount: 2500, PaidAmount: 1000,
+			Status: status, SettlementAddr: "settle", TippingAddr: "tip", CreatedAt: now, UpdatedAt: now,
+		}
+		if status == database.BillStatusPaid {
+			bill.PaidAmount, bill.SettledAt, bill.ClosedAt = 2500, &now, &now
+		}
+		require.NoError(t, database.GetDB().Create(bill).Error)
+		require.NoError(t, database.GetDB().Create(&database.Payment{
+			BillID: bill.ID, Amount: bill.PaidAmount, TxHash: fmt.Sprintf("closed-today-%d", i),
+			Status: database.PaymentStatusConfirmed, PaymentMethod: "stripe", ConfirmedAt: &now,
+		}).Error)
+	}
+
+	router := newOwnerAnalyticsTestRouter("0xClosedToday")
+	router.GET("/inside/businesses/:id/analytics/dashboard", NewAnalyticsHandler(database.GetDBWrapper()).GetDashboardSummary)
+	w := performAccountingRequest(t, router, http.MethodGet, fmt.Sprintf("/inside/businesses/%d/analytics/dashboard", business.ID), nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	var response struct {
+		Data struct {
+			Today struct {
+				Bills       int `json:"bills"`
+				ClosedBills int `json:"closed_bills"`
+			} `json:"today"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+	assert.Equal(t, 2, response.Data.Today.Bills, "bills that took money today")
+	assert.Equal(t, 1, response.Data.Today.ClosedBills)
+}
+
 // 2026-08-20 still-broken start state: live checks/tickets were opened days ago
 // so the first-pass created_at=today window still reported $0 / 0 orders.
 func TestDashboardSummaryIncludesOlderLiveFloorNotJustCreatedToday(t *testing.T) {

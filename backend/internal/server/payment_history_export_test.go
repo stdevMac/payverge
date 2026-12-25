@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/csv"
 	"strings"
 	"testing"
@@ -76,5 +77,20 @@ func TestPaymentHistoryReadsCounterNamesOnce(t *testing.T) {
 	for _, item := range items {
 		require.Empty(t, item.TableName)
 		require.Equal(t, "Bar", item.CounterName)
+	}
+}
+
+func TestPaymentHistoryExportLeavesUnnamedPayersEmpty(t *testing.T) {
+	payers := append([]string{"guest_split_share:12", "Crypto_Guest"}, database.PlaceholderPayerAddrs...)
+	for _, payer := range append(payers, "0xabc") {
+		content, err := exportPaymentHistoryCSV([]PaymentHistoryItem{{PayerAddress: payer}}, "en")
+		require.NoError(t, err)
+		rows, err := csv.NewReader(bytes.NewReader(content)).ReadAll()
+		require.NoError(t, err)
+		want := ""
+		if payer == "0xabc" {
+			want = payer
+		}
+		require.Equal(t, want, rows[1][7], payer)
 	}
 }

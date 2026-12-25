@@ -1191,9 +1191,10 @@ func analyticsPaymentMethodExpression() string {
 // analyticsPayerExpression is the payer as a customer identity. Payments whose
 // payer is not known carry a shared placeholder, which would otherwise count as
 // one very loyal guest.
-var analyticsPayerExpression = "CASE WHEN LOWER(TRIM(COALESCE(payments.payer_addr, ''))) IN ('" +
-	strings.Join(database.PlaceholderPayerAddrs, "', '") +
-	"') THEN '' ELSE COALESCE(payments.payer_addr, '') END"
+var analyticsPayerExpression = database.NamedPayerSQL("payments.payer_addr")
+
+// analyticsAlternativePayerExpression is the same for cash and card payments.
+var analyticsAlternativePayerExpression = database.WalletPayerSQL("alternative_payments.participant_addr")
 
 func analyticsAlternativePaymentMethodExpression() string {
 	return "LOWER(TRIM(COALESCE(alternative_payments.payment_method, '')))"
@@ -1299,7 +1300,7 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 				COALESCE(alternative_payments.amount, 0) AS amount_cents,
 				COALESCE(alternative_payments.tip_amount_cents, 0) AS tip_cents,
 				alternative_payments.confirmed_at AS recognized_at,
-				COALESCE(alternative_payments.participant_addr, '') AS customer_id,
+				%s AS customer_id,
 				%s AS payment_method,
 				'alternative_payments' AS source_table
 			FROM alternative_payments
@@ -1309,14 +1310,14 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 				AND alternative_payments.payment_method IN ?
 				AND alternative_payments.confirmed_at IS NOT NULL
 				AND alternative_payments.confirmed_at >= ? AND alternative_payments.confirmed_at < ?
-		`, alternativePaymentMethodExpr),
+		`, analyticsAlternativePayerExpression, alternativePaymentMethodExpr),
 		fmt.Sprintf(`
 			SELECT
 				alternative_payments.bill_id AS bill_id,
 				COALESCE(alternative_payments.amount, 0) AS amount_cents,
 				COALESCE(alternative_payments.tip_amount_cents, 0) AS tip_cents,
 				alternative_payments.created_at AS recognized_at,
-				COALESCE(alternative_payments.participant_addr, '') AS customer_id,
+				%s AS customer_id,
 				%s AS payment_method,
 				'alternative_payments' AS source_table
 			FROM alternative_payments
@@ -1326,14 +1327,14 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 				AND alternative_payments.payment_method IN ?
 				AND alternative_payments.confirmed_at IS NULL
 				AND alternative_payments.created_at >= ? AND alternative_payments.created_at < ?
-		`, alternativePaymentMethodExpr),
+		`, analyticsAlternativePayerExpression, alternativePaymentMethodExpr),
 		fmt.Sprintf(`
 			SELECT
 				alternative_payments.bill_id AS bill_id,
 				(-COALESCE(alternative_payments.amount, 0)) AS amount_cents,
 				(-COALESCE(alternative_payments.tip_amount_cents, 0)) AS tip_cents,
 				alternative_payments.updated_at AS recognized_at,
-				COALESCE(alternative_payments.participant_addr, '') AS customer_id,
+				%s AS customer_id,
 				%s AS payment_method,
 				'alternative_payments' AS source_table
 			FROM alternative_payments
@@ -1342,7 +1343,7 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 				AND alternative_payments.status = ?
 				AND alternative_payments.payment_method IN ?
 				AND alternative_payments.updated_at >= ? AND alternative_payments.updated_at < ?
-		`, alternativePaymentMethodExpr),
+		`, analyticsAlternativePayerExpression, alternativePaymentMethodExpr),
 		fmt.Sprintf(`
 			SELECT
 				bills.id AS bill_id,

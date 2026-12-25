@@ -781,14 +781,21 @@ func (h *AnalyticsHandler) dashboardSummaryForBusiness(c *gin.Context, business 
 		kitchenTickets = 0
 	}
 
+	closedBills, err := h.analytics.ClosedBillCount(business.ID, todayStart, todayStart.AddDate(0, 0, 1))
+	if err != nil {
+		return nil, http.StatusInternalServerError, "Failed to get today's closed bills"
+	}
+
 	todayBlock := gin.H{
 		"revenue":           collectedRevenue,
 		"collected_revenue": collectedRevenue,
 		"floor_remaining":   floorRemaining,
 		"tips":              todaySales.TotalTips,
 		"transactions":      todaySales.TransactionCount,
-		"bills":             todaySales.BillCount,
-		"order_count":       kitchenTickets,
+		// Bills that took money today, part-paid ones included.
+		"bills":        todaySales.BillCount,
+		"closed_bills": closedBills,
+		"order_count":  kitchenTickets,
 	}
 
 	// If the caller is a staff member, append their personal today stats.
