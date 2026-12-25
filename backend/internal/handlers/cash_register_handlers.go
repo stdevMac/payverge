@@ -45,6 +45,8 @@ func NewCashRegisterHandler(db *gorm.DB) *CashRegisterHandler {
 	return &CashRegisterHandler{service: cashregister.NewService(db)}
 }
 
+// GetCurrent returns the current drawer. Staff who only take payments learn
+// whether it is open and nothing about the money in it.
 func (h *CashRegisterHandler) GetCurrent(c *gin.Context) {
 	businessID, ok := h.loadBusinessID(c)
 	if !ok {
@@ -54,6 +56,15 @@ func (h *CashRegisterHandler) GetCurrent(c *gin.Context) {
 	snapshot, err := h.service.Current(c.Request.Context(), businessID)
 	if err != nil {
 		respondCashRegisterUnexpectedError(c, "current cash register session", err)
+		return
+	}
+
+	if !server.ActorHoldsPermission(c, string(server.PermCashRegisterRead)) {
+		var session any
+		if snapshot.Session != nil {
+			session = gin.H{"status": snapshot.Session.Status}
+		}
+		c.JSON(http.StatusOK, gin.H{"session": session})
 		return
 	}
 

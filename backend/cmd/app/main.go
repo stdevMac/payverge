@@ -2494,7 +2494,9 @@ func main() {
 		cashRegisterRoutes := protectedRoutes.Group("/businesses/:id/cash-register")
 		cashRegisterRoutes.Use(server.RequireOperationalBusiness())
 		{
-			cashRegisterRoutes.GET("/current", server.RoleBasedAccessMiddleware(string(server.PermCashRegisterRead)), cashRegisterHandler.GetCurrent)
+			// Whoever takes payments needs to know whether the drawer is open; the
+			// handler keeps its totals to cash_register:read.
+			cashRegisterRoutes.GET("/current", server.RoleBasedAnyAccessMiddleware(string(server.PermCashRegisterRead), string(server.PermBillsPayment)), cashRegisterHandler.GetCurrent)
 			cashRegisterRoutes.POST("/sessions", server.RoleBasedAccessMiddleware(string(server.PermCashRegisterOperate)), cashRegisterHandler.OpenSession)
 			cashRegisterRoutes.GET("/sessions", server.RoleBasedAccessMiddleware(string(server.PermCashRegisterRead)), cashRegisterHandler.ListSessions)
 			cashRegisterRoutes.GET("/sessions/:sessionId", server.RoleBasedAccessMiddleware(string(server.PermCashRegisterRead)), cashRegisterHandler.GetSession)
