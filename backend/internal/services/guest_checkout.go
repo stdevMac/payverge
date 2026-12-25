@@ -34,6 +34,9 @@ type GuestCheckoutInput struct {
 	// ExpectedTotalCents is the total the guest was shown, or nil when the
 	// client did not send one. A dearer order is refused, never billed unseen.
 	ExpectedTotalCents *int64
+	// ReplacesRequestIDs are earlier orders of this phone that got no answer. If
+	// one of them was placed, Checkout answers PreviousOrderPlacedError.
+	ReplacesRequestIDs []string
 }
 
 type GuestCheckoutResult struct {
@@ -121,6 +124,10 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 	if len(input.Items) == 0 {
 		return GuestCheckoutResult{}, fmt.Errorf("order must contain at least one item")
 	}
+	var err error
+	if input.ReplacesRequestIDs, err = cleanReplacedRequestIDs(input); err != nil {
+		return GuestCheckoutResult{}, err
+	}
 	var tableIdentity database.Table
 	if err := s.db.WithContext(ctx).Preload("Business").
 		Where("table_code = ? AND is_active = ?", input.TableCode, true).
@@ -159,6 +166,9 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 			result = replay
 			return nil
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if err := requireNoPreviousOrderTx(tx, &table, input); err != nil {
 			return err
 		}
 
@@ -241,6 +251,9 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 			Notes: strings.TrimSpace(input.Notes), QuoteSnapshot: quoteSnapshot, CreatedAt: now, UpdatedAt: now,
 		}
 		if err := database.CreateOrderTx(tx, &order, priced.Lines); err != nil {
+			return err
+		}
+		if err := database.MarkGuestOrdersReplacedTx(tx, business.ID, input.ReplacesRequestIDs, requestID); err != nil {
 			return err
 		}
 

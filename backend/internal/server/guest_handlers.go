@@ -580,6 +580,9 @@ type guestCreateOrderRequest struct {
 	PromoCode string                  `json:"promo_code"`
 	// ExpectedTotal is the quoted total the guest agreed to, in dollars. Optional.
 	ExpectedTotal *float64 `json:"expected_total"`
+	// ReplacesRequestIDs are the X-Request-Ids of earlier orders of this phone
+	// that got no answer. Optional.
+	ReplacesRequestIDs []string `json:"replaces_request_ids"`
 }
 
 // orderWithBillForStaff returns the new order with the bill summary and table
@@ -679,7 +682,7 @@ func CreateGuestOrder(c *gin.Context) {
 			TableCode: tableCode, BillID: requestedBillID,
 			ClientRequestID: requestID, Notes: req.Notes, PromoCode: req.PromoCode,
 			Items:         make([]services.PromotionInputLine, 0, len(req.Items)),
-			CRMCustomerID: signedInMemberID(c, business),
+			CRMCustomerID: signedInMemberID(c, business), ReplacesRequestIDs: req.ReplacesRequestIDs,
 		}
 		if req.ExpectedTotal != nil {
 			expectedCents, centsErr := money.Float64ToCents(*req.ExpectedTotal)
@@ -706,6 +709,11 @@ func CreateGuestOrder(c *gin.Context) {
 					"error":   "This request was already used for another table",
 					"message": "This request was already used for another table",
 				})
+				return
+			}
+			var previous *services.PreviousOrderPlacedError
+			if errors.As(checkoutErr, &previous) {
+				respondPreviousGuestOrderPlaced(c, previous, business)
 				return
 			}
 			var priceChanged *services.OrderPriceChangedError
@@ -740,40 +748,13 @@ func CreateGuestOrder(c *gin.Context) {
 			return
 		}
 
-		if claimGuestOrderAnnouncement(c, &result) {
-			_ = events.NotifyTableBillChangedByBillID(database.GetDB(), result.Bill.ID)
-			if result.Bill.Status == database.BillStatusPaid {
-				RecordVisitIfBillPaid(result.Bill.ID)
-			}
-			told := result // the answer to the phone stays as it is
-			announceGuestOrder(c, &told, business)
-			emitGuestOrderPlaced(business.BusinessId, len(result.Quote.Lines))
-		}
-
-		// GuestCheckoutService loads the bill with a plain read on both the
-		// fresh and the replay path, and Bill.Currency is gorm:"-", so the
-		// serialized bill would claim USD on an ARS venue. The business this
-		// route already resolved owns the bill by construction (checkout
-		// rejects a bill from another business), so stamp the label here
-		// rather than widening the checkout read (#852).
-		if result.Bill.Currency == "" {
-			result.Bill.Currency = database.BusinessBillingCurrency(business)
-		}
-		if result.Order.Currency == "" {
-			result.Order.Currency = database.BusinessBillingCurrency(business)
-		}
+		tellStaffOnce(c, &result, business)
 
 		status := http.StatusCreated
 		if result.Replay {
 			status = http.StatusOK
 		}
-		c.JSON(status, gin.H{
-			"bill":      buildPublicGuestBillResponse(&result.Bill),
-			"order":     result.Order,
-			"quote":     serializeOrderQuote(services.OrderQuoteProjection{Quote: result.Quote}),
-			"replay":    result.Replay,
-			"duplicate": result.Replay,
-		})
+		c.JSON(status, guestCheckoutResponse(&result, business))
 		return
 	}
 

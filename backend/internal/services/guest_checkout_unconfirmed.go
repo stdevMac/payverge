@@ -35,8 +35,9 @@ func refusedGuestCheckout(err error) bool {
 		blocked  *ItemNotOrderableError
 		dearer   *OrderPriceChangedError
 		conflict *GuestCheckoutReplayConflictError
+		previous *PreviousOrderPlacedError
 	)
-	return errors.As(err, &invalid) || errors.As(err, &blocked) || errors.As(err, &dearer) || errors.As(err, &conflict)
+	return errors.As(err, &previous) || errors.As(err, &invalid) || errors.As(err, &blocked) || errors.As(err, &dearer) || errors.As(err, &conflict)
 }
 
 // findStoredCheckout looks for the order of a checkout whose transaction failed.

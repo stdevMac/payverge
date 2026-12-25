@@ -26,6 +26,7 @@ func setupGuestCheckoutTest(t testing.TB) (*GuestCheckoutService, database.Table
 		&database.Order{}, &database.Menu{}, &database.Offer{}, &database.Bundle{},
 		&database.InventorySettings{}, &database.InventoryItem{}, &database.InventoryRecipe{},
 		&database.DeliveryOrder{}, &database.BillHistoryEvent{}, &database.BusinessOperatingHours{}, &database.BusinessOperatingException{},
+		&database.MenuImportReceipt{}, // the idempotency_keys table
 	))
 	require.NoError(t, db.Exec(`CREATE TABLE bill_items (
 		id TEXT PRIMARY KEY, bill_id INTEGER NOT NULL, menu_item_id TEXT DEFAULT '',

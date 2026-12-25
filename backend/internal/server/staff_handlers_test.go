@@ -37,6 +37,7 @@ func setupStaffHandlerTestDB(t testing.TB) *gorm.DB {
 	database.SetTestDB(gormDB)
 	structs.SecretKey = []byte("test-secret-key-for-testing-purposes")
 	require.NoError(t, gormDB.AutoMigrate(
+		&database.MenuImportReceipt{}, // the idempotency_keys table
 		&database.Shift{},
 		&database.Business{},
 		&database.Staff{},
