@@ -33,13 +33,15 @@ func customerConsentsToShare(c *database.Customer) bool {
 //     globally-collected PII (phone, birthday, wallet, avatar, last login)
 //     while keeping email + name (the linkage keys the operator already holds)
 //     and every business-owned CustomerBusiness field (notes, tags, loyalty,
-//     visit stats) untouched.
+//     visit stats) untouched, and
+//   - shows the phone the venue itself entered (contact_phone).
 func sanitizeCustomerForOperator(cb *database.CustomerBusiness) {
 	if cb == nil {
 		return
 	}
 	consent := customerConsentsToShare(&cb.Customer)
 	cb.ApplyGuestOptOut(cb.Customer.Preferences)
+	showContactPhone(cb)
 	cb.Customer.Preferences = nil
 	if consent {
 		return

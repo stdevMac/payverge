@@ -302,6 +302,8 @@
     "toasts": {
       "notesSaved": "Notes saved",
       "notesError": "Couldn't save notes. Please try again.",
+      "phoneSaved": "Phone saved",
+      "phoneError": "Couldn't save the phone. Please try again.",
       "allergiesSaved": "Allergies saved",
       "allergiesError": "Couldn't save allergies. Please try again.",
       "pointsAdjusted": "Loyalty points updated",
@@ -419,6 +421,9 @@
     "name": "Name",
     "email": "Email",
     "phone": "Phone",
+    "editPhone": "Edit phone",
+    "addPhone": "Add phone",
+    "phoneFromGuest": "From the guest: {phone}",
     "loyaltyPoints": "Loyalty Points",
     "totalSpent": "Total Spent",
     "visits": "Visits",

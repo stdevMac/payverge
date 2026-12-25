@@ -2967,6 +2967,7 @@ func main() {
 		protectedRoutes.GET("/businesses/:id/crm/customers/:customerBusinessId", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("crm:read"), crmHandler.GetCustomerDetails)
 		protectedRoutes.PUT("/businesses/:id/crm/customers/:customerBusinessId/notes", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("crm:write"), crmHandler.UpdateCustomerNotes)
 		protectedRoutes.PUT("/businesses/:id/crm/customers/:customerBusinessId/allergies", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("crm:write"), crmHandler.UpdateCustomerAllergies)
+		protectedRoutes.PUT("/businesses/:id/crm/customers/:customerBusinessId/phone", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("crm:write"), crmHandler.UpdateCustomerContactPhone)
 		protectedRoutes.PUT("/businesses/:id/crm/customers/:customerBusinessId/loyalty-points", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("crm:write"), crmHandler.AdjustCustomerLoyaltyPoints)
 		protectedRoutes.PUT("/businesses/:id/crm/customers/:customerBusinessId/tags", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("crm:write"), crmHandler.UpdateCustomerTags)
 		// Soft-unlink from this business only (not global hard delete) — L5-9.

@@ -1959,10 +1959,13 @@ type CustomerBusiness struct {
 	Tags               string     `json:"tags"`                // JSON array of custom tags
 	// ContactPhone is the number this venue entered for the guest. It belongs to
 	// the venue; Customer.Phone belongs to the guest.
-	ContactPhone *string   `gorm:"type:text" json:"-"`
-	IsActive     bool      `gorm:"default:true" json:"is_active"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	ContactPhone *string `gorm:"type:text" json:"-"`
+	// VenueContactPhone is ContactPhone on the wire. Only reads for the venue's
+	// staff set it.
+	VenueContactPhone string    `gorm:"-" json:"contact_phone,omitempty"`
+	IsActive          bool      `gorm:"default:true" json:"is_active"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
 
 	// Relationships
 	Customer Customer `gorm:"foreignKey:CustomerID" json:"customer,omitempty"`

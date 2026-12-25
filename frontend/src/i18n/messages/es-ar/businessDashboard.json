@@ -103,6 +103,7 @@
     },
     "toasts": {
       "notesError": "No se pudieron guardar las notas. Intentalo de nuevo.",
+      "phoneError": "No se pudo guardar el teléfono. Intentalo de nuevo.",
       "allergiesError": "No se pudieron guardar las alergias. Intentalo de nuevo.",
       "pointsAdjustError": "No se pudieron actualizar los puntos. Intentalo de nuevo.",
       "tagsError": "No se pudieron guardar las etiquetas. Intentalo de nuevo.",

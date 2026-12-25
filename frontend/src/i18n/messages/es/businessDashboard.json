@@ -302,6 +302,8 @@
     "toasts": {
       "notesSaved": "Notas guardadas",
       "notesError": "No se pudieron guardar las notas. Inténtalo de nuevo.",
+      "phoneSaved": "Teléfono guardado",
+      "phoneError": "No se pudo guardar el teléfono. Inténtalo de nuevo.",
       "allergiesSaved": "Alergias guardadas",
       "allergiesError": "No se pudieron guardar las alergias. Inténtalo de nuevo.",
       "pointsAdjusted": "Puntos de lealtad actualizados",
@@ -419,6 +421,9 @@
     "name": "Nombre",
     "email": "Email",
     "phone": "Teléfono",
+    "editPhone": "Editar teléfono",
+    "addPhone": "Añadir teléfono",
+    "phoneFromGuest": "Del cliente: {phone}",
     "loyaltyPoints": "Puntos de Lealtad",
     "totalSpent": "Total Gastado",
     "visits": "Visitas",
