@@ -107,6 +107,8 @@ export interface BillRecordPaymentProps {
   /** Table, counter or delivery name, shown in the payment form. */
   locationLabel?: string;
   billStatus: string;
+  /** Orders waiting for approval whose dishes are not on the bill yet. */
+  waitingOrders?: number;
   currency: string;
   remainingAmount: number;
   payments?: Payment[];
@@ -144,6 +146,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
   billNumber,
   locationLabel,
   billStatus,
+  waitingOrders = 0,
   currency,
   remainingAmount,
   payments = [],
@@ -200,6 +203,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
   );
   // Money to hand back, kept for the "payment complete" step.
   const [settledChange, setSettledChange] = useState(0);
+  const [settledTip, setSettledTip] = useState(0);
   // The guest's cash request that waits for a drawer to be opened.
   const [drawerForPendingId, setDrawerForPendingId] = useState<string | null>(
     null,
@@ -223,6 +227,37 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
     cashSelected && typedAmount !== null
       ? splitCashTender(Number(typedAmount), remaining).change
       : 0;
+  const typedTip = Number(
+    tipAmount.trim() ? (normalizeMoneyInput(tipAmount, currency) ?? 0) : 0,
+  );
+  // "Keep 5" out of the change: the tip is recorded in full either way, so the
+  // person at the drawer needs both figures.
+  const changeAfterTip = (change: number, tip: number) =>
+    change > 0 && tip > 0 ? (
+      <span
+        className="block text-sm font-normal text-ink-600"
+        data-testid="record-payment-change-after-tip"
+      >
+        {tString("recordPayment.modal.changeAfterTip").replace(
+          "{amount}",
+          formatCurrency(Math.max(0, Math.round((change - tip) * 100) / 100)),
+        )}
+      </span>
+    ) : null;
+  // Once the bill is paid these orders can no longer be approved on it.
+  const waitingOrdersNotice =
+    isPayable && canRecordPayment && waitingOrders > 0 ? (
+      <p
+        className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900"
+        data-testid="record-payment-waiting-orders"
+      >
+        {tString(
+          waitingOrders === 1
+            ? "recordPayment.waitingOrders.one"
+            : "recordPayment.waitingOrders.other",
+        ).replace("{count}", String(waitingOrders))}
+      </p>
+    ) : null;
   const stillToPay =
     typedAmount !== null
       ? Math.max(
@@ -291,6 +326,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
       setSelectedMethod(PaymentMethod.CASH);
       setSettledSuccess(false);
       setSettledChange(0);
+      setSettledTip(0);
       setHeldShares(null);
     }
   }, [isOpen, remaining, currency, locale]);
@@ -460,6 +496,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
         if (settles && (onPrintReceipt || change > 0)) {
           // This step is the confirmation; a toast would only cover it.
           setSettledChange(change);
+          setSettledTip(Number(normalizedTip ?? 0));
           setSettledSuccess(true);
         } else {
           toast.success(tString("recordPayment.toasts.recorded"));
@@ -630,6 +667,8 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
           </div>
         ) : null}
       </div>
+
+      {waitingOrdersNotice}
 
       {loadError && !paymentBreakdown ? (
         <PanelFailure
@@ -866,6 +905,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                       "{amount}",
                       formatCurrency(settledChange),
                     )}
+                    {changeAfterTip(settledChange, settledTip)}
                   </p>
                 ) : null}
                 <div className="flex flex-wrap justify-center gap-2">
@@ -915,6 +955,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                     formatCurrency(remaining),
                   )}
                 </p>
+                {waitingOrdersNotice}
 
                 <DecimalInput
                   ref={amountRef}
@@ -988,6 +1029,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                             formatCurrency(stillToPay),
                           )
                         : null}
+                    {changeAfterTip(cashChange, typedTip)}
                   </p>
                 ) : null}
 

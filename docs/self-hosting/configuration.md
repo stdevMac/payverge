@@ -355,15 +355,15 @@ busy service, raise `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE`.
 
 | Variable | Default | Req. | Compose | Effect |
 |---|---|---|---|---|
-| `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` | `1200` | | yes | All API requests. |
+| `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` | `1800` | | yes | All API requests. |
 | `AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE` | `10` | | yes | Login, registration, password reset and email verification. Session renewal has its own limit of 60 with a burst of 20, or these values when higher. |
 | `AUTH_RATE_LIMIT_BURST` | `3` | | yes | Burst for the above. |
 | `STAFF_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE` | `30` | | yes | Staff invitations, login codes and sign-in links. |
 | `STAFF_AUTH_RATE_LIMIT_BURST` | `10` | | yes | Burst for the above. |
 | `PUBLIC_FORM_RATE_LIMIT_REQUESTS_PER_MINUTE` | `5` | | no | Public forms (contact, reservations). |
 | `PUBLIC_FORM_RATE_LIMIT_BURST` | `2` | | no | Burst for the above. |
-| `GUEST_ORDER_RATE_LIMIT_REQUESTS_PER_MINUTE` | `120` | | no | Guest order writes. |
-| `GUEST_TABLE_READ_RATE_LIMIT_REQUESTS_PER_MINUTE` | `240` | | no | Guest reads per table and client IP. All tables together may use 60% of `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` from one IP, so raise that one for a large room. Reads of table codes that do not exist are limited to 30 per IP. |
+| `GUEST_ORDER_RATE_LIMIT_REQUESTS_PER_MINUTE` | `240` | | yes | Guest orders, waiter calls and payments from one IP, all tables together. One table may use half of it. Price quotes in the cart have fixed limits of their own: 300 per IP and 120 per table. |
+| `GUEST_TABLE_READ_RATE_LIMIT_REQUESTS_PER_MINUTE` | `240` | | no | Guest reads per table and client IP. All tables together may use half of `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` from one IP, so raise that one for a large room. Reads of table codes that do not exist are limited to 30 per IP. |
 | `SSE_MAX_SUBSCRIBERS_PER_BUSINESS` | `200` | | no | Staff live-event connections per restaurant. |
 | `SSE_MAX_SUBSCRIBERS_PER_IP` | `30` | | no | Staff live-event connections per IP. |
 | `SSE_MAX_GUEST_SUBSCRIBERS_PER_BUSINESS` | `150` | | no | Guest live-event connections per restaurant. |
@@ -556,6 +556,6 @@ inventory test can tell them apart from a forgotten setting.
 | `EMAIL_HEALTHCHECK_TO` | `backend/cmd/email-smoke` | Recipient of the email smoke test. |
 | `EMAIL_TEMPLATES_DIR` | `backend/cmd/email-synthetic` | Template directory for the email tools. |
 
-Test-only names (`TEST_*`, `TESTPERF_DATABASE_URL`, `GO_ENV`, `GIN_MODE`) and
-names Next.js sets itself (`NEXT_RUNTIME`) are excluded by the commented
-allow-list in `scripts/docs/env-inventory.test.mjs`.
+Test-only names (`TEST_*`, `TESTPERF_DATABASE_URL`) and names Next.js sets
+itself (`NEXT_RUNTIME`) are excluded by the commented allow-list in
+`scripts/docs/env-inventory.test.mjs`.

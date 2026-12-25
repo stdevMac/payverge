@@ -249,7 +249,11 @@ type PendingCartRouteConsumerProps = {
   categories: MenuCategory[];
   bundles: Bundle[];
   orderability: Record<string, Orderability>;
-  addToCart: (target: PendingCartTarget, intent: PendingCartIntent) => boolean;
+  /** "choosing": the dish was opened instead, for its required options. */
+  addToCart: (
+    target: PendingCartTarget,
+    intent: PendingCartIntent,
+  ) => boolean | "choosing";
   cart: CartItem[];
   undo: (target: PendingCartTarget, intent: PendingCartIntent) => void;
   onApplied: (
@@ -376,7 +380,7 @@ export function PendingCartRouteConsumer({
         matchesPendingCartTarget(item, resolved.target, consumed.intent.notes),
       )
       .reduce((sum, item) => sum + item.quantity, 0);
-    let accepted = false;
+    let accepted: boolean | "choosing" = false;
     try {
       accepted = addToCart(resolved.target, consumed.intent);
     } catch {
@@ -387,6 +391,7 @@ export function PendingCartRouteConsumer({
       rejectOnce("mutation");
       return;
     }
+    if (accepted === "choosing") return;
     pendingAckRef.current = {
       target: resolved.target,
       intent: consumed.intent,

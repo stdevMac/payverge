@@ -12,6 +12,10 @@ import (
 // dish off the bill and has to ask a manager. A PIN does not change the answer.
 const ErrCodeManagerRequired = "manager_required"
 
+// ErrCodeOrderBillNotOpen tells the dashboard that a waiting order can no longer
+// be approved, because its bill was paid or closed meanwhile.
+const ErrCodeOrderBillNotOpen = "order_bill_not_open"
+
 const managerRequiredMessage = "Ask a manager to remove this dish"
 
 // BillReductionLimitFor returns what the caller may take off a bill. Owners,

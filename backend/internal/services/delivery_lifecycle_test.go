@@ -340,3 +340,65 @@ func TestDeliveryCancelNeedsAManagerOnceAccepted(t *testing.T) {
 		})
 	}
 }
+
+// A delivery made by hand for someone else's unpaid bill has no order to check.
+// Cancelling it writes the bill off, so a waiter needs a manager for that too.
+func TestDeliveryWithoutAnOrderNeedsAManagerToWriteOffItsBill(t *testing.T) {
+	svc, businessID := newDeliveryTestService(t)
+	bill, _, _ := seedDeliveryTriple(t, svc, businessID)
+	made, err := svc.CreateDeliveryOrder(CreateDeliveryOrderRequest{
+		BusinessID: businessID, BillID: bill.ID, CustomerName: "Ana", CustomerPhone: "+5491100000000",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel := func(limits ...database.BillReductionLimit) error {
+		return svc.CancelDeliveryOrderByBusiness(businessID, made.ID, "mistake", "staff:1", limits...)
+	}
+	for _, limit := range []database.BillReductionLimit{database.ReductionBeforeKitchen, database.ReductionByKitchen} {
+		if err := cancel(limit); !errors.Is(err, database.ErrReductionNeedsManager) {
+			t.Fatalf("limit %d: %v", limit, err)
+		}
+	}
+	var after database.Bill
+	svc.db.First(&after, bill.ID)
+	if after.Status != database.BillStatusOpen {
+		t.Fatalf("a refused cancel changed the bill to %s", after.Status)
+	}
+	if err := cancel(database.ReductionUnlimited); err != nil {
+		t.Fatalf("a manager: %v", err)
+	}
+}
+
+// The same with an order of its own: a new one that still waits must not write
+// off the delivered order next to it on the bill.
+func TestDeliveryNeedsAManagerWhenItsBillHasAnotherOrder(t *testing.T) {
+	svc, businessID := newDeliveryTestService(t)
+	bill, delivered, _ := seedDeliveryTriple(t, svc, businessID)
+	setStatus := func(status database.OrderStatus) {
+		if err := svc.db.Model(&database.Order{}).Where("id = ?", delivered.ID).Update("status", status).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	setStatus(database.OrderStatusOrderDelivered)
+	waiting := database.Order{BillID: bill.ID, BusinessID: businessID, OrderNumber: "O-L-2", Status: database.OrderStatusPending, CreatedBy: "staff:1", Items: "[]"}
+	if err := svc.db.Create(&waiting).Error; err != nil {
+		t.Fatal(err)
+	}
+	made, err := svc.CreateDeliveryOrder(CreateDeliveryOrderRequest{
+		BusinessID: businessID, BillID: bill.ID, OrderID: &waiting.ID, CustomerName: "Ana", CustomerPhone: "+5491100000000",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel := func() error {
+		return svc.CancelDeliveryOrderByBusiness(businessID, made.ID, "mistake", "staff:1", database.ReductionBeforeKitchen)
+	}
+	if err := cancel(); !errors.Is(err, database.ErrReductionNeedsManager) {
+		t.Fatalf("with a delivered order on the bill: %v", err)
+	}
+	setStatus(database.OrderStatusOrderCancelled)
+	if err := cancel(); err != nil {
+		t.Fatalf("with only its own order: %v", err)
+	}
+}

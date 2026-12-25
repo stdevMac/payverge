@@ -630,6 +630,18 @@ Output ONLY the caption text — no preamble, labels, quotes, analysis, or expla
 	return system, user
 }
 
+// acceptMarketingCaption returns the caption of a finished response that keeps the
+// contract. One cut at the token limit is never finished.
+func acceptMarketingCaption(resp *llm.Response, brief MarketingCreativeBrief) (string, error) {
+	if resp == nil {
+		return "", &MarketingCaptionContractError{Reason: "caption is empty"}
+	}
+	if strings.EqualFold(strings.TrimSpace(resp.FinishReason), "length") {
+		return "", &MarketingCaptionContractError{Reason: "caption was cut at the token limit"}
+	}
+	return validateMarketingCaptionOutput(resp.Text, brief.HashtagBehavior, brief.MaxChars)
+}
+
 // GenerateMarketingCaption returns a single caption string using the chat model.
 func (s *AIService) GenerateMarketingCaption(ctx context.Context, r MarketingCreativeBrief) (string, error) {
 	brief, err := validateAndNormalizeMarketingCreativeBrief(r)
@@ -644,7 +656,7 @@ func (s *AIService) GenerateMarketingCaption(ctx context.Context, r MarketingCre
 		System:      system,
 		Messages:    []llm.Message{{Role: llm.RoleUser, Text: user}},
 		Feature:     "marketing",
-		MaxTokens:   200,
+		MaxTokens:   512, // the model's thinking counts too
 		Temperature: &temp,
 		BusinessID:  brief.BusinessID,
 	}
@@ -652,11 +664,7 @@ func (s *AIService) GenerateMarketingCaption(ctx context.Context, r MarketingCre
 	if err != nil {
 		return "", fmt.Errorf("caption generation failed: %w", err)
 	}
-	firstText := ""
-	if resp != nil {
-		firstText = resp.Text
-	}
-	if caption, contractErr := validateMarketingCaptionOutput(firstText, brief.HashtagBehavior, brief.MaxChars); contractErr == nil {
+	if caption, contractErr := acceptMarketingCaption(resp, brief); contractErr == nil {
 		return caption, nil
 	}
 
@@ -668,11 +676,7 @@ func (s *AIService) GenerateMarketingCaption(ctx context.Context, r MarketingCre
 	if err != nil {
 		return "", fmt.Errorf("caption repair generation failed: %w", err)
 	}
-	repairedText := ""
-	if repaired != nil {
-		repairedText = repaired.Text
-	}
-	caption, contractErr := validateMarketingCaptionOutput(repairedText, brief.HashtagBehavior, brief.MaxChars)
+	caption, contractErr := acceptMarketingCaption(repaired, brief)
 	if contractErr != nil {
 		return "", &MarketingCaptionContractError{Reason: "repair output invalid: " + contractErr.Error()}
 	}

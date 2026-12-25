@@ -66,7 +66,12 @@ const appendAssistantCopy = (base: string, extra: string): string => {
 
 // Local greetings removed in favor of backend-driven persistent greetings
 
-export type AiWaiterCartActionOutcome = "applied" | "deferred" | "rejected";
+export type AiWaiterCartActionOutcome =
+  | "applied"
+  | "deferred"
+  | "rejected"
+  /** The host opened the dish because the guest must choose; says what. */
+  | { needsChoice: string };
 
 interface AiWaiterProps {
     businessId: number;
@@ -189,7 +194,11 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
     ): { outcome: AiWaiterCartActionOutcome; surfacedByHost: boolean } => {
       try {
         const outcome = onAddToCart(itemName, price, quantity, notes, metadata);
-        if (outcome === "applied" || outcome === "deferred") {
+        if (
+          outcome === "applied" ||
+          outcome === "deferred" ||
+          typeof outcome === "object"
+        ) {
           return { outcome, surfacedByHost: false };
         }
         // An explicit "rejected" means the host cart handler refused and
@@ -348,6 +357,8 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
       >[1],
     ): AssistantResponse => {
       let content = response.answer.content;
+      let choosing = false;
+      const leftForMenu: string[] = [];
 
       // Returns true when the host opened the menu to continue with this item.
       const applyResolvedCart = (
@@ -380,6 +391,16 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
             ? { itemType: "bundle", bundleId: request.bundleId }
             : { itemType: "menu_item", menuItemId: request.menuItemId },
         );
+        if (typeof outcome === "object") {
+          // One dish can be open at a time; the others stay on the menu.
+          if (choosing) {
+            leftForMenu.push(request.itemName);
+          } else {
+            choosing = true;
+            content = appendAssistantCopy(content, outcome.needsChoice);
+          }
+          return false;
+        }
         if (outcome === "applied") {
           trackAssistantEvent(
             "assistant_action_completed",
@@ -448,7 +469,6 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
             applyResolvedCart(resolved[0].result);
           } else {
             let menuOpened = false;
-            const leftForMenu: string[] = [];
             for (const { name, result } of resolved) {
               if (menuOpened && result.ok) {
                 // The menu page takes over one item at a time.
@@ -512,6 +532,9 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
         }
       }
 
+      // The dish is open on the menu, under this panel.
+      if (choosing) closeAssistant();
+
       if (!content.trim()) {
         content = tUi("emptyResponseRetry");
       }
@@ -523,6 +546,7 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
     [
       bundles,
       assistantAnalytics,
+      closeAssistant,
       dispatchCartAction,
       isOrderingEnabled,
       menuData,

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/middleware"
 	"github.com/stdevmac/payverge/backend/internal/services"
 
 	"github.com/gin-gonic/gin"
@@ -42,6 +43,7 @@ func ValidatePromoCode(c *gin.Context) {
 			respondPromoLookupFailed(c, err)
 			return
 		}
+		middleware.MarkUnknownGuestCode(c)
 		c.JSON(http.StatusNotFound, gin.H{"error": "Table not found"})
 		return
 	}

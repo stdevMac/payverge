@@ -82,14 +82,17 @@ export function pickNextShift(
 }
 
 /**
- * Today's checklist runs. A run's date is a calendar date (UTC midnight), so it is
- * compared as one; `todayKey` is the venue's date.
+ * The checklist runs of the given venue dates. A run's date is a calendar date
+ * (UTC midnight), so it is compared as one. After midnight there are two dates:
+ * today and the evening whose service is still going.
  */
 export function todayChecklistRuns(
   runs: ChecklistRun[],
-  todayKey: string,
+  ...dateKeys: string[]
 ): ChecklistRun[] {
-  return runs.filter((r) => businessDateKey(r.for_date, "UTC") === todayKey);
+  return runs.filter((r) =>
+    dateKeys.includes(businessDateKey(r.for_date, "UTC")),
+  );
 }
 
 /** Count of runs not yet complete (what still needs the staff member's action). */

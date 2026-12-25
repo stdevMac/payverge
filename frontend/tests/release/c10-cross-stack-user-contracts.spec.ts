@@ -595,6 +595,12 @@ test.describe.serial("C10 cross-stack user contracts", () => {
       },
     );
     await page.goto(`/t/${guestCode}/bill`);
+    // The whole bill is asked for at the table, which reserves nothing. Only a
+    // share the guest holds is announced to the cashier as a payment request.
+    await expect(page.getByTestId("ask-for-bill")).toBeVisible();
+    await page.getByTestId("guest-bill-split-toggle").click();
+    await page.getByRole("button", { name: "An equal part" }).click();
+    await page.getByRole("button", { name: "Reserve my share" }).click();
     const cashierPay = page.getByRole("button", {
       name: "Pay with Cashier (Cash/Card)",
     });
@@ -618,9 +624,7 @@ test.describe.serial("C10 cross-stack user contracts", () => {
     await cashierPay.click({ force: true });
     await retryRequest;
     await expect(
-      page.getByText(
-        /Pay at the counter|Your table has been notified/i,
-      ),
+      page.getByRole("dialog").getByText("Please pay at the cashier"),
     ).toBeVisible({ timeout: 30_000 });
     expect(keys).toHaveLength(2);
     expect(keys[0]).toBeTruthy();
@@ -636,7 +640,7 @@ test.describe.serial("C10 cross-stack user contracts", () => {
     ).toHaveLength(1);
   });
 
-  test("an occupied counter opens the existing bill instead of creating a duplicate", async ({
+  test("an occupied counter takes the order on its open bill instead of a duplicate", async ({
     page,
   }) => {
     const settings = await api.put(
@@ -713,17 +717,45 @@ test.describe.serial("C10 cross-stack user contracts", () => {
     );
     expect(create.status(), await create.text()).toBe(201);
     const existingBill = (await create.json()).bill;
+    const ordersOnBill = async () => {
+      const response = await api.get(
+        `${API_BASE}/inside/businesses/${businessId}/orders?page=1&page_size=100`,
+        { headers: ownerHeaders() },
+      );
+      expect(response.status(), await response.text()).toBe(200);
+      return (
+        (await response.json()).orders as Array<{ bill_id: number }>
+      ).filter((order) => Number(order.bill_id) === Number(existingBill.id))
+        .length;
+    };
+    const ordersBefore = await ordersOnBill();
     await submit.click();
+    // The draft is kept and now goes on the open bill, once the operator agrees.
     await expect(
-      page.getByText("That location already has an open bill. Opening it now."),
+      page.getByText(/This place already has an open bill/).first(),
     ).toBeVisible();
+    expect(await ordersOnBill()).toBe(ordersBefore);
+    const creator = page
+      .getByRole("dialog")
+      .filter({ has: page.locator("#bill-creator-title") });
+    await expect(
+      creator.getByRole("heading", { name: /^Add to /, level: 1 }),
+    ).toBeVisible();
+    await creator.getByRole("button", { name: /^Send to kitchen/ }).click();
+    const success = creator.getByTestId("bill-creator-success");
+    await expect(success).toBeVisible();
+    expect(await ordersOnBill()).toBe(ordersBefore + 1);
+    await success.getByRole("button", { name: "View bill" }).click();
     // Operators read the short id, not the generated reference. Toast and bill
     // header can both include the number; pin exact text so Playwright's strict
     // mode does not fail on the dual match.
     await expect(
-      page.getByText(`Bill #${operatorBillDisplayNumber(existingBill)}`, {
-        exact: true,
-      }),
+      page
+        .getByText(`Bill #${operatorBillDisplayNumber(existingBill)}`, {
+          exact: true,
+        })
+        .filter({ visible: true })
+        .first(),
     ).toBeVisible();
 
     const open = await api.get(

@@ -276,6 +276,76 @@ func TestPublishedShiftsForLiveFloor_IgnoresOtherWeekLeftovers(t *testing.T) {
 
 	rows := computeLiveFloor(shifts, nil, now, grace)
 	require.Empty(t, rows)
+
+	// On the first day of the week, last week's Sunday night is still on the floor,
+	// but a shift of that schedule dated this week is not.
+	monday := thisWeek
+	for _, start := range []time.Time{monday.Add(-6 * time.Hour), monday.Add(9 * time.Hour)} {
+		require.NoError(t, gdb.Create(&database.Shift{
+			BusinessID: 1, ScheduleID: 1, PositionID: 1, StaffID: &sp,
+			StartsAt: start, EndsAt: start.Add(8 * time.Hour),
+			Status: database.ShiftStatusFilled, Published: true, CreatedByStaffID: 1,
+		}).Error)
+	}
+	shifts, err = h.publishedShiftsForLiveFloor(1, monday, monday.AddDate(0, 0, 1))
+	require.NoError(t, err)
+	require.Len(t, shifts, 1)
+	require.True(t, shifts[0].StartsAt.Equal(monday.Add(-6*time.Hour)))
+}
+
+// A dinner shift from 18:00 to 02:00, on the board of the day it ends.
+func TestComputeLiveFloor_OvernightShiftTheNextDay(t *testing.T) {
+	day := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	lastNight := mkShift(1, 10, day.Add(-6*time.Hour), day.Add(2*time.Hour))
+	tonight := mkShift(2, 10, day.Add(18*time.Hour), day.Add(26*time.Hour))
+	worked := closedEntry(10, day.Add(-6*time.Hour), day.Add(2*time.Hour))
+	leftEarly := closedEntry(10, day.Add(-6*time.Hour), day.Add(30*time.Minute))
+	statuses := func(now time.Time, shifts []database.Shift, entries ...database.TimeEntry) []string {
+		var out []string
+		for _, row := range computeLiveFloor(shifts, entries, now, grace) {
+			out = append(out, row.Status)
+		}
+		return out
+	}
+	both := []database.Shift{lastNight, tonight}
+
+	require.Equal(t, []string{liveFloorDone}, statuses(day.Add(12*time.Hour), both[:1], worked))
+	require.Equal(t, []string{liveFloorDone}, statuses(day.Add(time.Hour), both[:1], leftEarly))
+	require.Equal(t, []string{liveFloorDone, liveFloorScheduled}, statuses(day.Add(12*time.Hour), both, worked))
+	require.Equal(t, []string{liveFloorDone, liveFloorLate}, statuses(day.Add(19*time.Hour), both, worked))
+	require.Equal(t, []string{liveFloorNoShow, liveFloorScheduled}, statuses(day.Add(12*time.Hour), both))
+	// Sent home after three minutes is not a no-show, and a short overrun of
+	// last night's shift is not work on the next one.
+	sentHome := closedEntry(10, day.Add(18*time.Hour), day.Add(18*time.Hour+3*time.Minute))
+	require.Equal(t, []string{liveFloorDone, liveFloorDone}, statuses(day.Add(20*time.Hour), both, worked, sentHome))
+	straightOn := mkShift(3, 10, day.Add(2*time.Hour), day.Add(6*time.Hour))
+	overrun := closedEntry(10, day.Add(-6*time.Hour), day.Add(2*time.Hour+3*time.Minute))
+	require.Equal(t, []string{liveFloorDone, liveFloorLate},
+		statuses(day.Add(3*time.Hour), []database.Shift{lastNight, straightOn}, overrun))
+	// Working both nights counts the person once.
+	require.Equal(t, []string{liveFloorDone, liveFloorOnClock},
+		statuses(day.Add(19*time.Hour), both, worked, openEntry(10, day.Add(18*time.Hour))))
+	// Clocking in a little early belongs to the shift that is about to start.
+	require.Equal(t, []string{liveFloorDone, liveFloorOnClock},
+		statuses(day.Add(17*time.Hour+50*time.Minute), both, worked, openEntry(10, day.Add(17*time.Hour+45*time.Minute))))
+}
+
+func TestComputeLiveFloor_SplitShift(t *testing.T) {
+	day := time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC)
+	shifts := []database.Shift{
+		mkShift(1, 10, day.Add(10*time.Hour), day.Add(15*time.Hour)),
+		mkShift(2, 10, day.Add(18*time.Hour), day.Add(23*time.Hour)),
+	}
+	lunch := closedEntry(10, day.Add(10*time.Hour), day.Add(15*time.Hour))
+	rows := computeLiveFloor(shifts, []database.TimeEntry{lunch}, day.Add(16*time.Hour), grace)
+	require.Equal(t, liveFloorDone, rows[0].Status)
+	require.Equal(t, liveFloorScheduled, rows[1].Status, "lunch does not count as dinner worked")
+
+	// One punch through both shifts.
+	rows = computeLiveFloor(shifts, []database.TimeEntry{openEntry(10, day.Add(10*time.Hour))}, day.Add(19*time.Hour), grace)
+	require.Len(t, rows, 2)
+	require.Equal(t, liveFloorDone, rows[0].Status)
+	require.Equal(t, liveFloorOnClock, rows[1].Status)
 }
 
 func TestSummarizeLiveFloor(t *testing.T) {

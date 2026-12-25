@@ -85,5 +85,6 @@
   "payment_request_expired": "이 결제 요청은 만료되어 확인할 수 없습니다.",
   "image_dimensions_too_large": "이미지의 픽셀 수가 너무 많습니다. 한 변이 {max_side}픽셀 이하이고 {max_megapixels}메가픽셀 이하인 이미지를 사용하세요.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "이 역할에는 회원님에게 없는 권한이 포함되어 있습니다. 소유자에게 요청하세요.",
-  "manager_required": "이 메뉴를 빼려면 매니저에게 요청하세요"
+  "manager_required": "이 메뉴를 빼려면 매니저에게 요청하세요",
+  "order_bill_not_open": "계산서가 이미 결제되었거나 마감되었습니다. 이 주문을 취소하고 새 계산서에 입력하세요."
 }

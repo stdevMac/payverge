@@ -35,7 +35,7 @@ import { formatPreparedUnits } from "@/utils/formatPreparedUnits";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import { OrderLineExtras } from "./OrderTicketLines";
 import { BillItemEditor } from "./BillItemEditor";
-import { waitingOrderIdsOf } from "@/utils/waitingOrderIds";
+import { countUnbilledOrders, waitingOrderIdsOf } from "@/utils/waitingOrderIds";
 import { BillRecordPayment } from "./BillRecordPayment";
 import {
   DATE_TIME_SHORT,
@@ -1651,6 +1651,10 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                       billNumber={selectedBill.bill.bill_number}
                       locationLabel={getBillLabel(selectedBillLive)}
                       billStatus={selectedBillLive.status}
+                      waitingOrders={countUnbilledOrders(
+                        selectedWaitingOrderIds,
+                        selectedBill.items ?? [],
+                      )}
                       currency={currency}
                       remainingAmount={
                           selectedBillLive.total_amount -

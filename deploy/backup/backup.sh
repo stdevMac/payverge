@@ -165,12 +165,29 @@ hand_over() {
 		log "WARNING: could not give the sets to $BACKUP_UID:$BACKUP_GID (the backup service needs the CHOWN capability)" >&2
 }
 
+# check_free_space: stop before anything is written when the file system of
+# BACKUP_ROOT cannot hold another set like the newest daily one plus 10% and
+# 100 MB. Usually PostgreSQL writes to the same disk, and a dump that fills it
+# can stop the database too. No set is deleted to make room: until the new one
+# is complete, the old ones are all there is.
+check_free_space() {
+	newest=$(find "$BACKUP_ROOT/daily" -mindepth 1 -maxdepth 1 -name "$DAILY_NAMES" | sort | tail -n 1)
+	[ -n "$newest" ] || return 0
+	size_kb=$(du -sk "$newest" | cut -f1)
+	free_kb=$(df -Pk "$BACKUP_ROOT" | awk 'NR == 2 { print $4 }')
+	is_uint "$size_kb" && is_uint "$free_kb" || return 0
+	need_kb=$((size_kb + size_kb / 10 + 102400))
+	[ "$free_kb" -lt "$need_kb" ] || return 0
+	die "not enough disk space for a backup: $((free_kb / 1024)) MB free, about $((need_kb / 1024)) MB needed. Nothing was written. Free some space, keep fewer sets (BACKUP_KEEP_DAILY in .env, and delete old ones from backups/daily), or put BACKUP_DIR on another disk"
+}
+
 take_backup() {
 	stamp=$(date -u +%Y%m%dT%H%M%SZ)
 	mkdir -p "$BACKUP_ROOT/daily" "$BACKUP_ROOT/weekly" "$BACKUP_ROOT/monthly"
 	# Leftovers of an interrupted run are never valid sets.
 	find "$BACKUP_ROOT" -mindepth 1 -maxdepth 2 -name '.partial-*' -exec rm -rf {} +
 	find "$BACKUP_ROOT/weekly" "$BACKUP_ROOT/monthly" -mindepth 1 -maxdepth 1 -name '*.tmp' -exec rm -rf {} +
+	check_free_space
 
 	work="$BACKUP_ROOT/.partial-$stamp"
 	final="$BACKUP_ROOT/daily/$stamp"

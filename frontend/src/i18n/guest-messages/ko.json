@@ -1299,6 +1299,7 @@
     "orderErrorInsufficientStockNamed": "{name}: 선택한 수량만큼 남아 있지 않습니다. 수량을 줄이고 다시 시도하세요.",
     "orderErrorTooManyItems": "주문 항목이 너무 많습니다 (최대 {max}개). 더 작은 주문으로 나누세요.",
     "orderErrorTextTooLong": "주문 메모가 너무 깁니다 (최대 {max}자). 줄여서 다시 시도하세요.",
+    "orderErrorBusy": "주문이 접수되지 않았습니다. 지금 혼잡합니다. 1분 후 다시 시도하세요.",
     "orderErrorGeneric": "주문이 접수되지 않았습니다. 다시 시도하거나 직원에게 도움을 요청하세요.",
     "cartItemsRemovedUnavailable": "이전 방문 때 담은 일부 항목을 더 이상 이용할 수 없어 제거했습니다.",
     "quantityCapReached": "같은 항목은 최대 {max}개까지 주문할 수 있습니다.",

@@ -58,6 +58,89 @@ func TestGuestReadLimiterForgetsUnknownCodes(t *testing.T) {
 }
 
 func TestGuestReadCeiling(t *testing.T) {
-	require.Equal(t, 720, GuestReadCeiling(GlobalRequestsPerMinute, GuestTableReadRequestsPerMinute))
+	require.Equal(t, 900, GuestReadCeiling(GlobalRequestsPerMinute, GuestTableReadRequestsPerMinute))
 	require.Equal(t, 900, GuestReadCeiling(1200, 900), "an operator's own table budget is never cut")
+}
+
+// Guests at the limit of every budget still leave the staff room on the shared
+// address.
+func TestGuestBudgetsLeaveRoomForStaff(t *testing.T) {
+	guests := GuestReadCeiling(GlobalRequestsPerMinute, GuestTableReadRequestsPerMinute) +
+		GuestQuoteRequestsPerMinute + GuestOrderWriteRequestsPerMinute
+	require.GreaterOrEqual(t, GlobalRequestsPerMinute-guests, 300)
+}
+
+// Quotes and orders share the count of unknown codes with the reads.
+func TestGuestLimiterWithBudgetSharesUnknownCodes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	reads := NewGuestReadLimiter(t.Context(), 5, 1000)
+	orders := reads.WithBudget(t.Context(), 2, 1000)
+	r := gin.New()
+	handler := func(c *gin.Context) {
+		if c.Param("code") != "SEATED" && c.Param("code") != "REAL" {
+			MarkUnknownGuestCode(c)
+			c.Status(http.StatusNotFound)
+			return
+		}
+		c.Status(http.StatusOK)
+	}
+	r.GET("/guest/table/:code", reads.RateLimit(), handler)
+	r.POST("/guest/table/:code/order", orders.RateLimit(), handler)
+	do := func(method, path string) int {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+		return w.Code
+	}
+	require.Equal(t, http.StatusOK, do(http.MethodGet, "/guest/table/SEATED"))
+	for i := range UnknownGuestCodesPerMinute {
+		require.Equal(t, http.StatusNotFound, do(http.MethodPost, "/guest/table/x"+strconv.Itoa(i)+"/order"))
+	}
+	require.Equal(t, http.StatusTooManyRequests, do(http.MethodPost, "/guest/table/one-more/order"))
+	require.Equal(t, http.StatusTooManyRequests, do(http.MethodPost, "/guest/table/REAL/order"))
+	require.Equal(t, http.StatusTooManyRequests, do(http.MethodGet, "/guest/table/one-more"))
+	require.Equal(t, http.StatusOK, do(http.MethodPost, "/guest/table/SEATED/order"), "the seated table's first order")
+	require.Len(t, orders.perScope.visitors, 1, "guessed codes must not fill the memory")
+}
+
+// Bill tokens cannot be guessed. A phone that uses up the unknown table codes of
+// the Wi-Fi must not stop a guest whose bill was not read before from paying.
+func TestGuessedCodesDoNotStopPayments(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	reads := NewGuestReadLimiter(t.Context(), 100, 1000)
+	pay := reads.WithBudget(t.Context(), 100, 1000)
+	r := gin.New()
+	unknown := func(c *gin.Context) { MarkUnknownGuestCode(c); c.Status(http.StatusNotFound) }
+	r.GET("/guest/table/:code", reads.RateLimit(), unknown)
+	r.GET("/guest/bill/:bill_token/orders", reads.RateLimit(), unknown)
+	r.POST("/guest/bill/:bill_token/pay", pay.RateLimit(), func(c *gin.Context) { c.Status(http.StatusOK) })
+	do := func(method, path string) int {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+		return w.Code
+	}
+	// A page left open on an old bill is no guess either.
+	for range 2 * UnknownGuestCodesPerMinute {
+		require.Equal(t, http.StatusNotFound, do(http.MethodGet, "/guest/bill/old/orders"))
+	}
+	require.Equal(t, http.StatusNotFound, do(http.MethodGet, "/guest/table/x"))
+	for i := range UnknownGuestCodesPerMinute {
+		do(http.MethodGet, "/guest/table/x"+strconv.Itoa(i))
+	}
+	require.Equal(t, http.StatusTooManyRequests, do(http.MethodGet, "/guest/table/one-more"))
+	require.Equal(t, http.StatusOK, do(http.MethodPost, "/guest/bill/new/pay"))
+}
+
+// "t1" and "T1" open the same table, so they share its budget.
+func TestGuestTableBudgetIgnoresLetterCase(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	limiter := NewGuestReadLimiter(t.Context(), 2, 1000)
+	r := gin.New()
+	r.GET("/guest/table/:code", limiter.RateLimit(), func(c *gin.Context) { c.Status(http.StatusOK) })
+	codes := []int{}
+	for _, code := range []string{"ab1", "Ab1", "aB1"} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/guest/table/"+code, nil))
+		codes = append(codes, w.Code)
+	}
+	require.Equal(t, []int{http.StatusOK, http.StatusOK, http.StatusTooManyRequests}, codes)
 }

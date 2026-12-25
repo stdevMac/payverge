@@ -21,11 +21,11 @@ func TestOpsDestinationLabelsUseLocalizedDashboardCopy(t *testing.T) {
 		want   string
 	}{
 		{locale: "en", id: "cash-register-shift", want: "Open Cash Register"},
-		{locale: "en", id: "director-boundary", want: "Open Director Console"},
+		{locale: "en", id: "director-boundary", want: "Open AI Insights"},
 		{locale: "es", id: "cash-register-shift", want: "Abrir Caja"},
-		{locale: "es", id: "director-boundary", want: "Abrir Consola del Director"},
+		{locale: "es", id: "director-boundary", want: "Abrir Insights de IA"},
 		{locale: "es-AR", id: "ai-waiter-configure", want: "Abrir Mozo IA"},
-		{locale: "es-AR", id: "business-page-publish", want: "Abrir Página de Negocio"},
+		{locale: "es-AR", id: "business-page-publish", want: "Abrir Página del local"},
 	}
 
 	for _, tt := range tests {

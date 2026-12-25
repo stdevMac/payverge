@@ -1299,6 +1299,7 @@
     "orderErrorInsufficientStockNamed": "{name}: Det finns inte tillräckligt kvar för det antal du valt. Minska antalet och försök igen.",
     "orderErrorTooManyItems": "Din beställning har för många rader (max {max}). Dela upp den i mindre beställningar.",
     "orderErrorTextTooLong": "En anteckning på din beställning är för lång (max {max} tecken). Förkorta den och försök igen.",
+    "orderErrorBusy": "Din beställning skickades inte. Vi har mycket att göra just nu. Försök igen om en minut.",
     "orderErrorGeneric": "Din beställning skickades inte. Försök igen eller be personalen om hjälp.",
     "cartItemsRemovedUnavailable": "Några varor från ditt tidigare besök är inte längre tillgängliga och har tagits bort.",
     "quantityCapReached": "Du kan beställa högst {max} av samma vara.",

@@ -248,6 +248,7 @@ func TestUpdateDeliverySettingsRejectsMalformedHours(t *testing.T) {
 // a CutoffAt — mirroring the business-hours branch and the R14 rule that
 // ineligible quotes carry no fabricated numbers.
 func TestValidateDeliveryWindow_OutsideCustomHoursCarriesNoCutoff(t *testing.T) {
+	setupHospitalityServiceTestDB(t)
 	svc := &DeliveryService{}
 	business := &database.Business{Timezone: "UTC"}
 	settings := &database.DeliverySettings{

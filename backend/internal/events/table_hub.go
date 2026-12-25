@@ -124,16 +124,20 @@ func (h *TableHub) Signal(tableID uint, event TableBillChanged) {
 
 // Public table-stream caps. Every seated guest's phone holds one stream, and a
 // venue's guest Wi-Fi puts a whole dining room behind one NAT address, so the
-// per-IP cap must cover a full room at dinner rush; the per-business cap is
-// what bounds a single abusive client.
+// per-IP cap must cover a full room at dinner rush: phones over it poll faster,
+// which is worse for the server than the stream they were refused. The table
+// and business caps are what bound a single abusive client.
+//
+// PublicTableMaxPerIP is also the cap of the HTTP handler (guest_table_events.go).
+const PublicTableMaxPerIP = 200
+
 const (
 	publicTableMaxPerTable    = 50
 	publicTableMaxPerBusiness = 200
-	publicTableMaxPerIP       = 60
 	publicTableMaxTotal       = 1000
 )
 
-var publicTableHub = NewTableHub(publicTableMaxPerTable, publicTableMaxPerBusiness, publicTableMaxPerIP, publicTableMaxTotal)
+var publicTableHub = NewTableHub(publicTableMaxPerTable, publicTableMaxPerBusiness, PublicTableMaxPerIP, publicTableMaxTotal)
 
 func GetTableHub() *TableHub { return publicTableHub }
 

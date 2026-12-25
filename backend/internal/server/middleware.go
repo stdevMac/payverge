@@ -40,6 +40,26 @@ func routeIDParamIsBusinessID(c *gin.Context) bool {
 	return strings.Contains(c.FullPath(), "/businesses/:id")
 }
 
+// respondAuthStateUnavailable answers a request whose access could not be
+// checked because the database failed: that says nothing about the session.
+func respondAuthStateUnavailable(c *gin.Context, what string, err error) {
+	requestID, _ := c.Get("request_id")
+	log.Printf("[Auth] %s lookup failed (request_id=%v): %v", what, requestID, err)
+	RespondWithError(c, http.StatusServiceUnavailable, ErrCodeInternal, "Authorization state is temporarily unavailable")
+	c.Abort()
+}
+
+// respondBusinessLookupFailed ends a request whose business was not loaded: 404
+// when there is none, 503 when the database failed.
+func respondBusinessLookupFailed(c *gin.Context, err error) {
+	if errors.Is(err, database.ErrBusinessNotFound) {
+		RespondWithError(c, http.StatusNotFound, ErrCodeBusinessNotFound, "Business not found")
+		c.Abort()
+		return
+	}
+	respondAuthStateUnavailable(c, "business", err)
+}
+
 func hydrateLiveStaffContext(c *gin.Context, claims map[string]interface{}) (*database.Staff, bool) {
 	staffID := claimUint(claims, "staff_id")
 	if staffID == 0 {
@@ -49,6 +69,10 @@ func hydrateLiveStaffContext(c *gin.Context, claims map[string]interface{}) (*da
 	}
 
 	staff, err := database.GetDBWrapper().StaffService.GetByID(staffID)
+	if err != nil && !database.IsRecordNotFound(err) {
+		respondAuthStateUnavailable(c, "staff", err)
+		return nil, false
+	}
 	// Inactive staff OR missing row: treat as session-revoked so clients stop
 	// retrying with a dead credential (same machine code as version mismatch).
 	if err != nil || !staff.IsActive {
@@ -129,7 +153,12 @@ func hydrateLiveCustomerContext(c *gin.Context, claims map[string]interface{}) (
 	}
 
 	var customer database.Customer
-	if err := database.GetDB().Select("id", "email", "is_active").First(&customer, customerID).Error; err != nil || !customer.IsActive {
+	err := database.GetDB().Select("id", "email", "is_active").First(&customer, customerID).Error
+	if err != nil && !database.IsRecordNotFound(err) {
+		respondAuthStateUnavailable(c, "customer", err)
+		return nil, false
+	}
+	if err != nil || !customer.IsActive {
 		RespondWithError(c, http.StatusUnauthorized, ErrCodeTokenInvalid, "Customer account is inactive")
 		c.Abort()
 		return nil, false
@@ -632,8 +661,7 @@ func applyHybridStaffContext(c *gin.Context, claims map[string]interface{}) bool
 	if businessIDStr := extractBusinessID(c); businessIDStr != "" {
 		business, err := database.GetBusinessAuthScopeByIdOrBusinessId(businessIDStr)
 		if err != nil {
-			RespondWithError(c, http.StatusNotFound, ErrCodeBusinessNotFound, "Business not found")
-			c.Abort()
+			respondBusinessLookupFailed(c, err)
 			return true
 		}
 		c.Set("_business", business)
@@ -655,8 +683,7 @@ func applyHybridUserOrWeb3Context(c *gin.Context, claims map[string]interface{})
 		if businessIDStr := extractBusinessID(c); businessIDStr != "" {
 			business, err := database.GetBusinessAuthScopeByIdOrBusinessId(businessIDStr)
 			if err != nil {
-				RespondWithError(c, http.StatusNotFound, ErrCodeBusinessNotFound, "Business not found")
-				c.Abort()
+				respondBusinessLookupFailed(c, err)
 				return true
 			}
 			c.Set("_business", business)
@@ -688,8 +715,7 @@ func applyHybridUserOrWeb3Context(c *gin.Context, claims map[string]interface{})
 		if businessIDStr := extractBusinessID(c); businessIDStr != "" {
 			business, err := database.GetBusinessAuthScopeByIdOrBusinessId(businessIDStr)
 			if err != nil {
-				RespondWithError(c, http.StatusNotFound, ErrCodeBusinessNotFound, "Business not found")
-				c.Abort()
+				respondBusinessLookupFailed(c, err)
 				return true
 			}
 			c.Set("_business", business)
@@ -800,8 +826,7 @@ func HybridAuthenticationMiddleware() gin.HandlerFunc {
 				// Get business by ID or business_id string
 				business, err := database.GetBusinessAuthScopeByIdOrBusinessId(businessIDStr)
 				if err != nil {
-					RespondWithError(c, http.StatusNotFound, ErrCodeBusinessNotFound, "Business not found")
-					c.Abort()
+					respondBusinessLookupFailed(c, err)
 					return
 				}
 				c.Set("_business", business)
@@ -835,8 +860,7 @@ func HybridAuthenticationMiddleware() gin.HandlerFunc {
 					// Get business by ID or business_id string
 					business, err := database.GetBusinessAuthScopeByIdOrBusinessId(businessIDStr)
 					if err != nil {
-						RespondWithError(c, http.StatusNotFound, ErrCodeBusinessNotFound, "Business not found")
-						c.Abort()
+						respondBusinessLookupFailed(c, err)
 						return
 					}
 					c.Set("_business", business)
@@ -875,8 +899,7 @@ func HybridAuthenticationMiddleware() gin.HandlerFunc {
 					// Get business by ID or business_id string
 					business, err := database.GetBusinessAuthScopeByIdOrBusinessId(businessIDStr)
 					if err != nil {
-						RespondWithError(c, http.StatusNotFound, ErrCodeBusinessNotFound, "Business not found")
-						c.Abort()
+						respondBusinessLookupFailed(c, err)
 						return
 					}
 					c.Set("_business", business)

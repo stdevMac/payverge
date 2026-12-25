@@ -4,10 +4,9 @@
 # `cd tools/route-coverage && go run . -repo ../..` fails on an uncovered route
 # missing here and on an entry here that is no longer uncovered.
 
-# Provider webhooks: called by the payment, email and chat providers.
-POST /api/v1/webhooks/stripe  # Stripe webhook
-POST /api/v1/webhooks/paypal  # PayPal webhook
-POST /api/v1/webhooks/telegram  # Telegram bot webhook
+# Provider webhooks: called by the payment, email and chat providers. Stripe,
+# PayPal and Telegram are not listed: the frontend builds their address to show
+# it to the owner (plugins/ProviderSetup.tsx), which counts as a use.
 POST /api/v1/webhooks/email/resend  # Resend delivery-event webhook
 
 # Browser redirects from a provider back to the backend.

@@ -68,6 +68,10 @@ type OperatingHoursRow = {
   is_closed?: boolean;
 };
 
+type SpecialDateRow = Omit<OperatingHoursRow, "day_of_week"> & {
+  exception_date: string;
+};
+
 /**
  * Build the per-day operating-window resolver the create-form slot picker needs
  * (R2-11 / L1-17).
@@ -80,13 +84,18 @@ type OperatingHoursRow = {
  * gets per-day hours right for free. A day with lunch and dinner has one row per
  * window, so all of them are returned.
  *
+ * A special date replaces the weekly hours of its own date.
+ *
  * Returns `null` when nothing in the schedule is bookable, so callers skip the
  * clamp entirely instead of walking the whole horizon of closed days.
  */
 export function operatingWindowResolver(
   hours: ReadonlyArray<OperatingHoursRow>,
+  specialDates: ReadonlyArray<SpecialDateRow> = [],
 ): ((localDate: string) => OperatingDayWindow[] | null) | null {
-  const windowFor = (row: OperatingHoursRow): OperatingDayWindow | null => {
+  const windowFor = (
+    row: Omit<OperatingHoursRow, "day_of_week">,
+  ): OperatingDayWindow | null => {
     if (row.is_closed) return null;
     const open = (row.open_time ?? "").slice(0, 5);
     const close = (row.close_time ?? "").slice(0, 5);
@@ -94,7 +103,7 @@ export function operatingWindowResolver(
     return { openHHMM: open, closeHHMM: close };
   };
 
-  if (!hours.some((row) => windowFor(row))) {
+  if (![...hours, ...specialDates].some((row) => windowFor(row))) {
     return null;
   }
 
@@ -102,6 +111,13 @@ export function operatingWindowResolver(
     // Noon keeps the weekday stable regardless of the device's UTC offset.
     const day = new Date(`${localDate}T12:00:00`);
     if (Number.isNaN(day.getTime())) return null;
+    const special = specialDates.find(
+      (row) => row.exception_date === localDate,
+    );
+    if (special) {
+      const window = windowFor(special);
+      return window ? [window] : null;
+    }
     const windows = hours
       .filter((row) => row.day_of_week === day.getDay())
       .map(windowFor)

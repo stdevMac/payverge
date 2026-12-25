@@ -2,7 +2,7 @@
   "title": "Mozo IA",
   "subtitle": "Configurá tu conserje digital y monitoreá interacciones con clientes.",
   "businessPageRedirect": {
-    "description": "El Mozo IA ya está activo en el chat por QR y en la mesa. Para ofrecerlo también en tu Página de Negocio, primero tenés que activarla. ¿Ir a la configuración ahora?"
+    "description": "El Mozo IA ya está activo en el chat por QR y en la mesa. Para ofrecerlo también en tu página pública, primero tenés que activarla. ¿Abrir Página del local ahora?"
   },
   "shell": {
     "serviceOn": "Chat de clientes activo",
@@ -63,7 +63,7 @@
   "visibility": {
     "subtitle": "Elegí dónde está activo el Mozo IA.",
     "publicBusinessPageDesc": "Activá el Conserje IA en tu página de aterrizaje pública",
-    "businessPageDisabled": "La página de negocio está deshabilitada. Activala en la configuración de Diseño para usar esta función.",
+    "businessPageDisabled": "Tu página pública está apagada. Activala en Página del local para usar esta función.",
     "enableAIWaiterFirst": "Activá el Mozo IA para configurar la visibilidad de canales."
   },
   "whatsapp": {

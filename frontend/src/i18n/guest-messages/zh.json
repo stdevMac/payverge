@@ -1299,6 +1299,7 @@
     "orderErrorInsufficientStockNamed": "{name}：剩余数量不足以满足您选择的份数。请减少数量并重试。",
     "orderErrorTooManyItems": "您的订单行数过多（最多 {max} 行）。请拆分为较小的订单。",
     "orderErrorTextTooLong": "订单备注过长（最多 {max} 个字符）。请缩短并重试。",
+    "orderErrorBusy": "您的订单未提交。现在比较繁忙。请一分钟后重试。",
     "orderErrorGeneric": "您的订单未提交。请重试或向工作人员寻求帮助。",
     "cartItemsRemovedUnavailable": "您上次光临时的部分菜品已不再供应，并已移除。",
     "quantityCapReached": "同一菜品最多只能点 {max} 份。",

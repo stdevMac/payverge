@@ -368,6 +368,27 @@ describe("useSSEEvents", () => {
     jest.useRealTimers();
   });
 
+  // A server restart: every dashboard reconnects at once, and each one should
+  // load its data again once, not twice.
+  it("reloads once when a reconnect gets sync.reset and then connected", () => {
+    jest.useFakeTimers();
+    const onReconnect = jest.fn();
+    render(<Harness onEvent={jest.fn()} onReconnect={onReconnect} />);
+    act(() => {
+      MockEventSource.instances[0].emit("connected", { business_id: 42 });
+      MockEventSource.instances[0].onerror?.({ data: "" } as MessageEvent);
+      jest.runOnlyPendingTimers();
+    });
+    const next =
+      MockEventSource.instances[MockEventSource.instances.length - 1];
+    act(() => {
+      next.emit("sync.reset", { epoch: "def", reason: "resume_unavailable" });
+      next.emit("connected", { business_id: 42 });
+    });
+    expect(onReconnect).toHaveBeenCalledTimes(1);
+    jest.useRealTimers();
+  });
+
   it("full-heals and discards the stale id on a sync.reset control frame", () => {
     jest.useFakeTimers();
 

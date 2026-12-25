@@ -626,7 +626,7 @@
     },
     "disabled": {
       "title": "Reservations not enabled",
-      "contactOwner": "Reservations are not enabled for this business. Ask the owner or manager to activate it from Settings."
+      "contactOwner": "Reservations are not enabled for this business. Ask the owner or manager to turn them on in this tab."
     },
     "settings": {
       "title": "Reservation Settings",
@@ -2628,7 +2628,7 @@
           "label": "Live menu QR",
           "include": "Include a QR code",
           "unavailable": "Add a public restaurant URL to include a live-menu QR code.",
-          "manageCta": "Add it in Business Page settings",
+          "manageCta": "Add it in Storefront",
           "caption": "Scan for the live menu and ordering"
         },
         "contact": {
@@ -3455,7 +3455,7 @@
       "failedToCancelOrder": "Failed to cancel order: {message}",
       "cancelOrder": "Cancel order",
       "cancelReason": "Cancellation reason",
-      "cancelReasonPlaceholder": "Why is this order being cancelled?",
+      "cancelReasonPlaceholder": "Why is this order being cancelled? The guest sees this.",
       "cancelReasons": {
         "soldOut": "Sold out",
         "changedMind": "Guest changed their mind",

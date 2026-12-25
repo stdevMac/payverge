@@ -312,7 +312,24 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 			return fmt.Errorf("delivery moved to another check, try again: %w", ErrDeliveryInvalidState)
 		}
 
-		if len(limits) > 0 && limits[0] != database.ReductionUnlimited && delivery.OrderID != nil {
+		limited := len(limits) > 0 && limits[0] != database.ReductionUnlimited
+		// The cancellation writes off the whole unpaid bill, but the check below
+		// looks at the delivery's own order only. Without an order, or with others
+		// on the bill, that would write off dishes nobody checked.
+		if limited && haveBill && !bill.AtTableOrCounter() && bill.TotalAmount > bill.PaidAmount {
+			var others int64
+			if delivery.OrderID != nil {
+				if err := tx.Model(&database.Order{}).
+					Where("bill_id = ? AND id <> ? AND status <> ?", bill.ID, *delivery.OrderID, database.OrderStatusOrderCancelled).
+					Count(&others).Error; err != nil {
+					return fmt.Errorf("count other orders of delivery bill: %w", err)
+				}
+			}
+			if delivery.OrderID == nil || others > 0 {
+				return database.ErrReductionNeedsManager
+			}
+		}
+		if limited && delivery.OrderID != nil {
 			var order database.Order
 			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 				Select("id", "bill_id", "status").First(&order, *delivery.OrderID).Error; err != nil {

@@ -16,6 +16,8 @@ export interface ScheduleSettings {
   updated_at: string;
   /** The venue's IANA timezone; staff cannot read the venue itself. */
   timezone?: string;
+  /** Minutes after midnight when the venue's day starts; before it, it is still last night. */
+  service_day_start_minute?: number;
 }
 
 export type ScheduleSettingsUpdate = Partial<

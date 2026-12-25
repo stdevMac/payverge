@@ -416,15 +416,16 @@ func (d *DB) ListForReviewPaged(businessID uint, status string, from, to time.Ti
 // ListEntriesForDay returns the time entries relevant to a manager's live-floor
 // board for the day window [dayStart, dayEnd): every currently-open punch
 // (status='open', regardless of when it opened — an overnight punch is still on
-// the floor) plus every punch that clocked in during the day (closed or open).
+// the floor), every punch that clocked in during the day (closed or open), and every
+// punch from the night before that ended after the day began.
 // One bounded query over the explicit projection (no SELECT *, no money join),
 // tenant-scoped in SQL. Feeds computeLiveFloor.
 func (d *DB) ListEntriesForDay(businessID uint, dayStart, dayEnd time.Time) ([]TimeEntry, error) {
 	var out []TimeEntry
 	err := d.GetGorm().
 		Select(timeEntryColumns).
-		Where("business_id = ? AND (status = ? OR (clock_in_at >= ? AND clock_in_at < ?))",
-			businessID, TimeEntryStatusOpen, dayStart, dayEnd).
+		Where("business_id = ? AND (status = ? OR (clock_in_at >= ? AND clock_in_at < ? AND (clock_in_at >= ? OR clock_out_at > ?)))",
+			businessID, TimeEntryStatusOpen, dayStart.Add(-2*maxShiftLength).UTC(), dayEnd.UTC(), dayStart.UTC(), dayStart.UTC()).
 		Order("clock_in_at asc, id asc").
 		Limit(timeEntryListLimit).
 		Find(&out).Error

@@ -1299,6 +1299,7 @@
     "orderErrorInsufficientStockNamed": "{name}: Er is niet genoeg over voor het gekozen aantal. Verlaag het aantal en probeer het opnieuw.",
     "orderErrorTooManyItems": "Uw bestelling heeft te veel regels (max {max}). Splits het in kleinere bestellingen.",
     "orderErrorTextTooLong": "Een notitie bij uw bestelling is te lang (max {max} tekens). Maak deze korter en probeer het opnieuw.",
+    "orderErrorBusy": "Uw bestelling is niet geplaatst. Het is nu erg druk. Probeer het over een minuut opnieuw.",
     "orderErrorGeneric": "Uw bestelling is niet geplaatst. Probeer het opnieuw of vraag het personeel om hulp.",
     "cartItemsRemovedUnavailable": "Sommige items van uw eerdere bezoek zijn niet meer beschikbaar en zijn verwijderd.",
     "quantityCapReached": "U kunt maximaal {max} van hetzelfde item bestellen.",

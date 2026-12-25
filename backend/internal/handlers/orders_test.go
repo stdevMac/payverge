@@ -1127,7 +1127,8 @@ func TestUpdateOrderStatus_ClosedBillApprovalReturnsConflict(t *testing.T) {
 	UpdateOrderStatus(c)
 
 	assert.Equal(t, http.StatusConflict, w.Code)
-	assert.Contains(t, w.Body.String(), "bill is no longer open")
+	assert.Contains(t, w.Body.String(), "Cancel this order and enter it on a new bill")
+	assert.Contains(t, w.Body.String(), `"code":"order_bill_not_open"`)
 }
 
 func TestGetOrders_ActiveBillsOnlyExcludesClosedBills(t *testing.T) {

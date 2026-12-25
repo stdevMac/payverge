@@ -117,6 +117,8 @@ const mockHours = [0, 1, 2, 3, 4, 5, 6].flatMap((day_of_week) =>
   })),
 );
 
+let mockSpecialDates: { exception_date: string; is_closed: boolean }[] = [];
+
 jest.mock("@/api/reservations", () => ({
   reservationAPI: {
     getReservations: jest.fn(() =>
@@ -199,6 +201,7 @@ jest.mock("@/api/business", () => ({
     Promise.resolve({ default_currency: "USD", timezone: "UTC" }),
   ),
   getBusinessOperatingHours: jest.fn(() => Promise.resolve(mockHours)),
+  getBusinessOperatingExceptions: jest.fn(() => Promise.resolve(mockSpecialDates)),
 }));
 
 jest.mock("@/hooks/useSSEEvents", () => ({
@@ -304,6 +307,23 @@ describe("ReservationManager staff flow", () => {
       expect(toast.error).not.toHaveBeenCalled();
     },
   );
+
+  it("suggests a time on the next date that is really open", async () => {
+    const day = (offset: number) =>
+      new Date(Date.now() + offset * 24 * 60 * 60_000).toISOString().slice(0, 10);
+    mockSpecialDates = [0, 1, 2].map((offset) => ({
+      exception_date: day(offset),
+      is_closed: true,
+    }));
+    try {
+      await openForm(userEvent.setup());
+      expect(
+        (screen.getByLabelText(/Date and time/i) as HTMLInputElement).value,
+      ).toBe(`${day(3)}T12:00`);
+    } finally {
+      mockSpecialDates = [];
+    }
+  });
 
   it("shows the server's reason when the time does not fit the hours", async () => {
     mockCreate.mockRejectedValueOnce({

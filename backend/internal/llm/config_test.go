@@ -125,3 +125,17 @@ func TestRetiredModelWarningsNameTheSettingAndKeepIt(t *testing.T) {
 		t.Fatalf("warnings = %v", w)
 	}
 }
+
+func TestRetiredModelWarningsCoverFallbackLists(t *testing.T) {
+	for _, key := range []string{"CHAT", "MENU", "IMAGE", "DIRECTOR", "GUARDRAIL"} {
+		t.Setenv("OPENROUTER_MODEL_"+key, "")
+		setting := "OPENROUTER_" + key + "_FALLBACKS"
+		t.Setenv(setting, "openai/gpt-5-mini, google/gemini-2.5-flash")
+		w := RetiredModelWarnings(LoadModelConfig())
+		if len(w) != 1 || !strings.Contains(w[0], setting+" lists google/gemini-2.5-flash,") ||
+			strings.Contains(w[0], setting+"=") {
+			t.Fatalf("%s: warnings = %v", setting, w)
+		}
+		t.Setenv(setting, "")
+	}
+}

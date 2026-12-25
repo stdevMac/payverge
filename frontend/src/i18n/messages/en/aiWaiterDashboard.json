@@ -18,10 +18,10 @@
     "priority": "Priority"
   },
   "businessPageRedirect": {
-    "title": "Enable Business Page",
-    "description": "AI Waiter is now on for QR and table chat. To also offer it on your Business Page, enable that page first. Go to Business Page settings now?",
+    "title": "Turn on your public page",
+    "description": "AI Waiter is now on for QR and table chat. To also offer it on your public page, turn that page on first. Open Storefront now?",
     "cancel": "Not now",
-    "confirm": "Open settings"
+    "confirm": "Open Storefront"
   },
   "tabs": {
     "overview": "Overview & Settings",
@@ -187,9 +187,9 @@
   "visibility": {
     "title": "Channel Visibility",
     "subtitle": "Choose where the AI Waiter is active.",
-    "publicBusinessPage": "Public Business Page",
+    "publicBusinessPage": "Public page",
     "publicBusinessPageDesc": "Enable AI Concierge on your public landing page",
-    "businessPageDisabled": "Business Page is currently disabled. Enable it in Design settings to use this feature.",
+    "businessPageDisabled": "Your public page is off. Turn it on in Storefront to use this.",
     "enableAIWaiterFirst": "Enable AI Waiter to configure channel visibility."
   },
   "whatsapp": {

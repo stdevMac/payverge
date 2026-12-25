@@ -1299,6 +1299,7 @@
     "orderErrorInsufficientStockNamed": "{name}: Không còn đủ cho số lượng bạn chọn. Vui lòng giảm số lượng và thử lại.",
     "orderErrorTooManyItems": "Đơn hàng của bạn có quá nhiều dòng (tối đa {max}). Vui lòng chia thành các đơn hàng nhỏ hơn.",
     "orderErrorTextTooLong": "Ghi chú trên đơn hàng của bạn quá dài (tối đa {max} ký tự). Vui lòng rút ngắn và thử lại.",
+    "orderErrorBusy": "Đơn hàng của bạn chưa được gửi. Hiện chúng tôi đang rất bận. Vui lòng thử lại sau một phút.",
     "orderErrorGeneric": "Đơn hàng của bạn chưa được gửi. Vui lòng thử lại hoặc nhờ nhân viên hỗ trợ.",
     "cartItemsRemovedUnavailable": "Một số món từ lần ghé trước không còn phục vụ và đã được xóa.",
     "quantityCapReached": "Bạn chỉ có thể gọi tối đa {max} phần cùng một món.",

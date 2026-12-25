@@ -85,5 +85,6 @@
   "payment_request_expired": "Cette demande de paiement a expiré et ne peut pas être confirmée.",
   "image_dimensions_too_large": "Cette image contient trop de pixels. Utilisez une image de {max_side} pixels maximum par côté et {max_megapixels} mégapixels maximum.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Ce rôle comprend des autorisations que vous n'avez pas. Demandez au propriétaire de le faire.",
-  "manager_required": "Demandez à un responsable de retirer ce plat"
+  "manager_required": "Demandez à un responsable de retirer ce plat",
+  "order_bill_not_open": "L'addition est déjà payée ou fermée. Annulez cette commande et saisissez-la sur une nouvelle addition."
 }

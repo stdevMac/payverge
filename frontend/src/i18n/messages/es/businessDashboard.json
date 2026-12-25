@@ -626,7 +626,7 @@
     },
     "disabled": {
       "title": "Reservaciones no habilitadas",
-      "contactOwner": "Las reservaciones no están habilitadas para este negocio. Pide al propietario o gerente que las active en Configuración."
+      "contactOwner": "Las reservaciones no están habilitadas para este negocio. Pide al propietario o gerente que las active en esta pestaña."
     },
     "settings": {
       "title": "Configuración de Reservaciones",
@@ -2628,7 +2628,7 @@
           "label": "QR del menú en vivo",
           "include": "Incluir un código QR",
           "unavailable": "Hace falta una URL pública del restaurante para incluir el QR del menú en vivo.",
-          "manageCta": "Agregala en la configuración de Página del negocio",
+          "manageCta": "Se agrega en Página del local",
           "caption": "Escanea para ver el menú en vivo y pedir"
         },
         "contact": {
@@ -3455,7 +3455,7 @@
       "failedToCancelOrder": "No se pudo cancelar el pedido: {message}",
       "cancelOrder": "Cancelar pedido",
       "cancelReason": "Razón de cancelación",
-      "cancelReasonPlaceholder": "¿Por qué se cancela este pedido?",
+      "cancelReasonPlaceholder": "¿Por qué se cancela este pedido? El cliente lo ve.",
       "cancelReasons": {
         "soldOut": "Agotado",
         "changedMind": "El cliente cambió de idea",

@@ -94,14 +94,17 @@ function localeUsesDecimalComma(locale: string): boolean {
  * plain ones. Letters without a sign stay, so the amount is refused.
  */
 export function stripCurrencySign(raw: string): string {
-  return raw
-    .replace(/[\uFF0C\uFF0E\uFF10-\uFF19]/g, (char) =>
+  const { sign, rest } = splitMinus(
+    raw.replace(/[\uFF0C\uFF0E\uFF10-\uFF19]/g, (char) =>
       String.fromCharCode(char.charCodeAt(0) - 0xfee0),
-    )
-    .replace(/^(\s*-?\s*)\p{L}{1,3}(?=\p{Sc})/u, "$1")
+    ),
+  );
+  const amount = rest
+    .replace(/^\p{L}{1,3}(?=\p{Sc})/u, "")
     .replace(/\p{Sc}/gu, "")
-    .replace(/[円圓元원]\s*$/, "")
-    .trim();
+    .trim()
+    .replace(/[円圓元원]$/, "");
+  return `${sign}${amount}`.trim();
 }
 
 /** "US$20" or "u$20" where another currency is charged: not 20 pesos. */
@@ -109,8 +112,19 @@ export function isForeignDollars(raw: string, currency: string): boolean {
   return (
     currency !== "" &&
     !currency.startsWith("USD") &&
-    /^\s*-?\s*US?\$/i.test(raw)
+    /^US?\$/i.test(splitMinus(raw).rest)
   );
+}
+
+/**
+ * The leading minus and the text after it, both without outer spaces. Trimmed
+ * here rather than with `\s*` in a pattern, which is slow on many spaces.
+ */
+function splitMinus(raw: string): { sign: string; rest: string } {
+  const text = raw.trim();
+  return text.startsWith("-")
+    ? { sign: "-", rest: text.slice(1).trim() }
+    : { sign: "", rest: text };
 }
 
 /** "1.234.567" and the Indian "1,00,000"; the last group always has 3 digits. */

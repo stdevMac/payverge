@@ -164,6 +164,7 @@
       "submit": "Mark as received",
       "cashReceived": "Cash received",
       "change": "Change: {amount}",
+      "changeAfterTip": "If the tip comes out of it: {amount}",
       "stillToPay": "Still to pay: {amount}",
       "quickAmounts": "Quick amounts"
     },
@@ -182,6 +183,10 @@
       "cashSessionLookupFailed": "Could not check the cash drawer. Try again.",
       "openDrawerFailed": "Could not open the cash drawer. Try the Cash Register tab.",
       "requestExpired": "This payment request expired and cannot be confirmed."
+    },
+    "waitingOrders": {
+      "one": "1 order is waiting for approval and is not on this bill yet. Approve or cancel it before the last payment.",
+      "other": "{count} orders are waiting for approval and are not on this bill yet. Approve or cancel them before the last payment."
     },
     "heldShares": {
       "held": "Guests are holding shares of this bill on their phones, so this amount is not free.",
@@ -229,8 +234,8 @@
     "cancelOrderConfirm": "Yes, cancel order",
     "cancelOrderCancel": "Keep order",
     "cancelOrderReasonLabel": "Reason for cancellation",
-    "cancelOrderReasonPlaceholder": "Optional note for staff, kitchen, or service record",
-    "cancelOrderReasonHint": "This reason will be saved in the order record and shown in the bill history."
+    "cancelOrderReasonPlaceholder": "Optional. The guest sees this reason",
+    "cancelOrderReasonHint": "The guest sees this reason on their phone. It is also saved in the bill history."
   },
   "display": {
     "title": "Bill display",

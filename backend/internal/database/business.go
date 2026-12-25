@@ -182,7 +182,7 @@ func GetBusinessByID(id uint) (*Business, error) {
 	var business Business
 	if err := db.First(&business, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, fmt.Errorf("business not found")
+			return nil, ErrBusinessNotFound
 		}
 		return nil, fmt.Errorf("failed to get business: %w", err)
 	}
@@ -197,7 +197,7 @@ func GetBusinessByBusinessId(businessId string) (*Business, error) {
 	var business Business
 	if err := db.Where("business_id = ?", businessId).First(&business).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, fmt.Errorf("business not found")
+			return nil, ErrBusinessNotFound
 		}
 		return nil, fmt.Errorf("failed to get business: %w", err)
 	}
@@ -256,7 +256,7 @@ func GetBusinessAuthScopeByIdOrBusinessId(identifier string) (*Business, error) 
 		// Numeric path mirrors GetBusinessByID: lookup by primary key only.
 		if err := db.Select(businessAuthScopeColumns).First(&business, uint(id)).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil, fmt.Errorf("business not found")
+				return nil, ErrBusinessNotFound
 			}
 			return nil, fmt.Errorf("failed to get business: %w", err)
 		}
@@ -267,7 +267,7 @@ func GetBusinessAuthScopeByIdOrBusinessId(identifier string) (*Business, error) 
 		Where("business_id = ?", identifier).
 		First(&business).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, fmt.Errorf("business not found")
+			return nil, ErrBusinessNotFound
 		}
 		return nil, fmt.Errorf("failed to get business: %w", err)
 	}
@@ -2792,8 +2792,10 @@ func ReplaceBillItemsWithHistoryFn(loaded *Bill, mutate BillItemsMutation) (*Bil
 // off too. Missing, foreign, already-cancelled, or delivered orders are left
 // alone: food that was served was used, so the void only changes the bill.
 // Returns the lines taken off the order (none when the order row did not
-// change) and whether that cancelled the order. Does not remove bill lines.
-func detachVoidedOrderLineTx(tx *gorm.DB, bill *Bill, targetItem BillItem, actor, reason string) ([]OrderItem, bool, error) {
+// change) and whether that cancelled the order. Does not remove bill lines. The
+// reason of the void stays in the bill history: guests read the order's
+// cancel_reason, and this one was written for staff.
+func detachVoidedOrderLineTx(tx *gorm.DB, bill *Bill, targetItem BillItem, actor string) ([]OrderItem, bool, error) {
 	// A discount row is money only; the kitchen never works on it.
 	if targetItem.OrderID == nil || targetItem.ItemType == billItemTypeDiscount {
 		return nil, false, nil
@@ -2857,7 +2859,6 @@ func detachVoidedOrderLineTx(tx *gorm.DB, bill *Bill, targetItem BillItem, actor
 		updates["status"] = OrderStatusOrderCancelled
 		updates["cancelled_by"] = actor
 		updates["cancelled_at"] = now
-		updates["cancel_reason"] = reason
 	}
 	if err := tx.Model(&Order{}).Where("id = ?", order.ID).Updates(updates).Error; err != nil {
 		return nil, false, fmt.Errorf("failed to update order items after void: %w", err)
@@ -3082,7 +3083,7 @@ func AdjustBillItemWithOrderChange(
 			orderCancelled := false
 			if targetItem.OrderID != nil {
 				var detachErr error
-				removedOrderItems, orderCancelled, detachErr = detachVoidedOrderLineTx(tx, &bill, targetItem, actor, trimmedReason)
+				removedOrderItems, orderCancelled, detachErr = detachVoidedOrderLineTx(tx, &bill, targetItem, actor)
 				if detachErr != nil {
 					return detachErr
 				}

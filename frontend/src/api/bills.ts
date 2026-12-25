@@ -1170,7 +1170,8 @@ export const setBillFiscalCustomerByNumber = async (
 // Guest factura status for a settled bill (public_token capability). Issuance
 // is async (outbox worker) — callers poll while status is "none"/"pending".
 export interface GuestFiscalReceipt {
-  status: "none" | "pending" | "authorized";
+  /** "disabled": this business issues no invoices, so none will come. */
+  status: "none" | "pending" | "authorized" | "disabled";
   receipt_type?: string;
   receipt_number?: string;
   auth_code?: string;

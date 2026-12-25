@@ -1565,6 +1565,9 @@ func (s *DeliveryService) validateDeliveryWindowAt(business *database.Business, 
 		// After-midnight tail: "now" is before today's start but before the
 		// unadjusted end — the window from last night is still active.
 		if now.Before(startTime) && !now.After(endTime) {
+			if deliveryDateClosed(business.ID, time.Date(now.Year(), now.Month(), now.Day()-1, 12, 0, 0, 0, loc)) {
+				return fmt.Errorf("delivery is currently unavailable")
+			}
 			quote.CutoffAt = &endTime
 			return nil
 		}
@@ -1576,8 +1579,23 @@ func (s *DeliveryService) validateDeliveryWindowAt(business *database.Business, 
 		// mirroring the business-hours branch.
 		return fmt.Errorf("delivery is outside active hours")
 	}
+	if deliveryDateClosed(business.ID, now) {
+		return fmt.Errorf("delivery is currently unavailable")
+	}
 	quote.CutoffAt = &endTime
 	return nil
+}
+
+// deliveryDateClosed reports whether the owner marked this venue date closed.
+// Delivery with its own hours still follows those dates, but not the weekly
+// hours: a venue may deliver on a day it has no tables. An unreadable date is
+// closed, like the business hours above.
+func deliveryDateClosed(businessID uint, date time.Time) bool {
+	special, err := database.GetBusinessOperatingExceptionForDate(businessID, date)
+	if err != nil {
+		return !errors.Is(err, gorm.ErrRecordNotFound)
+	}
+	return special.IsClosed
 }
 
 func (s *DeliveryService) computeDeliveryFee(settings *database.DeliverySettings, zone *DeliveryZoneDTO, subtotal float64) float64 {

@@ -139,6 +139,11 @@ export function presentGuestOrderError(
     };
   }
 
+  // The server asked this phone, or everybody behind its address, to slow down.
+  if (info.status === 429) {
+    return { ...base, messageKey: "menu.orderErrorBusy" };
+  }
+
   switch (info.code) {
     // A server administrator suspended or closed the venue.
     case "business_unavailable":

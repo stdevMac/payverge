@@ -19,6 +19,7 @@ import { coverageApi } from "@/api/coverage";
 import { availabilityApi } from "@/api/availability";
 import { checklistsApi } from "@/api/engagement";
 import { chatApi } from "@/api/chat";
+import { timeclockApi } from "@/api/timeclock";
 import { queryKeys } from "@/api/queryKeys";
 import { intlLocaleFor } from "@/utils/intlLocale";
 import { localDateKey } from "@/lib/localDate";
@@ -136,11 +137,21 @@ export default function StaffTodayHome({
   // This week + next week cover the "next shift" horizon; a shift further out
   // isn't next-shift urgency. Keys match the operator builder + MyScheduleView
   // exactly so the cache is shared, not duplicated.
-  const thisWeekKey = useMemo(
-    () => weekStartKey(new Date(), weekStartDay, venueTimeZone),
-    [weekStartDay, venueTimeZone],
+  const dayKey = useCallback(
+    (at: string | number) =>
+      venueTimeZone
+        ? businessDateKey(at, venueTimeZone)
+        : localDateKey(new Date(at)),
+    [venueTimeZone],
   );
+  const todayKey = dayKey(now);
+  const thisWeekKey = weekStartKey(new Date(now), weekStartDay, venueTimeZone);
   const nextWeekKey = useMemo(() => shiftWeekKey(thisWeekKey, 1), [thisWeekKey]);
+  // A shift that began last evening is filed under last week when the week
+  // starts today.
+  const weekStartsToday = todayKey === thisWeekKey;
+  const lastWeekKey = useMemo(() => shiftWeekKey(thisWeekKey, -1), [thisWeekKey]);
+  const lastWeekQueryKey = queryKeys.schedule.week(businessId, lastWeekKey);
   const thisWeekQueryKey = queryKeys.schedule.week(businessId, thisWeekKey);
   const nextWeekQueryKey = queryKeys.schedule.week(businessId, nextWeekKey);
 
@@ -153,6 +164,11 @@ export default function StaffTodayHome({
     queryKey: nextWeekQueryKey,
     queryFn: () => scheduleApi.get(businessId, nextWeekKey),
     enabled: !settingsQuery.isLoading,
+  });
+  const lastWeekQuery = useQuery({
+    queryKey: lastWeekQueryKey,
+    queryFn: () => scheduleApi.get(businessId, lastWeekKey),
+    enabled: !settingsQuery.isLoading && weekStartsToday,
   });
   const openKey = queryKeys.coverage.open(businessId);
   const mineKey = queryKeys.coverage.mine(businessId, staff.id);
@@ -172,6 +188,11 @@ export default function StaffTodayHome({
     queryKey: queryKeys.engagement.checklistRuns(businessId),
     queryFn: () => checklistsApi.listRuns(businessId),
   });
+  // Shared with TodayCard: someone still clocked in is still working that evening.
+  const timesheetQuery = useQuery({
+    queryKey: queryKeys.timesheet.mine(businessId, staff.id),
+    queryFn: () => timeclockApi.myTimesheet(businessId),
+  });
   const announcementsKey = queryKeys.chat.announcements(businessId);
   const announcementsQuery = useQuery({
     queryKey: announcementsKey,
@@ -186,7 +207,16 @@ export default function StaffTodayHome({
   const invalidateSchedule = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: thisWeekQueryKey });
     void queryClient.invalidateQueries({ queryKey: nextWeekQueryKey });
-  }, [queryClient, thisWeekQueryKey, nextWeekQueryKey]);
+    if (weekStartsToday) {
+      void queryClient.invalidateQueries({ queryKey: lastWeekQueryKey });
+    }
+  }, [
+    queryClient,
+    thisWeekQueryKey,
+    nextWeekQueryKey,
+    lastWeekQueryKey,
+    weekStartsToday,
+  ]);
   const invalidateCoverage = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: openKey });
     void queryClient.invalidateQueries({ queryKey: mineKey });
@@ -225,10 +255,11 @@ export default function StaffTodayHome({
 
   const allShifts = useMemo<Shift[]>(
     () => [
+      ...(weekStartsToday ? (lastWeekQuery.data?.shifts ?? []) : []),
       ...(thisWeekQuery.data?.shifts ?? []),
       ...(nextWeekQuery.data?.shifts ?? []),
     ],
-    [thisWeekQuery.data, nextWeekQuery.data],
+    [weekStartsToday, lastWeekQuery.data, thisWeekQuery.data, nextWeekQuery.data],
   );
   const upcoming = useMemo(
     () => upcomingOwnShifts(allShifts, staff.id, now),
@@ -303,7 +334,10 @@ export default function StaffTodayHome({
   );
 
   const scheduleLoading =
-    settingsQuery.isLoading || thisWeekQuery.isLoading || nextWeekQuery.isLoading;
+    settingsQuery.isLoading ||
+    lastWeekQuery.isLoading ||
+    thisWeekQuery.isLoading ||
+    nextWeekQuery.isLoading;
 
   // Without this week there is no telling which shift is next; without next week,
   // only that nothing is left this week.
@@ -315,11 +349,19 @@ export default function StaffTodayHome({
   const pending = pendingRequestSummary(mineQuery.data ?? null, timeOffQuery.data ?? []);
   const openShifts = openQuery.data?.open_shifts ?? [];
   const claimedShiftIds = pendingClaimShiftIds(mineQuery.data ?? null);
+  // After midnight last evening's lists stay until its service ends: while the
+  // venue's day has not turned, or this person's shift or clock still runs.
+  const serviceStarts = [
+    now - (settingsQuery.data?.service_day_start_minute ?? 0) * 60_000,
+    ...upcoming.filter((s) => isInProgress(s, now)).map((s) => s.starts_at),
+    ...(timesheetQuery.data ?? [])
+      .filter((entry) => entry.status === "open")
+      .map((entry) => entry.clock_in_at),
+  ];
   const todayRuns = todayChecklistRuns(
     runsQuery.data ?? [],
-    venueTimeZone
-      ? businessDateKey(now, venueTimeZone)
-      : localDateKey(new Date(now)),
+    todayKey,
+    ...serviceStarts.map(dayKey),
   );
   const remainingRuns = incompleteRunCount(todayRuns);
   const announcement = latestAnnouncement(announcementsQuery.data ?? null);

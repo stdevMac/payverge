@@ -1299,6 +1299,7 @@
     "orderErrorInsufficientStockNamed": "{name}: There is not enough left for the quantity you chose. Reduce the quantity and try again.",
     "orderErrorTooManyItems": "Your order has too many lines (max {max}). Please split it into smaller orders.",
     "orderErrorTextTooLong": "A note on your order is too long (max {max} characters). Please shorten it and try again.",
+    "orderErrorBusy": "Your order wasn't placed. We're busy right now. Try again in a minute.",
     "orderErrorGeneric": "Your order wasn't placed. Please try again or ask staff for help.",
     "cartItemsRemovedUnavailable": "Some items from your earlier visit are no longer available and were removed.",
     "quantityCapReached": "You can only order up to {max} of the same item.",

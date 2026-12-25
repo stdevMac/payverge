@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getOpenBillByTableCode } from "@/api/bills";
 
 const RECOVERY_POLL_MS = 15_000;
+/** The live stream already reports changes; this only catches a silent gap. */
+const CONNECTED_RECOVERY_POLL_MS = 60_000;
 /** Consecutive transport errors before the stream is parked and polling takes over. */
 export const MAX_CONSECUTIVE_STREAM_ERRORS = 5;
 /** Jittered park window before a fresh EventSource is attempted (30–120s). */
@@ -53,6 +55,8 @@ export function useGuestBillSync({
   const onBillEventRef = useRef(onBillEvent);
   const billTokenRef = useRef(billToken);
   const replacedRef = useRef(false);
+  // Kept when the stream drops or comes back while the phone is in a pocket.
+  const missedReadRef = useRef(false);
   activeRef.current = hasActiveBill;
   billTokenRef.current = billToken;
   onChangeRef.current = onActiveBillChange;
@@ -170,14 +174,32 @@ export function useGuestBillSync({
 
   useEffect(() => {
     if (!hasActiveBill) return;
-    const interval = window.setInterval(() => void recover(), RECOVERY_POLL_MS);
-    const onFocus = () => void recover();
+    // A phone in a pocket reads nothing; it catches up when it is looked at.
+    const interval = window.setInterval(
+      () => {
+        if (document.visibilityState === "hidden") {
+          missedReadRef.current = true;
+          return;
+        }
+        void recover();
+      },
+      connected ? CONNECTED_RECOVERY_POLL_MS : RECOVERY_POLL_MS,
+    );
+    const onFocus = () => {
+      missedReadRef.current = false;
+      void recover();
+    };
+    const onVisibilityChange = () => {
+      if (missedReadRef.current && document.visibilityState !== "hidden") onFocus();
+    };
     window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       window.clearInterval(interval);
       window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [hasActiveBill, recover]);
+  }, [connected, hasActiveBill, recover]);
 
   return { refresh: recover, connected };
 }

@@ -112,12 +112,12 @@ func TestNotifyTableBillChangedUsesLoadedBillState(t *testing.T) {
 }
 
 // TestPublicTableHubAdmitsADiningRoomBehindOneNAT pins that the production
-// per-IP cap does not lock out guests who share a venue Wi-Fi address: 40
-// phones across 20 tables on one IP must all get a live stream.
+// per-IP cap does not lock out guests who share a venue Wi-Fi address: 120
+// phones across 40 tables on one IP must all get a live stream.
 func TestPublicTableHubAdmitsADiningRoomBehindOneNAT(t *testing.T) {
-	hub := NewTableHub(publicTableMaxPerTable, publicTableMaxPerBusiness, publicTableMaxPerIP, publicTableMaxTotal)
-	for i := 0; i < 40; i++ {
-		_, cancel, err := hub.Subscribe(uint(i%20)+1, 7, "198.51.100.20")
+	hub := NewTableHub(publicTableMaxPerTable, publicTableMaxPerBusiness, PublicTableMaxPerIP, publicTableMaxTotal)
+	for i := 0; i < 120; i++ {
+		_, cancel, err := hub.Subscribe(uint(i%40)+1, 7, "198.51.100.20")
 		require.NoError(t, err, "guest %d behind the venue NAT was refused", i)
 		defer cancel()
 	}

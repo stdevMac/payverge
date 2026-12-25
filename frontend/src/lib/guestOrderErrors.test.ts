@@ -273,6 +273,19 @@ describe("presentGuestOrderError mapping table", () => {
   );
 });
 
+it("tells a guest behind a busy address to wait, not that something broke", () => {
+  const presentation = presentGuestOrderError(
+    guestOrderErrorInfo(axiosError(429, { error: "Rate limit exceeded" })),
+    { path: "add-items", orderRequestSent: true },
+  );
+  expect(presentation).toMatchObject({
+    messageKey: "menu.orderErrorBusy",
+    preserveCart: true,
+    maybePlaced: false,
+  });
+  expect(enMessages.menu.orderErrorBusy).toContain("Try again in a minute");
+});
+
 describe("isOpenBillConflict (G-2 detection)", () => {
   it("detects the create-bill 409 by status + stable message string", () => {
     expect(

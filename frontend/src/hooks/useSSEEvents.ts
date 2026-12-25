@@ -310,6 +310,8 @@ class SharedSSEConnection {
             // Drop the stale id so the next reconnect starts fresh, and fire the
             // full-heal path so consumers refetch domain state for the gap.
             this.lastEventId = "";
+            // The "connected" that follows must not reload everything again.
+            this.wasDisconnected = false;
             for (const sub of this.subscribers) sub.onReconnect?.();
             return;
           }

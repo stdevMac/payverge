@@ -85,5 +85,6 @@
   "payment_request_expired": "Diese Zahlungsanfrage ist abgelaufen und kann nicht bestätigt werden.",
   "image_dimensions_too_large": "Dieses Bild hat zu viele Pixel. Verwenden Sie eines mit höchstens {max_side} Pixeln pro Seite und {max_megapixels} Megapixeln.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Diese Rolle enthält Berechtigungen, die Sie nicht haben. Bitten Sie den Inhaber, dies zu tun.",
-  "manager_required": "Bitte einen Manager, dieses Gericht zu entfernen"
+  "manager_required": "Bitte einen Manager, dieses Gericht zu entfernen",
+  "order_bill_not_open": "Die Rechnung ist bereits bezahlt oder geschlossen. Stornieren Sie diese Bestellung und erfassen Sie sie auf einer neuen Rechnung."
 }

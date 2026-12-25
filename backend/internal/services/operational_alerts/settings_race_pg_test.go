@@ -57,3 +57,35 @@ func TestGetSettingsConcurrentFirstReadsOnPostgres(t *testing.T) {
 		}
 	}
 }
+
+// A dashboard tab from before order_ready_to_serve existed sends the settings
+// without it. That must not turn the notice back on.
+func TestUpdateSettingsKeepsAnEventTheCallerDoesNotKnow(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping Postgres container test in -short")
+	}
+	ctx := context.Background()
+	pg, err := genesisdb.Start(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = pg.Terminate(ctx) })
+	svc := NewService(pg.DB)
+	business := &database.Business{
+		BusinessId: "alert-old-tab", Name: "Old Tab", OwnerAddress: "0xoldtab",
+		SettlementAddr: "0xsettle", TippingAddr: "0xtip", IsActive: true,
+	}
+	require.NoError(t, pg.DB.Create(business).Error)
+
+	settings, err := svc.GetSettings(ctx, business.ID)
+	require.NoError(t, err)
+	settings.EventSettings.OrderReadyToServe.Enabled = false
+	settings, err = svc.UpdateSettings(ctx, business.ID, *settings, Actor{})
+	require.NoError(t, err)
+	require.False(t, settings.EventSettings.OrderReadyToServe.Enabled)
+
+	settings.EventSettings.OrderReadyToServe = database.AlertTypeSetting{}
+	settings.SoundEnabled = false
+	settings, err = svc.UpdateSettings(ctx, business.ID, *settings, Actor{})
+	require.NoError(t, err)
+	require.False(t, settings.SoundEnabled)
+	require.False(t, settings.EventSettings.OrderReadyToServe.Enabled)
+}

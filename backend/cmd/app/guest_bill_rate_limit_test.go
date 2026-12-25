@@ -20,8 +20,8 @@ import (
 
 // newGuestLimiterMirrorRouter mirrors the production wiring in main.go for the
 // public guest surface: the global per-IP limiter wraps everything, the shared
-// guestTableReadLimiter guards every public read per table, and guestOrderRateLimiter
-// guards the guest create/pay writes. Route paths and limiter placement are
+// guestTableReadLimiter guards every public read per table, guestQuoteLimiter the
+// cart's price quotes, and guestOrderRateLimiter the guest create/pay writes. Route paths and limiter placement are
 // copied from main.go's publicRoutes block; the budgets come from the SAME
 // middleware constants main.go uses, so a rebalance there is exercised here.
 func newGuestLimiterMirrorRouter(t *testing.T) *gin.Engine {
@@ -34,7 +34,10 @@ func newGuestLimiterMirrorRouter(t *testing.T) *gin.Engine {
 	global := middleware.NewSimpleRateLimiter(ctx, middleware.GlobalRequestsPerMinute)
 	guestTableReadLimiter := middleware.NewGuestReadLimiter(ctx, middleware.GuestTableReadRequestsPerMinute,
 		middleware.GuestReadCeiling(middleware.GlobalRequestsPerMinute, middleware.GuestTableReadRequestsPerMinute))
-	guestOrderRateLimiter := middleware.NewSimpleRateLimiter(ctx, middleware.GuestOrderWriteRequestsPerMinute)
+	guestQuoteLimiter := guestTableReadLimiter.WithBudget(ctx,
+		middleware.GuestTableQuoteRequestsPerMinute, middleware.GuestQuoteRequestsPerMinute)
+	guestOrderRateLimiter := guestTableReadLimiter.WithBudget(ctx,
+		middleware.GuestOrderTableBudget(middleware.GuestOrderWriteRequestsPerMinute), middleware.GuestOrderWriteRequestsPerMinute)
 
 	// Codes that start with PROBE do not exist.
 	ok := func(c *gin.Context) {
@@ -63,7 +66,7 @@ func newGuestLimiterMirrorRouter(t *testing.T) *gin.Engine {
 
 		pub.POST("/guest/table/:code/bill", guestOrderRateLimiter.RateLimit(), ok)
 		pub.POST("/guest/table/:code/order", guestOrderRateLimiter.RateLimit(), ok)
-		pub.POST("/guest/table/:code/order/quote", guestOrderRateLimiter.RateLimit(), ok)
+		pub.POST("/guest/table/:code/order/quote", guestQuoteLimiter.RateLimit(), ok)
 		pub.POST("/guest/table/:code/service-call", guestOrderRateLimiter.RateLimit(), ok)
 	}
 	return r
@@ -278,9 +281,70 @@ func TestGuestRateLimit_AbusiveWriteFloodStillLimited(t *testing.T) {
 		}
 	}
 	assert.True(t, sawLimited, "an abusive %d-request write flood from one IP must see 429s", flood)
-	assert.LessOrEqualf(t, okCount, middleware.GuestOrderWriteRequestsPerMinute,
-		"per-IP write budget must cap successful abuse requests at GuestOrderWriteRequestsPerMinute=%d",
-		middleware.GuestOrderWriteRequestsPerMinute)
+	assert.Equal(t, middleware.GuestOrderTableBudget(middleware.GuestOrderWriteRequestsPerMinute), okCount, "one table keeps to its share")
+
+	// Rotating over real tables meets the ceiling per address.
+	okCount = 0
+	for i := 0; i < 2*middleware.GuestOrderWriteRequestsPerMinute; i++ {
+		if guestSweepRequest(t, r, http.MethodPost, fmt.Sprintf("/api/v1/guest/table/T%d/order", i%20), "198.51.100.101") == http.StatusOK {
+			okCount++
+		}
+	}
+	assert.Equal(t, middleware.GuestOrderWriteRequestsPerMinute, okCount)
+}
+
+// A full restaurant behind one address (busy-night-1): 40 tables build a cart
+// and order in the same minute. Every cart change asks for a price.
+func TestGuestRateLimit_FullRestaurantOrdersBehindOneAddress(t *testing.T) {
+	r := newGuestLimiterMirrorRouter(t)
+	const venue = "203.0.113.20"
+	for table := 0; table < 40; table++ {
+		code := fmt.Sprintf("/api/v1/guest/table/TABLE%02d", table)
+		for change := 0; change < 7; change++ {
+			require.Equal(t, http.StatusOK, guestSweepRequest(t, r, http.MethodPost, code+"/order/quote", venue), "table %d, cart change %d", table, change)
+		}
+		for _, tap := range []string{"/bill", "/order", "/order", "/service-call"} {
+			require.Equal(t, http.StatusOK, guestSweepRequest(t, r, http.MethodPost, code+tap, venue), "table %d %s", table, tap)
+		}
+	}
+}
+
+// One phone that floods quotes and orders loses its own table's share only.
+func TestGuestRateLimit_OneAbusivePhoneLeavesTheOtherTablesOrdering(t *testing.T) {
+	r := newGuestLimiterMirrorRouter(t)
+	const venue = "203.0.113.21"
+	for i := 0; i < 400; i++ {
+		guestSweepRequest(t, r, http.MethodPost, "/api/v1/guest/table/BAD/order/quote", venue)
+		guestSweepRequest(t, r, http.MethodPost, "/api/v1/guest/table/BAD/order", venue)
+	}
+	require.Equal(t, http.StatusTooManyRequests, guestSweepRequest(t, r, http.MethodPost, "/api/v1/guest/table/BAD/order", venue))
+	for table := 0; table < 30; table++ {
+		code := fmt.Sprintf("/api/v1/guest/table/GOOD%02d", table)
+		require.Equal(t, http.StatusOK, guestSweepRequest(t, r, http.MethodPost, code+"/order/quote", venue))
+		require.Equal(t, http.StatusOK, guestSweepRequest(t, r, http.MethodPost, code+"/order", venue))
+	}
+}
+
+// Orders and quotes are no second way to guess table codes.
+func TestGuestRateLimit_GuessingCodesWithOrdersIsStopped(t *testing.T) {
+	r := newGuestLimiterMirrorRouter(t)
+	const venue = "203.0.113.22"
+	require.Equal(t, http.StatusOK, guestSweepRequest(t, r, http.MethodGet, "/api/v1/guest/table/SEATED/menu", venue))
+	answered := 0
+	for i := 0; i < 300; i++ {
+		for _, path := range []string{"", "/order", "/order/quote"} {
+			method := http.MethodPost
+			if path == "" {
+				method = http.MethodGet
+			}
+			if guestSweepRequest(t, r, method, fmt.Sprintf("/api/v1/guest/table/PROBE%05d%s", i, path), venue) == http.StatusNotFound {
+				answered++
+			}
+		}
+	}
+	require.Equal(t, middleware.UnknownGuestCodesPerMinute, answered)
+	require.Equal(t, http.StatusOK, guestSweepRequest(t, r, http.MethodPost, "/api/v1/guest/table/SEATED/order", venue),
+		"a seated table can still order")
 }
 
 // TestGuestRateLimit_MainGoUsesSharedConstants is the structural guard: main.go
@@ -299,6 +363,9 @@ func TestGuestRateLimit_MainGoUsesSharedConstants(t *testing.T) {
 	require.Contains(t, body,
 		`intEnv("GUEST_ORDER_RATE_LIMIT_REQUESTS_PER_MINUTE", middleware.GuestOrderWriteRequestsPerMinute)`,
 		"guestOrderRateLimiter must be built from middleware.GuestOrderWriteRequestsPerMinute")
+	require.Contains(t, body, `middleware.GuestOrderTableBudget(guestOrdersPerMinute), guestOrdersPerMinute)`)
+	require.Contains(t, body, `middleware.GuestTableQuoteRequestsPerMinute, middleware.GuestQuoteRequestsPerMinute)`)
+	require.Contains(t, body, `"/guest/table/:code/order/quote", guestQuoteLimiter.RateLimit(), server.QuoteGuestOrder)`)
 	// The two guest limiter assignments must not regress to inline literals
 	// (the pattern that let #814's 60/min budget hide from review). Other
 	// limiters (analytics, space-scan) are out of scope here.
@@ -306,7 +373,7 @@ func TestGuestRateLimit_MainGoUsesSharedConstants(t *testing.T) {
 	inlineGuestRead := regexp.MustCompile(`guestTableReadLimiter\s*:=\s*middleware\.New\w+\(context\.Background\(\),\s*\d`)
 	assert.False(t, inlineGuestRead.MatchString(body),
 		"guestTableReadLimiter must not be built from an inline literal (use middleware.GuestTableReadRequestsPerMinute)")
-	inlineGuestWrite := regexp.MustCompile(`guestOrderRateLimiter\s*:=\s*middleware\.NewSimpleRateLimiter\(context\.Background\(\),\s*\d`)
+	inlineGuestWrite := regexp.MustCompile(`guestOrderRateLimiter\s*:=\s*\S+\(context\.Background\(\),\s*\d`)
 	assert.False(t, inlineGuestWrite.MatchString(body),
 		"guestOrderRateLimiter must not be built from an inline literal (use middleware.GuestOrderWriteRequestsPerMinute)")
 }

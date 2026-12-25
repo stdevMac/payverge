@@ -15,6 +15,10 @@ import (
 	"gorm.io/gorm"
 )
 
+// errGuestFiscalDisabled: this venue shows guests no fiscal receipts at all, so
+// the paid screen need not ask again.
+var errGuestFiscalDisabled = errors.New("guest fiscal receipts are not available for this venue")
+
 // latestGuestFiscalReceipt resolves the bill behind the guest capability token
 // and returns its AUTHORIZED invoice, or else its newest authorized credit
 // note. hasAny reports whether ANY
@@ -28,7 +32,7 @@ func latestGuestFiscalReceipt(ctx context.Context, token string) (*database.Bill
 	}
 	db := database.GetDB()
 	if !fiscal.GuestMayExposeFiscalReceipt(ctx, db, bill.BusinessID) {
-		return bill, nil, false, nil
+		return bill, nil, false, errGuestFiscalDisabled
 	}
 	var receipt database.FiscalReceipt
 	dbErr := db.
@@ -61,14 +65,19 @@ func latestGuestFiscalReceipt(ctx context.Context, token string) (*database.Bill
 // GetGuestFiscalReceipt is the guest-side factura status endpoint:
 // GET /guest/bill/:bill_token/fiscal-receipt. The opaque bill token is the
 // capability; the response exposes only what the printed comprobante itself
-// would show (no emitter credentials, no raw provider payloads).
+// would show (no emitter credentials, no raw provider payloads). "none" can
+// still become a receipt moments after payment; "disabled" cannot.
 func GetGuestFiscalReceipt(c *gin.Context) {
 	token := strings.TrimSpace(c.Param("bill_token"))
 	if token == "" {
 		respondPublicGuestBillLookupError(c, errPublicGuestBillNotFound)
 		return
 	}
-	_, receipt, hasAny, err := latestGuestFiscalReceipt(c.Request.Context(), token)
+	bill, receipt, hasAny, err := latestGuestFiscalReceipt(c.Request.Context(), token)
+	if errors.Is(err, errGuestFiscalDisabled) {
+		c.JSON(http.StatusOK, gin.H{"status": "disabled"})
+		return
+	}
 	if err != nil {
 		respondPublicGuestBillLookupError(c, err)
 		return
@@ -77,6 +86,9 @@ func GetGuestFiscalReceipt(c *gin.Context) {
 		status := "none"
 		if hasAny {
 			status = "pending"
+		} else if on, err := fiscal.NewRepository(database.GetDB()).InvoicingIsOn(bill.BusinessID); err == nil && !on {
+			// No invoicing at this venue: none is on its way.
+			status = "disabled"
 		}
 		c.JSON(http.StatusOK, gin.H{"status": status})
 		return
@@ -102,7 +114,7 @@ func GetGuestFiscalReceiptPDF(c *gin.Context) {
 		return
 	}
 	bill, receipt, _, err := latestGuestFiscalReceipt(c.Request.Context(), token)
-	if err != nil {
+	if err != nil && !errors.Is(err, errGuestFiscalDisabled) {
 		respondPublicGuestBillLookupError(c, err)
 		return
 	}

@@ -47,6 +47,7 @@ import { useBackToClose } from "./modals/useBackToClose";
 import { btnPrimaryNextUI, btnSecondaryNextUI } from "../ui/buttonStyles";
 import { useBillCapabilities } from "@/hooks/useBillCapabilities";
 import { useWaitingOrderIds } from "@/hooks/useWaitingOrderIds";
+import { countUnbilledOrders } from "@/utils/waitingOrderIds";
 import { OperatorBillNumber } from "./OperatorBillNumber";
 import { StatusChip } from "../ui/StatusChip";
 import {
@@ -387,8 +388,8 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
     bill,
     waitingOrderIds === undefined &&
       isOpen &&
-      isEditing &&
-      bill?.bill.status === "open" &&
+      (isEditing || canRecordPayment) &&
+      isActiveBillStatus(bill?.bill.status) &&
       (!isStaffUser || hasPerm(staffPermissions, "orders:read")),
   );
 
@@ -1110,6 +1111,10 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
               locationLabel={locationLabel}
               openRequest={recordPaymentRequest}
               billStatus={bill.bill.status}
+              waitingOrders={countUnbilledOrders(
+                waitingOrderIds ?? loadedWaitingOrderIds,
+                bill.items ?? [],
+              )}
               currency={currency}
               remainingAmount={remainingAmount}
               payments={bill.bill.payments}

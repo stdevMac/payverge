@@ -1299,6 +1299,7 @@
     "orderErrorInsufficientStockNamed": "{name}: Non ne resta abbastanza per la quantità scelta. Riduci la quantità e riprova.",
     "orderErrorTooManyItems": "Il tuo ordine ha troppe righe (massimo {max}). Dividilo in ordini più piccoli.",
     "orderErrorTextTooLong": "Una nota sul tuo ordine è troppo lunga (massimo {max} caratteri). Accorciala e riprova.",
+    "orderErrorBusy": "Il tuo ordine non è stato inviato. In questo momento siamo molto occupati. Riprova tra un minuto.",
     "orderErrorGeneric": "Il tuo ordine non è stato inviato. Riprova o chiedi aiuto al personale.",
     "cartItemsRemovedUnavailable": "Alcuni articoli della tua visita precedente non sono più disponibili e sono stati rimossi.",
     "quantityCapReached": "Puoi ordinare al massimo {max} dello stesso articolo.",

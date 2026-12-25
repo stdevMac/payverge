@@ -1299,6 +1299,7 @@
     "orderErrorInsufficientStockNamed": "{name}：ご希望の数量をご用意できる在庫がありません。数量を減らしてもう一度お試しください。",
     "orderErrorTooManyItems": "注文の行数が多すぎます（最大{max}行）。小さな注文に分割してください。",
     "orderErrorTextTooLong": "注文のメモが長すぎます（最大{max}文字）。短くしてもう一度お試しください。",
+    "orderErrorBusy": "注文は送信されませんでした。ただいま混み合っています。1分後にもう一度お試しください。",
     "orderErrorGeneric": "注文は送信されませんでした。もう一度お試しいただくか、スタッフにお問い合わせください。",
     "cartItemsRemovedUnavailable": "前回のご来店時の一部の商品はご用意できなくなったため、削除しました。",
     "quantityCapReached": "同じ商品は{max}個までしかご注文いただけません。",

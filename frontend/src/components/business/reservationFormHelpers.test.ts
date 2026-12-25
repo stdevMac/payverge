@@ -4,6 +4,7 @@ import {
   formatNextArrivalInsight,
   mergeReservationBooks,
   nextUpcomingArrival,
+  operatingWindowResolver,
   reconcileTableForPartySize,
   reservationWallTimeToISO,
 } from "./reservationFormHelpers";
@@ -207,5 +208,34 @@ describe("reservationWallTimeToISO", () => {
     expect(
       reservationWallTimeToISO("2026-01-15T19:00", "America/New_York"),
     ).toBe("2026-01-16T00:00:00.000Z");
+  });
+});
+
+describe("operatingWindowResolver with special dates", () => {
+  // Open every day 12:00-15:00.
+  const weekly = [0, 1, 2, 3, 4, 5, 6].map((day_of_week) => ({
+    day_of_week,
+    open_time: "12:00",
+    close_time: "15:00",
+    is_closed: false,
+  }));
+
+  it("replaces the weekly hours of that date only", () => {
+    const windows = operatingWindowResolver(weekly, [
+      { exception_date: "2027-01-01", is_closed: true },
+      {
+        exception_date: "2026-12-31",
+        is_closed: false,
+        open_time: "20:00",
+        close_time: "04:00",
+      },
+    ]);
+    expect(windows?.("2027-01-01")).toBeNull();
+    expect(windows?.("2026-12-31")).toEqual([
+      { openHHMM: "20:00", closeHHMM: "04:00" },
+    ]);
+    expect(windows?.("2027-01-02")).toEqual([
+      { openHHMM: "12:00", closeHHMM: "15:00" },
+    ]);
   });
 });

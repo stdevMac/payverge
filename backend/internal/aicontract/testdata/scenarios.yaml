@@ -583,7 +583,7 @@ scenarios:
         - "Encontré 5 guías operativas verificadas"
         - "Agregar un producto al menú"
         - "Crear un código QR de mesa"
-        - "Conectar un plugin"
+        - "Conectar pagos o una app"
         - "Revisar el inventario"
         - "Configurar Camarero IA"
       action_kinds:

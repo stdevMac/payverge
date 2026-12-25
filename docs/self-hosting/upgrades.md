@@ -65,6 +65,23 @@ refused before anything changes. The restore steps do not need the installer.
 Use `--allow-downgrade` only when you know that the older release can run on
 the current database.
 
+**From the first release after 1.2.0 back to 1.2.0, no restore is needed.** That
+release does not change the database, so you can go back and keep everything
+recorded since the upgrade:
+
+```sh
+bash install.sh --version 1.2.0 --allow-downgrade
+```
+
+This is true for that one step only. From any later release, or back to a
+version before 1.2.0, restore the backup.
+
+If you use AI through OpenRouter, two things differ on 1.2.0. Its backend does
+not start with a model it does not know, so first delete any
+`OPENROUTER_MODEL_*` line in `.env` that names a newer model. And OpenRouter no
+longer serves the text models 1.2.0 uses, so AI features do not answer until you
+upgrade again.
+
 **Going back to 1.0.3 or older needs that backup.** The first release after
 1.0.3 contains the first numbered database migration (`000001`). Once it has
 run, a 1.0.0 to 1.0.3 backend stops at startup with `VerifySchemaAtVersion:

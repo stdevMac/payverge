@@ -48,6 +48,6 @@
     "amountTooSmall": "El monto es demasiado bajo para cobrarlo en esta moneda.",
     "balanceChanged": "El saldo de la cuenta cambió. Revisa el monto e intenta de nuevo.",
     "currencyMismatch": "Esta cuenta de Mercado Pago cobra en una moneda distinta a la del negocio. Pide al dueño que revise la moneda en Configuración.",
-    "storeAddress": "Mercado Pago no aceptó la dirección del negocio. Pide al dueño que revise la calle, la ciudad y la provincia en Configuración. Mercado Pago solo acepta las ciudades de su propia lista, y la ciudad de Buenos Aires puede no estar en ella. Si la dirección ya es correcta, el dueño puede ingresar el ID de una caja existente de Mercado Pago en Pagos y apps."
+    "storeAddress": "Mercado Pago no aceptó la dirección del negocio. Pide al dueño que revise la calle, la ciudad y la provincia en Página del local, en Contacto. Mercado Pago solo acepta las ciudades de su propia lista, y la ciudad de Buenos Aires puede no estar en ella. Si la dirección ya es correcta, el dueño puede ingresar el ID de una caja existente de Mercado Pago en Pagos y apps."
   }
 }

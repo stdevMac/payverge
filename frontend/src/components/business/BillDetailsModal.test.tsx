@@ -1595,6 +1595,35 @@ describe("bill dialog on top of other bills", () => {
   });
 });
 
+describe("orders that wait for approval while a payment is taken", () => {
+  it("counts only the ones whose dishes are not on the bill", async () => {
+    const bill = fakeBill();
+    (bill as any).items = [
+      { id: "tacos", name: "Tacos", price: 12, quantity: 1, subtotal: 12, order_id: 5 },
+    ];
+    mockGetAllActiveOrders.mockReset().mockResolvedValue({
+      items: [5, 6, 7].map((id) => ({ id, bill_id: 99, status: "pending" })),
+    });
+    renderWithClient(
+      <ManagerPinProvider>
+        <BillDetailsModal
+          isOpen
+          onClose={() => {}}
+          bill={bill}
+          onCloseBill={() => {}}
+          onBillUpdated={() => {}}
+          businessId={42}
+          tString={(key) =>
+            key === "recordPayment.waitingOrders.other" ? "{count} waiting" : key
+          }
+          currency="USD"
+        />
+      </ManagerPinProvider>,
+    );
+    expect(await screen.findByText("2 waiting")).toBeInTheDocument();
+  });
+});
+
 describe("item + for orders that wait for approval", () => {
   const renderEditing = async (waitingOrderIds?: number[]) => {
     const bill = fakeBill();

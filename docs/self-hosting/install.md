@@ -14,6 +14,10 @@ choices you make while installing. The step-by-step reference stays in
   `docker compose version`.
 - `curl` and `openssl` (the installer uses both).
 
+Staff and guests need a current browser: Chrome, Edge or Firefox 111 or newer,
+or Safari 16.4 or newer (iOS and iPadOS 16.4). Older ones may work in part,
+but are not supported.
+
 ### DNS
 
 Create an `A` record for the host name you will use (for example

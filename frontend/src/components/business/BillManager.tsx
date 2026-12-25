@@ -59,7 +59,7 @@ const DEFAULT_BILL_HISTORY_LIMIT = 50;
 import { KitchenOrdersToggle } from "./KitchenOrdersToggle";
 import { afterBackToClose } from "./modals/useBackToClose";
 import { forgetOwnAction, noteOwnAction } from "@/lib/ownActions";
-import { managerRequiredOr } from "@/utils/localizedError";
+import { managerRequiredOr, translatedErrorOr } from "@/utils/localizedError";
 import CloseBillModal from "./modals/CloseBillModal";
 import BillDisplayMode from "./BillDisplayMode";
 import SegmentedTabs from "./shared/SegmentedTabs";
@@ -979,7 +979,13 @@ export const BillManager: React.FC<BillManagerProps> = ({
       console.error("Error approving order:", error);
       // The parent optimistically flips the status then rolls back + re-throws
       // "so callers can show UI feedback" — honor that contract with a toast.
-      toast.error(tString("messages.approveOrderError"));
+      toast.error(
+        translatedErrorOr(
+          error,
+          currentLocale,
+          tString("messages.approveOrderError"),
+        ),
+      );
     } finally {
       setActionLoading(null);
     }

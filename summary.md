@@ -4344,3 +4344,62 @@ rows include the two reads the benchmark itself does to find the line.
 cd backend
 go test ./internal/database -run '^$' -bench 'BillReductionLimit' -benchmem -count=3 -benchtime=300x
 ```
+
+## Who is on the floor after midnight, 2026-12-25
+
+The live floor now also reads punches from the night before that ended after the day began.
+It is still one query with the same columns and the same limit, and it looks back at most two
+maximum shift lengths (`TestListEntriesForDayAccessShape`). On the first day of the week, and
+only then, it also reads last week's schedule, because Sunday's evening shift is filed there.
+SQLite, 40 punches, three runs each, busy machine.
+
+| Benchmark | ns/op before | ns/op after | Bytes/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `ListEntriesForDay` | 172,583–187,010 | 178,234–226,653 | 45.2 → 45.7 KB | 1,059 → 1,067 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench 'ListEntriesForDay' -benchmem -count=3
+```
+
+## Delivery with its own hours on closed dates, 2026-12-25
+
+A quote for a venue with its own delivery hours now reads whether that date is marked closed: one
+more query for one row on the unique (venue, date) index
+(`TestValidateDeliveryWindow_OwnHoursReadOneDate`). SQLite, three runs each, busy machine.
+
+| Benchmark | ns/op before | ns/op after | Bytes/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `QuoteDeliverySQLite/address only` | 108,049–116,171 | 140,985–152,833 | 84.7 → 92.9 KB | 768 → 875 |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'QuoteDeliverySQLite/address' -benchmem -count=3
+```
+
+## Guest limits for a full restaurant, 2026-12-25
+
+Price quotes and orders now have a budget per table next to the one per address, and share the
+count of unknown table codes with the reads. They cost what a table read already cost
+(in-process counters, no query). "Before" is the plain limit per address that quotes and orders
+had. Three runs, busy machine.
+
+| Benchmark | ns/op | Bytes/op | allocs/op |
+|---|---:|---:|---:|
+| `GuestTableReadLimit/before_per_ip` (before) | 652–863 | 160–176 | 2 |
+| `GuestTableReadLimit/orders_and_quotes` (after) | 847–1,183 | 309–312 | 3 |
+
+The invoice check on the guest's paid screen reads one more column, `mode`, while there is no
+invoice (`TestGetGuestFiscalReceiptSaysWhenTheVenueHasNoInvoicing` pins it). In return a venue
+without invoicing is asked once per paid bill and phone instead of 12 times. SQLite, three runs.
+
+| Benchmark | ns/op | Bytes/op | allocs/op |
+|---|---:|---:|---:|
+| `GuestFiscalReceiptWaiting` (before) | 105,734–117,115 | 56.8 KB | 618 |
+| `GuestFiscalReceiptWaiting` (after) | 122,957–224,829 | 61.9 KB | 687 |
+
+```bash
+cd backend
+go test ./internal/middleware -run '^$' -bench 'GuestTableReadLimit' -benchmem -count=3
+go test ./internal/server -run '^$' -bench 'GuestFiscalReceiptWaiting' -benchmem -count=3
+```

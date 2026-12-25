@@ -109,6 +109,54 @@ describe("useGuestBillSync", () => {
     expect(getOpenBillByTableCode).not.toHaveBeenCalled();
   });
 
+  it("reads less while the stream works, not at all in a pocket, and catches up on a look", async () => {
+    let visibility: DocumentVisibilityState = "visible";
+    const spy = jest
+      .spyOn(document, "visibilityState", "get")
+      .mockImplementation(() => visibility);
+    const read = getOpenBillByTableCode as jest.Mock;
+    read.mockResolvedValue({ bill: { id: 1 }, items: [] });
+    renderHook(() =>
+      useGuestBillSync({ tableCode: "T1", hasActiveBill: true, onActiveBillChange: jest.fn() }),
+    );
+    const pass = (ms: number) =>
+      act(async () => {
+        jest.advanceTimersByTime(ms);
+      });
+    const show = (next: DocumentVisibilityState) =>
+      act(async () => {
+        visibility = next;
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+    await pass(15_000);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    act(() => MockEventSource.latest.emit("connected", {}));
+    await pass(59_000);
+    expect(read).toHaveBeenCalledTimes(1);
+    await pass(1_000);
+    expect(read).toHaveBeenCalledTimes(2);
+
+    await show("hidden");
+    await show("visible");
+    expect(read).toHaveBeenCalledTimes(2);
+    await show("hidden");
+    await pass(300_000);
+    expect(read).toHaveBeenCalledTimes(2);
+    await show("visible");
+    expect(read).toHaveBeenCalledTimes(3);
+
+    // The stream drops and comes back in the pocket: the missed read is kept.
+    await show("hidden");
+    await pass(60_000);
+    act(() => MockEventSource.latest.onerror?.());
+    act(() => MockEventSource.latest.emit("connected", {}));
+    expect(read).toHaveBeenCalledTimes(4);
+    await show("visible");
+    expect(read).toHaveBeenCalledTimes(5);
+    spy.mockRestore();
+  });
+
   it("jitters the park window between 30 and 120 seconds", () => {
     expect(streamBackoffDelay(() => 0)).toBe(STREAM_BACKOFF_MIN_MS);
     expect(streamBackoffDelay(() => 0.999999)).toBeLessThan(STREAM_BACKOFF_MAX_MS);

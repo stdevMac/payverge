@@ -311,6 +311,12 @@ export const formatTimeSlot = (
   });
 };
 
+/** The venue date a time falls on: after midnight it is the day after the service began. */
+const slotDateKey = (time: string, timeZone?: string) =>
+  timeZone
+    ? businessDateKey(time, timeZone)
+    : localDateKey(new Date(time));
+
 export default function GuestReservationForm({
   customUrl,
   businessName,
@@ -654,7 +660,11 @@ export default function GuestReservationForm({
 
     return visibleSlots.reduce(
       (groups, slot) => {
-        const key = getServicePeriod(slot.time, timezone);
+        // A time after midnight ends this evening's service, not an early day.
+        const key =
+          slotDateKey(slot.time, timezone) > selectedDate
+            ? "Late"
+            : getServicePeriod(slot.time, timezone);
         groups[key] = groups[key] || [];
         groups[key].push(slot);
         return groups;
@@ -664,6 +674,7 @@ export default function GuestReservationForm({
   }, [
     availableSlots,
     getSlotState,
+    selectedDate,
     showUnavailableSlots,
     timezone,
   ]);
@@ -678,6 +689,15 @@ export default function GuestReservationForm({
         },
       )
     : reservationT("pickADate");
+  // The date of the chosen time itself, as the confirmation email gives it.
+  const bookedDateLabel = selectedTime
+    ? new Date(selectedTime).toLocaleDateString(currentLanguage || [], {
+        weekday: "long",
+        month: "short",
+        day: "numeric",
+        ...(timezone ? { timeZone: timezone } : {}),
+      })
+    : selectedDateLabel;
 
   // Guest locale for month/hour names; venue timezone for wall-clock so the
   // approval deadline matches restaurant time (not the guest device TZ).
@@ -1119,6 +1139,22 @@ export default function GuestReservationForm({
                                       currentLanguage,
                                     )}
                                   </span>
+                                  {slotDateKey(slot.time, timezone) >
+                                  selectedDate ? (
+                                    <span className="mt-0.5 block text-xs">
+                                      {new Date(slot.time).toLocaleDateString(
+                                        currentLanguage || [],
+                                        {
+                                          weekday: "short",
+                                          day: "numeric",
+                                          month: "short",
+                                          ...(timezone
+                                            ? { timeZone: timezone }
+                                            : {}),
+                                        },
+                                      )}
+                                    </span>
+                                  ) : null}
                                   {/* A free time needs no words, the others do. */}
                                   {slotState === "open" ? null : (
                                     <span className="mt-1 block text-xs">
@@ -1248,7 +1284,7 @@ export default function GuestReservationForm({
                   <div className="space-y-2 text-sm text-gray-700">
                     <p>
                       <strong>{reservationT("summaryDate")}</strong>{" "}
-                      {selectedDateLabel}
+                      {bookedDateLabel}
                     </p>
                     <p>
                       <strong>{reservationT("summaryTime")}</strong>{" "}
@@ -1439,7 +1475,7 @@ export default function GuestReservationForm({
                       </p>
                       <p>
                         • {modalT("date", fallbackCopy.modalDate)}:{" "}
-                        {selectedDateLabel}
+                        {bookedDateLabel}
                       </p>
                       <p>
                         • {modalT("time", fallbackCopy.modalTime)}:{" "}

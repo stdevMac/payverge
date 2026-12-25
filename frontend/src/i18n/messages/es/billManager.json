@@ -164,6 +164,7 @@
       "submit": "Marcar como recibido",
       "cashReceived": "Efectivo recibido",
       "change": "Vuelto: {amount}",
+      "changeAfterTip": "Si la propina sale del vuelto: {amount}",
       "stillToPay": "Falta pagar: {amount}",
       "quickAmounts": "Montos rápidos"
     },
@@ -182,6 +183,10 @@
       "cashSessionLookupFailed": "No se pudo comprobar la caja. Inténtalo de nuevo.",
       "openDrawerFailed": "No se pudo abrir la caja. Prueba la pestaña Caja registradora.",
       "requestExpired": "Esta solicitud de pago venció y no se puede confirmar."
+    },
+    "waitingOrders": {
+      "one": "1 pedido espera aprobación y todavía no está en esta cuenta. Hay que aprobarlo o cancelarlo antes del último pago.",
+      "other": "{count} pedidos esperan aprobación y todavía no están en esta cuenta. Hay que aprobarlos o cancelarlos antes del último pago."
     },
     "heldShares": {
       "held": "Hay clientes que reservaron partes de esta cuenta en su teléfono, por eso este monto no está libre.",
@@ -229,8 +234,8 @@
     "cancelOrderConfirm": "Sí, cancelar pedido",
     "cancelOrderCancel": "Mantener pedido",
     "cancelOrderReasonLabel": "Motivo de cancelación",
-    "cancelOrderReasonPlaceholder": "Nota opcional para el personal, cocina o registro del servicio",
-    "cancelOrderReasonHint": "Este motivo se guardará en el pedido y se mostrará en el historial de la cuenta."
+    "cancelOrderReasonPlaceholder": "Opcional. El cliente ve este motivo",
+    "cancelOrderReasonHint": "El cliente ve este motivo en su teléfono. También se guarda en el historial de la cuenta."
   },
   "display": {
     "title": "Pantalla de cuentas",

@@ -115,6 +115,8 @@ func TestListEntriesForDayAccessShape(t *testing.T) {
 	mkOpen(33, day.Add(14*time.Hour))
 	// Closed punch from YESTERDAY — excluded (not open, clocked in before window).
 	mkClosed(44, day.Add(-20*time.Hour), day.Add(-14*time.Hour))
+	// Closed punch from last night that ended today — kept.
+	mkClosed(55, day.Add(-6*time.Hour), day.Add(2*time.Hour))
 
 	cap.mu.Lock()
 	cap.sqls = nil
@@ -122,7 +124,7 @@ func TestListEntriesForDayAccessShape(t *testing.T) {
 
 	entries, err := d.ListEntriesForDay(1, dayStart, dayEnd)
 	require.NoError(t, err)
-	require.Len(t, entries, 3, "two open (incl. overnight) + one clocked-in-today closed")
+	require.Len(t, entries, 4, "two open (incl. overnight), one clocked-in-today closed, one that ended today")
 	for _, e := range entries {
 		require.NotEqual(t, uint(44), e.StaffID, "a prior-day closed punch must be excluded")
 	}

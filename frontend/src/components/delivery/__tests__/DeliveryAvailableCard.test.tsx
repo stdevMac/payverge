@@ -436,6 +436,38 @@ describe("DeliveryAvailableCard", () => {
     }
   });
 
+  it.each([
+    // Venue time in Buenos Aires, with 1 January marked closed.
+    ["2027-01-01T19:00", true],
+    ["2027-01-01T00:30", false], // the night of 31 December
+    ["2027-01-02T00:30", true], // the night of 1 January
+    ["2027-01-02T19:00", false],
+  ])("follows dates marked closed: %s", (wall, closed) => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(`${wall}:00-03:00`));
+    try {
+      render(
+        <DeliveryAvailableCard
+          businessId={1}
+          businessName="Test Restaurant"
+          timezone="America/Argentina/Buenos_Aires"
+          operatingExceptions={[
+            { exception_date: "2027-01-01", is_closed: true },
+            { exception_date: "2027-01-02", is_closed: false },
+          ]}
+          deliverySettings={makeSettings({
+            delivery_hours_same_as_business: false,
+            delivery_start_time: "18:00",
+            delivery_end_time: "02:00",
+          })}
+        />,
+      );
+      expect(!!screen.queryByTestId("outside-hours-notice")).toBe(closed);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("falls back to the device clock for an unknown timezone name", () => {
     render(
       <DeliveryAvailableCard

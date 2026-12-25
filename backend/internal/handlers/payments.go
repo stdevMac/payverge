@@ -27,6 +27,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/fiscal"
 	"github.com/stdevmac/payverge/backend/internal/logger"
 	"github.com/stdevmac/payverge/backend/internal/metrics"
+	"github.com/stdevmac/payverge/backend/internal/middleware"
 	"github.com/stdevmac/payverge/backend/internal/server"
 	"github.com/stdevmac/payverge/backend/internal/services"
 	"github.com/stdevmac/payverge/backend/internal/services/cashregister"
@@ -1353,6 +1354,9 @@ func guestAlternativePaymentViews(rows []database.AlternativePayment) []guestAlt
 func (h *PaymentHandler) GetBillAlternativePayments(c *gin.Context) {
 	bill, err := h.resolveBillPaymentSummary(c, "")
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			middleware.MarkUnknownGuestCode(c)
+		}
 		if errors.Is(err, errInvalidBillIdentifier) {
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid bill ID")
 			return

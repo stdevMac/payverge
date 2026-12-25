@@ -345,11 +345,13 @@ docker compose up -d
 
 Anything written to the database after the upgrade is lost in a rollback.
 
-These steps keep the newer deploy files, which is fine. To go back to the old
-files too, run `bash install.sh --version OLD` last: `.env` already names that
+These steps keep the newer deploy files. To get the files that match the old
+version, run `bash install.sh --version OLD` last: `.env` already names that
 version, so it is not a downgrade any more. Without the restore, the installer
 refuses an older `--version` before it changes anything. `--allow-downgrade`
 overrides that, for a release you know can run on the current database.
+[Rolling back](../docs/self-hosting/upgrades.md#rolling-back) says when that is
+the case.
 
 ### Verifying images
 
@@ -416,6 +418,10 @@ Weekly and monthly sets are hard links to a daily set, so they use no extra
 disk space until the daily set is pruned. Change the retention with
 `BACKUP_KEEP_DAILY`, `BACKUP_KEEP_WEEKLY` and `BACKUP_KEEP_MONTHLY`, and the
 location with `BACKUP_DIR`.
+
+A backup does not start when the disk has less free space than the newest daily
+set, plus 10% and 100 MB. It stops with an error, the `backup` service turns unhealthy,
+and no old set is deleted to make room.
 
 The job also takes a set as soon as it starts with an empty `backups/daily`, or
 when `BACKUP_TIME` passed while the server was off. A server that is switched
@@ -724,7 +730,7 @@ refuse to click through the local-CA certificate warning.
 
 ### Rate limiting
 
-The backend limits API requests per client address, 1200 a minute by default.
+The backend limits API requests per client address, 1800 a minute by default.
 Guests and staff on the restaurant's Wi-Fi share one address; if they are
 refused during a busy service, raise `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` in
 `.env`. Caddy here is the stock

@@ -264,3 +264,42 @@ func TestRemoveStaff_BumpsAuthzVersionViaChokepoint(t *testing.T) {
 	require.NoError(t, db.First(&persisted, sess.ID).Error)
 	assert.True(t, persisted.Revoked)
 }
+
+// A database failure says nothing about the session: 503, not 401 or 404. A
+// person or venue that is really gone keeps its answer.
+func TestAuthLookupsAnswer503WhenTheDatabaseFails(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := setupAuthzRevocationTestDB(t)
+	run := func(call func(c *gin.Context)) int {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		call(c)
+		require.True(t, c.IsAborted())
+		return w.Code
+	}
+	staff := func(c *gin.Context) {
+		_, ok := hydrateLiveStaffContext(c, map[string]interface{}{"staff_id": float64(99), "authz_version": float64(1)})
+		require.False(t, ok)
+	}
+	customer := func(c *gin.Context) {
+		_, ok := hydrateLiveCustomerContext(c, map[string]interface{}{"customer_id": float64(99)})
+		require.False(t, ok)
+	}
+	business := func(c *gin.Context) {
+		_, err := database.GetBusinessAuthScopeByIdOrBusinessId("99")
+		require.Error(t, err)
+		respondBusinessLookupFailed(c, err)
+	}
+	require.NoError(t, db.AutoMigrate(&database.Customer{}))
+	require.Equal(t, http.StatusUnauthorized, run(staff))
+	require.Equal(t, http.StatusUnauthorized, run(customer))
+	require.Equal(t, http.StatusNotFound, run(business))
+
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	require.NoError(t, sqlDB.Close())
+	require.Equal(t, http.StatusServiceUnavailable, run(staff))
+	require.Equal(t, http.StatusServiceUnavailable, run(customer))
+	require.Equal(t, http.StatusServiceUnavailable, run(business))
+}

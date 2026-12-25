@@ -45,7 +45,9 @@ import { ensureReservationClaim } from "./reservations/ensureReservationClaim";
 import {
   businessApi,
   getBusiness,
+  getBusinessOperatingExceptions,
   getBusinessOperatingHours,
+  type BusinessOperatingException,
   type BusinessOperatingHours,
   Table as TableType,
 } from "@/api/business";
@@ -404,6 +406,9 @@ export default function ReservationManager({
   const upcomingKpiRequestIdRef = useRef(0);
   const [tables, setTables] = useState<TableType[]>([]);
   // Business operating hours (for L1-17 default create slot clamp).
+  const [specialDates, setSpecialDates] = useState<
+    BusinessOperatingException[]
+  >([]);
   const [operatingHours, setOperatingHours] = useState<
     BusinessOperatingHours[]
   >([]);
@@ -1022,13 +1027,26 @@ export default function ReservationManager({
     }
   }, [businessId, canReadHours]);
 
+  // Only the suggested time needs these; the server checks every booking.
+  const loadSpecialDates = useCallback(async () => {
+    if (!canReadHours) return;
+    try {
+      const rows = await getBusinessOperatingExceptions(businessId);
+      setSpecialDates(Array.isArray(rows) ? rows : []);
+    } catch {
+      setSpecialDates([]);
+    }
+  }, [businessId, canReadHours]);
+
   useEffect(() => {
     if (!accessLoading && hasAccess && reservationsEnabled) {
+      void loadSpecialDates();
       loadTables().catch((err) => console.error("loadTables failed:", err));
     }
   }, [
     reservationsEnabled,
     loadTables,
+    loadSpecialDates,
     accessLoading,
     hasAccess,
     reservationsLoading,
@@ -1800,10 +1818,10 @@ export default function ReservationManager({
       reservationSettings?.min_advance_minutes ?? 30,
       reservationSettings?.slot_interval_minutes ?? 30,
       tz,
-      operatingWindowResolver(operatingHours),
+      operatingWindowResolver(operatingHours, specialDates),
       { serviceMinutes: duration + buffer },
     );
-  }, [businessTimezone, operatingHours, reservationSettings]);
+  }, [businessTimezone, operatingHours, specialDates, reservationSettings]);
 
   const resetForm = () => {
     setTimeEntryMode("business");

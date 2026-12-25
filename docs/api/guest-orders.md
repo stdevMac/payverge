@@ -14,8 +14,11 @@ for these endpoints.
 | `POST` | `/api/v1/guest/table/{code}/order` | Creates the order. Requires `X-Request-Id`. |
 | `POST` | `/api/v1/guest/table/{code}/orders/{orderId}/cancel` | Cancels a guest order while it is still pending. |
 
-All three share a per-IP limit of 120 requests per minute. Operators can change
-it with `GUEST_ORDER_RATE_LIMIT_REQUESTS_PER_MINUTE`.
+Orders and cancellations share a limit of 240 requests per minute per client IP,
+together with waiter calls and payments; one table may use half of it. Operators
+can change it with `GUEST_ORDER_RATE_LIMIT_REQUESTS_PER_MINUTE`. Quotes have
+their own limits: 300 per minute per client IP and 120 per table. A refused
+request gets a `429` with `retry_after` in seconds.
 
 ## Create an order
 

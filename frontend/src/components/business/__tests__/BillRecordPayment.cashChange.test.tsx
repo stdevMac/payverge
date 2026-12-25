@@ -56,12 +56,14 @@ function renderPayment(
   remaining = 32.5,
   currency = "USD",
   billStatus: React.ComponentProps<typeof BillRecordPayment>["billStatus"] = "open",
+  waitingOrders?: number,
 ) {
   render(
     <BillRecordPayment
       billId={5}
       billNumber="B-5"
       billStatus={billStatus}
+      waitingOrders={waitingOrders}
       currency={currency}
       remainingAmount={remaining}
       onPaymentRecorded={jest.fn()}
@@ -91,6 +93,52 @@ beforeEach(() => {
   mockMarkPayment.mockResolvedValue({ success: true });
   mockGetCurrent.mockResolvedValue({ session: { status: "open" } });
   mockOpenSession.mockResolvedValue({ id: 9, status: "open" });
+});
+
+it("shows the change with and without the tip, and sends the same amounts", async () => {
+  renderPayment(80);
+  await openForm();
+  typeCash("100");
+  expect(
+    screen.queryByTestId("record-payment-change-after-tip"),
+  ).not.toBeInTheDocument();
+  const tip = screen.getByLabelText("Tip (optional)");
+  fireEvent.change(tip, { target: { value: "30" } });
+  expect(
+    screen.getByTestId("record-payment-change-after-tip"),
+  ).toHaveTextContent("If the tip comes out of it: $0.00");
+  fireEvent.change(tip, { target: { value: "5" } });
+  expect(screen.getByTestId("record-payment-change")).toHaveTextContent(
+    "Change: $20.00If the tip comes out of it: $15.00",
+  );
+  fireEvent.click(submit());
+  expect(
+    await screen.findByTestId("record-payment-settled-change"),
+  ).toHaveTextContent("If the tip comes out of it: $15.00");
+  expect(mockMarkPayment).toHaveBeenCalledWith(
+    undefined,
+    "80.00",
+    PaymentMethod.CASH,
+    undefined,
+    expect.objectContaining({ tipAmount: "5.00" }),
+  );
+});
+
+it("warns that orders wait for approval and are not on the bill", async () => {
+  renderPayment(40, "USD", "open", 2);
+  expect(screen.getByTestId("record-payment-waiting-orders")).toHaveTextContent(
+    /^2 orders are waiting for approval and are not on this bill yet/,
+  );
+  await openForm();
+  expect(screen.getAllByTestId("record-payment-waiting-orders")).toHaveLength(2);
+});
+
+it("does not talk about waiting orders on a paid bill or without any", () => {
+  renderPayment(40);
+  renderPayment(0, "USD", "paid", 1);
+  expect(
+    screen.queryByTestId("record-payment-waiting-orders"),
+  ).not.toBeInTheDocument();
 });
 
 it.each([

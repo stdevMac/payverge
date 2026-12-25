@@ -50,8 +50,8 @@ var retiredModels = map[string]string{
 	"google/gemini-2.5-flash-lite": DefaultGuardrailModel,
 }
 
-// RetiredModelWarnings names each configured primary model that OpenRouter can
-// no longer route for us. The setting is the owner's, so it is reported and
+// RetiredModelWarnings names each configured model, primary or fallback, that
+// OpenRouter can no longer route for us. The setting is the owner's, so it is reported and
 // never changed.
 func RetiredModelWarnings(cfg ModelConfig) []string {
 	var out []string
@@ -64,6 +64,22 @@ func RetiredModelWarnings(cfg ModelConfig) []string {
 	} {
 		if replacement, ok := retiredModels[m.model]; ok {
 			out = append(out, fmt.Sprintf("%s=%s is no longer available on OpenRouter with zero data retention, so its AI calls fail; remove the line from .env to use the default, or set %s=%s", m.key, m.model, m.key, replacement))
+		}
+	}
+	for _, list := range []struct {
+		key    string
+		models []string
+	}{
+		{"OPENROUTER_CHAT_FALLBACKS", cfg.ChatFallbacks},
+		{"OPENROUTER_MENU_FALLBACKS", cfg.MenuFallbacks},
+		{"OPENROUTER_IMAGE_FALLBACKS", cfg.ImageFallbacks},
+		{"OPENROUTER_DIRECTOR_FALLBACKS", cfg.DirectorFallbacks},
+		{"OPENROUTER_GUARDRAIL_FALLBACKS", cfg.GuardrailFallbacks},
+	} {
+		for _, model := range list.models {
+			if replacement, ok := retiredModels[model]; ok {
+				out = append(out, fmt.Sprintf("%s lists %s, which is no longer available on OpenRouter with zero data retention, so it cannot step in when the main model fails; remove it from the list, or put %s in its place", list.key, model, replacement))
+			}
 		}
 	}
 	return out

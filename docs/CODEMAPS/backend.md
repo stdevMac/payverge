@@ -42,7 +42,7 @@ gin.Recovery
   → SecurityHeaders (HSTS/CSP/XFO/Referrer/Permissions)
   → InputValidation (blocks NoSQL injection, path traversal)
   → JSONSizeLimit(10MB)
-  → RateLimit (1200/min; 10/min on /auth, 5/min public forms)
+  → RateLimit (1800/min; 10/min on /auth, 5/min public forms)
   → PrometheusMiddleware
   → [route-group auth middleware]
   → [RBAC: RoleBasedAccessMiddleware("permission:key")]

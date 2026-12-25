@@ -374,7 +374,7 @@ All routes are wired in `backend/cmd/app/main.go`. The API is organized under `/
 4. `middleware.SecurityHeaders()` — HSTS, CSP, X-Frame-Options, etc.
 5. `middleware.InputValidation()` — prevents NoSQL injection, path traversal
 6. `middleware.JSONSizeLimit(10MB)`
-7. `rateLimiter.RateLimit()` — 1200 req/min per IP in every mode (`GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE`)
+7. `rateLimiter.RateLimit()` — 1800 req/min per IP in every mode (`GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE`)
 8. `PrometheusMiddleware()` — request metrics
 
 **Auth middleware variants**:
@@ -527,7 +527,7 @@ npx jest --watchman=false --runInBand
 - File uploads: `MaxMultipartMemory = 100MiB`
 
 ### Rate Limiting
-- General: 1200 req/min per IP in every mode (`GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE`)
+- General: 1800 req/min per IP in every mode (`GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE`)
 - Auth endpoints: 10 req/min, burst 3
 - Staff sign-in: 30 req/min, burst 10 (`STAFF_AUTH_RATE_LIMIT_*`)
 - Public forms (email unsubscribe): 5 req/min, burst 2

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback, useMemo, useRef, memo } from "react";
+import React, { useState, useCallback, useEffect, useMemo, useRef, memo } from "react";
 import NextImage from "next/image";
 import { canOptimizeImageSrc } from "@/config/imageOrigins";
 import { Button, Chip, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Textarea, useDisclosure } from "@nextui-org/react";
@@ -58,6 +58,13 @@ import { missingRequiredOptions } from "@/lib/requiredOptions";
 // Dim the picture, not the card: fading the text drops it below 4.5:1.
 const UNAVAILABLE_MEDIA_CLASS = "opacity-60";
 
+/** A dish the guest asked for elsewhere and still has to choose options of. */
+export interface DishToOpen {
+  item: MenuItem;
+  quantity: number;
+  note?: string;
+}
+
 interface GuestMenuViewsProps {
   categories: MenuCategory[];
   business: Business;
@@ -89,6 +96,10 @@ interface GuestMenuViewsProps {
    *  Clear action. */
   onClearFilters?: () => void;
   itemOrderability?: Record<string, Orderability>;
+  /** Opens this dish with its quantity and note filled in. */
+  dishToOpen?: DishToOpen | null;
+  /** The dish dialog closed, with or without adding. */
+  onDishClosed?: () => void;
 }
 
 type DisplayMenuItem = MenuItem & {
@@ -114,6 +125,8 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
   hasActiveFilters = false,
   onClearFilters,
   itemOrderability = {},
+  dishToOpen = null,
+  onDishClosed,
 }) => {
   const { t, currentLanguage } = useGuestTranslation();
   const moneyLocale = normalizeGuestLocale(currentLanguage);
@@ -293,6 +306,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
   const handleItemModalClose = () => {
     resetModalState();
     onItemModalClose();
+    onDishClosed?.();
   };
   // Back closes the dish instead of leaving the menu under it.
   useBackToClose(isItemModalOpen, handleItemModalClose);
@@ -379,6 +393,19 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
   };
 
 
+  useEffect(() => {
+    if (!dishToOpen) return;
+    const item: DisplayMenuItem =
+      categories
+        .flatMap((category) => category.items)
+        .find(({ id }) => id === dishToOpen.item.id) ?? dishToOpen.item;
+    handleItemClick(item);
+    setItemQuantity(getItemStateKey(item), dishToOpen.quantity);
+    setKitchenNote(dishToOpen.note ?? "");
+    // Once per request: a menu refresh must not undo what the guest changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dishToOpen]);
+
   const handleAddToCart = (item: DisplayMenuItem, quantity?: number) => {
     const itemKey = getItemStateKey(item);
     const finalQuantity = quantity || getItemQuantity(itemKey);
@@ -439,8 +466,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
     setAnimatingItems((prev) => new Set(Array.from(prev).concat([itemKey])));
     setAddedItems((prev) => new Set(Array.from(prev).concat([itemKey])));
 
-    resetModalState();
-    onItemModalClose();
+    handleItemModalClose();
 
     setTimeout(() => {
       setAnimatingItems((prev) => {

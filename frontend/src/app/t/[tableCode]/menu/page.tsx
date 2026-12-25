@@ -117,6 +117,8 @@ import {
 } from "@/components/guest/pendingCartIntent";
 import { getRouteParam } from "@/utils/nextRouteParams";
 import { formatEntityName, guestTableName } from "@/lib/tableLabel";
+import type { AiWaiterCartActionOutcome } from "@/components/guest/AiWaiter";
+import type { DishToOpen } from "@/components/guest/GuestMenuViews";
 import { requiredOptionsNotInCart } from "@/lib/requiredOptions";
 import {
   isBusinessClosedFromOrderability,
@@ -1301,8 +1303,7 @@ function GuestMenuPageContent() {
         return false;
       }
 
-      // The menu opens such a dish first; the assistant and dishes brought from
-      // another page cannot choose for the guest.
+      // The menu and addFromElsewhere open such a dish before it gets here.
       const notChosen = metadata?.bundleId
         ? []
         : requiredOptionsNotInCart(
@@ -1455,20 +1456,82 @@ function GuestMenuPageContent() {
     ],
   );
 
+  // A dish asked for in the chat or on another page. One with required options
+  // opens instead, because nobody else can choose for the guest.
+  const [dishToOpen, setDishToOpen] = useState<DishToOpen | null>(null);
+  const closeDishToOpen = useCallback(() => setDishToOpen(null), []);
+  const addFromElsewhere = useCallback(
+    (
+      itemName: string,
+      price: number,
+      quantity: number,
+      notes: string | undefined,
+      metadata: {
+        itemType: "menu_item" | "bundle";
+        menuItemId?: string;
+        bundleId?: number;
+      },
+    ): AiWaiterCartActionOutcome => {
+      const id =
+        metadata.itemType === "menu_item" ? metadata.menuItemId : undefined;
+      const item = id
+        ? effectiveCategories
+            .flatMap((category) => category.items ?? [])
+            .find((dish) => dish.id === id)
+        : undefined;
+      const required = requiredOptionsNotInCart(item?.options, undefined);
+      if (
+        item &&
+        id &&
+        required.length > 0 &&
+        isOrderingEnabled &&
+        menuItemLookup.byId.get(id)?.isAvailable !== false &&
+        itemOrderability[id]?.orderable !== false
+      ) {
+        // The first one asked for stays open.
+        setDishToOpen(
+          (open) =>
+            open ?? {
+              item,
+              quantity: Math.min(quantity, GUEST_ORDER_QUANTITY_CAP),
+              note: notes,
+            },
+        );
+        return {
+          needsChoice: `${itemName}. ${t("menu.chooseRequired", { options: required.join(", ") })}`,
+        };
+      }
+      return addToCart(itemName, price, quantity, notes, undefined, metadata)
+        ? "applied"
+        : "rejected";
+    },
+    [
+      addToCart,
+      effectiveCategories,
+      isOrderingEnabled,
+      itemOrderability,
+      menuItemLookup,
+      t,
+    ],
+  );
+
   const applyPendingCartTarget = useCallback(
-    (target: PendingCartTarget, intent: PendingCartIntent): boolean => {
-      return addToCart(
+    (
+      target: PendingCartTarget,
+      intent: PendingCartIntent,
+    ): boolean | "choosing" => {
+      const outcome = addFromElsewhere(
         target.itemName,
         target.price,
         intent.quantity,
         intent.notes,
-        undefined,
         target.itemType === "bundle"
           ? { itemType: "bundle", bundleId: target.bundleId }
           : { itemType: "menu_item", menuItemId: target.menuItemId },
       );
+      return typeof outcome === "object" ? "choosing" : outcome === "applied";
     },
-    [addToCart],
+    [addFromElsewhere],
   );
 
   const undoPendingCartTarget = useCallback(
@@ -1807,6 +1870,7 @@ function GuestMenuPageContent() {
     if (!quoteError) return "";
     const info = guestOrderErrorInfo(quoteError);
     if (info.isNetwork) return t("errors.networkErrorDescription");
+    if (info.status === 429) return t("errors.billBusyTitle");
     if (info.code === "option_required") {
       return orderErrorOptionRequiredMessage();
     }
@@ -2792,6 +2856,8 @@ function GuestMenuPageContent() {
           viewMode={viewMode}
           activeCategory={activeCategory}
           onAddToCart={addToCart}
+          dishToOpen={dishToOpen}
+          onDishClosed={closeDishToOpen}
           itemOrderability={itemOrderability}
           onItemClick={(_item: MenuItem) => {
             // Handle item click - could open a modal or navigate to item details
@@ -2954,13 +3020,11 @@ function GuestMenuPageContent() {
             tableCode={tableCode}
             isOrderingEnabled={isOrderingEnabled}
             onAddToCart={(itemName, price, quantity, notes, metadata) =>
-              addToCart(itemName, price, quantity, notes, undefined, {
+              addFromElsewhere(itemName, price, quantity, notes, {
                 itemType: metadata?.itemType || "menu_item",
                 menuItemId: metadata?.menuItemId,
                 bundleId: metadata?.bundleId,
               })
-                ? "applied"
-                : "rejected"
             }
             hasActiveBill={!!currentBill}
             billItems={

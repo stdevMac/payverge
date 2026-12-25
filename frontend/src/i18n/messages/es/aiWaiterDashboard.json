@@ -18,10 +18,10 @@
     "priority": "Prioridad"
   },
   "businessPageRedirect": {
-    "title": "Activar Página de Negocio",
-    "description": "El Camarero IA ya está activo en el chat por QR y en mesa. Para ofrecerlo también en tu Página de Negocio, primero debes activarla. ¿Ir a la configuración ahora?",
+    "title": "Activar tu página pública",
+    "description": "El Camarero IA ya está activo en el chat por QR y en mesa. Para ofrecerlo también en tu página pública, primero debes activarla. ¿Abrir Página del local ahora?",
     "cancel": "Ahora no",
-    "confirm": "Abrir configuración"
+    "confirm": "Abrir Página del local"
   },
   "tabs": {
     "overview": "Resumen y Configuración",
@@ -187,9 +187,9 @@
   "visibility": {
     "title": "Visibilidad de Canales",
     "subtitle": "Elige dónde está activo el Camarero IA.",
-    "publicBusinessPage": "Página de Negocio Pública",
+    "publicBusinessPage": "Página pública",
     "publicBusinessPageDesc": "Activa el Conserje IA en tu página de aterrizaje pública",
-    "businessPageDisabled": "La página de negocio está deshabilitada. Actívala en la configuración de Diseño para usar esta función.",
+    "businessPageDisabled": "Tu página pública está apagada. Actívala en Página del local para usar esta función.",
     "enableAIWaiterFirst": "Activa el Camarero IA para configurar la visibilidad de canales."
   },
   "whatsapp": {

@@ -153,7 +153,7 @@
     "noReservationsHelp": "Las reservas desde tu página pública aparecen acá. Compartí tu QR o página de negocio para empezar a llenar mesas.",
     "confirmCancelMessage": "¿Estás seguro de que querés cancelar esta reserva?",
     "disabled": {
-      "contactOwner": "Las reservas no están habilitadas para este negocio. Pedile al propietario o gerente que las active en Configuración."
+      "contactOwner": "Las reservas no están habilitadas para este negocio. Pedile al propietario o gerente que las active en esta pestaña."
     },
     "settings": {
       "description": "Configurá cómo funcionan las reservas para tu negocio",

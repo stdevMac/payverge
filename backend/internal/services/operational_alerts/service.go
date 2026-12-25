@@ -543,6 +543,11 @@ func (s *Service) UpdateSettings(ctx context.Context, businessID uint, next data
 	if err != nil {
 		return nil, err
 	}
+	// A dashboard tab from before order_ready_to_serve existed leaves it out.
+	// Keep what is stored, or the next read would turn it back on.
+	if next.EventSettings.OrderReadyToServe.Priority == "" {
+		next.EventSettings.OrderReadyToServe = current.EventSettings.OrderReadyToServe
+	}
 	updates := map[string]any{
 		"enabled":                       next.Enabled,
 		"browser_notifications_enabled": next.BrowserNotificationsEnabled,
@@ -757,6 +762,23 @@ func (s *Service) CreatePaymentRefundReviewAlert(ctx context.Context, bill datab
 		metadata["reason"] = "provider_change_recorded"
 		title = "Provider refund or dispute recorded"
 		body = fmt.Sprintf("A refund or dispute at the payment provider changed a payment on bill #%s. The bill is already up to date, so do not refund it again. If the bill was invoiced, check whether it needs a credit note.", bill.BillNumber)
+	} else if refunded, late := metadata["auto_refunded"].(bool); late {
+		// An online payment the bill could not take, such as one that arrives
+		// after staff took the whole balance. Nothing partial happened.
+		if refunded {
+			// Nothing to do for staff, so it must not take the place of an open
+			// alert about other money, such as a refund that failed.
+			if other, err := s.otherRefundReviewOpen(ctx, bill.BusinessID, resourceID, metadata["provider_payment_id"]); err != nil || other {
+				return err
+			}
+			metadata["reason"] = "late_payment_refunded"
+			title = "Late online payment refunded"
+			body = fmt.Sprintf("An online payment could not be added to bill #%s, for example because the bill was already paid. The guest was refunded automatically, so do not refund it again.", bill.BillNumber)
+		} else {
+			metadata["reason"] = "late_payment_refund_failed"
+			title = "Refund a late online payment"
+			body = fmt.Sprintf("An online payment could not be added to bill #%s, for example because the bill was already paid, and the automatic refund failed. Check the payment in the provider's dashboard and refund it there if it is not refunded yet.", bill.BillNumber)
+		}
 	}
 	_, err := s.UpsertAlert(ctx, UpsertAlertInput{
 		BusinessID:   bill.BusinessID,
@@ -769,6 +791,21 @@ func (s *Service) CreatePaymentRefundReviewAlert(ctx context.Context, bill datab
 		Metadata:     metadata,
 	})
 	return err
+}
+
+// otherRefundReviewOpen reports whether staff still have a refund review open on
+// this resource that is about another provider payment.
+func (s *Service) otherRefundReviewOpen(ctx context.Context, businessID, resourceID uint, providerPaymentID any) (bool, error) {
+	var open []database.OperationalAlert
+	if err := s.db.WithContext(ctx).Select("id", "metadata").
+		Where("business_id = ? AND alert_type = ? AND resource_type = ? AND resource_id = ? AND status IN ?",
+			businessID, database.OperationalAlertTypePaymentRefundReview,
+			database.OperationalAlertResourceTypePayment, resourceID,
+			[]database.OperationalAlertStatus{database.OperationalAlertStatusOpen, database.OperationalAlertStatusClaimed}).
+		Limit(1).Find(&open).Error; err != nil {
+		return false, err
+	}
+	return len(open) == 1 && decodeAlertMetadata(open[0].Metadata)["provider_payment_id"] != providerPaymentID, nil
 }
 
 // CreateInterruptedRefundAlert flags a card refund that staff started and

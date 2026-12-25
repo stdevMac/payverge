@@ -75,10 +75,7 @@ func (rl *SimpleRateLimiter) RateLimit() gin.HandlerFunc {
 		ip := ClientRateLimitKey(c)
 
 		if !rl.isAllowed(ip) {
-			if c.FullPath() == "/api/v1/guest/bill/:bill_token/request-alternative-payment" ||
-				c.FullPath() == "/guest/bill/:bill_token/request-alternative-payment" {
-				metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestRateLimited)
-			}
+			recordPaymentRequestRateLimited(c)
 			c.JSON(http.StatusTooManyRequests, gin.H{
 				"error":       "Rate limit exceeded. Please try again later.",
 				"retry_after": 60,
@@ -88,6 +85,15 @@ func (rl *SimpleRateLimiter) RateLimit() gin.HandlerFunc {
 		}
 
 		c.Next()
+	}
+}
+
+// recordPaymentRequestRateLimited counts a refused guest payment request, so
+// that the owner's metrics show guests who could not ask to pay.
+func recordPaymentRequestRateLimited(c *gin.Context) {
+	if c.FullPath() == "/api/v1/guest/bill/:bill_token/request-alternative-payment" ||
+		c.FullPath() == "/guest/bill/:bill_token/request-alternative-payment" {
+		metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestRateLimited)
 	}
 }
 

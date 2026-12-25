@@ -1299,6 +1299,7 @@
     "orderErrorInsufficientStockNamed": "{name}: No queda suficiente para la cantidad que elegiste. Reduce la cantidad e inténtalo de nuevo.",
     "orderErrorTooManyItems": "Tu pedido tiene demasiadas líneas (máximo {max}). Divídelo en pedidos más pequeños.",
     "orderErrorTextTooLong": "Una nota de tu pedido es demasiado larga (máximo {max} caracteres). Acórtala e inténtalo de nuevo.",
+    "orderErrorBusy": "Tu pedido no se envió. Estamos muy ocupados ahora. Inténtalo de nuevo en un minuto.",
     "orderErrorGeneric": "Tu pedido no se envió. Inténtalo de nuevo o pide ayuda al personal.",
     "cartItemsRemovedUnavailable": "Algunos artículos de tu visita anterior ya no están disponibles y se eliminaron.",
     "quantityCapReached": "Solo puedes pedir hasta {max} del mismo artículo.",

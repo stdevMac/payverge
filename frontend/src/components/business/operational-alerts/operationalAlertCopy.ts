@@ -108,8 +108,8 @@ function paymentBody(prefix: string, v: Params): string {
 /**
  * payment_refund_review is shared by several backend producers. The crypto
  * ones (operational_alerts.CryptoReviewReason*), a cancelled order on a paid
- * bill, a provider refund that is already recorded, an interrupted refund and
- * a removed payment whose bill could not be reopened set metadata.reason. A
+ * bill, a provider refund that is already recorded, an interrupted refund, an online
+ * payment that came too late for its bill and a removed payment whose bill could not be reopened set metadata.reason. A
  * delivery that was called off sets metadata.delivery_id and how it ended. Any
  * other reason keeps the partial-refund copy.
  */
@@ -120,6 +120,8 @@ type ReviewReason =
   | "cancelled_order_refund"
   | "provider_change_recorded"
   | "refund_interrupted"
+  | "late_payment_refunded"
+  | "late_payment_refund_failed"
   | "undo_table_taken"
   | "delivery_called_off";
 
@@ -131,6 +133,8 @@ function reviewReason(v: Params): ReviewReason | null {
     case "cancelled_order_refund":
     case "provider_change_recorded":
     case "refund_interrupted":
+    case "late_payment_refunded":
+    case "late_payment_refund_failed":
     case "undo_table_taken":
       return v.reason;
     case "cancelled":
@@ -217,6 +221,16 @@ const REVIEW_EN: Record<ReviewReason, AlertCopy> = {
     body: (v) =>
       `A refund on bill${billRef(v)} was interrupted, so the guest may not have the money back yet. Refund the payment again from the bill: Payverge asks the provider first, so the guest is not refunded twice. If that does not work, check the payment in the provider's dashboard and refund it there.`,
   },
+  late_payment_refunded: {
+    title: () => "Late online payment refunded",
+    body: (v) =>
+      `An online payment could not be added to bill${billRef(v)}, for example because the bill was already paid. The guest was refunded automatically, so do not refund it again.`,
+  },
+  late_payment_refund_failed: {
+    title: () => "Refund a late online payment",
+    body: (v) =>
+      `An online payment could not be added to bill${billRef(v)}, for example because the bill was already paid, and the automatic refund failed. Check the payment in the provider's dashboard and refund it there if it is not refunded yet.`,
+  },
   undo_table_taken: {
     title: () => "Payment removed from a closed bill",
     body: (v) =>
@@ -271,6 +285,16 @@ const REVIEW_ES: Record<ReviewReason, AlertCopy> = {
     body: (v) =>
       `Un reembolso de la cuenta${billRef(v)} se interrumpió, así que puede que el cliente aún no tenga su dinero. Reembolsa el pago otra vez desde la cuenta: Payverge pregunta primero al proveedor, así que no se reembolsa dos veces. Si no funciona, revisa el pago en el panel del proveedor y reembólsalo allí.`,
   },
+  late_payment_refunded: {
+    title: () => "Pago en línea tardío reembolsado",
+    body: (v) =>
+      `Un pago en línea no se pudo sumar a la cuenta${billRef(v)}, por ejemplo porque ya estaba pagada. El dinero se le devolvió al cliente automáticamente: no hace falta reembolsar otra vez.`,
+  },
+  late_payment_refund_failed: {
+    title: () => "Hay que reembolsar un pago en línea tardío",
+    body: (v) =>
+      `Un pago en línea no se pudo sumar a la cuenta${billRef(v)}, por ejemplo porque ya estaba pagada, y el reembolso automático falló. Revisa el pago en el panel del proveedor y reembólsalo allí si todavía no está reembolsado.`,
+  },
   undo_table_taken: {
     title: () => "Se quitó un pago de una cuenta cerrada",
     body: (v) =>
@@ -313,6 +337,12 @@ const REVIEW_ES_AR: Record<ReviewReason, AlertCopy> = {
     title: REVIEW_ES.refund_interrupted.title,
     body: (v) =>
       `Un reembolso de la cuenta${billRef(v)} se interrumpió, así que puede que el cliente todavía no tenga su plata. Reembolsá el pago otra vez desde la cuenta: Payverge le pregunta primero al proveedor, así que no se reembolsa dos veces. Si no funciona, revisá el pago en el panel del proveedor y reembolsalo ahí.`,
+  },
+  late_payment_refunded: REVIEW_ES.late_payment_refunded,
+  late_payment_refund_failed: {
+    title: REVIEW_ES.late_payment_refund_failed.title,
+    body: (v) =>
+      `Un pago en línea no se pudo sumar a la cuenta${billRef(v)}, por ejemplo porque ya estaba pagada, y el reembolso automático falló. Revisá el pago en el panel del proveedor y reembolsalo ahí si todavía no está reembolsado.`,
   },
   undo_table_taken: REVIEW_ES.undo_table_taken,
   delivery_called_off: REVIEW_ES.delivery_called_off,

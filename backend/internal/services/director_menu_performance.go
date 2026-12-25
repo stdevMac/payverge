@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/money"
 	"github.com/stdevmac/payverge/backend/internal/services/director_tools"
 )
 
@@ -199,19 +200,19 @@ func directorHasNewMarginDollars(resp DirectorStructuredResponse, question strin
 	}
 	// An owner-named +$2 preview may say "New margin $12.00" without the
 	// "current margin $" phrase. Do not replace that with the default +$1.50.
-	if _, named := directorNamedPriceBump(question); named && hasNew {
+	if _, named := directorNamedPriceBump(question, ""); named && hasNew {
 		return true
 	}
 	return false
 }
 
 var (
-	directorPlusBumpRe      = regexp.MustCompile(`\+\s*\$?\s*(\d+(?:\.\d+)?)`)
-	directorByNumDollarsRe  = regexp.MustCompile(`\bby\s+(\d+(?:\.\d+)?)\s*dollars?\b`)
+	directorPlusBumpRe      = regexp.MustCompile(`\+\s*\$?\s*(\d+(?:[.,]\d+)*)`)
+	directorByNumDollarsRe  = regexp.MustCompile(`\bby\s+(\d+(?:[.,]\d+)*)\s*dollars?\b`)
 	directorByWordDollarsRe = regexp.MustCompile(`\bby\s+(one|two|three|four|five)\s+dollars?\b`)
-	directorByAmountRe      = regexp.MustCompile(`\bby\s+\$?\s*(\d+(?:\.\d+)?)\b`)
+	directorByAmountRe      = regexp.MustCompile(`\bby\s+\$?\s*(\d+(?:[.,]\d+)*)\b`)
 	directorWordDollarsRe   = regexp.MustCompile(`\b(one|two|three|four|five)\s+dollars?\b`)
-	directorEsNumDollarsRe  = regexp.MustCompile(`\b(\d+(?:\.\d+)?)\s*d[oó]lares?\b`)
+	directorEsNumDollarsRe  = regexp.MustCompile(`\b(\d+(?:[.,]\d+)*)\s*d[oó]lares?\b`)
 	directorEsWordDollarsRe = regexp.MustCompile(`\b(un|uno|dos|tres|cuatro|cinco)\s+d[oó]lares?\b`)
 	directorBumpWordValues  = map[string]float64{
 		"one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
@@ -233,18 +234,39 @@ func directorLooksLikeNamedRaise(q string) bool {
 	return false
 }
 
-func directorNamedPriceBump(question string) (float64, bool) {
+// parseDirectorAmount reads an amount as people type it, with a dot or a comma.
+// One separator with exactly three digits after it marks thousands ("1.250" is
+// 1250), except in a currency with three decimals. With both separators, the
+// last one marks the decimals.
+func parseDirectorAmount(raw, currency string) (float64, bool) {
+	dots, commas := strings.Count(raw, "."), strings.Count(raw, ",")
+	last := strings.LastIndexAny(raw, ".,")
+	thousandsOnly := dots+commas > 1 && (dots == 0 || commas == 0)
+	if dots+commas == 1 && len(raw)-last-1 == 3 && raw[:last] != "0" {
+		thousandsOnly = money.DecimalDigits(currency) != 3
+	}
+	whole, decimals := raw, ""
+	if last >= 0 && !thousandsOnly {
+		whole, decimals = raw[:last], "."+raw[last+1:]
+	}
+	n, err := strconv.ParseFloat(strings.NewReplacer(".", "", ",", "").Replace(whole)+decimals, 64)
+	return n, err == nil && n > 0
+}
+
+// directorNamedPriceBump finds the raise the question names, in the venue's
+// currency.
+func directorNamedPriceBump(question, currency string) (float64, bool) {
 	q := strings.ToLower(strings.TrimSpace(question))
 	if q == "" {
 		return 0, false
 	}
 	if m := directorPlusBumpRe.FindStringSubmatch(q); len(m) == 2 {
-		if n, err := strconv.ParseFloat(m[1], 64); err == nil && n > 0 {
+		if n, ok := parseDirectorAmount(m[1], currency); ok {
 			return n, true
 		}
 	}
 	if m := directorByNumDollarsRe.FindStringSubmatch(q); len(m) == 2 {
-		if n, err := strconv.ParseFloat(m[1], 64); err == nil && n > 0 {
+		if n, ok := parseDirectorAmount(m[1], currency); ok {
 			return n, true
 		}
 	}
@@ -254,7 +276,7 @@ func directorNamedPriceBump(question string) (float64, bool) {
 		}
 	}
 	if m := directorByAmountRe.FindStringSubmatch(q); len(m) == 2 {
-		if n, err := strconv.ParseFloat(m[1], 64); err == nil && n > 0 {
+		if n, ok := parseDirectorAmount(m[1], currency); ok {
 			return n, true
 		}
 	}
@@ -265,7 +287,7 @@ func directorNamedPriceBump(question string) (float64, bool) {
 			}
 		}
 		if m := directorEsNumDollarsRe.FindStringSubmatch(q); len(m) == 2 {
-			if n, err := strconv.ParseFloat(m[1], 64); err == nil && n > 0 {
+			if n, ok := parseDirectorAmount(m[1], currency); ok {
 				return n, true
 			}
 		}
@@ -278,8 +300,8 @@ func directorNamedPriceBump(question string) (float64, bool) {
 	return 0, false
 }
 
-func directorPreviewBump(question string) float64 {
-	if n, ok := directorNamedPriceBump(question); ok {
+func directorPreviewBump(question, currency string) float64 {
+	if n, ok := directorNamedPriceBump(question, currency); ok {
 		return n
 	}
 	return directorSmallPriceBumpDollars
@@ -611,7 +633,7 @@ func (s *DirectorConsoleService) buildMenuPerformanceResponse(businessID uint, l
 		}
 	}
 	previewDishes := selectMenuPerfPreviewDishes(snap)
-	previewBump := directorPreviewBump(question)
+	previewBump := directorPreviewBump(question, snap.Currency)
 	previewSummary, previewEvidence := marginPreviewLines(money, previewDishes, previewBump, directorUsesSpanishCopy(locale))
 	if intent == "margin_preview" && len(previewEvidence) > 0 {
 		evidence = append(evidence, previewEvidence...)

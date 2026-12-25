@@ -274,11 +274,21 @@ test.describe("printer settings (Sprint 1)", () => {
         .getByRole("button", { name: /add a printer|add printer/i })
         .first()
         .click();
-      await page.getByLabel(/printer name/i).fill("E2E Front Settings");
-      await page.getByRole("button", { name: /^save$/i }).click();
-      await expect(page.getByText("E2E Front Settings")).toBeVisible({
-        timeout: 5_000,
+      const printerName = `E2E Front Settings ${Date.now()}`;
+      // The title names the printer once it is saved.
+      const wizard = page.getByRole("dialog", {
+        name: /^Add a printer$| is added$/,
       });
+      await wizard.getByLabel(/printer name/i).fill(printerName);
+      await wizard.getByRole("button", { name: "Add printer" }).click();
+      // The wizard stays open to ask whether this device does the printing.
+      await expect(wizard.getByText(`${printerName} is added`)).toBeVisible();
+      await expect(wizard.getByText("Print from this device?")).toBeVisible();
+      await wizard.getByRole("button", { name: "Not now" }).click();
+      await expect(wizard).toHaveCount(0);
+      // Saved on the server, not only shown.
+      await page.reload();
+      await expect(page.getByText(printerName).first()).toBeVisible();
     } finally {
       await api.dispose();
     }

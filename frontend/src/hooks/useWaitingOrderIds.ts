@@ -21,9 +21,7 @@ export function useWaitingOrderIds(
   const [ids, setIds] = useState<number[]>(NO_ORDERS);
   const requestRef = useRef(0);
   const billId = bill?.bill.id;
-  const active =
-    enabled &&
-    Boolean(bill?.items?.some((item) => item.order_id ?? item.orderId));
+  const active = enabled && billId !== undefined;
 
   const load = useCallback(async () => {
     const request = ++requestRef.current;

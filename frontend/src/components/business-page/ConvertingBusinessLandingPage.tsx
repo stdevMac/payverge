@@ -475,6 +475,7 @@ export default function ConvertingBusinessLandingPage({
             defaultCountry={business.address?.country || ""}
             timezone={business.timezone}
             isBusinessOpen={isBusinessOpen}
+            operatingExceptions={business.operating_exceptions}
             fulfillmentContext={fulfillmentContext}
             openAddressEditorToken={addressEditorToken}
             t={t}

@@ -118,6 +118,25 @@ describe("GuestMenuViews dish dialog", () => {
     expect(onAddToCart.mock.calls[0][3]).toBe("no onion");
   });
 
+  it("opens a dish asked for elsewhere with its quantity and note", () => {
+    const onDishClosed = jest.fn();
+    const onAddToCart = renderDish(
+      {},
+      {
+        dishToOpen: { item: dish(), quantity: 2, note: "no onion" },
+        onDishClosed,
+      },
+    );
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByLabelText("Note for the kitchen")).toHaveValue("no onion");
+    fireEvent.click(screen.getByRole("button", { name: /^Side/ }));
+    expect(onDishClosed).not.toHaveBeenCalled();
+    fireEvent.click(lastAdd());
+    expect(onAddToCart).toHaveBeenCalledTimes(1);
+    expect(onAddToCart.mock.calls[0].slice(2, 4)).toEqual([2, "no onion"]);
+    expect(onDishClosed).toHaveBeenCalledTimes(1);
+  });
+
   it("shows no price for an option that costs nothing", () => {
     renderDish();
     fireEvent.click(screen.getAllByRole("button", { name: "Open Milanesa" })[0]);

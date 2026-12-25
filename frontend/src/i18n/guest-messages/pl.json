@@ -1299,6 +1299,7 @@
     "orderErrorInsufficientStockNamed": "{name}: Nie zostało wystarczająco dużo dla wybranej ilości. Zmniejsz ilość i spróbuj ponownie.",
     "orderErrorTooManyItems": "Twoje zamówienie ma zbyt wiele pozycji (maks. {max}). Podziel je na mniejsze zamówienia.",
     "orderErrorTextTooLong": "Notatka w zamówieniu jest za długa (maks. {max} znaków). Skróć ją i spróbuj ponownie.",
+    "orderErrorBusy": "Twoje zamówienie nie zostało złożone. Mamy teraz duży ruch. Spróbuj ponownie za minutę.",
     "orderErrorGeneric": "Twoje zamówienie nie zostało złożone. Spróbuj ponownie lub poproś personel o pomoc.",
     "cartItemsRemovedUnavailable": "Niektóre pozycje z poprzedniej wizyty nie są już dostępne i zostały usunięte.",
     "quantityCapReached": "Możesz zamówić najwyżej {max} tej samej pozycji.",

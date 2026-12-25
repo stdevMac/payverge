@@ -567,3 +567,21 @@ func TestRefundReviewAlertSaysWhenTheRefundIsRecorded(t *testing.T) {
 		require.Equal(t, tc.applied, strings.Contains(string(alert.Metadata), "provider_change_recorded"))
 	}
 }
+
+// Two late payments on one bill share an alert. "Refunded, do not refund again"
+// must not hide the one whose refund failed; the retry of that one may.
+func TestRefundedLatePaymentKeepsTheAlertOfAFailedRefund(t *testing.T) {
+	db, business, _ := setupServiceTestDB(t)
+	svc := NewService(db)
+	bill := database.Bill{ID: 82, BusinessID: business.ID, BillNumber: "B-82"}
+	late := func(payment string, refunded bool) string {
+		require.NoError(t, svc.CreatePaymentRefundReviewAlert(context.Background(), bill, 0,
+			map[string]any{"provider_payment_id": payment, "auto_refunded": refunded}))
+		_, meta := requireSingleBillReviewAlert(t, db, bill)
+		return meta["provider_payment_id"].(string) + " " + meta["reason"].(string)
+	}
+	require.Equal(t, "p1 late_payment_refunded", late("p1", true))
+	require.Equal(t, "p2 late_payment_refund_failed", late("p2", false))
+	require.Equal(t, "p2 late_payment_refund_failed", late("p3", true))
+	require.Equal(t, "p2 late_payment_refunded", late("p2", true))
+}

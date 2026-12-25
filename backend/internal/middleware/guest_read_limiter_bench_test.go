@@ -32,4 +32,8 @@ func BenchmarkGuestTableReadLimit(b *testing.B) {
 	b.Run("after_per_table", func(b *testing.B) {
 		run(b, NewGuestReadLimiter(context.Background(), math.MaxInt, math.MaxInt).RateLimit())
 	})
+	b.Run("orders_and_quotes", func(b *testing.B) {
+		reads := NewGuestReadLimiter(context.Background(), math.MaxInt, math.MaxInt)
+		run(b, reads.WithBudget(context.Background(), math.MaxInt, math.MaxInt).RateLimit())
+	})
 }

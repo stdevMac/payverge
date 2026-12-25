@@ -1,8 +1,6 @@
 # Settings tab
 
-- Business hours, currency, tax, and locale.
-- Staff roles and invitations (manager+).
-- Printers and fiscal compliance when feature flags are enabled.
-- Design/branding for the public business page.
+- Business name, taxes and fees, the USDC wallet, currency, languages and time zone.
+- Not here: staff roles and invitations are in the Team tab, printers in the Printers tab, tax invoices in the Fiscal tab, address, phone, opening hours, special dates, design and the public page in the Storefront tab, card providers in Payments & apps.
 
 Common intents: hours, currency, tax, staff roles, printers, fiscal.

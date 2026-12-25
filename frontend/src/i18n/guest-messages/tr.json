@@ -1299,6 +1299,7 @@
     "orderErrorInsufficientStockNamed": "{name}: Seçtiğiniz miktar için yeterli ürün kalmadı. Miktarı azaltın ve tekrar deneyin.",
     "orderErrorTooManyItems": "Siparişinizde çok fazla kalem var (maksimum {max}). Daha küçük siparişlere bölün.",
     "orderErrorTextTooLong": "Siparişinizdeki bir not çok uzun (maksimum {max} karakter). Kısaltın ve tekrar deneyin.",
+    "orderErrorBusy": "Siparişiniz gönderilmedi. Şu anda çok yoğunuz. Bir dakika sonra tekrar deneyin.",
     "orderErrorGeneric": "Siparişiniz gönderilmedi. Tekrar deneyin veya personelden yardım isteyin.",
     "cartItemsRemovedUnavailable": "Önceki ziyaretinizdeki bazı ürünler artık mevcut değil ve kaldırıldı.",
     "quantityCapReached": "Aynı üründen en fazla {max} adet sipariş edebilirsiniz.",

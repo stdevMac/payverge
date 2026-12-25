@@ -1299,6 +1299,7 @@
     "orderErrorInsufficientStockNamed": "{name}: Der er ikke nok tilbage til det antal, du har valgt. Reducér antallet og prøv igen.",
     "orderErrorTooManyItems": "Din ordre har for mange linjer (maks {max}). Opdel den i mindre ordrer.",
     "orderErrorTextTooLong": "En note i din ordre er for lang (maks {max} tegn). Forkort den og prøv igen.",
+    "orderErrorBusy": "Din ordre blev ikke afsendt. Vi har travlt lige nu. Prøv igen om et minut.",
     "orderErrorGeneric": "Din ordre blev ikke afsendt. Prøv igen eller bed personalet om hjælp.",
     "cartItemsRemovedUnavailable": "Nogle varer fra dit tidligere besøg er ikke længere tilgængelige og er fjernet.",
     "quantityCapReached": "Du kan højst bestille {max} af den samme vare.",

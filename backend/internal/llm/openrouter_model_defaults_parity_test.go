@@ -48,20 +48,23 @@ func TestOpenRouterModelDefaults_ComposeAndEnvExampleMatchLoadModelConfig(t *tes
 		`(?m)^OPENROUTER_MODEL_(CHAT|MENU|DIRECTOR|IMAGE|GUARDRAIL)=(\S+)\s*$`,
 	)
 
-	composeFiles := composeFilesWithModelDefaults(t, repoRoot)
-	for _, rel := range composeFiles {
-		path := filepath.Join(repoRoot, rel)
-		raw, err := os.ReadFile(path)
-		require.NoError(t, err, path)
-		body := string(raw)
-		found := map[string]string{}
-		for _, m := range composeDefault.FindAllStringSubmatch(body, -1) {
-			found["OPENROUTER_MODEL_"+m[1]] = m[2]
-		}
-		for key, wantModel := range want {
-			got, ok := found[key]
-			require.Truef(t, ok, "%s missing default for %s", rel, key)
-			require.Equalf(t, wantModel, got, "%s default for %s", rel, key)
+	raw, err := os.ReadFile(filepath.Join(repoRoot, "docker-compose.yml"))
+	require.NoError(t, err)
+	foundCompose := map[string]string{}
+	for _, m := range composeDefault.FindAllStringSubmatch(string(raw), -1) {
+		foundCompose["OPENROUTER_MODEL_"+m[1]] = m[2]
+	}
+	require.Equal(t, want, foundCompose, "docker-compose.yml")
+
+	// The deploy files outlive a rollback: an older backend that got a newer
+	// model name from them had no price for it and refused to start. They pass
+	// an empty value on, and each backend uses its own default.
+	for _, rel := range deployFilesWithModels(t, repoRoot) {
+		raw, err := os.ReadFile(filepath.Join(repoRoot, rel))
+		require.NoError(t, err)
+		require.Emptyf(t, composeDefault.FindAllString(string(raw), -1), "%s must not name a default model", rel)
+		for key := range want {
+			require.Containsf(t, string(raw), key+"=${"+key+":-}", "%s must pass %s on", rel, key)
 		}
 	}
 
@@ -90,12 +93,11 @@ func TestOpenRouterModelDefaults_ComposeAndEnvExampleMatchLoadModelConfig(t *tes
 	require.Equal(t, want, foundDeploy, "deploy/.env.example")
 }
 
-// composeFilesWithModelDefaults returns the local compose file plus any
-// deployment compose files that set OpenRouter model defaults, so a new
-// self-host compose file is held to the same defaults automatically.
-func composeFilesWithModelDefaults(t *testing.T, repoRoot string) []string {
+// deployFilesWithModels returns the deployment compose files that pass the
+// OpenRouter models on, so a new one is held to the same rule automatically.
+func deployFilesWithModels(t *testing.T, repoRoot string) []string {
 	t.Helper()
-	files := []string{"docker-compose.yml"}
+	var files []string
 	for _, pattern := range []string{"deploy/*.yml", "deploy/*/*.yml", "deploy/*.yaml", "deploy/*/*.yaml"} {
 		matches, err := filepath.Glob(filepath.Join(repoRoot, pattern))
 		require.NoError(t, err)
@@ -110,5 +112,6 @@ func composeFilesWithModelDefaults(t *testing.T, repoRoot string) []string {
 			files = append(files, rel)
 		}
 	}
+	require.Contains(t, files, filepath.Join("deploy", "docker-compose.yml"))
 	return files
 }

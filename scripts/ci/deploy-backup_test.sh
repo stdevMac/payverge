@@ -22,6 +22,7 @@
 #   - a set of a bare genesis baseline (schema_migrations present but empty,
 #     migration version 0) is promoted and records schema_version=0;
 #   - a run that fails half way (a full disk) removes its partial set at once;
+#   - a run that the disk cannot hold stops before pg_dump and keeps every set;
 #   - a renamed set is not "latest", is not pruned and takes no retention slot;
 #   - bad BACKUP_UID and BACKUP_ARCHIVE_ATTEMPTS values are refused;
 #   - every run records "ok <epoch>" or "failed <epoch>" in .status, and
@@ -447,6 +448,33 @@ fi
 rm -f "$STUBS/pg_dump"
 check "half way: the partial set is gone" test -z "$(find "$ROOT8" -mindepth 1 -maxdepth 1 -name '.partial-*')"
 check "half way: records failed" contains "$ROOT8/.status" "failed "
+
+# --- 6c2. too little free space for another set ------------------------------------------------
+
+cat >"$STUBS/df" <<'EOF'
+#!/bin/sh
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "/dev/disk1 10000000 9000000 ${DF_FREE_KB:-9000000} 90% /backups"
+EOF
+chmod +x "$STUBS/df"
+ROOT10=$WORK/backups10
+mkdir -p "$ROOT10/daily"
+cp -R "$SET1" "$ROOT10/daily/20260101T000000Z"
+if run_backup "$ROOT10" DF_FREE_KB=102400 BACKUP_KEEP_DAILY=1; then
+	fail "disk full: exit non-zero"
+else
+	check "disk full: says why" contains "$WORK/out" "not enough disk space for a backup: 100 MB free"
+fi
+check "disk full: pg_dump never started" bash -c "! grep -q 'dumping database' '$WORK/out'"
+check "disk full: the last set is kept" test -s "$ROOT10/daily/20260101T000000Z/db.dump"
+check "disk full: records failed" contains "$ROOT10/.status" "failed "
+if run_backup "$ROOT10" DF_FREE_KB=900000 BACKUP_KEEP_DAILY=1; then
+	pass "disk full: works again once there is space"
+else
+	fail "disk full: works again once there is space"
+	show_out
+fi
+rm -f "$STUBS/df"
 
 # --- 6d. a set someone renamed ------------------------------------------------------------------
 

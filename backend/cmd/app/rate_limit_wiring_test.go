@@ -125,7 +125,10 @@ func TestGlobalRateLimitLeavesRoomForStaffBehindVenueNAT(t *testing.T) {
 		guestSweepRequest(t, r, http.MethodGet, fmt.Sprintf("/api/v1/guest/table/T%d/bill", i%20), venue)
 	}
 	for i := 0; i < middleware.GuestOrderWriteRequestsPerMinute; i++ {
-		guestSweepRequest(t, r, http.MethodPost, "/api/v1/guest/table/T1/order", venue)
+		guestSweepRequest(t, r, http.MethodPost, fmt.Sprintf("/api/v1/guest/table/T%d/order", i%20), venue)
+	}
+	for i := 0; i < middleware.GuestQuoteRequestsPerMinute; i++ {
+		guestSweepRequest(t, r, http.MethodPost, fmt.Sprintf("/api/v1/guest/table/T%d/order/quote", i%20), venue)
 	}
 	for i := 0; i < 300; i++ {
 		require.Equal(t, http.StatusOK, guestSweepRequest(t, r, http.MethodPost, "/api/v1/inside/businesses/1/bills/7/close", venue),
@@ -353,8 +356,8 @@ func TestRateLimitWiring_PublicGETRoutesHaveSiblingLimiters(t *testing.T) {
 
 	required := []string{
 		// Fiscal JSON is the sibling of the already-limited PDF stream.
-		`publicRoutes.GET("/guest/bill/:bill_token/fiscal-receipt", guestOrderRateLimiter.RateLimit(), server.GetGuestFiscalReceipt)`,
-		`publicRoutes.GET("/guest/bill/:bill_token/alternative-payments", guestOrderRateLimiter.RateLimit(), paymentHandler.GetBillAlternativePayments)`,
+		`publicRoutes.GET("/guest/bill/:bill_token/fiscal-receipt", guestTableReadLimiter.RateLimit(), server.GetGuestFiscalReceipt)`,
+		`publicRoutes.GET("/guest/bill/:bill_token/alternative-payments", guestTableReadLimiter.RateLimit(), paymentHandler.GetBillAlternativePayments)`,
 		// Invitation preview sits next to staffAuthLimiter login-code routes.
 		`publicRoutes.GET("/staff/invitation-preview", staffAuthLimiter, server.GetStaffInvitationPreview)`,
 		// Catalog / storefront GETs reuse the public table-read limiter

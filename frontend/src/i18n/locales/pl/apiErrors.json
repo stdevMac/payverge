@@ -85,5 +85,6 @@
   "payment_request_expired": "Ta prośba o płatność wygasła i nie można jej potwierdzić.",
   "image_dimensions_too_large": "Ten obraz ma za dużo pikseli. Użyj obrazu o boku do {max_side} pikseli i do {max_megapixels} megapikseli.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Ta rola zawiera uprawnienia, których nie masz. Poproś właściciela, aby to zrobił.",
-  "manager_required": "Poproś kierownika o usunięcie tego dania"
+  "manager_required": "Poproś kierownika o usunięcie tego dania",
+  "order_bill_not_open": "Rachunek jest już opłacony lub zamknięty. Anuluj to zamówienie i wprowadź je na nowy rachunek."
 }

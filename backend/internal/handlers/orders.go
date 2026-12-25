@@ -222,7 +222,7 @@ func staffSafeOrderStatus(err error) (status int, code string, message string) {
 	case strings.Contains(lower, "inventory hard block"):
 		return http.StatusConflict, server.ErrCodeInventoryInsufficientStock, "Insufficient stock to approve this order"
 	case strings.Contains(lower, "bill is not open"):
-		return http.StatusConflict, server.ErrCodeConflict, "Failed to update order status. The bill is no longer open."
+		return http.StatusConflict, server.ErrCodeOrderBillNotOpen, "The bill is already paid or closed. Cancel this order and enter it on a new bill."
 	case strings.Contains(lower, "bill") && strings.Contains(lower, "relation"):
 		return http.StatusInternalServerError, "", "Failed to update order status. Could not sync bill items. Please refresh and try again."
 	case strings.Contains(lower, "bill") && strings.Contains(lower, "update"):
