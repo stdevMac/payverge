@@ -42,6 +42,7 @@ import {
 import { KitchenAllergenChips } from "./KitchenAllergenChips";
 import {
   kitchenNoteLabels,
+  localizeItemNote,
   visibleKitchenOrderNote,
 } from "@/utils/kitchenTicketCopy";
 
@@ -231,7 +232,7 @@ const OrderCard = React.memo<KDSOrderCardProps>(
                     )}
                     {item.special_requests && (
                       <span className="block text-xs italic text-amber-700">
-                        &quot;{item.special_requests}&quot;
+                        &quot;{localizeItemNote(item.special_requests, locale)}&quot;
                       </span>
                     )}
                     <KitchenAllergenChips

@@ -10,6 +10,8 @@ import { guestPageTitle } from "@/i18n/guestPageTitle.server";
 export async function generateMetadata(): Promise<Metadata> {
   return {
     title: await guestPageTitle("deliveryTracking", "pageTitle"),
+    // A guest who installs this page must not get the operator app.
+    manifest: null,
     referrer: "no-referrer",
     robots: { index: false, follow: false },
   };

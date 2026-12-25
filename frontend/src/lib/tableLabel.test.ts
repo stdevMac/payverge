@@ -120,3 +120,17 @@ describe("getBillLocationLabel", () => {
     expect(at("Mesa 5")).toBe("Mesa 5");
   });
 });
+
+describe("getBillLocationLabel for counters", () => {
+  const labels = { table: "Mesa", counter: "Mostrador", delivery: "Entrega" };
+  it.each([
+    ["Pickup window", "Pickup window"],
+    ["C2", "Mostrador C2"],
+    ["Counter 3", "Mostrador 3"],
+    [undefined, "Mostrador"],
+  ])("shows %s as %s", (counter_name, shown) => {
+    expect(
+      getBillLocationLabel({ table_id: 0, counter_id: 4, counter_name }, labels),
+    ).toBe(shown);
+  });
+});

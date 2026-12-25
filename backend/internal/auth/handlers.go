@@ -1588,7 +1588,9 @@ func (h *AuthHandler) ResetPassword(c *gin.Context) {
 	userID, err := h.authService.ResetPassword(req.Token, req.NewPassword)
 	if err != nil {
 		if errors.Is(err, ErrTokenInvalid) || errors.Is(err, ErrTokenExpired) {
-			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid or expired reset token")
+			// Used, expired and unknown links look the same on purpose.
+			server.RespondWithErrorParams(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid or expired reset token",
+				map[string]interface{}{"reason": "reset_token_invalid"})
 			return
 		}
 		if isAdminPasswordError(err) {

@@ -479,6 +479,8 @@
       "orderAfterCheckout": "모든 내용은 결제 단계에서 확인합니다 — 아직 주문된 것은 없습니다.",
       "hoursToday": "배달 시간: {start}–{end}",
       "outsideHoursNotice": "지금은 배달이 마감되었습니다 — {time}에 다시 시작합니다.",
+      "closedToday": "오늘은 배달하지 않습니다.",
+      "closedSubtitle": "메뉴를 보고 주소를 확인할 수는 있습니다.",
       "freeAboveAmount": "{amount} 이상 무료.",
       "minimumOrderAmount": "최소 주문 금액 {amount}."
     },
@@ -1294,6 +1296,7 @@
     "yourOrder": "주문",
     "orderErrorBillClosed": "주문이 접수되지 않았습니다 — 이 청구서는 더 이상 열려 있지 않습니다. 직원에게 도움을 요청하세요.",
     "orderErrorPaymentInProgress": "주문이 접수되지 않았습니다 — 이 청구서는 지금 결제 중입니다. 몇 분 후 다시 시도하거나 직원에게 문의하세요.",
+    "orderErrorPriceChanged": "가격이 올라 주문이 접수되지 않았습니다. 새 합계를 확인하고 다시 주문해 주세요.",
     "orderErrorItemUnavailable": "{name}은(는) 더 이상 이용할 수 없습니다. 장바구니에서 제거하고 다시 시도하세요.",
     "orderErrorItemUnavailableGeneric": "장바구니에 있는 항목을 더 이상 이용할 수 없습니다. 장바구니를 확인하고 다시 시도하세요.",
     "orderErrorOptionNotFound": "선택한 추가 옵션 중 하나를 더 이상 이용할 수 없습니다. 제거하고 다시 시도하세요.",
@@ -1335,6 +1338,7 @@
     "loadingMenu": "메뉴를 불러오는 중…",
     "businessClosed": "현재 레스토랑이 영업하지 않습니다",
     "businessClosedDescription": "메뉴를 둘러보고 미결제 계산서를 결제할 수 있습니다.",
+    "cartNotOrdered": "주문되지 않음: {names}. 보내기 전에 계산이 끝났습니다.",
     "fiscalReceipt": {
       "title": "세금계산서",
       "type": "문서",
@@ -1575,6 +1579,7 @@
     "thankYouMessage": "{businessName}를 선택해 주셔서 감사합니다",
     "tip": "팁",
     "totalPaid": "총 결제 금액",
+    "afterRefund": "환불 후 금액",
     "transactionId": "거래 ID",
     "emailMyReceipt": "이 영수증을 이메일로 받기",
     "emailPlaceholder": "you@example.com",

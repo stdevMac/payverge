@@ -479,6 +479,8 @@
       "orderAfterCheckout": "Vous confirmerez tout au moment du paiement — rien n'est encore commandé.",
       "hoursToday": "Horaires de livraison : {start}–{end}",
       "outsideHoursNotice": "La livraison est fermée pour le moment — elle reprend à {time}.",
+      "closedToday": "La livraison est fermée aujourd'hui.",
+      "closedSubtitle": "Vous pouvez quand même voir le menu et vérifier votre adresse.",
       "freeAboveAmount": "Gratuite au-delà de {amount}.",
       "minimumOrderAmount": "Commande minimum {amount}."
     },
@@ -1294,6 +1296,7 @@
     "yourOrder": "Votre commande",
     "orderErrorBillClosed": "Votre commande n'a pas été passée — cette note n'est plus ouverte. Veuillez demander de l'aide au personnel.",
     "orderErrorPaymentInProgress": "Votre commande n'a pas été passée — cette note est en cours de paiement. Réessayez dans quelques minutes ou demandez au personnel.",
+    "orderErrorPriceChanged": "Le prix a augmenté, votre commande n'a donc pas été passée. Vérifiez le nouveau total et commandez à nouveau.",
     "orderErrorItemUnavailable": "{name} n'est plus disponible. Retirez-le de votre panier et réessayez.",
     "orderErrorItemUnavailableGeneric": "Un article de votre panier n'est plus disponible. Veuillez vérifier votre panier et réessayer.",
     "orderErrorOptionNotFound": "L'une des options sélectionnées n'est plus disponible. Veuillez la retirer et réessayer.",
@@ -1335,6 +1338,7 @@
     "loadingMenu": "Chargement du menu…",
     "businessClosed": "Le restaurant est actuellement fermé",
     "businessClosedDescription": "Vous pouvez toujours consulter le menu et payer une addition ouverte.",
+    "cartNotOrdered": "Non commandés : {names}. L'addition a été fermée avant votre envoi.",
     "fiscalReceipt": {
       "title": "Votre facture fiscale",
       "type": "Document",
@@ -1575,6 +1579,7 @@
     "thankYouMessage": "Merci d'avoir choisi {businessName}",
     "tip": "Pourboire",
     "totalPaid": "Total payé",
+    "afterRefund": "Après remboursement",
     "transactionId": "ID de transaction",
     "emailMyReceipt": "M'envoyer ce reçu par e-mail",
     "emailPlaceholder": "you@example.com",

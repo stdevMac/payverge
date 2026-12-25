@@ -592,7 +592,7 @@ func GetAvailableCounters(c *gin.Context) {
 
 	// Check if counters are enabled
 	if !business.CounterEnabled {
-		c.JSON(http.StatusOK, gin.H{"counters": []database.Counter{}})
+		c.JSON(http.StatusOK, gin.H{"counters": []database.Counter{}, "busy_counters": []database.BusyCounter{}})
 		return
 	}
 
@@ -602,8 +602,13 @@ func GetAvailableCounters(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get available counters"})
 		return
 	}
+	busy, err := database.GetBusyCounters(business.ID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get available counters"})
+		return
+	}
 
-	c.JSON(http.StatusOK, gin.H{"counters": counters})
+	c.JSON(http.StatusOK, gin.H{"counters": counters, "busy_counters": busy})
 }
 
 // Google Places API integration

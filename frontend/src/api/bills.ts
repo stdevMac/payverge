@@ -116,6 +116,8 @@ export interface Bill {
   business_id: number;
   table_id: number;
   counter_id?: number;
+  /** The counter's own name, so two takeaway bills can be told apart. */
+  counter_name?: string;
   bill_number: string;
   /** Unguessable guest capability for /guest/bill routes (backend ≥ mig 000128). */
   public_token?: string;
@@ -307,6 +309,9 @@ export interface BillResponse {
 export interface BillWithItemsResponse {
   bill: Bill;
   items: BillItem[];
+  /** Part of a delivery bill's total that no line shows. Absent otherwise. */
+  delivery_fee?: Dollars;
+  driver_tip?: Dollars;
   history?: BillHistoryEvent[];
   /** Total history events on this bill (present when the server bounded the
    * `history` list via history_limit). Lets the modal show "N of total" and a

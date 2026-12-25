@@ -21,7 +21,13 @@ import {
   ModalBody,
   ModalFooter,
 } from "@nextui-org/react";
-import { Bundle, BundleItemRef, MenuCategory, Offer } from "@/api/business";
+import {
+  Bundle,
+  BundleItemRef,
+  MenuCategory,
+  MenuItemOption,
+  Offer,
+} from "@/api/business";
 import type { Orderability } from "@/api/orders";
 import { getBusinessMenuByCustomUrl } from "@/api/publicBusiness";
 import { useBackToClose } from "@/components/business/modals/useBackToClose";
@@ -31,6 +37,7 @@ import { normalizeStorefrontMenuPayload } from "@/lib/storefront/menuPayload";
 import { CurrencyPrice } from "@/components/common/CurrencyConverter";
 import {
   formatConvertedGuestCurrency,
+  isolateBidi,
   normalizeGuestLocale,
   percentageCharge,
 } from "@/utils/guestCurrencyFormatter";
@@ -99,6 +106,19 @@ import {
 } from "@/lib/guestPromotionAvailability";
 import { guestTextMatchesSearch, normalizeGuestSearch } from "@/lib/guestSearch";
 import { roundDollars } from "@/types/money";
+import {
+  bundleChoicesKey,
+  bundleDishesToChoose,
+  bundleExtras,
+  type BundleChoice,
+  type BundleDish,
+} from "@/lib/bundleChoices";
+import {
+  BundleChoiceError,
+  BundleChoiceFields,
+  BundleChoiceSummary,
+  useBundleChoices,
+} from "@/components/guest/BundleChoices";
 
 interface PublicMenuDisplayProps {
   /** Language the restaurant wrote the menu in, when the guest reads another. */
@@ -587,7 +607,7 @@ export default function PublicMenuDisplay({
     effectiveDeliveryFee;
 
   const addToCart = useCallback(
-    (item: any, selectedOpts: Set<string>, specialRequests?: string) => {
+    (item: any, selectedOpts: Set<string>, choices?: BundleChoice[]) => {
       if (item.is_available === false) return;
       const optionList = (item.options || [])
         .map((opt: any, idx: number) => {
@@ -599,6 +619,7 @@ export default function PublicMenuDisplay({
       const key = [
         item.menu_item_id || item.id || item.name,
         ...optionList.map((o) => o.name),
+        ...(choices ? [bundleChoicesKey(choices)] : []),
       ].join("|");
 
       setCart((prev) => {
@@ -613,11 +634,13 @@ export default function PublicMenuDisplay({
           menu_item_name: item.name,
           menu_item_id: item.menu_item_id || item.id,
           quantity: 1,
-          unit_price: item.price || 0,
+          unit_price: roundDollars(
+            (item.price || 0) + bundleExtras(choices ?? []),
+          ),
           item_type: item.item_type,
           bundle_id: item.bundle_id,
           options: optionList,
-          special_requests: specialRequests,
+          choices,
         };
         return [...prev, cartItem];
       });
@@ -653,7 +676,13 @@ export default function PublicMenuDisplay({
   const menuItemById = useMemo(() => {
     const lookup = new Map<
       string,
-      { name: string; price: number; orderable: boolean }
+      {
+        name: string;
+        price: number;
+        orderable: boolean;
+        staysInCart: boolean;
+        options?: MenuItemOption[];
+      }
     >();
     categories.forEach((category) => {
       category.items?.forEach((item) => {
@@ -663,6 +692,16 @@ export default function PublicMenuDisplay({
             name: item.name,
             price: item.price || 0,
             orderable: decision ? decision.orderable : item.is_available,
+            // Closed says nothing about the dish: the order is refused with that
+            // reason, and the guest keeps what they chose.
+            staysInCart:
+              item.is_available !== false &&
+              item.inventory_status !== "out_of_stock" &&
+              (!decision ||
+                decision.orderable ||
+                decision.state === "business_closed" ||
+                decision.state === "ordering_disabled"),
+            options: item.options,
           });
         }
       });
@@ -740,7 +779,7 @@ export default function PublicMenuDisplay({
 
   // Revalidate persisted lines after the current menu projection arrives. A
   // refresh must not resurrect an item that inventory has since made
-  // unorderable; bundle parents are valid only while every child is orderable.
+  // unorderable; bundle parents are valid only while every child stays.
   useEffect(() => {
     if (loading || !menuSnapshotAuthoritative) return;
     setCart((previous) => {
@@ -749,21 +788,25 @@ export default function PublicMenuDisplay({
           const bundleId =
             line.bundle_id ?? Number(line.menu_item_id?.replace("bundle:", ""));
           const bundle = bundles.find((candidate) => candidate.id === bundleId);
-          return bundle ? isBundleOrderable(bundle) : false;
+          const refs = bundle?.is_active ? parseBundleItems(bundle) : [];
+          return (
+            refs.length > 0 &&
+            refs.every((ref) => menuItemById.get(ref.menu_item_id)?.staysInCart)
+          );
         }
 
         return line.menu_item_id
-          ? menuItemById.get(line.menu_item_id)?.orderable === true
+          ? menuItemById.get(line.menu_item_id)?.staysInCart === true
           : false;
       });
       return next.length === previous.length ? previous : next;
     });
   }, [
     bundles,
-    isBundleOrderable,
     loading,
     menuItemById,
     menuSnapshotAuthoritative,
+    parseBundleItems,
   ]);
 
   const offerMatchesBundle = useCallback((offer: Offer, bundle: Bundle) => {
@@ -816,7 +859,7 @@ export default function PublicMenuDisplay({
       .map((bundle) => {
         const refs = parseBundleItems(bundle);
         const summary = refs
-          .map((ref) => `${ref.quantity}× ${bundleChildName(ref)}`)
+          .map((ref) => isolateBidi(`${ref.quantity}× ${bundleChildName(ref)}`))
           .join(" • ");
         const promotion_offers = showPromoMerch
           ? sellableOffers.filter((offer) => offerMatchesBundle(offer, bundle))
@@ -944,6 +987,9 @@ export default function PublicMenuDisplay({
   );
   /** Required options still to choose, named after the guest tapped "Add". */
   const [missingOptions, setMissingOptions] = useState<string[]>([]);
+  /** Dishes of the open bundle, one per unit; empty when it needs no choice. */
+  const [bundleDishes, setBundleDishes] = useState<BundleDish[]>([]);
+  const bundleState = useBundleChoices(bundleDishes);
   const {
     isOpen: isItemModalOpen,
     onOpen: onItemModalOpen,
@@ -1095,6 +1141,17 @@ export default function PublicMenuDisplay({
   // Handle item click to open modal
   const handleItemClick = (item: any) => {
     setSelectedItem(item);
+    const bundle =
+      item.item_type === "bundle"
+        ? bundles.find(({ id }) => id === item.bundle_id)
+        : undefined;
+    setBundleDishes(
+      bundle
+        ? bundleDishesToChoose(parseBundleItems(bundle), (id) =>
+            menuItemById.get(id),
+          )
+        : [],
+    );
     setSelectedOptions(new Set());
     setMissingOptions([]);
     onItemModalOpen();
@@ -1116,7 +1173,7 @@ export default function PublicMenuDisplay({
 
   // Calculate total price with selected options
   const calculateItemTotalPrice = (item: any) => {
-    let totalPrice = item.price || 0;
+    let totalPrice = (item.price || 0) + bundleState.extras;
 
     if (item.options) {
       item.options.forEach((option: any, index: number) => {
@@ -1505,9 +1562,10 @@ export default function PublicMenuDisplay({
                               {refs.length > 0 && (
                                 <p className="text-[11px] text-gray-500 mt-1 truncate">
                                   {refs
-                                    .map(
-                                      (ref) =>
+                                    .map((ref) =>
+                                      isolateBidi(
                                         `${ref.quantity}× ${bundleChildName(ref)}`,
+                                      ),
                                     )
                                     .join(" · ")}
                                 </p>
@@ -2006,6 +2064,17 @@ export default function PublicMenuDisplay({
                           </div>
                         )}
 
+                      {bundleDishes.length > 0 &&
+                        fulfillmentContext &&
+                        orderingOpen &&
+                        selectedItem.is_available && (
+                          <BundleChoiceFields
+                            dishes={bundleDishes}
+                            state={bundleState}
+                            formatPrice={fmtCurrency}
+                          />
+                        )}
+
                       {/* Allergens */}
                       {selectedItem.allergens &&
                         selectedItem.allergens.length > 0 && (
@@ -2107,6 +2176,7 @@ export default function PublicMenuDisplay({
 
                 {/* Footer */}
                 <ModalFooter className="block px-6 py-4 border-t border-gray-100 bg-white space-y-2">
+                  <BundleChoiceError missing={bundleState.missing} />
                   {missingOptions.length > 0 && (
                     <p
                       role="alert"
@@ -2145,7 +2215,14 @@ export default function PublicMenuDisplay({
                           setMissingOptions(missing);
                           return;
                         }
-                        addToCart(selectedItem, selectedOptions);
+                        if (!bundleState.check()) return;
+                        addToCart(
+                          selectedItem,
+                          selectedOptions,
+                          bundleDishes.length > 0
+                            ? bundleState.choices
+                            : undefined,
+                        );
                         closeDialog();
                       }}
                     >
@@ -2260,6 +2337,7 @@ export default function PublicMenuDisplay({
                               <p className="break-words text-sm font-medium text-gray-900">
                                 {item.menu_item_name}
                               </p>
+                              <BundleChoiceSummary choices={item.choices} />
                               {item.options.length > 0 && (
                                 <p className="text-xs text-gray-500 mt-0.5">
                                   {item.options.map((o) => o.name).join(", ")}

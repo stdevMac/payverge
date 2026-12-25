@@ -320,7 +320,7 @@
   },
   "businessPage": {
     "about": "Acerca de",
-    "aboutEmptyWelcome": "¡Bienvenido! Explora nuestro menú para ver lo que ofrecemos.",
+    "aboutEmptyWelcome": "¡Bienvenido! Explorá nuestro menú para ver lo que ofrecemos.",
     "aboutViewMenuCta": "Ver el menú",
     "address": "Dirección",
     "bookingBadge": "Reservas",
@@ -479,10 +479,12 @@
       "orderAfterCheckout": "Vas a confirmar todo al finalizar la compra; todavía no se pidió nada.",
       "hoursToday": "Horario de envío: {start}–{end}",
       "outsideHoursNotice": "El envío está cerrado ahora; abre a las {time}.",
+      "closedToday": "Hoy no hay envíos.",
+      "closedSubtitle": "Igual podés ver el menú y revisar tu dirección.",
       "freeAboveAmount": "Gratis a partir de {amount}.",
       "minimumOrderAmount": "Pedido mínimo {amount}."
     },
-    "deliveryDescription": "Recibe tus platillos favoritos en tu puerta",
+    "deliveryDescription": "Recibí tus platos favoritos en tu puerta",
     "deliveryQuote": {
       "addressRequired": "Se requieren la calle, ciudad y país para verificar la entrega.",
       "quoteFailed": "No se pudo verificar la disponibilidad de entrega. Por favor intentá de nuevo.",
@@ -499,7 +501,7 @@
     },
     "deliveryService": "Servicio de Entrega",
     "deliveryTab": "Entrega a Domicilio",
-    "discoverDishes": "Descubre nuestra selección de platos cuidadosamente seleccionados",
+    "discoverDishes": "Descubrí nuestra selección de platos cuidadosamente seleccionados",
     "error": {
       "notFoundEyebrow": "No encontrado",
       "notFoundTitle": "No pudimos encontrar esa página",
@@ -516,7 +518,7 @@
       "loadFailed": "No se pudo cargar el negocio"
     },
     "experienceBest": "Experimentá lo mejor con nuestras características especiales",
-    "exploreOurOfferings": "Explora Nuestras Ofertas",
+    "exploreOurOfferings": "Explorá Nuestras Ofertas",
     "featuresBadge": "Destacados",
     "followUs": "Seguinos",
     "fulfillmentStrip": {
@@ -746,7 +748,7 @@
       "deliveryTitle": "Pedí con Nuestros Socios de Entrega",
       "deliveryDescription": "La entrega está disponible mediante apps de socios confiables.",
       "reservationsTitle": "Reservá con Nuestros Socios de Reservación",
-      "reservationsDescription": "Reserva tu mesa usando una de nuestras apps socias confiables.",
+      "reservationsDescription": "Reservá tu mesa usando una de nuestras apps socias confiables.",
       "openPartner": "Abrir {name}",
       "fallbackHeading": "¿Necesitás otra opción?",
       "fallbackBody": "Usá un partner solo si la cotización directa no puede atender esta dirección u horario."
@@ -759,7 +761,7 @@
     "poweringHospitality": "Impulsando pagos de hospitalidad",
     "realReviews": "Reseñas reales de clientes reales",
     "reservations": "Reservaciones",
-    "reservationsDescription": "Reserva una mesa con nosotros",
+    "reservationsDescription": "Reservá una mesa con nosotros",
     "reviews": {
       "customerReviews": "Reseñas de Clientes",
       "loadingReviews": "Cargando reseñas...",
@@ -889,7 +891,7 @@
     },
     "login": {
       "title": "Bienvenido de Nuevo",
-      "subtitle": "Inicia sesión para acceder a tus recompensas y perfil",
+      "subtitle": "Iniciá sesión para acceder a tus recompensas y perfil",
       "email": "Correo Electrónico",
       "emailPlaceholder": "Ingresá tu correo",
       "password": "Contraseña",
@@ -1235,7 +1237,7 @@
     "orderPlaced": "¡Pedido Realizado!",
     "orderPlacedDescription": "Tu pedido fue enviado a la cocina",
     "orderProcessing": "Procesando Pedido...",
-    "orderRetryAfterBillCreated": "Tu cuenta se abrió, pero el envío del pedido a cocina falló. Toca Hacer Pedido para reintentar.",
+    "orderRetryAfterBillCreated": "Tu cuenta se abrió, pero el envío del pedido a cocina falló. Tocá Hacer Pedido para reintentar.",
     "orderingDisabled": "Los pedidos no están disponibles para esta mesa en este momento.",
     "orderingError": "Error al realizar el pedido",
     "orderingErrorDescription": "Por favor probá de nuevo o pedí ayuda",
@@ -1294,6 +1296,7 @@
     "yourOrder": "Tu Pedido",
     "orderErrorBillClosed": "Tu pedido no se envió: esta cuenta ya está cerrada. Pedile ayuda al personal.",
     "orderErrorPaymentInProgress": "Tu pedido no se envió: esta cuenta se está pagando en este momento. Probá de nuevo en unos minutos o pedile ayuda al personal.",
+    "orderErrorPriceChanged": "El precio subió, así que tu pedido no se envió. Revisá el nuevo total y pedí de nuevo.",
     "orderErrorItemUnavailable": "{name} ya no está disponible. Quitalo de tu carrito y probá de nuevo.",
     "orderErrorItemUnavailableGeneric": "Un artículo de tu carrito ya no está disponible. Revisá tu carrito y probá de nuevo.",
     "orderErrorOptionNotFound": "Uno de los extras seleccionados ya no está disponible. Quitalo y probá de nuevo.",
@@ -1335,6 +1338,7 @@
     "loadingMenu": "Cargando el menú…",
     "businessClosed": "El restaurante está cerrado actualmente",
     "businessClosedDescription": "Todavía podés ver el menú y pagar una cuenta abierta.",
+    "cartNotOrdered": "No se pidieron: {names}. La cuenta se cerró antes de que los enviaras.",
     "fiscalReceipt": {
       "title": "Tu factura electrónica",
       "type": "Comprobante",
@@ -1464,7 +1468,7 @@
     "chooseHowToConnect": "Elegí cómo conectarte",
     "close": "Cerrar",
     "closeAria": "Cerrar",
-    "confirmInWallet": "Confirma la transacción en tu billetera",
+    "confirmInWallet": "Confirmá la transacción en tu billetera",
     "currencyConversionUnavailable": "Conversión de moneda no disponible — no se puede procesar el pago en cripto",
     "disconnectWallet": "Desconectar billetera",
     "exitToPaymentMethods": "Volver a los métodos de pago",
@@ -1572,9 +1576,10 @@
     "table": "Mesa",
     "tax": "Impuesto",
     "thankYou": "¡Gracias",
-    "thankYouMessage": "¡Gracias por elegir {businessName}",
+    "thankYouMessage": "¡Gracias por elegir {businessName}!",
     "tip": "Propina",
     "totalPaid": "Total Pagado",
+    "afterRefund": "Después del reembolso",
     "transactionId": "ID de Transacción",
     "emailMyReceipt": "Enviame este recibo por correo",
     "emailPlaceholder": "you@example.com",

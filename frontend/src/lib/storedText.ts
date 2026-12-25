@@ -51,6 +51,18 @@ const KNOWN: [RegExp, string][] = [
   [/^the invoice was issued by tax id (.+) in production, which is not the current invoice setup; issue the credit note by hand, or put the earlier setup back and retry$/, "creditOldSetup"],
 ];
 
+/** The ready-made refund reasons. They are saved in the language of the refund. */
+const REFUND_REASONS = ["soldOut", "changedMind", "mistake"].map(
+  (reason) => `billManager.voidRefund.refundModal.reasons.${reason}`,
+);
+const REFUND_REASON_KEYS = new Map(
+  REFUND_REASONS.flatMap((key) =>
+    (["en", "es", "es-AR"] as const).map(
+      (saved) => [String(getTranslation(key, saved)), key] as const,
+    ),
+  ),
+);
+
 /** A text from the server for the reader. What a person typed stays as it is. */
 export function storedText(text: string, locale: string): string {
   for (const [pattern, key] of KNOWN) {
@@ -62,5 +74,8 @@ export function storedText(text: string, locale: string): string {
       }) as string;
     }
   }
-  return text;
+  const refundReason = REFUND_REASON_KEYS.get(text);
+  return refundReason
+    ? String(getTranslation(refundReason, locale as Locale))
+    : text;
 }

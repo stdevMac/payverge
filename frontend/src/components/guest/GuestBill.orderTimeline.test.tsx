@@ -196,6 +196,45 @@ describe("GuestBill order status timeline (G-6)", () => {
     expect(orders.textContent).not.toMatch(/1\.5/);
   });
 
+  it("lists dishes only: no offers, and no note that checkout wrote", async () => {
+    (getGuestOrdersByBillNumber as jest.Mock).mockResolvedValue({
+      orders: [
+        makeOrder({
+          items: JSON.stringify([
+            {
+              menu_item_name: "Burger",
+              quantity: 1,
+              subtotal: 10,
+              options: [],
+              special_requests: "Not chosen: Doneness",
+            },
+            {
+              menu_item_name: "Ten off",
+              item_type: "discount",
+              quantity: 1,
+              subtotal: -1,
+              options: [],
+            },
+          ]),
+        }),
+      ],
+      total: 1,
+    });
+    render(
+      <GuestBill
+        bill={bill}
+        business={business}
+        tableCode="T1"
+        selectedLanguage="en"
+        onPaymentComplete={jest.fn()}
+      />,
+    );
+    const orders = await screen.findByTestId("guest-bill-kitchen-disclosure");
+    expect(orders).toHaveTextContent("Burger");
+    expect(orders).not.toHaveTextContent("Ten off");
+    expect(orders).not.toHaveTextContent("Not chosen");
+  });
+
   it("shows the backend cancel_reason on cancelled orders", async () => {
     (getGuestOrdersByBillNumber as jest.Mock).mockResolvedValue({
       orders: [

@@ -106,6 +106,18 @@ describe("TodayLivePanel", () => {
     expect(screen.queryByTestId("metric-delta")).not.toBeInTheDocument();
   });
 
+  it("does not say that nothing was sold on a day with sales but no tips", async () => {
+    (analyticsApi.getDashboardSummary as jest.Mock).mockResolvedValue({
+      today: { revenue: 500, tips: 0, transactions: 20, bills: 18 },
+      week: { revenue: 2100, tips: 210, transactions: 84, bills: 70 },
+      live: { active_bills: 0 },
+      top_items: [],
+    });
+    render(<TodayLivePanel businessId="42" />);
+    expect(await screen.findByText("No tips yet today")).toBeInTheDocument();
+    expect(screen.queryByText("No sales yet today")).not.toBeInTheDocument();
+  });
+
   it("shows an error banner when the summary fetch fails", async () => {
     (analyticsApi.getDashboardSummary as jest.Mock).mockRejectedValue(
       new Error("boom"),

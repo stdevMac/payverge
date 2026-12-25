@@ -166,3 +166,18 @@ it("gives a ready-made kitchen reason in the guest's language", async () => {
   );
   expect(screen.getByRole("status")).toHaveTextContent("orders.cancelReasonSoldOut");
 });
+
+it("keeps each quantity with its dish inside a right-to-left line", async () => {
+  serve(
+    order("pending", {
+      items: JSON.stringify([
+        { menu_item_id: "m1", menu_item_name: "Pasta", quantity: 2 },
+        { menu_item_id: "m2", menu_item_name: "Soup", quantity: 1 },
+      ]),
+    }),
+  );
+  const { container } = await show(<Page token="tok" />);
+  expect(container.textContent).toContain(
+    "\u20682 × Pasta\u2069, \u20681 × Soup\u2069",
+  );
+});

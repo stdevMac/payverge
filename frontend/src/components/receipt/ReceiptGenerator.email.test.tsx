@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import ReceiptGenerator from "@/components/receipt/ReceiptGenerator";
 import { emailBillReceipt, getBillByNumber } from "@/api/bills";
 import toast from "react-hot-toast";
+import { setInstanceForTests } from "@/hooks/useInstance";
 
 jest.mock("@/i18n/GuestTranslationProvider", () => ({
   useGuestTranslation: () => ({
@@ -81,6 +82,17 @@ describe("ReceiptGenerator email-my-receipt", () => {
         emailReceipt={{ billToken: "tok-100" }}
       />,
     );
+
+  it("does not offer the form when this server cannot send email", async () => {
+    setInstanceForTests({ features: { email: false } } as never);
+    try {
+      renderReceipt();
+      await act(async () => {});
+      expect(screen.queryByText("receipt.emailMyReceipt")).not.toBeInTheDocument();
+    } finally {
+      setInstanceForTests(null);
+    }
+  });
 
   it("does not offer the form when the bill has no email to send to", async () => {
     (getBillByNumber as jest.Mock).mockResolvedValue({

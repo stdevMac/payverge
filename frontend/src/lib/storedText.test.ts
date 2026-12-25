@@ -25,6 +25,14 @@ describe("storedText", () => {
     expect(storedText(stored, "es-AR")).toMatch(/volvé/);
   });
 
+  it("shows a ready-made refund reason in the language of the reader", () => {
+    expect(storedText("Sold out", "es-AR")).toBe("Agotado");
+    expect(storedText("El cliente cambió de idea", "en")).toBe(
+      "Guest changed their mind",
+    );
+    expect(storedText("Sold out at noon", "es")).toBe("Sold out at noon");
+  });
+
   it("reads as a sentence in English", () => {
     expect(storedText("cash payment", "en")).toBe("Cash payment");
   });

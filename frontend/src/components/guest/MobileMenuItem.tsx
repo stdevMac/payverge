@@ -233,8 +233,8 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
               )}
               {item.dietary_tags && item.dietary_tags.length > 0 && (
                 <>
+                  {/* All of them: a missing gluten-free tag costs an order. */}
                   {item.dietary_tags
-                    .slice(0, 2)
                     .map((tagId, index) => {
                       const tag = DIETARY_TAGS.find(t => t.id === tagId);
                       return (

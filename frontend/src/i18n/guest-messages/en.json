@@ -479,6 +479,8 @@
       "orderAfterCheckout": "You'll confirm everything at checkout — nothing is ordered yet.",
       "hoursToday": "Delivery hours: {start}–{end}",
       "outsideHoursNotice": "Delivery is closed right now — it opens at {time}.",
+      "closedToday": "Delivery is closed today.",
+      "closedSubtitle": "You can still look at the menu and check your address.",
       "freeAboveAmount": "Free above {amount}.",
       "minimumOrderAmount": "Minimum order {amount}."
     },
@@ -1294,6 +1296,7 @@
     "yourOrder": "Your Order",
     "orderErrorBillClosed": "Your order wasn't placed — this bill is no longer open. Please ask staff for help.",
     "orderErrorPaymentInProgress": "Your order wasn't placed — this bill is being paid right now. Try again in a few minutes or ask staff.",
+    "orderErrorPriceChanged": "The price went up, so your order wasn't placed. Check the new total and order again.",
     "orderErrorItemUnavailable": "{name} is no longer available. Remove it from your cart and try again.",
     "orderErrorItemUnavailableGeneric": "An item in your cart is no longer available. Please review your cart and try again.",
     "orderErrorOptionNotFound": "One of the selected add-ons isn't available anymore. Please remove it and try again.",
@@ -1335,6 +1338,7 @@
     "loadingMenu": "Loading menu…",
     "businessClosed": "Restaurant is currently closed",
     "businessClosedDescription": "You can still browse the menu and pay an open bill.",
+    "cartNotOrdered": "Not ordered: {names}. The bill was closed before you sent them.",
     "fiscalReceipt": {
       "title": "Your fiscal invoice",
       "type": "Document",
@@ -1575,6 +1579,7 @@
     "thankYouMessage": "Thank you for choosing {businessName}",
     "tip": "Tip",
     "totalPaid": "Total Paid",
+    "afterRefund": "After refund",
     "transactionId": "Transaction ID",
     "emailMyReceipt": "Email me this receipt",
     "emailPlaceholder": "you@example.com",

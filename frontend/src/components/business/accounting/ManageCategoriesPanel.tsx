@@ -90,7 +90,7 @@ export default function ManageCategoriesPanel({
         </h4>
         <button
           type="button"
-          className={accountingSecondaryButtonClass}
+          className={`${accountingSecondaryButtonClass} !h-auto min-h-9 py-1.5`}
           onClick={() => setOpen((v) => !v)}
         >
           {open ? t("categories.hide") : t("categories.manage")}

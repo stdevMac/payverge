@@ -94,8 +94,13 @@ const EXTRA = /\d.*(?:\+|(?:^|[^\p{L}])(?:add|extra|plus|agreg\p{L}*|adicional|s
 const SIZE_WORD =
   "(?:s|m|l|xl|sm|md|lg|small|medium|large|half|full|glass|bottle|cup|bowl|pint|gl|btl|chic[oa]|median[oa]|grande|media|entera|copa|botella|jarra)";
 const PRICE_PER_SIZE = new RegExp(
-  `(?:^|[^\\p{L}])${SIZE_WORD}[\\s:]+${NUMBER}(?=[\\s,;/]).*[^\\p{L}]${SIZE_WORD}$`,
+  `(?:^|[^\\p{L}])${SIZE_WORD}\\)?[\\s:\\-–—]+${NUMBER}(?=[\\s,;/]).*[^\\p{L}]${SIZE_WORD}\\)?$`,
   "iu",
+);
+
+/** "Suco P 9,00 M 12,00 G": small, medium and large in Portuguese. Capitals only. */
+const PRICE_PER_LETTER = new RegExp(
+  `(?:^|\\s)\\(?(?:P|M)\\)?[\\s:\\-–—]+${NUMBER}(?=[\\s,;/]).*\\s\\(?(?:M|G|GG)\\)?$`,
 );
 
 const LEADERS = /[\s.…·_\-–—:=|,;>→]+$/u;
@@ -202,7 +207,7 @@ function splitTrailingPrice(text: string): Split | null {
 
   if (isPlain && price.length <= 2 && (NUMBERED.test(name) || /^men[uú]$/i.test(name))) return unsure;
   if (isPlain && price.length <= 2 && /(?:^|\s)(?:para|for|serves)$/i.test(name)) return unsure;
-  if (FROM.test(name) || EXTRA.test(name) || PRICE_PER_SIZE.test(name)) return unsure;
+  if (FROM.test(name) || EXTRA.test(name) || PRICE_PER_SIZE.test(name) || PRICE_PER_LETTER.test(name)) return unsure;
   // "Combo 2 900 Ft", "Coca 500 900 $"
   if (/^\d{1,3} \d{3}/.test(price) && (NUMBERED.test(name) || /^\d{3} /.test(price))) return unsure;
 

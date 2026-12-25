@@ -23,14 +23,14 @@ export const TASKS: TaskDef[] = [
     navSpec: "settings?section=payments",
     permission: "settings:write",
     iconKey: "Settings",
-    keywords: ["tax", "taxes", "vat", "gst", "service fee", "impuesto", "impuestos", "iva", "cargo por servicio"],
+    keywords: ["tax", "taxes", "vat", "gst", "service fee", "service charge", "cover charge", "impuesto", "impuestos", "iva", "cargo por servicio", "cubierto", "servicio de mesa"],
   },
   {
     id: "openingHours",
     tabKey: "business-page",
     navSpec: "business-page?section=operations",
     iconKey: "CalendarClock",
-    keywords: ["opening hours", "business hours", "open", "closed", "holiday", "horario de apertura", "horario", "apertura", "abrir", "cierre", "feriado", "festivo"],
+    keywords: ["opening hours", "business hours", "open", "close", "closed", "days off", "holiday", "horario de apertura", "horario", "apertura", "abrir", "cierre", "cerrado", "días cerrados", "feriado", "festivo"],
   },
   {
     id: "languages",
@@ -54,7 +54,7 @@ export const TASKS: TaskDef[] = [
     navSpec: "cash-register",
     permission: "cash_register:operate",
     iconKey: "Banknote",
-    keywords: ["close drawer", "close cash drawer", "close register", "count cash", "end of day", "cerrar caja", "cerrar la caja", "cierre de caja", "corte de caja", "arqueo"],
+    keywords: ["close drawer", "close cash drawer", "close register", "close the register", "close cash register", "count cash", "end of day", "cerrar caja", "cerrar la caja", "cierre de caja", "corte de caja", "arqueo"],
   },
   {
     id: "invite",
@@ -136,6 +136,29 @@ export const TASKS: TaskDef[] = [
     keywords: ["delete restaurant", "close restaurant", "delete business", "delete", "eliminar restaurante", "cerrar restaurante", "eliminar negocio", "eliminar", "borrar"],
   },
   {
+    id: "connectPayments",
+    tabKey: "plugins",
+    navSpec: "plugins",
+    iconKey: "CreditCard",
+    keywords: ["mercado pago", "mercadopago", "stripe", "paypal", "card", "cards", "credit card", "online payments", "tarjeta", "tarjetas", "cobrar con tarjeta", "pagos en línea"],
+  },
+  {
+    id: "payroll",
+    tabKey: "accounting",
+    navSpec: "accounting?sub=payroll",
+    ownerOnly: true,
+    iconKey: "FileText",
+    keywords: ["payroll", "wages", "salary", "salaries", "pay staff", "sueldo", "sueldos", "salario", "salarios", "nómina", "pagar al personal"],
+  },
+  {
+    id: "allergens",
+    tabKey: "menu",
+    navSpec: "menu",
+    permission: "menu:items",
+    iconKey: "Utensils",
+    keywords: ["allergen", "allergens", "allergy", "gluten", "vegan", "alérgeno", "alérgenos", "alergia", "celíaco", "sin tacc", "vegano"],
+  },
+  {
     id: "password",
     ownerOnly: true,
     iconKey: "UserCircle",
@@ -149,7 +172,7 @@ export const TASKS: TaskDef[] = [
   {
     id: "help",
     iconKey: "CircleHelp",
-    keywords: ["help", "support", "contact", "ayuda", "soporte", "contacto"],
+    keywords: ["help", "support", "contact", "backup", "copia de seguridad", "respaldo", "ayuda", "soporte", "contacto"],
   },
 ];
 

@@ -13,6 +13,7 @@ import {
 import { useToast } from "@/contexts/ToastContext";
 import { getApiErrorCode } from "@/utils/apiError";
 import { useAuth } from "@/providers/HybridAuthProvider";
+import { useReductionLimit } from "@/hooks/useReductionLimit";
 import {
   deliveryApi,
   DeliveryDriver,
@@ -33,7 +34,7 @@ import DispatchBoard, {
   type BoardFilter,
 } from "./dispatch/DispatchBoard";
 import type { DispatchOrder } from "./dispatch/DispatchCard";
-import type { ClaimableOrder } from "./dispatch/ClaimControls";
+import { holdsClaim, type ClaimableOrder } from "./dispatch/ClaimControls";
 import { getOperatorNextStatus } from "./dispatch/OrderRow";
 import { useOptionalOperationalAlerts } from "../operational-alerts/useOperationalAlerts";
 import {
@@ -79,6 +80,12 @@ const emptyDispatchStops = [
   { icon: MapPin, className: "bg-amber-100 text-amber-700" },
   { icon: Truck, className: "bg-emerald-100 text-emerald-700" },
 ];
+
+/** Kitchen ticket states in which the food is not ready yet. */
+const KITCHEN_STILL_WORKING = new Set(["pending", "approved", "in_kitchen"]);
+
+/** What to open once the order is claimed. */
+type EndAction = "cancel" | "fail";
 
 interface DispatchConsoleProps {
   businessId: number;
@@ -278,6 +285,16 @@ export default function DispatchConsole({
   const myStaffId = staffData?.id ?? null;
   // Steal mirrors backend: owner principal or manager role.
   const canSteal = !staffData || staffData.role === "manager";
+  // Said before the reason is typed instead of after it.
+  const reductionLimit = useReductionLimit();
+  const canCancelOrder = useCallback(
+    (o: DeliveryOrder): boolean =>
+      reductionLimit === "none" ||
+      ((reductionLimit === "kitchen" || o.status === "pending") &&
+        // Nothing paid yet. Unknown with an older backend: it decides then.
+        (o.amount_due == null || o.amount_due >= (o.total ?? 0))),
+    [reductionLimit],
+  );
 
   const tString = useCallback(
     (key: string, vars?: Record<string, string>): string => {
@@ -309,10 +326,24 @@ export default function DispatchConsole({
   const [filter, setFilter] = useState<FilterStatus>("all");
   const [boardFilter, setBoardFilter] = useState<BoardFilter>(null);
   const [cancelTarget, setCancelTarget] = useState<DeliveryOrder | null>(null);
+  const [failTarget, setFailTarget] = useState<DeliveryOrder | null>(null);
   const [stealTarget, setStealTarget] = useState<{
     order: ClaimableOrder;
     name: string;
+    /** Opens after the take-over. */
+    then?: { action: EndAction; order: DeliveryOrder };
   } | null>(null);
+  // The question whether an order leaves before the kitchen is done with it.
+  // Its answer settles the promise that handleAdvance waits for.
+  const [askKitchen, setAskKitchen] = useState(false);
+  const kitchenAnswerRef = useRef<((goOn: boolean) => void) | null>(null);
+  const answerKitchen = useCallback((goOn: boolean) => {
+    kitchenAnswerRef.current?.(goOn);
+    kitchenAnswerRef.current = null;
+    setAskKitchen(false);
+  }, []);
+  // The order this console claimed itself to open a window for it.
+  const autoClaimedRef = useRef<number | null>(null);
   const [detailOrderId, setDetailOrderId] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
@@ -615,6 +646,19 @@ export default function DispatchConsole({
 
   const handleAdvance = useCallback(
     async (orderId: number, nextStatus: DeliveryStatus) => {
+      const kitchen = orders.find((o) => o.id === orderId)?.kitchen_status;
+      if (
+        (nextStatus === "ready" || nextStatus === "picked_up") &&
+        kitchen &&
+        KITCHEN_STILL_WORKING.has(kitchen)
+      ) {
+        const goOn = await new Promise<boolean>((resolve) => {
+          kitchenAnswerRef.current?.(false);
+          kitchenAnswerRef.current = resolve;
+          setAskKitchen(true);
+        });
+        if (!goOn) return;
+      }
       try {
         void operationalAlerts?.claimByResource(
           "delivery",
@@ -628,7 +672,7 @@ export default function DispatchConsole({
         toastClaimConflict(err, "dispatch.toasts.statusError");
       }
     },
-    [businessId, load, operationalAlerts, showSuccess, tString, toastClaimConflict]
+    [businessId, load, operationalAlerts, orders, showSuccess, tString, toastClaimConflict]
   );
 
   const handleAssignDriver = useCallback(
@@ -669,7 +713,9 @@ export default function DispatchConsole({
         );
         await deliveryApi.cancelDeliveryOrder(businessId, cancelTarget.id, reason);
         showSuccess(tString("dispatch.toasts.cancelled"));
+        autoClaimedRef.current = null;
         setCancelTarget(null);
+        setDetailOrderId(null);
         await load(true);
       } catch (err) {
         toastClaimConflict(err, "dispatch.toasts.cancelError");
@@ -682,7 +728,7 @@ export default function DispatchConsole({
   );
 
   const handleClaim = useCallback(
-    async (o: ClaimableOrder, opts?: { steal?: boolean }) => {
+    async (o: ClaimableOrder, opts?: { steal?: boolean }): Promise<boolean> => {
       try {
         await deliveryApi.claimDeliveryOrder(businessId, o.id, {
           steal: opts?.steal,
@@ -693,6 +739,7 @@ export default function DispatchConsole({
           );
         }
         await load(true);
+        return true;
       } catch (err) {
         const conflict = getDeliveryClaimConflict(err);
         if (conflict?.code === "claim_steal_required" && canSteal && !opts?.steal) {
@@ -700,12 +747,20 @@ export default function DispatchConsole({
             order: o,
             name: conflict.claimed_by_name || "?",
           });
-          return;
+          return false;
         }
         toastClaimConflict(err, "dispatch.claim.claimFailed");
+        return false;
       }
     },
     [businessId, canSteal, load, showSuccess, tString, toastClaimConflict],
+  );
+
+  const claimOnly = useCallback(
+    async (o: ClaimableOrder, opts?: { steal?: boolean }) => {
+      await handleClaim(o, opts);
+    },
+    [handleClaim],
   );
 
   const handleRelease = useCallback(
@@ -719,6 +774,72 @@ export default function DispatchConsole({
     },
     [businessId, load, toastClaimConflict],
   );
+
+  const handleFail = async () => {
+    if (!failTarget) return;
+    const target = failTarget;
+    try {
+      await deliveryApi.updateDeliveryOrderStatus(
+        businessId,
+        target.id,
+        "failed",
+      );
+      autoClaimedRef.current = null;
+      showSuccess(tString("dispatch.toasts.failed"));
+      setDetailOrderId(null);
+      await load(true);
+    } catch (err) {
+      toastClaimConflict(err, "dispatch.toasts.statusError");
+    }
+  };
+
+  const openEndAction = (order: DeliveryOrder, action: EndAction) => {
+    if (action === "fail") setFailTarget(order);
+    else setCancelTarget(order);
+  };
+
+  /**
+   * Cancel and "failed" need the claim, so take it first: a refusal then comes
+   * before the reason is typed. Claiming again also renews an own claim.
+   */
+  const startEndAction = async (order: DeliveryOrder, action: EndAction) => {
+    void operationalAlerts?.claimByResource(
+      "delivery",
+      order.id,
+      action === "fail" ? "delivery_fail_open" : "delivery_cancel_open",
+    );
+    const live = orders.find((o) => o.id === order.id) ?? order;
+    const mine = holdsClaim(live, myStaffId);
+    try {
+      await deliveryApi.claimDeliveryOrder(businessId, order.id, {});
+    } catch (err) {
+      const conflict = getDeliveryClaimConflict(err);
+      if (conflict?.code === "claim_steal_required" && canSteal) {
+        setStealTarget({
+          order,
+          name: conflict.claimed_by_name || "?",
+          then: { action, order },
+        });
+        return;
+      }
+      toastClaimConflict(err, "dispatch.claim.claimFailed");
+      return;
+    }
+    autoClaimedRef.current = mine ? null : order.id;
+    openEndAction(order, action);
+  };
+
+  /** Leaving the window gives back a claim that was only taken for it. */
+  const leaveEndAction = () => {
+    const id = autoClaimedRef.current;
+    autoClaimedRef.current = null;
+    if (id != null) {
+      void deliveryApi
+        .releaseDeliveryOrder(businessId, id)
+        .catch(() => {})
+        .then(() => load(true));
+    }
+  };
 
   const availableDriverCount = drivers.length;
   // Terminal orders arrive already since-bounded from the server. Keep a
@@ -769,6 +890,7 @@ export default function DispatchConsole({
       claimed_by_name: o.claimed_by_name,
       claimed_by_role: o.claimed_by_role,
       claimed_at: o.claimed_at,
+      can_cancel: canCancelOrder(o),
     };
   });
 
@@ -789,20 +911,10 @@ export default function DispatchConsole({
     [handleAdvance]
   );
 
-  const handleBoardCancel = useCallback(
-    (o: DispatchOrder) => {
-      const original = orders.find((x) => x.id === o.id);
-      if (original) {
-        void operationalAlerts?.claimByResource(
-          "delivery",
-          original.id,
-          "delivery_cancel_open",
-        );
-        setCancelTarget(original);
-      }
-    },
-    [operationalAlerts, orders]
-  );
+  const handleBoardEnd = (o: DispatchOrder, action: EndAction) => {
+    const original = orders.find((x) => x.id === o.id);
+    if (original) void startEndAction(original, action);
+  };
 
   if (loading) {
     return (
@@ -965,10 +1077,11 @@ export default function DispatchConsole({
           <DispatchBoard
             orders={boardOrders}
             onAdvance={handleBoardAdvance}
-            onCancel={handleBoardCancel}
+            onCancel={(o) => handleBoardEnd(o, "cancel")}
+            onFail={(o) => handleBoardEnd(o, "fail")}
             onOpenDetail={(o) => setDetailOrderId(o.id)}
             onAssignDriver={handleAssignDriver}
-            onClaim={handleClaim}
+            onClaim={claimOnly}
             onRelease={handleRelease}
             myStaffId={myStaffId}
             canSteal={canSteal}
@@ -1006,15 +1119,10 @@ export default function DispatchConsole({
               onAdvance={handleAdvance}
               onAssignDriver={handleAssignDriver}
               onOpenDetail={(o) => setDetailOrderId(o.id)}
-              onCancel={(order) => {
-                void operationalAlerts?.claimByResource(
-                  "delivery",
-                  order.id,
-                  "delivery_cancel_open",
-                );
-                setCancelTarget(order);
-              }}
-              onClaim={handleClaim}
+              onCancel={(o) => void startEndAction(o, "cancel")}
+              onFail={(o) => void startEndAction(o, "fail")}
+              canCancel={canCancelOrder(order)}
+              onClaim={claimOnly}
               onRelease={handleRelease}
               myStaffId={myStaffId}
               canSteal={canSteal}
@@ -1036,19 +1144,14 @@ export default function DispatchConsole({
         drivers={drivers}
         onAdvance={handleAdvance}
         onAssignDriver={handleAssignDriver}
-        onCancel={(order) => {
-          void operationalAlerts?.claimByResource(
-            "delivery",
-            order.id,
-            "delivery_cancel_open",
-          );
-          setCancelTarget(order);
-        }}
+        onCancel={(o) => void startEndAction(o, "cancel")}
+        onFail={(o) => void startEndAction(o, "fail")}
+        canCancel={canCancelOrder}
         tString={tString}
         currency={businessCurrency}
         locale={locale}
         businessTimezone={businessTimezone ?? null}
-        onClaim={handleClaim}
+        onClaim={claimOnly}
         onRelease={handleRelease}
         liveClaim={orders.find((o) => o.id === detailOrderId)}
         myStaffId={myStaffId}
@@ -1060,12 +1163,41 @@ export default function DispatchConsole({
       {/* Cancel modal — paid-cancel warning for preparing+ statuses */}
       <CancelDeliveryModal
         isOpen={cancelTarget !== null}
-        onClose={() => setCancelTarget(null)}
+        onClose={() => {
+          setCancelTarget(null);
+          leaveEndAction();
+        }}
         onConfirm={handleCancel}
         tString={tString}
         showPaidWarning={
-          cancelTarget !== null && PAID_CANCEL_WARN_STATUSES.has(cancelTarget.status)
+          cancelTarget !== null &&
+          cancelTarget.payment_mode_stored === "online" &&
+          PAID_CANCEL_WARN_STATUSES.has(cancelTarget.status)
         }
+      />
+
+      <ConfirmationModal
+        isOpen={failTarget !== null}
+        onOpenChange={() => {
+          setFailTarget(null);
+          leaveEndAction();
+        }}
+        title={tString("dispatch.fail.title")}
+        description={tString("dispatch.fail.description")}
+        confirmLabel={tString("dispatch.actions.markFailed")}
+        cancelLabel={tString("dispatch.cancel.back")}
+        isDanger
+        onConfirm={handleFail}
+      />
+
+      <ConfirmationModal
+        isOpen={askKitchen}
+        onOpenChange={() => answerKitchen(false)}
+        title={tString("dispatch.kitchenOpen.title")}
+        description={tString("dispatch.kitchenOpen.description")}
+        confirmLabel={tString("dispatch.kitchenOpen.confirm")}
+        cancelLabel={tString("dispatch.cancel.back")}
+        onConfirm={() => answerKitchen(true)}
       />
 
       <ConfirmationModal
@@ -1082,7 +1214,10 @@ export default function DispatchConsole({
           if (!stealTarget) return;
           const target = stealTarget;
           setStealTarget(null);
-          await handleClaim(target.order, { steal: true });
+          const claimed = await handleClaim(target.order, { steal: true });
+          if (claimed && target.then) {
+            openEndAction(target.then.order, target.then.action);
+          }
         }}
       />
     </section>

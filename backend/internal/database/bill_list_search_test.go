@@ -73,6 +73,8 @@ func TestBillSearchFindsWhatTheOperatorSees(t *testing.T) {
 		"139,300": {"PV-a"}, "139.300": {"PV-a"}, "$139,300.00": {"PV-a"}, "ARS 139.300,00": {"PV-a"},
 		"290": {"PV-b"}, "290.00": {"PV-b"}, "290.00 MXN": {"PV-b"}, "US$290": {"PV-b"},
 		"1.234,56": {"PV-c"}, "1,234.56": {"PV-c"}, "1234.56": {"PV-c"},
+		// Without its cents, as people say it; typed cents are exact.
+		"1234": {"PV-c"}, "$1,234": {"PV-c"}, "1234.00": {}, "1235": {}, "1233": {},
 		"pv-b": {"PV-b"}, "%": {}, "13,93": {}, "nothing": {},
 	} {
 		assert.Equal(t, want, searchedBillNumbers(t, biz.ID, search), "search %q", search)

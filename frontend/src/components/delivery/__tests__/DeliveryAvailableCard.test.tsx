@@ -750,3 +750,20 @@ describe("DeliveryAvailableCard address-specific quote and edit", () => {
     expect(screen.getByTestId("delivery-area-value")).toHaveTextContent("Marina");
   });
 });
+
+it("does not promise hours on a date the venue marked as closed", () => {
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  render(
+    <DeliveryAvailableCard
+      businessId={1}
+      businessName="Test Restaurant"
+      deliverySettings={makeSettings()}
+      isBusinessOpen={false}
+      timezone="UTC"
+      operatingExceptions={[{ exception_date: today, is_closed: true } as any]}
+    />,
+  );
+  expect(screen.getByText("Delivery is closed today.")).toBeInTheDocument();
+  expect(screen.queryByText(/resumes when we open/)).not.toBeInTheDocument();
+});

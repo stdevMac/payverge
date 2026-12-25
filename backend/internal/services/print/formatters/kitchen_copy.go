@@ -63,6 +63,21 @@ func AllergenLabels(language string, ids []string) []string {
 	return out
 }
 
+// missingChoicePrefix is services.MissingChoicePrefix, which this package
+// cannot import.
+const missingChoicePrefix = "Not chosen: "
+
+// LocalizeItemNote translates the note guest checkout writes on a bundle dish
+// that was ordered without a required option.
+func LocalizeItemNote(language, note string) string {
+	options, automatic := strings.CutPrefix(note, missingChoicePrefix)
+	lang := resolvePrintLang(language)
+	if !automatic || (lang != printLangES && lang != printLangESAR) {
+		return note
+	}
+	return "Sin elegir: " + options
+}
+
 type orderNoteCopy struct {
 	additionalItems, initialOrder, table, counter string
 }

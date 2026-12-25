@@ -116,7 +116,8 @@ page. No restore.
    configured.
 2. Create data on 1.2.0 over its API: venue, menu with a photo, six tables, a
    manager and a server who are signed in, an unanswered invitation, an extra
-   permission, an open bill with an order in the kitchen, a partly paid bill, a
+   permission (it signs the server out on purpose, who comes back with a sign-in
+   link), an open bill with an order in the kitchen, a partly paid bill, a
    paid bill, an order that waits for approval, an open cash drawer, saved alert
    settings and a reservation.
 3. Upgrade. A new backup set must exist, pass its checksums and hold the bills;
@@ -169,6 +170,9 @@ one does; the staff approve each order, move it through the kitchen, and settle
 bills in cash. Each phone orders once in five minutes (24 orders a minute); then
 come 45 more orders in one minute, about one per table. The rate limits have
 their default values.
+
+The phones accept only certificates of the CA that Caddy made for `localhost`,
+read from its container. Without that file the test stops before the night.
 
 After two minutes the backend container is restarted while eight orders are on
 their way. One reply in ten is also cut off on purpose, and the phone repeats the

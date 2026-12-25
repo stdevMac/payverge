@@ -47,4 +47,10 @@ describe("ManageCategoriesPanel (L6-14)", () => {
     );
     expect(mockUpdate.mock.calls[0][0]).toBe("42");
   });
+
+  it("lets a long label wrap inside its button on a phone", () => {
+    render(<ManageCategoriesPanel businessId="42" t={t} />);
+    const button = screen.getByRole("button", { name: "categories.manage" });
+    expect(button).toHaveClass("!h-auto", "min-h-9");
+  });
 });

@@ -379,6 +379,9 @@ function ServiceTipsBody({
         <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-500">
           {tString("trend.title")}
         </h3>
+        <p className="-mt-2 mb-3 text-xs text-ink-500">
+          {tString("trend.fullDays")}
+        </p>
         <TrendState
           loading={trendLoading}
           error={trendError}
@@ -390,7 +393,7 @@ function ServiceTipsBody({
             points={tipPoints}
             formatValue={(n) => formatCurrency(n)}
             ariaLabel={tString("trend.title")}
-            emptyLabel={tString("noData")}
+            emptyLabel={tString("trend.empty")}
             locale={locale}
           />
         </TrendState>

@@ -143,6 +143,7 @@ type DeliveryCheckoutItemInput struct {
 	BundleID        *uint                     `json:"bundle_id"`
 	ParentBundleID  *uint                     `json:"parent_bundle_id"`
 	SourceOfferID   *uint                     `json:"source_offer_id"`
+	BundleChoices   []BundleDishChoice        `json:"bundle_choices"`
 }
 
 // maxGuestDriverTipDollars is the absolute floor of the guest driver-tip cap:
@@ -388,6 +389,7 @@ func (s *DeliveryService) priceDeliveryItems(businessID uint, items []DeliveryCh
 			BundleID:        item.BundleID,
 			ParentBundleID:  item.ParentBundleID,
 			SourceOfferID:   item.SourceOfferID,
+			BundleChoices:   item.BundleChoices,
 		})
 	}
 	priced, business, err := PriceOrderInputsByBusinessIDWithPromo(businessID, input, strings.TrimSpace(promoCode))
@@ -406,7 +408,7 @@ func (s *DeliveryService) priceDeliveryItems(businessID uint, items []DeliveryCh
 	if err != nil {
 		return PromotionResult{}, nil, fmt.Errorf("%w: %w", ErrPricingDataUnavailable, err)
 	}
-	if err := requireChosenOptions(snap.categories, priced.Lines); err != nil {
+	if err := requireChosenOptions(snap.categories, input, priced.Lines); err != nil {
 		return PromotionResult{}, nil, fmt.Errorf("%w: %w", ErrDeliveryValidation, err)
 	}
 	return priced, business, nil
@@ -760,7 +762,7 @@ func (s *DeliveryService) GuestDeliveryCheckout(businessID uint, request GuestDe
 		order := &database.Order{
 			BillID:      bill.ID,
 			BusinessID:  businessID,
-			OrderNumber: fmt.Sprintf("O%d-%d", businessID, time.Now().UnixNano()),
+			OrderNumber: fmt.Sprintf("O%d-%d", businessID, time.Now().UnixNano()%100000000),
 			Status:      database.OrderStatusPending,
 			CreatedBy:   "guest_delivery",
 			Notes:       strings.TrimSpace(request.Notes),

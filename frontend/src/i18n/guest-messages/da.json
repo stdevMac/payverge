@@ -479,6 +479,8 @@
       "orderAfterCheckout": "Du bekræfter det hele ved kassen — intet er bestilt endnu.",
       "hoursToday": "Leveringstider: {start}–{end}",
       "outsideHoursNotice": "Levering er lukket lige nu — vi åbner kl. {time}.",
+      "closedToday": "Der er ingen levering i dag.",
+      "closedSubtitle": "Du kan stadig se menuen og tjekke din adresse.",
       "freeAboveAmount": "Gratis over {amount}.",
       "minimumOrderAmount": "Minimumsordre {amount}."
     },
@@ -1294,6 +1296,7 @@
     "yourOrder": "Din ordre",
     "orderErrorBillClosed": "Din ordre blev ikke afsendt — denne regning er ikke længere åben. Bed personalet om hjælp.",
     "orderErrorPaymentInProgress": "Din ordre blev ikke afsendt — denne regning er ved at blive betalt. Prøv igen om et par minutter, eller spørg personalet.",
+    "orderErrorPriceChanged": "Prisen er steget, så din ordre blev ikke afsendt. Tjek den nye total, og bestil igen.",
     "orderErrorItemUnavailable": "{name} er ikke længere tilgængelig. Fjern den fra kurven og prøv igen.",
     "orderErrorItemUnavailableGeneric": "En vare i din kurv er ikke længere tilgængelig. Gennemgå din kurv og prøv igen.",
     "orderErrorOptionNotFound": "En af de valgte tilføjelser er ikke længere tilgængelig. Fjern den og prøv igen.",
@@ -1335,6 +1338,7 @@
     "loadingMenu": "Indlæser menu…",
     "businessClosed": "Restauranten er lukket",
     "businessClosedDescription": "Du kan stadig se menuen og betale en åben regning.",
+    "cartNotOrdered": "Ikke bestilt: {names}. Regningen blev lukket, før du sendte dem.",
     "fiscalReceipt": {
       "title": "Din skattefaktura",
       "type": "Dokument",
@@ -1575,6 +1579,7 @@
     "thankYouMessage": "Tak fordi du valgte {businessName}",
     "tip": "Drikkepenge",
     "totalPaid": "I alt betalt",
+    "afterRefund": "Efter refusion",
     "transactionId": "Transaktions-ID",
     "emailMyReceipt": "Send mig denne kvittering på e-mail",
     "emailPlaceholder": "you@example.com",

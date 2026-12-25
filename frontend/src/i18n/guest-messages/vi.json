@@ -479,6 +479,8 @@
       "orderAfterCheckout": "Bạn sẽ xác nhận mọi thứ khi thanh toán — chưa có gì được đặt cả.",
       "hoursToday": "Giờ giao hàng: {start}–{end}",
       "outsideHoursNotice": "Hiện đã ngừng giao hàng — mở lại lúc {time}.",
+      "closedToday": "Hôm nay không giao hàng.",
+      "closedSubtitle": "Bạn vẫn có thể xem thực đơn và kiểm tra địa chỉ.",
       "freeAboveAmount": "Miễn phí cho đơn trên {amount}.",
       "minimumOrderAmount": "Đơn tối thiểu {amount}."
     },
@@ -1294,6 +1296,7 @@
     "yourOrder": "Đơn của bạn",
     "orderErrorBillClosed": "Đơn hàng của bạn chưa được gửi — hóa đơn này không còn mở. Vui lòng nhờ nhân viên hỗ trợ.",
     "orderErrorPaymentInProgress": "Đơn hàng của bạn chưa được gửi — hóa đơn này đang được thanh toán. Vui lòng thử lại sau vài phút hoặc hỏi nhân viên.",
+    "orderErrorPriceChanged": "Giá đã tăng nên đơn hàng của bạn chưa được gửi. Vui lòng kiểm tra tổng tiền mới và đặt lại.",
     "orderErrorItemUnavailable": "{name} không còn khả dụng. Xóa món này khỏi giỏ hàng và thử lại.",
     "orderErrorItemUnavailableGeneric": "Một món trong giỏ hàng của bạn không còn khả dụng. Vui lòng kiểm tra giỏ hàng và thử lại.",
     "orderErrorOptionNotFound": "Một trong những tùy chọn đã chọn không còn khả dụng. Vui lòng xóa và thử lại.",
@@ -1335,6 +1338,7 @@
     "loadingMenu": "Đang tải thực đơn…",
     "businessClosed": "Nhà hàng hiện đã đóng cửa",
     "businessClosedDescription": "Bạn vẫn có thể xem thực đơn và thanh toán hóa đơn đang mở.",
+    "cartNotOrdered": "Chưa được gọi: {names}. Hóa đơn đã đóng trước khi bạn gửi.",
     "fiscalReceipt": {
       "title": "Hóa đơn thuế của bạn",
       "type": "Chứng từ",
@@ -1575,6 +1579,7 @@
     "thankYouMessage": "Cảm ơn bạn đã chọn {businessName}",
     "tip": "Tiền boa",
     "totalPaid": "Tổng đã trả",
+    "afterRefund": "Sau hoàn tiền",
     "transactionId": "Mã giao dịch",
     "emailMyReceipt": "Gửi biên lai này cho tôi qua email",
     "emailPlaceholder": "you@example.com",

@@ -15,6 +15,7 @@ import { usePathname } from "next/navigation";
 import { useChromeLocale } from "@/i18n/useChromeLocale";
 import { toReactAriaLocale } from "@/components/ui/modalCloseLabel";
 import { ModalCloseAriaLocalizer } from "@/components/ui/ModalCloseAriaLocalizer";
+import { SelectOpeningPressGuard } from "@/components/ui/SelectOpeningPressGuard";
 
 // ThemeTransitionEnhancer (a MutationObserver on <html class>) was removed:
 // the app is light-only for now, so there's no theme toggle to smooth out.
@@ -72,6 +73,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
             <ToastProvider>
               {/* F4: rewrite NextUI's hardcoded Close aria-label under es. */}
               <ModalCloseAriaLocalizer />
+              <SelectOpeningPressGuard />
               <AuthGate>{children}</AuthGate>
               <PwaInstallSurfaceForRoute />
             </ToastProvider>

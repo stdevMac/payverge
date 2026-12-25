@@ -56,6 +56,12 @@ export default function CustomerAuthModal({
   const [offerReset, setOfferReset] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const errorRef = useRef<HTMLDivElement>(null);
+  // The error stands above the fields, the button below them: on a short phone
+  // the guest would press it and see nothing happen.
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [error]);
   const formRef = useRef<HTMLFormElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
@@ -210,6 +216,7 @@ export default function CustomerAuthModal({
   return (
     <Modal
       isOpen={isOpen}
+      scrollBehavior="outside"
       onClose={resetAndClose}
       size="md"
       classNames={{
@@ -237,6 +244,7 @@ export default function CustomerAuthModal({
             <ModalBody className="space-y-4">
               {error && (
                 <div
+                  ref={errorRef}
                   role="alert"
                   className="p-3 bg-red-50 rounded-lg border border-red-200"
                 >
@@ -306,6 +314,7 @@ export default function CustomerAuthModal({
             {/* Error message */}
             {error && (
               <div
+                ref={errorRef}
                 role="alert"
                 className="p-3 bg-red-50 rounded-lg border border-red-200"
               >

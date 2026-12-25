@@ -571,6 +571,23 @@ describe("GuestDeliveryOrder", () => {
     ).toBeDisabled();
   });
 
+  it("does not ask for another address when the restaurant is closed", async () => {
+    (guestDeliveryApi.quote as jest.Mock).mockResolvedValue(
+      makeQuoteResponse({ eligible: false, reason_code: "business_closed" }),
+    );
+    render(<GuestDeliveryOrder {...defaultProps} />);
+    fillAddress();
+    await act(async () => {
+      fireEvent.click(
+        screen.getByText(/^(Check address|businessPage\.guestDelivery\.checkAddress)$/i),
+      );
+    });
+    expect(
+      await screen.findByText(/^businessPage\.deliveryQuote\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("continue-disabled-help")).not.toBeInTheDocument();
+  });
+
   it("gives the contactless and leave-at-door switches accessible names (DLV-GUEST-7)", () => {
     render(<GuestDeliveryOrder {...defaultProps} />);
     expect(

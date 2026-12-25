@@ -590,8 +590,9 @@ export default function PaymentHistory({
             </button>
           </div>
 
-          {/* Search */}
-          <div className="min-w-0 flex-1">
+          {/* Search. The base width sends it to a line of its own instead of
+              squeezing it beside the filters. */}
+          <div className="min-w-0 flex-1 lg:min-w-[16rem]">
             <Input
               value={searchInput}
               onValueChange={setSearchInput}

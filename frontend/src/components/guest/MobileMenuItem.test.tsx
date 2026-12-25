@@ -351,3 +351,22 @@ it("keeps the add button's size, holding both labels, and reads only the shown o
   rerender(card(true));
   expect(hidden()).toEqual([true, false]);
 });
+
+it("shows every diet tag of a dish", () => {
+  render(
+    <MobileMenuItem
+      item={{ ...item, dietary_tags: ["vegetarian", "vegan", "gluten-free"] } as MenuItem}
+      isAnimating={false}
+      isAdded={false}
+      quantity={0}
+      defaultCurrency="USD"
+      displayCurrency="USD"
+      locale="en"
+      onItemClick={jest.fn()}
+      onAddToCart={jest.fn()}
+      isOrderingEnabled
+      t={t}
+    />,
+  );
+  expect(screen.getByText(/gluten/i)).toBeInTheDocument();
+});

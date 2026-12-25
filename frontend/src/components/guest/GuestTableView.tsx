@@ -248,6 +248,17 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
     return names;
   }, [tableData?.categories]);
 
+  const loadBill = useCallback(async () => {
+    try {
+      const billResponse = await getOpenBillByTableCode(tableCode);
+      // No-active-bill now resolves to { bill: null } (H3) — coerce to a
+      // falsy currentBill so downstream `!!currentBill` checks stay honest.
+      setCurrentBill(billResponse.bill ? billResponse : null);
+    } catch {
+      // A failed look says nothing about the bill: keep the one on screen.
+    }
+  }, [tableCode]);
+
   const loadTableData = useCallback(
     async (isInitialLoad = false) => {
       if (isInitialLoad) {
@@ -264,14 +275,7 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
           setBusinessId(tableResponse.business.id);
         }
 
-        try {
-          const billResponse = await getOpenBillByTableCode(tableCode);
-          // No-active-bill now resolves to { bill: null } (H3) — coerce to a
-          // falsy currentBill so downstream `!!currentBill` checks stay honest.
-          setCurrentBill(billResponse.bill ? billResponse : null);
-        } catch {
-          // A failed look says nothing about the bill: keep the one on screen.
-        }
+        await loadBill();
       } catch (error) {
         console.error("Error loading table data:", error);
         // Issue 815: remember WHY the load failed so the empty-data render
@@ -284,7 +288,14 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
         }
       }
     },
-    [tableCode, setBusinessId, currentLanguage, noteFailure, noteSuccess],
+    [
+      tableCode,
+      setBusinessId,
+      currentLanguage,
+      loadBill,
+      noteFailure,
+      noteSuccess,
+    ],
   );
 
   useEffect(() => {
@@ -318,15 +329,28 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
     return loadTableData(false);
   }, [loadTableData]);
 
+  // A bill event says nothing about the menu, so only the bill is read again:
+  // every phone at the table does this, on one shared request budget. An event
+  // that opens or closes the bill calls both handlers below.
+  const billReadQueuedRef = useRef(false);
+  const queueBillRead = useCallback(() => {
+    if (billReadQueuedRef.current) return;
+    billReadQueuedRef.current = true;
+    queueMicrotask(() => {
+      billReadQueuedRef.current = false;
+      void loadBill();
+    });
+  }, [loadBill]);
+
   const [orderRevision, setOrderRevision] = useState(0);
   const { connected: streamConnected } = useGuestBillSync({
     tableCode,
     hasActiveBill: !!currentBill,
     billToken: currentBill?.bill?.public_token,
-    onActiveBillChange: () => void silentLoadTableData(),
+    onActiveBillChange: queueBillRead,
     onBillEvent: () => {
       setOrderRevision((revision) => revision + 1);
-      void silentLoadTableData();
+      queueBillRead();
     },
   });
   const followedBillToken = useFollowedGuestBill(
@@ -522,7 +546,7 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
               </div>
             )}
 
-            <h1 className="font-title text-display-lg text-ink-950 sm:text-display-xl">
+            <h1 className="w-full break-words font-title text-display-lg !text-[length:min(2.5rem,12vw)] text-ink-950 sm:!text-[length:3.5rem]">
               {business.name}
             </h1>
 
@@ -613,9 +637,9 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
                 <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand/10 text-brand">
                   <Receipt className="h-6 w-6" strokeWidth={1.75} />
                 </div>
-                <div className="flex-1">
-                  <div className="flex items-center gap-2">
-                    <p className="font-title text-heading-md text-ink-950">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <p className="break-words font-title text-heading-md text-ink-950">
                       {t("table.currentBill")}
                     </p>
                     <span className="rounded-full bg-brand/10 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-brand">

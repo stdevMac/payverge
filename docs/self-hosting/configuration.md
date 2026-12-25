@@ -363,7 +363,7 @@ busy service, raise `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE`.
 | `PUBLIC_FORM_RATE_LIMIT_REQUESTS_PER_MINUTE` | `5` | | no | Public forms (contact, reservations). |
 | `PUBLIC_FORM_RATE_LIMIT_BURST` | `2` | | no | Burst for the above. |
 | `GUEST_ORDER_RATE_LIMIT_REQUESTS_PER_MINUTE` | `240` | | yes | Guest orders, waiter calls and payments from one IP, all tables together. One table may use half of it. Price quotes in the cart have fixed limits of their own: 300 per IP and 120 per table. |
-| `GUEST_TABLE_READ_RATE_LIMIT_REQUESTS_PER_MINUTE` | `240` | | no | Guest reads per table and client IP. All tables together may use half of `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` from one IP, so raise that one for a large room. Reads of table codes that do not exist are limited to 30 per IP. |
+| `GUEST_TABLE_READ_RATE_LIMIT_REQUESTS_PER_MINUTE` | `600` | | no | Guest reads per table and client IP. The default covers ten busy phones at one table. All tables together may use half of `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` from one IP, so raise that one for a large room. Reads of table codes that do not exist are limited to 30 per IP. |
 | `SSE_MAX_SUBSCRIBERS_PER_BUSINESS` | `200` | | no | Staff live-event connections per restaurant. |
 | `SSE_MAX_SUBSCRIBERS_PER_IP` | `30` | | no | Staff live-event connections per IP. |
 | `SSE_MAX_GUEST_SUBSCRIBERS_PER_BUSINESS` | `150` | | no | Guest live-event connections per restaurant. |

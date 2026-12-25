@@ -5,6 +5,7 @@ import {
   kitchenAllergenLabel,
   kitchenItemsToPrepareLabel,
   kitchenNoteLabels,
+  localizeItemNote,
   localizeKitchenOrderNote,
   visibleKitchenOrderNote,
 } from "./kitchenTicketCopy";
@@ -41,7 +42,7 @@ describe("localizeKitchenOrderNote (#776)", () => {
     ).toBe("Mesa 1 - Pedido inicial");
     expect(
       localizeKitchenOrderNote("Counter 2 - Initial Order", kitchenNoteLabels("es")),
-    ).toBe("Barra 2 - Pedido inicial");
+    ).toBe("Mostrador 2 - Pedido inicial");
     expect(
       localizeKitchenOrderNote("Table 1 - Additional Items", kitchenNoteLabels("en")),
     ).toBe("Table 1 - Additional Items");
@@ -201,5 +202,15 @@ describe("visibleKitchenOrderNote", () => {
   it("is empty without a note", () => {
     expect(visibleKitchenOrderNote("  ", en, "Table 1")).toBe("");
     expect(visibleKitchenOrderNote(undefined, en)).toBe("");
+  });
+});
+
+describe("localizeItemNote", () => {
+  it("translates what checkout wrote and leaves a guest's words alone", () => {
+    expect(localizeItemNote("Not chosen: Steak - Doneness", "es")).toBe(
+      "Sin elegir: Steak - Doneness",
+    );
+    expect(localizeItemNote("no onion", "es")).toBe("no onion");
+    expect(localizeItemNote(undefined, "es")).toBe("");
   });
 });

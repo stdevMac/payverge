@@ -18,17 +18,25 @@ import (
 // still be paid), or staff who opened the check or seated a reservation, because
 // then guests may sit there and order next.
 //
+// A counter is not a table: nobody sits there, one takeaway order opens its bill
+// and the counter takes no other customer until that bill is gone. So its bill
+// also goes when staff opened it, once all its orders are cancelled.
+//
 // The caller must hold the bill's row lock, have saved the order as cancelled
 // and have settled the bill in the same transaction.
 func voidBillEmptiedByCancelTx(tx *gorm.DB, order *Order, actor string) error {
-	if order.BillID == 0 || order.CreatedBy != "guest" {
+	if order.BillID == 0 {
 		return nil
 	}
 	var bill Bill
 	if err := tx.First(&bill, order.BillID).Error; err != nil {
 		return fmt.Errorf("failed to load bill of cancelled order: %w", err)
 	}
-	if bill.Status != BillStatusOpen || bill.TableID == 0 || bill.CounterID != nil || bill.CreatedByStaffID != nil ||
+	atCounter := bill.TableID == 0 && bill.CounterID != nil
+	if !atCounter && (order.CreatedBy != "guest" || bill.TableID == 0 || bill.CounterID != nil || bill.CreatedByStaffID != nil) {
+		return nil
+	}
+	if bill.Status != BillStatusOpen ||
 		bill.TotalAmount != 0 || bill.PaidAmount != 0 || bill.TipAmount != 0 || bill.SettledAt != nil ||
 		bill.LoyaltyDiscountCents != 0 || bill.LoyaltyPointsRedeemed != 0 {
 		return nil
@@ -38,7 +46,7 @@ func voidBillEmptiedByCancelTx(tx *gorm.DB, order *Order, actor string) error {
 		return err
 	}
 	now := time.Now()
-	inUse, err := emptyBillIsInUseTx(tx, bill.ID, now)
+	inUse, err := emptyBillIsInUseTx(tx, bill.ID, atCounter, now)
 	if err != nil || inUse {
 		return err
 	}
@@ -58,21 +66,22 @@ func voidBillEmptiedByCancelTx(tx *gorm.DB, order *Order, actor string) error {
 		EventType:  BillHistoryEventBillVoided,
 		Actor:      actor,
 		Details: map[string]interface{}{
-			"source": "order_cancelled", "order_id": order.ID, "table_id": bill.TableID,
+			"source": "order_cancelled", "order_id": order.ID, "table_id": bill.TableID, "counter_id": bill.CounterID,
 		},
 	}})
 }
 
 // emptyBillIsInUseTx reports whether an open bill with no lines and no money
-// still has an order, a payment in any state, or was opened by staff.
-func emptyBillIsInUseTx(tx *gorm.DB, billID uint, now time.Time) (bool, error) {
+// still has an order or a payment in any state. Unless it is at a counter, staff
+// having opened it or ordered on it counts too.
+func emptyBillIsInUseTx(tx *gorm.DB, billID uint, atCounter bool, now time.Time) (bool, error) {
 	checks := []struct {
 		model interface{}
 		where string
 		args  []interface{}
 	}{
-		{&Order{}, "bill_id = ? AND (status <> ? OR created_by <> 'guest')", []interface{}{billID, OrderStatusOrderCancelled}},
-		{&BillHistoryEvent{}, "bill_id = ? AND event_type = ?", []interface{}{billID, BillHistoryEventBillCreated}},
+		{&Order{}, "bill_id = ? AND (status <> ? OR (created_by <> 'guest' AND NOT ?))", []interface{}{billID, OrderStatusOrderCancelled, atCounter}},
+		{&BillHistoryEvent{}, "bill_id = ? AND event_type = ? AND NOT ?", []interface{}{billID, BillHistoryEventBillCreated, atCounter}},
 		{&Payment{}, "bill_id = ?", []interface{}{billID}},
 		{&AlternativePayment{}, "bill_id = ?", []interface{}{billID}},
 		{&BillSplitShare{}, "bill_id = ? AND status IN ?", []interface{}{billID,

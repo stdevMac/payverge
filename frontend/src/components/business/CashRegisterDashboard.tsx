@@ -59,7 +59,6 @@ import {
   tableHeaderCell,
   tableRoot,
 } from "./shared/tableStyles";
-import { shouldOfferVarianceAdjustment } from "./cashRegisterCloseActions";
 import { billingCurrency } from "@/utils/billingCurrency";
 import {
   suggestedOpeningFloatFromClosedSession,
@@ -905,15 +904,6 @@ export default function CashRegisterDashboard({
               >
                 {t("closeActions.viewInAccounting")}
               </button>
-              {shouldOfferVarianceAdjustment(closeResult.variance) ? (
-                <button
-                  type="button"
-                  onClick={() => onNavigateToTab("accounting?sub=entries")}
-                  className="inline-flex items-center rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-800 transition-colors hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                >
-                  {t("closeActions.recordVariance")}
-                </button>
-              ) : null}
             </div>
           ) : null}
         </PremiumPanel>

@@ -2,6 +2,7 @@
 import React from "react";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 
+import { setInstanceForTests } from "@/hooks/useInstance";
 import {
   FiscalIdentityFields,
   emptyFiscalIdentity,
@@ -384,5 +385,19 @@ describe("fiscal email capture", () => {
   it("omits a blank email from the payload", () => {
     const v = { ...emptyFiscalIdentity(), email: "   " };
     expect("fiscal_customer_email" in fiscalIdentityToPayload(v)).toBe(false);
+  });
+});
+
+describe("the promise to send the invoice", () => {
+  afterEach(() => setInstanceForTests(null));
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])("with email %s is shown %i time(s)", (email, times) => {
+    setInstanceForTests({ features: { email } } as never);
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: /toggle/ }));
+    expect(screen.queryAllByText("fiscalCustomer.emailHint")).toHaveLength(times);
   });
 });

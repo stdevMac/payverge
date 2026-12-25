@@ -146,9 +146,14 @@ async function run() {
 
   // ---- HTTP ----------------------------------------------------------------------
 
+  // Caddy signed the certificate for localhost itself; busy-night.sh saved its CA.
+  const caFile = join(WORK, "caddy-root.crt");
+  if (!existsSync(caFile)) throw new Error(`setup: ${caFile} is missing: the certificate of the server cannot be checked`);
+  const ca = readFileSync(caFile);
+
   const newClient = () => ({
-    // One connection pool per person. The certificate is Caddy's own for localhost.
-    agent: new https.Agent({ keepAlive: true, rejectUnauthorized: false }),
+    // One connection pool per person.
+    agent: new https.Agent({ keepAlive: true, ca }),
     cookies: new Map(),
     token: "",
   });
@@ -219,7 +224,7 @@ async function run() {
       if (client.token) headers.Authorization = `Bearer ${client.token}`;
       else if (client.cookies.size) headers.Cookie = [...client.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
       request = https.request(
-        { host: BASE.hostname, port: BASE.port, method: "GET", path, headers, agent: false, rejectUnauthorized: false },
+        { host: BASE.hostname, port: BASE.port, method: "GET", path, headers, agent: false, ca },
         (response) => {
           samples.push({ kind, start, end: Date.now(), status: response.statusCode });
           if (response.statusCode !== 200) {

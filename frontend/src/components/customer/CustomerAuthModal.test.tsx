@@ -424,6 +424,8 @@ describe("CustomerAuthModal", () => {
     });
 
     it("offers the reset after a failed registration", async () => {
+      const scrollIntoView = jest.fn();
+      window.HTMLElement.prototype.scrollIntoView = scrollIntoView;
       const { register } = mountWith("register");
       register.mockRejectedValue(new Error("Registration failed"));
       fireEvent.change(screen.getByLabelText("customerAuth.register.name"), {
@@ -441,6 +443,9 @@ describe("CustomerAuthModal", () => {
           .getByLabelText("customerAuth.register.email")
           .closest("form") as HTMLFormElement,
       );
+      // The button is below the fields, the error above them.
+      await screen.findByRole("alert");
+      expect(scrollIntoView).toHaveBeenCalled();
       fireEvent.click(
         await screen.findByRole("button", {
           name: "customerAuth.forgot.registerHint",

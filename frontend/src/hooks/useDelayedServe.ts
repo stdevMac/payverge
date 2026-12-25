@@ -15,6 +15,8 @@ const DOUBLE_TAP_MS = 500;
 export function useDelayedServe(
   send: (orderId: number) => void,
   holdMs = SERVE_HOLD_MS,
+  /** Sends while the page is reloaded or closed; must outlive the page. */
+  sendOnExit: (orderId: number) => void = send,
 ) {
   const [servingIds, setServingIds] = useState<ReadonlySet<number>>(
     () => new Set(),
@@ -23,9 +25,11 @@ export function useDelayedServe(
     new Map<number, { timer: ReturnType<typeof setTimeout>; at: number }>(),
   );
   const sendRef = useRef(send);
+  const sendOnExitRef = useRef(sendOnExit);
   useEffect(() => {
     sendRef.current = send;
-  }, [send]);
+    sendOnExitRef.current = sendOnExit;
+  }, [send, sendOnExit]);
 
   const drop = useCallback((orderId: number) => {
     pendingRef.current.delete(orderId);
@@ -61,7 +65,18 @@ export function useDelayedServe(
 
   useEffect(() => {
     const pending = pendingRef.current;
+    // A reload or a closed tab runs no React cleanup.
+    const onPageHide = () => {
+      pending.forEach(({ timer }, orderId) => {
+        clearTimeout(timer);
+        sendOnExitRef.current(orderId);
+      });
+      pending.clear();
+      setServingIds(new Set());
+    };
+    window.addEventListener("pagehide", onPageHide);
     return () => {
+      window.removeEventListener("pagehide", onPageHide);
       pending.forEach(({ timer }, orderId) => {
         clearTimeout(timer);
         sendRef.current(orderId);

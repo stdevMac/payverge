@@ -410,7 +410,7 @@ step "install release $FROM with its own install.sh"
 curl -fsSL --proto '=https' --retry 5 -o "$WORK/install-$FROM.sh" "$RELEASES/download/v$FROM/install.sh" ||
   fail "install.sh of $FROM could not be downloaded"
 ADMIN_EMAIL="owner@acceptance.test"
-FAKE_KEY="sk-or-v1-not-a-real-key-acceptance-test"
+FAKE_KEY="sk-or-v1-not-a-real-key-$(openssl rand -hex 8)"
 installer "install $FROM" "COMPOSE_PROJECT_NAME=$PROJECT" -- "$WORK/install-$FROM.sh" --dir "$DIR" --domain localhost \
   --admin-email "$ADMIN_EMAIL" --version "$FROM" --http-port "127.0.0.1:$HTTP_PORT" \
   --https-port "127.0.0.1:$HTTPS_PORT" --yes --no-start
@@ -485,6 +485,12 @@ join() { # join WHO: accept the invitation in INVITE_TOKEN; sets STAFF_ID
   as "$1" POST /staff/accept-invitation 201 "${JSON[@]}" "{\"token\":\"$INVITE_TOKEN\",\"name\":\"$1\"}"
   STAFF_ID="$(json .staff.id)"
 }
+sign_in_link() { # sets LINK_TOKEN
+  as owner POST "/inside/businesses/$BIZ/staff/$SERVER_ID/sign-in-link" 201
+  LINK_TOKEN="$(json .sign_in_url)"
+  LINK_TOKEN="${LINK_TOKEN##*staff_sign_in=}"
+  SECRETS+=("$LINK_TOKEN")
+}
 invite manager manager
 join manager
 invite server server
@@ -492,8 +498,11 @@ join server
 SERVER_ID="$STAFF_ID"
 as owner POST "/inside/businesses/$BIZ/staff/$SERVER_ID/permissions" 200 "${JSON[@]}" \
   '{"permission":"analytics:read","reason":"acceptance"}'
-# A changed permission ends the old access token; the browser renews it.
-as server POST /auth/refresh 200
+# A changed permission signs the person out everywhere, on purpose: they come
+# back with a new link.
+as server GET "/inside/businesses/$BIZ/orders" 401
+sign_in_link
+as server POST /staff/redeem-sign-in-link 200 "${JSON[@]}" "{\"token\":\"$LINK_TOKEN\"}"
 invite newcomer server # stays unanswered: INVITE_TOKEN keeps its link
 
 as owner POST "/inside/businesses/$BIZ/cash-register/sessions" '200|201' "${JSON[@]}" '{"opening_float":"100.00"}'
@@ -649,18 +658,12 @@ as owner POST /auth/password/change 200 "${JSON[@]}" \
 as owner GET /auth/me 200
 as owner2 GET /inside/businesses 401
 log "password changed: this device stays signed in, the other one is out"
-sign_in_link() { # sets LINK_TOKEN
-  as owner POST "/inside/businesses/$BIZ/staff/$SERVER_ID/sign-in-link" 201
-  LINK_TOKEN="$(json .sign_in_url)"
-  LINK_TOKEN="${LINK_TOKEN##*staff_sign_in=}"
-  SECRETS+=("$LINK_TOKEN")
-}
 sign_in_link
 as server2 POST /staff/redeem-sign-in-link 200 "${JSON[@]}" "{\"token\":\"$LINK_TOKEN\"}"
 as server2 GET "/inside/businesses/$BIZ/orders" 200
 log "a staff sign-in link works"
 snapshot before-rollback
-sign_in_link # used after the rollback; links live for 10 minutes
+sign_in_link # used after the rollback
 
 # ---- 5. rollback ---------------------------------------------------------------
 step "go back, no restore: bash install.sh --version $FROM --allow-downgrade"

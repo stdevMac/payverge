@@ -844,6 +844,49 @@ describe("GuestBillPage when the bill lookup fails", () => {
     });
   });
 
+  it("lists offers and the dishes of a bundle as such once the bill is paid", async () => {
+    window.history.replaceState({}, "", "/t/T1/bill");
+    (getOpenBillByTableCode as jest.Mock).mockResolvedValue({
+      bill: {
+        bill_number: "B42-opaque",
+        public_token: "B42-opaque",
+        status: "open",
+        total_amount: 50,
+        paid_amount: 0,
+      },
+      items: [],
+    });
+    render(<GuestBillPage />);
+    await waitFor(() => expect(mockActiveBillChange).toBeDefined());
+    const line = (extra: object) => ({
+      id: String(Math.random()),
+      quantity: 1,
+      price: 0,
+      subtotal: 0,
+      options: [],
+      ...extra,
+    });
+    (getOpenBillByTableCode as jest.Mock).mockResolvedValue({ bill: null });
+    (getBillByNumber as jest.Mock).mockResolvedValue({
+      bill: {
+        bill_number: "B42-opaque",
+        status: "paid",
+        total_amount: 50,
+        paid_amount: 50,
+      },
+      items: [
+        line({ name: "Lunch", item_type: "bundle", bundle_id: 1, bundle_occurrence_id: "o", subtotal: 55 }),
+        line({ name: "Cake", item_type: "bundle_item", parent_bundle_id: 1, bundle_occurrence_id: "o" }),
+        line({ name: "Ten off", item_type: "discount", subtotal: -5 }),
+      ],
+    });
+    await act(async () => {});
+    act(() => mockActiveBillChange?.(false));
+
+    expect(await screen.findByText("bill.includedInBundle")).toBeInTheDocument();
+    expect(screen.queryByText(/1\s*×\s*Ten off/)).not.toBeInTheDocument();
+  });
+
   it.each([
     ["an online payment", undefined],
     ["a split share", 42],

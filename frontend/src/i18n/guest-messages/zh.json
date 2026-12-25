@@ -479,6 +479,8 @@
       "orderAfterCheckout": "您将在结账时确认所有内容 — 目前尚未下单。",
       "hoursToday": "配送时间:{start}–{end}",
       "outsideHoursNotice": "配送目前已暂停 — 将于 {time} 恢复。",
+      "closedToday": "今天不提供配送。",
+      "closedSubtitle": "您仍可浏览菜单并查询地址。",
       "freeAboveAmount": "满 {amount} 免配送费。",
       "minimumOrderAmount": "最低订单金额 {amount}。"
     },
@@ -1294,6 +1296,7 @@
     "yourOrder": "您的订单",
     "orderErrorBillClosed": "您的订单未提交 — 此账单已关闭。请向工作人员寻求帮助。",
     "orderErrorPaymentInProgress": "您的订单未提交 — 此账单正在付款中。请几分钟后重试，或询问工作人员。",
+    "orderErrorPriceChanged": "价格已上涨，因此您的订单未提交。请查看新的合计并重新下单。",
     "orderErrorItemUnavailable": "{name} 已不再供应。请从购物车中移除并重试。",
     "orderErrorItemUnavailableGeneric": "您购物车中的某件商品已不再供应。请检查购物车并重试。",
     "orderErrorOptionNotFound": "所选的一项附加选项已不再可用。请移除并重试。",
@@ -1335,6 +1338,7 @@
     "loadingMenu": "正在加载菜单…",
     "businessClosed": "餐厅暂时关闭",
     "businessClosedDescription": "您仍可浏览菜单并支付未结账单。",
+    "cartNotOrdered": "未下单：{names}。在您提交之前账单已结束。",
     "fiscalReceipt": {
       "title": "您的税务发票",
       "type": "单据",
@@ -1575,6 +1579,7 @@
     "thankYouMessage": "感谢您选择 {businessName}",
     "tip": "小费",
     "totalPaid": "总支付金额",
+    "afterRefund": "退款后金额",
     "transactionId": "交易 ID",
     "emailMyReceipt": "将此收据发送到我的邮箱",
     "emailPlaceholder": "you@example.com",

@@ -100,3 +100,31 @@ func actorStaffID(actor string) uint {
 	}
 	return uint(id)
 }
+
+// NameDeliveryHistoryActors fills in the names of the staff who changed a
+// delivery, whose rows only store "staff:<id>".
+func NameDeliveryHistoryActors(businessID uint, history []DeliveryStatusHistory) error {
+	var ids []uint
+	for _, entry := range history {
+		if id := actorStaffID(entry.ChangedBy); id != 0 {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	// Unscoped: the history outlives a removed staff member.
+	var people []Staff
+	if err := db.Unscoped().Select("id", "name").
+		Where("business_id = ? AND id IN ?", businessID, ids).Find(&people).Error; err != nil {
+		return fmt.Errorf("failed to load the staff names in the delivery history: %w", err)
+	}
+	names := make(map[uint]string, len(people))
+	for _, p := range people {
+		names[p.ID] = strings.TrimSpace(p.Name)
+	}
+	for i := range history {
+		history[i].ChangedByName = names[actorStaffID(history[i].ChangedBy)]
+	}
+	return nil
+}

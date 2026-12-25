@@ -62,7 +62,7 @@ import {
 import { useOrderQuote } from "@/hooks/useOrderQuote";
 import { formatCurrency as formatCurrencyIntl } from "../../api/currency";
 import { asDollars } from "../../types/money";
-import { getAvailableCounters, Counter } from "../../api/counters";
+import { getAvailableCounters, type BusyCounter, type Counter } from "../../api/counters";
 import {
   useSimpleLocale,
   getTranslation,
@@ -126,6 +126,11 @@ const isUnclearOutcome = (error: unknown) => {
   );
 };
 
+/** A free counter, or one whose open bill gets the order. */
+type FormCounter = Pick<Counter, "id" | "counter_number" | "name"> & {
+  active_bill_id?: number;
+};
+
 const MAX_ITEM_NOTE = 200;
 const categoryBtn = "min-h-11 shrink-0 lg:min-h-8";
 
@@ -169,9 +174,11 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
     formatCurrencyIntl(amount, currency, undefined, currentLocale);
 
   const [selectedTable, setSelectedTable] = useState<Table | null>(null);
-  const [selectedCounter, setSelectedCounter] = useState<Counter | null>(null);
+  const [selectedCounter, setSelectedCounter] = useState<FormCounter | null>(
+    null,
+  );
   const [tables, setTables] = useState<Table[]>([]);
-  const [counters, setCounters] = useState<Counter[]>([]);
+  const [counters, setCounters] = useState<FormCounter[]>([]);
   const [createdBill, setCreatedBill] = useState<{
     id: number;
     label: string;
@@ -292,10 +299,16 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
   // Counters are optional, so a failure must not stop the form.
   const loadCounters = useCallback(async () => {
     try {
-      const countersResponse = await getAvailableCounters(businessId);
-      setCounters(countersResponse.counters || []);
+      const { counters: free, busy_counters: busy } =
+        await getAvailableCounters(businessId);
+      const all = [...(free || []), ...(busy || [])].sort(
+        (a, b) => a.counter_number - b.counter_number,
+      );
+      setCounters(all);
+      return all;
     } catch {
       setCounters([]);
+      return null;
     }
   }, [businessId]);
 
@@ -634,7 +647,9 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
   // The bill that gets this order. Without one a new bill is created.
   const openBillId =
     target?.id ??
-    (selectedTable ? tableBills.get(selectedTable.id) : undefined) ??
+    (selectedTable
+      ? tableBills.get(selectedTable.id)
+      : selectedCounter?.active_bill_id) ??
     null;
   const isAdding = openBillId !== null;
 
@@ -670,7 +685,10 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
       if (!table) {
         setIsPlacePreset(false);
         // The counter of a closed bill is free again.
-        await loadCounters();
+        const fresh = await loadCounters();
+        setSelectedCounter(
+          (chosen) => fresh?.find((c) => c.id === chosen?.id) ?? null,
+        );
       }
       toast.error(tString("messages.billNotOpen"));
       onBillCreated();
@@ -1341,7 +1359,6 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                                 if (table) setSelectedCounter(null); // Clear counter selection
                               }}
                               isInvalid={attempted && missingChoice === "location"}
-                              isDisabled={selectedCounter !== null}
                             >
                               {activeTables.map((table) => (
                                 <SelectItem
@@ -1410,12 +1427,17 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                               if (counter) setSelectedTable(null); // Clear table selection
                             }}
                             isInvalid={attempted && missingChoice === "location"}
-                            isDisabled={selectedTable !== null}
                           >
                             {counters.map((counter) => (
                               <SelectItem
                                 key={counter.id.toString()}
                                 value={counter.id.toString()}
+                                textValue={counter.name}
+                                description={
+                                  counter.active_bill_id
+                                    ? tString("form.tableHasBill")
+                                    : undefined
+                                }
                               >
                                 {counter.name}
                               </SelectItem>

@@ -1,6 +1,6 @@
 import { axiosInstance } from "@/api/tools/instance";
 import { logError } from "@/utils/errorLogger";
-import { getApiErrorStatus } from "@/utils/apiError";
+import { isDefiniteRefusal } from "@/utils/apiError";
 import { sanitizeError } from "@/utils/errorMessages";
 import { noteOwnAction } from "@/lib/ownActions";
 import { randomUUID } from "@/lib/randomUUID";
@@ -89,18 +89,6 @@ function randomGuestAlternativePaymentKey(): string {
 // received success retires the key so a second, genuinely separate tender of
 // the same amount mints a fresh key and is credited.
 const operatorAlternativePaymentAttempts = new Map<string, string>();
-
-// True when the server answered and recorded nothing. Timeouts, 425 (still in
-// progress), 429 and 5xx leave the outcome open, so those keep the key.
-function isDefiniteRefusal(error: unknown): boolean {
-  const status = getApiErrorStatus(error);
-  return (
-    status !== undefined &&
-    status >= 400 &&
-    status < 500 &&
-    ![408, 425, 429].includes(status)
-  );
-}
 
 function operatorAlternativePaymentFingerprint(
   request: AlternativePaymentRequest,

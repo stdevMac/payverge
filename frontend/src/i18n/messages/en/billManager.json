@@ -187,7 +187,9 @@
       "cashSessionRequired": "Open the cash drawer to take cash.",
       "cashSessionLookupFailed": "Could not check the cash drawer. Try again.",
       "openDrawerFailed": "Could not open the cash drawer. Try the Cash Register tab.",
-      "requestExpired": "This payment request expired and cannot be confirmed."
+      "requestExpired": "This payment request expired and cannot be confirmed.",
+      "noAnswer": "No answer from the server. Press the button again: the payment counts only once.",
+      "changed": "The bill changed in the meantime. Check the amount and try again."
     },
     "waitingOrders": {
       "one": "1 order is waiting for approval and is not on this bill yet. Approve or cancel it before the last payment.",
@@ -227,6 +229,17 @@
       "askManager": "Taking cash needs an open cash drawer. Ask a manager to open the drawer.",
       "checkAgain": "Check again",
       "stillClosed": "The cash drawer is still closed."
+    },
+    "chargedWaitingOrders": {
+      "one": "1 order on this bill is still waiting for approval, so the kitchen does not have it yet.",
+      "other": "{count} orders on this bill are still waiting for approval, so the kitchen does not have them yet."
+    },
+    "paidByOthers": {
+      "nothingLeftTitle": "Nothing is left to pay on this bill",
+      "nothingLeftHint": "Nothing was recorded here, so give any cash back.",
+      "title": "This bill has just been paid",
+      "hint": "Someone else recorded the payment. Nothing was recorded here, so give any cash back.",
+      "close": "Close"
     }
   },
   "confirmation": {
@@ -309,11 +322,13 @@
     "backToBillsAria": "Back to bills",
     "closeDetailPanelAria": "Close detail panel",
     "preparedUnitsOne": "{count} item",
-    "preparedUnitsOther": "{count} items"
+    "preparedUnitsOther": "{count} items",
+    "emptySearch": "No bill matches this search."
   },
   "editItems": {
     "title": "Edit items",
     "lockedByPayment": "Dishes cannot be removed after a payment. Refund the payment first.",
+    "lockedByPaymentStaff": "Dishes cannot be removed after a payment. Ask the owner to refund the payment first.",
     "decreaseQuantityAria": "Decrease quantity",
     "increaseQuantityAria": "Increase quantity",
     "increaseQuantityOrderedAria": "Add more with a new order",
@@ -377,7 +392,8 @@
     "quantityPinDescription": "Change {name} to {quantity}",
     "menuLoadFailed": "The menu could not be loaded",
     "menuLoadFailedHint": "This may be a connection problem.",
-    "notSentToKitchen": "Dishes added here are charged, but the kitchen does not get them."
+    "notSentToKitchen": "Dishes added here are charged, but the kitchen does not get them.",
+    "askManager": "Ask a manager to remove it."
   },
   "inventoryWarnings": {
     "outBadge": "Inventory out",
@@ -500,6 +516,7 @@
     "orderCancelledError": "Failed to cancel the order",
     "closeBillError": "Failed to close the bill. Please try again.",
     "closeBillUnpaid": "This bill still has an unpaid balance. Record the payment, or void the bill.",
+    "closeBillUnpaidStaff": "This bill still has an unpaid balance. Record the payment first.",
     "closeBillLiveKitchen": "This bill still has orders in the kitchen. Mark them delivered or cancel them, then close the bill.",
     "approveOrderError": "Failed to approve the order. Please try again.",
     "loadBillsError": "Couldn't load bills. Please try again.",
@@ -698,5 +715,7 @@
   "copiedBillNumber": "Copied",
   "preparedUnitsOne": "{count} item",
   "preparedUnitsOther": "{count} items",
-  "bundleIncluded": "Included"
+  "bundleIncluded": "Included",
+  "deliveryFee": "Delivery fee",
+  "driverTip": "Driver tip"
 }

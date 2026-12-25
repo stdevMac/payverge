@@ -4374,6 +4374,22 @@ cd backend
 TEST_DATABASE_URL=... go test ./internal/database -run '^$' -bench 'BillSearchPostgres|CreateConfirmedCashAlternativePayment' -benchmem -benchtime=100x
 ```
 
+## Bill search for whole amounts, 2026-12-25
+
+An amount typed without cents now finds N.00 to N.99: the filter is `BETWEEN` two amounts
+where it was `=`. The queries and their number are the same (`TestBillSearchAccessShape`).
+Postgres 18, 20,000 bills, `GOMAXPROCS=4`, three runs of 100 in turns, medians.
+
+| Benchmark | Time | Bytes/op | allocs/op |
+|---|---:|---:|---:|
+| `BillSearchPostgres/search=290` | 22.3 → 19.0 ms | 118.9 → 119.4 KB | 1,913 → 1,920 |
+| `BillSearchPostgres/search=139,300` | 25.1 → 25.5 ms | 34.4 → 35.0 KB | 242 → 247 |
+
+```bash
+cd backend
+TEST_DATABASE_URL=... go test ./internal/database -run '^$' -bench 'BillSearchPostgres/search=(290|139,300)$' -benchmem -benchtime=100x
+```
+
 ## Who may take a dish off a bill, 2026-12-24
 
 Voiding or lowering a dish and cancelling an order now check, under the bill's lock, whether
@@ -4450,4 +4466,53 @@ without invoicing is asked once per paid bill and phone instead of 12 times. SQL
 cd backend
 go test ./internal/middleware -run '^$' -bench 'GuestTableReadLimit' -benchmem -count=3
 go test ./internal/server -run '^$' -bench 'GuestFiscalReceiptWaiting' -benchmem -count=3
+```
+
+## Counter names and what the driver collects, 2026-12-25
+
+Order and bill lists name the counter of a takeaway: one query for all counters on the page, and
+none when no bill on it has a counter, as in these fixtures (`bill_counter_names_test.go` pins
+both). The delivery board reads the paid amount and the ticket status in the join it already
+made (`TestDispatchShowsWhatIsStillDueAndTheTicket`). SQLite, three runs each, busy machine, so
+compare the bytes and allocations rather than the times.
+
+| Benchmark | ns/op before | ns/op after | Bytes/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `GetOrdersByBusinessIDPaginatedSQLite` | 4,239,950–5,022,496 | 3,944,028–4,189,308 | 4.54 → 4.54 MB | 8,298 → 8,299 |
+| `GetBillListRowsSQLite` | 617,389–779,033 | 404,710–420,891 | 103.0 → 103.1 KB | 1,738 → 1,738 |
+| `GetBillByID` | 189,423–230,838 | 100,322–159,046 | 102.9 → 102.9 KB | 788 → 788 |
+| `GetOrderByID_After` | 91,300–105,228 | 72,297–140,641 | 55.3 → 55.3 KB | 550 → 550 |
+| `AnalyticsLiveBillsSQLite` | 2,182,722–2,305,285 | 1,618,577–1,664,868 | 1.11 → 1.25 MB | 16,132 → 16,533 |
+| `GetBusinessDeliveriesSQLite` | 2,966,629–4,258,277 | 2,835,717–3,987,374 | 3.07 → 3.14 MB | 11,669 → 12,084 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench 'GetOrdersByBusinessIDPaginatedSQLite|GetBillListRowsSQLite|GetBillByID|GetOrderByID_After' -benchmem -count=3
+go test ./internal/handlers -run '^$' -bench 'AnalyticsLiveBillsSQLite' -benchmem -count=3
+go test ./internal/services -run '^$' -bench 'GetBusinessDeliveriesSQLite' -benchmem -count=3
+```
+
+## What a bill event costs a guest's phone, 2026-12-25
+
+Every phone at a table reads the bill again when it changes, and all of them share one budget per
+table (now 600 a minute). The phones no longer read the table and its menu for that, and an event
+that opens the bill counts once instead of twice. Two access-shape tests pin the numbers
+(`GuestTableView.billEvents.test.tsx`, `page.billEvents.test.tsx`).
+
+| Reads per phone when an event opens the bill | before | after |
+|---|---:|---:|
+| Table page | 4 (2 table, 2 bill) | 1 (bill) |
+| Menu page | 3 (1 table, 2 bill) | 1 (bill) |
+
+Checkout now also reads the options chosen inside a bundle. An order without bundles costs the
+same: SQLite, three runs alternating with the old code, very busy machine, so compare the bytes
+and allocations rather than the times.
+
+| Benchmark | ns/op before | ns/op after | Bytes/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `GuestCheckout` | 2,196,561–2,752,201 | 2,143,650–4,101,788 | 288–290 → 289–291 KB | 2,866–2,872 → 2,870–2,871 |
+
+```bash
+cd frontend && npx jest billEvents
+cd backend && go test ./internal/services -run '^$' -bench '^BenchmarkGuestCheckout$' -benchmem -count=3
 ```

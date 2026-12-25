@@ -4,7 +4,7 @@
  * visible on Espacios y mesas, so leaking it makes the floor look empty.
  */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 jest.mock("next/navigation", () =>
   require("@/test/nextNavigationMock").createStatefulNavigationMock(),
@@ -169,5 +169,20 @@ describe("Spaces header counters ignore Live View search", () => {
     expect(statValue(`${NS}.hero.available`)).toBe("1");
     expect(statValue(`${NS}.hero.occupied`)).toBe("1");
     expect(statValue(`${NS}.hero.reserved`)).toBe("1");
+  });
+
+  it("shows the list with the table that a search opens from Spaces", async () => {
+    resetTestUrl("/business/1/dashboard?tab=tables&tablesView=spaces");
+    render(<TableManager businessId={1} />);
+    await screen.findByTestId("spaces-overview");
+    act(() =>
+      resetTestUrl(
+        "/business/1/dashboard?tab=tables&tablesView=live&tableSearch=T-09",
+      ),
+    );
+    expect(await screen.findByDisplayValue("T-09")).toBeInTheDocument();
+    expect(screen.queryByTestId("spaces-overview")).not.toBeInTheDocument();
+    expect(screen.getByText("Table 9")).toBeInTheDocument();
+    expect(screen.queryByText("Patio One")).not.toBeInTheDocument();
   });
 });

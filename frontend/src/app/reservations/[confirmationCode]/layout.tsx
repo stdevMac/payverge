@@ -15,6 +15,8 @@ export async function generateMetadata(
 ): Promise<Metadata> {
   return {
     title: await guestPageTitle("reservationConfirmation", "successTitle"),
+    // A guest who installs this page must not get the operator app.
+    manifest: null,
     description: "View or manage your restaurant reservation.",
     robots: { index: false, follow: false },
   };

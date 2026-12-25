@@ -48,7 +48,7 @@ import { useBackToClose } from "./modals/useBackToClose";
 import { btnPrimaryNextUI, btnSecondaryNextUI } from "../ui/buttonStyles";
 import { useBillCapabilities } from "@/hooks/useBillCapabilities";
 import { useWaitingOrderIds } from "@/hooks/useWaitingOrderIds";
-import { countUnbilledOrders } from "@/utils/waitingOrderIds";
+import { waitingOrderCounts } from "@/utils/waitingOrderIds";
 import { OperatorBillNumber } from "./OperatorBillNumber";
 import { StatusChip } from "../ui/StatusChip";
 import {
@@ -789,15 +789,15 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
             "{orderNumber}",
             entry.order_number || "",
           ),
-          // Guest-checkout orders are billed atomically at checkout, so the
-          // backend logs items_added: 0 + already_billed on approval.
+          // Guest checkout and delivery orders are billed before they are
+          // approved, so their approval adds nothing.
           body:
-            entry.details?.already_billed === true
-              ? tString("history.events.orderApprovedAlreadyBilledDescription")
-              : tString("history.events.orderApprovedDescription").replace(
+            (getNumericDetail(entry, "items_added") ?? 0) > 0
+              ? tString("history.events.orderApprovedDescription").replace(
                   "{count}",
-                  String(getNumericDetail(entry, "items_added") ?? 0),
-                ),
+                  String(getNumericDetail(entry, "items_added")),
+                )
+              : tString("history.events.orderApprovedAlreadyBilledDescription"),
         };
       case "order.cancelled":
         return {
@@ -972,9 +972,13 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                                 key={`${index}-child-${childIndex}`}
                                 className="flex justify-between text-xs text-warm-700"
                               >
-                                <span>
+                                <div className="min-w-0">
                                   {child.quantity || 1} &times; {child.name}
-                                </span>
+                                  <OrderLineExtras
+                                    options={child.options}
+                                    formatMoney={formatCurrency}
+                                  />
+                                </div>
                                 <span>
                                   {/* Bundle components are priced on the parent —
                                       $0.00 reads like a pricing bug to operators. */}
@@ -1072,7 +1076,11 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
 
             {bill.bill.status === "partial" && capabilities.canEditItems && (
               <p className="text-sm text-ink-600">
-                {tString("editItems.lockedByPayment")}
+                {tString(
+                  capabilities.canVoidOrRefund
+                    ? "editItems.lockedByPayment"
+                    : "editItems.lockedByPaymentStaff",
+                )}
               </p>
             )}
 
@@ -1100,6 +1108,26 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                       </span>
                       <span className="font-medium">
                         {formatCurrency(bill.bill.service_fee_amount)}
+                      </span>
+                    </div>
+                  )}
+                  {(bill.delivery_fee ?? 0) > 0 && (
+                    <div className="flex justify-between text-sm">
+                      <span className="text-warm-700">
+                        {tString("deliveryFee")}
+                      </span>
+                      <span className="font-medium">
+                        {formatCurrency(bill.delivery_fee ?? 0)}
+                      </span>
+                    </div>
+                  )}
+                  {(bill.driver_tip ?? 0) > 0 && (
+                    <div className="flex justify-between text-sm">
+                      <span className="text-warm-700">
+                        {tString("driverTip")}
+                      </span>
+                      <span className="font-medium">
+                        {formatCurrency(bill.driver_tip ?? 0)}
                       </span>
                     </div>
                   )}
@@ -1172,7 +1200,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
               openRequest={recordPaymentRequest}
               share={sharePayment}
               billStatus={bill.bill.status}
-              waitingOrders={countUnbilledOrders(
+              {...waitingOrderCounts(
                 waitingOrderIds ?? loadedWaitingOrderIds,
                 bill.items ?? [],
               )}

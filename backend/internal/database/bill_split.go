@@ -1292,7 +1292,7 @@ func extendBillSplitShareHold(shareID, billID uint, guestSessionID string, now t
 		if share.HoldExpiresAt != nil && !share.HoldExpiresAt.After(now) {
 			return ErrSplitHoldExpired
 		}
-		if share.HoldExpiresAt == nil || !share.HoldExpiresAt.Before(expiresAt) {
+		if share.HoldExpiresAt != nil && !share.HoldExpiresAt.Before(expiresAt) {
 			return nil
 		}
 

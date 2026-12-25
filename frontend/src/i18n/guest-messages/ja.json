@@ -479,6 +479,8 @@
       "orderAfterCheckout": "ご注文の確定はチェックアウト時です — まだ何も注文されていません。",
       "hoursToday": "配達時間:{start}〜{end}",
       "outsideHoursNotice": "現在配達は受け付けていません — {time}に再開します。",
+      "closedToday": "本日の配達はお休みです。",
+      "closedSubtitle": "メニューの閲覧と住所の確認はできます。",
       "freeAboveAmount": "{amount}以上で無料。",
       "minimumOrderAmount": "最低注文金額 {amount}。"
     },
@@ -1294,6 +1296,7 @@
     "yourOrder": "ご注文",
     "orderErrorBillClosed": "注文は送信されませんでした — この伝票はすでに締め切られています。スタッフにお問い合わせください。",
     "orderErrorPaymentInProgress": "注文は送信されませんでした — この伝票は現在お支払い手続き中です。数分後にもう一度お試しいただくか、スタッフにお問い合わせください。",
+    "orderErrorPriceChanged": "価格が上がったため、注文は送信されませんでした。新しい合計を確認して、もう一度注文してください。",
     "orderErrorItemUnavailable": "{name}は現在ご利用いただけません。カートから削除してもう一度お試しください。",
     "orderErrorItemUnavailableGeneric": "カート内の商品がご利用いただけなくなりました。カートを確認してもう一度お試しください。",
     "orderErrorOptionNotFound": "選択したアドオンの一部がご利用いただけなくなりました。削除してもう一度お試しください。",
@@ -1335,6 +1338,7 @@
     "loadingMenu": "メニューを読み込んでいます…",
     "businessClosed": "現在レストランは閉店中です",
     "businessClosedDescription": "メニューの閲覧と未精算のお会計の支払いは可能です。",
+    "cartNotOrdered": "注文されていません：{names}。送信前に会計が終了しました。",
     "fiscalReceipt": {
       "title": "税務インボイス",
       "type": "書類",
@@ -1575,6 +1579,7 @@
     "thankYouMessage": "{businessName} をお選びいただき、ありがとうございます",
     "tip": "チップ",
     "totalPaid": "お支払い合計",
+    "afterRefund": "返金後の金額",
     "transactionId": "取引ID",
     "emailMyReceipt": "このレシートをメールで送る",
     "emailPlaceholder": "you@example.com",

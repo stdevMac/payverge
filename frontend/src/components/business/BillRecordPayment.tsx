@@ -52,7 +52,11 @@ import { MercadoPagoPointCharge } from "@/components/business/payments/MercadoPa
 import { MercadoPagoQRCharge } from "@/components/business/payments/MercadoPagoQRCharge";
 import { cashRegisterApi } from "@/api/cashRegister";
 import { asDollars } from "@/types/money";
-import { getApiErrorCode } from "@/utils/apiError";
+import {
+  getApiErrorCode,
+  getApiErrorStatus,
+  isDefiniteRefusal,
+} from "@/utils/apiError";
 import { amountForInput } from "@/lib/amountForInput";
 import { translatedErrorOr } from "@/utils/localizedError";
 import {
@@ -102,6 +106,13 @@ const methodOptionLabel = (
   );
 };
 
+/** The server refused because the bill changed, without naming a cause. */
+const isConflict = (error: unknown): boolean =>
+  getApiErrorStatus(error) === 409 &&
+  ["", "conflict", "bill_not_payable"].includes(
+    (getApiErrorCode(error) ?? "").toLowerCase(),
+  );
+
 export interface BillRecordPaymentProps {
   billId: number;
   billNumber: string;
@@ -110,6 +121,8 @@ export interface BillRecordPaymentProps {
   billStatus: string;
   /** Orders waiting for approval whose dishes are not on the bill yet. */
   waitingOrders?: number;
+  /** Orders waiting for approval whose dishes this bill already charges. */
+  chargedWaitingOrders?: number;
   currency: string;
   remainingAmount: number;
   payments?: Payment[];
@@ -135,8 +148,8 @@ export interface BillRecordPaymentProps {
   businessTimezone?: string | null;
   /** Wave 4: print the bill receipt (BillDetailsModal.handlePrintBill). */
   onPrintReceipt?: () => void | Promise<void>;
-  /** Fires when the "payment complete" step opens and closes. The bill is paid
-   *  by then, so the parent must keep this mounted until it is dismissed. */
+  /** Fires when the payment window opens and closes. Its last step comes when
+   *  the bill is paid, so the parent must keep this mounted until it closes. */
   onSettledStepChange?: (open: boolean) => void;
   /** Whether the viewer may print (print:bill / owner). */
   canPrint?: boolean;
@@ -150,6 +163,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
   locationLabel,
   billStatus,
   waitingOrders = 0,
+  chargedWaitingOrders = 0,
   currency,
   remainingAmount,
   payments = [],
@@ -220,6 +234,8 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [settledSuccess, setSettledSuccess] = useState(false);
+  // The balance that the payment under way was made for.
+  const [submittedDue, setSubmittedDue] = useState<number | null>(null);
   // The recorded payment can be one share of a bill that is still open.
   const [billSettled, setBillSettled] = useState(true);
   const [cashSessionOpen, setCashSessionOpen] = useState<boolean | null>(null);
@@ -241,8 +257,18 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
 
   const isPayable = isActiveBillStatus(billStatus);
   const remaining = Math.max(0, remainingAmount);
-  // What this payment has to cover.
-  const due = share ? share.amount : remaining;
+  // What this payment has to cover. While it is being sent the amount stands
+  // still: the live balance already falls when this very payment arrives.
+  const liveDue = share ? share.amount : remaining;
+  const due = submittedDue ?? liveDue;
+  // Nothing is left to pay, and not because of this form.
+  const paidByOthers =
+    isOpen &&
+    !settledSuccess &&
+    submittedDue === null &&
+    (liveDue <= 0 || !isPayable);
+  // Otherwise the bill was voided or its last dish was removed.
+  const isPaidBill = billStatus === "paid" || billStatus === "closed";
   const cashSelected = selectedMethod === PaymentMethod.CASH;
   // null = still loading / unverifiable. Cash must stay blocked until an
   // applicable open drawer is confirmed — do not treat unknown as Unassigned.
@@ -272,19 +298,26 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
         )}
       </span>
     ) : null;
-  // Once the bill is paid these orders can no longer be approved on it.
+  const waitingText = (key: string, count: number) =>
+    tString(`recordPayment.${key}.${count === 1 ? "one" : "other"}`).replace(
+      "{count}",
+      String(count),
+    );
   const waitingOrdersNotice =
-    isPayable && canRecordPayment && waitingOrders > 0 ? (
-      <p
-        className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900"
+    isPayable && canRecordPayment && waitingOrders + chargedWaitingOrders > 0 ? (
+      <div
+        className="mb-3 space-y-1 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900"
         data-testid="record-payment-waiting-orders"
       >
-        {tString(
-          waitingOrders === 1
-            ? "recordPayment.waitingOrders.one"
-            : "recordPayment.waitingOrders.other",
-        ).replace("{count}", String(waitingOrders))}
-      </p>
+        {/* Once the bill is paid these can no longer be approved on it. */}
+        {waitingOrders > 0 ? (
+          <p>{waitingText("waitingOrders", waitingOrders)}</p>
+        ) : null}
+        {/* The guest pays for these, and the kitchen has not seen them. */}
+        {chargedWaitingOrders > 0 ? (
+          <p>{waitingText("chargedWaitingOrders", chargedWaitingOrders)}</p>
+        ) : null}
+      </div>
     ) : null;
   const stillToPay =
     typedAmount !== null
@@ -348,7 +381,8 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
     wasOpenRef.current = isOpen;
     if (opening) {
       const balance =
-        due > 0 ? amountForInput(due, currency, locale) : "";
+        liveDue > 0 ? amountForInput(liveDue, currency, locale) : "";
+      setSubmittedDue(null);
       setAmount(balance);
       setPrefilledAmount(balance);
       setTipAmount("");
@@ -359,12 +393,31 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
       setSettledTip(0);
       setHeldShares(null);
     }
-  }, [isOpen, due, currency, locale]);
+  }, [isOpen, liveDue, currency, locale]);
+
+  // An amount that nobody touched follows the balance.
+  useEffect(() => {
+    if (!isOpen || submittedDue !== null || liveDue <= 0) return;
+    const balance = amountForInput(liveDue, currency, locale);
+    if (amount === prefilledAmount && balance !== prefilledAmount) {
+      setAmount(balance);
+      setPrefilledAmount(balance);
+    }
+  }, [
+    amount,
+    currency,
+    isOpen,
+    liveDue,
+    locale,
+    prefilledAmount,
+    submittedDue,
+  ]);
 
   const { requestClose, prompt: discardPrompt } = useDiscardGuard({
     isOpen,
     isDirty:
       !settledSuccess &&
+      !paidByOthers &&
       ((amount.trim() !== "" &&
         amount !== prefilledAmount &&
         typedAmount !==
@@ -387,11 +440,10 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
     return () => onWaitingRequestsChange?.(0);
   }, [waitingRequests, onWaitingRequestsChange]);
 
-  const showSettledStep = isOpen && settledSuccess;
   useEffect(() => {
-    onSettledStepChange?.(showSettledStep);
+    onSettledStepChange?.(isOpen);
     return () => onSettledStepChange?.(false);
-  }, [showSettledStep, onSettledStepChange]);
+  }, [isOpen, onSettledStepChange]);
 
   // Cash recording requires a known open drawer. Unknown (null) stays blocked
   // until GET /current resolves; a lookup failure is an explicit error, not
@@ -510,6 +562,8 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
     }
 
     setSubmitting(true);
+    setSubmittedDue(due);
+    let refused = false;
     try {
       const response = await markPayment(
         undefined,
@@ -527,6 +581,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
       );
 
       setHeldShares(null);
+      refused = !response.success && isDefiniteRefusal(response.error);
       if (response.success) {
         const settles = Number(normalizedAmount) >= remaining - 0.001;
         onPaymentRecorded();
@@ -560,19 +615,32 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
       ) {
         // The drawer was closed meanwhile: the form now offers to open it.
         void lookupCashSession();
+      } else if (!refused && getApiErrorStatus(response.error) !== 429) {
+        onPaymentRecorded();
+        void refresh();
+        toast.error(tString("recordPayment.errors.noAnswer"));
       } else {
+        // Mostly another payment that came first: get the balance it left.
+        onPaymentRecorded();
+        void refresh();
         toast.error(
-          translatedErrorOr(
-            response.error,
-            locale,
-            tString("recordPayment.errors.failed"),
-          ),
+          isConflict(response.error)
+            ? tString("recordPayment.errors.changed")
+            : translatedErrorOr(
+                response.error,
+                locale,
+                tString("recordPayment.errors.failed"),
+              ),
         );
       }
     } catch {
       toast.error(tString("recordPayment.errors.failed"));
     } finally {
       setSubmitting(false);
+      // A recorded payment keeps its own figures until the form opens again. So
+      // does one without an answer: it may have been recorded, and only the same
+      // amount again is recognised as the same payment.
+      if (refused) setSubmittedDue(null);
     }
   };
 
@@ -647,7 +715,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
 
   if (
     !isPayable &&
-    !showSettledStep &&
+    !isOpen &&
     ledger.length === 0 &&
     pendingPayments.length === 0
   ) {
@@ -925,7 +993,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
         onClose={requestClose}
         size="md"
         // Clear of the toasts at the top and the payment card at the bottom.
-        placement={settledSuccess ? "center" : "auto"}
+        placement={settledSuccess || paidByOthers ? "center" : "auto"}
         isDismissable={!submitting}
         isKeyboardDismissDisabled={submitting}
       >
@@ -999,6 +1067,37 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                   </Button>
                 </div>
               </div>
+            ) : paidByOthers ? (
+              <div
+                data-testid="record-payment-paid-by-others"
+                className="flex flex-col items-center gap-4 py-4 text-center"
+              >
+                <CheckCircle2
+                  className="h-10 w-10 text-emerald-600"
+                  aria-hidden="true"
+                />
+                <p className="text-sm font-semibold text-ink-900" role="status">
+                  {tString(
+                    isPaidBill
+                      ? "recordPayment.paidByOthers.title"
+                      : "recordPayment.paidByOthers.nothingLeftTitle",
+                  )}
+                </p>
+                <p className="text-sm text-ink-600">
+                  {tString(
+                    isPaidBill
+                      ? "recordPayment.paidByOthers.hint"
+                      : "recordPayment.paidByOthers.nothingLeftHint",
+                  )}
+                </p>
+                <Button
+                  radius="full"
+                  className={`min-h-11 ${btnPrimaryNextUI}`}
+                  onPress={onClose}
+                >
+                  {tString("recordPayment.paidByOthers.close")}
+                </Button>
+              </div>
             ) : (
               <form
                 id={formId}
@@ -1020,7 +1119,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                         .replace("{amount}", formatCurrency(due))
                     : tString("recordPayment.modal.description").replace(
                         "{remaining}",
-                        formatCurrency(remaining),
+                        formatCurrency(due),
                       )}
                 </p>
                 {waitingOrdersNotice}
@@ -1227,7 +1326,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
               </form>
             )}
           </ModalBody>
-          {heldShares && !settledSuccess ? (
+          {heldShares && !settledSuccess && !paidByOthers ? (
             <div
               role="alert"
               // Outside the scrolling form: the answer to the button below it.
@@ -1251,7 +1350,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
               </Button>
             </div>
           ) : null}
-          {settledSuccess ? null : (
+          {settledSuccess || paidByOthers ? null : (
             <ModalFooter className="border-t border-warm-200">
               <Button
                 variant="light"

@@ -1,5 +1,9 @@
 import { asDollars } from "@/types/money";
 import type { Dollars } from "@/types/money";
+import {
+  bundleChoicesPayload,
+  type BundleChoicePayload,
+} from "@/lib/bundleChoices";
 import type { CartItem } from "./_types";
 
 export interface GuestOrderItemPayload {
@@ -17,6 +21,7 @@ export interface GuestOrderItemPayload {
     price_change: Dollars;
     is_required: boolean;
   }[];
+  bundle_choices?: BundleChoicePayload[];
   special_requests: string;
 }
 
@@ -62,10 +67,19 @@ export function buildGuestOrderItems(
           ? item.sourceOfferId
           : undefined,
       options,
+      bundle_choices:
+        item.itemType === "bundle"
+          ? bundleChoicesPayload(item.choices)
+          : undefined,
       special_requests: item.specialRequests || "",
     };
   });
 }
+
+const withoutPrice = <T extends { price_change: Dollars }>({
+  price_change: _change,
+  ...option
+}: T) => option;
 
 /**
  * G-3: the idempotency key is derived from cart CONTENT only — no path
@@ -83,10 +97,20 @@ export function buildCartSignature(
 ): string {
   return JSON.stringify({
     tableCode,
-    items: items.map(({ price: _price, options, ...item }) => ({
-      ...item,
-      options: options.map(({ price_change: _change, ...option }) => option),
-    })),
+    items: items.map(
+      ({ price: _price, options, bundle_choices: choices, ...item }) => ({
+        ...item,
+        options: options.map(withoutPrice),
+        ...(choices?.length
+          ? {
+              bundle_choices: choices.map((choice) => ({
+                ...choice,
+                options: choice.options.map(withoutPrice),
+              })),
+            }
+          : {}),
+      }),
+    ),
   });
 }
 

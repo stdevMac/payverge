@@ -25,6 +25,7 @@ import {
   getAllActiveOrders,
   cancelOrder,
   keepOrdersOfFailedStatuses,
+  serveOrderOnExit,
   Order,
 } from "../../api/orders";
 import { physicalItemQuantity, toFulfillmentLines } from "@/utils/orderFulfillment";
@@ -61,6 +62,7 @@ import { Maximize } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "../../api/queryKeys";
 import { useAuth } from "@/providers/HybridAuthProvider";
+import { useReductionLimit } from "@/hooks/useReductionLimit";
 import { getKitchenCapabilities } from "@/utils/staffAuth";
 import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
 import { hasPerm } from "@/constants/permissions";
@@ -86,6 +88,7 @@ import { KitchenAllergenChips } from "./KitchenAllergenChips";
 import {
   kitchenItemsToPrepareLabel,
   kitchenNoteLabels,
+  localizeItemNote,
   visibleKitchenOrderNote,
 } from "@/utils/kitchenTicketCopy";
 import { countKey } from "@/i18n/countForm";
@@ -446,6 +449,14 @@ const Kitchen: React.FC<KitchenProps> = ({
     !isSuspended &&
     kitchenOrdersEnabled === true;
   const canUpdateOrderStatus = kitchenCaps.canUpdateOrderStatus;
+  const reductionLimit = useReductionLimit();
+  const canCancel = (order: Order) =>
+    reductionLimit !== "waiting" || order.status === "pending";
+  const askManagerToCancel = (
+    <p className="self-center text-sm text-ink-500">
+      {tString("askManagerToCancel")}
+    </p>
+  );
 
   const confirmEightySix = async () => {
     if (!pending86) return;
@@ -678,11 +689,19 @@ const Kitchen: React.FC<KitchenProps> = ({
 
   // Serving is held for a few seconds with an Undo; when the wait is over the
   // order may have been cancelled, or served from another screen.
-  const { servingIds, serve, undo } = useDelayedServe((orderId) => {
+  const stillToServe = (orderId: number) => {
     const current = orders.find((order) => order.id === orderId);
-    if (current && current.status !== "ready") return;
-    void changeOrderStatus(orderId, "delivered");
-  });
+    return !current || current.status === "ready";
+  };
+  const { servingIds, serve, undo } = useDelayedServe(
+    (orderId) => {
+      if (stillToServe(orderId)) void changeOrderStatus(orderId, "delivered");
+    },
+    undefined,
+    (orderId) => {
+      if (stillToServe(orderId)) serveOrderOnExit(businessId, orderId);
+    },
+  );
 
   const updateOrderStatusHandler = async (orderId: number, status: string) => {
     if (!canUpdateOrderStatus || !acceptTap()) return;
@@ -1198,7 +1217,10 @@ const Kitchen: React.FC<KitchenProps> = ({
                             {item.special_requests && (
                               <p className="mt-1 text-sm text-amber-700">
                                 {tString("modal.special")}{" "}
-                                {item.special_requests}
+                                {localizeItemNote(
+                                  item.special_requests,
+                                  currentLocale,
+                                )}
                               </p>
                             )}
                             {/* IMP-13: allergen pills mirror the card view. */}
@@ -1265,15 +1287,19 @@ const Kitchen: React.FC<KitchenProps> = ({
             !isTerminalKitchenOrder(selectedOrder.status) &&
             !servingIds.has(selectedOrder.id) ? (
               <div className="flex flex-wrap justify-end gap-2">
-                <Button
-                  variant="light"
-                  radius="full"
-                  className={`min-h-11 ${btnQuietDanger}`}
-                  isDisabled={actionLoading === selectedOrder.id}
-                  onPress={() => openCancelModal(selectedOrder)}
-                >
-                  {tString("cancelOrder")}
-                </Button>
+                {canCancel(selectedOrder) ? (
+                  <Button
+                    variant="light"
+                    radius="full"
+                    className={`min-h-11 ${btnQuietDanger}`}
+                    isDisabled={actionLoading === selectedOrder.id}
+                    onPress={() => openCancelModal(selectedOrder)}
+                  >
+                    {tString("cancelOrder")}
+                  </Button>
+                ) : (
+                  askManagerToCancel
+                )}
                 {approvableOrders.some(
                   (order) => order.id === selectedOrder.id,
                 ) && (
@@ -1515,6 +1541,7 @@ const Kitchen: React.FC<KitchenProps> = ({
                 <OrderTicketLines
                   items={toFulfillmentLines(order.items)}
                   formatMoney={formatCurrency}
+                  locale={currentLocale}
                 />
                 {note ? (
                   <p className="whitespace-pre-wrap break-words rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
@@ -1800,7 +1827,12 @@ const Kitchen: React.FC<KitchenProps> = ({
                               )}
                               {item.special_requests && (
                                 <div className="mt-0.5 pl-6 text-xs italic text-amber-800">
-                                  &quot;{item.special_requests}&quot;
+                                  &quot;
+                                  {localizeItemNote(
+                                    item.special_requests,
+                                    currentLocale,
+                                  )}
+                                  &quot;
                                 </div>
                               )}
                               <KitchenAllergenChips
@@ -1919,6 +1951,7 @@ const Kitchen: React.FC<KitchenProps> = ({
                       order.status === "approved" ||
                       order.status === "in_kitchen" ||
                       order.status === "ready") &&
+                      canCancel(order) &&
                       !servingIds.has(order.id) && (
                       <Button
                         variant="light"

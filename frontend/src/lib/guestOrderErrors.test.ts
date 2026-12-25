@@ -159,6 +159,12 @@ describe("presentGuestOrderError mapping table", () => {
       messageKey: "menu.orderErrorPaymentInProgress",
     },
     {
+      name: "409 price_changed says why and keeps the cart",
+      err: axiosError(409, { error: "x", code: "price_changed" }),
+      context: ctx("add-items"),
+      messageKey: "menu.orderErrorPriceChanged",
+    },
+    {
       name: "400 item_unavailable offers tap-to-remove",
       err: axiosError(400, {
         error: "Item 'Burger' is unavailable",

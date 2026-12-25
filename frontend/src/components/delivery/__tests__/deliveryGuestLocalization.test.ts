@@ -20,3 +20,9 @@ it("names the dish with an option still to choose, whatever its name contains", 
     localizeBackendError("'Size' must be chosen for 'Calzone minimum'", t),
   ).toBe("menu.orderErrorOptionRequired:Calzone minimum");
 });
+
+it("says that a chosen extra is gone", () => {
+  expect(
+    localizeBackendError("option 'Zone sauce' not found for menu item 'Pie'", t),
+  ).toBe("menu.orderErrorOptionNotFound");
+});

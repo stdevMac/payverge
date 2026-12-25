@@ -1,5 +1,7 @@
 import React from "react";
 import type { OrderItem } from "@/api/orders";
+import type { Locale } from "@/i18n/config";
+import { localizeItemNote } from "@/utils/kitchenTicketCopy";
 
 type LineOption = { name: string; price_change?: number };
 
@@ -44,6 +46,7 @@ export function OrderLineExtras({
 
 interface OrderTicketLinesProps {
   items: readonly OrderItem[];
+  locale: Locale;
   formatMoney?: (amount: number) => string;
   className?: string;
 }
@@ -51,6 +54,7 @@ interface OrderTicketLinesProps {
 /** Every dish of an order with its options and requests, for an approval card. */
 export function OrderTicketLines({
   items,
+  locale,
   formatMoney,
   className = "",
 }: OrderTicketLinesProps) {
@@ -65,7 +69,7 @@ export function OrderTicketLines({
             <span className="break-words">{item.menu_item_name}</span>
             <OrderLineExtras
               options={item.options}
-              specialRequests={item.special_requests}
+              specialRequests={localizeItemNote(item.special_requests, locale)}
               formatMoney={formatMoney}
             />
           </div>

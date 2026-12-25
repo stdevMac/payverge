@@ -13,7 +13,7 @@ export function chromeCopyLocale(locale: string): Locale {
   return "en";
 }
 
-function isGuestPublicPath(pathname: string): boolean {
+export function isGuestPublicPath(pathname: string): boolean {
   return (
     // Instance root ("/", "/es", "/es-ar"): venue page or venue directory.
     /^(?:\/(?:es|es-ar))?\/?$/i.test(pathname) ||
@@ -31,15 +31,20 @@ function isGuestPublicPath(pathname: string): boolean {
  * (skip link, NextUI Dismiss/Close). Operator URL locale wins on marketing
  * and dashboard routes; guest-table in-app switches win via
  * `guestLanguageChange` and the guest cookie on diner surfaces (#26).
+ *
+ * `requestLocale` is the language the server built this diner page in. It
+ * already weighs `?lang=` over the cookie, so it wins over the cookie here.
  */
-export function useChromeLocale(): string {
+export function useChromeLocale(requestLocale?: string | null): string {
   const { locale: operatorLocale } = useSimpleLocale();
-  const [guestLocale, setGuestLocale] = useState<string | null>(null);
+  const [guestLocale, setGuestLocale] = useState<string | null>(
+    requestLocale || null,
+  );
 
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    if (isGuestPublicPath(window.location.pathname)) {
+    if (!requestLocale && isGuestPublicPath(window.location.pathname)) {
       const cookie = readGuestLocaleCookie();
       if (cookie) setGuestLocale(cookie);
     }
@@ -56,6 +61,8 @@ export function useChromeLocale(): string {
     return () => {
       window.removeEventListener("guestLanguageChange", onGuestLanguageChange);
     };
+    // Only the first page's language counts; later changes arrive as events.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return guestLocale ?? operatorLocale;

@@ -1,5 +1,6 @@
 import { axiosInstance } from "@/api/tools/instance";
 import type { Dollars } from "@/types/money";
+import type { BundleChoicePayload } from "@/lib/bundleChoices";
 
 /**
  * Canonical list of vehicle types accepted by the backend.
@@ -259,6 +260,7 @@ export interface DeliveryCheckoutItemInput {
   bundle_id?: number;
   parent_bundle_id?: number;
   source_offer_id?: number;
+  bundle_choices?: BundleChoicePayload[];
 }
 
 export interface DeliveryCheckoutDto {
@@ -316,6 +318,10 @@ export interface DeliveryOrder {
   driver_tip?: Dollars;
   /** Bill total in dollars (list/detail projection). */
   total?: Dollars;
+  /** What the bill still owes (list/detail projection). */
+  amount_due?: Dollars;
+  /** Status of the kitchen ticket (list/detail projection). */
+  kitchen_status?: string;
   /** Business default currency on list/detail rows. */
   currency?: string;
   pickup_location?: { latitude: number; longitude: number; timestamp?: string };
@@ -358,6 +364,8 @@ export interface DeliveryOrder {
     status: DeliveryStatus;
     notes?: string;
     changed_by?: string;
+    /** Name behind a "staff:<id>" in changed_by. */
+    changed_by_name?: string;
     created_at: string;
   }>;
 }

@@ -172,6 +172,11 @@ until ready; do
   ((SECONDS < deadline)) || fail "/api/v1/health/ready did not return 200 within ${READY_TIMEOUT}s"
   sleep 3
 done
+# The phones check the certificate against the CA that Caddy made for localhost.
+compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$WORK/caddy-root.crt" >/dev/null ||
+  fail "the certificate authority of Caddy could not be read"
+curl -fsS --cacert "$WORK/caddy-root.crt" --max-time 10 -o /dev/null "$BASE/api/v1/health/ready" ||
+  fail "the certificate of $BASE is not signed by the certificate authority of its Caddy"
 total=0
 for svc in postgres backend frontend caddy; do
   id="$(compose ps -q "$svc")"

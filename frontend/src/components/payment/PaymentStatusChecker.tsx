@@ -356,6 +356,7 @@ export default function PaymentStatusChecker({
   return (
     <Modal
       isOpen={isOpen}
+      scrollBehavior="inside"
       onClose={status === "checking" ? undefined : onClose}
       isDismissable={status !== "checking"}
       hideCloseButton={status === "checking"}
@@ -368,7 +369,7 @@ export default function PaymentStatusChecker({
           </h2>
         </ModalHeader>
 
-        <ModalBody className="pb-6">
+        <ModalBody className="pb-6 [&>*]:shrink-0">
           <Card className={`border-2 ${getStatusColor()}`}>
             <CardBody className="p-8 text-center">
               <div className="flex justify-center mb-4">{getStatusIcon()}</div>

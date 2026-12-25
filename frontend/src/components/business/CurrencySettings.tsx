@@ -43,7 +43,7 @@ import {
 } from "@/i18n/SimpleTranslationProvider";
 import { PanelFailure } from "@/components/ui/AsyncState";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
-import { timezoneOptionsFor } from "@/utils/timezones";
+import { TimezoneField } from "./TimezoneField";
 import {
   applyUnlockedLanguageDraft,
   buildBusinessLanguagesPayload,
@@ -65,6 +65,8 @@ interface CurrencySettingsProps {
    * button uses this to enable/disable itself on the localization tab.
    */
   onDirtyChange?: (isDirty: boolean) => void;
+  /** Currency, timezone or service day changed, so other screens are out of date. */
+  onSaved?: () => void;
 }
 
 export interface CurrencySettingsHandle {
@@ -98,7 +100,7 @@ interface SectionStatus {
 const CurrencySettings = forwardRef<
   CurrencySettingsHandle,
   CurrencySettingsProps
->(function CurrencySettings({ businessId, onDirtyChange }, ref) {
+>(function CurrencySettings({ businessId, onDirtyChange, onSaved }, ref) {
   const { locale: currentLocale } = useSimpleLocale();
 
   // Translation helper
@@ -363,6 +365,7 @@ const CurrencySettings = forwardRef<
       );
 
       setOriginalSettings({ ...settings });
+      onSaved?.();
       setCurrencyStatus({
         type: "success",
         message: tString("currency.savedMessage"),
@@ -376,7 +379,7 @@ const CurrencySettings = forwardRef<
     } finally {
       setSavingCurrency(false);
     }
-  }, [businessId, originalSettings, settings, tString]);
+  }, [businessId, onSaved, originalSettings, settings, tString]);
 
   const handleSaveVenue = useCallback(async () => {
     if (!venueSettings) {
@@ -390,6 +393,7 @@ const CurrencySettings = forwardRef<
         editedFields(venueSettings, originalVenueSettings),
       );
       setOriginalVenueSettings({ ...venueSettings });
+      onSaved?.();
       setVenueStatus({
         type: "success",
         message: tString("venue.savedMessage"),
@@ -403,7 +407,7 @@ const CurrencySettings = forwardRef<
     } finally {
       setSavingVenue(false);
     }
-  }, [businessId, originalVenueSettings, tString, venueSettings]);
+  }, [businessId, onSaved, originalVenueSettings, tString, venueSettings]);
 
   const handleSaveLanguage = useCallback(async () => {
     try {
@@ -726,28 +730,17 @@ const CurrencySettings = forwardRef<
           </div>
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <div className="space-y-2">
-              <LabelledSelect
+              <TimezoneField
                 label={tString("venue.timezoneLabel")}
                 placeholder={tString("venue.timezonePlaceholder")}
-                selectedKeys={
-                  venueSettings.timezone ? [venueSettings.timezone] : []
-                }
-                onSelectionChange={(keys) => {
-                  const selected = Array.from(keys)[0] as string;
-                  if (!selected) return;
+                value={venueSettings.timezone}
+                loaded={loadedTimezone}
+                onChange={(timezone) =>
                   setVenueSettings((prev) =>
-                    prev ? { ...prev, timezone: selected } : prev,
-                  );
-                }}
-                classNames={controlClassNames}
-                data-testid="venue-timezone-select"
-              >
-                {timezoneOptionsFor(loadedTimezone).map((tz) => (
-                  <SelectItem key={tz.value} textValue={tz.label}>
-                    {tz.label}
-                  </SelectItem>
-                ))}
-              </LabelledSelect>
+                    prev ? { ...prev, timezone } : prev,
+                  )
+                }
+              />
               <p className={fieldCopyClass}>{tString("venue.timezoneHelp")}</p>
             </div>
             <div className="space-y-2">
@@ -767,7 +760,10 @@ const CurrencySettings = forwardRef<
                 data-testid="venue-service-day-select"
               >
                 {SERVICE_DAY_OPTIONS.map((minute) => (
-                  <SelectItem key={String(minute)} textValue={String(minute)}>
+                  <SelectItem
+                    key={String(minute)}
+                    textValue={tString(`venue.serviceDayOptions.${minute}`)}
+                  >
                     {tString(`venue.serviceDayOptions.${minute}`)}
                   </SelectItem>
                 ))}

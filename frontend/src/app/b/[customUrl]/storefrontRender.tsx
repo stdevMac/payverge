@@ -70,7 +70,15 @@ export interface StorefrontRenderOptions {
   pagePath?: string;
 }
 
-export async function storefrontMetadata({
+// The root manifest starts the operator app; a guest who installs a venue page
+// must not land on the owner's sign-in.
+export async function storefrontMetadata(
+  options: StorefrontRenderOptions,
+): Promise<Metadata> {
+  return { ...(await venueMetadata(options)), manifest: null };
+}
+
+async function venueMetadata({
   customUrl,
   searchParams,
   pagePath = `/b/${customUrl}`,

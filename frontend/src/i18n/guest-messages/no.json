@@ -479,6 +479,8 @@
       "orderAfterCheckout": "Du bekrefter alt i kassen — ingenting er bestilt ennå.",
       "hoursToday": "Leveringstider: {start}–{end}",
       "outsideHoursNotice": "Levering er stengt akkurat nå — vi åpner kl. {time}.",
+      "closedToday": "Det er ingen levering i dag.",
+      "closedSubtitle": "Du kan fortsatt se menyen og sjekke adressen din.",
       "freeAboveAmount": "Gratis over {amount}.",
       "minimumOrderAmount": "Minstebestilling {amount}."
     },
@@ -1294,6 +1296,7 @@
     "yourOrder": "Din bestilling",
     "orderErrorBillClosed": "Bestillingen din ble ikke sendt — denne regningen er ikke lenger åpen. Be personalet om hjelp.",
     "orderErrorPaymentInProgress": "Bestillingen din ble ikke sendt — denne regningen betales akkurat nå. Prøv igjen om noen minutter, eller spør personalet.",
+    "orderErrorPriceChanged": "Prisen har gått opp, så bestillingen din ble ikke sendt. Sjekk den nye totalen og bestill på nytt.",
     "orderErrorItemUnavailable": "{name} er ikke lenger tilgjengelig. Fjern den fra handlekurven og prøv igjen.",
     "orderErrorItemUnavailableGeneric": "En vare i handlekurven din er ikke lenger tilgjengelig. Gå gjennom handlekurven og prøv igjen.",
     "orderErrorOptionNotFound": "Ett av de valgte tilleggene er ikke lenger tilgjengelig. Fjern det og prøv igjen.",
@@ -1335,6 +1338,7 @@
     "loadingMenu": "Laster inn meny…",
     "businessClosed": "Restauranten er stengt",
     "businessClosedDescription": "Du kan fortsatt se menyen og betale en åpen regning.",
+    "cartNotOrdered": "Ikke bestilt: {names}. Regningen ble lukket før du sendte dem.",
     "fiscalReceipt": {
       "title": "Din skattefaktura",
       "type": "Dokument",
@@ -1575,6 +1579,7 @@
     "thankYouMessage": "Takk for at du valgte {businessName}",
     "tip": "Tips",
     "totalPaid": "Totalt betalt",
+    "afterRefund": "Etter refusjon",
     "transactionId": "Transaksjons-ID",
     "emailMyReceipt": "Send meg denne kvitteringen på e-post",
     "emailPlaceholder": "you@example.com",

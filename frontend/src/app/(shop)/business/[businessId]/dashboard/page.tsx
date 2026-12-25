@@ -462,6 +462,11 @@ export default function BusinessDashboardPage({
 
   // React Query client for cache invalidation
   const queryClient = useQueryClient();
+  // Name, currency, timezone and service day are used on every section, and the
+  // server counts its days and totals by them.
+  const handleVenueSaved = useCallback(() => {
+    void queryClient.invalidateQueries();
+  }, [queryClient]);
 
   // Get authentication context
   const {
@@ -818,6 +823,8 @@ export default function BusinessDashboardPage({
           // (22:12 on EN/es) while es-AR still looks venue-local. Copy the
           // zone from the already-fetched business row when it lands.
           timezone: business?.timezone,
+          // A night's sales belong to the day the venue says, for its staff too.
+          service_day_start_minute: business?.service_day_start_minute,
           // Same for money: without these every amount reads as US dollars.
           default_currency: business?.default_currency,
           display_currency: business?.display_currency,
@@ -2078,6 +2085,7 @@ export default function BusinessDashboardPage({
           <BusinessSettings
             businessId={numericBusinessId}
             onKitchenStatusChange={setKitchenEnabled}
+            onSaved={handleVenueSaved}
           />
         );
 
@@ -2090,7 +2098,12 @@ export default function BusinessDashboardPage({
         );
 
       case "business-page":
-        return <BusinessPageEditor businessId={numericBusinessId} />;
+        return (
+          <BusinessPageEditor
+            businessId={numericBusinessId}
+            onSaved={handleVenueSaved}
+          />
+        );
 
       case "delivery":
         return (
@@ -2146,6 +2159,7 @@ export default function BusinessDashboardPage({
             staffId={staffData?.id}
             enabled={Boolean(isStaffUser && staffData?.id)}
             isStaff={isStaffUser}
+            isManager={staffData?.role === "manager"}
           >
             <OperationalAlertsProvider
               businessId={numericBusinessId}
@@ -2196,7 +2210,7 @@ export default function BusinessDashboardPage({
             administrator, or access revoked). Reconnection has STOPPED, so there is NO "Reconnect"
             affordance — retrying a denied stream is futile until the gate
             clears. Takes precedence over the transient "disconnected" hint. */}
-                {sseBlocked ? (
+                {sseBlocked && liveUpdatesWarning ? (
                   <div className="mx-4 mt-2 flex items-center rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
                     <span>
                       {tString(

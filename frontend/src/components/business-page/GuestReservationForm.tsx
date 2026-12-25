@@ -37,6 +37,7 @@ import {
   CalendarPlus,
 } from "lucide-react";
 import toast from "react-hot-toast";
+import { useInstance } from "@/hooks/useInstance";
 import { focusAfterDialog } from "@/lib/focusAfterDialog";
 import {
   guestReservationAPI,
@@ -58,7 +59,7 @@ import { addLocalDays } from "@/utils/zonedDateTime";
 import { preferredScrollBehavior } from "@/lib/scrollBehavior";
 import { getRadiusClass, getShadowClass } from "./designClasses";
 import StorefrontLoadError from "./StorefrontLoadError";
-import { getApiErrorStatus } from "@/utils/apiError";
+import { getApiErrorCode, getApiErrorStatus } from "@/utils/apiError";
 import {
   getGuestSlotState,
   type SlotState,
@@ -334,6 +335,7 @@ export default function GuestReservationForm({
   onViewMenu,
 }: GuestReservationFormProps) {
   const { t, currentLanguage } = useGuestTranslation();
+  const emailOff = useInstance().isOff("email");
   // Coded backend errors (e.g. reservation_email_required) localize from
   // apiErrors.json in the guest's storefront language; uncoded ones keep the
   // raw backend string.
@@ -443,7 +445,8 @@ export default function GuestReservationForm({
   const validateEmail = (email: string) => {
     const trimmed = email.trim();
     if (!trimmed) {
-      setEmailError(reservationT("emailRequired"));
+      // It says a confirmation will come by email.
+      setEmailError(reservationT(emailOff ? "invalidEmail" : "emailRequired"));
       return false;
     }
 
@@ -794,7 +797,12 @@ export default function GuestReservationForm({
       }
     } catch (error) {
       console.error("Failed to create reservation:", error);
-      toast.error(localizeGuestError(error) || reservationT("createError"));
+      toast.error(
+        // This error also says that a confirmation will come by email.
+        emailOff && getApiErrorCode(error) === "reservation_email_required"
+          ? reservationT("invalidEmail")
+          : localizeGuestError(error) || reservationT("createError"),
+      );
     } finally {
       setSubmitting(false);
     }

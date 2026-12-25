@@ -142,9 +142,24 @@ export function useUrlState<T extends string>(
     }, "replace");
   }, [active, raw, value, key, fallback, omitDefault, routerRef, pathnameRef, searchParamsRef]);
 
+  // Chosen before the section's own address arrived: written once it is there.
+  const waitingRef = useRef<T | null>(null);
+  useEffect(() => {
+    if (!active || waitingRef.current === null) return;
+    const next = waitingRef.current;
+    waitingRef.current = null;
+    navigateTo(routerRef, pathnameRef, searchParamsRef, key, next, {
+      fallback,
+      omitDefault,
+    }, history);
+  }, [active, key, fallback, omitDefault, history, routerRef, pathnameRef, searchParamsRef]);
+
   const setValue = useCallback(
     (next: T) => {
-      if (!active) return;
+      if (!active) {
+        waitingRef.current = next;
+        return;
+      }
       navigateTo(routerRef, pathnameRef, searchParamsRef, key, next, {
         fallback,
         omitDefault,

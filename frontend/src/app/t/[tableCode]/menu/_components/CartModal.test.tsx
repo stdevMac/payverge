@@ -215,7 +215,7 @@ describe("CartModal", () => {
     );
     // The promo discount surfaces as a dedicated summary line (the mocked
     // CurrencyPrice renders the raw amount)...
-    expect(screen.getByText("menu.promoCode")).toBeInTheDocument();
+    expect(screen.getByText("bill.discount")).toBeInTheDocument();
     expect(screen.getByText("4")).toBeInTheDocument();
     // ...and the reduced total (16 of a 20 cart) is what the guest sees, proving
     // the promo is folded into the total (the pre-fix bug left the total at 20).

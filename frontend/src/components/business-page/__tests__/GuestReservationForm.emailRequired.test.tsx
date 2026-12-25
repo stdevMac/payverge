@@ -12,6 +12,7 @@
  */
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { setInstanceForTests } from "@/hooks/useInstance";
 import GuestReservationForm from "../GuestReservationForm";
 import {
   DATE_TIME_SHORT,
@@ -153,6 +154,20 @@ describe("GuestReservationForm — email is required to book online", () => {
     await screen.findByText("Please enter a valid email address.");
     fireEvent.click(getSubmitButton());
     expect(mockCreateReservation).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [true, "Please enter a valid email — we'll send your confirmation there."],
+    [false, "Please enter a valid email address."],
+  ])("asks for the address without promising an email that is not sent (email on: %s)", async (email, text) => {
+    setInstanceForTests({ demo: {}, features: { email } } as never);
+    try {
+      await renderAtContactStep();
+      fireEvent.blur(getEmailInput());
+      expect(await screen.findByText(text)).toBeInTheDocument();
+    } finally {
+      setInstanceForTests(null);
+    }
   });
 
   it("submits with a valid email (trimmed in the payload) and shows the hear-back-by deadline for pending requests", async () => {

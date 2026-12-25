@@ -22,6 +22,28 @@ interface ClaimControlsProps {
   t: (key: string, fallback: string) => string;
 }
 
+/** True when the claim on this order is younger than five minutes. */
+function claimIsFresh(order: ClaimableOrder): boolean {
+  return (
+    !!order.claimed_at &&
+    Date.now() - new Date(order.claimed_at).getTime() < 5 * 60 * 1000
+  );
+}
+
+/** True when this person holds the order (myStaffId is null for the owner). */
+export function holdsClaim(
+  order: ClaimableOrder,
+  myStaffId: number | null,
+): boolean {
+  return (
+    claimIsFresh(order) &&
+    ((myStaffId != null && order.claimed_by_staff_id === myStaffId) ||
+      (myStaffId == null &&
+        order.claimed_by_staff_id == null &&
+        order.claimed_by_role === "owner"))
+  );
+}
+
 /**
  * Multi-operator dispatch claim lock (L4-8). The backend refuses to advance,
  * assign, edit or cancel an order its caller has not claimed, whatever the
@@ -36,15 +58,8 @@ export function ClaimControls({
   t,
 }: ClaimControlsProps) {
   const [claimBusy, setClaimBusy] = useState(false);
-  const claimFresh =
-    !!order.claimed_at &&
-    Date.now() - new Date(order.claimed_at).getTime() < 5 * 60 * 1000;
-  const heldByMe =
-    claimFresh &&
-    ((myStaffId != null && order.claimed_by_staff_id === myStaffId) ||
-      (myStaffId == null &&
-        order.claimed_by_staff_id == null &&
-        order.claimed_by_role === "owner"));
+  const claimFresh = claimIsFresh(order);
+  const heldByMe = holdsClaim(order, myStaffId);
   const heldByOther =
     claimFresh && !heldByMe && Boolean(order.claimed_by_name || order.claimed_at);
 

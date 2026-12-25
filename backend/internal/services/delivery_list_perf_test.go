@@ -604,3 +604,41 @@ func BenchmarkGetBusinessDeliveriesSinceUntilSQLite(b *testing.B) {
 		}
 	}
 }
+
+// TestDispatchShowsWhatIsStillDueAndTheTicket: the board says what the driver
+// collects and whether the kitchen is done, on the list and on one delivery.
+func TestDispatchShowsWhatIsStillDueAndTheTicket(t *testing.T) {
+	recorder := &deliverySQLRecorder{Interface: logger.Default.LogMode(logger.Silent)}
+	db := setupDeliveryPerfTestDB(t, recorder)
+	businessID := seedDeliveryListData(t, db, 1)
+	require.NoError(t, db.Model(&database.Bill{}).Where("business_id = ?", businessID).
+		Updates(map[string]interface{}{"total_amount": 2500, "paid_amount": 1000}).Error)
+	require.NoError(t, db.Model(&database.Order{}).Where("business_id = ?", businessID).
+		Update("status", database.OrderStatusInKitchen).Error)
+
+	check := func(order interface{}) {
+		t.Helper()
+		raw, err := json.Marshal(order)
+		require.NoError(t, err)
+		var body map[string]interface{}
+		require.NoError(t, json.Unmarshal(raw, &body))
+		require.EqualValues(t, 25, body["total"])
+		require.EqualValues(t, 15, body["amount_due"])
+		require.Equal(t, "in_kitchen", body["kitchen_status"])
+	}
+	svc := NewDeliveryService(db, nil)
+	recorder.statements = nil
+	list, err := svc.GetBusinessDeliveries(businessID, DeliveryListParams{Limit: 20})
+	require.NoError(t, err)
+	require.Len(t, list.Deliveries, 1)
+	check(list.Deliveries[0])
+	require.Zero(t, recorder.selectCount("bills"), "the amounts ride on the one join")
+	require.Zero(t, recorder.selectCount("orders"), "the ticket rides on the one join")
+
+	// A bill that was paid too much asks for nothing.
+	require.NoError(t, db.Model(&database.Bill{}).Where("business_id = ?", businessID).
+		Update("paid_amount", 9000).Error)
+	list, err = svc.GetBusinessDeliveries(businessID, DeliveryListParams{Limit: 20})
+	require.NoError(t, err)
+	require.Zero(t, *list.Deliveries[0].DispatchDueCents)
+}

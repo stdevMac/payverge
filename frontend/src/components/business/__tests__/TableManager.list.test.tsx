@@ -160,7 +160,7 @@ describe("TableManager (list layout)", () => {
     ).toBeInTheDocument();
   });
 
-  it("keeps NAME and CURRENT BILL on one line instead of table-fixed crush", async () => {
+  it("keeps the columns readable instead of table-fixed crush", async () => {
     render(<TableManager businessId={1} />);
     await screen.findByText("Main Room 1");
     const table = screen.getByTestId("tables-live-table");
@@ -169,13 +169,16 @@ describe("TableManager (list layout)", () => {
     expect(table.className).not.toMatch(/writing-mode|vertical/);
     const headers = Array.from(table.querySelectorAll("th"));
     expect(headers.length).toBeGreaterThanOrEqual(2);
-    headers.forEach((th) => {
-      expect(th.className).toMatch(/whitespace-nowrap/);
-    });
+    // The bill column wraps between words; the others stay on one line.
+    const wrapping = headers.filter(
+      (th) => !/whitespace-nowrap/.test(th.className),
+    );
+    expect(wrapping).toHaveLength(1);
+    expect(wrapping[0].className).toMatch(/min-w-\[7rem\]/);
     const name = screen.getByTestId("table-name");
     const bill = screen.getByTestId("table-current-bill");
     expect(name.className).toMatch(/whitespace-nowrap/);
-    expect(bill.className).toMatch(/whitespace-nowrap/);
+    expect(bill.className).toMatch(/min-w-\[7rem\]/);
   });
 
   it("no longer has a Grid toggle", async () => {

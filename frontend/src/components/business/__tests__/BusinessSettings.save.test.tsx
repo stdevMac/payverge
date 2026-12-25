@@ -142,7 +142,8 @@ describe("BusinessSettings saves", () => {
   });
 
   it("keeps the other sub-tab's edits unsaved after a save", async () => {
-    render(<BusinessSettings businessId={1} />);
+    const onSaved = jest.fn();
+    render(<BusinessSettings businessId={1} onSaved={onSaved} />);
     fireEvent.change(await screen.findByDisplayValue("Demo"), {
       target: { value: "Renamed" },
     });
@@ -155,6 +156,8 @@ describe("BusinessSettings saves", () => {
     expect(updateBusiness.mock.calls[0][1]).toMatchObject({ tax_rate: 21 });
     expect(updateBusiness.mock.calls[0][1]).not.toHaveProperty("name");
     await waitFor(() => expect(saveButton()).toBeDisabled());
+    // The dashboard around it loads the venue again.
+    expect(onSaved).toHaveBeenCalledTimes(1);
 
     goTo("profile");
     expect(screen.getByDisplayValue("Renamed")).toBeInTheDocument();

@@ -8,7 +8,6 @@
 import {
   SUB_PARAM,
   resolveSubTab,
-  buildSubSearchParams,
   isAllowedSub,
 } from "./subTabs";
 
@@ -82,19 +81,6 @@ describe("resolveSubTab", () => {
       badKey: "payroll",
       param: "sub",
     });
-  });
-});
-
-describe("buildSubSearchParams", () => {
-  it("writes sub and leaves unrelated params, including a leftover view", () => {
-    const next = buildSubSearchParams(
-      new URLSearchParams("tab=analytics&period=week&view=service"),
-      "revenue",
-    );
-    expect(next.get("sub")).toBe("revenue");
-    expect(next.get("view")).toBe("service");
-    expect(next.get("period")).toBe("week");
-    expect(next.get("tab")).toBe("analytics");
   });
 });
 

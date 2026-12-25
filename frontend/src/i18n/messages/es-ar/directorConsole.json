@@ -30,6 +30,10 @@
       "marketingPostsWithChannel": {
         "one": "Se registró 1 publicación de marketing en los últimos {days} días ({channels}). Abrí la biblioteca para reutilizarla.",
         "other": "Se registraron {count} publicaciones de marketing en los últimos {days} días ({channels}). Abrí la biblioteca para reutilizarlas."
+      },
+      "marketingPosts": {
+        "one": "Se registró 1 publicación de marketing en los últimos {days} días. Revisala en la biblioteca.",
+        "other": "Se registraron {count} publicaciones de marketing en los últimos {days} días. Revisalas en la biblioteca."
       }
     },
     "briefing": {

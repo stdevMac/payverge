@@ -1210,6 +1210,10 @@ func (h *PaymentHandler) RequestAlternativePayment(c *gin.Context) {
 			"method":     req.PaymentMethod,
 		})
 	}
+	// The request also gave the share more time.
+	if req.SplitShareID != nil {
+		publishGuestSplitStateForBill(bill)
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"success":    true,

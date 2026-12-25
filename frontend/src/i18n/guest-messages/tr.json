@@ -479,6 +479,8 @@
       "orderAfterCheckout": "Her şeyi ödeme adımında onaylayacaksınız — henüz hiçbir şey sipariş edilmedi.",
       "hoursToday": "Teslimat saatleri: {start}–{end}",
       "outsideHoursNotice": "Teslimat şu anda kapalı — {time} itibarıyla açılıyor.",
+      "closedToday": "Bugün teslimat yok.",
+      "closedSubtitle": "Yine de menüye bakabilir ve adresinizi kontrol edebilirsiniz.",
       "freeAboveAmount": "{amount} üzeri ücretsiz.",
       "minimumOrderAmount": "Minimum sipariş {amount}."
     },
@@ -1294,6 +1296,7 @@
     "yourOrder": "Siparişiniz",
     "orderErrorBillClosed": "Siparişiniz gönderilmedi — bu hesap artık açık değil. Personelden yardım isteyin.",
     "orderErrorPaymentInProgress": "Siparişiniz gönderilmedi — bu hesap şu anda ödeniyor. Birkaç dakika sonra tekrar deneyin veya personele sorun.",
+    "orderErrorPriceChanged": "Fiyat arttığı için siparişiniz gönderilmedi. Yeni toplamı kontrol edip tekrar sipariş verin.",
     "orderErrorItemUnavailable": "{name} artık mevcut değil. Sepetinizden çıkarın ve tekrar deneyin.",
     "orderErrorItemUnavailableGeneric": "Sepetinizdeki bir ürün artık mevcut değil. Sepetinizi kontrol edin ve tekrar deneyin.",
     "orderErrorOptionNotFound": "Seçilen eklentilerden biri artık mevcut değil. Kaldırın ve tekrar deneyin.",
@@ -1335,6 +1338,7 @@
     "loadingMenu": "Menü yükleniyor…",
     "businessClosed": "Restoran şu anda kapalı",
     "businessClosedDescription": "Menüyü hâlâ görüntüleyebilir ve açık hesabı ödeyebilirsiniz.",
+    "cartNotOrdered": "Sipariş edilmedi: {names}. Hesap, siz göndermeden önce kapatıldı.",
     "fiscalReceipt": {
       "title": "Mali faturanız",
       "type": "Belge",
@@ -1575,6 +1579,7 @@
     "thankYouMessage": "{businessName}'i seçtiğiniz için teşekkürler",
     "tip": "Bahşiş",
     "totalPaid": "Toplam Ödenen",
+    "afterRefund": "İade sonrası",
     "transactionId": "İşlem ID",
     "emailMyReceipt": "Bu fişi bana e-posta ile gönder",
     "emailPlaceholder": "you@example.com",

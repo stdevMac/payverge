@@ -17,7 +17,7 @@ jest.mock("@/api/delivery", () => ({
 
 const quoteMock = guestDeliveryApi.quote as jest.Mock;
 
-const renderMenu = () => {
+const menuProps = () => {
   const props = {
     customUrl: "test",
     businessId: 1,
@@ -59,7 +59,10 @@ const renderMenu = () => {
       },
     },
   };
-  render(<PublicMenuDisplay {...(props as any)} />);
+  return props;
+};
+const renderMenu = () => {
+  render(<PublicMenuDisplay {...(menuProps() as any)} />);
   fireEvent.click(screen.getByText("Steak"));
   fireEvent.click(screen.getByTestId("add-to-cart-btn"));
   fireEvent.click(screen.getByTestId("open-cart-btn"));
@@ -111,4 +114,71 @@ it("keeps catalog prices when the quote fails", async () => {
   await settle();
   expect(screen.queryByTestId("cart-discount")).not.toBeInTheDocument();
   expect(screen.getByTestId("checkout-btn")).toHaveTextContent("$30.00");
+});
+
+describe("a bundle with a dish that needs a choice", () => {
+  const withBundle = (itemOrderability = {}) => {
+    const props: any = menuProps();
+    props.categories[0].items[0].options = [
+      { id: "point", name: "Medium", price_change: 0, is_required: true },
+      { id: "sauce", name: "Sauce", price_change: 2, is_required: false },
+    ];
+    props.bundles = [
+      {
+        id: 7,
+        name: "Dinner",
+        price: 20,
+        is_active: true,
+        items: [{ menu_item_id: "i1", quantity: 1 }],
+      },
+    ];
+    return { ...props, itemOrderability };
+  };
+
+  it("asks before adding, and sends the choice and its price", async () => {
+    quoteMock.mockResolvedValue({ reason_code: "quote_available", delivery_fee: 5 });
+    const { rerender } = render(<PublicMenuDisplay {...withBundle()} />);
+    fireEvent.click(screen.getAllByText("Dinner")[1]);
+    fireEvent.click(screen.getByTestId("add-to-cart-btn"));
+    expect(screen.getByRole("alert")).toHaveTextContent("menu.chooseRequired");
+    expect(screen.queryByTestId("open-cart-btn")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Medium/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Sauce/ }));
+    fireEvent.click(screen.getByTestId("add-to-cart-btn"));
+    fireEvent.click(screen.getByTestId("open-cart-btn"));
+    expect(screen.getByTestId("cart-panel")).toHaveTextContent(
+      "Steak: Medium, Sauce",
+    );
+    await settle();
+    expect(quoteMock.mock.calls[0][1].items).toEqual([
+      expect.objectContaining({
+        bundle_id: 7,
+        price: 22,
+        bundle_choices: [
+          {
+            menu_item_id: "i1",
+            options: [
+              expect.objectContaining({ id: "point" }),
+              expect.objectContaining({ id: "sauce", price_change: 2 }),
+            ],
+          },
+        ],
+      }),
+    ]);
+
+    // Closing for the day is not a reason to empty the cart; a sold out dish is.
+    rerender(
+      <PublicMenuDisplay
+        {...withBundle({ i1: { state: "business_closed", orderable: false } })}
+      />,
+    );
+    expect(screen.getByTestId("cart-panel")).toHaveTextContent("Dinner");
+    rerender(
+      <PublicMenuDisplay
+        {...withBundle({ i1: { state: "inventory_out", orderable: false } })}
+      />,
+    );
+    expect(screen.queryByTestId("cart-panel")).not.toBeInTheDocument();
+  });
 });

@@ -1,3 +1,4 @@
+import { getPublicConfig } from "@/config/publicConfig";
 import { axiosInstance } from "./tools/instance";
 import { validateOrder, validateOrdersResponse } from "./schemas/orders";
 import { fetchAllPages } from "./pagination";
@@ -8,6 +9,7 @@ import type {
 } from "./pagination";
 import { asDollars, wholeCents, type Dollars } from "@/types/money";
 import type { Bill } from "./bills";
+import type { BundleChoicePayload } from "@/lib/bundleChoices";
 import type { Business } from "./business";
 
 // Order money fields are in DOLLARS (MenuItem/Bundle/Offer store float64
@@ -113,6 +115,7 @@ export interface CreateOrderRequest {
     bundle_id?: number;
     parent_bundle_id?: number;
     source_offer_id?: number;
+    bundle_choices?: BundleChoicePayload[];
     options?: MenuItemOption[]; // Add-ons/modifiers
     special_requests?: string;
   }[];
@@ -711,6 +714,21 @@ export const updateOrderStatus = async (
     statusData,
   );
   return response.data.order;
+};
+
+/** Marks an order as served while the page is being closed or reloaded. */
+export const serveOrderOnExit = (businessId: number, orderId: number): void => {
+  // Not axios: the browser cancels its requests together with the page.
+  void fetch(
+    `${getPublicConfig().apiUrl}/inside/businesses/${businessId}/orders/${orderId}/status`,
+    {
+      method: "PUT",
+      credentials: "include",
+      keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "delivered" }),
+    },
+  ).catch(() => {});
 };
 
 // Guest order creation (public endpoint)

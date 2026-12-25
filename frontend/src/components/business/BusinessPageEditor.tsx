@@ -1,8 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useId, useMemo, useRef } from "react";
-import { Textarea, Switch, Divider, Button, SelectItem } from "@nextui-org/react";
-import { LabelledSelect } from "@/components/ui/LabelledSelect";
+import { Textarea, Switch, Divider, Button } from "@nextui-org/react";
 import { NamedSwitch } from "@/components/ui/NamedSwitch";
 import {
     Globe,
@@ -42,7 +41,7 @@ import GalleryImageUploader from "./GalleryImageUploader";
 import OperatingHoursEditor, { hasRepeatedExceptionDates } from "./OperatingHoursEditor";
 import SpecialFeaturesEditor from "./SpecialFeaturesEditor";
 import GoogleBusinessSearch from "./GoogleBusinessSearch";
-import { timezoneOptionsFor } from "@/utils/timezones";
+import { TimezoneField } from "./TimezoneField";
 import { parseSocialMedia, parseBannerImages, parseDesignSettings } from "@/utils/businessDataParsers";
 import DashboardLockedTabView from "./DashboardLockedTabView";
 import { BusinessPageToggle } from "./BusinessPageToggle";
@@ -67,6 +66,8 @@ import { clearableBusinessField } from "@/utils/clearableBusinessField";
 
 interface BusinessPageEditorProps {
     businessId: number;
+    /** The venue changed, so the rest of the dashboard is out of date. */
+    onSaved?: () => void;
 }
 
 // Local interfaces matching BusinessSettings.tsx
@@ -185,7 +186,7 @@ export async function loadPublicBusinessCopyOverlay(
     return best;
 }
 
-export default function BusinessPageEditor({ businessId }: BusinessPageEditorProps) {
+export default function BusinessPageEditor({ businessId, onSaved }: BusinessPageEditorProps) {
     const { locale: currentLocale } = useSimpleLocale();
     const { showSuccess, showError } = useToast();
     const settingsA11yId = useId();
@@ -746,6 +747,7 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                 .filter((_, i) => results[i].status === "fulfilled")
                 .map((p) => p.key);
             if (succeededKeys.length > 0) {
+                onSaved?.();
                 setDirtySections((prev) => {
                     const next = { ...prev };
                     for (const k of succeededKeys) {
@@ -805,6 +807,7 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
             };
 
             await businessApi.updateBusiness(businessId, updateData);
+            onSaved?.();
             showSuccess(
                 tStringSettings("businessPage.toasts.publishSuccess.title") || "Success",
                 enabled
@@ -1290,29 +1293,16 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                                         <div className="space-y-2">
                                             {/* M13: empty selection keeps the field blank until the
                                                 operator explicitly picks a timezone. */}
-                                            <LabelledSelect
+                                            <TimezoneField
                                                 label={tStringSettings("businessPage.timezoneLabel") || "Business timezone"}
                                                 placeholder={tStringSettings("businessPage.timezonePlaceholder") || "Choose a timezone…"}
-                                                selectedKeys={profile.timezone ? [profile.timezone] : []}
-                                                onSelectionChange={(keys) => {
-                                                    const next = Array.from(keys)[0] as string | undefined;
-                                                    if (next == null) return;
-                                                    setProfile({ ...profile, timezone: next });
+                                                value={profile.timezone ?? ""}
+                                                loaded={loadedTimezone}
+                                                onChange={(timezone) => {
+                                                    setProfile({ ...profile, timezone });
                                                     markDirty("profile");
                                                 }}
-                                                variant="bordered"
-                                                labelPlacement="outside"
-                                                classNames={{ trigger: "bg-white" }}
-                                            >
-                                                {timezoneOptionsFor(loadedTimezone).map((tz) => {
-                                                    const text = tz.offset ? `${tz.label} (${tz.offset})` : tz.label;
-                                                    return (
-                                                        <SelectItem key={tz.value} textValue={text}>
-                                                            {text}
-                                                        </SelectItem>
-                                                    );
-                                                })}
-                                            </LabelledSelect>
+                                            />
                                         </div>
                                         <div className="flex items-center justify-between rounded-2xl border border-warm-200 bg-white p-4 shadow-sm shadow-warm-900/5">
                                             <div>

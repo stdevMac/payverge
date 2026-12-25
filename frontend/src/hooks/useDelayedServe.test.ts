@@ -49,3 +49,19 @@ it("sends at once when the person leaves the board", () => {
   unmount();
   expect(send).toHaveBeenCalledWith(7);
 });
+
+it("sends the waiting orders when the page is reloaded or closed", () => {
+  const send = jest.fn();
+  const sendOnExit = jest.fn();
+  const { result, unmount } = renderHook(() =>
+    useDelayedServe(send, SERVE_HOLD_MS, sendOnExit),
+  );
+  act(() => result.current.serve(7));
+  act(() => void window.dispatchEvent(new Event("pagehide")));
+  expect(sendOnExit).toHaveBeenCalledWith(7);
+  // Only once, also when the page comes back from the browser's cache.
+  act(() => void jest.advanceTimersByTime(SERVE_HOLD_MS));
+  unmount();
+  expect(sendOnExit).toHaveBeenCalledTimes(1);
+  expect(send).not.toHaveBeenCalled();
+});

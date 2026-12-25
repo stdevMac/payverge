@@ -112,6 +112,40 @@ describe("OrderDetailDrawer", () => {
     mockApi.getDeliveryOrder.mockResolvedValue(detailOrder as any);
   });
 
+  it("shows names instead of stored ids, and the cash to collect", async () => {
+    mockApi.getDeliveryOrder.mockResolvedValue({
+      ...detailOrder,
+      total: 31.5,
+      amount_due: 21.5,
+      status_history: [
+        { ...detailOrder.status_history[0], changed_by: "staff:13", changed_by_name: "Ana" },
+        { ...detailOrder.status_history[1], changed_by: "owner:4" },
+      ],
+    } as any);
+    render(
+      <OrderDetailDrawer
+        businessId={1}
+        orderId={42}
+        isOpen
+        onClose={jest.fn()}
+        drivers={[]}
+        onAdvance={jest.fn()}
+        onAssignDriver={jest.fn()}
+        onCancel={jest.fn()}
+        tString={(key, vars) =>
+          key === "dispatch.detail.toCollect" ? `collect ${vars?.amount}` : key
+        }
+        currency="USD"
+      />,
+    );
+    const timeline = await screen.findByTestId("delivery-order-detail-timeline");
+    expect(timeline).toHaveTextContent("Ana");
+    expect(timeline).not.toHaveTextContent(/staff:|owner:/);
+    const total = screen.getByTestId("delivery-order-detail-total");
+    expect(total).toHaveTextContent("$31.50");
+    expect(total).toHaveTextContent("collect $21.50");
+  });
+
   it("loads getDeliveryOrder and renders customer, address, tip, bill link, timeline", async () => {
     render(
       <OrderDetailDrawer

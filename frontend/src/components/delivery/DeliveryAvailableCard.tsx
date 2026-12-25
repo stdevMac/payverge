@@ -170,6 +170,14 @@ export default function DeliveryAvailableCard({
     return { start, end, withinWindow: withinWindow && !closedDate };
   }, [deliverySettings, timezone, operatingExceptions]);
 
+  /** A date the venue marked as closed: no hours apply and nothing opens today. */
+  const closedToday = useMemo(() => {
+    const { date } = venueNow(timezone);
+    return (operatingExceptions ?? []).some(
+      (row) => row.exception_date === date && row.is_closed,
+    );
+  }, [timezone, operatingExceptions]);
+
   // Accepting orders right now? Prefer custom delivery window; otherwise use
   // business open status when hours match the restaurant schedule.
   const acceptingOrders = useMemo(() => {
@@ -265,8 +273,8 @@ export default function DeliveryAvailableCard({
                   {acceptingOrders
                     ? t("businessPage.delivery.availableSubtitle") ||
                       "Enter your address to see delivery fees and timing for your area."
-                    : t("menu.businessClosedDescription") ||
-                      "You can still check fees and browse the menu — ordering resumes when we open."}
+                    : t("businessPage.delivery.closedSubtitle") ||
+                      "You can still look at the menu and check your address."}
                 </p>
               </div>
             </div>
@@ -325,7 +333,7 @@ export default function DeliveryAvailableCard({
                       "Typical starting time. We'll confirm timing for your address."}
                   </p>
                 ) : null}
-                {deliveryHours ? (
+                {deliveryHours && (acceptingOrders || !closedToday) ? (
                   <p
                     className="text-xs text-gray-600"
                     data-testid="delivery-hours"
@@ -422,7 +430,10 @@ export default function DeliveryAvailableCard({
               className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3"
               data-testid="outside-hours-notice"
             >
-              {deliveryHours
+              {closedToday
+                ? t("businessPage.delivery.closedToday") ||
+                  "Delivery is closed today."
+                : deliveryHours
                 ? t("businessPage.delivery.outsideHoursNotice", {
                     time: deliveryHours.start,
                   }) ||

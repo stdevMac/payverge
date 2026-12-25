@@ -70,6 +70,7 @@
     "notEnabled": "WhatsApp está instalado en este servidor pero no está activado. Pedile al administrador del servidor que configure WHATSAPP_ENABLED=true y reinicie el backend.",
     "actionFailed": "No se pudo actualizar el canal de WhatsApp. Intentá de nuevo.",
     "startFailed": "WhatsApp está activado en este servidor pero no pudo iniciarse. Pedile al administrador del servidor que revise los logs del backend.",
-    "scanHint": "En el teléfono del negocio, abrí WhatsApp, andá a Dispositivos vinculados, tocá Vincular un dispositivo y escaneá este código. Se actualiza solo hasta que lo escanees."
+    "scanHint": "En el teléfono del negocio, abrí WhatsApp, andá a Dispositivos vinculados, tocá Vincular un dispositivo y escaneá este código. Se actualiza solo hasta que lo escanees.",
+    "subtitle": "Estado de conexión del mozo de WhatsApp para clientes."
   }
 }

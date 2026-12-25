@@ -229,7 +229,7 @@ it("asks again when the order costs more than the button said", async () => {
   expect((createGuestOrder as jest.Mock).mock.calls[0][1].expected_total).toBe(6.1);
   expect(mockRefreshQuote).toHaveBeenCalled();
   expect((toast as unknown as jest.Mock).mock.calls.flat().join()).toContain(
-    "menu.totalUpdated",
+    "menu.orderErrorPriceChanged",
   );
   expect(mockCart.cart).toHaveLength(1);
   expect((toast as any).error).not.toHaveBeenCalled();

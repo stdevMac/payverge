@@ -22,11 +22,12 @@
     },
     "location": {
         "table": "Mesa",
-        "counter": "Barra",
+        "counter": "Mostrador",
         "delivery": "Delivery"
     },
     "notes": {
         "additionalItems": "Artículos adicionales",
+        "notChosen": "Sin elegir: {options}",
         "initialOrder": "Pedido inicial"
     },
     "actions": {

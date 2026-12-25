@@ -366,6 +366,8 @@ func (s *DeliveryService) GetBusinessDeliveries(businessID uint, params Delivery
 type deliveryMoneyGeoRow struct {
 	ID              uint     `gorm:"column:id"`
 	BillTotalCents  *int64   `gorm:"column:bill_total_cents"`
+	BillPaidCents   *int64   `gorm:"column:bill_paid_cents"`
+	KitchenStatus   *string  `gorm:"column:kitchen_status"`
 	DisplayCurrency string   `gorm:"column:list_display_currency"`
 	DefaultCurrency string   `gorm:"column:list_default_currency"`
 	BizLatitude     *float64 `gorm:"column:biz_latitude"`
@@ -408,6 +410,8 @@ func (s *DeliveryService) hydrateDeliveryMoneyAndGeo(orders []*database.Delivery
 		Select(
 			"delivery_orders.id",
 			"bills.total_amount as bill_total_cents",
+			"bills.paid_amount as bill_paid_cents",
+			"orders.status as kitchen_status",
 			"businesses.display_currency as list_display_currency",
 			"businesses.default_currency as list_default_currency",
 			"businesses.latitude as biz_latitude",
@@ -415,6 +419,7 @@ func (s *DeliveryService) hydrateDeliveryMoneyAndGeo(orders []*database.Delivery
 		).
 		Joins("LEFT JOIN bills ON bills.id = delivery_orders.bill_id").
 		Joins("LEFT JOIN businesses ON businesses.id = delivery_orders.business_id").
+		Joins("LEFT JOIN orders ON orders.id = delivery_orders.order_id").
 		Where("delivery_orders.id IN ?", ids).
 		Find(&rows).Error; err != nil {
 		return fmt.Errorf("failed to hydrate delivery list money/geo: %w", err)
@@ -434,6 +439,17 @@ func (s *DeliveryService) hydrateDeliveryMoneyAndGeo(orders []*database.Delivery
 		if row.BillTotalCents != nil {
 			cents := *row.BillTotalCents
 			order.DispatchTotalCents = &cents
+			due := cents
+			if row.BillPaidCents != nil {
+				due -= *row.BillPaidCents
+			}
+			if due < 0 {
+				due = 0
+			}
+			order.DispatchDueCents = &due
+		}
+		if row.KitchenStatus != nil {
+			order.KitchenStatus = database.OrderStatus(*row.KitchenStatus)
 		}
 		order.DispatchCurrency = database.ResolveDispatchCurrency(row.DisplayCurrency, row.DefaultCurrency)
 		if order.PickupLocation.Latitude == 0 && order.PickupLocation.Longitude == 0 &&

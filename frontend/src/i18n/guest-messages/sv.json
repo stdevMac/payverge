@@ -479,6 +479,8 @@
       "orderAfterCheckout": "Du bekräftar allt i kassan — inget är beställt ännu.",
       "hoursToday": "Leveranstider: {start}–{end}",
       "outsideHoursNotice": "Leveransen är stängd just nu — vi öppnar kl. {time}.",
+      "closedToday": "Ingen leverans i dag.",
+      "closedSubtitle": "Du kan ändå se menyn och kontrollera din adress.",
       "freeAboveAmount": "Gratis över {amount}.",
       "minimumOrderAmount": "Minsta beställning {amount}."
     },
@@ -1294,6 +1296,7 @@
     "yourOrder": "Din beställning",
     "orderErrorBillClosed": "Din beställning skickades inte — denna nota är inte längre öppen. Be personalen om hjälp.",
     "orderErrorPaymentInProgress": "Din beställning skickades inte — denna nota betalas just nu. Försök igen om några minuter eller fråga personalen.",
+    "orderErrorPriceChanged": "Priset har höjts, så din beställning skickades inte. Kontrollera den nya totalsumman och beställ igen.",
     "orderErrorItemUnavailable": "{name} är inte längre tillgänglig. Ta bort den från varukorgen och försök igen.",
     "orderErrorItemUnavailableGeneric": "En vara i din varukorg är inte längre tillgänglig. Granska din varukorg och försök igen.",
     "orderErrorOptionNotFound": "Ett av de valda tilläggen är inte längre tillgängligt. Ta bort det och försök igen.",
@@ -1335,6 +1338,7 @@
     "loadingMenu": "Laddar meny…",
     "businessClosed": "Restaurangen är stängd",
     "businessClosedDescription": "Du kan fortfarande bläddra i menyn och betala en öppen nota.",
+    "cartNotOrdered": "Inte beställt: {names}. Notan stängdes innan du skickade.",
     "fiscalReceipt": {
       "title": "Din skattefaktura",
       "type": "Dokument",
@@ -1575,6 +1579,7 @@
     "thankYouMessage": "Tack för att du valde {businessName}",
     "tip": "Dricks",
     "totalPaid": "Totalt betalt",
+    "afterRefund": "Efter återbetalning",
     "transactionId": "Transaktions-ID",
     "emailMyReceipt": "Mejla mig det här kvitto",
     "emailPlaceholder": "you@example.com",

@@ -1202,6 +1202,7 @@ function CrossChainPaymentInner({
   return (
     <Modal
       isOpen={isOpen}
+      scrollBehavior="inside"
       onClose={handleClose}
       size="lg"
       isDismissable={paymentStep !== "executing"}
@@ -1254,7 +1255,7 @@ function CrossChainPaymentInner({
             size="sm"
           />
         </ModalHeader>
-        <ModalBody className="pb-6">{renderStepContent()}</ModalBody>
+        <ModalBody className="pb-6 [&>*]:shrink-0">{renderStepContent()}</ModalBody>
         {shouldShowFooter() && (
           <ModalFooter>
             <Button

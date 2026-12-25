@@ -8,10 +8,22 @@ export const waitingOrderIdsOf = (orders: Order[] = []): number[] =>
     .map((order) => order.id);
 
 /** Of these orders, how many have no dish on the bill yet. */
-export const countUnbilledOrders = (
+const countUnbilledOrders = (
   orderIds: number[],
   items: BillItem[] = [],
 ): number => {
   const billed = new Set(items.map((item) => Number(item.order_id ?? item.orderId)));
   return orderIds.filter((id) => !billed.has(id)).length;
+};
+
+/** Both counts for the payment form: not on the bill yet, and already charged. */
+export const waitingOrderCounts = (
+  orderIds: number[],
+  items: BillItem[] = [],
+): { waitingOrders: number; chargedWaitingOrders: number } => {
+  const waitingOrders = countUnbilledOrders(orderIds, items);
+  return {
+    waitingOrders,
+    chargedWaitingOrders: orderIds.length - waitingOrders,
+  };
 };

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -35,6 +36,16 @@ type PromotionInputLine struct {
 	BundleID        *uint
 	ParentBundleID  *uint
 	SourceOfferID   *uint
+	// BundleChoices holds what the guest chose for the dishes of a bundle. Nil
+	// means the page was opened before guests could choose; see requireChosenOptions.
+	BundleChoices []BundleDishChoice
+}
+
+// BundleDishChoice holds the options for one unit of a dish inside a bundle. A
+// bundle with two steaks takes two of them. They apply to every bundle of the line.
+type BundleDishChoice struct {
+	MenuItemID string                    `json:"menu_item_id"`
+	Options    []database.MenuItemOption `json:"options"`
 }
 
 // AppliedOffer captures discount amounts applied by a specific offer.
@@ -384,6 +395,53 @@ func PromotionLinesToBillItems(lines []database.OrderItem) []database.BillItem {
 	return billItems
 }
 
+// chosenBundleDish is part of one dish of a bundle: the units that share the
+// same options.
+type chosenBundleDish struct {
+	key     string
+	units   int
+	options []database.MenuItemOption
+}
+
+// splitBundleDish takes the choices for the units of one bundle dish out of
+// choices, and groups units with the same options into one kitchen line. A unit
+// without a choice has no options.
+func splitBundleDish(dish menuItemLookup, units int, choices map[string][]BundleDishChoice) ([]chosenBundleDish, error) {
+	mine := choices[dish.ID]
+	if len(mine) > units {
+		mine = mine[:units]
+	}
+	choices[dish.ID] = choices[dish.ID][len(mine):]
+
+	var parts []chosenBundleDish
+	add := func(options []database.MenuItemOption, count int) {
+		names := make([]string, 0, len(options))
+		for _, option := range options {
+			names = append(names, option.ID+"\x00"+option.Name)
+		}
+		sort.Strings(names)
+		key := strings.Join(names, "\x01")
+		for i := range parts {
+			if parts[i].key == key {
+				parts[i].units += count
+				return
+			}
+		}
+		parts = append(parts, chosenBundleDish{key: key, units: count, options: options})
+	}
+	for _, choice := range mine {
+		options, err := resolveMenuItemOptions(dish.Name, choice.Options, dish.Options)
+		if err != nil {
+			return nil, err
+		}
+		add(options, 1)
+	}
+	if rest := units - len(mine); rest > 0 {
+		add([]database.MenuItemOption{}, rest)
+	}
+	return parts, nil
+}
+
 func resolveMenuItemOptions(itemName string, selected []database.MenuItemOption, available []database.MenuItemOption) ([]database.MenuItemOption, error) {
 	if len(selected) == 0 {
 		return []database.MenuItemOption{}, nil
@@ -496,7 +554,11 @@ func ApplyPromotionsToOrderInCurrency(
 			}
 
 			bundleID := bundle.ID
-			parentSubtotalCents := majorToMinor(bundle.Price) * int64(quantity)
+			choices := make(map[string][]BundleDishChoice, len(line.BundleChoices))
+			for _, choice := range line.BundleChoices {
+				id := strings.TrimSpace(choice.MenuItemID)
+				choices[id] = append(choices[id], choice)
+			}
 			parent := database.OrderItem{
 				ID:            uuid.NewString(),
 				ItemType:      OrderItemTypeBundle,
@@ -504,14 +566,15 @@ func ApplyPromotionsToOrderInCurrency(
 				BundleID:      &bundleID,
 				MenuItemName:  bundle.Name,
 				Quantity:      quantity,
-				Price:         bundle.Price,
 				Options:       []database.MenuItemOption{},
-				Subtotal:      minorToMajor(parentSubtotalCents),
 				SourceOfferID: line.SourceOfferID,
 			}
 			parent.BundleOccurrenceID = parent.ID
 			expanded = append(expanded, parent)
 			addBillableIndex()
+			parentIndex := len(expanded) - 1
+			// Extras cost the same as on the dish alone, on top of the bundle.
+			var extrasCents int64
 
 			refs, err := normalizeBundleRefs(bundle.Items)
 			if err != nil {
@@ -547,24 +610,37 @@ func ApplyPromotionsToOrderInCurrency(
 						"menu item '%s' is currently unavailable", resolved.Name)
 				}
 
-				childQty := refQty * quantity
-				child := database.OrderItem{
-					ID:           uuid.NewString(),
-					ItemType:     OrderItemTypeBundleItem,
-					MenuItemID:   resolved.ID,
-					MenuItemName: resolved.Name,
-					Quantity:     childQty,
-					// Catalog unit price for kitchen/costing display. Subtotal
-					// stays 0 so Price×Qty paths never bill included components.
-					Price:              resolved.Price,
-					Options:            []database.MenuItemOption{},
-					Subtotal:           0, // informational line, price accounted on parent bundle line
-					BundleID:           &bundleID,
-					ParentBundleID:     &bundleID,
-					BundleOccurrenceID: parent.BundleOccurrenceID,
+				parts, err := splitBundleDish(resolved, refQty, choices)
+				if err != nil {
+					return PromotionResult{}, err
 				}
-				expanded = append(expanded, child)
+				for _, part := range parts {
+					extrasCents += optionTotalCents(part.options) * int64(part.units)
+					expanded = append(expanded, database.OrderItem{
+						ID:           uuid.NewString(),
+						ItemType:     OrderItemTypeBundleItem,
+						MenuItemID:   resolved.ID,
+						MenuItemName: resolved.Name,
+						Quantity:     part.units * quantity,
+						// Catalog unit price for kitchen/costing display. Subtotal
+						// stays 0 so Price×Qty paths never bill included components.
+						Price:              resolved.Price,
+						Options:            part.options,
+						Subtotal:           0, // informational line, price accounted on parent bundle line
+						BundleID:           &bundleID,
+						ParentBundleID:     &bundleID,
+						BundleOccurrenceID: parent.BundleOccurrenceID,
+					})
+				}
 			}
+			// The bundle line carries the extras in its unit price, so every
+			// later price × quantity (bill edits, offers, refunds) includes them.
+			unitCents := majorToMinor(bundle.Price) + extrasCents
+			if unitCents < 0 {
+				unitCents = 0
+			}
+			expanded[parentIndex].Price = minorToMajor(unitCents)
+			expanded[parentIndex].Subtotal = minorToMajor(unitCents * int64(quantity))
 
 			continue
 		}

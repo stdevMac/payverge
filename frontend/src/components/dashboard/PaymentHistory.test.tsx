@@ -84,6 +84,13 @@ describe("PaymentHistory", () => {
     expect(screen.queryByText(/\$100/)).not.toBeInTheDocument();
   });
 
+  it("keeps the search field wide enough to read beside the filters", async () => {
+    mockGetPaymentHistory.mockResolvedValue([row()]);
+    render(<PaymentHistory businessId="42" />);
+    const search = await screen.findByRole("textbox", { name: /search/i });
+    expect(search.closest(".flex-1.lg\\:min-w-\\[16rem\\]")).not.toBeNull();
+  });
+
   it("shows no made-up transaction hash for a payment at the counter", async () => {
     mockGetPaymentHistory.mockResolvedValue([
       row({ payer_address: "counter", tx_hash: "mark-alt-9f3c2a71" }),

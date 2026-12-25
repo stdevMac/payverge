@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useMenuData } from "./hooks/useMenuData";
 import { useMenuMutations, type ManualMenuMutationKind } from "./hooks/useMenuMutations";
 import { countMenuSearchResults } from "./menuSearchStats";
+import { useSearchFromAddress } from "@/hooks/useSearchFromAddress";
 import { MenuPageHeader } from "./components/MenuPageHeader";
 import { LanguagesPopover } from "./components/LanguagesPopover";
 import { AddSourceMenu } from "./components/AddSourceMenu";
@@ -217,6 +218,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     const [searchQuery, setSearchQuery] = useState(
         () => menuSearchParams?.get("menuSearch") ?? "",
     );
+    useSearchFromAddress("menuSearch", setSearchQuery);
     // Debounced copy of searchQuery drives the filter memo (§3.7 fix 9) so a
     // large menu doesn't re-filter + re-render every category on every keystroke.
     // The input itself stays instant (controlled by searchQuery).

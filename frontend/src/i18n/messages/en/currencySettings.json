@@ -71,6 +71,7 @@
       "360": "6:00 AM"
     },
     "savedMessage": "Venue time settings saved",
-    "saveButton": "Save venue time"
+    "saveButton": "Save venue time",
+    "timezoneNoMatch": "No timezone matches"
   }
 }

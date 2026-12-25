@@ -85,7 +85,7 @@ jest.mock("../../../../api/bills", () => ({
 }));
 jest.mock("../../../../api/orders", () => ({
   createGuestOrder: jest.fn(),
-  quoteGuestOrder: jest.fn().mockResolvedValue({}),
+  quoteGuestOrder: jest.fn(),
 }));
 jest.mock("@/hooks/useGuestBillSync", () => ({
   useGuestBillSync: () => ({ connected: false }),
@@ -98,6 +98,7 @@ import {
   getOpenBillByTableCode,
   getTableByCode,
 } from "../../../../api/bills";
+import { quoteGuestOrder } from "../../../../api/orders";
 import { stagePendingCartNavigation } from "@/components/guest/GuestTableView";
 import GuestMenuPage from "./page";
 
@@ -139,6 +140,7 @@ beforeEach(() => {
   });
   (getBusinessByTableCode as jest.Mock).mockResolvedValue({ business });
   (getOpenBillByTableCode as jest.Mock).mockResolvedValue({ bill: null });
+  (quoteGuestOrder as jest.Mock).mockResolvedValue({ lines: [] });
   (getMenuByTableCode as jest.Mock).mockResolvedValue({ categories, bundles: [] });
 });
 
@@ -198,4 +200,95 @@ it("opens a dish carried over from the table page", async () => {
   );
   expect(screen.getByTestId("cart")).toBeEmptyDOMElement();
   expect(toast.error).not.toHaveBeenCalled();
+});
+
+describe("a bundle with a dish that needs a choice", () => {
+  const bundle = {
+    id: 7,
+    name: "Dinner for two",
+    price: 20,
+    is_active: true,
+    items: [
+      { menu_item_id: BURGER, quantity: 2 },
+      { menu_item_id: "coke", quantity: 1 },
+    ],
+  };
+  const sauce = { id: "sauce", name: "Sauce", price_change: 1.5, is_required: false };
+  const lastItems = () =>
+    (quoteGuestOrder as jest.Mock).mock.calls.at(-1)?.[1].items;
+
+  beforeEach(() => {
+    const withSauce = JSON.parse(JSON.stringify(categories));
+    withSauce[0].items[0].options = [...required, sauce];
+    (getTableByCode as jest.Mock).mockResolvedValue({
+      table: { table_code: "T1", name: "Table 1", capacity: 2, is_active: true },
+      business,
+      menu: { categories: "[]" },
+      categories: withSauce,
+      bundles: [bundle],
+    });
+    (getMenuByTableCode as jest.Mock).mockResolvedValue({
+      categories: withSauce,
+      bundles: [bundle],
+    });
+  });
+
+  it("asks per unit, adds the extras and sends the choices", async () => {
+    render(<GuestMenuPage />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "accessibility.addNamedBundle" }),
+    );
+    const add = await screen.findByTestId("add-bundle-choices");
+    expect(screen.getByTestId("cart")).toBeEmptyDOMElement();
+
+    const points = screen.getAllByRole("button", { name: /Cooking point/ });
+    expect(points).toHaveLength(2);
+    fireEvent.click(points[0]);
+    fireEvent.click(add);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "menu.chooseRequired:Burger: Cooking point",
+    );
+    expect(points[1]).toHaveFocus();
+
+    fireEvent.click(points[1]);
+    fireEvent.click(screen.getAllByRole("button", { name: /Sauce/ })[1]);
+    expect(add).toHaveTextContent("21.50");
+    fireEvent.click(add);
+    expect(screen.getByTestId("cart")).toHaveTextContent("Dinner for two");
+
+    await waitFor(() => expect(quoteGuestOrder).toHaveBeenCalled());
+    const point = { id: "point", name: "Cooking point", price_change: 0, is_required: false };
+    expect(lastItems()).toEqual([
+      expect.objectContaining({
+        item_type: "bundle",
+        bundle_id: 7,
+        quantity: 1,
+        price: 21.5,
+        bundle_choices: [
+          { menu_item_id: BURGER, options: [point] },
+          {
+            menu_item_id: BURGER,
+            options: [point, { ...sauce, is_required: false }],
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it("asks as well when the chat adds the bundle", async () => {
+    render(<GuestMenuPage />);
+    await screen.findByTestId("open-dish");
+    let outcome: unknown;
+    act(() => {
+      outcome = mockChatAdd("Dinner for two", 20, 1, "", {
+        itemType: "bundle",
+        bundleId: 7,
+      });
+    });
+    expect(outcome).toEqual({
+      needsChoice: "Dinner for two. menu.chooseRequired:Cooking point",
+    });
+    expect(await screen.findByTestId("add-bundle-choices")).toBeInTheDocument();
+    expect(screen.getByTestId("cart")).toBeEmptyDOMElement();
+  });
 });

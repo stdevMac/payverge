@@ -256,6 +256,10 @@ type DeliveryOrder struct {
 	// MarshalJSON. Hydrators must never pre-divide by 100.
 	DispatchTotalCents *int64 `gorm:"-" json:"-"`
 	DispatchCurrency   string `gorm:"-" json:"-"`
+	// DispatchDueCents is what is not paid yet on the bill, in CENTS too.
+	DispatchDueCents *int64 `gorm:"-" json:"-"`
+	// KitchenStatus is the status of the kitchen ticket (list/detail projection).
+	KitchenStatus OrderStatus `gorm:"-" json:"kitchen_status,omitempty"`
 
 	// Relationships
 	// Business is GORM-only on the model tag; DeliveryOrder.MarshalJSON optionally
@@ -348,7 +352,9 @@ type DeliveryStatusHistory struct {
 	Location        *Location      `gorm:"embedded" json:"location,omitempty"`
 	Notes           string         `json:"notes"`
 	ChangedBy       string         `json:"changed_by"`
-	CreatedAt       time.Time      `json:"created_at"`
+	// ChangedByName is the staff member's name; not stored.
+	ChangedByName string    `gorm:"-" json:"changed_by_name,omitempty"`
+	CreatedAt     time.Time `json:"created_at"`
 
 	DeliveryOrder DeliveryOrder `gorm:"foreignKey:DeliveryOrderID" json:"delivery_order,omitempty"`
 }

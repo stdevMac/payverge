@@ -39,6 +39,7 @@ function ResetPasswordInner() {
   const [newPassword, setNewPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [isLinkSpent, setIsLinkSpent] = useState(false);
   const [error, setError] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const passwordRef = useRef<HTMLInputElement>(null);
@@ -71,6 +72,9 @@ function ResetPasswordInner() {
         setError(t("request.passwordWeakAdmin"));
         setPasswordError(t("request.passwordWeakAdmin"));
         passwordRef.current?.focus();
+      } else if (reason === "reset_token_invalid") {
+        // Used or expired: no password would work, only a new link.
+        setIsLinkSpent(true);
       } else {
         setError(getLocalizedApiError(err, currentLocale));
       }
@@ -79,10 +83,10 @@ function ResetPasswordInner() {
     }
   };
 
-  if (!token) {
+  if (!token || isLinkSpent) {
     return (
       <div className="min-h-screen flex flex-col justify-center items-center bg-warm-50 px-6">
-        <div className="max-w-lg w-full text-center">
+        <div role="status" className="max-w-lg w-full text-center">
           <p className="text-label uppercase text-ink-500 mb-3">
             {t("error.label")}
           </p>

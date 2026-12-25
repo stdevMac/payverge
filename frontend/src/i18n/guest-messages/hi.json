@@ -479,6 +479,8 @@
       "orderAfterCheckout": "आप चेकआउट पर सब कुछ कन्फ़र्म करेंगे — अभी तक कुछ भी ऑर्डर नहीं हुआ है।",
       "hoursToday": "डिलीवरी समय: {start}–{end}",
       "outsideHoursNotice": "डिलीवरी अभी बंद है — यह {time} बजे खुलेगी।",
+      "closedToday": "आज डिलीवरी बंद है।",
+      "closedSubtitle": "आप फिर भी मेन्यू देख सकते हैं और अपना पता जाँच सकते हैं।",
       "freeAboveAmount": "{amount} से ऊपर मुफ़्त।",
       "minimumOrderAmount": "न्यूनतम ऑर्डर {amount}।"
     },
@@ -1294,6 +1296,7 @@
     "yourOrder": "आपका ऑर्डर",
     "orderErrorBillClosed": "आपका ऑर्डर नहीं दिया गया — यह बिल अब खुला नहीं है। कृपया स्टाफ से मदद लें।",
     "orderErrorPaymentInProgress": "आपका ऑर्डर नहीं दिया गया — इस बिल का भुगतान अभी हो रहा है। कुछ मिनट बाद फिर कोशिश करें या स्टाफ से पूछें।",
+    "orderErrorPriceChanged": "कीमत बढ़ गई है, इसलिए आपका ऑर्डर नहीं दिया गया। नया कुल देखें और फिर से ऑर्डर करें।",
     "orderErrorItemUnavailable": "{name} अब उपलब्ध नहीं है। इसे अपनी कार्ट से हटाएं और पुनः प्रयास करें।",
     "orderErrorItemUnavailableGeneric": "आपकी कार्ट में एक आइटम अब उपलब्ध नहीं है। कृपया अपनी कार्ट की समीक्षा करें और पुनः प्रयास करें।",
     "orderErrorOptionNotFound": "चयनित ऐड-ऑन में से एक अब उपलब्ध नहीं है। कृपया इसे हटाएं और पुनः प्रयास करें।",
@@ -1335,6 +1338,7 @@
     "loadingMenu": "मेन्यू लोड हो रहा है…",
     "businessClosed": "रेस्तरां वर्तमान में बंद है",
     "businessClosedDescription": "आप अभी भी मेनू देख सकते हैं और खुला बिल चुका सकते हैं।",
+    "cartNotOrdered": "ऑर्डर नहीं हुआ: {names}। भेजने से पहले बिल बंद हो गया।",
     "fiscalReceipt": {
       "title": "आपका राजकोषीय चालान",
       "type": "दस्तावेज़",
@@ -1575,6 +1579,7 @@
     "thankYouMessage": "{businessName} चुनने के लिए धन्यवाद",
     "tip": "टिप",
     "totalPaid": "कुल भुगतान",
+    "afterRefund": "रिफ़ंड के बाद",
     "transactionId": "लेन-देन आईडी",
     "emailMyReceipt": "यह रसीद मुझे ईमेल करें",
     "emailPlaceholder": "you@example.com",

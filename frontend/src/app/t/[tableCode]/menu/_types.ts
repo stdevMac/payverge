@@ -1,4 +1,5 @@
 import type { Offer } from "../../../../api/business";
+import type { BundleChoice } from "@/lib/bundleChoices";
 
 interface CartItemBase {
   name: string;
@@ -17,6 +18,8 @@ interface CartBundle extends CartItemBase {
   itemType: "bundle";
   bundleId: number;
   menuItemId?: string;
+  /** Options per dish. `price` includes what they cost. */
+  choices?: BundleChoice[];
   sourceOfferId?: number;
 }
 

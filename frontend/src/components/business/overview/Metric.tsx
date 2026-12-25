@@ -93,7 +93,15 @@ export default function Metric({
         </span>
       ) : null}
 
-      <div className={isInline ? "flex flex-col min-w-0" : "flex flex-col"}>
+      <div
+        className={
+          isInline
+            ? "flex flex-col min-w-0"
+            : isCard
+              ? "flex flex-col [container-type:inline-size]"
+              : "flex flex-col"
+        }
+      >
         <span
           className={`text-label uppercase text-ink-500 ${
             isInline ? "line-clamp-2 min-h-[2rem]" : ""
@@ -107,7 +115,8 @@ export default function Metric({
             isHero
               ? "mt-2 text-display-2xl font-semibold text-ink-950 tabular-nums"
               : isCard
-              ? "mt-2 text-display-md font-semibold text-ink-950 tabular-nums"
+              ? // As big as the card allows, so an amount stays on one line.
+                "mt-2 text-display-md !text-[length:clamp(1.25rem,11cqi,2rem)] font-semibold text-ink-950 tabular-nums"
               : "text-heading-md font-semibold text-ink-900 tabular-nums"
           }
         >

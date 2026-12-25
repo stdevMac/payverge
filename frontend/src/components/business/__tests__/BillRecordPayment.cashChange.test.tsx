@@ -58,6 +58,7 @@ function renderPayment(
   currency = "USD",
   billStatus: React.ComponentProps<typeof BillRecordPayment>["billStatus"] = "open",
   waitingOrders?: number,
+  chargedWaitingOrders?: number,
 ) {
   render(
     <BillRecordPayment
@@ -65,6 +66,7 @@ function renderPayment(
       billNumber="B-5"
       billStatus={billStatus}
       waitingOrders={waitingOrders}
+      chargedWaitingOrders={chargedWaitingOrders}
       currency={currency}
       remainingAmount={remaining}
       onPaymentRecorded={jest.fn()}
@@ -132,6 +134,15 @@ it("warns that orders wait for approval and are not on the bill", async () => {
   );
   await openForm();
   expect(screen.getAllByTestId("record-payment-waiting-orders")).toHaveLength(2);
+});
+
+it("says that an order the bill already charges has not reached the kitchen", () => {
+  renderPayment(40, "USD", "open", 0, 1);
+  expect(
+    screen.getByTestId("record-payment-waiting-orders"),
+  ).toHaveTextContent(
+    /^1 order on this bill is still waiting for approval, so the kitchen does not have it yet\.$/,
+  );
 });
 
 it("does not talk about waiting orders on a paid bill or without any", () => {

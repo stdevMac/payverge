@@ -774,6 +774,88 @@ describe("GuestBillSplitPanel", () => {
     }
   });
 
+  it("keeps the share when a started payment has extended it on the server", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date("2026-06-13T12:00:00Z"));
+    const onBillRefresh = jest.fn();
+    (SplittingAPI.createSplitHold as jest.Mock).mockResolvedValue({
+      success: true,
+      share: {
+        id: 4,
+        mode: "custom",
+        amount: asDollars(12.5),
+        amount_cents: 1250,
+        status: "held",
+        hold_expires_at: "2026-06-13T12:02:00Z",
+      },
+      state: {
+        bill_number: "B42",
+        status: "open",
+        total_amount: asDollars(50),
+        total_cents: 5000,
+        paid_amount: asDollars(0),
+        paid_cents: 0,
+        held_amount: asDollars(12.5),
+        held_cents: 1250,
+        available_amount: asDollars(37.5),
+        available_cents: 3750,
+        updated_at: "2026-06-13T12:00:00Z",
+        shares: [],
+      },
+    });
+
+    try {
+      render(
+        <GuestBillSplitPanel
+          billId={1}
+          billToken="B42"
+          businessId={2}
+          businessName="Test Resto"
+          businessAddress="0xsettlement"
+          tipAddress="0xtip"
+          tableCode="T1"
+          remainingAmount={asDollars(50)}
+          defaultCurrency="USD"
+          displayCurrency="USD"
+          items={[]}
+          onPaymentComplete={jest.fn()}
+          onBillRefresh={onBillRefresh}
+        />,
+      );
+
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+      await user.click(screen.getByRole("button", { name: "Split Bill" }));
+      await user.click(screen.getByRole("button", { name: "Pay a custom amount" }));
+      await user.type(screen.getByLabelText("Amount"), "12.50");
+      await user.click(screen.getByRole("button", { name: "Hold my share" }));
+
+      expect(
+        await screen.findByText("Still there? This hold releases in 2:00."),
+      ).toBeInTheDocument();
+
+      (SplittingAPI.getMySplitShares as jest.Mock).mockResolvedValue([
+        {
+          id: 4,
+          mode: "custom",
+          amount: asDollars(12.5),
+          amount_cents: 1250,
+          status: "held",
+          hold_expires_at: "2026-06-13T12:10:00Z",
+        },
+      ]);
+      await act(async () => {
+        jest.advanceTimersByTime(120_000);
+      });
+
+      expect(
+        await screen.findByText("Still there? This hold releases in 8:00."),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Your share is ready")).toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("creates an item hold with fractional claims and no client amount", async () => {
     (SplittingAPI.createSplitHold as jest.Mock).mockResolvedValue({
       success: true,

@@ -131,7 +131,14 @@ export const BillManager: React.FC<BillManagerProps> = ({
   // staff taps "Start new order" on a table in LiveTableGrid).
   const searchParams = useSearchParams();
   const router = useRouter();
-  const deepLinkTableIdRaw = searchParams?.get("tableId") ?? null;
+  // Shown before its own address has arrived, and for a moment after Back.
+  // Until then the address is another section's: `tableId` there opens a table.
+  const sectionInAddress = searchParams?.get("tab") ?? null;
+  const isOtherSectionAddress =
+    sectionInAddress !== null && sectionInAddress !== "bills";
+  const deepLinkTableIdRaw = isOtherSectionAddress
+    ? null
+    : (searchParams?.get("tableId") ?? null);
   const deepLinkTableId =
     deepLinkTableIdRaw !== null && !Number.isNaN(Number(deepLinkTableIdRaw))
       ? Number(deepLinkTableIdRaw)
@@ -523,7 +530,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
     activeTab === "active" ? activeDateFrom : historyDateFrom;
   const currentTabTo = activeTab === "active" ? activeDateTo : historyDateTo;
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || isOtherSectionAddress) return;
     let cancelled = false;
     afterBackToClose(() => {
       if (cancelled) return;
@@ -590,6 +597,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
     customerFilter,
     lastUrlBillTab,
     lastUrlBillCustomer,
+    isOtherSectionAddress,
     router,
   ]);
 

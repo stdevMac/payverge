@@ -11,6 +11,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { nextTabSearchParams } from "@/app/(shop)/business/[businessId]/dashboard/tabParams";
 
 export const SUB_PARAM = "sub" as const;
 
@@ -45,7 +46,9 @@ export function resolveSubTab<T extends string>(
   defaultSub: T,
   aliases?: Record<string, T>,
 ): SubTabResult<T> {
-  const aliasOf = (raw: string | null): { value: string | null; from?: string } => {
+  const aliasOf = (
+    raw: string | null,
+  ): { value: string | null; from?: string } => {
     if (!raw || !aliases?.[raw]) return { value: raw };
     return { value: aliases[raw], from: raw };
   };
@@ -71,15 +74,38 @@ export function resolveSubTab<T extends string>(
 }
 
 /**
- * Write `sub` onto a copy of the current search params.
+ * Changes a section's own part of the address.
+ *
+ * The dashboard shows a section as soon as it is clicked, before the new
+ * address has arrived, and keeps one for a moment after Back. In between,
+ * `useSearchParams` belongs to the other section: writing from it would throw
+ * the operator back there. `isOwnAddress` is false then; a write asked for by
+ * the operator starts from this section's own address instead.
  */
-export function buildSubSearchParams(
-  current: URLSearchParams,
-  sub: string,
-): URLSearchParams {
-  const next = new URLSearchParams(current.toString());
-  next.set(SUB_PARAM, sub);
-  return next;
+export function useSectionAddress(tabKey: string): {
+  isOwnAddress: boolean;
+  writeAddress: (change: (params: URLSearchParams) => void) => void;
+} {
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const isOwnAddress = searchParams?.get("tab") === tabKey;
+
+  const writeAddress = useCallback(
+    (change: (params: URLSearchParams) => void) => {
+      const current = new URLSearchParams(searchParams?.toString() ?? "");
+      const next = isOwnAddress
+        ? current
+        : nextTabSearchParams(current, tabKey);
+      change(next);
+      // Not there yet: this write takes the place of the section change under
+      // way, so it adds the history entry that change would have added.
+      const navigate = isOwnAddress ? router.replace : router.push;
+      navigate(`?${next.toString()}`, { scroll: false });
+    },
+    [isOwnAddress, router, searchParams, tabKey],
+  );
+
+  return { isOwnAddress, writeAddress };
 }
 
 /**
@@ -87,7 +113,7 @@ export function buildSubSearchParams(
  * Pure resolve lives above so unit tests don't need next/navigation.
  */
 export function useSubTab<T extends string>(
-  _tabKey: string,
+  tabKey: string,
   allowed: readonly T[],
   defaultSub: T,
 ): {
@@ -96,9 +122,10 @@ export function useSubTab<T extends string>(
   setSub: (next: T) => void;
 } {
   const searchParams = useSearchParams();
-  const router = useRouter();
+  const { isOwnAddress, writeAddress } = useSectionAddress(tabKey);
 
-  const subRaw = searchParams?.get(SUB_PARAM) ?? null;
+  // Until the address is this section's own, its `sub` belongs to another one.
+  const subRaw = isOwnAddress ? (searchParams?.get(SUB_PARAM) ?? null) : null;
 
   const resolved = useMemo(
     () => resolveSubTab({ sub: subRaw }, allowed, defaultSub),
@@ -115,15 +142,11 @@ export function useSubTab<T extends string>(
 
   // Write the default sub into the URL when it is absent.
   useEffect(() => {
+    if (!isOwnAddress) return;
     if (resolved.status !== "ok") return;
     if (!resolved.needsDefaultInUrl) return;
-    if (typeof window === "undefined") return;
-    const next = buildSubSearchParams(
-      new URLSearchParams(searchParams?.toString() ?? ""),
-      resolved.sub,
-    );
-    router.replace(`?${next.toString()}`, { scroll: false });
-  }, [resolved, router, searchParams]);
+    writeAddress((params) => params.set(SUB_PARAM, resolved.sub));
+  }, [isOwnAddress, resolved, writeAddress]);
 
   const setSub = useCallback(
     (next: T) => {
@@ -131,13 +154,9 @@ export function useSubTab<T extends string>(
         optimistic ?? (resolved.status === "ok" ? resolved.sub : null);
       if (next === current && resolved.status === "ok") return;
       setOptimistic(next);
-      const sp = buildSubSearchParams(
-        new URLSearchParams(searchParams?.toString() ?? ""),
-        next,
-      );
-      router.replace(`?${sp.toString()}`, { scroll: false });
+      writeAddress((params) => params.set(SUB_PARAM, next));
     },
-    [optimistic, resolved, router, searchParams],
+    [optimistic, resolved, writeAddress],
   );
 
   if (resolved.status === "unknown" && optimistic == null) {

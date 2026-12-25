@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import CurrencySettings, {
@@ -32,15 +32,27 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   getTranslation: jest.requireActual("@/i18n/getTranslation").getTranslation,
 }));
 
-// NextUI virtualizes long lists, and jsdom has no layout to show any row of one.
-jest.mock("@/components/ui/LabelledSelect", () => {
-  const actual = jest.requireActual("@/components/ui/LabelledSelect");
-  return {
-    LabelledSelect: (props: object) => (
-      <actual.LabelledSelect {...props} isVirtualized={false} />
-    ),
-  };
-});
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof ResizeObserver;
+
+const timezoneField = () =>
+  screen.findByRole("combobox", { name: /business timezone/i });
+
+/** Types part of a zone and takes the row that is left. */
+async function pickZone(typed: string, row: RegExp) {
+  const user = userEvent.setup();
+  const field = await timezoneField();
+  await user.click(field);
+  await user.clear(field);
+  await user.type(field, typed);
+  await user.click(await screen.findByRole("option", { name: row }));
+  await waitFor(() =>
+    expect((field as HTMLInputElement).value).toMatch(row),
+  );
+}
 
 const getBusiness = businessApi.getBusiness as jest.Mock;
 
@@ -81,7 +93,7 @@ describe("CurrencySettings load and save", () => {
   });
 
   it.each([
-    ["America/Bogota", "Bogotá"],
+    ["America/Bogota", "Bogotá (UTC-5)"],
     ["Pacific/Easter", "Pacific/Easter"],
   ])("shows the saved timezone %s", async (timezone, label) => {
     getBusiness.mockResolvedValue({
@@ -90,22 +102,16 @@ describe("CurrencySettings load and save", () => {
       timezone,
     });
     render(<CurrencySettings businessId={1} />);
-    expect(await screen.findByTestId("venue-timezone-select")).toHaveTextContent(
-      label,
-    );
+    expect(await timezoneField()).toHaveValue(label);
   });
 
   it("saves only the time setting that was edited", async () => {
     // No service_day_start_minute in the answer: the form cannot know it.
     const ref = React.createRef<CurrencySettingsHandle>();
-    render(<CurrencySettings ref={ref} businessId={1} />);
-    fireEvent.click(await screen.findByTestId("venue-timezone-select"));
-    fireEvent.click(await screen.findByRole("option", { name: "Bogotá" }));
-    await waitFor(() =>
-      expect(screen.getByTestId("venue-timezone-select")).toHaveTextContent(
-        "Bogotá",
-      ),
-    );
+    const onSaved = jest.fn();
+    render(<CurrencySettings ref={ref} businessId={1} onSaved={onSaved} />);
+    await pickZone("bogota", /Bogotá/);
+    expect(onSaved).not.toHaveBeenCalled();
     await act(async () => {
       await ref.current?.save();
     });
@@ -113,6 +119,37 @@ describe("CurrencySettings load and save", () => {
     expect(businessApi.updateBusiness).toHaveBeenCalledWith(1, {
       timezone: "America/Bogota",
     });
+    // The rest of the dashboard reads the zone too.
+    expect(onSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it("finds a zone by its country and keeps it when the field is only emptied", async () => {
+    const ref = React.createRef<CurrencySettingsHandle>();
+    render(<CurrencySettings ref={ref} businessId={1} />);
+    await pickZone("argentina/buenos", /Buenos Aires/);
+    const user = userEvent.setup();
+    await user.clear(await timezoneField());
+    await user.tab();
+    expect((await timezoneField() as HTMLInputElement).value).toMatch(/Buenos Aires/);
+    await act(async () => {
+      await ref.current?.save();
+    });
+    expect(businessApi.updateBusiness).toHaveBeenCalledWith(1, {
+      timezone: "America/Argentina/Buenos_Aires",
+    });
+  });
+
+  it("shows the chosen service day as a time, not as minutes", async () => {
+    getBusiness.mockResolvedValue({
+      default_currency: "USD",
+      display_currency: "USD",
+      timezone: "UTC",
+      service_day_start_minute: 240,
+    });
+    render(<CurrencySettings businessId={1} />);
+    const field = await screen.findByTestId("venue-service-day-select");
+    expect(field).toHaveTextContent("4:00 AM");
+    expect(field).not.toHaveTextContent("240");
   });
 
   it("still offers an unlisted zone after another one is picked and saved", async () => {
@@ -123,20 +160,10 @@ describe("CurrencySettings load and save", () => {
     });
     const ref = React.createRef<CurrencySettingsHandle>();
     render(<CurrencySettings ref={ref} businessId={1} />);
-    const pick = async (zone: string) => {
-      fireEvent.click(await screen.findByTestId("venue-timezone-select"));
-      fireEvent.click(await screen.findByRole("option", { name: zone }));
-      await waitFor(() =>
-        expect(screen.getByTestId("venue-timezone-select")).toHaveTextContent(
-          zone,
-        ),
-      );
-    };
-
-    await pick("Bogotá");
+    await pickZone("bogota", /Bogotá/);
     await act(async () => {
       await ref.current?.save();
     });
-    await pick("Pacific/Easter");
+    await pickZone("easter", /Pacific\/Easter/);
   });
 });

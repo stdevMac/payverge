@@ -569,6 +569,8 @@ type guestOrderItemRequest struct {
 	BundleID        *uint                     `json:"bundle_id"`
 	ParentBundleID  *uint                     `json:"parent_bundle_id"`
 	SourceOfferID   *uint                     `json:"source_offer_id"`
+	// BundleChoices holds the options per unit of each dish in a bundle.
+	BundleChoices []services.BundleDishChoice `json:"bundle_choices"`
 }
 
 type guestCreateOrderRequest struct {
@@ -672,7 +674,7 @@ func CreateGuestOrder(c *gin.Context) {
 				Name: item.MenuItemName, MenuItemID: item.MenuItemID, Quantity: item.Quantity,
 				UnitPrice: item.Price, Options: item.Options, SpecialRequests: item.SpecialRequests,
 				ItemType: item.ItemType, BundleID: item.BundleID, ParentBundleID: item.ParentBundleID,
-				SourceOfferID: item.SourceOfferID,
+				SourceOfferID: item.SourceOfferID, BundleChoices: item.BundleChoices,
 			})
 		}
 		result, checkoutErr := services.NewGuestCheckoutService(database.GetDB()).Checkout(c.Request.Context(), input)

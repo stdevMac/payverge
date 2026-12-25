@@ -612,13 +612,14 @@ export default function GuestDeliveryOrder({
         </ModalBody>
 
         <ModalFooter className="flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-end">
-          {quote && !canContinue ? (
+          {/* Another address helps only when this one is out of the area; the
+              answer above names any other reason. */}
+          {quote && !canContinue && quote.reason_code === "zone_unavailable" ? (
             <p
               className="text-xs text-warning-700 sm:mr-auto"
               data-testid="continue-disabled-help"
             >
-              {(t("businessPage.guestDelivery.continueDisabledHelp") as string) ||
-                "We can't deliver to this address yet, so the menu can't open in delivery mode. Try another address."}
+              {t("businessPage.guestDelivery.continueDisabledHelp") as string}
             </p>
           ) : null}
           {/* On a phone the X does the same, and the fields need the room. */}

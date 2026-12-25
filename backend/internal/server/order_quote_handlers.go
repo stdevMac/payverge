@@ -45,7 +45,7 @@ func quoteInputLines(items []guestOrderItemRequest) []services.PromotionInputLin
 			Name: item.MenuItemName, MenuItemID: item.MenuItemID, Quantity: item.Quantity,
 			UnitPrice: item.Price, Options: item.Options, SpecialRequests: item.SpecialRequests,
 			ItemType: item.ItemType, BundleID: item.BundleID, ParentBundleID: item.ParentBundleID,
-			SourceOfferID: item.SourceOfferID,
+			SourceOfferID: item.SourceOfferID, BundleChoices: item.BundleChoices,
 		})
 	}
 	return result

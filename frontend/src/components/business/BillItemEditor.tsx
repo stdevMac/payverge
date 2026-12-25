@@ -39,6 +39,7 @@ import { btnSecondaryNextUI, touchIconBtn } from "../ui/buttonStyles";
 // backend gates the call. The hook is a no-op (single attempt) when the
 // caller is an owner or unenrolled staff.
 import { useWithManagerPin } from "./managerPin";
+import { useReductionLimit } from "@/hooks/useReductionLimit";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import { managerRequiredOr } from "@/utils/localizedError";
 import { forgetOwnAction, noteOwnAction } from "@/lib/ownActions";
@@ -98,6 +99,11 @@ export const BillItemEditor = React.memo(function BillItemEditor({
   const [voidReason, setVoidReason] = useState("");
   const [itemToCustomize, setItemToCustomize] = useState<MenuItem | null>(null);
   const { withManagerPin } = useWithManagerPin();
+  const reductionLimit = useReductionLimit();
+  // A PIN does not change the answer, so the reason is not asked for either.
+  const canReduce = (item: BillItem) =>
+    reductionLimit === "none" ||
+    waitingOrderIds.includes(Number(item.order_id ?? item.orderId));
   const { locale: appLocale } = useSimpleLocale();
 
   const loadMenu = useCallback(async () => {
@@ -446,7 +452,7 @@ export const BillItemEditor = React.memo(function BillItemEditor({
                               variant="flat"
                               className={touchIconBtn}
                               aria-label={tString("editItems.decreaseQuantityAria")}
-                              isDisabled={item.quantity <= 1}
+                              isDisabled={item.quantity <= 1 || !canReduce(item)}
                               isLoading={isActionLoading(`qty-${item.id}`)}
                               onPress={() =>
                                 void handleQuantityChange(item, item.quantity - 1)
@@ -484,21 +490,27 @@ export const BillItemEditor = React.memo(function BillItemEditor({
                             </Button>
                           </div>
 
-                          <Button
-                            size="sm"
-                            color="danger"
-                            variant="light"
-                            className="min-h-11 lg:min-h-8"
-                            isLoading={isActionLoading(`void-${item.id}`)}
-                            onPress={() => handleVoidPrompt(item)}
-                            startContent={
-                              !isActionLoading(`void-${item.id}`) ? (
-                                <Trash2 className="h-4 w-4" />
-                              ) : undefined
-                            }
-                          >
-                            {tString("editItems.voidItem")}
-                          </Button>
+                          {canReduce(item) ? (
+                            <Button
+                              size="sm"
+                              color="danger"
+                              variant="light"
+                              className="min-h-11 lg:min-h-8"
+                              isLoading={isActionLoading(`void-${item.id}`)}
+                              onPress={() => handleVoidPrompt(item)}
+                              startContent={
+                                !isActionLoading(`void-${item.id}`) ? (
+                                  <Trash2 className="h-4 w-4" />
+                                ) : undefined
+                              }
+                            >
+                              {tString("editItems.voidItem")}
+                            </Button>
+                          ) : (
+                            <p className="text-xs text-ink-600">
+                              {tString("editItems.askManager")}
+                            </p>
+                          )}
                         </div>
                       </div>
                     </div>

@@ -288,3 +288,73 @@ it("keeps the bill staff moved on to when an edit answers late", async () => {
   fireEvent.keyDown(document.body, { key: "e" });
   expect(await screen.findByText("change items of 78")).toBeInTheDocument();
 });
+
+const display = (bills: Bill[]) => (
+  <BillDisplayMode
+    bills={bills}
+    orders={{}}
+    onExit={jest.fn()}
+    onCloseBill={jest.fn()}
+    onCreateBill={jest.fn()}
+    onBillUpdated={jest.fn()}
+    businessId={42}
+    tString={(key: string) => key}
+    currency="USD"
+  />
+);
+
+it("starts with the list where the details would cover it", async () => {
+  const wide = window.matchMedia;
+  window.matchMedia = ((query: string) => ({
+    ...wide(query),
+    matches: query.includes("max-width: 1279"),
+  })) as typeof window.matchMedia;
+  try {
+    render(display([openBill]));
+    await act(async () => {});
+    expect(mockGetBill).not.toHaveBeenCalled();
+  } finally {
+    window.matchMedia = wide;
+  }
+});
+
+it("keeps counting the room while a search finds nothing", async () => {
+  render(display([openBill]));
+  await screen.findByLabelText("display.closeDetailPanelAria");
+  fireEvent.change(screen.getByLabelText("display.searchPlaceholder"), {
+    target: { value: "zzzz" },
+  });
+  expect(screen.getAllByText("display.emptySearch")).toHaveLength(3);
+  expect(screen.queryByText("display.emptyAttention")).toBeNull();
+  expect(
+    screen.getByText("display.stats.open").nextElementSibling,
+  ).toHaveTextContent("1");
+});
+
+it("lists everything the total is made of", async () => {
+  const bill = { ...openBill, total_amount: 15, loyalty_discount: 1 } as Bill;
+  mockGetBill.mockResolvedValue({
+    bill,
+    items: [],
+    history: [
+      {
+        id: 1,
+        event_type: "order.approved",
+        order_number: "9",
+        details: { delivery_linked: true, items_count: 2 },
+        created_at: openBill.created_at,
+      },
+    ],
+    delivery_fee: 4,
+    driver_tip: 2,
+  });
+  render(display([bill]));
+  const amount = async (key: string) =>
+    (await screen.findByText(key)).nextElementSibling;
+  expect(await amount("deliveryFee")).toHaveTextContent("$4");
+  expect(await amount("driverTip")).toHaveTextContent("$2");
+  expect(await amount("loyaltyDiscount")).toHaveTextContent("-$1");
+  expect(
+    screen.getByText("history.events.orderApprovedAlreadyBilledDescription"),
+  ).toBeInTheDocument();
+});

@@ -197,7 +197,7 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 		if err := requirePricedOrderLines(priced); err != nil {
 			return err
 		}
-		if err := requireChosenOptions(categories, priced.Lines); err != nil {
+		if err := requireChosenOptions(categories, input.Items, priced.Lines); err != nil {
 			return err
 		}
 		// Validate the resolved lines, not just the request lines. Bundle parents
@@ -396,9 +396,20 @@ func unknownGuestCatalogItem(inputs []PromotionInputLine, categories []database.
 	return ""
 }
 
+// MissingChoicePrefix starts the kitchen note on a bundle dish that was ordered
+// without a required option. The kitchen screen and the ticket translate it.
+const MissingChoicePrefix = "Not chosen: "
+
 // requireChosenOptions refuses a dish whose required options were not chosen.
 // Only guests are checked: staff may enter what was agreed at the table.
-func requireChosenOptions(categories []database.MenuCategory, lines []database.OrderItem) error {
+//
+// A page opened before guests could choose inside a bundle sends no
+// BundleChoices and has no way to add them, so its order is taken and the
+// kitchen line says what is missing.
+func requireChosenOptions(categories []database.MenuCategory, inputs []PromotionInputLine, lines []database.OrderItem) error {
+	canChooseInBundle := slices.ContainsFunc(inputs, func(input PromotionInputLine) bool {
+		return input.BundleChoices != nil
+	})
 	required := make(map[string][]database.MenuItemOption)
 	for _, category := range categories {
 		for _, item := range category.Items {
@@ -412,18 +423,36 @@ func requireChosenOptions(categories []database.MenuCategory, lines []database.O
 	if len(required) == 0 {
 		return nil
 	}
-	for _, line := range lines {
-		if normalizeItemType(line.ItemType) != OrderItemTypeMenuItem {
+	bundleName := ""
+	for i, line := range lines {
+		itemType := normalizeItemType(line.ItemType)
+		if itemType == OrderItemTypeBundle {
+			bundleName = line.MenuItemName // its dishes follow it
+		}
+		if itemType != OrderItemTypeMenuItem && itemType != OrderItemTypeBundleItem {
 			continue
 		}
+		var missing []string
 		for _, option := range required[line.MenuItemID] {
 			chosen := slices.ContainsFunc(line.Options, func(candidate database.MenuItemOption) bool {
 				return candidate.ID == option.ID && candidate.Name == option.Name
 			})
-			if !chosen {
-				return NewOrderValidationError(OrderErrCodeOptionRequired,
-					"'%s' must be chosen for '%s'", option.Name, line.MenuItemName)
+			if chosen {
+				continue
 			}
+			if itemType == OrderItemTypeMenuItem || canChooseInBundle {
+				// The guest removes a line of the cart, which is the bundle.
+				name := line.MenuItemName
+				if itemType == OrderItemTypeBundleItem && bundleName != "" {
+					name = bundleName
+				}
+				return NewOrderValidationError(OrderErrCodeOptionRequired,
+					"'%s' must be chosen for '%s'", option.Name, name)
+			}
+			missing = append(missing, option.Name)
+		}
+		if len(missing) > 0 {
+			lines[i].SpecialRequests = MissingChoicePrefix + strings.Join(missing, ", ")
 		}
 	}
 	return nil
@@ -740,7 +769,7 @@ func (s *GuestCheckoutService) quoteForBusiness(ctx context.Context, business *d
 			return err
 		}
 		if orderContext == OrderabilityContextGuest {
-			if err := requireChosenOptions(categories, priced.Lines); err != nil {
+			if err := requireChosenOptions(categories, items, priced.Lines); err != nil {
 				return err
 			}
 		}

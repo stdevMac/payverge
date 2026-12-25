@@ -27,6 +27,7 @@ import {
   resolveHtmlDir,
   resolveOperatorLocale,
 } from "@/i18n/htmlLangDir";
+import { skipToMainContentLabel } from "@/i18n/skipToMainContentCatalog";
 import { pwaManifestHref } from "@/pwa/manifestHref";
 import { getServerInstanceInfo } from "@/lib/instance/serverInstance";
 import InstanceProvider from "@/components/instance/InstanceProvider";
@@ -312,7 +313,10 @@ export default async function RootLayout({
         <OfflineToastGuard />
         <InstanceProvider value={instance}>
           <SimpleTranslationProvider initialLocale={locale}>
-            <SkipToMainLink />
+            <SkipToMainLink
+              requestLocale={localeHeader}
+              requestLabel={skipToMainContentLabel(localeHeader)}
+            />
             <DemoBanner />
             <CookieConsentProvider>
               <WithMaintenance>

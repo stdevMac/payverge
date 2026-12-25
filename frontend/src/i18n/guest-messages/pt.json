@@ -479,6 +479,8 @@
       "orderAfterCheckout": "Você confirmará tudo no checkout — nada foi pedido ainda.",
       "hoursToday": "Horário de entrega: {start}–{end}",
       "outsideHoursNotice": "A entrega está fechada agora — abre às {time}.",
+      "closedToday": "A entrega está fechada hoje.",
+      "closedSubtitle": "Você ainda pode ver o menu e verificar seu endereço.",
       "freeAboveAmount": "Grátis acima de {amount}.",
       "minimumOrderAmount": "Pedido mínimo {amount}."
     },
@@ -1294,6 +1296,7 @@
     "yourOrder": "Seu pedido",
     "orderErrorBillClosed": "Seu pedido não foi enviado — esta conta não está mais aberta. Peça ajuda à equipe.",
     "orderErrorPaymentInProgress": "Seu pedido não foi enviado — esta conta está sendo paga agora. Tente novamente em alguns minutos ou peça ajuda à equipe.",
+    "orderErrorPriceChanged": "O preço aumentou, por isso seu pedido não foi enviado. Confira o novo total e peça novamente.",
     "orderErrorItemUnavailable": "{name} não está mais disponível. Remova-o do carrinho e tente novamente.",
     "orderErrorItemUnavailableGeneric": "Um item no seu carrinho não está mais disponível. Revise seu carrinho e tente novamente.",
     "orderErrorOptionNotFound": "Uma das opções selecionadas não está mais disponível. Remova-a e tente novamente.",
@@ -1335,6 +1338,7 @@
     "loadingMenu": "Carregando o cardápio…",
     "businessClosed": "O restaurante está fechado no momento",
     "businessClosedDescription": "Ainda pode ver o menu e pagar uma conta aberta.",
+    "cartNotOrdered": "Não foram pedidos: {names}. A conta foi fechada antes de você enviá-los.",
     "fiscalReceipt": {
       "title": "Sua fatura fiscal",
       "type": "Documento",
@@ -1575,6 +1579,7 @@
     "thankYouMessage": "Obrigado por escolher {businessName}",
     "tip": "Gorjeta",
     "totalPaid": "Total pago",
+    "afterRefund": "Após o reembolso",
     "transactionId": "ID da transação",
     "emailMyReceipt": "Enviar-me este recibo por e-mail",
     "emailPlaceholder": "you@example.com",

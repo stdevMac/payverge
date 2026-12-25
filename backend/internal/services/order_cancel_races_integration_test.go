@@ -116,6 +116,39 @@ func TestCancelOfTheOnlyOrderRacesANewOrder(t *testing.T) {
 	})
 }
 
+// Staff cancel the only order of a counter, which frees it, while somebody pays
+// the same bill: the bill is voided without money, or it keeps the money.
+func TestStaffCancelAtACounterRacesAPayment(t *testing.T) {
+	v := newMoneyRaceVenue(t)
+	counterOrder := func(t *testing.T) (database.Bill, database.Order) {
+		t.Helper()
+		_, bill, order := v.guestTable(t)
+		n := v.next()
+		counter := &database.Counter{BusinessID: v.business.ID, CounterNumber: n, Name: fmt.Sprintf("Bar %d", n), IsActive: true}
+		require.NoError(t, v.db.Create(counter).Error)
+		require.NoError(t, v.db.Model(&database.Bill{}).Where("id = ?", bill.ID).
+			Updates(map[string]any{"table_id": 0, "counter_id": counter.ID}).Error)
+		require.NoError(t, v.db.Model(&database.Order{}).Where("id = ?", order.ID).Update("created_by", "staff:1").Error)
+		return bill, order
+	}
+	t.Run("cancel first", func(t *testing.T) {
+		bill, order := counterOrder(t)
+		cancelErr, payErr := v.lineUp(t, "bills", bill.ID, v.cancel(order.ID), v.cash(bill.ID, bill.TotalAmount))
+		require.NoError(t, cancelErr)
+		require.Error(t, payErr, "a voided bill takes no money")
+		require.Equal(t, database.BillStatusVoided, v.bill(t, bill.ID).Status)
+		require.Zero(t, v.bill(t, bill.ID).PaidAmount)
+	})
+	t.Run("payment first", func(t *testing.T) {
+		bill, order := counterOrder(t)
+		payErr, cancelErr := v.lineUp(t, "bills", bill.ID, v.cash(bill.ID, bill.TotalAmount), v.cancel(order.ID))
+		require.NoError(t, payErr)
+		require.NoError(t, cancelErr)
+		require.NotEqual(t, database.BillStatusVoided, v.bill(t, bill.ID).Status, "the money keeps its bill")
+		require.EqualValues(t, 999, v.bill(t, bill.ID).PaidAmount)
+	})
+}
+
 // The decision is taken under the bill's lock: an approval that lands first
 // ends what a waiter may take off.
 func TestLimitedReductionRacesAnApproval(t *testing.T) {

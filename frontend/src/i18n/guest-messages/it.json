@@ -479,6 +479,8 @@
       "orderAfterCheckout": "Confermerai tutto al momento del pagamento — non è ancora stato ordinato nulla.",
       "hoursToday": "Orari di consegna: {start}–{end}",
       "outsideHoursNotice": "La consegna è chiusa in questo momento — riapre alle {time}.",
+      "closedToday": "La consegna è chiusa oggi.",
+      "closedSubtitle": "Puoi comunque vedere il menu e controllare il tuo indirizzo.",
       "freeAboveAmount": "Gratuita sopra {amount}.",
       "minimumOrderAmount": "Ordine minimo {amount}."
     },
@@ -1294,6 +1296,7 @@
     "yourOrder": "Il tuo ordine",
     "orderErrorBillClosed": "Il tuo ordine non è stato inviato — questo conto non è più aperto. Chiedi aiuto al personale.",
     "orderErrorPaymentInProgress": "Il tuo ordine non è stato inviato — questo conto è in fase di pagamento. Riprova tra qualche minuto o chiedi al personale.",
+    "orderErrorPriceChanged": "Il prezzo è aumentato, quindi il tuo ordine non è stato inviato. Controlla il nuovo totale e ordina di nuovo.",
     "orderErrorItemUnavailable": "{name} non è più disponibile. Rimuovilo dal carrello e riprova.",
     "orderErrorItemUnavailableGeneric": "Un articolo nel tuo carrello non è più disponibile. Controlla il carrello e riprova.",
     "orderErrorOptionNotFound": "Una delle opzioni selezionate non è più disponibile. Rimuovila e riprova.",
@@ -1335,6 +1338,7 @@
     "loadingMenu": "Caricamento del menu…",
     "businessClosed": "Il ristorante è attualmente chiuso",
     "businessClosedDescription": "Puoi comunque consultare il menu e pagare un conto aperto.",
+    "cartNotOrdered": "Non ordinati: {names}. Il conto è stato chiuso prima dell'invio.",
     "fiscalReceipt": {
       "title": "La tua fattura fiscale",
       "type": "Documento",
@@ -1575,6 +1579,7 @@
     "thankYouMessage": "Grazie per aver scelto {businessName}",
     "tip": "Mancia",
     "totalPaid": "Totale pagato",
+    "afterRefund": "Dopo il rimborso",
     "transactionId": "ID transazione",
     "emailMyReceipt": "Inviami questa ricevuta via email",
     "emailPlaceholder": "you@example.com",

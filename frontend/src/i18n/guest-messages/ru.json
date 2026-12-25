@@ -479,6 +479,8 @@
       "orderAfterCheckout": "Вы подтвердите всё при оформлении — пока ничего не заказано.",
       "hoursToday": "Часы доставки: {start}–{end}",
       "outsideHoursNotice": "Доставка сейчас закрыта — откроется в {time}.",
+      "closedToday": "Сегодня доставки нет.",
+      "closedSubtitle": "Вы всё равно можете посмотреть меню и проверить свой адрес.",
       "freeAboveAmount": "Бесплатно от {amount}.",
       "minimumOrderAmount": "Минимальный заказ {amount}."
     },
@@ -1294,6 +1296,7 @@
     "yourOrder": "Ваш заказ",
     "orderErrorBillClosed": "Ваш заказ не был оформлен — этот счет больше не открыт. Обратитесь за помощью к персоналу.",
     "orderErrorPaymentInProgress": "Ваш заказ не был оформлен — этот счет сейчас оплачивается. Повторите попытку через несколько минут или обратитесь к персоналу.",
+    "orderErrorPriceChanged": "Цена выросла, поэтому ваш заказ не был оформлен. Проверьте новый итог и закажите снова.",
     "orderErrorItemUnavailable": "{name} больше не доступен. Удалите его из корзины и попробуйте снова.",
     "orderErrorItemUnavailableGeneric": "Товар в вашей корзине больше не доступен. Проверьте корзину и попробуйте снова.",
     "orderErrorOptionNotFound": "Одна из выбранных опций больше не доступна. Удалите ее и попробуйте снова.",
@@ -1335,6 +1338,7 @@
     "loadingMenu": "Загрузка меню…",
     "businessClosed": "Ресторан сейчас закрыт",
     "businessClosedDescription": "Вы всё ещё можете смотреть меню и оплатить открытый счёт.",
+    "cartNotOrdered": "Не заказано: {names}. Счёт закрыли до отправки.",
     "fiscalReceipt": {
       "title": "Ваш фискальный счёт",
       "type": "Документ",
@@ -1575,6 +1579,7 @@
     "thankYouMessage": "Спасибо за выбор {businessName}",
     "tip": "Чаевые",
     "totalPaid": "Всего оплачено",
+    "afterRefund": "После возврата",
     "transactionId": "ID транзакции",
     "emailMyReceipt": "Отправить мне этот чек по электронной почте",
     "emailPlaceholder": "you@example.com",

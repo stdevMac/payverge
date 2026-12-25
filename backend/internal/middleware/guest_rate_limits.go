@@ -20,12 +20,13 @@ const (
 	// It must cover a whole table (#814): a guest's worst minute is ~55 reads
 	// (page navigations at ~7 reads each, menu refreshes, SSE reconnects, bill
 	// recovery polls) and restaurant Wi-Fi shows one public IP for every phone.
-	// That is also why the budget is per table: shared by the venue, five busy
-	// phones locked out every other guest.
+	// This covers ten guests. At 240 six lively phones were all refused within a
+	// minute. The budget is per table so that one table cannot use up the
+	// venue's: a third of GuestReadCeiling is always left for the others.
 	//
 	// Refused requests still count against GlobalRequestsPerMinute, which is
 	// shared with the staff on the same address and leaves room for both.
-	GuestTableReadRequestsPerMinute = 240
+	GuestTableReadRequestsPerMinute = 600
 
 	// UnknownGuestCodesPerMinute is how many reads per client IP may name a
 	// table code that does not exist. A guest with an old QR code

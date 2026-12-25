@@ -56,10 +56,16 @@ export const getBusinessCounters = async (
   return response.data;
 };
 
-// Get available counters for bill creation
+/** An active counter with the open bill on it. */
+export type BusyCounter = Pick<
+  Counter,
+  "id" | "business_id" | "counter_number" | "name" | "is_active"
+> & { active_bill_id: number };
+
+// The counters for a new bill: the free ones, and those with an open bill.
 export const getAvailableCounters = async (
   businessId: number
-): Promise<{ counters: Counter[] }> => {
+): Promise<{ counters: Counter[]; busy_counters?: BusyCounter[] }> => {
   const response = await axiosInstance.get(
     `/inside/businesses/${businessId}/counters/available`
   );

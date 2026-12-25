@@ -479,6 +479,8 @@
       "orderAfterCheckout": "Wszystko potwierdzisz przy płatności — nic nie zostało jeszcze zamówione.",
       "hoursToday": "Godziny dostawy: {start}–{end}",
       "outsideHoursNotice": "Dostawa jest teraz nieczynna — ruszamy o {time}.",
+      "closedToday": "Dziś nie ma dostaw.",
+      "closedSubtitle": "Nadal możesz przejrzeć menu i sprawdzić swój adres.",
       "freeAboveAmount": "Gratis powyżej {amount}.",
       "minimumOrderAmount": "Minimalne zamówienie {amount}."
     },
@@ -1294,6 +1296,7 @@
     "yourOrder": "Twoje zamówienie",
     "orderErrorBillClosed": "Twoje zamówienie nie zostało złożone — ten rachunek nie jest już otwarty. Poproś personel o pomoc.",
     "orderErrorPaymentInProgress": "Twoje zamówienie nie zostało złożone — ten rachunek jest właśnie opłacany. Spróbuj ponownie za kilka minut lub zapytaj personel.",
+    "orderErrorPriceChanged": "Cena wzrosła, więc Twoje zamówienie nie zostało złożone. Sprawdź nową sumę i zamów ponownie.",
     "orderErrorItemUnavailable": "{name} nie jest już dostępny. Usuń go z koszyka i spróbuj ponownie.",
     "orderErrorItemUnavailableGeneric": "Produkt w koszyku nie jest już dostępny. Sprawdź koszyk i spróbuj ponownie.",
     "orderErrorOptionNotFound": "Jedna z wybranych opcji nie jest już dostępna. Usuń ją i spróbuj ponownie.",
@@ -1335,6 +1338,7 @@
     "loadingMenu": "Ładowanie menu…",
     "businessClosed": "Restauracja jest obecnie zamknięta",
     "businessClosedDescription": "Nadal możesz przeglądać menu i opłacić otwarty rachunek.",
+    "cartNotOrdered": "Nie zamówiono: {names}. Rachunek zamknięto przed wysłaniem.",
     "fiscalReceipt": {
       "title": "Twoja faktura fiskalna",
       "type": "Dokument",
@@ -1575,6 +1579,7 @@
     "thankYouMessage": "Dziękujemy za wybór {businessName}",
     "tip": "Napiwek",
     "totalPaid": "Łącznie zapłacono",
+    "afterRefund": "Po zwrocie",
     "transactionId": "ID transakcji",
     "emailMyReceipt": "Wyślij mi ten paragon e-mailem",
     "emailPlaceholder": "you@example.com",

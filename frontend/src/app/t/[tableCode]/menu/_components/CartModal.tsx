@@ -26,6 +26,7 @@ import { shouldShowFiscalIdentityFields } from "@/lib/fiscalIdentityAvailability
 import { getApiErrorStatus } from "@/utils/apiError";
 import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
 import { useBackToClose } from "@/components/business/modals/useBackToClose";
+import { BundleChoiceSummary } from "@/components/guest/BundleChoices";
 
 /**
  * The cart opens with "Place order" where the finger just was. A press this
@@ -383,6 +384,9 @@ export default function CartModal({
                                 {item.addOns.map((a) => a.name).join(" · ")}
                               </p>
                             )}
+                          {item.itemType === "bundle" && (
+                            <BundleChoiceSummary choices={item.choices} />
+                          )}
                           {item.specialRequests && (
                             <p className="mt-1 text-xs text-ink-500">
                               <span className="font-medium text-ink-700">
@@ -533,7 +537,7 @@ export default function CartModal({
                   )}
                   {promotionPreview.promoDiscount > 0 && (
                     <div className="flex justify-between text-emerald-700">
-                      <dt>{t("menu.promoCode")}</dt>
+                      <dt>{t("bill.discount")}</dt>
                       <dd className="font-mono tabular-nums">
                         −
                         <CurrencyPrice

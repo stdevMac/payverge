@@ -133,7 +133,8 @@
     "loadError": "No se pudieron cargar las entregas. Comprueba tu conexión e intenta de nuevo.",
     "retry": "Reintentar",
     "assignDriver": "Asignar repartidor",
-    "cancelPaidWarning": "Este pedido puede haber sido pagado en línea. Cancelarlo queda registrado, pero cualquier compensación al cliente es responsabilidad tuya — Payverge no gestiona reembolsos.",
+    "cancelPaidWarning": "Es posible que este pedido ya esté pagado en línea. Si es así, abre la cuenta después de cancelar y usa Reembolsar pago.",
+    "cancelPaidWarningStaff": "Es posible que este pedido ya esté pagado en línea. Si es así, pide al dueño que lo reembolse después de cancelar.",
     "tabs": {
       "configuration": "Configuración",
       "dispatch": "Despacho",
@@ -216,7 +217,8 @@
       "cancel": "Cancelar",
       "refresh": "Actualizar",
       "selectDriver": "Seleccionar repartidor",
-      "noDriversAvailable": "No hay repartidores disponibles"
+      "noDriversAvailable": "No hay repartidores disponibles",
+      "markFailed": "Marcar como fallida"
     },
     "cancel": {
       "title": "Cancelar Entrega",
@@ -224,7 +226,8 @@
       "reasonPlaceholder": "Motivo de cancelación",
       "confirm": "Cancelar Entrega",
       "back": "Volver",
-      "visibleToCustomer": "Este motivo se mostrará al cliente en su página de seguimiento."
+      "visibleToCustomer": "Este motivo se mostrará al cliente en su página de seguimiento.",
+      "askManager": "Pide a un gerente que cancele este pedido."
     },
     "empty": "No hay entregas en este filtro.",
     "drivers": {
@@ -305,7 +308,8 @@
       "driverError": "Error al asignar repartidor",
       "cancelled": "Entrega cancelada",
       "cancelError": "Error al cancelar la entrega",
-      "managerNeeded": "Pide a un gerente que cancele esta entrega o la marque como fallida."
+      "managerNeeded": "Pide a un gerente que cancele esta entrega o la marque como fallida.",
+      "failed": "Entrega marcada como fallida"
     },
     "truncation": {
       "showing": "Mostrando {shown} de {total}+ entregas en esta ventana. Las entregas terminales anteriores están en Historial.",
@@ -341,7 +345,9 @@
       "editInstructions": "Instrucciones de entrega",
       "saveEdit": "Guardar cambios",
       "cancelEdit": "Cancelar",
-      "saveError": "No se pudieron guardar los cambios. Inténtalo de nuevo."
+      "saveError": "No se pudieron guardar los cambios. Inténtalo de nuevo.",
+      "orderTotal": "Total del pedido",
+      "toCollect": "Por cobrar: {amount}"
     },
     "claim": {
       "claim": "Reclamar",
@@ -358,7 +364,16 @@
       "needClaim": "Reclama este pedido antes de hacer cambios",
       "stolenToast": "Tomaste el control de {name}"
     },
-    "scrollHint": "Desplázate horizontalmente para ver En camino y Entregado"
+    "scrollHint": "Desplázate horizontalmente para ver En camino y Entregado",
+    "fail": {
+      "title": "¿Marcar como fallida?",
+      "description": "La entrega termina aquí, su pedido se cancela y el repartidor queda libre. Un pago se debe reembolsar desde la cuenta."
+    },
+    "kitchenOpen": {
+      "title": "La cocina no ha terminado",
+      "description": "La cocina no ha marcado este pedido como listo. ¿Avanzar la entrega de todos modos?",
+      "confirm": "Avanzar igualmente"
+    }
   },
   "performance": {
     "title": "Rendimiento de repartidores",
@@ -437,7 +452,7 @@
       "onTitle": "La entrega está activa",
       "showingProviders": "Mostrando {count} proveedor en tu página de negocio.",
       "showingProvidersPlural": "Mostrando {count} proveedores en tu página de negocio.",
-      "addProviderHint": "Agrega al menos un proveedor para que tus clientes puedan pedir entrega.",
+      "addProviderHint": "Agrega una zona de entrega o un proveedor para que tus clientes puedan pedir entrega.",
       "activeZones": "{count} zona activa",
       "activeZonesPlural": "{count} zonas activas"
     },

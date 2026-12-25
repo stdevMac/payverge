@@ -112,6 +112,18 @@
       "help": {
         "label": "Get help",
         "description": "Contact support or read the guide"
+      },
+      "connectPayments": {
+        "label": "Connect card payments",
+        "description": "Mercado Pago, Stripe or PayPal, in Payments & apps"
+      },
+      "payroll": {
+        "label": "Pay the team",
+        "description": "Accounting, Payroll"
+      },
+      "allergens": {
+        "label": "Allergens and diets",
+        "description": "Open a dish in the menu"
       }
     }
   },
@@ -168,7 +180,7 @@
     "amount": "Amount",
     "reason": "Reason",
     "note": "Note",
-    "closeSession": "Close session",
+    "closeSession": "Close register",
     "countedCash": "Counted cash",
     "cashCountInput": "Drawer count",
     "closingNote": "Closing note",
@@ -189,8 +201,7 @@
     "emptyMovementsSubtitle": "Cash in, cash out, sales, and refunds will appear here.",
     "closeResult": "Close result",
     "closeActions": {
-      "viewInAccounting": "View in Accounting",
-      "recordVariance": "Record variance adjustment"
+      "viewInAccounting": "View in Accounting"
     },
     "movements": "Movements",
     "type": "Type",
@@ -520,9 +531,12 @@
       "approve": "Approve",
       "decline": "Decline",
       "approved": "Reservation approved — confirmation email sent.",
+      "approvedNoEmail": "Approved. No email was sent, please contact the guest.",
       "declined": "Request declined — the guest has been notified.",
+      "declinedNoEmail": "Declined. No email was sent, please contact the guest.",
       "confirmDecline": "Decline request",
       "declineReasonLabel": "Reason (optional, included in the guest email)",
+      "declineReasonLabelNoEmail": "Reason (optional)",
       "viewTables": "View tables",
       "history": {
         "line": "{noShows} prior no-shows · {visits} visits"
@@ -1521,7 +1535,9 @@
       },
       "trend": {
         "title": "Daily trend",
-        "loadError": "The daily trend did not load."
+        "loadError": "The daily trend did not load.",
+        "fullDays": "Full days only, up to yesterday.",
+        "empty": "No sales on the days before today. Today's sales join this chart tomorrow."
       },
       "exportFailed": "Could not export sales data. Try a shorter period."
     },
@@ -1545,7 +1561,8 @@
       },
       "loading": "Loading…",
       "error": "Error",
-      "retry": "Try again"
+      "retry": "Try again",
+      "noTipsYet": "No tips yet today"
     },
     "liveBills": {
       "title": "Live Bills",
@@ -1771,7 +1788,9 @@
       },
       "trend": {
         "title": "Daily tip trend",
-        "loadError": "The daily trend did not load."
+        "loadError": "The daily trend did not load.",
+        "fullDays": "Full days only, up to yesterday.",
+        "empty": "No tips on the days before today. Today's tips join this chart tomorrow."
       },
       "topTippers": {
         "title": "Top Tippers",
@@ -2991,7 +3010,7 @@
       "removeModal": {
         "title": "Remove staff access?",
         "subtitle": "Access is revoked; you can re-invite later",
-        "description": "This soft-removes the staff member from this business: they lose access immediately, but their data and activity history stay preserved. You can invite them again later."
+        "description": "They lose access to this business right away. Their shifts, bills and history stay. You can invite them again later."
       },
       "resendModal": {
         "title": "Renew this invitation?",
@@ -3514,7 +3533,8 @@
         "success": "{name} marked as sold out",
         "restoreSuccess": "{name} is back on the menu",
         "error": "Couldn't mark the item as sold out: {message}"
-      }
+      },
+      "askManagerToCancel": "Ask a manager to cancel this order."
     },
     "tableManager": {
       "title": "Tables",

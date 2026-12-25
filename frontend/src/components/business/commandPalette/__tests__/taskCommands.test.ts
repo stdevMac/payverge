@@ -98,6 +98,16 @@ describe("words a restaurant uses", () => {
     ["discount", "discount"],
     ["cerrar sesion", "signOut"],
     ["sign out", "signOut"],
+    ["mercado pago", "connectPayments"],
+    ["tarjeta", "connectPayments"],
+    ["sueldos", "payroll"],
+    ["payroll", "payroll"],
+    ["alergenos", "allergens"],
+    ["allergens", "allergens"],
+    ["cubierto", "taxes"],
+    ["cerrado", "openingHours"],
+    ["close the register", "closeDrawer"],
+    ["copia de seguridad", "help"],
   ])("%s gives %s first in every language", (query, id) => {
     for (const locale of ["en", "es", "es-AR"] as const) {
       expect(found(query, locale)[0]).toBe(id);

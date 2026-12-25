@@ -50,16 +50,18 @@ function renderQR() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  const qr = (remaining: number) => (
     <QueryClientProvider client={client}>
       <MercadoPagoQRCharge
         businessId={1}
         billId={42}
-        remainingAmount={25}
+        remainingAmount={remaining}
         currency="ARS"
       />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(qr(25));
+  return { ...view, setRemaining: (n: number) => view.rerender(qr(n)) };
 }
 
 /** The plain Error the axiosInstance interceptor rejects with. */
@@ -139,6 +141,18 @@ describe("MercadoPagoQRCharge", () => {
     expect(mockCharge).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /did you mean/i }));
     expect(screen.queryByRole("button", { name: /did you mean/i })).toBeNull();
+  });
+
+  it("follows the balance, but keeps an amount that staff typed", async () => {
+    const { setRemaining } = renderQR();
+    fireEvent.click(await screen.findByTestId("mp-qr-charge-open"));
+    const amount = await screen.findByTestId("mp-qr-amount");
+    expect(amount).toHaveValue("25.00");
+    setRemaining(20);
+    await waitFor(() => expect(amount).toHaveValue("20.00"));
+    fireEvent.change(amount, { target: { value: "8" } });
+    setRemaining(15);
+    expect(amount).toHaveValue("8");
   });
 
   it("renders QR image when orderStatus returns qr_png_base64 after 409", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   useSimpleLocale,
@@ -258,12 +258,29 @@ export default function StaffManagement({
     () => searchParams?.get("staffSearch") ?? "",
   );
   const [roleFilter, setRoleFilter] = useState<"all" | Staff["role"]>("all");
+  const seenStaffSearchRef = useRef(searchQuery);
+  const writtenStaffSearchesRef = useRef(new Set<string>());
 
   useEffect(() => {
     if (!pathname) return;
+    // Another section's address: Team is just opening, or being left.
+    const section = searchParams?.get("tab");
+    if (section && section !== "staff") return;
     const currentVal = searchParams?.get("staffSearch") ?? "";
     const nextVal = searchQuery.trim();
-    if (currentVal === nextVal) return;
+    if (seenStaffSearchRef.current !== currentVal) {
+      seenStaffSearchRef.current = currentVal;
+      // Not one of our own writes arriving: a link asks for this person.
+      if (currentVal && !writtenStaffSearchesRef.current.has(currentVal)) {
+        setSearchQuery(currentVal);
+        return;
+      }
+    }
+    if (currentVal === nextVal) {
+      writtenStaffSearchesRef.current.clear();
+      return;
+    }
+    writtenStaffSearchesRef.current.add(nextVal);
     const nextSearch = buildSearchWithParam(
       searchParams?.toString() ?? "",
       "staffSearch",

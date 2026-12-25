@@ -111,10 +111,9 @@ func renewShareCounterRequestTx(tx *gorm.DB, payment *AlternativePayment, now ti
 	if err != nil {
 		return nil, err
 	}
-	expiresAt := now.Add(AlternativePaymentRequestTTL)
 	waiting.TipAmountCents = payment.TipAmountCents
 	waiting.PaymentMethod = payment.PaymentMethod
-	waiting.ExpiresAt = &expiresAt
+	waiting.ExpiresAt = payment.ExpiresAt
 	waiting.UpdatedAt = now
 	if err := tx.Model(&AlternativePayment{}).Where("id = ?", waiting.ID).Updates(map[string]any{
 		"tip_amount_cents": waiting.TipAmountCents,
@@ -413,13 +412,19 @@ func (s *AlternativePaymentService) CreatePendingRequest(payment *AlternativePay
 				"tip_cents":  payment.TipAmountCents,
 				"updated_at": now,
 			}
-			if share.HoldExpiresAt != nil && share.HoldExpiresAt.Before(holdExpiresAt) {
+			// Also for a share from before holds had an end: none is held forever.
+			if share.HoldExpiresAt == nil || share.HoldExpiresAt.Before(holdExpiresAt) {
 				updates["hold_expires_at"] = holdExpiresAt
+			} else {
+				holdExpiresAt = *share.HoldExpiresAt
 			}
 			if err := tx.Model(&BillSplitShare{}).Where("id = ? AND status = ?", share.ID, BillSplitShareStatusHeld).Updates(updates).Error; err != nil {
 				return err
 			}
 			if slices.Contains(billManagedAlternativePaymentMethods, payment.PaymentMethod) {
+				// The guest walks to the counter: staff see the request for as
+				// long as the share waits for it.
+				payment.ExpiresAt = &holdExpiresAt
 				waiting, err := renewShareCounterRequestTx(tx, payment, now)
 				if err != nil {
 					return err

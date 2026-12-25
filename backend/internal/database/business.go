@@ -84,9 +84,11 @@ type BillListRow struct {
 	TableID    uint   `gorm:"column:table_id" json:"table_id"`
 	CounterID  *uint  `gorm:"column:counter_id" json:"counter_id"`
 	TableName  string `gorm:"column:table_name" json:"table_name,omitempty"`
-	BillNumber string `gorm:"column:bill_number" json:"bill_number"`
-	Notes      string `gorm:"column:notes" json:"notes"`
-	Items      string `gorm:"column:items" json:"items"`
+	// CounterName is looked up for the page's counter bills, not selected.
+	CounterName string `gorm:"-" json:"counter_name,omitempty"`
+	BillNumber  string `gorm:"column:bill_number" json:"bill_number"`
+	Notes       string `gorm:"column:notes" json:"notes"`
+	Items       string `gorm:"column:items" json:"items"`
 	// ItemCount counts bill_items rows (the live item store). The legacy
 	// Items JSON snapshot is empty for those bills, so list consumers must
 	// read this instead of parsing Items (audit G-03); fall back to the
@@ -2571,6 +2573,18 @@ func getBillListRowsByBusinessIDFilteredPaginated(businessID uint, filters BillL
 	if err := hydrateBillListRowsForRead(db, rows); err != nil {
 		return nil, err
 	}
+	var counterIDs []uint
+	for i := range rows {
+		if rows[i].TableID == 0 && rows[i].CounterID != nil {
+			counterIDs = append(counterIDs, *rows[i].CounterID)
+		}
+	}
+	names := CounterNames(db, counterIDs)
+	for i := range rows {
+		if rows[i].TableID == 0 && rows[i].CounterID != nil {
+			rows[i].CounterName = names[*rows[i].CounterID]
+		}
+	}
 	return &PaginatedResult[BillListRow]{Data: rows, Total: total, Page: p.Page, PageSize: p.PageSize, TotalPages: totalPages}, nil
 }
 
@@ -4340,6 +4354,7 @@ func GetOrderByID(id uint) (*Order, []OrderItem, error) {
 		}
 		return nil, nil, fmt.Errorf("failed to get order: %w", err)
 	}
+	LabelBillCounters(db, &order.Bill)
 
 	if err := hydrateOrderSnapshotForRead(&order); err != nil {
 		return nil, nil, err
@@ -4624,6 +4639,12 @@ func GetOrdersByBusinessIDPaginated(businessID uint, status string, p Pagination
 			}
 		}
 	}
+
+	bills := make([]*Bill, len(orders))
+	for i := range orders {
+		bills[i] = &orders[i].Bill
+	}
+	LabelBillCounters(db, bills...)
 
 	if err := hydrateOrdersForRead(db, orders); err != nil {
 		return nil, err
@@ -5231,6 +5252,61 @@ func CounterName(db *gorm.DB, businessID uint, counterID *uint) (string, error) 
 		return "", err
 	}
 	return names[0], nil
+}
+
+// CounterNames reads the names of the given counters in one query, and makes
+// none without counters. A failure only costs the name on the card.
+func CounterNames(db *gorm.DB, ids []uint) map[uint]string {
+	if len(ids) == 0 {
+		return nil
+	}
+	slices.Sort(ids)
+	var counters []Counter
+	if err := db.Select("id", "name").Where("id IN ?", slices.Compact(ids)).Find(&counters).Error; err != nil {
+		log.Printf("counter names: %v", err)
+	}
+	names := make(map[uint]string, len(counters))
+	for _, counter := range counters {
+		names[counter.ID] = counter.Name
+	}
+	return names
+}
+
+// LabelBillCounters puts the counter's name on takeaway bills, so staff can
+// tell two of them apart.
+func LabelBillCounters(db *gorm.DB, bills ...*Bill) {
+	var ids []uint
+	for _, bill := range bills {
+		if bill.TableID == 0 && bill.CounterID != nil {
+			ids = append(ids, *bill.CounterID)
+		}
+	}
+	names := CounterNames(db, ids)
+	for _, bill := range bills {
+		if bill.TableID == 0 && bill.CounterID != nil {
+			bill.CounterName = names[*bill.CounterID]
+		}
+	}
+}
+
+// BusyCounter is an active counter with the open bill on it.
+type BusyCounter struct {
+	Counter
+	ActiveBillID uint `json:"active_bill_id"`
+}
+
+// GetBusyCounters retrieves the active counters that have an active bill. A
+// counter has at most one (idx_bills_active_per_counter).
+func GetBusyCounters(businessID uint) ([]BusyCounter, error) {
+	counters := []BusyCounter{}
+	if err := db.Table("counters").
+		Select("counters.id, counters.business_id, counters.counter_number, counters.name, counters.is_active, bills.id AS active_bill_id").
+		Joins("JOIN bills ON bills.counter_id = counters.id AND bills.status IN ?", activeBillStatusStrings()).
+		Where("counters.business_id = ? AND counters.is_active = ?", businessID, true).
+		Order("counters.counter_number").Scan(&counters).Error; err != nil {
+		return nil, fmt.Errorf("failed to get busy counters: %w", err)
+	}
+	return counters, nil
 }
 
 // GetAvailableCounters retrieves counters that don't have active bills

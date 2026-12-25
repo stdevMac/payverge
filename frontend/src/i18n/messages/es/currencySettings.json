@@ -71,6 +71,7 @@
       "360": "6:00"
     },
     "savedMessage": "Hora del local guardada",
-    "saveButton": "Guardar hora del local"
+    "saveButton": "Guardar hora del local",
+    "timezoneNoMatch": "Ninguna zona horaria coincide"
   }
 }

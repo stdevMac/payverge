@@ -234,6 +234,7 @@ jest.mock("../ReservationToggle", () => ({
 }));
 
 import { reservationAPI } from "@/api/reservations";
+import { setInstanceForTests } from "@/hooks/useInstance";
 import ReservationManager from "../ReservationManager";
 
 function row(overrides: Record<string, unknown>) {
@@ -290,6 +291,7 @@ async function openMenu(user: ReturnType<typeof userEvent.setup>) {
 describe("ReservationManager staff flow", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    setInstanceForTests({ features: { email: true } } as never);
     mockRows = [];
   });
 

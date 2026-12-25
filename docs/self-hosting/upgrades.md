@@ -29,8 +29,7 @@ cd /opt/payverge                 # the install directory
 bash install.sh --version 1.3.0
 ```
 
-The installer first checks that the version exists, then takes a backup set
-with the old version, and stops with
+The installer takes a backup set with the old version, and stops with
 everything unchanged if that backup fails. It then replaces the release files
 (`docker-compose.yml`, the Caddy files, `backup/`, `install.sh`, `README.md`),
 pins the new version, pulls and starts. Your `.env` and any
@@ -81,6 +80,23 @@ not start with a model it does not know, so first delete any
 `OPENROUTER_MODEL_*` line in `.env` that names a newer model. And OpenRouter no
 longer serves the text models 1.2.0 uses, so AI features do not answer until you
 upgrade again.
+
+1.2.0 reads everything the newer release wrote; money, bills and orders stay the
+same. A few things look different until you upgrade again:
+
+- **Bill history** calls a recorded payment "Bill activity". A void or refund
+  that Payverge refused is listed as `void_refused` or `refund_refused`; it took
+  nothing off the bill.
+- **Food is ready** notices stop, and those already in the staff inbox stay there.
+  If you save the alert settings on 1.2.0, this notice is switched on again after
+  the next upgrade.
+- **Orders that wait for approval on a paid bill** are not in the list of live
+  orders on 1.2.0. Approve or decline them before you go back.
+- **Kitchen notes** about a choice missing in a bundle stay in English
+  ("Not chosen: ...").
+- **Cooks who may only mark dishes as sold out** cannot do it on 1.2.0.
+- **A corrected sign-up address** must be entered again: 1.2.0 does not accept the
+  confirmation link that was sent to it.
 
 **Going back to 1.0.3 or older needs that backup.** The first release after
 1.0.3 contains the first numbered database migration (`000001`). Once it has

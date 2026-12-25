@@ -1,30 +1,33 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { getChromeTranslation } from "@/i18n/operatorChromeCatalog";
-import { chromeCopyLocale, useChromeLocale } from "@/i18n/useChromeLocale";
-
-function isGuestPublicPath(pathname: string): boolean {
-  return (
-    // Instance root ("/", "/es", "/es-ar"): venue page or venue directory.
-    /^(?:\/(?:es|es-ar))?\/?$/i.test(pathname) ||
-    pathname.startsWith("/t/") ||
-    pathname.startsWith("/b/") ||
-    pathname.startsWith("/scan") ||
-    pathname.startsWith("/guest/") ||
-    pathname.startsWith("/delivery") ||
-    pathname.startsWith("/reservations")
-  );
-}
+import {
+  chromeCopyLocale,
+  isGuestPublicPath,
+  useChromeLocale,
+} from "@/i18n/useChromeLocale";
 
 /** Locale-aware skip link: guest 21-locale catalog on diner routes only (#519). */
-export function SkipToMainLink() {
-  const detected = useChromeLocale();
+export function SkipToMainLink({
+  requestLocale,
+  requestLabel,
+}: {
+  /** The language the server resolved for this request, and the label in it. */
+  requestLocale?: string | null;
+  requestLabel?: string;
+}) {
+  const pathname = usePathname();
+  const onGuestPage = !!pathname && isGuestPublicPath(pathname);
+  const detected = useChromeLocale(onGuestPage ? requestLocale : null);
   const operatorLabel = getChromeTranslation(
     "common.skipToMainContent",
     chromeCopyLocale(detected),
   ) as string;
-  const [label, setLabel] = useState(operatorLabel);
+  const [label, setLabel] = useState(
+    (onGuestPage && requestLabel) || operatorLabel,
+  );
 
   useEffect(() => {
     if (typeof window === "undefined" || !isGuestPublicPath(window.location.pathname)) {

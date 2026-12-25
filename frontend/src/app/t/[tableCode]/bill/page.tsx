@@ -28,6 +28,7 @@ import {
   getOpenBillByTableCode,
   getBusinessByTableCode,
   tryGuestBillRef,
+  type BillItem,
   BillWithItemsResponse,
   RateLimitCooldownError,
   parseRetryAfterSeconds,
@@ -45,6 +46,10 @@ import LoyaltyEarnedCard from "../../../../components/guest/LoyaltyEarnedCard";
 import GuestFiscalReceiptCard from "../../../../components/table/GuestFiscalReceiptCard";
 import CRMSignupCard from "../../../../components/guest/CRMSignupCard";
 import CallWaiterButton from "../../../../components/guest/CallWaiterButton";
+import {
+  getBillItemType,
+  isIncludedBundleChild,
+} from "@/lib/billBundleGrouping";
 import { BillItemOptions } from "../../../../components/guest/BillItemOptions";
 import { ORDER_CANCELLED_TOAST_ID } from "../../../../components/guest/guestPaymentToast";
 import GuestOrderStrip from "../../../../components/guest/GuestOrderStrip";
@@ -91,6 +96,10 @@ interface TableData {
   trustpilot_enabled?: boolean;
   trustpilot_review_url?: string;
 }
+
+/** A dish inside a bundle: the bundle's own line carries its price. */
+const isPaidWithBundle = (item: BillItem): boolean =>
+  getBillItemType(item) === "bundle_item" && isIncludedBundleChild(item);
 
 /** What to call a settled bill whose money, or part of it, went back. */
 function refundLabelKey({ bill }: BillWithItemsResponse): string | null {
@@ -1016,9 +1025,11 @@ function GuestBillPageContent() {
                     <p className="text-sm font-medium text-ink-900">
                       {resolveBillItemTranslatedName(item, paidItemTranslations)}
                     </p>
-                    <p className="font-mono text-xs tabular-nums text-ink-500">
-                      {t("bill.qtyLabel", { quantity: item.quantity })}
-                    </p>
+                    {getBillItemType(item) !== "discount" && (
+                      <p className="font-mono text-xs tabular-nums text-ink-500">
+                        {t("bill.qtyLabel", { quantity: item.quantity })}
+                      </p>
+                    )}
                     <BillItemOptions
                       options={item.options}
                       defaultCurrency={businessCurrencies.default_currency}
@@ -1026,14 +1037,20 @@ function GuestBillPageContent() {
                       locale={moneyLocale}
                     />
                   </div>
-                  <p className="font-mono text-sm font-semibold tabular-nums text-ink-900">
-                    <CurrencyPrice
-                      amount={item.subtotal}
-                      fromCurrency={businessCurrencies.default_currency}
-                      displayCurrency={businessCurrencies.display_currency}
-                      locale={moneyLocale}
-                    />
-                  </p>
+                  {isPaidWithBundle(item) ? (
+                    <p className="text-sm text-ink-600">
+                      {t("bill.includedInBundle")}
+                    </p>
+                  ) : (
+                    <p className="font-mono text-sm font-semibold tabular-nums text-ink-900">
+                      <CurrencyPrice
+                        amount={item.subtotal}
+                        fromCurrency={businessCurrencies.default_currency}
+                        displayCurrency={businessCurrencies.display_currency}
+                        locale={moneyLocale}
+                      />
+                    </p>
+                  )}
                 </li>
               ))}
             </ul>
@@ -1201,6 +1218,7 @@ function GuestBillPageContent() {
                   // so the printed receipt's items reconcile with the total.
                   loyalty_discount: paidBill.bill.loyalty_discount,
                   total_amount: paidBill.bill.total_amount,
+                  refunded_amount: paidBill.bill.refunded_amount,
                 },
                 table: {
                   name: tableData.table.name,
@@ -1210,6 +1228,8 @@ function GuestBillPageContent() {
                   quantity: item.quantity,
                   subtotal: item.subtotal,
                   options: item.options,
+                  isDiscount: getBillItemType(item) === "discount",
+                  isIncluded: isPaidWithBundle(item),
                 })),
                 paymentDetails: paymentDetails
                   ? {

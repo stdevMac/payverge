@@ -479,6 +479,8 @@
       "orderAfterCheckout": "Je bevestigt alles bij het afrekenen — er is nog niets besteld.",
       "hoursToday": "Bezorgtijden: {start}–{end}",
       "outsideHoursNotice": "De bezorging is nu gesloten — we bezorgen weer vanaf {time}.",
+      "closedToday": "Vandaag bezorgen we niet.",
+      "closedSubtitle": "Je kunt wel het menu bekijken en je adres controleren.",
       "freeAboveAmount": "Gratis boven {amount}.",
       "minimumOrderAmount": "Minimale bestelling {amount}."
     },
@@ -1294,6 +1296,7 @@
     "yourOrder": "Bestelling",
     "orderErrorBillClosed": "Uw bestelling is niet geplaatst — deze rekening is niet langer open. Vraag het personeel om hulp.",
     "orderErrorPaymentInProgress": "Uw bestelling is niet geplaatst — deze rekening wordt op dit moment betaald. Probeer het over een paar minuten opnieuw of vraag het personeel.",
+    "orderErrorPriceChanged": "De prijs is gestegen, dus uw bestelling is niet geplaatst. Controleer het nieuwe totaal en bestel opnieuw.",
     "orderErrorItemUnavailable": "{name} is niet langer beschikbaar. Verwijder het uit uw winkelwagen en probeer het opnieuw.",
     "orderErrorItemUnavailableGeneric": "Een item in uw winkelwagen is niet langer beschikbaar. Controleer uw winkelwagen en probeer het opnieuw.",
     "orderErrorOptionNotFound": "Een van de geselecteerde opties is niet langer beschikbaar. Verwijder deze en probeer het opnieuw.",
@@ -1335,6 +1338,7 @@
     "loadingMenu": "Menu laden…",
     "businessClosed": "Het restaurant is momenteel gesloten",
     "businessClosedDescription": "U kunt nog steeds de menukaart bekijken en een open rekening betalen.",
+    "cartNotOrdered": "Niet besteld: {names}. De rekening is gesloten voordat je ze verstuurde.",
     "fiscalReceipt": {
       "title": "Je fiscale factuur",
       "type": "Document",
@@ -1575,6 +1579,7 @@
     "thankYouMessage": "Bedankt voor het kiezen van {businessName}",
     "tip": "Fooi",
     "totalPaid": "Totaal betaald",
+    "afterRefund": "Na terugbetaling",
     "transactionId": "Transactie-ID",
     "emailMyReceipt": "Stuur me deze bon per e-mail",
     "emailPlaceholder": "you@example.com",

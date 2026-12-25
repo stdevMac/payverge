@@ -67,7 +67,8 @@ export function guestTableName(label: string, name: string): string {
 // detailed (nested `table`) and list (`table_name`) projections are supported.
 export interface BillLocationFields {
   table_id?: number;
-  counter_id?: number;
+  counter_id?: number | null;
+  counter_name?: string;
   table_name?: string;
   table?: { name?: string | null } | null;
 }
@@ -82,7 +83,7 @@ export interface BillLocationLabels {
 // Derives a human location label for a bill. Mirrors the branching used across
 // the bills list and detail views: a named table wins; table_id === 0 is the
 // "no table" sentinel, where a counter_id means a counter bill and everything
-// else is a delivery order. Never surfaces the raw "Table 0".
+// else is a delivery order. A counter bill shows the counter's own name. Never surfaces the raw "Table 0".
 export function getBillLocationLabel(
   bill: BillLocationFields,
   labels: BillLocationLabels,
@@ -90,7 +91,8 @@ export function getBillLocationLabel(
   const name = bill.table?.name || bill.table_name;
   if (name) return guestTableName(labels.table, name);
   if (!bill.table_id) {
-    return bill.counter_id ? labels.counter : labels.delivery;
+    if (!bill.counter_id) return labels.delivery;
+    return guestTableName(labels.counter, bill.counter_name ?? "");
   }
   return `${labels.table} ${bill.table_id}`;
 }

@@ -246,3 +246,8 @@ html:has([data-testid="persistent-guest-nav"]) {
     }
   }
 }
+
+/* A click that opens a Select must not also choose from it: SelectOpeningPressGuard. */
+html[data-select-opening] [role="listbox"] {
+  pointer-events: none;
+}

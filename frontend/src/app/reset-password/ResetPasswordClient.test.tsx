@@ -74,6 +74,28 @@ describe("ResetPasswordClient password UX", () => {
     expect(password).toHaveFocus();
   });
 
+  it("offers a new link when this one was already used", async () => {
+    (authAPI.resetPassword as jest.Mock).mockRejectedValueOnce({
+      isAxiosError: true,
+      response: {
+        status: 401,
+        data: {
+          code: "AUTH_TOKEN_INVALID",
+          params: { reason: "reset_token_invalid" },
+        },
+      },
+    });
+    render(<ResetPasswordClient />);
+    fireEvent.change(screen.getByLabelText("request.newPasswordLabel"), {
+      target: { value: "long-enough" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "request.submit" }));
+    expect(await screen.findByText("error.invalidToken")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "error.requestNew" }),
+    ).toHaveAttribute("href", "/forgot-password");
+  });
+
   it("submits one strong password and maps server errors consistently", async () => {
     (authAPI.resetPassword as jest.Mock).mockRejectedValueOnce({
       response: { data: { code: "AUTH_TOKEN_INVALID" } },

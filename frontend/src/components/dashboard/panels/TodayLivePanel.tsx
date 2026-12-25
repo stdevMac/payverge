@@ -122,8 +122,16 @@ export default function TodayLivePanel({
   const comparedLabel = tString("vsTypicalDay");
   // Neutral copy shown in the delta slot for a zero-value tile.
   const noSalesNote = tString("noSalesYet");
-  const neutralFor = (todayVal: number | undefined) =>
-    (todayVal ?? 0) <= 0 ? noSalesNote : undefined;
+  const soldToday =
+    ((summary?.today.collected_revenue as number | undefined) ??
+      (summary?.today.revenue as number | undefined) ??
+      0) > 0 || (summary?.today.bills ?? 0) > 0;
+  const tipsNote =
+    ((summary?.today.tips as number | undefined) ?? 0) > 0
+      ? undefined
+      : soldToday
+        ? tString("noTipsYet")
+        : noSalesNote;
 
   if (loading && !summary) {
     return (
@@ -185,7 +193,7 @@ export default function TodayLivePanel({
           value={fmt(summary?.today.tips as number ?? 0)}
           period={tString("today")}
           delta={summary ? toDelta(deltaPct(summary.today.tips as number, summary.week.tips as number), comparedLabel) : undefined}
-          neutralNote={summary ? neutralFor(summary.today.tips as number) : undefined}
+          neutralNote={summary ? tipsNote : undefined}
         />
       </div>
 

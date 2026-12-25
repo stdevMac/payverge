@@ -143,7 +143,8 @@
       "loadError": "No se pudo cargar la tendencia.",
       "missingVenues": "Faltan en este gráfico porque no se pudieron cargar: {venues}.",
       "retry": "Reintentar",
-      "noData": "Aún no hay datos"
+      "noData": "Sin ventas en los días anteriores a hoy. Las de hoy se suman a este gráfico mañana.",
+      "fullDays": "Solo días completos, hasta ayer."
     },
     "grainToday": "hoy",
     "grainWeek": "esta semana",

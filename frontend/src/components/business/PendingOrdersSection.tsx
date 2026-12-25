@@ -190,6 +190,7 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
   const renderOrderItems = (order: Order) => (
     <OrderTicketLines
       items={foodOrderItems(order.items)}
+      locale={locale}
       formatMoney={
         order.currency
           ? (amount) => formatCurrency(amount, order.currency, undefined, locale)

@@ -479,6 +479,8 @@
       "orderAfterCheckout": "ستؤكد كل شيء عند الدفع — لم يتم طلب أي شيء بعد.",
       "hoursToday": "ساعات التوصيل: {start}–{end}",
       "outsideHoursNotice": "التوصيل مغلق حاليًا — يفتح في {time}.",
+      "closedToday": "التوصيل مغلق اليوم.",
+      "closedSubtitle": "لا يزال بإمكانك تصفح القائمة والتحقق من عنوانك.",
       "freeAboveAmount": "مجاني فوق {amount}.",
       "minimumOrderAmount": "الحد الأدنى للطلب {amount}."
     },
@@ -1294,6 +1296,7 @@
     "yourOrder": "طلبك",
     "orderErrorBillClosed": "لم يتم تقديم طلبك — هذه الفاتورة لم تعد مفتوحة. يرجى طلب المساعدة من الموظفين.",
     "orderErrorPaymentInProgress": "لم يتم تقديم طلبك — يجري دفع هذه الفاتورة الآن. حاول مرة أخرى بعد بضع دقائق أو اسأل الموظفين.",
+    "orderErrorPriceChanged": "ارتفع السعر، لذلك لم يتم تقديم طلبك. راجع الإجمالي الجديد واطلب مرة أخرى.",
     "orderErrorItemUnavailable": "{name} لم يعد متوفرًا. قم بإزالته من سلة التسوق وحاول مرة أخرى.",
     "orderErrorItemUnavailableGeneric": "أحد العناصر في سلة التسوق لم يعد متوفرًا. يرجى مراجعة سلة التسوق والمحاولة مرة أخرى.",
     "orderErrorOptionNotFound": "أحد الإضافات المحددة لم تعد متوفرة. يرجى إزالتها والمحاولة مرة أخرى.",
@@ -1335,6 +1338,7 @@
     "loadingMenu": "جارٍ تحميل القائمة…",
     "businessClosed": "المطعم مغلق حالياً",
     "businessClosedDescription": "لا يزال بإمكانك تصفح القائمة ودفع فاتورة مفتوحة.",
+    "cartNotOrdered": "لم يتم طلب: {names}. أُغلقت الفاتورة قبل الإرسال.",
     "fiscalReceipt": {
       "title": "فاتورتك الضريبية",
       "type": "مستند",
@@ -1575,6 +1579,7 @@
     "thankYouMessage": "شكراً لك لاختيار {businessName}",
     "tip": "البقشيش",
     "totalPaid": "المجموع المدفوع",
+    "afterRefund": "بعد رد المبلغ",
     "transactionId": "معرف المعاملة",
     "emailMyReceipt": "أرسل لي هذا الإيصال بالبريد",
     "emailPlaceholder": "you@example.com",

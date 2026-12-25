@@ -40,7 +40,8 @@
       "save": "Guardá la lista",
       "emptyHint": "Creá tu primera lista de apertura, cierre o incorporación.",
       "assignStaffPlaceholder": "Elegí a un miembro del equipo",
-      "runStartError": "No pudimos iniciarla. Volvé a intentarlo en un momento."
+      "runStartError": "No pudimos iniciarla. Volvé a intentarlo en un momento.",
+      "runsEmptyHint": "Asigná una lista arriba para enviarla a un miembro del equipo."
     },
     "documents": {
       "linkError": "Escribí una dirección web, como https://example.com/manual.",

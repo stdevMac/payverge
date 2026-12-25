@@ -318,6 +318,10 @@ func (h *DeliveryHandler) GetDeliveryOrder(c *gin.Context) {
 		return
 	}
 
+	if err := database.NameDeliveryHistoryActors(businessID, deliveryOrder.StatusHistory); err != nil {
+		log.Printf("delivery history: naming actors of delivery %d: %v", deliveryOrder.ID, err)
+	}
+
 	c.JSON(http.StatusOK, deliveryOrder)
 }
 
@@ -1337,7 +1341,7 @@ func (h *DeliveryHandler) GuestDeliveryCheckout(c *gin.Context) {
 			log.Printf("delivery order.created snapshot hydrate failed: order_id=%d error=%v", checkout.Order.ID, herr)
 			checkout.Order.Items = ""
 		}
-		events.GetHub().PublishJSON(delivery.BusinessID, "order.created", checkout.Order)
+		events.GetHub().PublishJSON(delivery.BusinessID, "order.created", deliveryOrderForStaff(checkout))
 	}
 	if err := operational_alerts.NewService(database.GetDB()).CreateDeliveryNewAlert(c.Request.Context(), *delivery); err != nil {
 		log.Printf("failed to create delivery operational alert: business_id=%d delivery_id=%d error=%v", delivery.BusinessID, delivery.ID, err)
@@ -1346,6 +1350,26 @@ func (h *DeliveryHandler) GuestDeliveryCheckout(c *gin.Context) {
 	notifyGuestDeliveryOrderCreated(checkout)
 
 	c.JSON(http.StatusCreated, checkout)
+}
+
+// deliveryOrderForStaff is the new order as staff screens list it: with its
+// bill and its delivery, so the live card says "Delivery" from the start.
+func deliveryOrderForStaff(checkout *services.GuestDeliveryCheckoutDTO) *database.Order {
+	order, delivery := *checkout.Order, checkout.DeliveryOrder
+	if checkout.Bill != nil {
+		order.Bill = *checkout.Bill
+	}
+	order.Delivery = &database.OrderDeliveryMeta{
+		DeliveryID:       delivery.ID,
+		DeliveryNumber:   delivery.DeliveryNumber,
+		DeliveryStatus:   string(delivery.Status),
+		CustomerName:     delivery.CustomerName,
+		CustomerPhone:    delivery.CustomerPhone,
+		Street:           delivery.DeliveryAddress.Street,
+		City:             delivery.DeliveryAddress.City,
+		PaymentExpiresAt: delivery.PaymentExpiresAt,
+	}
+	return &order
 }
 
 // notifyGuestDeliveryOrderCreated mirrors the dine-in order.created web-push

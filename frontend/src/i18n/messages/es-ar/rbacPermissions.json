@@ -1,0 +1,20 @@
+{
+  "staff:role": {
+    "description": "Cambiar el rol de un miembro (mozo, anfitrión, cocina, gerente)."
+  },
+  "ai_waiter:read": {
+    "label": "Mozo IA — ver conversaciones",
+    "description": "Ver y supervisar las conversaciones de los clientes con el Mozo IA."
+  },
+  "ai_waiter:reply": {
+    "label": "Mozo IA — intervenir y responder"
+  },
+  "ai_waiter:insights": {
+    "label": "Mozo IA — estadísticas",
+    "description": "Ver las métricas y estadísticas agregadas del Mozo IA."
+  },
+  "ai_waiter:write": {
+    "label": "Mozo IA — cerrar conversaciones",
+    "description": "Cerrar las conversaciones del Mozo IA cuando terminan."
+  }
+}

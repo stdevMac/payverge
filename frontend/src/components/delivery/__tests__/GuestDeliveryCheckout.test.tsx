@@ -50,7 +50,9 @@ jest.mock("@nextui-org/react", () => ({
   ModalContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   ModalHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   ModalBody: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  ModalFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  ModalFooter: ({ children }: { children: React.ReactNode }) => (
+    <div data-testid="checkout-footer">{children}</div>
+  ),
   Input: require("react").forwardRef(function MockInput(
     {
       label,
@@ -305,6 +307,18 @@ describe("GuestDeliveryCheckout", () => {
   it("shows delivery address from fulfillment context", () => {
     render(<GuestDeliveryCheckout {...defaultProps} />);
     expect(screen.getByText(/1 Main St, Dubai, AE/)).toBeInTheDocument();
+  });
+
+  it("says next to the button that the cart is empty when its last dish sold out", () => {
+    const { rerender } = render(<GuestDeliveryCheckout {...defaultProps} />);
+    expect(screen.queryByTestId("delivery-checkout-error")).toBeNull();
+    rerender(<GuestDeliveryCheckout {...defaultProps} cart={[]} />);
+    expect(screen.getByTestId("delivery-checkout-error")).toHaveTextContent(
+      "businessPage.checkout.cartEmpty",
+    );
+    expect(screen.getByTestId("checkout-footer")).toContainElement(
+      screen.getByTestId("delivery-checkout-error"),
+    );
   });
 
   it("validates required fields before calling checkout API", async () => {
@@ -943,6 +957,21 @@ describe("GuestDeliveryCheckout", () => {
       fireEvent.click(screen.getByTestId("place-order-btn"));
     });
     expect(guestDeliveryApi.checkout).toHaveBeenCalledTimes(1);
+  });
+
+  it("says why delivery ended while the guest filled in the form", async () => {
+    (guestDeliveryApi.quote as jest.Mock).mockResolvedValue({
+      ...pricedQuote(),
+      eligible: false,
+      reason_code: "outside_delivery_hours",
+      message: "Delivery is no longer accepting orders for this time window",
+    });
+    render(<GuestDeliveryCheckout {...defaultProps} />);
+    await fillContactAndSubmit();
+    expect(guestDeliveryApi.checkout).not.toHaveBeenCalled();
+    expect(screen.getByTestId("delivery-checkout-error")).toHaveTextContent(
+      "businessPage.deliveryQuote.outsideHours",
+    );
   });
 
   it("names a sold-out dish instead of saying delivery is closed", async () => {

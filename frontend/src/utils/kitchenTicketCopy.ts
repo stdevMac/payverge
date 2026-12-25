@@ -46,6 +46,29 @@ export function kitchenNoteLabels(locale: Locale): KitchenNoteLabels {
   };
 }
 
+/** Starts the note checkout writes; services.MissingChoicePrefix in the backend. */
+const MISSING_CHOICE_PREFIX = "Not chosen: ";
+
+/** Checkout wrote this note, not the guest. */
+export const isMissingChoiceNote = (note: string | null | undefined): boolean =>
+  note?.startsWith(MISSING_CHOICE_PREFIX) ?? false;
+
+/**
+ * The note on one dish. Checkout notes in English which required options were
+ * not chosen inside a bundle; a guest's own words stay as they are.
+ */
+export function localizeItemNote(
+  note: string | null | undefined,
+  locale: Locale,
+): string {
+  if (!note || !isMissingChoiceNote(note)) return note ?? "";
+  const text = getTranslation("kitchenDisplay.notes.notChosen", locale);
+  return String(text).replace(
+    "{options}",
+    note.slice(MISSING_CHOICE_PREFIX.length),
+  );
+}
+
 export function localizeKitchenOrderNote(
   note: string,
   labels: KitchenNoteLabels,

@@ -187,7 +187,9 @@
       "cashSessionRequired": "Abre la caja para cobrar en efectivo.",
       "cashSessionLookupFailed": "No se pudo comprobar la caja. Inténtalo de nuevo.",
       "openDrawerFailed": "No se pudo abrir la caja. Prueba la pestaña Caja registradora.",
-      "requestExpired": "Esta solicitud de pago venció y no se puede confirmar."
+      "requestExpired": "Esta solicitud de pago venció y no se puede confirmar.",
+      "noAnswer": "El servidor no respondió. Pulsa el botón otra vez: el pago se cuenta una sola vez.",
+      "changed": "La cuenta cambió mientras tanto. Revisa el importe e inténtalo de nuevo."
     },
     "waitingOrders": {
       "one": "1 pedido espera aprobación y todavía no está en esta cuenta. Hay que aprobarlo o cancelarlo antes del último pago.",
@@ -227,6 +229,17 @@
       "askManager": "Para cobrar en efectivo la caja tiene que estar abierta. Pide a un gerente que abra la caja.",
       "checkAgain": "Comprobar de nuevo",
       "stillClosed": "La caja sigue cerrada."
+    },
+    "chargedWaitingOrders": {
+      "one": "1 pedido de esta cuenta sigue esperando aprobación. La cocina todavía no lo tiene.",
+      "other": "{count} pedidos de esta cuenta siguen esperando aprobación. La cocina todavía no los tiene."
+    },
+    "paidByOthers": {
+      "nothingLeftTitle": "No queda nada por pagar en esta cuenta",
+      "nothingLeftHint": "Aquí no se registró nada: devuelve el efectivo si lo recibiste.",
+      "title": "Esta cuenta se acaba de pagar",
+      "hint": "Otra persona registró el pago. Aquí no se registró nada: devuelve el efectivo si lo recibiste.",
+      "close": "Cerrar"
     }
   },
   "confirmation": {
@@ -309,11 +322,13 @@
     "backToBillsAria": "Volver a cuentas",
     "closeDetailPanelAria": "Cerrar el panel de detalles",
     "preparedUnitsOne": "{count} artículo",
-    "preparedUnitsOther": "{count} artículos"
+    "preparedUnitsOther": "{count} artículos",
+    "emptySearch": "Ninguna cuenta coincide con esta búsqueda."
   },
   "editItems": {
     "title": "Editar artículos",
     "lockedByPayment": "No se pueden quitar platos después de un pago. Primero reembolsa el pago.",
+    "lockedByPaymentStaff": "No se pueden quitar platos después de un pago. Pide al dueño que primero reembolse el pago.",
     "decreaseQuantityAria": "Disminuir cantidad",
     "increaseQuantityAria": "Aumentar cantidad",
     "increaseQuantityOrderedAria": "Agrega más con un pedido nuevo",
@@ -377,7 +392,8 @@
     "quantityPinDescription": "Cambiar {name} a {quantity}",
     "menuLoadFailed": "No se pudo cargar el menú",
     "menuLoadFailedHint": "Puede ser un problema de conexión.",
-    "notSentToKitchen": "Los platos que agregas aquí se cobran, pero la cocina no los recibe."
+    "notSentToKitchen": "Los platos que agregas aquí se cobran, pero la cocina no los recibe.",
+    "askManager": "Pide a un gerente que lo quite."
   },
   "inventoryWarnings": {
     "outBadge": "Sin stock",
@@ -500,6 +516,7 @@
     "orderCancelledError": "No se pudo cancelar el pedido",
     "closeBillError": "No se pudo cerrar la cuenta. Inténtalo de nuevo.",
     "closeBillUnpaid": "Esta cuenta todavía tiene saldo pendiente. Registra el pago o anula la cuenta.",
+    "closeBillUnpaidStaff": "Esta cuenta todavía tiene saldo pendiente. Registra primero el pago.",
     "closeBillLiveKitchen": "Esta cuenta todavía tiene pedidos en cocina. Márcalos como entregados o cancélalos y luego cierra la cuenta.",
     "approveOrderError": "No se pudo aprobar el pedido. Inténtalo de nuevo.",
     "loadBillsError": "No se pudieron cargar las cuentas. Inténtalo de nuevo.",
@@ -698,5 +715,7 @@
   "copiedBillNumber": "Copiado",
   "preparedUnitsOne": "{count} artículo",
   "preparedUnitsOther": "{count} artículos",
-  "bundleIncluded": "Incluido"
+  "bundleIncluded": "Incluido",
+  "deliveryFee": "Costo de envío",
+  "driverTip": "Propina del repartidor"
 }

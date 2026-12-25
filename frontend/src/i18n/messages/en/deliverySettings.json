@@ -133,7 +133,8 @@
     "loadError": "Could not load deliveries. Check your connection and try again.",
     "retry": "Retry",
     "assignDriver": "Assign driver",
-    "cancelPaidWarning": "This order may already be paid online. Cancelling records it, but any compensation to the guest is handled by you directly — Payverge has no refund flow.",
+    "cancelPaidWarning": "This order may already be paid online. If it is, open the bill after cancelling and use Refund payment.",
+    "cancelPaidWarningStaff": "This order may already be paid online. If it is, ask the owner to refund it after cancelling.",
     "tabs": {
       "configuration": "Configuration",
       "dispatch": "Dispatch",
@@ -216,7 +217,8 @@
       "cancel": "Cancel",
       "refresh": "Refresh",
       "selectDriver": "Select driver",
-      "noDriversAvailable": "No drivers available"
+      "noDriversAvailable": "No drivers available",
+      "markFailed": "Mark as failed"
     },
     "cancel": {
       "title": "Cancel Delivery",
@@ -224,7 +226,8 @@
       "reasonPlaceholder": "Reason for cancellation",
       "confirm": "Cancel Delivery",
       "back": "Go Back",
-      "visibleToCustomer": "This reason will be shown to the customer on their tracking page."
+      "visibleToCustomer": "This reason will be shown to the customer on their tracking page.",
+      "askManager": "Ask a manager to cancel this order."
     },
     "empty": "No deliveries in this filter.",
     "drivers": {
@@ -305,7 +308,8 @@
       "driverError": "Failed to assign driver",
       "cancelled": "Delivery cancelled",
       "cancelError": "Failed to cancel delivery",
-      "managerNeeded": "Ask a manager to cancel this delivery or mark it as failed."
+      "managerNeeded": "Ask a manager to cancel this delivery or mark it as failed.",
+      "failed": "Delivery marked as failed"
     },
     "truncation": {
       "showing": "Showing {shown} of {total}+ deliveries in this window. Older terminal orders are under History.",
@@ -341,7 +345,9 @@
       "editInstructions": "Delivery instructions",
       "saveEdit": "Save changes",
       "cancelEdit": "Cancel",
-      "saveError": "Could not save your changes. Try again."
+      "saveError": "Could not save your changes. Try again.",
+      "orderTotal": "Order total",
+      "toCollect": "To collect: {amount}"
     },
     "claim": {
       "claim": "Claim",
@@ -358,7 +364,16 @@
       "needClaim": "Claim this order before making changes",
       "stolenToast": "You took over from {name}"
     },
-    "scrollHint": "Scroll sideways for Out for delivery and Delivered"
+    "scrollHint": "Scroll sideways for Out for delivery and Delivered",
+    "fail": {
+      "title": "Mark as failed?",
+      "description": "The delivery ends here, its order is cancelled and the driver is free again. A payment has to be refunded from the bill."
+    },
+    "kitchenOpen": {
+      "title": "Kitchen is not done",
+      "description": "The kitchen has not marked this order as ready. Move the delivery on anyway?",
+      "confirm": "Move on anyway"
+    }
   },
   "performance": {
     "title": "Driver Performance",
@@ -437,7 +452,7 @@
       "onTitle": "Delivery is on",
       "showingProviders": "Showing {count} provider on your business page.",
       "showingProvidersPlural": "Showing {count} providers on your business page.",
-      "addProviderHint": "Add at least one provider so guests can book delivery.",
+      "addProviderHint": "Add a delivery zone or a provider so guests can order delivery.",
       "activeZones": "{count} active zone",
       "activeZonesPlural": "{count} active zones"
     },

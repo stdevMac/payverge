@@ -47,6 +47,9 @@
       },
       "help": {
         "description": "Contactá a soporte o leé la guía"
+      },
+      "allergens": {
+        "description": "Abrí un plato en el menú"
       }
     }
   },
@@ -86,7 +89,10 @@
     "loyalty": {
       "rateRequired": "Ingresá una tasa de puntos para guardar.",
       "rateInvalid": "Ingresá un número sin separador de miles, por ejemplo 2,5 o 1500.",
-      "readOnly": "Podés ver el programa de lealtad, pero no modificarlo."
+      "readOnly": "Podés ver el programa de lealtad, pero no modificarlo.",
+      "editor": {
+        "errorDuplicateThreshold": "Dos niveles no pueden tener el mismo umbral. Asigná a cada nivel un monto de gasto distinto."
+      }
     },
     "tiers": {
       "legendPrefix": "Niveles por gasto acumulado:",
@@ -172,18 +178,29 @@
         "urlWrongProvider": "Escribí un enlace de {provider}. Para otro sitio, elegí un ícono personalizado.",
         "urlHidden": "Los clientes no van a ver este enlace. Escribí el enlace a tu propia página de {provider}.",
         "iconRequired": "Elegí un proveedor o agregá un ícono.",
-        "incomplete": "Completá los enlaces de socios marcados antes de guardar."
+        "incomplete": "Completá los enlaces de socios marcados antes de guardar.",
+        "description": "Mostrá socios de reservas alternativos cuando la reserva directa no pueda satisfacer la solicitud del cliente."
       }
     },
     "toggle": {
       "updateError": "No se pudieron actualizar los ajustes. Intentá de nuevo.",
       "enableModal": {
-        "description": "Activá el sistema de reservas para comenzar a aceptar reservas de mesas de tus clientes."
+        "description": "Activá el sistema de reservas para comenzar a aceptar reservas de mesas de tus clientes.",
+        "features": {
+          "title": "Lo que vas a tener:"
+        }
       },
       "features": {
-        "automationDesc": "Se crean cuentas automáticamente cuando los huéspedes se sientan"
+        "automationDesc": "Se crean cuentas automáticamente cuando los huéspedes se sientan",
+        "bookingDesc": "Aceptá reservas en tu sitio web según la disponibilidad configurada",
+        "managementDesc": "Seguí el tamaño del grupo, la hora y las solicitudes especiales",
+        "notificationsDesc": "Enviá confirmaciones y recordatorios a los clientes"
       },
-      "activationHint": "Los clientes solo pueden reservar dentro de tu horario de apertura, así que configuralo primero. Después ajustá disponibilidad y confirmaciones."
+      "activationHint": "Los clientes solo pueden reservar dentro de tu horario de apertura, así que configuralo primero. Después ajustá disponibilidad y confirmaciones.",
+      "description": "Aceptá y gestioná reservas de mesas para tu restaurante",
+      "disableModal": {
+        "description": "Esto va a desactivar las reservas. Las que ya existen se conservan, pero no vas a poder crear nuevas."
+      }
     },
     "timezoneEntryHint": "Ingresá la hora en la zona horaria de tu dispositivo ({tz})",
     "validation": {
@@ -374,7 +391,8 @@
     "aiWaiter": "Mozo IA",
     "counter": "Mostradores",
     "directorConsole": "Insights de IA",
-    "plugins": "Pagos y apps"
+    "plugins": "Pagos y apps",
+    "businessPageDesc": "Gestioná tu página pública"
   },
   "sidebar": {
     "billsAlertBadge": "{count} pedidos por aprobar",
@@ -431,7 +449,8 @@
       "amountInvalid": "Ingresá un monto válido. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos."
     },
     "openSession": "Abrí una nueva sesión de caja para este turno.",
-    "error": "No se pudieron cargar los datos de caja. Intentalo de nuevo."
+    "error": "No se pudieron cargar los datos de caja. Intentalo de nuevo.",
+    "subtitle": "Controlá la caja activa, los movimientos manuales, el efectivo sin asignar y los cierres recientes."
   },
   "dashboard": {
     "subtitle": "Monitoreá el rendimiento de tu negocio, seguí los pagos y analizá el comportamiento del cliente en tiempo real.",
@@ -504,7 +523,8 @@
         "openTables": "Mesas abiertas ahora",
         "livePulse": "Instantánea en vivo — se actualiza con el servicio"
       },
-      "retry": "Probá de nuevo"
+      "retry": "Probá de nuevo",
+      "revenueBasis": "Los ingresos de hoy son dinero cobrado (pagos reconocidos), no totales de cuentas abiertas. Comparalos con ingresos por cuentas en Contabilidad o con Cuentas pagadas — no con Mesas aún ocupadas."
     },
     "menuBuilder": {
       "versionConflict": "Otra persona cambió el menú, así que se volvió a cargar. Revisalo e intentá de nuevo.",
@@ -629,7 +649,9 @@
         "relabelConfirmTitle": "¿Etiquetar el menú existente?",
         "relabelConfirm": "Esto va a marcar tu menú actual como {language} sin traducirlo. El texto existente se mantiene como está.",
         "relabelConfirmButton": "Cambiar idioma",
-        "saveFirst": "Por favor guardá tu configuración de idiomas primero"
+        "saveFirst": "Por favor guardá tu configuración de idiomas primero",
+        "subtitle": "Gestioná traducciones del menú y configuración de idiomas",
+        "syncTranslationsTooltip": "Traducí el menú desde el idioma predeterminado a todos los demás idiomas configurados."
       },
       "ai": {
         "quickActions": {
@@ -717,7 +739,8 @@
           "discountValueRequired": "Ingresá un descuento mayor que 0. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos."
         },
         "inventoryBlockedChip": "Pausada por inventario",
-        "inventoryBlockedTooltip": "El plato al que apunta esta oferta no se puede preparar ahora, así que los comensales no ven la oferta."
+        "inventoryBlockedTooltip": "El plato al que apunta esta oferta no se puede preparar ahora, así que los comensales no ven la oferta.",
+        "subtitle": "Gestioná tus ofertas y descuentos especiales."
       },
       "bundlesManager": {
         "subtitle": "Creá ofertas combinadas para platos de tu menú.",
@@ -858,7 +881,8 @@
         "prefixRequired": "Definí un prefijo para los nombres de mostrador en la configuración antes de activar el nombrado.",
         "footnote": "Podés desactivar los nombres de mostrador cuando quieras desde esta pestaña.",
         "enableModal": {
-          "description": "Esto crea mostradores con nombre para cuentas de paso. No abre una cola de retiro en vivo ni un tablero de llamada de tickets."
+          "description": "Esto crea mostradores con nombre para cuentas de paso. No abre una cola de retiro en vivo ni un tablero de llamada de tickets.",
+          "featuresTitle": "Lo que vas a tener:"
         },
         "disableModal": {
           "description": "Al desactivar se apagan los mostradores con nombre. Tu cantidad y prefijo se conservan si lo reactivás después."
@@ -901,7 +925,7 @@
         "emailInvalid": "Por favor ingresá una dirección de correo electrónico válida",
         "roleRequired": "Por favor seleccioná un rol"
       },
-      "confirmRemove": "¿Estás seguro de que querés remover a {name} de tu personal?",
+      "confirmRemove": "¿Querés quitar a {name} de tu personal?",
       "modals": {
         "invite": {
           "rolePlaceholder": "Seleccioná un rol",
@@ -1007,10 +1031,13 @@
       },
       "removeModal": {
         "subtitle": "Se revoca el acceso; podés invitar de nuevo después",
-        "description": "Esto remueve en forma suave al miembro del personal de este negocio: pierde acceso de inmediato, pero sus datos e historial se conservan. Podés invitarlo de nuevo más tarde."
+        "description": "Pierde el acceso a este negocio de inmediato. Sus turnos, cuentas e historial se conservan. Podés invitarlo de nuevo más tarde."
       },
       "table": {
-        "adjustSearch": "Intentá ajustar tus criterios de búsqueda o filtros"
+        "adjustSearch": "Intentá ajustar tus criterios de búsqueda o filtros",
+        "staffSubtitle": "Gestioná miembros activos e inactivos",
+        "activeStaffSubtitle": "Gestioná a los miembros activos de tu personal",
+        "inviteFirstStaff": "Invitá a tu primer miembro del personal para comenzar"
       },
       "confirmResend": "{name} va a tener un enlace nuevo que funciona 7 días."
     },
@@ -1052,7 +1079,8 @@
         "approved": {
           "description": "Los pedidos nuevos necesitan tu aprobación primero. Aparecen arriba y pasan acá al aprobarlos."
         }
-      }
+      },
+      "askManagerToCancel": "Pedile a un gerente que cancele este pedido."
     },
     "tableManager": {
       "error": {
@@ -1193,6 +1221,9 @@
         "create": {
           "nameRequired": "Escribí un nombre para la mesa."
         }
+      },
+      "columns": {
+        "server": "Mozo"
       }
     },
     "designCustomization": {
@@ -1299,7 +1330,9 @@
           "clickBusinessProfile": "Hacé clic en tu perfil de negocio",
           "copyUrlFromBrowser": "Copiá la URL de tu navegador",
           "noProfileYet": "¿Todavía no tenés un perfil de Trustpilot?",
-          "createFreeAccount": "Creá tu cuenta gratuita de negocio en Trustpilot"
+          "createFreeAccount": "Creá tu cuenta gratuita de negocio en Trustpilot",
+          "step4": "¡Empezá a recolectar reseñas!",
+          "startCollectingReviews": "¡Empezá a recolectar reseñas!"
         },
         "telegram": {
           "testSentError": "No se pudo enviar la notificación de prueba. Probá de nuevo.",
@@ -1321,14 +1354,20 @@
           "getNotifiedForLowStock": "Recibí avisos cuando el inventario llegue al umbral de reposición",
           "getNotifiedForSchedulePublished": "Recibí avisos cuando se publica un nuevo horario del personal",
           "getNotifiedForShiftReminders": "Recibí recordatorios antes de que empiecen los turnos del personal",
-          "getNotifiedForCoverageDecisions": "Recibí avisos cuando se aprueba o rechaza una solicitud de cobertura de turno"
+          "getNotifiedForCoverageDecisions": "Recibí avisos cuando se aprueba o rechaza una solicitud de cobertura de turno",
+          "description": "Recibí notificaciones en tiempo real sobre tu negocio por Telegram",
+          "getNotifiedForNewOrders": "Recibí notificaciones cuando se realicen nuevos pedidos",
+          "getNotifiedForPayments": "Recibí notificaciones cuando se reciban pagos"
         },
         "dayOfWeekHelp": "Elegí qué día de la semana recibir tu reporte",
         "timeOfDayHelp": "Elegí a qué hora recibir tu reporte (formato 24 horas)",
         "dailyTimeHelp": "Elegí a qué hora recibir tu reporte diario (formato 24 horas)",
         "timezoneHelp": "Seleccioná la zona horaria de tu negocio para una programación precisa",
         "crossChainPayment": {
-          "howItWorksDesc": "Cuando una ruta compatible se completa, el token de origen se transfiere y convierte a USDC en Base, y se liquida tras la confirmación de red."
+          "howItWorksDesc": "Cuando una ruta compatible se completa, el token de origen se transfiere y convierte a USDC en Base, y se liquida tras la confirmación de red.",
+          "features": {
+            "multiChainDesc": "Aceptá pagos de varias redes compatibles"
+          }
         },
         "checkField": "Revisá: {field}",
         "connectUnavailable": "La conexión con un clic no está configurada en este servidor. Usá tus claves acá abajo.",
@@ -1358,6 +1397,9 @@
       "features": {
         "recipeMapping": {
           "description": "Vinculá ingredientes de inventario a platos del menú y deduce automáticamente al aprobar pedidos."
+        },
+        "stockTracking": {
+          "description": "Monitoreá cantidades en tiempo real con unidades, SKUs y umbrales de reposición."
         }
       },
       "disclaimer": "Podés desactivar el seguimiento de inventario en cualquier momento desde la configuración."
@@ -1382,6 +1424,9 @@
       "subtitle": "Controlá si el stock está activo y cómo se muestran las alertas.",
       "enableInventory": {
         "description": "Activá el seguimiento de stock y el consumo basado en recetas."
+      },
+      "lowStockWarnings": {
+        "description": "Mostrá alertas cuando los ingredientes se acercan a su umbral."
       }
     },
     "itemForm": {
@@ -1418,7 +1463,8 @@
       "stockValue": "Valor del stock",
       "valueColumn": "Valor",
       "onHand": "Disponible",
-      "unitCost": "Costo unitario"
+      "unitCost": "Costo unitario",
+      "oversoldTooltip": "El stock quedó negativo: se vendió o descontó más de lo disponible. Contá y corregí este artículo."
     },
     "needsAttention": {
       "title": "Requiere atención",
@@ -1513,7 +1559,10 @@
     "overview": {
       "kpi": {
         "collectionGapHint": "Saldo pendiente de cuentas creadas en este rango de fechas (abiertas, parciales, abandonadas o cerradas) — facturado menos cobrado",
-        "collectionGapScope": "No incluye cuentas anteriores al {start}. Pendientes de cobro muestra su total al cierre del {end}."
+        "collectionGapScope": "No incluye cuentas anteriores al {start}. Pendientes de cobro muestra su total al cierre del {end}.",
+        "netCogsCaveat": "Incluye costo de insumos estimado de solo el {coverage}% de ventas con recetas — tratá el neto como orientativo hasta completar inventario/recetas",
+        "netCogsCaveatUnknown": "Incluye costo de insumos estimado con cobertura parcial de recetas — tratá el neto como orientativo hasta completar inventario/recetas",
+        "netCogsDishCaveat": "Incluye costo de insumos estimado de {mapped} de {total} platos con receta — tratá el neto como orientativo hasta mapear todos los platos"
       }
     },
     "outstanding": {

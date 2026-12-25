@@ -48,9 +48,9 @@ func applyBillSearch(query *gorm.DB, businessID uint, raw string) *gorm.DB {
 		}
 	}
 
-	if cents, ok := parseBillSearchAmount(search); ok {
-		conditions = append(conditions, "bills.total_amount = ?")
-		args = append(args, cents)
+	if from, to, ok := parseBillSearchAmount(search); ok {
+		conditions = append(conditions, "bills.total_amount BETWEEN ? AND ?")
+		args = append(args, from, to)
 	}
 	return query.Where("("+strings.Join(conditions, " OR ")+")", args...)
 }
@@ -94,8 +94,9 @@ func billSearchPlaces(businessID uint, search string) (map[string][]uint, error)
 }
 
 // parseBillSearchAmount reads an amount as any language of the dashboard shows
-// it, with or without its currency: "139,300", "$1,234.50", "ARS 1.234,50".
-func parseBillSearchAmount(search string) (int64, bool) {
+// it, with or without its currency: "139,300", "$1,234.50", "ARS 1.234,50". The
+// answer is the range in cents: without decimals, "42" means 42.00 to 42.99.
+func parseBillSearchAmount(search string) (from, to int64, ok bool) {
 	search = strings.TrimFunc(search, func(r rune) bool {
 		return unicode.Is(unicode.Sc, r) || unicode.IsSpace(r)
 	})
@@ -104,7 +105,7 @@ func parseBillSearchAmount(search string) (int64, bool) {
 	if letters := strings.TrimSpace(strings.Replace(search, number, "", 1)); letters != "" {
 		// "US$", "MX$" and the like, or a currency code. "Bar 3" is no amount.
 		if _, err := currency.ParseISO(letters); err != nil && !strings.HasSuffix(letters, "$") {
-			return 0, false
+			return 0, 0, false
 		}
 	}
 
@@ -114,18 +115,22 @@ func parseBillSearchAmount(search string) (int64, bool) {
 	if at := strings.LastIndexAny(number, ".,"); at >= 0 && len(number)-at <= 3 {
 		whole, decimals = number[:at], number[at+1:]
 		if decimals == "" {
-			return 0, false
+			return 0, 0, false
 		}
 	}
 	groups := strings.FieldsFunc(whole, func(r rune) bool { return r == '.' || r == ',' })
 	for i, group := range groups {
 		if i > 0 && len(group) != 3 {
-			return 0, false
+			return 0, 0, false
 		}
 	}
 	cents, err := strconv.ParseUint(strings.Join(groups, "")+(decimals + "00")[:2], 10, 62)
 	if err != nil || len(groups) == 0 {
-		return 0, false
+		return 0, 0, false
 	}
-	return int64(cents), true
+	from = int64(cents)
+	if decimals == "" {
+		return from, from + 99, true
+	}
+	return from, from, true
 }

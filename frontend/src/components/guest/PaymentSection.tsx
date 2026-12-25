@@ -649,7 +649,7 @@ export default function PaymentSection({
 
   return (
     <>
-      <div className="space-y-5 rounded-2xl border border-warm-200 bg-white p-5 sm:p-6">
+      <div className="space-y-5 rounded-2xl border border-warm-200 bg-white p-4 min-[400px]:p-5 sm:p-6">
         {/* Payment Methods */}
         <div>
           <h3 className="mb-3 text-label uppercase text-ink-500" id="guest-payment-methods-label">

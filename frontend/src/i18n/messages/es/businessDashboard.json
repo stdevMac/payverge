@@ -112,6 +112,18 @@
       "help": {
         "label": "Pedir ayuda",
         "description": "Contacta con soporte o lee la guía"
+      },
+      "connectPayments": {
+        "label": "Conectar pagos con tarjeta",
+        "description": "Mercado Pago, Stripe o PayPal, en Pagos y apps"
+      },
+      "payroll": {
+        "label": "Pagar los sueldos",
+        "description": "Contabilidad, Nómina"
+      },
+      "allergens": {
+        "label": "Alérgenos y dietas",
+        "description": "Abre un plato en el menú"
       }
     }
   },
@@ -168,7 +180,7 @@
     "amount": "Importe",
     "reason": "Motivo",
     "note": "Nota",
-    "closeSession": "Cerrar sesión",
+    "closeSession": "Cerrar caja",
     "countedCash": "Efectivo contado",
     "cashCountInput": "Conteo de caja",
     "closingNote": "Nota de cierre",
@@ -189,8 +201,7 @@
     "emptyMovementsSubtitle": "Los ingresos, retiros, ventas y reembolsos en efectivo aparecerán aquí.",
     "closeResult": "Resultado del cierre",
     "closeActions": {
-      "viewInAccounting": "Ver en Contabilidad",
-      "recordVariance": "Registrar ajuste de diferencia"
+      "viewInAccounting": "Ver en Contabilidad"
     },
     "movements": "Movimientos",
     "type": "Tipo",
@@ -520,9 +531,12 @@
       "approve": "Aprobar",
       "decline": "Rechazar",
       "approved": "Reservación aprobada — se envió el correo de confirmación.",
+      "approvedNoEmail": "Reserva aprobada. No se envió ningún correo; hay que avisar al huésped.",
       "declined": "Solicitud rechazada — se notificó al huésped.",
+      "declinedNoEmail": "Solicitud rechazada. No se envió ningún correo; hay que avisar al huésped.",
       "confirmDecline": "Rechazar solicitud",
       "declineReasonLabel": "Motivo (opcional, se incluye en el correo al huésped)",
+      "declineReasonLabelNoEmail": "Motivo (opcional)",
       "viewTables": "Ver mesas",
       "history": {
         "line": "{noShows} ausencias previas · {visits} visitas"
@@ -1521,7 +1535,9 @@
       },
       "trend": {
         "title": "Tendencia diaria",
-        "loadError": "La tendencia diaria no cargó."
+        "loadError": "La tendencia diaria no cargó.",
+        "fullDays": "Solo días completos, hasta ayer.",
+        "empty": "Sin ventas en los días anteriores a hoy. Las de hoy se suman a este gráfico mañana."
       },
       "exportFailed": "No se pudieron exportar los datos de ventas. Prueba un período más corto."
     },
@@ -1545,7 +1561,8 @@
       },
       "loading": "Cargando…",
       "error": "Error",
-      "retry": "Intentar de nuevo"
+      "retry": "Intentar de nuevo",
+      "noTipsYet": "Aún no hay propinas hoy"
     },
     "liveBills": {
       "title": "Cuentas en Vivo",
@@ -1771,7 +1788,9 @@
       },
       "trend": {
         "title": "Tendencia diaria de propinas",
-        "loadError": "La tendencia diaria no cargó."
+        "loadError": "La tendencia diaria no cargó.",
+        "fullDays": "Solo días completos, hasta ayer.",
+        "empty": "Sin propinas en los días anteriores a hoy. Las de hoy se suman a este gráfico mañana."
       },
       "topTippers": {
         "title": "Mejores Propineros",
@@ -2962,7 +2981,7 @@
         "retry": "Reintentar",
         "fillAllFields": "Por favor completa todos los campos",
         "sendInvitation": "Error al enviar invitación",
-        "removeStaff": "Error al remover miembro del personal",
+        "removeStaff": "No se pudo quitar a la persona del equipo",
         "resendInvitation": "Error al reenviar invitación",
         "updateRole": "Error al actualizar rol del personal",
         "nameRequired": "El nombre del miembro del personal es requerido",
@@ -2973,12 +2992,12 @@
       "success": {
         "invitationSent": "¡Invitación de personal enviada exitosamente!",
         "invitationSentBody": "{email} recibirá un enlace para crear su cuenta — expira en 7 días.",
-        "staffRemoved": "Miembro del personal removido exitosamente",
+        "staffRemoved": "La persona ya no está en el equipo",
         "invitationResent": "Invitación enviada de nuevo",
         "roleUpdated": "¡Rol del personal actualizado exitosamente!",
         "invitationRevoked": "Invitación revocada"
       },
-      "confirmRemove": "¿Estás seguro de que quieres remover a {name} de tu personal?",
+      "confirmRemove": "¿Quieres quitar a {name} de tu personal?",
       "confirmResend": "{name} tendrá un enlace nuevo que funciona 7 días.",
       "buttons": {
         "inviteStaff": "Invitar a alguien",
@@ -2986,12 +3005,12 @@
         "cancel": "Cancelar",
         "updateRole": "Actualizar Rol",
         "clearSearch": "Limpiar Búsqueda",
-        "removeStaff": "Remover Personal"
+        "removeStaff": "Quitar del equipo"
       },
       "removeModal": {
         "title": "¿Quitar acceso del personal?",
         "subtitle": "Se revoca el acceso; puedes invitar de nuevo después",
-        "description": "Esto remueve en forma suave al miembro del personal de este negocio: pierde acceso de inmediato, pero sus datos e historial se conservan. Puedes invitarlo de nuevo más tarde."
+        "description": "Pierde el acceso a este negocio de inmediato. Sus turnos, cuentas e historial se conservan. Puedes invitarlo de nuevo más tarde."
       },
       "resendModal": {
         "title": "¿Renovar esta invitación?",
@@ -3514,7 +3533,8 @@
         "success": "{name} marcado como agotado",
         "restoreSuccess": "{name} vuelve a estar en el menú",
         "error": "No se pudo marcar el plato como agotado: {message}"
-      }
+      },
+      "askManagerToCancel": "Pide a un gerente que cancele este pedido."
     },
     "tableManager": {
       "title": "Mesas",

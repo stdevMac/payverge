@@ -57,7 +57,8 @@
     "approvalBody": "Tus archivos están listos. Enviá la publicación al dueño para que la revise; cuando la apruebe vas a poder registrarla como publicada desde la Biblioteca."
   },
   "brand": {
-    "logoLoadFailed": "No se pudo cargar tu logo, así que no va a aparecer en esta publicación. Revisá la URL del logo en los ajustes de diseño del negocio."
+    "logoLoadFailed": "No se pudo cargar tu logo, así que no va a aparecer en esta publicación. Revisá la URL del logo en los ajustes de diseño del negocio.",
+    "logoMissing": "No hay logo del negocio: las publicaciones se exportarán sin marca de agua. Agregalo en los ajustes de diseño."
   },
   "destinations": {
     "subtitle": "Elegí un destino para obtener el recorte, la longitud del texto y el paquete de exportación correctos. Siempre publicás a mano: no se programa nada.",
@@ -117,7 +118,8 @@
         "instructions": "Instrucciones de imprenta — vinilo de vidriera (cuadrado)\n=========================================================\n\nArchivo: PNG de alta resolución (2× el cuadrado social = 2160 × 2160 px).\nPedí a la imprenta el tamaño del cristal; lo habitual son 20–40 cm de lado.\nSi el vinilo es transparente, solicitá base blanca.\n\nProporción: 1:1. No estires; recortá o dejá bandas solo si el panel no es cuadrado.\nColor: PNG sRGB. Pedí conversión CMYK en la imprenta si hace falta.\n\nNo es un ticket térmico.\nAplicá el vinilo cuando quieras — Payverge no fija un horario de publicación.\n"
       },
       "table_tent_5x7": {
-        "hint": "HTML a 300 dpi con sangrado y marcas de corte. Imprimí o guardá como PDF desde el navegador."
+        "hint": "HTML a 300 dpi con sangrado y marcas de corte. Imprimí o guardá como PDF desde el navegador.",
+        "instructions": "Instrucciones de imprenta — display de mesa (5 × 7 in)\n=====================================================\n\nArchivo: HTML con tamaño @page, sangrado y marcas de corte.\nAbrilo en Chrome/Safari/Edge e Imprimir → Guardar como PDF,\no envía el HTML/PDF a la imprenta.\n\nTamaño de corte: 127 mm × 177.8 mm (5 × 7 in).\nSangrado: 3.175 mm (1/8 in) en cada lado.\nMarcas de corte: fuera del sangrado; no recortes el arte vivo.\nResolución: 300 dpi.\n\nNo es un ticket térmico. El branding de cocina/POS es otro flujo.\nColoca el display cuando quieras — Payverge no fija un horario de publicación.\n"
       }
     }
   },
@@ -234,7 +236,8 @@
       "preview": "Vista previa"
     },
     "previewBrokenHint": "La vista previa falló — la foto puede estar bloqueada o dañada. Reintentá arriba, regenerá con IA o limpiá tu propia foto.",
-    "previewBrokenNoGenerate": "Reintentá la vista previa o elegí otra foto de la galería o subiendo una."
+    "previewBrokenNoGenerate": "Reintentá la vista previa o elegí otra foto de la galería o subiendo una.",
+    "cleanupHint": "Mejorá la luz y limpiá el fondo de tu propia foto. Sigue siendo tu plato."
   },
   "discard": {
     "body": "Tenés cambios que se van a perder si cerrás esta publicación."
@@ -271,7 +274,12 @@
   "automation": {
     "button": "Ajustes creativos",
     "subtitle": "Elegí qué ideas crea Payverge para vos.",
-    "saveError": "No se pudieron guardar los ajustes. Intentá de nuevo."
+    "saveError": "No se pudieron guardar los ajustes. Intentá de nuevo.",
+    "masterHint": "Desactivalas para dejar de generar nuevas ideas de post.",
+    "descriptions": {
+      "featured_dish": "Destacá tus platos más rentables y más vendidos.",
+      "offer": "Mostrá tus ofertas activas a los clientes mientras duren."
+    }
   },
   "settings": {
     "title": "Ajustes creativos",
@@ -414,5 +422,8 @@
   },
   "handoff": {
     "approveSuccess": "Aprobado — publicá cuando quieras."
+  },
+  "guestLink": {
+    "copySuccess": "Enlace de invitado copiado — compartilo o usalo en materiales impresos."
   }
 }

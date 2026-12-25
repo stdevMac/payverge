@@ -76,7 +76,9 @@
     },
     "reviewProviders": {
       "configureInPlugins": "Terminá la configuración en Pagos y apps → Trustpilot."
-    }
+    },
+    "publishedDescriptionWithUrl": "Tu página pública está en vivo en /b/{slug}. Gestioná el contenido, horarios y reseñas que ven los clientes.",
+    "showSpecialFeaturesDescription": "Destacá comodidades como WiFi, estacionamiento, opciones de pago, etc."
   },
   "payment": {
     "walletNotConnectedDescription": "Conectá tu billetera primero y volvé a intentarlo.",
@@ -120,6 +122,11 @@
         "label": "Este navegador",
         "helper": "La preferencia se guarda para este negocio, pero el sistema/navegador también debe permitir notificaciones en esta máquina."
       }
+    },
+    "pushDescription": "Recibí alertas incluso cuando el panel está cerrado",
+    "operationalTypeDescriptions": {
+      "service_call": "Avisa al personal de sala cuando un cliente toca Llamar al mozo desde su mesa. Se repite hasta que se atienda.",
+      "order_ready_to_serve": "Avisa a quien tomó el pedido que la comida está lista, en sus notificaciones y en los teléfonos que las permiten. Los pedidos de los clientes se avisan a los mozos."
     }
   },
   "loyalty": {

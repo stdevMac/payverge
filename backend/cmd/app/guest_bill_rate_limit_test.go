@@ -127,7 +127,7 @@ func worstMinuteOfOneGuest(code string) []string {
 // TestGuestRateLimit_RealisticDiningSweepReachesBill replays issue #814: a
 // normal guest click sweep (table home, menu cards, status/event refreshes)
 // followed by viewing and creating the bill must NOT trip the guest read
-// limiter. The sweep models the worst single minute of a party of four at one
+// limiter. The sweep models the worst single minute of a party of ten at one
 // table — venue Wi-Fi NATs every phone at the venue behind ONE public IP, so
 // the per-IP budget is shared by the whole party:
 //
@@ -138,13 +138,13 @@ func worstMinuteOfOneGuest(code string) []string {
 //	  4 SSE /events reconnects (proxy idle timeouts)                    =  4
 //	  4 bill recovery polls (useGuestBillSync RECOVERY_POLL_MS=15s)     =  4
 //	  4 service-call status checks                                      =  4
-//	  -> 52 reads; x4 guests on the shared NAT IP = 208 reads/minute
+//	  -> 52 reads; x10 guests on the shared NAT IP = 520 reads/minute
 //
 // then the paying guest loads the bill page (3 reads) and creates the bill
 // (1 write). Every request must clear both the route limiter and the global
 // production limiter without a single 429.
 //
-// Scope of the guarantee: this covers the party-of-four sweep above (~212
+// Scope of the guarantee: this covers the party-of-ten sweep above (~524
 // requests/minute). A larger party reaches its table's read budget first, not
 // the global limiter (middleware.GlobalRequestsPerMinute).
 func TestGuestRateLimit_RealisticDiningSweepReachesBill(t *testing.T) {
@@ -156,7 +156,7 @@ func TestGuestRateLimit_RealisticDiningSweepReachesBill(t *testing.T) {
 	perGuestReads := func() []string { return worstMinuteOfOneGuest(code) }
 
 	limited := []string{}
-	for guest := 0; guest < 4; guest++ {
+	for guest := 0; guest < 10; guest++ {
 		for _, path := range perGuestReads() {
 			if status := guestSweepRequest(t, r, http.MethodGet, path, venueNATIP); status == http.StatusTooManyRequests {
 				limited = append(limited, fmt.Sprintf("guest %d GET %s", guest, path))
@@ -164,8 +164,8 @@ func TestGuestRateLimit_RealisticDiningSweepReachesBill(t *testing.T) {
 		}
 	}
 	require.Emptyf(t, limited,
-		"a realistic dining sweep (4 guests behind one venue NAT IP, %d reads) must not be rate limited; got %d x 429 (first: %v). Guest read budget is middleware.GuestTableReadRequestsPerMinute=%d",
-		4*52, len(limited), limited, middleware.GuestTableReadRequestsPerMinute)
+		"a realistic dining sweep (10 guests behind one venue NAT IP, %d reads) must not be rate limited; got %d x 429 (first: %v). Guest read budget is middleware.GuestTableReadRequestsPerMinute=%d",
+		10*52, len(limited), limited, middleware.GuestTableReadRequestsPerMinute)
 
 	// The paying guest now opens the bill page and creates/pays the bill —
 	// the exact flow issue #814 saw blocked by 429 "we're a bit busy".
@@ -231,7 +231,8 @@ func TestGuestRateLimit_SeveralTablesShareOneAddress(t *testing.T) {
 	}
 }
 
-// One phone stuck in a reload loop uses up its own table's budget only.
+// One phone stuck in a reload loop uses up its own table's budget and leaves the
+// rest of the ceiling per address to the other tables.
 func TestGuestRateLimit_OneBusyTableLeavesTheOthersAlone(t *testing.T) {
 	r := newGuestLimiterMirrorRouter(t)
 	const venue = "203.0.113.9"
@@ -240,7 +241,9 @@ func TestGuestRateLimit_OneBusyTableLeavesTheOthersAlone(t *testing.T) {
 		last = guestSweepRequest(t, r, http.MethodGet, "/api/v1/guest/table/T1/bill", venue)
 	}
 	require.Equal(t, http.StatusTooManyRequests, last)
-	for i := 0; i < middleware.GuestTableReadRequestsPerMinute; i++ {
+	left := middleware.GuestReadCeiling(middleware.GlobalRequestsPerMinute, middleware.GuestTableReadRequestsPerMinute) - middleware.GuestTableReadRequestsPerMinute
+	require.GreaterOrEqual(t, left, 300)
+	for i := 0; i < left; i++ {
 		require.Equal(t, http.StatusOK, guestSweepRequest(t, r, http.MethodGet, "/api/v1/guest/table/T2/bill", venue), "read %d of the next table", i+1)
 	}
 }

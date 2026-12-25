@@ -479,6 +479,8 @@
       "orderAfterCheckout": "Sie bestätigen alles beim Bezahlen — noch ist nichts bestellt.",
       "hoursToday": "Lieferzeiten: {start}–{end}",
       "outsideHoursNotice": "Die Lieferung ist gerade geschlossen — sie öffnet um {time}.",
+      "closedToday": "Heute wird nicht geliefert.",
+      "closedSubtitle": "Sie können trotzdem die Speisekarte ansehen und Ihre Adresse prüfen.",
       "freeAboveAmount": "Gratis ab {amount}.",
       "minimumOrderAmount": "Mindestbestellwert {amount}."
     },
@@ -1294,6 +1296,7 @@
     "yourOrder": "Ihre Bestellung",
     "orderErrorBillClosed": "Ihre Bestellung wurde nicht aufgegeben — diese Rechnung ist nicht mehr offen. Bitte wenden Sie sich an das Personal.",
     "orderErrorPaymentInProgress": "Ihre Bestellung wurde nicht aufgegeben — diese Rechnung wird gerade bezahlt. Versuchen Sie es in ein paar Minuten erneut oder wenden Sie sich an das Personal.",
+    "orderErrorPriceChanged": "Der Preis ist gestiegen, daher wurde Ihre Bestellung nicht aufgegeben. Prüfen Sie die neue Summe und bestellen Sie erneut.",
     "orderErrorItemUnavailable": "{name} ist nicht mehr verfügbar. Entfernen Sie es aus Ihrem Warenkorb und versuchen Sie es erneut.",
     "orderErrorItemUnavailableGeneric": "Ein Artikel in Ihrem Warenkorb ist nicht mehr verfügbar. Bitte überprüfen Sie Ihren Warenkorb und versuchen Sie es erneut.",
     "orderErrorOptionNotFound": "Eine der ausgewählten Optionen ist nicht mehr verfügbar. Bitte entfernen Sie sie und versuchen Sie es erneut.",
@@ -1335,6 +1338,7 @@
     "loadingMenu": "Menü wird geladen…",
     "businessClosed": "Das Restaurant ist derzeit geschlossen",
     "businessClosedDescription": "Sie können die Speisekarte weiterhin ansehen und eine offene Rechnung bezahlen.",
+    "cartNotOrdered": "Nicht bestellt: {names}. Die Rechnung wurde vor dem Absenden geschlossen.",
     "fiscalReceipt": {
       "title": "Ihre Steuerrechnung",
       "type": "Dokument",
@@ -1575,6 +1579,7 @@
     "thankYouMessage": "Vielen Dank, dass Sie sich für {businessName} entschieden haben",
     "tip": "Trinkgeld",
     "totalPaid": "Gesamt bezahlt",
+    "afterRefund": "Nach Erstattung",
     "transactionId": "Transaktions-ID",
     "emailMyReceipt": "Diese Quittung per E-Mail senden",
     "emailPlaceholder": "you@example.com",

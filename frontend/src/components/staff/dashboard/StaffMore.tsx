@@ -237,11 +237,12 @@ export default function StaffMore({
 
   if (section !== "menu") {
     return (
-      <div className="space-y-4">
+      <div className="group/section space-y-4">
         <button
           type="button"
           onClick={() => setSection("menu")}
-          className="inline-flex items-center gap-1 text-sm font-medium text-brand transition hover:text-brand-800"
+          // An open checklist has its own way back; two in a row look the same.
+          className="inline-flex items-center gap-1 text-sm font-medium text-brand transition hover:text-brand-800 group-has-[[data-inner-back]]/section:hidden"
         >
           <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           {labels.back}

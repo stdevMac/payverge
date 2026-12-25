@@ -64,6 +64,8 @@ interface BusinessSettingsProps {
   businessId: number;
   /** Tells the dashboard that ordering was turned on or off here. */
   onKitchenStatusChange?: (enabled: boolean) => void;
+  /** The venue changed, so the rest of the dashboard is out of date. */
+  onSaved?: () => void;
 }
 
 interface BusinessProfile {
@@ -115,6 +117,7 @@ const NotificationPreferencesTab = dynamic(
 export default function BusinessSettings({
   businessId,
   onKitchenStatusChange,
+  onSaved,
 }: BusinessSettingsProps) {
   const { locale: currentLocale } = useSimpleLocale();
   const { isStaffUser } = useAuth();
@@ -423,6 +426,7 @@ export default function BusinessSettings({
         }
       }
       setSavedProfile(nextSaved);
+      onSaved?.();
       markClean(nextSaved);
 
       const skipped = updated?.skipped_fields;
@@ -680,6 +684,7 @@ export default function BusinessSettings({
                   ref={currencyRef}
                   businessId={businessId}
                   onDirtyChange={setLocalizationDirty}
+                  onSaved={onSaved}
                 />
               </div>
             ))}

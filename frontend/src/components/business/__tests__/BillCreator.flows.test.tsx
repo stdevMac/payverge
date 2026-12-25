@@ -1111,3 +1111,65 @@ describe("tables that have a bill, or look taken", () => {
     expect(cooking).toHaveTextContent("billCreator.form.tableInKitchen");
   });
 });
+
+describe("counters that have a bill", () => {
+  const openForm = async () => {
+    primeHappyLoad([]);
+    mockGetAvailableCounters.mockResolvedValue({
+      counters: [{ id: 5, counter_number: 2, name: "Window" }],
+      busy_counters: [
+        { id: 4, counter_number: 1, name: "Bar", active_bill_id: 73 },
+      ],
+    });
+    render(
+      <BillCreator
+        isOpen
+        onClose={jest.fn()}
+        businessId={1}
+        onBillCreated={jest.fn()}
+      />,
+    );
+    return screen.findByRole("button", {
+      name: /billCreator\.form\.selectCounter/,
+    });
+  };
+
+  it("lists a busy counter with a hint and adds the order to its bill", async () => {
+    mockCreateOrder.mockResolvedValue({});
+    fireEvent.click(await openForm());
+    const busy = await screen.findByRole("option", { name: /Bar/ });
+    expect(busy).toHaveTextContent("billCreator.form.tableHasBill");
+    expect(
+      screen.getByRole("option", { name: "Window" }),
+    ).not.toHaveTextContent("billCreator.form.tableHasBill");
+    fireEvent.click(busy);
+    fireEvent.click(screen.getByText("Burger"));
+    const send = await screen.findByRole("button", {
+      name: /billCreator\.buttons\.sendToKitchen/,
+    });
+    await waitFor(() => expect(send).toBeEnabled());
+    fireEvent.click(send);
+    await screen.findByTestId("bill-creator-success");
+    expect(mockCreateBill).not.toHaveBeenCalled();
+    expect(mockCreateOrder.mock.calls[0][1]).toMatchObject({
+      bill_id: 73,
+      items_on_bill: false,
+    });
+  });
+
+  it("lets staff change from a table to a counter and back", async () => {
+    const counter = await openForm();
+    const table = screen.getByRole("button", {
+      name: /billCreator\.form\.selectTable/,
+    });
+    fireEvent.click(counter);
+    fireEvent.click(await screen.findByRole("option", { name: "Window" }));
+    await waitFor(() => expect(counter).toHaveTextContent("Window"));
+    expect(table).toBeEnabled();
+    fireEvent.click(table);
+    fireEvent.click(await screen.findByRole("option", { name: "T8" }));
+    await waitFor(() => expect(table).toHaveTextContent("T8"));
+    expect(counter).toBeEnabled();
+    expect(counter).not.toHaveTextContent("Window");
+  });
+});

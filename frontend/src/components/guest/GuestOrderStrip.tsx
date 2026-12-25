@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, X } from "lucide-react";
 import { useGuestTranslation } from "@/i18n/GuestTranslationProvider";
+import { isolateBidi } from "@/utils/guestCurrencyFormatter";
 import { guestCancelReason } from "./orderCancelReason";
 import type { GuestOrderDish, GuestOrderRow } from "./useGuestOrderStatus";
 
@@ -50,9 +51,10 @@ export default function GuestOrderStrip({
       : t(STEPS[row.status]?.labelKey ?? STEPS.pending.labelKey);
   const dishes = (list: GuestOrderDish[]) =>
     list
-      .map(
-        (dish) =>
-          `${dish.quantity} × ${dishNames?.get(dish.menuItemId)?.name || dish.name}`,
+      .map((dish) =>
+          isolateBidi(
+            `${dish.quantity} × ${dishNames?.get(dish.menuItemId)?.name || dish.name}`,
+          ),
       )
       .join(", ");
 

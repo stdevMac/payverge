@@ -35,6 +35,7 @@ import { SplittingAPI } from "@/api/splitting";
 import { ORDER_CANCELLED_TOAST_ID } from "@/components/guest/guestPaymentToast";
 import { resolveBillItemTranslatedName } from "@/components/guest/billItemTranslation";
 import { BillItemOptions } from "./BillItemOptions";
+import { isMissingChoiceNote } from "@/utils/kitchenTicketCopy";
 import { guestCancelReason } from "./orderCancelReason";
 import { useGuestTranslation } from "../../i18n/GuestTranslationProvider";
 import CurrencyConverter, { CurrencyPrice } from "../common/CurrencyConverter";
@@ -795,7 +796,9 @@ const GuestBill: React.FC<GuestBillProps> = ({
                 {t(cancelledOrderLabelKey(order))}
               </p>
               <ul className="space-y-1">
-                {parseOrderItems(order.items).map(
+                {parseOrderItems(order.items)
+                  .filter((item) => item.item_type !== "discount")
+                  .map(
                   (item: OrderItem, itemIndex: number) => (
                     <li
                       key={`${order.id}-${itemIndex}`}
@@ -874,7 +877,10 @@ const GuestBill: React.FC<GuestBillProps> = ({
                   <li key={order.id} className="px-4 py-3">
                     <OrderStatusTimeline status={order.status} t={t} />
                     <ul className="mt-2 space-y-1">
-                      {parseOrderItems(order.items).map(
+                      {parseOrderItems(order.items)
+                        // Offers are on the bill below; the kitchen cooks none.
+                        .filter((item) => item.item_type !== "discount")
+                        .map(
                         (item: OrderItem, itemIndex: number) => (
                           <li
                             key={`${order.id}-${itemIndex}`}
@@ -897,7 +903,8 @@ const GuestBill: React.FC<GuestBillProps> = ({
                                 displayCurrency={displayCurrency}
                                 locale={moneyLocale}
                               />
-                              {item.special_requests && (
+                              {item.special_requests &&
+                                !isMissingChoiceNote(item.special_requests) && (
                                 <p className="mt-0.5 text-xs text-ink-500">
                                   {t("bill.specialRequests")}:{" "}
                                   {item.special_requests}
@@ -1014,11 +1021,17 @@ const GuestBill: React.FC<GuestBillProps> = ({
                       return (
                       <li
                         key={child.id || `${index}-child-${childIndex}`}
-                        className="flex justify-between text-xs text-ink-600"
+                        className="flex justify-between gap-3 text-xs text-ink-600"
                       >
-                        <span>
+                        <div className="min-w-0">
                           {child.quantity || 1} × {getTranslatedItemName(child)}
-                        </span>
+                          <BillItemOptions
+                            options={child.options}
+                            defaultCurrency={defaultCurrency}
+                            displayCurrency={displayCurrency}
+                            locale={moneyLocale}
+                          />
+                        </div>
                         <span className="font-mono tabular-nums text-ink-500">
                           {included ? (
                             t("bill.includedInBundle")

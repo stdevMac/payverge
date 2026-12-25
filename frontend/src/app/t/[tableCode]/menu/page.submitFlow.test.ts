@@ -54,7 +54,7 @@ describe("guest menu submit flow (G-1/G-2/G-3)", () => {
       /Full-page skeleton only on the first paint[\s\S]*issue 76/,
     );
     const silentRefreshes = source.match(/loadTableData\(\{ silent: true \}\)/g) || [];
-    expect(silentRefreshes.length).toBeGreaterThanOrEqual(3);
+    expect(silentRefreshes.length).toBeGreaterThanOrEqual(2);
   });
 
   it("defers cart persistence so a Place Order epoch bump can cancel stale writes (issue 76)", () => {

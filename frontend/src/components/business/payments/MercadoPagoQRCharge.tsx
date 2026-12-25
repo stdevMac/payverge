@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Button,
   Chip,
@@ -141,11 +147,22 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
     );
   }, [enabledQuery.data]);
 
-  // Prefill amount when the modal opens (form reset only if not mid-poll).
+  // Prefill amount when the modal opens (form reset only if not mid-poll). Later
+  // it follows the balance until staff type an amount of their own.
+  const prefilledRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      prefilledRef.current = null;
+      return;
+    }
     if (phase === "polling") return;
-    setAmount(remaining > 0 ? amountForInput(remaining, currency, locale) : "");
+    const balance =
+      remaining > 0 ? amountForInput(remaining, currency, locale) : "";
+    const before = phase === "done" ? null : prefilledRef.current;
+    prefilledRef.current = balance;
+    setAmount((typed) =>
+      before === null || typed === before ? balance : typed,
+    );
     if (phase === "form") {
       setOrderId(null);
       setQrPngBase64(null);

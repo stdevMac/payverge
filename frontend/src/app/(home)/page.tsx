@@ -54,6 +54,8 @@ export async function generateMetadata({
   return {
     title,
     description: copy.lede,
+    // A list of venues for guests; the root manifest starts the operator app.
+    manifest: null,
     alternates: { canonical },
     // The directory's own social card: the instance name and the directory
     // lede, never the root layout's defaults.

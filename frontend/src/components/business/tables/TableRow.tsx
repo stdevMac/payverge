@@ -351,7 +351,7 @@ export default function TableRow({
         {seatedLabel}
       </td>
       <td
-        className="px-3 py-3 min-w-[9rem] whitespace-nowrap"
+        className="px-3 py-3 min-w-[7rem]"
         data-testid="table-current-bill"
       >
         {/* #794: occupied rows are never dead ends. An open check links to
@@ -366,7 +366,7 @@ export default function TableRow({
               tString("openBillAria").replace("{name}", table.name),
             )}
             title={tString("openBillTitle")}
-            className="text-ink-700 tabular-nums whitespace-nowrap underline decoration-warm-300 underline-offset-2 hover:text-brand hover:decoration-brand transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-sm"
+            className="text-ink-700 tabular-nums underline decoration-warm-300 underline-offset-2 hover:text-brand hover:decoration-brand transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-sm"
           >
             {billText}
           </Link>

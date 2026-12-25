@@ -209,9 +209,10 @@ type billListResponseBill struct {
 	CounterID  *uint `json:"counter_id"`
 	// TableName carries the joined tables.name from the BillListRow projection.
 	// Dropping it here regresses list UIs to the raw-ID fallback ("Table 237").
-	TableName  string `json:"table_name,omitempty"`
-	BillNumber string `json:"bill_number"`
-	Notes      string `json:"notes"`
+	TableName   string `json:"table_name,omitempty"`
+	CounterName string `json:"counter_name,omitempty"`
+	BillNumber  string `json:"bill_number"`
+	Notes       string `json:"notes"`
 	// Items is the legacy JSON snapshot as a line array (never a string; #771).
 	// Omitted when empty/"[]" so list polls do not invent blank carts beside
 	// item_count (FIND-057). Non-empty snapshots still ship for pre-bill_items
@@ -263,6 +264,7 @@ func newBillListResponseBill(row database.BillListRow, currency string) billList
 		TableID:              row.TableID,
 		CounterID:            row.CounterID,
 		TableName:            row.TableName,
+		CounterName:          row.CounterName,
 		BillNumber:           row.BillNumber,
 		Notes:                row.Notes,
 		Items:                database.JSONItemsArrayWire(billListItemsSnapshot(row.Items)),
@@ -1551,6 +1553,7 @@ func CreateBill(c *gin.Context) {
 		log.Printf("bill.created snapshot hydrate failed: bill_id=%d error=%v", bill.ID, err)
 		bill.Items = ""
 	}
+	database.LabelBillCounters(database.GetDB(), bill)
 	events.GetHub().PublishJSON(uint(businessID), "bill.created", bill)
 	_ = events.NotifyTableBillChangedByBillID(database.GetDB(), bill.ID)
 	if err := operational_alerts.NewService(database.GetDB()).CreateBillNewAlert(c.Request.Context(), *bill); err != nil {
@@ -1708,13 +1711,23 @@ func GetBill(c *gin.Context) {
 		// The bill matters more than who is named in its history.
 		log.Printf("bill history: naming actors of bill %d: %v", bill.ID, err)
 	}
+	database.LabelBillCounters(database.GetDB(), bill)
 
-	c.JSON(http.StatusOK, gin.H{
+	response := gin.H{
 		"bill":          bill,
 		"items":         items,
 		"history":       history,
 		"history_total": historyTotal,
-	})
+	}
+	deliveryFee, driverTip, err := database.BillDeliveryChargeLines(database.GetDB(), bill)
+	if err != nil {
+		log.Printf("delivery charges of bill %d: %v", bill.ID, err)
+	}
+	if deliveryFee > 0 || driverTip > 0 {
+		response["delivery_fee"] = float64(deliveryFee) / 100
+		response["driver_tip"] = float64(driverTip) / 100
+	}
+	c.JSON(http.StatusOK, response)
 }
 
 // copyBillItemsWrite keeps the preloaded relations of a response bill and takes

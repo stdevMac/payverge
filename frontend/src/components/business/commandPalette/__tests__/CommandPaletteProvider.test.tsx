@@ -5,6 +5,7 @@ import {
   resetInstanceCacheForTests,
   setInstanceForTests,
 } from "@/hooks/useInstance";
+import { getTablesWithStatus } from "@/api/business";
 import { parseInstanceInfo } from "@/lib/instance/instanceInfo";
 
 // Operator-tier translation provider: echo the leaf key so assertions are stable.
@@ -118,6 +119,23 @@ describe("CommandPaletteProvider", () => {
       expect(setActiveTab).toHaveBeenCalledWith("cash-register"),
     );
     expect(setSidebarOpen).toHaveBeenCalledWith(false);
+  });
+
+  it("opens a table in the list, also when Spaces was the last view", async () => {
+    (getTablesWithStatus as jest.Mock).mockResolvedValue({
+      tables: [{ table: { id: 3, name: "Terrace", table_code: "T-3" } }],
+    });
+    const { setActiveTab } = renderProvider();
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    fireEvent.change(screen.getByRole("combobox"), {
+      target: { value: "Terrace" },
+    });
+    fireEvent.click(await screen.findByText("Terrace (T-3)"));
+    await waitFor(() =>
+      expect(setActiveTab).toHaveBeenCalledWith(
+        "tables?tablesView=live&tableSearch=T-3",
+      ),
+    );
   });
 
   it("Back closes the search and stays on the page", async () => {

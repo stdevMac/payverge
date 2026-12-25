@@ -89,6 +89,8 @@ import {
   btnSecondary,
   btnSecondaryNextUI,
 } from "@/components/ui/buttonStyles";
+import { useSectionAddress } from "@/lib/subTabs";
+import { useSearchFromAddress } from "@/hooks/useSearchFromAddress";
 import { afterBackToClose, useBackToClose } from "./modals/useBackToClose";
 import SpacesOverview from "./spaces/SpacesOverview";
 import type { CreateSpacePath } from "./spaces/CreateSpaceModal";
@@ -328,6 +330,7 @@ export default function TableManager({
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
+  const { isOwnAddress, writeAddress } = useSectionAddress("tables");
   const [currentLocale, setCurrentLocale] = useState(locale);
 
   useEffect(() => {
@@ -392,21 +395,18 @@ export default function TableManager({
         setSearchQuery("");
         setStatusFilter("all");
       }
-      if (typeof window === "undefined") return;
-      const params = new URLSearchParams(searchParams?.toString() ?? "");
-      params.delete("tableId");
-      if (view === "live") {
-        params.delete("tablesView");
-        params.delete("spaceId");
-      } else {
-        params.set("tablesView", "spaces");
-        params.delete("tableSearch");
-      }
-      const qs = params.toString();
-      const href = qs ? `${pathname}?${qs}` : pathname || "";
-      router.replace(href, { scroll: false });
+      writeAddress((params) => {
+        params.delete("tableId");
+        if (view === "live") {
+          params.delete("tablesView");
+          params.delete("spaceId");
+        } else {
+          params.set("tablesView", "spaces");
+          params.delete("tableSearch");
+        }
+      });
     },
-    [pathname, router, searchParams],
+    [writeAddress],
   );
 
   const handleOpenSpace = useCallback(
@@ -557,6 +557,7 @@ export default function TableManager({
       ? ""
       : (searchParams?.get("tableSearch") ?? ""),
   );
+  useSearchFromAddress("tableSearch", setSearchQuery);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 
   // Live View list|map mode. Map is only offered when a published space exists.
@@ -593,20 +594,21 @@ export default function TableManager({
   // underlying list without holding a stale row object. Seed from ?tableId=
   // so service-call "Open table" deep-links land on the right row.
   const [selectedId, setSelectedId] = useState<number | null>(() => {
-    const raw = searchParams?.get("tableId");
+    // Another section's address can name a table too (Bills does).
+    const raw = isOwnAddress ? searchParams?.get("tableId") : null;
     if (!raw) return null;
     const n = Number.parseInt(raw, 10);
     return Number.isFinite(n) && n > 0 ? n : null;
   });
 
   useEffect(() => {
-    const raw = searchParams?.get("tableId");
+    const raw = isOwnAddress ? searchParams?.get("tableId") : null;
     if (!raw) return;
     const n = Number.parseInt(raw, 10);
     if (Number.isFinite(n) && n > 0) {
       setSelectedId(n);
     }
-  }, [searchParams]);
+  }, [isOwnAddress, searchParams]);
 
   // Create modal state (Edit modal is intentionally retired; Settings tab
   // inside the drawer now owns rename / activate).
@@ -1352,7 +1354,7 @@ export default function TableManager({
                   <th className="hidden px-3 py-2 text-left w-20 whitespace-nowrap xl:table-cell">{tString("columns.covers")}</th>
                   <th className="hidden px-3 py-2 text-left w-28 whitespace-nowrap xl:table-cell">{tString("columns.server")}</th>
                   <th className="px-3 py-2 text-left w-28 whitespace-nowrap">{tString("columns.seated")}</th>
-                  <th className="px-3 py-2 text-left min-w-[9rem] whitespace-nowrap">{tString("columns.currentBill")}</th>
+                  <th className="px-3 py-2 text-left min-w-[7rem]">{tString("columns.currentBill")}</th>
                   <th className="hidden px-3 py-2 text-left w-28 whitespace-nowrap 2xl:table-cell">{tString("columns.lastSeen")}</th>
                   <th className="hidden px-3 py-2 text-left w-[9rem] whitespace-nowrap 2xl:table-cell">{tString("columns.code")}</th>
                   <th className="sticky right-0 bg-warm-50 px-3 py-2 text-right w-40 whitespace-nowrap">

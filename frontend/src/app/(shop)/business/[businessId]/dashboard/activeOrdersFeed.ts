@@ -93,8 +93,8 @@ export function withTableName<
 
 /**
  * The board after an `order.updated` event. An older backend sends the bill
- * without its table, which would show the table's database id: keep the known
- * table while the bill is still there.
+ * without its table, which would show the table's database id, or without the
+ * counter's name: keep the known place while the bill is still there.
  */
 export function applyOrderUpdate(
   orders: Record<number, Order[]>,
@@ -106,10 +106,18 @@ export function applyOrderUpdate(
 
   const { bill } = order;
   const table = known.bill?.table;
-  const next =
-    bill && !bill.table && table && bill.table_id === known.bill?.table_id
-      ? { ...order, bill: { ...bill, table } }
-      : order;
+  const counterName = known.bill?.counter_name;
+  let next = order;
+  if (bill && !bill.table && table && bill.table_id === known.bill?.table_id) {
+    next = { ...order, bill: { ...bill, table } };
+  } else if (
+    bill &&
+    counterName &&
+    !bill.counter_name &&
+    bill.counter_id === known.bill?.counter_id
+  ) {
+    next = { ...order, bill: { ...bill, counter_name: counterName } };
+  }
   return {
     ...orders,
     [order.bill_id]: existing.map((o) => (o.id === order.id ? next : o)),

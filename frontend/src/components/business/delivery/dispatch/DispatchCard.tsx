@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Clock, AlertTriangle, MapPin, Phone, Package } from "lucide-react";
 import { formatCurrency } from "@/api/currency";
 import OperationalAlertClaimStatus from "../../operational-alerts/OperationalAlertClaimStatus";
-import { getOperatorNextStatus } from "./OrderRow";
+import { canFailDelivery, getOperatorNextStatus } from "./OrderRow";
 import { DriverAssignment } from "./DriverAssignment";
 import { ClaimControls, type ClaimableOrder } from "./ClaimControls";
 import { formatBusinessTime } from "@/utils/businessTime";
@@ -35,6 +35,8 @@ export interface DispatchOrder extends ClaimableOrder {
   /** Prepay window still open (confirmed + future payment_expires_at). */
   awaiting_payment?: boolean;
   payment_expires_at?: string;
+  /** False when the server would refuse this person's cancellation. */
+  can_cancel?: boolean;
 }
 
 interface DispatchCardProps {
@@ -43,6 +45,8 @@ interface DispatchCardProps {
    *  advance settles (success OR failure). */
   onAdvance: (o: DispatchOrder) => void | Promise<void>;
   onCancel: (o: DispatchOrder) => void;
+  /** Marks an order that left the kitchen as failed. */
+  onFail?: (o: DispatchOrder) => void;
   /** Open the order detail drawer. */
   onOpenDetail?: (o: DispatchOrder) => void;
   /** Called when a driver is selected from the inline assignment control. */
@@ -72,6 +76,7 @@ export default function DispatchCard({
   order,
   onAdvance,
   onCancel,
+  onFail,
   onOpenDetail,
   onAssignDriver,
   onClaim,
@@ -309,11 +314,26 @@ export default function DispatchCard({
 
       {/* Cancel only for non-terminal orders; a delivered/cancelled/failed order
           can't be cancelled. Only one cancel rendered (hidden while assigning). */}
-      {canEdit &&
-        !showAssignPanel &&
-        !["delivered", "cancelled", "failed"].includes(order.status) && (
-          <button onClick={() => onCancel(order)} className="w-full text-sm text-rose-600">{t("card.cancel", "Cancel")}</button>
-        )}
+      {canEdit && !showAssignPanel && !isTerminal &&
+        (order.can_cancel === false ? (
+          <p className="text-center text-xs text-ink-500">
+            {t("cancel.askManager", "Ask a manager to cancel this order.")}
+          </p>
+        ) : (
+          <>
+            {onFail && canFailDelivery(order.status) && (
+              <button
+                type="button"
+                data-testid="dispatch-fail-btn"
+                onClick={() => onFail(order)}
+                className="w-full text-sm text-rose-600"
+              >
+                {t("actions.markFailed", "Mark as failed")}
+              </button>
+            )}
+            <button onClick={() => onCancel(order)} className="w-full text-sm text-rose-600">{t("card.cancel", "Cancel")}</button>
+          </>
+        ))}
     </div>
   );
 }

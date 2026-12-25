@@ -36,6 +36,14 @@ jest.mock("./ItemCustomizer", () => ({
   ),
 }));
 
+let mockStaffContext: Record<string, unknown> = {
+  isStaff: false,
+  permissions: [],
+};
+jest.mock("@/contexts/StaffPermissionsContext", () => ({
+  useStaffPermissionsContext: () => mockStaffContext,
+}));
+
 import { BillItemEditor } from "./BillItemEditor";
 import { addBillItem, type BillItem } from "../../api/bills";
 import { getMenu } from "../../api/business";
@@ -198,5 +206,35 @@ describe("BillItemEditor menu", () => {
       }),
     );
     expect(screen.getByText(/Cheese \(\$2\.00\)/)).toBeInTheDocument();
+  });
+});
+
+describe("BillItemEditor for a waiter", () => {
+  beforeEach(() => {
+    mockStaffContext = {
+      isStaff: true,
+      permissions: ["bills:items", "bills:payment"],
+    };
+  });
+  afterEach(() => {
+    mockStaffContext = { isStaff: false, permissions: [] };
+  });
+
+  it("names the manager instead of offering a removal the server refuses", async () => {
+    await renderEditor(line({ order_id: 7 }));
+    expect(screen.getByText("editItems.askManager")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "editItems.voidItem" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "editItems.decreaseQuantityAria" }),
+    ).toBeDisabled();
+  });
+
+  it("still removes a dish whose order waits for approval", async () => {
+    await renderEditor(line({ order_id: 7 }), [7]);
+    expect(
+      screen.getByRole("button", { name: "editItems.voidItem" }),
+    ).toBeInTheDocument();
   });
 });

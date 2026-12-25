@@ -21,6 +21,7 @@
     "increaseQuantityOrderedAria": "Agregá más con un pedido nuevo",
     "removalWarning": "Quitar un artículo acá actualiza la cuenta de inmediato y lo saca de su pedido, salvo que ya se haya servido. Los pedidos de delivery se gestionan en Delivery.",
     "lockedByPayment": "No se pueden quitar platos después de un pago. Primero reembolsá el pago.",
+    "lockedByPaymentStaff": "No se pueden quitar platos después de un pago. Pedile al dueño que primero reembolse el pago.",
     "manualChangesDescription": "Los cambios actualizan el total al instante y quedan en el historial de la cuenta. Para agregar más de un plato pedido, creá un pedido nuevo para que la cocina lo prepare. Bajar una cantidad solo cambia la cuenta; quitar una línea también la saca del pedido, salvo que ya se haya servido. Los pedidos de delivery no cambian acá; gestionalos en Delivery.",
     "removeItemHelper": "Quitá esta línea de la cuenta en vivo de inmediato.",
     "voidReasonPlaceholder": "Explicá por qué se anula este artículo",
@@ -29,7 +30,8 @@
     "noCurrentItemsDescription": "Agregá artículos desde el menú para seguir armando esta cuenta.",
     "menuEmptyDescription": "Probá otra búsqueda o categoría.",
     "autoDiscountsHint": "Las ofertas se aplican por pedido. Nombres idénticos con montos distintos son descuentos separados — anulá uno si no debería aplicar.",
-    "notSentToKitchen": "Los platos que agregás acá se cobran, pero la cocina no los recibe."
+    "notSentToKitchen": "Los platos que agregás acá se cobran, pero la cocina no los recibe.",
+    "askManager": "Pedile a un gerente que lo quite."
   },
   "pagination": {
     "totalBills": "{count} cuentas"
@@ -94,7 +96,9 @@
       "cashSessionRequired": "Abrí la caja para cobrar en efectivo.",
       "cashSessionLookupFailed": "No se pudo comprobar la caja. Intentá de nuevo.",
       "openDrawerFailed": "No se pudo abrir la caja. Probá la pestaña Caja registradora.",
-      "failed": "No se pudo registrar el pago. Intentá de nuevo o consultá al gerente."
+      "failed": "No se pudo registrar el pago. Intentá de nuevo o consultá al gerente.",
+      "noAnswer": "El servidor no respondió. Tocá el botón otra vez: el pago se cuenta una sola vez.",
+      "changed": "La cuenta cambió mientras tanto. Revisá el importe e intentá de nuevo."
     },
     "warnings": {
       "cashSessionRequired": "Abrí la caja para cobrar en efectivo."
@@ -113,6 +117,11 @@
       "unreadable": "Escribí el monto sin separador de miles, por ejemplo 1500.",
       "invalid": "Escribí el efectivo que hay en la caja. Usá 0 si está vacía.",
       "askManager": "Para cobrar en efectivo la caja tiene que estar abierta. Pedile a un gerente que abra la caja."
+    },
+    "subtitleReadOnly": "Pagos de clientes en espera de confirmación por mozo o gerente.",
+    "paidByOthers": {
+      "nothingLeftHint": "Acá no se registró nada: devolvé el efectivo si lo recibiste.",
+      "hint": "Otra persona registró el pago. Acá no se registró nada: devolvé el efectivo si lo recibiste."
     }
   },
   "cryptoRefund": {
@@ -170,9 +179,13 @@
   "messages": {
     "closeBillError": "No se pudo cerrar la cuenta. Intentalo de nuevo.",
     "closeBillUnpaid": "Esta cuenta todavía tiene saldo pendiente. Registrá el pago o anulá la cuenta.",
+    "closeBillUnpaidStaff": "Esta cuenta todavía tiene saldo pendiente. Registrá primero el pago.",
     "closeBillLiveKitchen": "Esta cuenta todavía tiene pedidos en cocina. Marcalos como entregados o cancelalos y después cerrá la cuenta.",
     "approveOrderError": "No se pudo aprobar el pedido. Intentalo de nuevo.",
     "loadBillsError": "No se pudieron cargar las cuentas. Intentalo de nuevo.",
     "viewBillError": "No se pudo abrir la cuenta. Intentalo de nuevo."
+  },
+  "header": {
+    "handoff": "Controlá mesas abiertas, pagos parciales y cuentas completadas desde un solo lugar."
   }
 }

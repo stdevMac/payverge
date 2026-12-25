@@ -226,6 +226,7 @@ export function ReservationDetailDrawer({
                         <SelectItem
                           key={String(table.id)}
                           value={String(table.id)}
+                          textValue={`${table.name} (${table.capacity} ${t("seats")})`}
                         >
                           {table.name} ({table.capacity} {t("seats")})
                         </SelectItem>

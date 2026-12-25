@@ -100,6 +100,10 @@ export function BusinessOverviewPanel({ business, summary, isOpen, t }: Business
         </div>
       </div>
 
+      <p className="-mt-2 mb-4 text-xs text-ink-500">
+        {t("overview.panel.fullDays")}
+      </p>
+
       {/* Revenue hero */}
       {error ? (
         <p className="py-6 text-center text-sm text-ink-500">{t("overview.panel.loadError")}</p>
@@ -109,7 +113,7 @@ export function BusinessOverviewPanel({ business, summary, isOpen, t }: Business
             points={loading ? [] : revenuePoints}
             formatValue={fmt}
             ariaLabel={t("overview.panel.trendTitle")}
-            emptyLabel={t("overview.panel.noData")}
+            emptyLabel={loading ? "…" : t("overview.panel.noData")}
             locale={locale}
           />
         </section>

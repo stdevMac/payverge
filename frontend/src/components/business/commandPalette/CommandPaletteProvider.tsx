@@ -360,7 +360,8 @@ export function CommandPaletteProvider({
             defs.push({
               id: `table:${table.id ?? table.table_code ?? name}`,
               tabKey: "tables",
-              navSpec: `tables?tableSearch=${encodeURIComponent(table.table_code || name)}`,
+              // Spaces has no search field, so the list must be the view shown.
+              navSpec: `tables?tablesView=live&tableSearch=${encodeURIComponent(table.table_code || name)}`,
               label: table.name
                 ? `${table.name}${table.table_code ? ` (${table.table_code})` : ""}`
                 : String(table.table_code),

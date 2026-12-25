@@ -139,6 +139,8 @@ export default function ManagerPinModal({
           message = err;
         }
         setError(message);
+        // The next digits are a new try, not more of the wrong PIN.
+        setPin("");
       } finally {
         setSubmitting(false);
       }
@@ -161,15 +163,22 @@ export default function ManagerPinModal({
         e.preventDefault();
         handleBackspace();
       } else if (e.key === "Enter") {
+        // A keypad key keeps the focus after a tap, and Enter must not press it
+        // again. Cancel and Confirm answer Enter themselves.
+        const button =
+          e.target instanceof Element ? e.target.closest("button") : null;
+        if (tooShort || (button && !button.closest("[data-pin-keypad]"))) return;
         e.preventDefault();
-        if (!tooShort) void handleConfirm();
+        e.stopPropagation();
+        void handleConfirm();
       } else if (e.key === "Escape") {
         e.preventDefault();
         onCancel();
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    // Capture: ahead of the button that has the focus.
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [
     handleAppend,
     handleBackspace,
@@ -228,7 +237,7 @@ export default function ManagerPinModal({
               </p>
             ) : null}
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-2" data-pin-keypad>
               {KEYS.map((key) => {
                 if (key === "clear") {
                   return (
