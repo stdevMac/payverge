@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/middleware"
 	"github.com/stdevmac/payverge/backend/internal/services"
 
 	"github.com/gin-gonic/gin"
@@ -46,6 +47,7 @@ func loadPublicGuestBillByToken(token string) (*database.Bill, []database.BillIt
 
 func respondPublicGuestTableLookupError(c *gin.Context, err error) {
 	if errors.Is(err, errPublicGuestTableNotFound) {
+		middleware.MarkUnknownGuestCode(c)
 		c.JSON(http.StatusNotFound, gin.H{"error": "Table not found"})
 		return
 	}
@@ -55,6 +57,7 @@ func respondPublicGuestTableLookupError(c *gin.Context, err error) {
 
 func respondPublicGuestBillLookupError(c *gin.Context, err error) {
 	if errors.Is(err, errPublicGuestBillNotFound) {
+		middleware.MarkUnknownGuestCode(c)
 		c.JSON(http.StatusNotFound, gin.H{"error": "Bill not found"})
 		return
 	}

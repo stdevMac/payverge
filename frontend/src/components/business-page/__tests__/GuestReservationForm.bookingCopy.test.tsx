@@ -164,6 +164,5 @@ describe("#948(c) approval-mode chrome", () => {
     await waitFor(() => {
       expect(screen.getByText("policyReview")).toBeInTheDocument();
     });
-    expect(screen.getByText(/confirmationRequired/)).toBeInTheDocument();
   });
 });

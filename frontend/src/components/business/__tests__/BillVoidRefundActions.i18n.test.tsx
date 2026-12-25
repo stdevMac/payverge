@@ -123,8 +123,18 @@ it("refunds a confirmed alternative payment by alternative_payment_id", async ()
   );
 
   fireEvent.click(await screen.findByText("Reembolsar pago"));
-  expect(await screen.findByText("Cash")).toBeInTheDocument();
+  expect(
+    await screen.findByText("billManager.recordPayment.methods.cash"),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText("billManager.voidRefund.refundModal.explanation"),
+  ).toBeInTheDocument();
 
+  // The text field is there only for another reason.
+  expect(screen.queryByRole("textbox")).toBeNull();
+  fireEvent.click(
+    screen.getByText("billManager.voidRefund.refundModal.reasons.other"),
+  );
   fireEvent.change(screen.getByRole("textbox"), {
     target: { value: "cash returned" },
   });
@@ -136,6 +146,51 @@ it("refunds a confirmed alternative payment by alternative_payment_id", async ()
       99,
       { alternative_payment_id: 7, reason: "cash returned" },
       expect.objectContaining({ idempotencyKey: expect.any(String) }),
+    ),
+  );
+});
+
+it("refunds with a one-tap reason", async () => {
+  (refundBillPayment as jest.Mock).mockClear().mockResolvedValue({ bill: {} });
+  const bill = {
+    bill: {
+      id: 99,
+      bill_number: "B-1",
+      status: "paid",
+      paid_amount: 12,
+      payments: [],
+      alternative_payments: [
+        { id: 7, amount: 12, payment_method: "cash", status: "confirmed" },
+      ],
+    },
+  } as unknown as Parameters<typeof BillVoidRefundActions>[0]["bill"];
+  render(
+    <BillVoidRefundActions
+      bill={bill}
+      onRefresh={() => {}}
+      onCloseParent={() => {}}
+      currency="USD"
+    />,
+  );
+  fireEvent.click(await screen.findByText("Reembolsar pago"));
+  const mistake = "billManager.voidRefund.refundModal.reasons.mistake";
+  const submit = () => {
+    const all = screen.getAllByRole("button", { name: "Reembolsar pago" });
+    return all[all.length - 1];
+  };
+  await screen.findByText(mistake);
+  expect(submit()).toBeDisabled();
+  fireEvent.click(screen.getByText(mistake));
+  expect(screen.getByRole("button", { name: mistake })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  fireEvent.click(submit());
+  await waitFor(() =>
+    expect(refundBillPayment).toHaveBeenCalledWith(
+      99,
+      { alternative_payment_id: 7, reason: mistake },
+      expect.anything(),
     ),
   );
 });
@@ -191,6 +246,9 @@ it("offers an interrupted card refund again and explains a refusal", async () =>
   expect(
     await screen.findByText("billManager.voidRefund.refundModal.unfinished"),
   ).toBeInTheDocument();
+  fireEvent.click(
+    screen.getByText("billManager.voidRefund.refundModal.reasons.other"),
+  );
   fireEvent.change(screen.getByRole("textbox"), {
     target: { value: "try again" },
   });
@@ -314,6 +372,9 @@ it("repeats a refund whose answer was lost with the same key", async () => {
     <BillVoidRefundActions bill={bill} onRefresh={() => {}} onCloseParent={() => {}} currency="USD" />,
   );
   fireEvent.click(await screen.findByText("Reembolsar pago"));
+  fireEvent.click(
+    screen.getByText("billManager.voidRefund.refundModal.reasons.other"),
+  );
   fireEvent.change(await screen.findByRole("textbox"), { target: { value: "wrong dish" } });
   const press = async (times: number) => {
     const buttons = screen.getAllByText("Reembolsar pago");

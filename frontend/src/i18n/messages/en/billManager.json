@@ -32,7 +32,8 @@
     "printBill": "Print bill",
     "print": "Print",
     "moreActions": "More actions",
-    "moreActionsAria": "More actions for bill {number}"
+    "moreActionsAria": "More actions for bill {number}",
+    "addDishes": "Add dishes"
   },
   "print": {
     "noPrinter": "No bill printer yet. Add one in Printers.",
@@ -78,7 +79,6 @@
       "subtitle": "Manager-approved actions on this bill.",
       "loading": "Loading…",
       "empty": "No void or refund actions yet.",
-      "noPin": "No PIN",
       "refund": "Refund",
       "void": "Void",
       "action": "Action",
@@ -98,12 +98,19 @@
       "reasonPlaceholder": "Why is this bill being voided?"
     },
     "refundModal": {
-      "explanation": "Refunds the selected payment in full. The bill total stays the same; only the payment row is reversed and the bill paid amount is decremented. External provider refunds (Stripe / on-chain) are operator-initiated and tracked separately.",
+      "explanation": "Give {amount} back to the guest. The bill stays in your history.",
       "noPayments": "No confirmed payments to refund.",
       "choosePayment": "Choose a payment",
       "inclTip": "(incl. tip {amount})",
       "unfinished": "Refund not finished",
-      "reasonPlaceholder": "Why is this payment being refunded?"
+      "reasonPlaceholder": "Why is this payment being refunded?",
+      "explanationProvider": "{amount} goes back to the guest through the payment provider. The bill stays in your history.",
+      "reasons": {
+        "soldOut": "Sold out",
+        "changedMind": "Guest changed their mind",
+        "mistake": "Mistake",
+        "other": "Other"
+      }
     }
   },
   "recordPayment": {
@@ -174,6 +181,12 @@
       "cashSessionLookupFailed": "Could not check the cash drawer. Try again.",
       "openDrawerFailed": "Could not open the cash drawer. Try the Cash Register tab.",
       "requestExpired": "This payment request expired and cannot be confirmed."
+    },
+    "heldShares": {
+      "held": "Guests are holding shares of this bill on their phones, so this amount is not free.",
+      "payingOnline": "A guest is paying a share online right now. Wait for that payment, or try again in a few minutes.",
+      "release": "Release holds and record",
+      "retry": "Try again"
     },
     "settled": {
       "title": "Payment recorded — bill settled",
@@ -331,7 +344,6 @@
     "menuSubtitle": "Search, filter, and add menu items without leaving bill context.",
     "menuResultsCount": "{count} results",
     "availableNow": "{count} available now",
-    "browseHint": "Use quick add for the common path, or choose quantity and options when needed.",
     "alreadyOnBill": "On bill: {count}",
     "hasOptions": "{count} options",
     "noDescription": "No description available.",
@@ -347,15 +359,13 @@
     "autoDiscountsHint": "Offers apply per order. Identical names with different amounts are separate discounts — void one if it should not apply.",
     "unavailable": "Unavailable",
     "summary": {
-      "lines": "Lines",
-      "units": "Units",
-      "subtotal": "Live subtotal",
-      "discounts": "Discounts"
+      "subtotal": "Live subtotal"
     },
     "quantityPinTitle": "Confirm quantity change",
     "quantityPinDescription": "Change {name} to {quantity}",
     "menuLoadFailed": "The menu could not be loaded",
-    "menuLoadFailedHint": "This may be a connection problem."
+    "menuLoadFailedHint": "This may be a connection problem.",
+    "notSentToKitchen": "Dishes added here are charged, but the kitchen does not get them."
   },
   "inventoryWarnings": {
     "outBadge": "Inventory out",
@@ -369,7 +379,8 @@
     "paid": "Paid",
     "closed": "Closed",
     "voided": "Voided",
-    "abandoned": "Abandoned"
+    "abandoned": "Abandoned",
+    "refunded": "Refunded"
   },
   "bills": {
     "awaitingConfirmation": "Awaiting confirmation",
@@ -400,8 +411,8 @@
     "newBillsAppearHere": "New bills will appear in this list."
   },
   "search": {
-    "activeBillsPlaceholder": "Search active bills...",
-    "billHistoryPlaceholder": "Search bill history..."
+    "activeBillsPlaceholder": "Search by table, bill number or amount",
+    "billHistoryPlaceholder": "Search by table, bill number or amount"
   },
   "filters": {
     "to": "to",
@@ -412,7 +423,10 @@
     "toDateAria": "To date",
     "customerFilter": "Showing one customer's bills",
     "clearCustomerFilter": "Clear customer filter",
-    "dateRange": "Dates"
+    "dateRange": "Dates",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "thisWeek": "This week"
   },
   "warnings": {
     "activeBillsCapped": "Showing the newest open bills. Narrow the date range if a check is missing."
@@ -451,7 +465,8 @@
   "pendingOrders": {
     "deliveryBadge": "Delivery",
     "awaitingPayment": "Awaiting guest payment",
-    "expired": "Expired"
+    "expired": "Expired",
+    "guestPaymentTitle": "Waiting for the guest's payment"
   },
   "orderNumber": "Order #{orderNumber}",
   "billNumber": "Bill",
@@ -516,7 +531,9 @@
       "billVoidedMerged": "Merged into another table in Live View.",
       "billAbandoned": "Bill closed unpaid",
       "billAbandonedDescription": "The bill was closed without a payment.",
-      "unknown": "Bill activity"
+      "unknown": "Bill activity",
+      "paymentRecorded": "Payment received",
+      "paymentRecordedDescription": "{method} {amount} received."
     }
   },
   "splitSummary": {

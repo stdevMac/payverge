@@ -26,6 +26,7 @@ import {
   CheckCircle,
 } from "lucide-react";
 import { guestDeliveryApi, DeliveryQuoteDto } from "@/api/delivery";
+import { countryDisplayName } from "@/lib/isoCountries";
 import { asDollars } from "@/types/money";
 import { formatGuestCurrency } from "@/utils/guestCurrencyFormatter";
 import { useGuestTranslation } from "@/i18n/GuestTranslationProvider";
@@ -131,6 +132,8 @@ export default function GuestDeliveryOrder({
       .filter(Boolean)
       .join(", ");
   }, [street, apartment, city, state, postalCode, country]);
+
+  const savedCountry = initialContext?.delivery_address?.country || defaultCountry;
 
   const canContinue = quote ? quotableReasonCodes.has(quote.reason_code) : false;
   const minimumDelta = quote
@@ -383,9 +386,19 @@ export default function GuestDeliveryOrder({
               ref={countryRef}
               id="guest-delivery-country"
               label={(t("businessPage.guestDelivery.country") as string) || "Country"}
-              value={country}
+              // The venue's country is a code; the guest reads and types a name.
+              value={
+                country === savedCountry
+                  ? countryDisplayName(country, currentLanguage)
+                  : country
+              }
               onChange={(e) => {
-                setCountry(e.target.value);
+                const typed = e.target.value;
+                setCountry(
+                  typed === countryDisplayName(savedCountry, currentLanguage)
+                    ? savedCountry
+                    : typed,
+                );
                 clearFieldError("country");
               }}
               autoComplete="country-name"

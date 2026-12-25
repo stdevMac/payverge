@@ -1660,3 +1660,51 @@ describe("item + for orders that wait for approval", () => {
     expect(mockGetAllActiveOrders).not.toHaveBeenCalled();
   });
 });
+
+describe("ordering more on a bill", () => {
+  const renderBill = (over: object) => {
+    const bill = fakeBill();
+    Object.assign(bill!.bill, over);
+    const onAddDishes = jest.fn();
+    renderWithClient(
+      <ManagerPinProvider>
+        <BillDetailsModal
+          isOpen
+          onClose={() => {}}
+          bill={bill}
+          onCloseBill={() => {}}
+          onBillUpdated={() => {}}
+          onAddDishes={onAddDishes}
+          businessId={42}
+          tString={(key) => key}
+          currency="USD"
+        />
+      </ManagerPinProvider>,
+    );
+    return onAddDishes;
+  };
+
+  it.each([
+    ["an open table", {}],
+    ["a partly paid table", { status: "partial" }],
+    ["a counter", { table_id: null, counter_id: 4 }],
+  ])("offers it for %s", (_name, over) => {
+    const onAddDishes = renderBill(over);
+    fireEvent.click(screen.getByText("buttons.addDishes"));
+    expect(onAddDishes).toHaveBeenCalledWith(expect.objectContaining({ id: 99 }));
+  });
+
+  it.each([
+    ["a paid bill", { status: "paid" }],
+    ["a delivery", { table_id: null, counter_id: null }],
+  ])("does not offer it for %s", (_name, over) => {
+    renderBill(over);
+    expect(screen.queryByText("buttons.addDishes")).toBeNull();
+  });
+
+  it("says Refunded when the whole payment was given back", () => {
+    renderBill({ status: "paid", total_amount: 290, paid_amount: 0 });
+    expect(screen.getByText("billStatuses.refunded")).toBeInTheDocument();
+    expect(screen.queryByText("billStatuses.paid")).toBeNull();
+  });
+});

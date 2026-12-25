@@ -44,6 +44,25 @@
     "errorMessage": "No pudimos cargar tus negocios. Actualiza la página o vuelve a intentarlo en un momento.",
     "loadingLabel": "Cargando tus negocios…"
   },
+  "password": {
+    "title": "Cambiar contraseña",
+    "description": "Usa al menos 8 caracteres. Se cerrará la sesión en todos los demás dispositivos.",
+    "current": "Contraseña actual",
+    "new": "Contraseña nueva",
+    "show": "Mostrar contraseña",
+    "hide": "Ocultar contraseña",
+    "requirement": "Usa al menos 8 caracteres",
+    "submit": "Cambiar contraseña",
+    "success": "Contraseña cambiada. Se cerró la sesión en tus otros dispositivos.",
+    "currentRequired": "Escribe tu contraseña actual.",
+    "currentWrong": "Esa no es tu contraseña actual.",
+    "weak": "Usa al menos 8 caracteres.",
+    "tooLong": "Esa contraseña es demasiado larga. Usa una más corta.",
+    "signOutPartial": "Tu contraseña cambió, pero no pudimos cerrar la sesión en tus otros dispositivos. Ciérrala allí a mano.",
+    "tooMany": "Demasiados intentos. Espera unos minutos e inténtalo de nuevo.",
+    "failed": "Tu contraseña no cambió. Inténtalo de nuevo.",
+    "unknown": "Se perdió la conexión y no sabemos si tu contraseña cambió. Inténtalo de nuevo. Si no acepta la actual, la nueva ya funciona."
+  },
   "privacy": {
     "sectionTitle": "Privacidad",
     "sectionDescription": "Descarga una copia de los datos de tu cuenta Payverge o solicita su eliminación.",

@@ -84,5 +84,6 @@
   "cash_session_required": "Åpne kassen før du tar imot kontanter, og prøv igjen.",
   "payment_request_expired": "Denne betalingsforespørselen er utløpt og kan ikke bekreftes.",
   "image_dimensions_too_large": "Bildet har for mange piksler. Bruk et på høyst {max_side} piksler per side og {max_megapixels} megapiksler.",
-  "STAFF_ROLE_EXCEEDS_ACCESS": "Denne rollen har tillatelser du ikke har. Be eieren om å gjøre dette."
+  "STAFF_ROLE_EXCEEDS_ACCESS": "Denne rollen har tillatelser du ikke har. Be eieren om å gjøre dette.",
+  "manager_required": "Be en leder om å fjerne denne retten"
 }

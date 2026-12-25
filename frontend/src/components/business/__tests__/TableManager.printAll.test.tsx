@@ -79,7 +79,6 @@ jest.mock("@/api/business", () => {
       ),
       createTableWithQR: jest.fn(),
       updateTableDetails: jest.fn(),
-      deleteTable: jest.fn(),
       updateBusinessTable: jest.fn(),
       updateBusiness: jest.fn(),
     },
@@ -107,8 +106,10 @@ describe("TableManager — print-all + no-orders banner", () => {
   it("renders the Print-all button and triggers the sheet", async () => {
     render(<TableManager businessId={1} />);
     const btn = await screen.findByRole("button", {
-      name: /tableManager\.printAll\.button/,
+      name: /noOrdersBanner\.printCta/,
     });
+    // One print button at a time: the header one waits for the first order.
+    expect(screen.queryByRole("button", { name: /printAll\.button/ })).toBeNull();
     fireEvent.click(btn);
     await waitFor(() => expect(mockPrintAll).toHaveBeenCalledTimes(1));
   });
@@ -194,7 +195,7 @@ describe("TableManager — print-all + no-orders banner", () => {
     try {
       render(<TableManager businessId={1} />);
       fireEvent.click(
-        await screen.findByRole("button", { name: /printAll\.button/ }),
+        await screen.findByRole("button", { name: /noOrdersBanner\.printCta/ }),
       );
       const dialog = await screen.findByRole("dialog");
       expect(within(dialog).getByText(/privateBody/)).toBeInTheDocument();
@@ -222,6 +223,8 @@ describe("TableManager — print-all + no-orders banner", () => {
       screen.getByRole("link", { name: /firstOrderBanner\.cta/ }),
     ).toHaveAttribute("href", "?tab=bills");
     expect(screen.queryByText(/noOrdersBanner/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /printAll\.button/ }));
+    await waitFor(() => expect(mockPrintAll).toHaveBeenCalledTimes(1));
   });
 
   it("shows no banner when the server does not know about orders", async () => {

@@ -36,6 +36,7 @@ func setupOrderTestDB(t testing.TB) {
 		&Menu{},
 		&Offer{},
 		&Table{},
+		&Counter{},
 		&Bill{},
 		&BillHistoryEvent{},
 		&Order{},

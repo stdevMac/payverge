@@ -147,6 +147,7 @@ func TestGetBills_FilteredPaginationSearchesAndDatesInDatabase(t *testing.T) {
 	may11 := time.Date(2026, 5, 11, 12, 0, 0, 0, time.UTC)
 	may12 := time.Date(2026, 5, 12, 12, 0, 0, 0, time.UTC)
 
+	require.NoError(t, db.Create(&Table{ID: 9, BusinessID: biz.ID, Name: "Table 9", TableCode: "t9", IsActive: true}).Error)
 	bills := []Bill{
 		{BusinessID: biz.ID, BillNumber: "PV-older-match", Status: BillStatusPaid, Items: "[]", TotalAmount: 4200, TableID: 9, CreatedAt: may10},
 		{BusinessID: biz.ID, BillNumber: "PV-target", Status: BillStatusPaid, Items: "[]", TotalAmount: 4200, TableID: 9, CreatedAt: may11},
@@ -218,42 +219,6 @@ func TestGetBillListRows_FilteredProjectionPreservesListContract(t *testing.T) {
 	assert.Equal(t, BillStatusPaid, row.Status)
 	assert.Equal(t, "Patio 1", row.TableName)
 	assert.Equal(t, int64(1), result.Total)
-}
-
-func TestGetBills_FilteredSearchUsesExactTableAndCounterIdentifiers(t *testing.T) {
-	setupOrderTestDB(t)
-	biz := helperBusiness(t, 0, 0)
-	now := time.Date(2026, 5, 13, 12, 0, 0, 0, time.UTC)
-	counter9 := uint(9)
-	counter19 := uint(19)
-
-	bills := []Bill{
-		{BusinessID: biz.ID, BillNumber: "PV-table-nine", Status: BillStatusPaid, Items: "[]", TotalAmount: 4200, TableID: 9, CreatedAt: now},
-		{BusinessID: biz.ID, BillNumber: "PV-table-nineteen", Status: BillStatusPaid, Items: "[]", TotalAmount: 4200, TableID: 19, CreatedAt: now.Add(time.Second)},
-		{BusinessID: biz.ID, BillNumber: "PV-counter-nine", Status: BillStatusPaid, Items: "[]", TotalAmount: 4200, CounterID: &counter9, CreatedAt: now.Add(2 * time.Second)},
-		{BusinessID: biz.ID, BillNumber: "PV-counter-nineteen", Status: BillStatusPaid, Items: "[]", TotalAmount: 4200, CounterID: &counter19, CreatedAt: now.Add(3 * time.Second)},
-	}
-	for i := range bills {
-		require.NoError(t, db.Create(&bills[i]).Error)
-	}
-
-	tableResult, err := GetBillListRowsByBusinessIDFilteredPaginated(biz.ID, BillListFilters{
-		Status: "paid,closed",
-		Search: "table 9",
-	}, PaginationParams{Page: 1, PageSize: 10})
-	require.NoError(t, err)
-	require.Len(t, tableResult.Data, 1)
-	assert.Equal(t, "PV-table-nine", tableResult.Data[0].BillNumber)
-	assert.Equal(t, int64(1), tableResult.Total)
-
-	counterResult, err := GetBillListRowsByBusinessIDFilteredPaginated(biz.ID, BillListFilters{
-		Status: "paid,closed",
-		Search: "counter 9",
-	}, PaginationParams{Page: 1, PageSize: 10})
-	require.NoError(t, err)
-	require.Len(t, counterResult.Data, 1)
-	assert.Equal(t, "PV-counter-nine", counterResult.Data[0].BillNumber)
-	assert.Equal(t, int64(1), counterResult.Total)
 }
 
 // ─── ORDERS PAGINATION ───

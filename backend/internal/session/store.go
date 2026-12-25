@@ -251,12 +251,18 @@ func (s *Store) RevokeAllForScopedUserWithReason(userID uint, reason RevocationR
 // (web3/SIWE rows with user_id NULL). Staff and customer rows that
 // merely share the numeric id are left alone.
 func (s *Store) RevokeAllLinkedOperatorSessions(userID uint, addresses []string, reason RevocationReason) error {
+	return s.RevokeOtherLinkedOperatorSessions(userID, addresses, 0, reason)
+}
+
+// RevokeOtherLinkedOperatorSessions does the same but keeps the session
+// keepSessionID signed in (0 keeps none).
+func (s *Store) RevokeOtherLinkedOperatorSessions(userID uint, addresses []string, keepSessionID uint, reason RevocationReason) error {
 	providers := UserSessionProviders()
 	stamp := time.Now()
 	updates := revokeUpdates(reason, stamp)
 	if userID != 0 {
 		if err := s.db.Model(&UserSession{}).
-			Where("user_id = ? AND revoked = false AND provider IN ?", userID, providers).
+			Where("user_id = ? AND id <> ? AND revoked = false AND provider IN ?", userID, keepSessionID, providers).
 			Updates(updates).Error; err != nil {
 			return err
 		}
@@ -272,7 +278,7 @@ func (s *Store) RevokeAllLinkedOperatorSessions(userID uint, addresses []string,
 		}
 		seen[addr] = struct{}{}
 		if err := s.db.Model(&UserSession{}).
-			Where("LOWER(address) = ? AND user_id IS NULL AND revoked = false AND provider IN ?", addr, providers).
+			Where("LOWER(address) = ? AND id <> ? AND user_id IS NULL AND revoked = false AND provider IN ?", addr, keepSessionID, providers).
 			Updates(updates).Error; err != nil {
 			return err
 		}

@@ -19,7 +19,12 @@
       "button": "Enviar código",
       "sending": "Enviando...",
       "googleButton": "Continuar con Google",
-      "subtitleNoEmail": "Pide un enlace de acceso al dueño o a tu gerente. Lo pueden crear en el panel, en Equipo."
+      "subtitleNoEmail": "Para entrar aquí necesitas un enlace del dueño o de tu gerente.",
+      "stepsNoEmail": [
+        "Pídele un enlace de acceso. Lo crea en Payverge: Equipo, y la llave junto a tu nombre.",
+        "Abre el enlace en este teléfono o computadora.",
+        "Pulsa el botón para entrar."
+      ]
     },
     "code": {
       "title": "Ingresa el código de verificación",
@@ -52,7 +57,7 @@
     "loginSuccess": "¡Inicio de sesión exitoso! Redirigiendo...",
     "networkError": "Error de red. Por favor intenta de nuevo.",
     "unknownError": "Ocurrió un error. Por favor intenta de nuevo.",
-    "linkInvalid": "Este enlace de acceso venció o ya se usó. Pide uno nuevo."
+    "linkInvalid": "Este enlace de acceso ya se usó, fue reemplazado por uno más nuevo o es demasiado viejo. Pide uno nuevo al dueño o a tu gerente."
   },
   "validation": {
     "emailRequired": "El correo es obligatorio.",

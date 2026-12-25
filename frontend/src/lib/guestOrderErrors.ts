@@ -179,6 +179,9 @@ export function presentGuestOrderError(
     }
     case "option_not_found":
       return { ...base, messageKey: "menu.orderErrorOptionNotFound" };
+    // The caller names the dishes: { name }.
+    case "option_required":
+      return { ...base, messageKey: "menu.orderErrorOptionRequired" };
     case "quantity_exceeded":
       return {
         ...base,

@@ -48,13 +48,18 @@ jest.mock("../BillCreator", () => ({
     isOpen,
     onClose,
     onViewBill,
+    addToBill,
+    initialTableId,
   }: {
+    addToBill?: { id: number; label: string; tableId?: number } | null;
+    initialTableId?: number;
     isOpen: boolean;
     onClose: () => void;
     onViewBill?: (id: number) => void;
   }) =>
     isOpen ? (
       <div data-testid="bill-creator">
+        {`target:${JSON.stringify(addToBill ?? null)} table:${initialTableId}`}
         <button onClick={onClose}>creator close</button>
         <button
           onClick={() => {
@@ -100,8 +105,10 @@ jest.mock("../BillDetailsModal", () => ({
     bill,
     onBillUpdated,
     onClose,
+    onAddDishes,
     autoOpenRecordPayment,
   }: {
+    onAddDishes?: (bill: unknown) => void;
     autoOpenRecordPayment?: boolean;
     isOpen: boolean;
     bill: { bill: { total_amount: number } } | null;
@@ -113,6 +120,9 @@ jest.mock("../BillDetailsModal", () => ({
         total:{bill?.bill.total_amount}
         {autoOpenRecordPayment ? <span>payment form</span> : null}
         <button onClick={onBillUpdated}>edited</button>
+        {onAddDishes ? (
+          <button onClick={() => onAddDishes(bill?.bill)}>add dishes</button>
+        ) : null}
         <button
           onClick={() => {
             onBillUpdated();
@@ -301,5 +311,36 @@ describe("table link", () => {
       "/business/1/dashboard?tab=bills&billId=7",
       { scroll: false },
     );
+  });
+});
+
+describe("adding dishes to an open bill", () => {
+  it("opens the order form on that bill, not on a table link", async () => {
+    mockGetBill.mockResolvedValue({
+      bill: bill({ status: "partial", table_name: "Mesa 7" }),
+      items: [],
+    });
+    renderManager();
+    fireEvent.click(await screen.findByText("view"));
+    fireEvent.click(await screen.findByText("add dishes"));
+    const form = await screen.findByTestId("bill-creator");
+    expect(form).toHaveTextContent(/"id":7/);
+    expect(form).toHaveTextContent(/Mesa 7/);
+    expect(form).toHaveTextContent(/table:undefined/);
+    expect(screen.queryByTestId("details")).toBeNull();
+    // The next new bill must not go to that bill.
+    fireEvent.click(screen.getByText("creator close"));
+    fireEvent.click(await screen.findByText("billManager.buttons.createBill"));
+    expect(await screen.findByTestId("bill-creator")).toHaveTextContent(
+      /target:null/,
+    );
+  });
+
+  it("is not offered to staff who may not start orders", async () => {
+    mockStaff = { isStaff: true, permissions: ["bills:read"] };
+    renderManager();
+    fireEvent.click(await screen.findByText("view"));
+    await screen.findByTestId("details");
+    expect(screen.queryByText("add dishes")).toBeNull();
   });
 });

@@ -19,7 +19,12 @@
       "button": "Send code",
       "sending": "Sending...",
       "googleButton": "Continue with Google",
-      "subtitleNoEmail": "Ask the owner or your manager for a sign-in link. They can create one in the dashboard, under Team."
+      "subtitleNoEmail": "To sign in here you need a link from the owner or your manager.",
+      "stepsNoEmail": [
+        "Ask them for a sign-in link. They make it in Payverge: Team, then the key next to your name.",
+        "Open the link on this phone or computer.",
+        "Press the button to sign in."
+      ]
     },
     "code": {
       "title": "Enter verification code",
@@ -52,7 +57,7 @@
     "loginSuccess": "Login successful! Redirecting...",
     "networkError": "Network error. Please try again.",
     "unknownError": "An error occurred. Please try again.",
-    "linkInvalid": "This sign-in link has expired or was already used. Ask for a new one."
+    "linkInvalid": "This sign-in link was already used, was replaced by a newer one, or is too old. Ask the owner or your manager for a new one."
   },
   "validation": {
     "emailRequired": "Email is required.",

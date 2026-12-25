@@ -160,7 +160,7 @@ func enGuides() []Guide {
 			out = append(out, withCopy(g,
 				[]string{"close bill", "open bill", "split check", "settle bill"},
 				"Use Bills to review open checks, apply payments, and close tables after service.",
-				[]string{"Open the Bills tab", "Select the open check", "Review items and totals", "Take payment or mark paid", "Close the bill when settled"}))
+				[]string{"Open the Bills tab", "Select the open check", "Review items and totals, or press Add dishes to order more", "Take payment or mark paid", "Close the bill when settled"}))
 		case "cash-register-shift":
 			out = append(out, withCopy(g,
 				[]string{"cash register", "open shift", "close shift", "drawer"},
@@ -302,7 +302,7 @@ func esGuides() []Guide {
 			out = append(out, withCopy(g,
 				[]string{"abrir cuenta", "cerrar cuenta", "dividir cuenta", "cobrar mesa"},
 				"En Cuentas puedes revisar consumos abiertos, registrar pagos y cerrar las mesas cuando el total esté saldado.",
-				[]string{"Abre Cuentas", "Selecciona la cuenta abierta", "Revisa los productos y el total", "Registra el pago o márcala como pagada", "Cierra la cuenta cuando esté saldada"}))
+				[]string{"Abre Cuentas", "Selecciona la cuenta abierta", "Revisa los productos y el total, o pulsa Agregar platos para pedir más", "Registra el pago o márcala como pagada", "Cierra la cuenta cuando esté saldada"}))
 		case "cash-register-shift":
 			out = append(out, withCopy(g,
 				[]string{"caja registradora", "abrir turno de caja", "cerrar turno de caja", "movimientos de efectivo"},
@@ -421,7 +421,7 @@ func esGuides() []Guide {
 		case "support-contact":
 			out = append(out, withCopy(g,
 				[]string{"soporte", "contactar soporte", "conéctame con soporte", "ayuda humana", "hablar con alguien"},
-				"Puedo enviar una solicitud de soporte al equipo de Payverge. Escribe qué pasa y pídeme contactar con soporte. Si tu rol no puede enviar solicitudes, pídeselo al dueño o a un encargado. No cambiaré datos del restaurante.",
+				"Puedo enviar una solicitud de soporte al equipo de Payverge. Escribe qué pasa y pídeme contactar con soporte. Si tu rol no puede enviar solicitudes, pídeselo al dueño o a un gerente. No cambiaré datos del restaurante.",
 				[]string{"Escribe qué pasa", "Pídeme contactar con soporte en el mismo mensaje", "Espera el mensaje que confirma que se envió la solicitud"}))
 		}
 	}
@@ -438,7 +438,7 @@ func esARGuides() []Guide {
 			g.Steps = []string{"Abrí Resumen", "Revisá las tarjetas de configuración pendientes", "Entrá en cada tarjeta y completá sus pasos", "Volvé a Resumen para confirmar el avance"}
 		case "bills-open-close":
 			g.Answer = "En Cuentas podés revisar consumos abiertos, registrar pagos y cerrar las mesas cuando el total esté saldado."
-			g.Steps = []string{"Abrí Cuentas", "Seleccioná la cuenta abierta", "Revisá los productos y el total", "Registrá el pago o marcala como pagada", "Cerrá la cuenta cuando esté saldada"}
+			g.Steps = []string{"Abrí Cuentas", "Seleccioná la cuenta abierta", "Revisá los productos y el total, o tocá Agregar platos para pedir más", "Registrá el pago o marcala como pagada", "Cerrá la cuenta cuando esté saldada"}
 		case "cash-register-shift":
 			g.Steps = []string{"Abrí Caja", "Iniciá o seleccioná el turno activo", "Registrá las entradas y salidas de efectivo necesarias", "Cerrá el turno al terminar el día"}
 		case "printers-connect":
@@ -506,7 +506,7 @@ func esARGuides() []Guide {
 			g.Steps = []string{"Abrí Configuración", "Editá la sección que necesitás", "Guardá los cambios"}
 		case "support-contact":
 			g.Phrases = []string{"soporte", "contactar soporte", "conectame con soporte", "ayuda humana", "hablar con alguien"}
-			g.Answer = "Puedo enviar una solicitud de soporte al equipo de Payverge. Escribí qué pasa y pedime contactar con soporte. Si tu rol no puede enviar solicitudes, pedíselo al dueño o a un encargado. No voy a cambiar datos del restaurante."
+			g.Answer = "Puedo enviar una solicitud de soporte al equipo de Payverge. Escribí qué pasa y pedime contactar con soporte. Si tu rol no puede enviar solicitudes, pedíselo al dueño o a un gerente. No voy a cambiar datos del restaurante."
 			g.Steps = []string{"Escribí qué pasa", "Pedime contactar con soporte en el mismo mensaje", "Esperá el mensaje que confirma que se envió la solicitud"}
 		}
 		out = append(out, g)

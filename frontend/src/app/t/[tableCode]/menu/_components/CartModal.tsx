@@ -27,15 +27,25 @@ import { getApiErrorStatus } from "@/utils/apiError";
 import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
 import { useBackToClose } from "@/components/business/modals/useBackToClose";
 
+/**
+ * The cart opens with "Place order" where the finger just was. A press this
+ * soon after opening was meant for what was there before.
+ */
+const STRAY_TAP_MS = 500;
+
 interface CartModalProps {
   isOpen: boolean;
   onClose: () => void;
   cart: CartItem[];
+  /** One sentence per dish whose price changed since it was added. */
+  priceNotices?: string[];
   businessCurrencies: BusinessCurrencies;
   promotionPreview: PromotionPreview;
   orderLoading: boolean;
   quotePending: boolean;
   quoteError: unknown | null;
+  /** What quoteError means for the guest. */
+  quoteErrorMessage?: string;
   /** Ask for the total again after quoteError. */
   onRetryQuote?: () => void;
   quoteValid: boolean;
@@ -90,11 +100,13 @@ export default function CartModal({
   isOpen,
   onClose,
   cart,
+  priceNotices = [],
   businessCurrencies,
   promotionPreview,
   orderLoading,
   quotePending,
   quoteError,
+  quoteErrorMessage,
   onRetryQuote,
   quoteValid,
   quoteBlocked,
@@ -124,6 +136,10 @@ export default function CartModal({
   useSuppressCookieBanner(isOpen);
   // Back closes the cart instead of leaving the menu under it.
   useBackToClose(isOpen, onClose);
+  const openedAt = useRef(0);
+  useLayoutEffect(() => {
+    if (isOpen) openedAt.current = Date.now();
+  }, [isOpen]);
 
   const [promoInput, setPromoInput] = useState("");
   const [promoError, setPromoError] = useState("");
@@ -308,6 +324,17 @@ export default function CartModal({
             </div>
           ) : (
             <div className="space-y-4 p-5">
+              {priceNotices.length > 0 ? (
+                <div
+                  role="status"
+                  data-testid="cart-price-notices"
+                  className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+                >
+                  {priceNotices.map((notice) => (
+                    <p key={notice}>{notice}</p>
+                  ))}
+                </div>
+              ) : null}
               <ul className="overflow-hidden rounded-2xl border border-warm-200 bg-white divide-y divide-warm-200/70">
                 {cart.map((item, index) => {
                   const lineTotal =
@@ -332,9 +359,9 @@ export default function CartModal({
                       }-${index}`}
                       className="px-4 py-3"
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-start gap-2">
+                      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                        <div className="min-w-[8rem] flex-1">
+                          <div className="flex flex-wrap items-start gap-2">
                             <p className="text-sm font-semibold text-ink-900">
                               {item.name}
                             </p>
@@ -365,7 +392,7 @@ export default function CartModal({
                             </p>
                           )}
                         </div>
-                        <p className="flex-shrink-0 font-mono text-sm font-semibold tabular-nums text-ink-900">
+                        <p className="whitespace-nowrap font-mono text-sm font-semibold tabular-nums text-ink-900">
                           <CurrencyPrice
                             amount={lineTotal}
                             fromCurrency={businessCurrencies.default_currency}
@@ -377,7 +404,7 @@ export default function CartModal({
                         </p>
                       </div>
 
-                      <div className="mt-2 flex items-center justify-between">
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-1">
                         <div className="inline-flex items-center gap-1 rounded-full border border-warm-200 bg-warm-50 p-1">
                           <Button
                             isIconOnly
@@ -541,11 +568,9 @@ export default function CartModal({
                       ))}
                     </ul>
                   )}
-                  <div className="flex justify-between text-ink-700">
-                    <dt>{t("common.tax")}</dt>
-                    {quotePending ? (
-                      <QuotePendingAmount label={t("menu.updatingTotal")} />
-                    ) : (
+                  {promotionPreview.tax > 0 && (
+                    <div className="flex justify-between text-ink-700">
+                      <dt>{t("common.tax")}</dt>
                       <dd className="font-mono tabular-nums">
                         <CurrencyPrice
                           amount={promotionPreview.tax}
@@ -554,13 +579,11 @@ export default function CartModal({
                           locale={moneyLocale}
                         />
                       </dd>
-                    )}
-                  </div>
-                  <div className="flex justify-between text-ink-700">
-                    <dt>{t("common.serviceFee")}</dt>
-                    {quotePending ? (
-                      <QuotePendingAmount label={t("menu.updatingTotal")} />
-                    ) : (
+                    </div>
+                  )}
+                  {promotionPreview.serviceFee > 0 && (
+                    <div className="flex justify-between text-ink-700">
+                      <dt>{t("common.serviceFee")}</dt>
                       <dd className="font-mono tabular-nums">
                         <CurrencyPrice
                           amount={promotionPreview.serviceFee}
@@ -569,8 +592,8 @@ export default function CartModal({
                           locale={moneyLocale}
                         />
                       </dd>
-                    )}
-                  </div>
+                    </div>
+                  )}
                   {promotionPreview.tip > 0 && (
                     <div className="flex justify-between text-ink-700">
                       <dt>{t("common.tip")}</dt>
@@ -678,7 +701,7 @@ export default function CartModal({
                         classNames={{
                           input: "text-sm",
                           inputWrapper:
-                            "h-9 bg-warm-50 border-warm-200 data-[hover=true]:bg-warm-50 data-[hover=true]:border-ink-300",
+                            "h-11 min-h-11 bg-warm-50 border-warm-200 data-[hover=true]:bg-warm-50 data-[hover=true]:border-ink-300",
                         }}
                         aria-label={t("menu.promoCodePlaceholder")}
                         isInvalid={Boolean(promoError)}
@@ -690,7 +713,7 @@ export default function CartModal({
                         size="sm"
                         onPress={handleApplyPromo}
                         isLoading={promoLoading}
-                        className="h-9 shrink-0 rounded-xl bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark"
+                        className="h-11 shrink-0 rounded-xl bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark"
                       >
                         {t("menu.applyPromo")}
                       </Button>
@@ -709,7 +732,7 @@ export default function CartModal({
                   <button
                     type="button"
                     onClick={() => setShowPromoInput(true)}
-                    className="flex items-center gap-2 text-sm font-medium text-brand-dark hover:text-brand-800"
+                    className="flex min-h-11 w-full items-center gap-2 text-sm font-medium text-brand-dark hover:text-brand-800"
                   >
                     <Tag className="h-4 w-4" strokeWidth={1.75} />
                     {t("menu.promoCode")}
@@ -733,7 +756,7 @@ export default function CartModal({
                     {quoteBlocked
                       ? quoteBlockedMessage ||
                         t("menu.orderErrorItemUnavailableGeneric")
-                      : t("errors.menuUnavailableDescription")}
+                      : quoteErrorMessage || t("errors.menuUnavailableDescription")}
                   </p>
                   {quoteError && !quoteBlocked && onRetryQuote ? (
                     <Button
@@ -758,7 +781,11 @@ export default function CartModal({
                   type="button"
                   size="lg"
                   data-testid="cart-place-order"
-                  onPress={onSubmitOrder}
+                  onPress={() => {
+                    if (Date.now() - openedAt.current >= STRAY_TAP_MS) {
+                      onSubmitOrder();
+                    }
+                  }}
                   isLoading={orderLoading || quotePending}
                   isDisabled={
                     orderLoading ||
@@ -767,7 +794,7 @@ export default function CartModal({
                     !quoteValid ||
                     confirmClear
                   }
-                  className="flex-1 h-12 rounded-xl bg-ink-950 font-semibold text-white shadow-sm hover:bg-ink-900"
+                  className="h-auto min-h-12 min-w-0 flex-1 flex-wrap gap-x-3 gap-y-0 whitespace-normal rounded-xl bg-ink-950 py-1 font-semibold text-white shadow-sm hover:bg-ink-900"
                 >
                   {orderLoading
                     ? t("menu.orderProcessing")
@@ -775,7 +802,7 @@ export default function CartModal({
                   {!orderLoading && !quotePending && !quoteError && quoteValid ? (
                     <span
                       data-testid="cart-order-total"
-                      className="font-mono tabular-nums"
+                      className="whitespace-nowrap font-mono tabular-nums"
                     >
                       <CurrencyPrice
                         amount={promotionPreview.finalTotal}
@@ -819,7 +846,7 @@ export default function CartModal({
           <Button
             variant="light"
             onPress={onClose}
-            className="w-full text-ink-500 hover:text-ink-900"
+            className="h-auto min-h-11 w-full whitespace-normal text-ink-600 hover:text-ink-900"
           >
             {t("menu.continueShopping")}
           </Button>

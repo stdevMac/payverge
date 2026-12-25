@@ -1,4 +1,8 @@
-import { formatEntityName, getBillLocationLabel } from "./tableLabel";
+import {
+  formatEntityName,
+  getBillLocationLabel,
+  guestTableName,
+} from "./tableLabel";
 
 /**
  * L1-25 + PG-29 — ONE test file asserting BOTH directions on formatEntityName:
@@ -51,6 +55,22 @@ describe("formatEntityName (L1-25 + PG-29 dual direction)", () => {
   it("falls back to the label alone for an empty name", () => {
     expect(formatEntityName("Table", "")).toBe("Table");
     expect(formatEntityName("Table", "   ")).toBe("Table");
+  });
+});
+
+describe("guestTableName", () => {
+  it.each([
+    ["Tisch", "7", "Tisch 7"],
+    ["Tisch", "A", "Tisch A"],
+    ["テーブル", "B12", "テーブル B12"],
+    ["Tisch", "Table 7", "Tisch 7"],
+    ["Tisch", "Mesa 3", "Mesa 3"],
+    ["طاولة", "Mesa 3", "Mesa 3"],
+    ["Table", "Patio A", "Patio A"],
+    ["Mesa", "Mesa 3", "Mesa 3"],
+    ["Table", "  ", "Table"],
+  ])("%s + %s reads %s", (label, name, expected) => {
+    expect(guestTableName(label, name)).toBe(expected);
   });
 });
 

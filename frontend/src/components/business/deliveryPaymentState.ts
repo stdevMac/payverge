@@ -16,3 +16,7 @@ export function deliveryPaymentState(
   if (!Number.isFinite(expiresMs)) return null;
   return expiresMs > nowMs ? "awaiting" : "expired";
 }
+
+/** Accepted, and nobody here can do more until the guest pays. */
+export const waitsForGuestPayment = (order: Order): boolean =>
+  order.status === "pending" && deliveryPaymentState(order, 0) !== null;

@@ -66,12 +66,12 @@ func cartTargets(response assistantcontract.Response) []string {
 // dish in the cart.
 func TestFinalizeWaiterV2_DishQuestionsAreNotCartRequests(t *testing.T) {
 	for _, tc := range []struct{ locale, message, want string }{
-		{"es", "¿Cuánto sale la empanada de carne?", "4.00"},
-		{"es-AR", "¿Cuánto sale la empanada de carne?", "4.00"},
+		{"es", "¿Cuánto sale la empanada de carne?", "4,00"},
+		{"es-AR", "¿Cuánto sale la empanada de carne?", "4,00"},
 		{"es", "¿Qué va bien con la empanada de carne?", "Empanada de carne"},
 		{"es", "¿Qué lleva la empanada de carne?", "Empanada de carne"},
 		{"es", "La ensalada de granada, ¿tiene azúcar añadida?", "Ensalada de granada"},
-		{"es", "¿Cuánto cuesta la ensalada de granada para consumo acá?", "9.00"},
+		{"es", "¿Cuánto cuesta la ensalada de granada para consumo acá?", "9,00"},
 		{"es", "¿Qué le pone a la empanada de carne?", "Empanada de carne"},
 		{"en", "What do you put in the burger?", "Burger"},
 		{"en", "Should I order the burger or the chicken wings?", "Chicken Wings"},

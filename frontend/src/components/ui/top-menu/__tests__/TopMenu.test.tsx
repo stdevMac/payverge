@@ -204,6 +204,31 @@ describe("TopMenu right rail", () => {
     ).toBeInTheDocument();
   });
 
+  it("leads staff to their shift from the menu", async () => {
+    mockPathname = "/business/42/dashboard";
+    mockAuthState = {
+      ...signedOutAuthState,
+      isStaffUser: true,
+      staffData: {
+        id: 7,
+        business_id: 42,
+        name: "Ana",
+        email: "ana@payverge.test",
+        role: "server" as const,
+        is_active: true,
+      },
+    };
+    render(<TopMenu onReady={jest.fn()} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "navigation.profileActionsAria" }),
+    );
+    expect(
+      (await screen.findAllByText("navigation.myShift")).some((node) =>
+        node.closest('[href="/staff/home"]'),
+      ),
+    ).toBe(true);
+  });
+
   it("never shows the word Menu as the name of a wallet account without one", async () => {
     mockPathname = "/account";
     mockIsConnected = true;

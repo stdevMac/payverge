@@ -309,6 +309,38 @@ describe("GuestDeliveryOrder", () => {
     expect(countryInput.value).toBe("France");
   });
 
+  it("shows the venue country by name and sends its code", async () => {
+    (guestDeliveryApi.quote as jest.Mock).mockResolvedValue(makeQuoteResponse());
+    render(<GuestDeliveryOrder {...defaultProps} defaultCountry="AR" />);
+    expect(
+      (
+        screen.getByLabelText(
+          /^Country$|guestDelivery\.country/i,
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("Argentina");
+    fireEvent.change(
+      screen.getByLabelText(/Street address|guestDelivery\.streetAddress/i),
+      { target: { value: "Thames 1" } },
+    );
+    fireEvent.change(screen.getByLabelText(/^City$|guestDelivery\.city/i), {
+      target: { value: "Buenos Aires" },
+    });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByText(
+          /^(Check address|businessPage\.guestDelivery\.checkAddress)$/i,
+        ),
+      );
+    });
+    expect(guestDeliveryApi.quote).toHaveBeenLastCalledWith(
+      42,
+      expect.objectContaining({
+        delivery_address: expect.objectContaining({ country: "AR" }),
+      }),
+    );
+  });
+
   it("leaves the country field blank when defaultCountry is unknown (F25)", () => {
     render(<GuestDeliveryOrder {...defaultProps} />);
     const countryInput = screen.getByLabelText(
@@ -613,7 +645,7 @@ describe("GuestDeliveryOrder", () => {
     ).toBe("00000");
     expect(
       (screen.getByLabelText(/^Country$|guestDelivery\.country/i) as HTMLInputElement).value,
-    ).toBe("AE");
+    ).toBe("United Arab Emirates");
     expect(
       (screen.getByLabelText(/instructionsLabel|Delivery instructions/i) as HTMLTextAreaElement)
         .value,

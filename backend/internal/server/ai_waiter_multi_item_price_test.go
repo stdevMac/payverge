@@ -63,9 +63,9 @@ func TestFinalizeWaiterV2_MultiItemPriceAskListsEveryNamedItem(t *testing.T) {
 		assert.Equal(t, assistantcontract.StatusComplete, response.Status)
 		assert.NotContains(t, response.Answer.Content, "No encontré eso en el menú")
 		for _, want := range []string{
-			"Ojo de bife", "ARS 39500.00",
-			"Parrillada para dos", "ARS 68000.00",
-			"Copa de Malbec", "ARS 6500.00",
+			"Ojo de bife", "$\u00a039.500,00",
+			"Parrillada para dos", "$\u00a068.000,00",
+			"Copa de Malbec", "$\u00a06.500,00",
 		} {
 			assert.Contains(t, response.Answer.Content, want)
 		}
@@ -85,7 +85,7 @@ func TestFinalizeWaiterV2_MultiItemPriceAskListsEveryNamedItem(t *testing.T) {
 		require.NoError(t, err)
 		requireValidWaiterV2(t, response)
 		assert.Equal(t, assistantcontract.StatusComplete, response.Status)
-		for _, want := range []string{"Ribeye", "ARS 39500.00", "Mixed grill for two", "ARS 68000.00", "Malbec by the glass"} {
+		for _, want := range []string{"Ribeye", "ARS\u00a039,500.00", "Mixed grill for two", "ARS\u00a068,000.00", "Malbec by the glass"} {
 			assert.Contains(t, response.Answer.Content, want)
 		}
 		// "mixed" is a one-token alias of Mixed salad; the guest asked about the
@@ -161,6 +161,6 @@ func TestFinalizeWaiterV2_SingleItemPriceAskUnchanged(t *testing.T) {
 	requireValidWaiterV2(t, response)
 	assert.Equal(t, assistantcontract.StatusComplete, response.Status)
 	assert.Contains(t, response.Answer.Content, "**Ojo de bife**")
-	assert.Contains(t, response.Answer.Content, "ARS 39500.00")
+	assert.Contains(t, response.Answer.Content, "$\u00a039.500,00")
 	assert.Len(t, response.Entities, 1)
 }

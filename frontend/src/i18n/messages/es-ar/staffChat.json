@@ -4,7 +4,7 @@
   },
   "list": {
     "error": "No pudimos cargar tus canales. Volvé a intentarlo en un momento.",
-    "emptySubtitle": "Tus canales de rol y de departamento van a aparecer acá cuando tu encargado lo configure.",
+    "emptySubtitle": "Tus canales de rol y de departamento van a aparecer acá cuando tu gerente lo configure.",
     "roles": {
       "server": "Mozos"
     }
@@ -18,7 +18,7 @@
   "announcements": {
     "menuHint": "Leé los anuncios del equipo y confirmá que los viste",
     "error": "No pudimos cargar los anuncios. Volvé a intentarlo en un momento.",
-    "emptySubtitle": "Los avisos de tu encargado van a aparecer acá.",
+    "emptySubtitle": "Los avisos de tu gerente van a aparecer acá.",
     "ackError": "No pudimos registrarlo. Volvé a intentarlo en un momento."
   }
 }

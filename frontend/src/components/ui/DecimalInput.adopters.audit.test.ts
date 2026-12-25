@@ -54,6 +54,8 @@ describe("A3b DecimalInput adopters audit", () => {
       const src = fs.readFileSync(f, "utf8");
       const blocks = src.match(/<DecimalInput\b[\s\S]*?\/>/g) ?? [];
       for (const b of blocks) {
+        // An add-on on an imported menu can lower the price.
+        if (b.includes("addOnUnread(")) continue;
         if (!/\bmin=\{/.test(b) && !/\bmin=/.test(b)) {
           missing.push(`${path.relative(ROOT, f)}: ${b.slice(0, 80)}…`);
         }

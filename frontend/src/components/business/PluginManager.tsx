@@ -12,6 +12,7 @@ import {
 } from "@nextui-org/react";
 import { useDirtyForm } from "@/hooks/useDirtyForm";
 import ConfirmationModal from "@/components/business/modals/ConfirmationModal";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import {
   Puzzle,
   Settings,
@@ -193,6 +194,9 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
   // guard against double-clicks with a per-plugin busy id.
   const [disableTarget, setDisableTarget] = useState<APIPlugin | null>(null);
   const [disablingId, setDisablingId] = useState<number | null>(null);
+  useBackToClose(disableTarget !== null, () => {
+    if (!disablingId) setDisableTarget(null);
+  });
   // Inline "Test connection" state for the config modal. Lets owners verify
   // stored payment credentials before a guest's payment fails.
   const [testState, setTestState] = useState<{
@@ -238,6 +242,7 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
     }
     onConfigCloseRaw();
   }, [configDirty, onConfigCloseRaw]);
+  useBackToClose(isConfigOpen, onConfigClose);
 
   // Translation helper
   const t = useCallback(

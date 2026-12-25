@@ -302,3 +302,41 @@ func TestAccept_OnlineOrderWithNothingToPayStartsKitchen(t *testing.T) {
 		t.Fatalf("order = %s, want approved", o.Status)
 	}
 }
+
+// A delivery follows the rule of every other order: once it is accepted or
+// something is paid, a waiter needs a manager to take it off.
+func TestDeliveryCancelNeedsAManagerOnceAccepted(t *testing.T) {
+	limit := database.ReductionBeforeKitchen
+	doors := map[string]func(svc *DeliveryService, businessID, orderID, deliveryID uint) error{
+		"reject": func(svc *DeliveryService, businessID, orderID, _ uint) error {
+			return svc.RejectDeliveryByOrder(businessID, orderID, "staff:1", "mistake", limit)
+		},
+		"cancel": func(svc *DeliveryService, businessID, _, deliveryID uint) error {
+			return svc.CancelDeliveryOrderByBusiness(businessID, deliveryID, "mistake", "staff:1", limit)
+		},
+	}
+	for name, door := range doors {
+		t.Run(name, func(t *testing.T) {
+			svc, businessID := newDeliveryTestService(t)
+			_, order, delivery := seedDeliveryTriple(t, svc, businessID)
+			if _, err := svc.AcceptDeliveryByOrder(businessID, order.ID, "staff:1", database.DeliveryPaymentCashOnDelivery); err != nil {
+				t.Fatal(err)
+			}
+			if err := door(svc, businessID, order.ID, delivery.ID); !errors.Is(err, database.ErrReductionNeedsManager) {
+				t.Fatalf("after accepting: %v", err)
+			}
+			var after database.DeliveryOrder
+			svc.db.First(&after, delivery.ID)
+			if after.Status != database.DeliveryStatusPreparing {
+				t.Fatalf("a refused cancel changed the delivery to %s", after.Status)
+			}
+		})
+		t.Run(name+" while it waits", func(t *testing.T) {
+			svc, businessID := newDeliveryTestService(t)
+			_, order, delivery := seedDeliveryTriple(t, svc, businessID)
+			if err := door(svc, businessID, order.ID, delivery.ID); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

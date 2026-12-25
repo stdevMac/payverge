@@ -17,6 +17,7 @@ import {
 } from "@/i18n/SimpleTranslationProvider";
 import { useAuth } from "@/providers/HybridAuthProvider";
 import { RouteLoadingFallback } from "@/components/ui/AsyncState";
+import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
 import { useResendCooldown } from "@/components/auth/useResendCooldown";
 import { CorrectEmailForm } from "./CorrectEmailForm";
 
@@ -63,6 +64,8 @@ function VerifyEmailPageInner() {
   const searchParams = useSearchParams();
   const token = getSearchParam(searchParams, "token") || "";
   const [status, setStatus] = useState<Status>("loading");
+  // On a phone the banner would cover the button that sends the mail again.
+  useSuppressCookieBanner(status === "inbox");
   const [attempt, setAttempt] = useState(0);
   const [needsRestaurant, setNeedsRestaurant] = useState(false);
   // The address sign-up mailed the link to. Never read from the URL.

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"math"
 	"math/big"
 	"slices"
 	"strconv"
@@ -813,6 +812,21 @@ func UpdateMenuItemByID(businessID uint, categoryID string, itemID string, updat
 	}
 	mutated := categories[catIdx].Items[itemIdx]
 	return menu.Version, &mutated, catIdx, itemIdx, nil
+}
+
+// SetMenuItemAvailability changes only the stored sold-out switch of one dish,
+// on the current menu, so a concurrent menu edit is kept. Returns the menu's
+// new version.
+func SetMenuItemAvailability(businessID uint, itemID string, available bool) (uint, error) {
+	return mutateMenuUnderCAS(businessID, func(categories []MenuCategory) ([]MenuCategory, error) {
+		for i := range categories {
+			if j := findItemByID(categories[i].Items, itemID); j >= 0 {
+				categories[i].Items[j].IsAvailable = available
+				return categories, nil
+			}
+		}
+		return nil, ErrItemNotFound
+	})
 }
 
 // DeleteMenuItemByID removes an item identified by UUID from a category
@@ -1621,6 +1635,21 @@ func createBillHistoryEventsTx(tx *gorm.DB, bill *Bill, events []BillHistoryEven
 	return nil
 }
 
+// recordPaymentHistoryTx notes in the bill's history who took a payment that
+// staff confirmed. Amounts are in dollars, as in the refund event.
+func recordPaymentHistoryTx(tx *gorm.DB, bill *Bill, payment *AlternativePayment) error {
+	return createBillHistoryEventsTx(tx, bill, []BillHistoryEvent{{
+		EventType: BillHistoryEventPaymentRecorded,
+		Actor:     payment.ConfirmedBy,
+		Details: map[string]interface{}{
+			"alternative_payment_id": payment.ID,
+			"payment_method":         string(payment.PaymentMethod),
+			"amount":                 float64(payment.Amount) / 100,
+			"tip_amount":             float64(payment.TipAmountCents) / 100,
+		},
+	}})
+}
+
 func billItemsFromJSONSnapshot(billID uint, raw string) ([]BillItem, error) {
 	return billItemsFromJSONSnapshotConn(db, billID, raw)
 }
@@ -2042,6 +2071,10 @@ func GetPublicBillByToken(token string) (*Bill, []BillItem, error) {
 	return bill, items, nil
 }
 
+// ErrGuestBillNotFound means that no active business has a bill with this token,
+// unlike a lookup that failed.
+var ErrGuestBillNotFound = errors.New("bill not found")
+
 // GetGuestBillIDByToken resolves only bills.id for an active business, with no
 // relation hydration, items snapshot, or alternative-payment load. Used by the
 // public guest order-poll (polled every 3s per seated guest) and plugin status
@@ -2050,7 +2083,7 @@ func GetPublicBillByToken(token string) (*Bill, []BillItem, error) {
 func GetGuestBillIDByToken(token string) (uint, error) {
 	token = strings.TrimSpace(token)
 	if token == "" {
-		return 0, fmt.Errorf("bill not found")
+		return 0, ErrGuestBillNotFound
 	}
 	var bill Bill
 	err := db.Model(&Bill{}).
@@ -2060,7 +2093,7 @@ func GetGuestBillIDByToken(token string) (uint, error) {
 		Take(&bill).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return 0, fmt.Errorf("bill not found")
+			return 0, ErrGuestBillNotFound
 		}
 		return 0, fmt.Errorf("failed to resolve bill: %w", err)
 	}
@@ -2375,6 +2408,7 @@ func syncCounterOccupancyForBillStateTx(
 func GetOpenBillListRowsByBusinessIDFilteredPaginated(businessID uint, filters BillListFilters, p PaginationParams) (*PaginatedResult[BillListRow], error) {
 	filters.Status = ""
 	return getBillListRowsByBusinessIDFilteredPaginated(
+		businessID,
 		filters,
 		p,
 		db.Model(&Bill{}).Where("bills.business_id = ? AND bills.status IN ?", businessID, activeBillStatusStrings()),
@@ -2402,7 +2436,7 @@ func applyBillStatusFilter(query *gorm.DB, status string) *gorm.DB {
 	return query.Where("bills.status IN ?", statuses)
 }
 
-func applyBillListFilters(query *gorm.DB, filters BillListFilters) *gorm.DB {
+func applyBillListFilters(query *gorm.DB, businessID uint, filters BillListFilters) *gorm.DB {
 	query = applyBillStatusFilter(query, filters.Status)
 	// Hide leftover empty $0 terminal walk-ins (QA seat leftovers) from
 	// default history. Real $0 comps with item rows stay visible (#712).
@@ -2425,57 +2459,7 @@ func applyBillListFilters(query *gorm.DB, filters BillListFilters) *gorm.DB {
 		query = query.Where("bills.crm_customer_id = ?", *filters.CustomerID)
 	}
 
-	search := strings.ToLower(strings.TrimSpace(filters.Search))
-	if search == "" {
-		return query
-	}
-
-	search = strings.TrimPrefix(search, "#")
-	search = strings.TrimSpace(search)
-
-	conditions := []string{
-		"LOWER(COALESCE(bills.bill_number, '')) LIKE ? ESCAPE '\\'",
-	}
-	args := []interface{}{"%" + escapeSQLLike(search) + "%"}
-
-	if tableID, ok := parseBillSearchNamedID(search, "table"); ok {
-		conditions = append(conditions, "bills.table_id = ?")
-		args = append(args, tableID)
-	} else if counterID, ok := parseBillSearchNamedID(search, "counter"); ok {
-		conditions = append(conditions, "bills.counter_id = ?")
-		args = append(args, counterID)
-	} else if identifierID, ok := parseBillSearchID(search); ok {
-		conditions = append(conditions, "bills.table_id = ?", "bills.counter_id = ?")
-		args = append(args, identifierID, identifierID)
-	}
-
-	amountSearch := strings.TrimPrefix(strings.TrimSpace(search), "$")
-	if amount, err := strconv.ParseFloat(amountSearch, 64); err == nil {
-		conditions = append(conditions, "bills.total_amount = ?")
-		args = append(args, int64(math.Round(amount*100)))
-	}
-
-	return query.Where("("+strings.Join(conditions, " OR ")+")", args...)
-}
-
-func parseBillSearchNamedID(search string, prefix string) (uint, bool) {
-	remainder := strings.TrimSpace(strings.TrimPrefix(search, prefix))
-	if remainder == search {
-		return 0, false
-	}
-	return parseBillSearchID(remainder)
-}
-
-func parseBillSearchID(search string) (uint, bool) {
-	search = strings.TrimSpace(strings.TrimPrefix(search, "#"))
-	if search == "" || strings.ContainsAny(search, " .,$") {
-		return 0, false
-	}
-	value, err := strconv.ParseUint(search, 10, 32)
-	if err != nil || value == 0 {
-		return 0, false
-	}
-	return uint(value), true
+	return applyBillSearch(query, businessID, filters.Search)
 }
 
 func escapeSQLLike(value string) string {
@@ -2490,6 +2474,7 @@ func escapeSQLLike(value string) string {
 // graphs only to immediately reshape them into DTOs.
 func GetBillListRowsByBusinessIDFilteredPaginated(businessID uint, filters BillListFilters, p PaginationParams) (*PaginatedResult[BillListRow], error) {
 	return getBillListRowsByBusinessIDFilteredPaginated(
+		businessID,
 		filters,
 		p,
 		db.Model(&Bill{}).Where("bills.business_id = ?", businessID),
@@ -2497,9 +2482,9 @@ func GetBillListRowsByBusinessIDFilteredPaginated(businessID uint, filters BillL
 	)
 }
 
-func getBillListRowsByBusinessIDFilteredPaginated(filters BillListFilters, p PaginationParams, base *gorm.DB, label string) (*PaginatedResult[BillListRow], error) {
+func getBillListRowsByBusinessIDFilteredPaginated(businessID uint, filters BillListFilters, p PaginationParams, base *gorm.DB, label string) (*PaginatedResult[BillListRow], error) {
 	p = p.Normalize()
-	base = applyBillListFilters(base, filters)
+	base = applyBillListFilters(base, businessID, filters)
 
 	var total int64
 	if err := base.Count(&total).Error; err != nil {
@@ -2983,6 +2968,7 @@ func AdjustBillItemWithOrderChange(
 	quantity *int,
 	voidItem bool,
 	reason string,
+	limits ...BillReductionLimit,
 ) (*Bill, []BillItem, *OrderTicketChange, error) {
 	var updatedBill *Bill
 	var updatedItems []BillItem
@@ -3061,6 +3047,12 @@ func AdjustBillItemWithOrderChange(
 
 		if !voidItem && quantity == nil {
 			return fmt.Errorf("quantity is required when not voiding an item")
+		}
+
+		if voidItem || *quantity < items[itemIndex].Quantity {
+			if err := firstReductionLimit(limits).checkLineTx(tx, &bill, items[itemIndex]); err != nil {
+				return err
+			}
 		}
 
 		beforeSubtotal := bill.Subtotal
@@ -3577,6 +3569,9 @@ func FinalizeDirectBillPaidTransitionTx(tx *gorm.DB, bill *Bill, settlementTime 
 	if err := releaseBillReservationsTx(tx, bill.ID, settlementTime); err != nil {
 		return err
 	}
+	if err := resolveCheckCallForPaidBillTx(tx, bill); err != nil {
+		return err
+	}
 	if err := runBillPaidInTxHook(tx, bill, nil, nil); err != nil {
 		return fmt.Errorf("run paid bill hook: %w", err)
 	}
@@ -3759,6 +3754,9 @@ func applyBillPaymentAmounts(tx *gorm.DB, bill *Bill, paymentAmount, tipAmount i
 		bill.Status,
 	); err != nil {
 		return fmt.Errorf("failed to update bill payment: %w", err)
+	}
+	if bill.Status == BillStatusPaid {
+		return resolveCheckCallForPaidBillTx(tx, bill)
 	}
 
 	return nil
@@ -3982,6 +3980,10 @@ func ApplyConfirmedPaymentInTx(tx *gorm.DB, input ConfirmedPaymentInput, closing
 }
 
 func CreateConfirmedAlternativePayment(payment *AlternativePayment, closingStaffID *uint) (*Bill, bool, error) {
+	return createConfirmedAlternativePayment(payment, closingStaffID, false)
+}
+
+func createConfirmedAlternativePayment(payment *AlternativePayment, closingStaffID *uint, releaseHolds bool) (*Bill, bool, error) {
 	var updatedBill Bill
 	now := time.Now()
 	applied := false
@@ -4031,11 +4033,20 @@ func CreateConfirmedAlternativePayment(payment *AlternativePayment, closingStaff
 				availableWithoutHeld = 0
 			}
 			if payment.Amount > availableWithoutHeld {
-				if payment.Amount != remaining {
+				switch {
+				case payment.Amount == remaining:
+					if _, err := releaseActiveBillSplitSharesTx(tx, now, updatedBill.ID); err != nil {
+						return fmt.Errorf("failed to release split holds for cashier override: %w", err)
+					}
+				case payment.Amount > remaining:
+					// Releasing holds would not make room for it.
+					return ErrPaymentExceedsRemaining
+				case !releaseHolds:
 					return ErrSplitAmountUnavailable
-				}
-				if _, err := releaseActiveBillSplitSharesTx(tx, now, updatedBill.ID); err != nil {
-					return fmt.Errorf("failed to release split holds for cashier override: %w", err)
+				default:
+					if err := releaseHoldsForStaffPaymentTx(tx, updatedBill.ID, now); err != nil {
+						return err
+					}
 				}
 			}
 		}
@@ -4061,6 +4072,9 @@ func CreateConfirmedAlternativePayment(payment *AlternativePayment, closingStaff
 
 		if err := tx.Create(payment).Error; err != nil {
 			return fmt.Errorf("failed to create alternative payment: %w", err)
+		}
+		if err := recordPaymentHistoryTx(tx, &updatedBill, payment); err != nil {
+			return err
 		}
 		if err := AttachCashRegisterMovementForAlternativePaymentTx(
 			tx,
@@ -4154,6 +4168,9 @@ func ConfirmPendingAlternativePayment(billID, requestID uint, confirmedBy string
 			return fmt.Errorf("failed to confirm alternative payment request: %w", err)
 		}
 		if err := markBillSplitShareSettledByAlternativePaymentTx(tx, splitShare, payment, now); err != nil {
+			return err
+		}
+		if err := recordPaymentHistoryTx(tx, &updatedBill, &payment); err != nil {
 			return err
 		}
 		if err := AttachCashRegisterMovementForAlternativePaymentTx(
@@ -4360,6 +4377,14 @@ func GetBillByIDLean(id uint) (*Bill, []BillItem, error) {
 // making every guest poll unbounded.
 const GuestOrdersByBillLimit = 100
 
+// GuestCancelActor is the cancelled_by value of an order a guest took back.
+const GuestCancelActor = "guest"
+
+// guestOwnCancelSelect tells the guest page a guest's own cancellation from a
+// rejection by the restaurant. A staff actor (an email or a wallet) is blanked
+// by the database, so it never reaches the public read.
+const guestOwnCancelSelect = "CASE WHEN cancelled_by = '" + GuestCancelActor + "' THEN cancelled_by ELSE '' END AS cancelled_by"
+
 // GetOrdersByBillID retrieves the newest GuestOrdersByBillLimit orders of a
 // bill, projected to the guestOrderView columns. It preloads
 // Business with the narrow currency projection only (id/default_currency/
@@ -4377,7 +4402,8 @@ func GetOrdersByBillID(billID uint) ([]Order, error) {
 	// staff actor columns never leave the database on this public read.
 	if err := db.
 		Select("id", "bill_id", "business_id", "order_number", "status", "notes",
-			"items", "cancel_reason", "created_at", "updated_at", "approved_at", "cancelled_at").
+			"items", "cancel_reason", "created_at", "updated_at", "approved_at", "cancelled_at",
+			guestOwnCancelSelect).
 		Preload("Business", preloadOrderListBusinessCurrency).
 		Where("bill_id = ?", billID).
 		Order("created_at DESC").
@@ -4573,9 +4599,9 @@ func GetOrdersByBusinessIDPaginated(businessID uint, status string, p Pagination
 // when relevant. Delivery-linked orders cannot be cancelled through this
 // public entry point — the delivery lifecycle owns those (it uses
 // CancelDeliveryLinkedOrder, the cancel-side analogue of
-// ApproveDeliveryLinkedOrder).
-func UpdateOrderStatus(orderID uint, status OrderStatus, actor string, reason string) error {
-	return updateOrderStatus(orderID, status, actor, reason, false)
+// ApproveDeliveryLinkedOrder). limits narrows which orders a cancel may touch.
+func UpdateOrderStatus(orderID uint, status OrderStatus, actor string, reason string, limits ...BillReductionLimit) error {
+	return updateOrderStatus(orderID, status, actor, reason, false, limits...)
 }
 
 // CancelDeliveryLinkedOrder is the delivery lifecycle's internal entry point
@@ -4605,7 +4631,7 @@ func lockOrderBillTx(tx *gorm.DB, orderID uint) (uint, error) {
 
 var errBillNotOpenForOrder = errors.New("bill is not open for approved order items")
 
-func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason string, allowDeliveryLinkedCancel bool) error {
+func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason string, allowDeliveryLinkedCancel bool, limits ...BillReductionLimit) error {
 	// Start a transaction
 	tx := db.Begin()
 	if tx.Error != nil {
@@ -4656,6 +4682,13 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 	if err := ValidateTransition(currentOrder.Status, status); err != nil {
 		tx.Rollback()
 		return err
+	}
+
+	if status == OrderStatusOrderCancelled {
+		if err := firstReductionLimit(limits).CheckOrderCancelTx(tx, &currentOrder); err != nil {
+			tx.Rollback()
+			return err
+		}
 	}
 
 	now := time.Now()

@@ -663,6 +663,19 @@ export const addMenuItem = async (
   return response.data;
 };
 
+/** Marks a dish sold out or back on the menu, and changes nothing else. */
+export const setMenuItemAvailability = async (
+  businessId: number,
+  itemId: string,
+  isAvailable: boolean,
+): Promise<{ version: number; is_available: boolean }> => {
+  const response = await axiosInstance.put(
+    `/inside/businesses/${businessId}/menu/item-availability/${encodeURIComponent(itemId)}`,
+    { is_available: isAvailable },
+  );
+  return response.data;
+};
+
 // Update a menu item (supports both index-based and ID-based)
 export const updateMenuItem = async (
   businessId: number,

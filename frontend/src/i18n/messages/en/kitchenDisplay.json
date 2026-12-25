@@ -32,7 +32,17 @@
     "actions": {
         "start": "Start",
         "ready": "Ready",
-        "serve": "Serve"
+        "serve": "Serve",
+        "problem": "Problem with this order"
+    },
+    "served": {
+        "label": "Served",
+        "undo": "Undo"
+    },
+    "waiting": {
+        "orders_one": "{count} order waiting for approval",
+        "orders_other": "{count} orders waiting for approval",
+        "approve": "Approve"
     },
     "errors": {
         "updateFailed": "Couldn't update the order: {message}",

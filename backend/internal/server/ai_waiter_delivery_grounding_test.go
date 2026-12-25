@@ -69,19 +69,19 @@ func TestWaiterDeliveryFactsGroundOnConfiguredPartners(t *testing.T) {
 	}).Error)
 	waiterDeliveryMatchableZone(t, db, business.ID)
 
-	facts := waiterVisitFactsFromContext(business, nil, "")
+	facts := waiterVisitFactsFromContext(business, nil, "", "en")
 
 	require.True(t, facts.DeliveryKnown)
 	require.True(t, facts.DeliveryEnabled)
 	require.True(t, facts.DeliveryInHouse)
 	require.Equal(t, []string{"PedidosYa", "Rappi"}, facts.DeliveryPartners)
 	// Money: int64 cents in the DB, pre-formatted here in the venue currency.
-	require.Equal(t, "ARS 2900.00", facts.DeliveryFeeLabel)
+	require.Equal(t, "ARS\u00a02,900.00", facts.DeliveryFeeLabel)
 
 	answer := services.WaiterDeliveryAnswer("es-AR", facts)
 	require.Contains(t, answer, "PedidosYa")
 	require.Contains(t, answer, "Rappi")
-	require.Contains(t, answer, "ARS 2900.00")
+	require.Contains(t, answer, "ARS\u00a02,900.00")
 	require.NotContains(t, answer, "Please encourage them")
 	require.NotContains(t, answer, "Direct guests to")
 	require.NotContains(t, answer, "Delivery is ENABLED")
@@ -97,7 +97,7 @@ func TestWaiterDeliveryFactsMarketplaceOnlyVenueStillDelivers(t *testing.T) {
 		ExternalPartnerLinks: database.JSONRawMessage(waiterDeliveryPartnerLinksJSON),
 	}).Error)
 
-	facts := waiterVisitFactsFromContext(business, nil, "")
+	facts := waiterVisitFactsFromContext(business, nil, "", "en")
 	require.True(t, facts.DeliveryKnown)
 	require.True(t, facts.DeliveryEnabled)
 	require.False(t, facts.DeliveryInHouse)
@@ -122,7 +122,7 @@ func TestWaiterDeliveryFactsIncludeBuiltInMarketplaceToggles(t *testing.T) {
 		ExternalPartnerLinks: database.JSONRawMessage("[]"),
 	}).Error)
 
-	facts := waiterVisitFactsFromContext(business, nil, "")
+	facts := waiterVisitFactsFromContext(business, nil, "", "en")
 	require.Contains(t, facts.DeliveryPartners, "Uber Eats")
 	require.Contains(t, facts.DeliveryPartners, "DoorDash")
 }
@@ -131,7 +131,7 @@ func TestWaiterDeliveryFactsNoSettingsRowMeansNoDelivery(t *testing.T) {
 	db := waiterDeliveryTestDB(t)
 	business := waiterDeliveryShowroomBusiness(t, db)
 
-	facts := waiterVisitFactsFromContext(business, nil, "")
+	facts := waiterVisitFactsFromContext(business, nil, "", "en")
 	require.True(t, facts.DeliveryKnown, "a missing settings row is a configured answer, not an unreadable one")
 	require.False(t, facts.DeliveryEnabled)
 	require.Empty(t, facts.DeliveryPartners)
@@ -145,7 +145,7 @@ func TestWaiterDeliveryFactsUnknownWhenDeliveryServiceUnset(t *testing.T) {
 	business := waiterDeliveryShowroomBusiness(t, db)
 	SetDeliveryService(nil)
 
-	facts := waiterVisitFactsFromContext(business, nil, "")
+	facts := waiterVisitFactsFromContext(business, nil, "", "en")
 	require.False(t, facts.DeliveryKnown, "with no delivery service we must not claim the venue does or does not deliver")
 	require.False(t, facts.DeliveryEnabled)
 }
@@ -170,13 +170,13 @@ func TestWaiterDeliveryFactsLapsedSubscriptionHidesInHouseButKeepsPartners(t *te
 		ExternalPartnerLinks:   database.JSONRawMessage(waiterDeliveryPartnerLinksJSON),
 	}).Error)
 
-	facts := waiterVisitFactsFromContext(business, nil, "")
+	facts := waiterVisitFactsFromContext(business, nil, "", "en")
 	require.False(t, facts.DeliveryInHouse)
 	require.Equal(t, []string{"PedidosYa", "Rappi"}, facts.DeliveryPartners)
 
 	answer := services.WaiterDeliveryAnswer("es-AR", facts)
 	require.Contains(t, answer, "PedidosYa")
-	require.NotContains(t, answer, "ARS 2900.00", "lapsed venue must not advertise the in-house fee")
+	require.NotContains(t, answer, "ARS\u00a02,900.00", "lapsed venue must not advertise the in-house fee")
 }
 
 // waiterDeliveryMatchableZone seeds the one thing in-house checkout needs to be
@@ -197,7 +197,7 @@ func waiterDeliveryMatchableZone(t *testing.T, db *gorm.DB, businessID uint) {
 // suppressions — a lapsed subscription, and in-house delivery with no active
 // zone that can match an address (#714). The waiter mirrored only the first, so
 // a solvent venue whose own storefront hides delivery still had the assistant
-// promise "Yes — we deliver. The delivery fee is ARS 2900.00."
+// promise "Yes — we deliver. The delivery fee is ARS 2,900.00."
 func TestWaiterDeliveryFactsHideInHouseWhenNoZoneCanMatchAnAddress(t *testing.T) {
 	db := waiterDeliveryTestDB(t)
 	business := waiterDeliveryShowroomBusiness(t, db)
@@ -211,7 +211,7 @@ func TestWaiterDeliveryFactsHideInHouseWhenNoZoneCanMatchAnAddress(t *testing.T)
 	}).Error)
 	// No zone rows at all: nothing an address can land in.
 
-	facts := waiterVisitFactsFromContext(business, nil, "")
+	facts := waiterVisitFactsFromContext(business, nil, "", "en")
 
 	require.True(t, facts.DeliveryKnown)
 	require.True(t, facts.DeliveryEnabled, "the marketplace partners still take the order")
@@ -243,7 +243,7 @@ func TestWaiterDeliveryFactsHideInHouseWhenTheOnlyZoneHasEmptyBoundaries(t *test
 		Boundaries: `{}`,
 	}).Error)
 
-	facts := waiterVisitFactsFromContext(business, nil, "")
+	facts := waiterVisitFactsFromContext(business, nil, "", "en")
 
 	require.False(t, facts.DeliveryInHouse,
 		"an empty boundary set matches no address, so in-house delivery is not reachable")
@@ -263,11 +263,11 @@ func TestWaiterDeliveryFactsKeepInHouseWhenAnActiveZoneCanMatch(t *testing.T) {
 	}).Error)
 	waiterDeliveryMatchableZone(t, db, business.ID)
 
-	facts := waiterVisitFactsFromContext(business, nil, "")
+	facts := waiterVisitFactsFromContext(business, nil, "", "en")
 
 	require.True(t, facts.DeliveryInHouse, "a covered venue still delivers in house")
-	require.Equal(t, "ARS 2900.00", facts.DeliveryFeeLabel)
-	require.Contains(t, services.WaiterDeliveryAnswer("es", facts), "ARS 2900.00")
+	require.Equal(t, "ARS\u00a02,900.00", facts.DeliveryFeeLabel)
+	require.Contains(t, services.WaiterDeliveryAnswer("es", facts), "ARS\u00a02,900.00")
 }
 
 // The waiter must not quote the weekly hours on a date marked closed.
@@ -278,7 +278,7 @@ func TestWaiterVisitFactsFollowSpecialDates(t *testing.T) {
 	require.NoError(t, db.Create(&database.BusinessOperatingHours{
 		BusinessID: business.ID, DayOfWeek: int(now.Weekday()), OpenTime: "12:00", CloseTime: "23:00",
 	}).Error)
-	facts := waiterVisitFactsFromContext(business, nil, "")
+	facts := waiterVisitFactsFromContext(business, nil, "", "en")
 	require.True(t, facts.HoursKnown)
 	require.Equal(t, "12:00", facts.TodayOpen)
 
@@ -286,7 +286,7 @@ func TestWaiterVisitFactsFollowSpecialDates(t *testing.T) {
 		BusinessID: business.ID, IsClosed: true,
 		ExceptionDate: time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC),
 	}).Error)
-	facts = waiterVisitFactsFromContext(business, nil, "")
+	facts = waiterVisitFactsFromContext(business, nil, "", "en")
 	require.True(t, facts.TodayClosed)
 	require.Empty(t, facts.TodayOpen)
 }
@@ -311,16 +311,16 @@ func TestWaiterDeliveryFactsQuoteTheZoneFeesNotTheFlatFee(t *testing.T) {
 		BusinessID: business.ID, Name: "Off", Boundaries: `{"cities":["Rosario"]}`,
 	}).Error)
 
-	facts := waiterVisitFactsFromContext(business, nil, "")
-	require.Equal(t, "ARS 2900.00", facts.DeliveryFeeLabel)
+	facts := waiterVisitFactsFromContext(business, nil, "", "en")
+	require.Equal(t, "ARS\u00a02,900.00", facts.DeliveryFeeLabel)
 
 	require.NoError(t, db.Create(&database.DeliveryZone{
 		BusinessID: business.ID, Name: "Belgrano", IsActive: true, DeliveryFee: 410000,
 		Boundaries: `{"postal_codes":["1428"]}`,
 	}).Error)
-	facts = waiterVisitFactsFromContext(business, nil, "")
-	require.Equal(t, "ARS 2900.00 – ARS 4100.00", facts.DeliveryFeeLabel)
-	require.Contains(t, services.WaiterDeliveryAnswer("es-AR", facts), "ARS 2900.00 – ARS 4100.00")
+	facts = waiterVisitFactsFromContext(business, nil, "", "en")
+	require.Equal(t, "ARS\u00a02,900.00 – ARS\u00a04,100.00", facts.DeliveryFeeLabel)
+	require.Contains(t, services.WaiterDeliveryAnswer("es-AR", facts), "ARS\u00a02,900.00 – ARS\u00a04,100.00")
 
 	settings, fees, err := waiterDeliverySettings(GetDeliveryService(), business)
 	require.NoError(t, err)

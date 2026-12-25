@@ -32,7 +32,17 @@
     "actions": {
         "start": "Empezar",
         "ready": "Listo",
-        "serve": "Servir"
+        "serve": "Servir",
+        "problem": "Problema con este pedido"
+    },
+    "served": {
+        "label": "Servido",
+        "undo": "Deshacer"
+    },
+    "waiting": {
+        "orders_one": "{count} pedido espera aprobación",
+        "orders_other": "{count} pedidos esperan aprobación",
+        "approve": "Aprobar"
     },
     "errors": {
         "updateFailed": "No se pudo actualizar el pedido: {message}",

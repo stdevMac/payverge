@@ -1,5 +1,5 @@
 import { chargesWholeUnits } from "@/lib/currencyUnits";
-import { intlLocaleFor } from "@/utils/intlLocale";
+import { intlLocaleFor, moneyLocale } from "@/utils/intlLocale";
 
 /**
  * An amount as text for an editable field: the decimal sign of the reader's
@@ -12,7 +12,9 @@ export function amountForInput(
   locale: string,
 ): string {
   if (chargesWholeUnits(currency)) return String(amount);
-  const sign = new Intl.NumberFormat(intlLocaleFor(locale))
+  const sign = new Intl.NumberFormat(
+    moneyLocale(intlLocaleFor(locale), currency),
+  )
     .formatToParts(1.5)
     .find(({ type }) => type === "decimal")?.value;
   return amount.toFixed(2).replace(".", sign ?? ".");

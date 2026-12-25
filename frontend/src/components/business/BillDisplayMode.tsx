@@ -12,6 +12,7 @@ import {
   History,
   Maximize,
   Minimize,
+  Pencil,
   Plus,
   Search,
   X,
@@ -46,7 +47,9 @@ import { useBillCapabilities } from "@/hooks/useBillCapabilities";
 import { StatusChip } from "../ui/StatusChip";
 import { getBillLocationLabel } from "@/lib/tableLabel";
 import { OperatorBillNumber } from "./OperatorBillNumber";
+import { btnPrimaryNextUI } from "@/components/ui/buttonStyles";
 import { isBillClosable } from "@/lib/billClosable";
+import { billDisplayStatus } from "@/lib/billDisplayStatus";
 import { shouldAutoSelectBillDetail } from "@/lib/billDisplayAutoSelect";
 import {
   isDiscountBillLine,
@@ -83,6 +86,8 @@ interface BillDisplayModeProps {
   onCloseBill: (billId: number) => void;
   /** Left out when new bills cannot be started here. */
   onCreateBill?: () => void;
+  /** Opens the order form for this bill. Left out when it cannot be used. */
+  onAddDishes?: (bill: Bill) => void;
   onBillUpdated: () => void;
   businessId: number;
   tString: (key: string) => string;
@@ -168,8 +173,8 @@ const DisplayBillCard = React.memo<DisplayBillCardProps>(
           {tone === "completed" ? (
             <StatusChip
               kind="bill"
-              status={entry.bill.status}
-              labelOverride={tString(`billStatuses.${entry.bill.status}`)}
+              status={billDisplayStatus(entry.bill)}
+              labelOverride={tString(`billStatuses.${billDisplayStatus(entry.bill)}`)}
             />
           ) : (
             <Chip
@@ -297,6 +302,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
   onExit,
   onCloseBill,
   onCreateBill,
+  onAddDishes,
   onBillUpdated,
   businessId,
   tString,
@@ -525,6 +531,18 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
     ? (bills.find((bill) => bill.id === selectedBill.bill.id) ??
       selectedBill.bill)
     : null;
+
+  // A partly paid bill takes more orders too. Delivery bills do not.
+  const addDishes =
+    onAddDishes &&
+    selectedBillLive &&
+    isActiveBillStatus(selectedBillLive.status) &&
+    Boolean(selectedBillLive.table_id || selectedBillLive.counter_id)
+      ? () => {
+          setIsEditing(false);
+          onAddDishes(selectedBillLive);
+        }
+      : undefined;
 
   const selectedBillOrders = selectedBillLive
     ? getUniqueOrdersForBill(selectedBillLive.id)
@@ -1228,9 +1246,9 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                               never covered voided/closed correctly). */}
                           <StatusChip
                             kind="bill"
-                            status={selectedBillLive.status}
+                            status={billDisplayStatus(selectedBillLive)}
                             labelOverride={tString(
-                              `billStatuses.${selectedBillLive.status}`,
+                              `billStatuses.${billDisplayStatus(selectedBillLive)}`,
                             )}
                           />
                           <Chip
@@ -1378,6 +1396,19 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                       ) : null}
                     </div>
 
+                    {addDishes && !isEditing ? (
+                      <Button
+                        radius="full"
+                        className={`mt-4 min-h-11 w-full ${btnPrimaryNextUI}`}
+                        startContent={
+                          <Plus className="h-4 w-4" aria-hidden="true" />
+                        }
+                        onPress={addDishes}
+                      >
+                        {tString("buttons.addDishes")}
+                      </Button>
+                    ) : null}
+
                     {isEditing && canEditItems && selectedBillLive.status === "open" ? (
                       <div className="mt-4 rounded-2xl border border-brand/20 bg-warm-50 p-3">
                         <BillItemEditor
@@ -1385,6 +1416,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                           businessId={businessId}
                           currentItems={selectedBill.items || []}
                           onItemsChanged={handleItemsChanged}
+                          onAddDishes={addDishes}
                           waitingOrderIds={selectedWaitingOrderIds}
                           tString={tString}
                           currency={currency}
@@ -1479,7 +1511,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                         onClick={() => setIsEditing(true)}
                         className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-brand/30 bg-brand/10 py-3 text-sm font-medium text-brand-dark transition-colors hover:border-brand hover:bg-brand/10"
                       >
-                        <Plus className="h-4 w-4" />
+                        <Pencil className="h-4 w-4" aria-hidden="true" />
                         {tString("buttons.editItems")}
                       </button>
                     ) : null}
@@ -1502,7 +1534,9 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                       {selectedBill.history?.length ? (
                         selectedBill.history.slice(0, 8).map((entry) => {
                           const copy = getHistoryCopy(entry);
-                          const actorLabel = displayBillHistoryActor(entry.actor);
+                          const actorLabel = displayBillHistoryActor(
+                            entry.actor_name || entry.actor,
+                          );
                           return (
                             <div
                               key={entry.id}

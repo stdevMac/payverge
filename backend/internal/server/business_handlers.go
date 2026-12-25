@@ -1704,6 +1704,10 @@ func GetBill(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load bill history"})
 		return
 	}
+	if err := database.NameBillHistoryActors(bill.BusinessID, history); err != nil {
+		// The bill matters more than who is named in its history.
+		log.Printf("bill history: naming actors of bill %d: %v", bill.ID, err)
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"bill":          bill,
@@ -1802,12 +1806,16 @@ func UpdateBill(c *gin.Context) {
 		database.NormalizeBillItemLineMoney(&req.Items[i])
 	}
 	actor := getBusinessActionActor(c)
+	limit := BillReductionLimitFor(c)
 
 	// The totals come from the locked row: a payment, a loyalty redemption or a
 	// delivery fee that landed since the read above must not be overwritten.
 	updatedBill, items, err := database.ReplaceBillItemsWithHistoryFn(bill, func(tx *gorm.DB, locked *database.Bill, current []database.BillItem) ([]database.BillItem, []database.BillHistoryEvent, error) {
 		if locked.Status != database.BillStatusOpen {
 			return nil, nil, database.ErrBillNotPayable
+		}
+		if err := limit.CheckLinesReplaced(tx, locked, current, req.Items); err != nil {
+			return nil, nil, err
 		}
 		beforeSubtotal := locked.Subtotal
 		beforeTotal := locked.TotalAmount
@@ -1835,6 +1843,10 @@ func UpdateBill(c *gin.Context) {
 	if err != nil {
 		if errors.Is(err, database.ErrBillNotPayable) {
 			RespondWithError(c, http.StatusConflict, ErrCodeConflict, "Bill is no longer open; refresh to load the latest bill")
+			return
+		}
+		if errors.Is(err, database.ErrReductionNeedsManager) {
+			RespondManagerRequired(c)
 			return
 		}
 		if errors.Is(err, database.ErrBillStale) {
@@ -1938,6 +1950,10 @@ func AddBillItem(c *gin.Context) {
 		Options:    req.Options,
 	}
 	database.NormalizeBillItemLineMoney(&newItem)
+	if newItem.Subtotal < 0 && BillReductionLimitFor(c) != database.ReductionUnlimited {
+		RespondManagerRequired(c)
+		return
+	}
 	actor := getBusinessActionActor(c)
 
 	// Append under the row lock against the bill's current items so a
@@ -2052,9 +2068,12 @@ func AdjustBillItem(c *gin.Context) {
 		req.Quantity,
 		req.Void,
 		req.Reason,
+		BillReductionLimitFor(c),
 	)
 	if err != nil {
 		switch {
+		case errors.Is(err, database.ErrReductionNeedsManager):
+			RespondManagerRequired(c)
 		case errors.Is(err, database.ErrBillNotPayable):
 			c.JSON(http.StatusConflict, gin.H{"error": "Cannot modify closed bill"})
 		case strings.Contains(err.Error(), "not found"):

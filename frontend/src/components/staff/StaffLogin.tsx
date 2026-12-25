@@ -60,6 +60,7 @@ export default function StaffLogin({
     {},
   );
   const [linkToken, setLinkToken] = useState("");
+  const [linkSpent, setLinkSpent] = useState(false);
   const [selectionToken, setSelectionToken] = useState("");
   const [memberships, setMemberships] = useState<
     StaffAPI.StaffMembershipChoice[]
@@ -135,6 +136,7 @@ export default function StaffLogin({
         window.location.pathname + window.location.search,
       );
       setLinkToken(token);
+      setLinkSpent(false);
       setStep("link");
       onSignInLinkPendingChange?.(true);
     };
@@ -156,6 +158,10 @@ export default function StaffLogin({
     const result = getTranslation(fullKey, currentLocale);
     return Array.isArray(result) ? result[0] || key : (result as string);
   };
+
+  const noEmailSteps = [
+    getTranslation("staffLogin.steps.email.stepsNoEmail", currentLocale),
+  ].flat();
 
   const validateEmail = (email: string) => {
     if (!email.trim()) {
@@ -247,7 +253,8 @@ export default function StaffLogin({
     } catch (error) {
       console.error("Error redeeming staff sign-in link:", error);
       if (getApiErrorCode(error) === "SIGN_IN_LINK_INVALID") {
-        toast.error(tString("messages.linkInvalid"));
+        // Stays on the page: what to do next is right below it.
+        setLinkSpent(true);
         handleBackToEmail();
       } else {
         toast.error(localizeError(error) || tString("messages.networkError"));
@@ -416,6 +423,14 @@ export default function StaffLogin({
         </div>
       ) : step === "email" ? (
         <div className="space-y-6">
+          {linkSpent ? (
+            <p
+              role="alert"
+              className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
+            >
+              {tString("messages.linkInvalid")}
+            </p>
+          ) : null}
           {showGoogle && (
             <>
               <Button
@@ -433,12 +448,17 @@ export default function StaffLogin({
           )}
 
           {emailOff ? (
-            <p
+            <div
               role="note"
-              className="rounded-2xl border border-warm-200 bg-warm-50 p-4 text-sm text-ink-700"
+              className="space-y-3 rounded-2xl border border-warm-200 bg-warm-50 p-4 text-sm text-ink-700"
             >
-              {tString("steps.email.subtitleNoEmail")}
-            </p>
+              <p>{tString("steps.email.subtitleNoEmail")}</p>
+              <ol className="list-decimal space-y-1.5 pl-5">
+                {noEmailSteps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+            </div>
           ) : (
             <form
               noValidate

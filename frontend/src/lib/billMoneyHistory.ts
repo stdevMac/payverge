@@ -2,7 +2,7 @@ import type { BillHistoryEvent } from "@/api/bills";
 
 type Translate = (key: string) => string;
 
-const paymentMethodLabel = (method: unknown, t: Translate): string => {
+export const paymentMethodLabel = (method: unknown, t: Translate): string => {
   const value = typeof method === "string" ? method.trim().toLowerCase() : "";
   switch (value) {
     case "":
@@ -48,6 +48,17 @@ export function moneyHistoryCopy(
     : "";
 
   switch (entry.event_type) {
+    case "payment.recorded":
+      return {
+        title: t("history.events.paymentRecorded"),
+        body: t("history.events.paymentRecordedDescription")
+          .replace("{method}", () =>
+            paymentMethodLabel(details.payment_method, t),
+          )
+          .replace("{amount}", () =>
+            formatCurrency(dollars(details.amount) + dollars(details.tip_amount)),
+          ),
+      };
     case "payment.refunded":
       return {
         title: t("history.events.paymentRefunded"),

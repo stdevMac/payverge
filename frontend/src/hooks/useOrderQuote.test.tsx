@@ -235,4 +235,32 @@ describe("useOrderQuote", () => {
     expect(result.current.error).toBe(error);
     expect(result.current.isValid).toBe(false);
   });
+
+  it("asks again by itself when a lost connection comes back", async () => {
+    (quoteGuestOrder as jest.Mock)
+      .mockRejectedValueOnce(
+        Object.assign(new Error("Network Error"), {
+          isAxiosError: true,
+          code: "ERR_NETWORK",
+        }),
+      )
+      .mockResolvedValue({ subtotal: 1, discount: 0, total: 1, lines: [] });
+    const { result } = renderHook(() =>
+      useOrderQuote({
+        tableCode: "T1",
+        immediate: true,
+        draft: {
+          items: [{ menu_item_name: "Tea", quantity: 1, price: asDollars(1) }],
+        },
+      }),
+    );
+    act(() => jest.advanceTimersByTime(0));
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    act(() => jest.advanceTimersByTime(0));
+    await waitFor(() => expect(result.current.isValid).toBe(true));
+    expect(quoteGuestOrder).toHaveBeenCalledTimes(2);
+  });
 });

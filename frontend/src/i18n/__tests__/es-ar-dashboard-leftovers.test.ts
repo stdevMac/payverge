@@ -20,7 +20,7 @@ describe("es-AR dashboard leftovers (#915)", () => {
   it.each([
     ["dashboard.authentication.subtitle", /^Iniciá sesión/],
     ["dashboard.authentication.subtitleEmail", /^Iniciá sesión/],
-    ["billCreator.messages.tableOccupied", /Cerrala primero o elegí/],
+    ["billCreator.messages.billMaybeSaved", /acabás de crear. Revisala/],
     ["billManager.recordPayment.empty", /Usá Registrar pago/],
     ["aiMenuOnboarding.wizard.errors.generateRetry", /Tocá Generar menú/],
     ["directorConsole.errors.deleteFailed", /Intentá nuevamente/],

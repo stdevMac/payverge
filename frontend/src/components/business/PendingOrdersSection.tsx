@@ -7,9 +7,13 @@ import OperationalAlertClaimStatus from "./operational-alerts/OperationalAlertCl
 import { useBillCapabilities } from "@/hooks/useBillCapabilities";
 import { DATE_TIME_SHORT, formatBusinessDateTime } from "@/utils/businessTime";
 import { formatCountdownLabel } from "@/utils/formatCountdownLabel";
-import { deliveryPaymentState } from "./deliveryPaymentState";
+import {
+  deliveryPaymentState,
+  waitsForGuestPayment,
+} from "./deliveryPaymentState";
 import { btnPrimaryNextUI } from "@/components/ui/buttonStyles";
 import { formatCurrency } from "@/api/currency";
+import { displayBillHistoryActor } from "@/lib/billHistoryActor";
 import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 import {
   kitchenNoteLabels,
@@ -94,6 +98,11 @@ interface PendingOrdersSectionProps {
   businessTimezone?: string | null;
   /** Strip layout so Active Bills stay on the first screen. */
   compact?: boolean;
+  /**
+   * "staff": what somebody has to answer. "guest": accepted deliveries that
+   * only wait for the guest to pay. Both when left out.
+   */
+  waitingFor?: "staff" | "guest";
 }
 
 export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
@@ -105,6 +114,7 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
   isPollingActive: _isPollingActive = false,
   businessTimezone = null,
   compact = false,
+  waitingFor,
 }) => {
   const { locale } = useSimpleLocale();
   const { canUpdateOrders } = useBillCapabilities();
@@ -124,14 +134,19 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
 
     // Pending queue: oldest first (FIFO) so staff work arrival order.
     const pending = uniqueOrders
-      .filter((order) => order.status === "pending")
+      .filter(
+        (order) =>
+          order.status === "pending" &&
+          (!waitingFor ||
+            waitsForGuestPayment(order) === (waitingFor === "guest")),
+      )
       .sort(
         (a, b) =>
           new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
       );
     const cancelled = uniqueOrders
       .filter((order) => {
-        if (order.status !== "cancelled") return false;
+        if (order.status !== "cancelled" || waitingFor === "guest") return false;
         const cancelledAtMs = new Date(
           order.cancelled_at || order.updated_at || order.created_at,
         ).getTime();
@@ -148,7 +163,7 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
       .slice(0, MAX_CANCELLED_CARDS);
 
     return { pendingOrders: pending, cancelledOrders: cancelled };
-  }, [orders]);
+  }, [orders, waitingFor]);
 
   if (pendingOrders.length === 0 && cancelledOrders.length === 0) {
     return null;
@@ -272,7 +287,11 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
                     : "text-lg font-semibold text-ink-950"
                 }
               >
-                {tString("pendingOrdersTitle")}
+                {tString(
+                  waitingFor === "guest"
+                    ? "pendingOrders.guestPaymentTitle"
+                    : "pendingOrdersTitle",
+                )}
               </h3>
               <p
                 className={
@@ -512,11 +531,11 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
                     ),
                   )}
                 </p>
-                {order.cancelled_by && (
+                {displayBillHistoryActor(order.cancelled_by) && (
                   <p className="mt-1 text-xs text-ink-600">
                     {tString("cancelledByLabel").replace(
                       "{actor}",
-                      order.cancelled_by,
+                      displayBillHistoryActor(order.cancelled_by) ?? "",
                     )}
                   </p>
                 )}

@@ -4,7 +4,7 @@
  * offered Cancel on approved/ready. KDS stays action-minimal by design.
  */
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
@@ -106,7 +106,17 @@ it("offers Cancel on an in_kitchen order in list view", async () => {
 
   await waitFor(() => expect(screen.getByText("#K-3")).toBeInTheDocument());
 
-  expect(
-    screen.getByText("businessDashboard.dashboard.kitchenManager.cancelOrder"),
-  ).toBeInTheDocument();
+  const cancel = screen.getByText(
+    "businessDashboard.dashboard.kitchenManager.cancelOrder",
+  );
+  expect(cancel).toBeInTheDocument();
+
+  // The phone's Back button closes the question and stays on the board.
+  fireEvent.click(cancel);
+  expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  act(() => {
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByText("#K-3")).toBeInTheDocument();
 });

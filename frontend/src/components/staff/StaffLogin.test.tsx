@@ -463,6 +463,8 @@ describe("StaffLogin with email delivery off (EMAIL_PROVIDER=log)", () => {
     expect(screen.getByRole("note")).toHaveTextContent(
       "steps.email.subtitleNoEmail",
     );
+    // …and says step by step how to get one.
+    expect(screen.getByRole("list")).toHaveTextContent("steps.email.stepsNoEmail");
     expect(document.querySelector("input")).toBeNull();
     expect(screen.queryByText(/steps\.email\.button/)).toBeNull();
     expect(screen.queryByText(/steps\.email\.subtitle$/)).toBeNull();
@@ -528,7 +530,7 @@ describe("StaffLogin one-time sign-in link", () => {
     expect(StaffAPI.redeemStaffSignInLink).toHaveBeenCalledWith("3.abc");
   });
 
-  it("explains a spent link and returns to the email step", async () => {
+  it("explains a spent link on the page and returns to the email step", async () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
     (StaffAPI.redeemStaffSignInLink as jest.Mock).mockRejectedValue(
       Object.assign(new Error("x"), {
@@ -537,9 +539,10 @@ describe("StaffLogin one-time sign-in link", () => {
     );
     render(<StaffLogin />);
     signIn();
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("staffLogin.messages.linkInvalid"),
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "staffLogin.messages.linkInvalid",
     );
+    expect(toast.error).not.toHaveBeenCalled();
     expect(document.querySelector("input[type='email']")).toBeInTheDocument();
   });
 });

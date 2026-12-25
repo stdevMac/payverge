@@ -16,8 +16,6 @@
     "subtitle": "Inicia sesión con Google o tu correo electrónico para abrir tu panel de Payverge.",
     "subtitleEmail": "Inicia sesión con tu correo electrónico para abrir tu panel de Payverge.",
     "welcomeBack": "Bienvenido de nuevo, {email}",
-    "signInSignUp": "Iniciar sesión o crear una cuenta",
-    "signInOnly": "Iniciar sesión",
     "connectMessage": "Inicia sesión con Google o tu correo electrónico para acceder al panel de negocios.",
     "signMessage": "Completa el inicio de sesión para autenticarte.",
     "tryAgain": "Intentar de nuevo",
@@ -168,7 +166,7 @@
       "roleGroup": "Por rol",
       "deptGroup": "Por departamento",
       "roles": {
-        "manager": "Encargados",
+        "manager": "Gerentes",
         "server": "Camareros",
         "host": "Anfitriones",
         "kitchen": "Cocina"

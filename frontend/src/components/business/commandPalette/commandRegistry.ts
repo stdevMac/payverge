@@ -150,6 +150,14 @@ export function buildRecordCommands(
 
 const BOUNDARY = /[\s\-_/]/;
 
+/** "Menú" and "menu" are the same word to someone typing fast. */
+const fold = (text: string): string =>
+  text
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+
 /**
  * Score one query against one text. Returns null when not even a subsequence
  * match. Higher is better. Prefix > word-boundary substring > mid substring >
@@ -157,8 +165,8 @@ const BOUNDARY = /[\s\-_/]/;
  */
 function fuzzyScore(query: string, text: string): number | null {
   if (!query) return 0;
-  const q = query.toLowerCase();
-  const t = text.toLowerCase();
+  const q = fold(query);
+  const t = fold(text);
 
   const idx = t.indexOf(q);
   if (idx === 0) return 1000 - t.length * 0.1; // prefix — strongest signal

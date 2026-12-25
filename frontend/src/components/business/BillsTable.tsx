@@ -26,6 +26,7 @@ import toast from "react-hot-toast";
 import { Bill, isActiveBillStatus } from "../../api/bills";
 import { getBillLocationLabel } from "@/lib/tableLabel";
 import { isBillClosable } from "@/lib/billClosable";
+import { billDisplayStatus } from "@/lib/billDisplayStatus";
 import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 import { formatCurrency as formatCurrencyIntl } from "../../api/currency";
 import { StatusChip } from "../ui/StatusChip";
@@ -335,7 +336,10 @@ export const BillsTable = React.memo(function BillsTable({
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="break-words text-sm font-semibold text-ink-900">
+                  <p className="break-words text-base font-semibold text-ink-950">
+                    {getTableLabel(bill)}
+                  </p>
+                  <p className="mt-0.5 text-xs text-ink-600">
                     <OperatorBillNumber
                       id={bill.id}
                       bill_number={bill.bill_number}
@@ -344,15 +348,12 @@ export const BillsTable = React.memo(function BillsTable({
                       copiedLabel={tString("bills.copiedBillNumber")}
                     />
                   </p>
-                  <p className="mt-1 text-xs font-medium text-ink-500">
-                    {getTableLabel(bill)}
-                  </p>
                 </div>
                 <div className="flex flex-col items-end gap-1">
                   <StatusChip
                     kind="bill"
-                    status={bill.status}
-                    labelOverride={tString(`billStatuses.${bill.status}`)}
+                    status={billDisplayStatus(bill)}
+                    labelOverride={tString(`billStatuses.${billDisplayStatus(bill)}`)}
                   />
                   {renderPendingBadge(bill.id)}
                 </div>
@@ -454,8 +455,8 @@ export const BillsTable = React.memo(function BillsTable({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <StatusChip
                       kind="bill"
-                      status={bill.status}
-                      labelOverride={tString(`billStatuses.${bill.status}`)}
+                      status={billDisplayStatus(bill)}
+                      labelOverride={tString(`billStatuses.${billDisplayStatus(bill)}`)}
                     />
                     {renderPendingBadge(bill.id)}
                   </div>

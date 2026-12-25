@@ -84,5 +84,6 @@
   "cash_session_required": "Apri la cassa prima di incassare contanti, poi riprova.",
   "payment_request_expired": "Questa richiesta di pagamento è scaduta e non può essere confermata.",
   "image_dimensions_too_large": "Questa immagine ha troppi pixel. Usane una di massimo {max_side} pixel per lato e {max_megapixels} megapixel.",
-  "STAFF_ROLE_EXCEEDS_ACCESS": "Questo ruolo include permessi che non hai. Chiedi al proprietario di farlo."
+  "STAFF_ROLE_EXCEEDS_ACCESS": "Questo ruolo include permessi che non hai. Chiedi al proprietario di farlo.",
+  "manager_required": "Chiedi a un responsabile di togliere questo piatto"
 }

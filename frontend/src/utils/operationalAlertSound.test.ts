@@ -116,18 +116,21 @@ afterEach(() => {
 describe("operational alert sound overrides", () => {
   it("persists localStorage overrides with merges", () => {
     expect(getLocalAlertSoundOverrides()).toEqual({
+      enabled: false,
       muted: false,
       volume: null,
     });
 
     saveLocalAlertSoundOverrides({ muted: true, volume: 0.8 });
     expect(getLocalAlertSoundOverrides()).toEqual({
+      enabled: false,
       muted: true,
       volume: 0.8,
     });
 
-    saveLocalAlertSoundOverrides({ volume: null });
+    saveLocalAlertSoundOverrides({ volume: null, enabled: true });
     expect(getLocalAlertSoundOverrides()).toEqual({
+      enabled: true,
       muted: true,
       volume: null,
     });

@@ -18,6 +18,7 @@ import {
   DropdownSection,
 } from "@nextui-org/react";
 import {
+  Clock,
   House,
   LogOut,
   Shield,
@@ -40,11 +41,9 @@ import {
 } from "@/i18n/SimpleTranslationProvider";
 import { localizedPublicHref } from "@/i18n/publicPageRoutes";
 import { useAuth } from "@/providers/HybridAuthProvider";
-import {
-  clearStaffSession,
-  getRoleColor,
-  redirectToStaffLogin,
-} from "@/utils/staffAuth";
+import { getRoleColor } from "@/utils/staffAuth";
+import { useStaffSignOut } from "@/hooks/useStaffSignOut";
+import { staffHomeHref } from "@/app/(shop)/staff/login/staffHomeHref";
 import { AuthModal } from "@/components/auth/AuthModal";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -189,15 +188,7 @@ export const TopMenu = ({ onReady }: { onReady?: () => void }) => {
     }
   }, [pwaInstall]);
 
-  // clearStaffSession owns the single POST /staff/logout (and never throws);
-  // a second call would always 401 because the first cleared the cookie.
-  const handleStaffLogout = async () => {
-    try {
-      await clearStaffSession();
-    } finally {
-      redirectToStaffLogin();
-    }
-  };
+  const { signOut: handleStaffLogout, signOutDialog } = useStaffSignOut();
 
   useEffect(() => {
     setCurrentLocale(locale);
@@ -264,6 +255,13 @@ export const TopMenu = ({ onReady }: { onReady?: () => void }) => {
           ? getOperatorDashboardPath(String(staffData.business_slug || staffData.business_id))
           : "#",
       icon: <UtensilsCrossed size={18} />,
+      visible: isStaffUser,
+    },
+    {
+      // Clock in, next shifts and hours.
+      name: tString("myShift"),
+      href: staffHomeHref(locale),
+      icon: <Clock size={18} />,
       visible: isStaffUser,
     },
   ];
@@ -757,6 +755,7 @@ export const TopMenu = ({ onReady }: { onReady?: () => void }) => {
         onClose={() => setIsAuthModalOpen(false)}
         defaultTab={authModalTab}
       />
+      {signOutDialog}
     </>
   );
 };

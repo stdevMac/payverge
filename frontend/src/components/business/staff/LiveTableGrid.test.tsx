@@ -31,6 +31,24 @@ describe("LiveTableGrid", () => {
     expect(screen.getByText("tableGrid.emptyTitle")).toBeInTheDocument();
   });
 
+  it("marks only the table whose food is ready", () => {
+    render(
+      <LiveTableGrid
+        tables={sampleTables}
+        activeBillsByTableId={{}}
+        readyTableIds={new Set([1])}
+        onStartNewOrder={jest.fn()}
+        t={tStub}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /T1/ })).toHaveTextContent(
+      "tableGrid.ready",
+    );
+    expect(screen.getByRole("button", { name: /T2/ })).not.toHaveTextContent(
+      "tableGrid.ready",
+    );
+  });
+
   it("renders all tables", () => {
     render(
       <LiveTableGrid

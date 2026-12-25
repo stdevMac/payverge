@@ -61,9 +61,7 @@ jest.mock("../guest/PaymentSection", () => function MockPaymentSection(props: {
 
 const LOCALIZED: Record<string, string> = {
   "bill.splitBill": "Split Bill",
-  "bill.splitChooseMethod": "Choose how to split",
   "bill.splitCustom": "Pay a custom amount",
-  "bill.splitCustomDescription": "Choose exactly what you want to cover.",
   "bill.splitAmountLabel": "Amount",
   "bill.splitYourShare": "Your share",
   "bill.splitDisplayNameLabel": "Name for this share (optional)",

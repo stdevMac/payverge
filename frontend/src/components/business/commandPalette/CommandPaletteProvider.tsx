@@ -15,7 +15,11 @@ import { useInstance } from "@/hooks/useInstance";
 import { instanceOffFeatureForTab } from "@/lib/instance/featureGates";
 import { useLocalStorageState } from "@/hooks/useLocalStorageState";
 import { runWithFeedback } from "@/lib/runWithFeedback";
+import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
+import { hasPerm } from "@/constants/permissions";
+import { requestHelpHref } from "@/lib/requestHelp";
 import CommandPalette from "./CommandPalette";
+import { allowedTasks } from "./taskCommands";
 import {
   buildNavCommands,
   buildRecordCommands,
@@ -393,6 +397,40 @@ export function CommandPaletteProvider({
     [recordDefs, allowedTabs, isStaffUser, accessLoading, isSuspended],
   );
 
+  const { permissions } = useStaffPermissionsContext();
+  const taskCommands = React.useMemo<Command[]>(() => {
+    const describe = (id: string) => ({
+      label: t(`commandPalette.tasks.${id}.label`),
+      description: t(`commandPalette.tasks.${id}.description`),
+    });
+    const tasks = allowedTasks(isStaffUser, (p) => hasPerm(permissions, p));
+    const inTabs = buildRecordCommands(
+      tasks.flatMap(({ id, tabKey, navSpec, iconKey, keywords }) =>
+        tabKey && navSpec
+          ? [{ id: `task:${id}`, tabKey, navSpec, iconKey, keywords, ...describe(id) }]
+          : [],
+      ),
+      {
+        allowedTabs,
+        isStaffUser,
+        access: { loading: accessLoading, isSuspended },
+      },
+    );
+    const elsewhere = tasks
+      .filter((task) => !task.tabKey)
+      .map<Command>(({ id, iconKey, keywords }) => ({
+        id: `task:${id}`,
+        group: "actions",
+        kind: "action",
+        iconKey,
+        keywords,
+        locked: false,
+        actionKey: id,
+        ...describe(id),
+      }));
+    return [...inTabs, ...elsewhere];
+  }, [t, permissions, allowedTabs, isStaffUser, accessLoading, isSuspended]);
+
   // `useLocalStorageState`'s setter takes a concrete value (not a functional
   // updater — it JSON-stringifies the argument), so derive the next list from
   // the current `recentKeys` snapshot.
@@ -439,6 +477,13 @@ export function CommandPaletteProvider({
         case "tour":
           onStartTutorial?.();
           break;
+        case "password":
+          // A full page load, so the browser asks about unsaved changes.
+          window.open("/account?tab=privacy", "_self");
+          break;
+        case "help":
+          window.open(requestHelpHref(), "_blank", "noopener,noreferrer");
+          break;
       }
       setOpen(false);
     },
@@ -459,6 +504,7 @@ export function CommandPaletteProvider({
         navCommands={navCommands}
         actionCommands={actionCommands}
         recordCommands={recordCommands}
+        taskCommands={taskCommands}
         recordsLoading={recordsLoading}
         recentTabKeys={recentKeys}
         onRun={runCommand}

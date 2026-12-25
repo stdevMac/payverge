@@ -262,3 +262,35 @@ func TestAccountMailLinksKeepTheAccountsLanguage(t *testing.T) {
 	// Nothing to add for an account without a saved language.
 	assert.NotContains(t, accountMailLink("/verify-email", "abc", ""), "lang=")
 }
+
+// Anybody can ask for a resend to a known address, and the owner may simply try
+// to sign in. Neither may replace the link waiting in the right inbox.
+func TestResendAndSignInKeepAPendingCorrection(t *testing.T) {
+	h, db, provider := newCorrectEmailHandler(t)
+	registerInvited(t, h, "tyop@example.com")
+	code, body := correctEmail(t, h, "tyop@example.com", "password123", "right@example.com")
+	require.Equal(t, http.StatusOK, code, body)
+	corrected := linkTokenTo(t, provider, 2, "right@example.com")
+
+	w, c := postJSON(t, map[string]string{"email": "tyop@example.com"})
+	h.ResendVerification(c)
+	require.Equal(t, http.StatusOK, w.Code)
+	w, c = postJSON(t, map[string]string{"email": "tyop@example.com", "password": "password123"})
+	h.Login(c)
+	require.Equal(t, http.StatusForbidden, w.Code)
+	assert.NotContains(t, w.Body.String(), "verification_url")
+	assert.Len(t, provider.all(), 2, "nothing more goes to the wrong inbox")
+
+	status, verified := verifyLinkToken(t, h, corrected)
+	require.Equal(t, http.StatusOK, status)
+	assert.Equal(t, "right@example.com", verified.Email)
+
+	// Once the corrected link has expired, a resend works again.
+	registerInvited(t, h, "second@example.com")
+	_, _ = correctEmail(t, h, "second@example.com", "password123", "never-opened@example.com")
+	require.NoError(t, db.Model(&UserAuth{}).Where("provider_user_id = ?", "second@example.com").
+		Update("verification_expiry", time.Now().Add(-time.Minute)).Error)
+	token, err := h.authService.ResendVerification("second@example.com")
+	require.NoError(t, err)
+	assert.NotEmpty(t, token)
+}

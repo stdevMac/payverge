@@ -32,6 +32,7 @@ jest.mock("@/api/bills", () => ({
   }),
   createServiceCall: jest.fn(),
   ServiceCallCooldownError: class extends Error {},
+  parseRetryAfterSeconds: () => 7,
 }));
 
 jest.mock("@/api/crm", () => ({
@@ -150,6 +151,26 @@ describe("GuestTableView load failure honesty (issue 815)", () => {
     expect(
       screen.getByRole("button", { name: "errors.tableNotFoundRetry" }),
     ).toBeInTheDocument();
+  });
+
+  it("tries again by itself once the wait the server gave is over", async () => {
+    jest.useFakeTimers();
+    try {
+      mockedGetTable.mockRejectedValue(httpError(429, "Too many requests"));
+      await renderAndSettle();
+      expect(mockedGetTable).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(6_000);
+      });
+      expect(mockedGetTable).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1_000);
+      });
+      expect(mockedGetTable).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("renders a transient network state — not the dead-QR 404 — on a network failure", async () => {

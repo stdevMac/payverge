@@ -11,7 +11,8 @@ import {
 } from "@/components/ui/buttonStyles";
 import { hasPerm } from "@/constants/permissions";
 import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
-import { chargesWholeUnits } from "@/lib/currencyUnits";
+import { amountForInput } from "@/lib/amountForInput";
+import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import { parseChargedAmount } from "@/lib/parseLocaleDecimal";
 import { asDollars } from "@/types/money";
 import { PriceSuggestion } from "./modals/moneyField";
@@ -24,8 +25,11 @@ interface OpenCashDrawerProps {
   /** Why the drawer is needed here. */
   message: string;
   onOpened: () => void;
-  /** Scrolls the question into view and focuses it, when a press asked for it. */
-  autoFocus?: boolean;
+  /**
+   * Set when a press asked for the drawer: scrolls the question into view and
+   * focuses it, again each time the number changes.
+   */
+  focusRequest?: number;
   tString: (key: string) => string;
 }
 
@@ -36,13 +40,14 @@ export function OpenCashDrawer({
   suggestedFloat,
   message,
   onOpened,
-  autoFocus = false,
+  focusRequest = 0,
   tString,
 }: OpenCashDrawerProps) {
+  const { locale } = useSimpleLocale();
   const { isStaff, permissions } = useStaffPermissionsContext();
   const mayOpen = !isStaff || hasPerm(permissions, "cash_register:operate");
   const [float, setFloat] = useState(() =>
-    suggestedFloat.toFixed(chargesWholeUnits(currency) ? 0 : 2),
+    amountForInput(suggestedFloat, currency, locale),
   );
   const [opening, setOpening] = useState(false);
   const [attempted, setAttempted] = useState(false);
@@ -56,12 +61,12 @@ export function OpenCashDrawer({
 
   const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!autoFocus) return;
+    if (!focusRequest) return;
     boxRef.current?.scrollIntoView?.({ block: "center" });
     boxRef.current
       ?.querySelector<HTMLElement>("input, button")
       ?.focus({ preventScroll: true });
-  }, [autoFocus]);
+  }, [focusRequest]);
 
   const value = parseChargedAmount(float, currency);
   const invalid = value === null || value < 0;

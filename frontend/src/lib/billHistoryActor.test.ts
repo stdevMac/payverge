@@ -9,6 +9,7 @@ describe("displayBillHistoryActor", () => {
     "demo-seed",
     " Demo-Seed ",
     "crypto_refund_worker",
+    "staff:12",
     "",
     "   ",
     null,
@@ -26,6 +27,7 @@ describe("displayBillHistoryActor", () => {
     ],
     ["system", "system"],
     [" Ana ", "Ana"],
+    ["staff:Ana Waiter", "Ana Waiter"],
   ])("keeps real actor %p", (actor, expected) => {
     expect(displayBillHistoryActor(actor)).toBe(expected);
   });

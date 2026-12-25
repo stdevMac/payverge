@@ -9,6 +9,7 @@ export interface SavedQrStyle {
   qr_background_color?: string;
   qr_logo_size?: number;
   qr_show_business_name?: boolean;
+  /** Kept for the API. The name is always drawn, see resolveQrStyle. */
   qr_show_table_name?: boolean;
   qr_text_font?: string;
 }
@@ -37,8 +38,8 @@ export function resolveQrStyle(
     logoSize: table.qr_logo_size || defaults.qr_logo_size || 20,
     showBusinessName:
       table.qr_show_business_name ?? defaults.qr_show_business_name ?? false,
-    showTableName:
-      table.qr_show_table_name ?? defaults.qr_show_table_name ?? false,
+    // A code without its table's name can end up on the wrong table.
+    showTableName: true,
     textFont: table.qr_text_font || defaults.qr_text_font || "Verdana",
   };
 }

@@ -75,6 +75,23 @@ export async function fetchActiveOrdersFeed(
 }
 
 /**
+ * A bill of a live event names its table only by database id. This adds the
+ * name the dashboard already knows, so nobody has to approve a bare number.
+ */
+export function withTableName<
+  T extends {
+    table_id?: number;
+    table_name?: string;
+    table?: { name?: string | null } | null;
+  },
+>(bill: T, names: ReadonlyMap<number, string>): T {
+  const name = bill.table_id ? names.get(bill.table_id) : undefined;
+  return name && !bill.table?.name && !bill.table_name
+    ? { ...bill, table_name: name }
+    : bill;
+}
+
+/**
  * The board after an `order.updated` event. An older backend sends the bill
  * without its table, which would show the table's database id: keep the known
  * table while the bill is still there.

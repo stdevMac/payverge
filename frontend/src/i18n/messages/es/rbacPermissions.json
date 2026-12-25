@@ -41,7 +41,7 @@
   },
   "staff:role": {
     "label": "Personal — cambiar el rol de un miembro",
-    "description": "Cambiar el rol de un miembro (camarero, anfitrión, cocina, encargado)."
+    "description": "Cambiar el rol de un miembro (camarero, anfitrión, cocina, gerente)."
   },
   "staff:permissions": {
     "label": "Personal — otorgar permisos personalizados",
@@ -82,6 +82,10 @@
   "menu:items": {
     "label": "Menú — administrar platos",
     "description": "Agregar, editar y eliminar platos del menú."
+  },
+  "menu:availability": {
+    "label": "Menú — marcar platos agotados",
+    "description": "Marcar platos como agotados o disponibles. No permite cambiar nada más del menú."
   },
   "tables:read": {
     "label": "Mesas — ver",

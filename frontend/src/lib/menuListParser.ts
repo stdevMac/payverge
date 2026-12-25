@@ -27,10 +27,10 @@ export interface ParsedCategory {
 
 // Codes are listed: any three capitals would take "300 GRS" or "BBQ 5".
 const CODES =
-  "USD|EUR|GBP|ARS|MXN|BRL|CLP|COP|PEN|UYU|PYG|BOB|CRC|GTQ|HNL|NIO|DOP|PAB|CAD|AUD|NZD|JPY|CNY|RMB|KRW|HKD|TWD|SGD|THB|VND|IDR|MYR|PHP|INR|AED|SAR|QAR|KWD|BHD|OMR|JOD|LYD|TND|MAD|EGP|IQD|ILS|TRY|RUB|UAH|PLN|CZK|HUF|RON|BGN|SEK|NOK|DKK|ISK|CHF|ZAR|NGN|KES|GHS|UGX|RWF|XAF|XOF";
+  "USD|EUR|GBP|ARS|MXN|BRL|CLP|COP|PEN|UYU|PYG|BOB|CRC|GTQ|HNL|NIO|DOP|PAB|CAD|AUD|NZD|JPY|CNY|RMB|KRW|HKD|TWD|SGD|THB|VND|IDR|MYR|PHP|INR|AED|SAR|QAR|KWD|BHD|OMR|JOD|LYD|TND|MAD|EGP|IQD|ILS|TRY|RUB|UAH|PLN|CZK|HUF|RON|BGN|SEK|NOK|DKK|ISK|CHF|ZAR|NGN|KES|GHS|UGX|RWF|XAF|XOF|TL";
 const SIGN =
   "(?:(?:US|U|R|RD|A|AU|C|CA|NZ|HK|S|SG|NT|MX|AR|COL|CLP|BZ|J|TT|G)?(?!¢)\\p{Sc}(?:[Ub](?=\\s?\\d))?)";
-const CURRENCY = `(?:${SIGN}|[SB]\\/\\.?|${CODES}|M\\.N\\.?|kr\\.?|zł|Kč|Ft|lei|euros?|Gs\\.?|Bs\\.?|Rs\\.?|Q|원|円|元|[Pp]esos?|PESOS?|[Yy]en|[Dd][oó]lares|[Dd]ollars?)`;
+const CURRENCY = `(?:${SIGN}|[SB]\\/\\.?|${CODES}|M\\.N\\.?|kr\\.?|zł|Kč|Ft|lei|euros?|Gs\\.?|Bs\\.?|Rs\\.?|[Рр]уб\\.?|[Рр]\\.|[Đđ]|Q|원|円|元|[Pp]esos?|PESOS?|[Yy]en|[Dd][oó]lares|[Dd]ollars?)`;
 const NUMBER =
   "(?:\\d{1,3}(?:[.,'’\u00a0\u202f]\\d{3})+(?:[.,]\\d{1,2})?|\\d+['’]\\d{2}|\\d+(?:[.,]\\d{1,3})?)";
 // ".75" is a price only after a space or a currency sign. After a letter the
@@ -40,7 +40,7 @@ const BARE_DECIMAL = "[.,]\\d{1,3}";
 // dish "Combo 2" for 500.
 const SPACED_NUMBER = "\\d{1,3}(?: \\d{3})+(?:[.,]\\d{1,2})?";
 const AFTER = "(?![\\p{L}\\d])";
-const PRICE = `(?:${CURRENCY}\\s?(?:${SPACED_NUMBER}|${NUMBER}|${BARE_DECIMAL})(?:\\s?${CURRENCY}${AFTER})?|${SPACED_NUMBER}\\s?${CURRENCY}${AFTER}|${NUMBER}(?:\\s?${CURRENCY}${AFTER})?)(?:[.,]?[-–—])?`;
+const PRICE = `(?:${CURRENCY}\\s?(?:${SPACED_NUMBER}|${NUMBER}|${BARE_DECIMAL})(?:\\s?${CURRENCY}${AFTER})?|${SPACED_NUMBER}\\s?${CURRENCY}${AFTER}|${NUMBER}(?:\\s?${CURRENCY}${AFTER})?)(?:[.,/]?[-–—])?`;
 const BARE_PRICE = `${BARE_DECIMAL}(?:\\s?${CURRENCY}${AFTER})?`;
 
 // "8 / 12", "10-15", "2 x 5" and "2 for 5" hold more than one amount. They are
@@ -56,6 +56,8 @@ const TRAILING_PRICE = new RegExp(
   `(?:^|\\s)(${PRICES}|${BARE_PRICE}${MORE})$|(?:[…·_=|;]|(?:^|\\D)[.\\-–—:,]|\\D(?=\\p{Sc}))(${PRICES})$`,
   "u",
 );
+// "Soda ($3)". Without a currency the number may count pieces: "Nuggets (6)".
+const PRICE_IN_BRACKETS = new RegExp(`^(.*\\S)\\s*[(（]\\s*(${PRICE})\\s*[)）]$`, "u");
 const EARLIER_PRICE = new RegExp(`(?:^|\\s)(${PRICE}|${BARE_PRICE})$`, "u");
 // Japanese and Korean lists write "ラーメン980円" without a space.
 const GLUED_PRICE = /(?:^|[^\d.,'’])(\d[\d,]*(?:円|원|元))$/u;
@@ -64,7 +66,7 @@ const LEADING_PRICE = new RegExp(
   "u",
 );
 const HAS_CURRENCY_AMOUNT = new RegExp(
-  `${SIGN}\\s?[.,]?\\d|\\d\\s?(?:\\p{Sc}|[円원元])|(?:^|\\P{L})(?:${CODES})\\s?\\d|\\d\\s?(?:${CODES})${AFTER}`,
+  `${SIGN}\\s?[.,]?\\d|\\d\\s?(?:\\p{Sc}|[円원元]|[Рр]уб|[Рр]\\.|[Đđ]${AFTER})|(?:^|\\P{L})Rs\\.?\\s?\\d|(?:^|\\P{L})(?:${CODES})\\s?\\d|\\d\\s?(?:${CODES})${AFTER}`,
   "u",
 );
 const HAS_DECIMALS = /\d[.,]\d{2}(?!\d)/;
@@ -248,10 +250,14 @@ function readDish(line: string): ParsedDish | null {
     const dish = dishFromCells(splitColumns(line, delimiter));
     if (dish) return dish;
   }
-  const text = line.replace(/\t+/g, " ").trim();
+  let text = line.replace(/\t+/g, " ").trim();
   const needsPrice = (name: string): ParsedDish => ({ name, price: "", description: "" });
   // Not a menu line, and slow to search.
   if (text.length > 400) return needsPrice(text);
+  const bracketed = PRICE_IN_BRACKETS.exec(text);
+  if (bracketed && HAS_CURRENCY_AMOUNT.test(bracketed[2])) {
+    text = `${bracketed[1]} ${bracketed[2]}`;
+  }
   // "Soup,with bread,8.50" is a file; "Flan, with cream 3500" is a sentence.
   let isNumberCut = false;
   if (/^"|,(?=[^\s\d])|,\s*\p{Sc}?\d[^,]*,/u.test(text)) {
@@ -294,12 +300,18 @@ function readDish(line: string): ParsedDish | null {
     : null;
 }
 
+/** Currencies in which a dish commonly costs about two thousand. */
+const IN_THOUSANDS = new Set(["ARS", "CLP", "COP", "CRC", "HUF", "JPY", "KRW", "NGN", "XAF", "XOF"]);
+const FOUNDED = /(?:^|\s)(?:since|est\.?|established|fundad[oa]|anno)(?: en| in)?$/i;
+
 /** "Malbec 2019" is a vintage, unless the list is priced in such amounts. */
-function moveYearsToNames(rows: Row[]) {
+function moveYearsToNames(rows: Row[], currency: string) {
   const dishes = rows.flatMap(({ dish }) => (dish ? [dish] : []));
-  const isInThousands = dishes.some(
-    ({ price }) => !YEAR.test(price) && roughValue(price) >= 500,
-  );
+  const others = dishes.filter(({ price }) => price && !YEAR.test(price));
+  // The other prices tell; with none to compare, the currency does.
+  const isInThousands = others.length
+    ? others.some(({ price }) => roughValue(price) >= 500)
+    : IN_THOUSANDS.has(currency);
   let section = "";
   for (const { body, dish } of rows) {
     if (!dish) {
@@ -308,7 +320,9 @@ function moveYearsToNames(rows: Row[]) {
     }
     if (!YEAR.test(dish.price)) continue;
     const isPrice =
-      isInThousands && dish.price.endsWith("0") && !WINE.test(`${section} ${dish.name}`);
+      isInThousands &&
+      !FOUNDED.test(dish.name) &&
+      !WINE.test(`${section} ${dish.name}`);
     if (isPrice) continue;
     dish.name = `${dish.name} ${dish.price}`;
     dish.price = "";
@@ -325,6 +339,8 @@ const isShouted = (text: string) =>
 export function parseMenuList(
   text: string,
   fallbackCategory: string,
+  /** Of the restaurant; it tells a price from a year when nothing else does. */
+  currency = "",
 ): ParsedCategory[] {
   const categories: ParsedCategory[] = [];
   const categoryNamed = (name: string): ParsedCategory => {
@@ -383,7 +399,7 @@ export function parseMenuList(
       !dish && (Boolean(hash) || Boolean(decorated) || /:$/.test(body) || isMenuTitle(body));
     return { body, dish, marked, afterGap: afterGap[i] };
   }));
-  moveYearsToNames(rows);
+  moveYearsToNames(rows, currency);
   const mixedCase = rows.some(({ dish }) => dish && hasLowercase(dish.name));
   const isStrong = ({ body, dish, marked }: Row) =>
     !dish && (marked || (mixedCase && isShouted(body)));

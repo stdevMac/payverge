@@ -138,6 +138,7 @@ import {
 } from "./reservations/canPerformArrivalActions";
 import { normalizeReservationDateFilter } from "./reservationDateRange";
 import ConfirmationModal from "./modals/ConfirmationModal";
+import { useBackToClose } from "./modals/useBackToClose";
 import { resolveReservationEmptyKind } from "./reservations/reservationEmptyState";
 import { reservationCardTimeMode } from "./reservations/reservationCardTime";
 import DashboardTabShell from "./shared/DashboardTabShell";
@@ -1244,6 +1245,13 @@ export default function ReservationManager({
     onClose: () => setIsViewOpen(false),
     containerRef: detailsDrawerRef,
     restoreFocusRef: detailsTriggerRef,
+  });
+
+  useBackToClose(isViewOpen, () => setIsViewOpen(false));
+  useBackToClose(isCancelOpen, () => setIsCancelOpen(false));
+  useBackToClose(declineTarget !== null, () => {
+    setDeclineTarget(null);
+    setDeclineReason("");
   });
 
   const handleApproveReservation = async (reservationId: number) => {
@@ -3262,6 +3270,7 @@ export default function ReservationManager({
           setIsCreateOpen(false);
           clearReservationFormBaseline();
         }}
+        isDirty={reservationFormDirty}
         title={t("modals.create.title")}
         subtitle={t("modals.create.subtitle")}
         cancelLabel={t("modals.create.cancel")}
@@ -3332,6 +3341,7 @@ export default function ReservationManager({
           setIsEditOpen(false);
           clearReservationFormBaseline();
         }}
+        isDirty={reservationFormDirty}
         title={t("modals.edit.title")}
         subtitle={t("modals.edit.subtitle")}
         cancelLabel={t("modals.edit.cancel")}

@@ -31,6 +31,7 @@ import (
 // IMP-15 actions in the timeline alongside item voids and bill closures.
 const (
 	BillHistoryEventBillVoided      = "bill.voided"
+	BillHistoryEventPaymentRecorded = "payment.recorded"
 	BillHistoryEventPaymentRefunded = "payment.refunded"
 )
 

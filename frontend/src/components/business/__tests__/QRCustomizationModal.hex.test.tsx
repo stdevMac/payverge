@@ -109,3 +109,9 @@ it("does NOT close itself on save — the parent owns closing on success (R3-OK)
   expect(onSave).toHaveBeenCalledTimes(1);
   expect(onClose).not.toHaveBeenCalled();
 });
+
+it("always prints the table name, without a switch to lose it", () => {
+  setup();
+  expect(screen.queryByText(`${NS}.showTableName`)).toBeNull();
+  expect(previewProps.at(-1)).toMatchObject({ showTableName: true });
+});

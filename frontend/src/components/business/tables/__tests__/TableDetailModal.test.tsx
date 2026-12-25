@@ -17,6 +17,16 @@ jest.mock("@/api/onboarding", () => ({
   markQRPreviewed: (...args: unknown[]) => mockMarkQRPreviewed(...args),
 }));
 
+jest.mock("react-hot-toast", () => ({
+  __esModule: true,
+  default: { success: jest.fn(), error: jest.fn() },
+}));
+
+const mockDownload = jest.fn().mockResolvedValue(undefined);
+jest.mock("../qrDownload", () => ({
+  downloadTableQR: (...args: unknown[]) => mockDownload(...args),
+}));
+
 const mockQRCodeWithText = jest.fn((_props: { onRendered?: () => void }) => (
   <canvas aria-label="table qr" />
 ));
@@ -79,7 +89,6 @@ describe("TableDetailModal", () => {
   });
 
   it("renders QR actions and admin actions inside one modal", async () => {
-    const onDelete = jest.fn();
     const onToggleActive = jest.fn();
 
     render(
@@ -88,7 +97,6 @@ describe("TableDetailModal", () => {
         open
         onClose={jest.fn()}
         businessId={1}
-        onDelete={onDelete}
         onToggleActive={onToggleActive}
       />,
     );
@@ -113,7 +121,7 @@ describe("TableDetailModal", () => {
     // must not fire until the operator confirms.
     expect(onToggleActive).not.toHaveBeenCalled();
     expect(
-      await screen.findByText(/hides it from the floor plan/i),
+      await screen.findByText(/Hidden from guests. You can bring it back/i),
     ).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(
@@ -121,9 +129,35 @@ describe("TableDetailModal", () => {
       );
     });
     await waitFor(() => expect(onToggleActive).toHaveBeenCalledTimes(1));
+    // Deactivating is the one way out: old bills keep their table.
+    expect(screen.queryByRole("button", { name: /Delete table/i })).toBeNull();
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: /Delete table/i }));
-    expect(onDelete).toHaveBeenCalledTimes(1);
+  it("offers Share for the table link only where the browser can share", async () => {
+    const view = render(
+      <TableDetailModal table={table} open onClose={jest.fn()} businessId={1} />,
+    );
+    expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
+    view.unmount();
+
+    const share = jest.fn().mockRejectedValue(new Error("closed"));
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      value: share,
+    });
+    try {
+      render(
+        <TableDetailModal table={table} open onClose={jest.fn()} businessId={1} />,
+      );
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Share" }));
+      });
+      expect(share).toHaveBeenCalledWith({
+        url: expect.stringMatching(/\/t\/AI-T01$/),
+      });
+    } finally {
+      delete (navigator as { share?: unknown }).share;
+    }
   });
 
   it("exposes a preview-as-guest link that opens /t/{tableCode} in a new tab", () => {
@@ -148,7 +182,6 @@ describe("TableDetailModal", () => {
         open
         onClose={jest.fn()}
         businessId={1}
-        onDelete={jest.fn()}
         onToggleActive={jest.fn()}
       />,
     );
@@ -156,7 +189,48 @@ describe("TableDetailModal", () => {
     expect(footer.getByRole("button", { name: "Download PNG" })).toBeInTheDocument();
     expect(footer.getAllByRole("button")).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: "Download PNG" })).toHaveLength(1);
-    expect(screen.getByRole("button", { name: /Delete table/i })).toBeInTheDocument();
+    expect(footer.queryByRole("button", { name: /Deactivate/i })).toBeNull();
+  });
+
+  it("downloads a code that names its table, and says when it could not", async () => {
+    render(
+      <TableDetailModal
+        table={{ ...table, qr_show_table_name: false }}
+        open
+        onClose={jest.fn()}
+        businessId={1}
+      />,
+    );
+    const press = () =>
+      act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Download PNG" }));
+      });
+    await press();
+    expect(mockDownload).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(mockDownload.mock.calls[0])).toContain('"showTableName":true');
+    const { default: toast } = jest.requireMock("react-hot-toast");
+    expect(toast.error).not.toHaveBeenCalled();
+    mockDownload.mockRejectedValueOnce(new Error("no canvas"));
+    await press();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+
+  it("prints one code, but not the code of a hidden table", () => {
+    const onPrintQR = jest.fn();
+    const modal = (is_active: boolean) => (
+      <TableDetailModal
+        table={{ ...table, is_active }}
+        open
+        onClose={jest.fn()}
+        businessId={1}
+        onPrintQR={onPrintQR}
+      />
+    );
+    const view = render(modal(true));
+    fireEvent.click(screen.getByRole("button", { name: "Print this code" }));
+    expect(onPrintQR).toHaveBeenCalledTimes(1);
+    view.rerender(modal(false));
+    expect(screen.queryByRole("button", { name: "Print this code" })).toBeNull();
   });
 
   it("warns above the code when phones cannot open the address", () => {
@@ -192,10 +266,10 @@ describe("TableDetailModal", () => {
         window.dispatchEvent(new PopStateEvent("popstate"));
       });
     fireEvent.click(screen.getByRole("button", { name: /Deactivate table/i }));
-    expect(await screen.findByText(/hides it from the floor plan/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Hidden from guests. You can bring it back/i)).toBeInTheDocument();
     await back();
     await waitFor(() =>
-      expect(screen.queryByText(/hides it from the floor plan/i)).toBeNull(),
+      expect(screen.queryByText(/Hidden from guests. You can bring it back/i)).toBeNull(),
     );
     expect(onClose).not.toHaveBeenCalled();
     await back();

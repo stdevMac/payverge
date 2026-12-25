@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/providers/HybridAuthProvider";
 import { useUserStore } from "@/store/useUserStore";
 import { AccountPrivacyPanel } from "@/components/account/AccountPrivacyPanel";
+import { ChangePasswordCard } from "@/components/account/ChangePasswordCard";
 import type { AccountPrivacyCopy } from "@/components/account/AccountPrivacyPanel";
 import { AccountNotificationsSection } from "@/components/account/AccountNotificationsSection";
 import type { AccountNotificationsCopy } from "@/components/account/AccountNotificationsSection";
@@ -290,10 +291,15 @@ function AccountPageInner() {
         )}
 
         {activeTab === "privacy" && (
-          <AccountPrivacyPanel
-            accountIdentifier={accountIdentifier}
-            copy={privacyCopy}
-          />
+          <>
+            {isStaffUser ? null : (
+              <ChangePasswordCard email={email ?? ""} t={t} />
+            )}
+            <AccountPrivacyPanel
+              accountIdentifier={accountIdentifier}
+              copy={privacyCopy}
+            />
+          </>
         )}
       </div>
     </div>

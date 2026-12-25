@@ -45,6 +45,9 @@
     "cancel": {
       "description": "Esta acción no se puede deshacer. Por favor proporcioná una razón."
     },
+    "toasts": {
+      "managerNeeded": "Pedile a un gerente que cancele esta entrega o la marque como fallida."
+    },
     "claim": {
       "heldByYou": "Tenés este pedido",
       "needClaim": "Reclamá este pedido antes de hacer cambios",

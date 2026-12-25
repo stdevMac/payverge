@@ -27,6 +27,7 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
     if (key.endsWith("todayCard.nextAt")) {
       return `Next at ${params?.time}`;
     }
+    if (key.endsWith("todayCard.party_other")) return `${params?.count} guests`;
     if (key.endsWith("todayCard.noneUpcoming")) return "None upcoming";
     if (key.endsWith("todayCard.title")) return `Today: ${params?.count ?? ""}`;
     if (key.endsWith("todayCard.pending")) return "Pending";
@@ -62,6 +63,8 @@ jest.mock("@/api/reservations", () => ({
             id: 1,
             status: "confirmed",
             reservation_time: mockFutureIso,
+            customer_name: "Ana",
+            party_size: 4,
           },
         ],
         total: 1,
@@ -136,4 +139,18 @@ describe("ReservationsTodayCard L8-2 named date presets (D1)", () => {
       /formatBusinessTime\([\s\S]{0,120}\{\s*hour:\s*["']numeric["']/,
     );
   });
+});
+
+it("lists who comes next for the person at the door", async () => {
+  render(
+    <ReservationsTodayCard
+      businessId={1}
+      businessTimezone="UTC"
+      showArrivals
+      onNavigate={jest.fn()}
+    />,
+  );
+  expect(await screen.findByRole("listitem")).toHaveTextContent(
+    /7:00.*Ana · 4 guests/,
+  );
 });

@@ -20,7 +20,7 @@
   "verificationSentKeepGoing": "Enviamos un enlace de verificación a {{email}} — podés continuar y verificar más tarde.",
   "verifyBannerText": "Verificá tu correo para proteger tu cuenta.",
   "sessionExpired": {
-    "body": "Por seguridad cerramos la sesión tras un periodo de inactividad. Iniciá sesión de nuevo para continuar."
+    "body": "Tu sesión terminó. Quizás pasó un tiempo sin uso o cambió tu acceso. Iniciá sesión de nuevo."
   },
   "walletRejected": "Se rechazó la solicitud en tu billetera. Intentá de nuevo cuando quieras.",
   "walletNotFound": "No encontramos una billetera en este navegador. Instalá una extensión de billetera o abrí esta página en la app de tu billetera.",
@@ -54,6 +54,6 @@
     "required": "Escribí tu código de invitación.",
     "expired": "Este código de invitación no es correcto o venció. Revisalo o pedí uno nuevo.",
     "alreadyClaimed": "Este correo ya usó una invitación. Iniciá sesión o usá otro correo.",
-    "full": "Esta invitación ya no tiene lugares. Pedí una nueva."
+    "full": "Esta invitación ya no tiene lugares. Si ya la usaste, iniciá sesión. Si no, pedí una nueva."
   }
 }

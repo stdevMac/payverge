@@ -220,3 +220,11 @@ it("saves a yen dish that an older version stored with decimals", () => {
   fireEvent.click(saveButton());
   expect(onUpdateItem).toHaveBeenCalledTimes(1);
 });
+
+it("opens at the photos when the operator asked to add one", () => {
+  const { unmount } = render(<EditItemModal {...baseProps} />);
+  expect(screen.queryByTestId("edit-item-cogs")).toBeNull();
+  unmount();
+  render(<EditItemModal {...baseProps} openAtPhotos />);
+  expect(screen.getByTestId("edit-item-cogs")).toBeInTheDocument();
+});

@@ -1,4 +1,8 @@
-import { TAB_PARAM_WHITELIST, nextTabSearchParams } from "../tabParams";
+import {
+  TAB_PARAM_WHITELIST,
+  homeTabFor,
+  nextTabSearchParams,
+} from "../tabParams";
 
 describe("nextTabSearchParams (audit M2: tab switches drop stale params)", () => {
   it("always sets the tab", () => {
@@ -417,5 +421,15 @@ describe("F-10 tabParams round-trip contract (Session P / L9-12)", () => {
     );
     expect(next.get("plugin")).toBe("stripe");
     expect(nextTabSearchParams(next, "bills").get("plugin")).toBeNull();
+  });
+});
+
+describe("homeTabFor", () => {
+  it("opens the kitchen board for a cook, and the overview for everybody else", () => {
+    expect(homeTabFor("kitchen", ["overview", "kitchen"])).toBe("kitchen");
+    // Permissions still loading, or the board was taken from this cook.
+    expect(homeTabFor("kitchen", ["overview"])).toBe("overview");
+    expect(homeTabFor("server", ["overview", "kitchen"])).toBe("overview");
+    expect(homeTabFor(null, ["overview", "kitchen"])).toBe("overview");
   });
 });

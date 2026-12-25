@@ -124,6 +124,7 @@ describe("StaffRoleManagement L5-23 permission description DOM (D1)", () => {
       expect(mockGetStaffPermissions).toHaveBeenCalledWith("42", "7"),
     );
 
+    fireEvent.click(await screen.findByRole("button", { name: /More options|moreOptions/ }));
     fireEvent.click(await screen.findByText("Crm"));
 
     // Label may be humanized; description must appear as real product copy.

@@ -1,5 +1,149 @@
 > Short commit SHAs in this log refer to pre-release private history. They do not resolve in the public repository.
 
+# Paying a table's bill ends its "check, please" call (2026-12-24)
+
+When a bill becomes paid, one more read looks for an open service call of its table
+(`idx_operational_alerts_active_unique`). It runs once per bill, inside the payment. The guest
+poll of the call (`GuestServiceCallStatus`) gained the time of asking without another read.
+
+macOS arm64 (Apple M3), in-memory SQLite, `-count=3`, on a busy shared machine. SQLite tests also
+look up the table list for each read, which PostgreSQL does not, so `table` overstates the cost.
+
+| Benchmark | µs/op | KB/op | allocs/op |
+|---|---:|---:|---:|
+| `PayTableBill/counter` (the path before) | 30–40 | 16 | 118 |
+| `PayTableBill/table` (after) | 75–88 | 60 | 249 |
+| `GuestServiceCallStatus` before | 24–28 | 14 | 104 |
+| `GuestServiceCallStatus` after | 22–25 | 14 | 104 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench PayTableBill -benchtime=1000x -benchmem -count=3
+go test ./internal/server -run '^$' -bench GuestServiceCallStatus -benchtime=3000x -benchmem -count=3
+```
+
+# Staff order steps reach the table's guests (2026-12-24)
+
+Accepting, cooking, finishing or refusing an order now also tells the table's open pages, so
+that a guest sees it at once. Before, those pages waited for their next poll. The cost is one
+read of the bill's table by primary key for each step a member of staff takes.
+
+macOS arm64 (Apple M3), in-memory SQLite, `-count=3`, on a busy shared machine.
+
+| `NotifyTableBillChangedByBillID` | µs/op | KB/op | allocs/op |
+|---|---:|---:|---:|
+| before | not called | – | – |
+| after | 17–29 | 7.6 | 73 |
+
+```bash
+cd backend
+go test ./internal/events -run '^$' -bench NotifyTableBillChangedByBillID -benchmem -count=3
+```
+
+# Guest order reads say who ended an order (2026-12-24)
+
+The guest poll of a bill's orders reads one more, blanked column to tell a guest's own
+cancellation from a rejection. No extra query. macOS arm64 (Apple M3), in-memory SQLite,
+25 orders, `-count=3`, on a busy shared machine.
+
+| `GetOrdersByBillIDSQLite` | ms/op | KB/op | allocs/op |
+|---|---:|---:|---:|
+| before | 1.2–2.1 | 714 | 1,030 |
+| after | 0.9–1.3 | 716 | 1,060 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench GetOrdersByBillIDSQLite -benchmem -count=3
+```
+
+# Guest reads limited per table (2026-12-24)
+
+The public guest reads now have a budget per table and address, a ceiling per address over all
+tables, and a small budget for table codes that do not exist. Before, one budget per address was
+shared by every phone on the venue's Wi-Fi. The limiter keeps its counts in memory; no database
+read was added.
+
+macOS arm64 (Apple M3), whole request through Gin, `-count=3`, on a busy shared machine.
+
+| `GuestTableReadLimit` | ns/op | B/op | allocs/op |
+|---|---:|---:|---:|
+| before (`before_per_ip`) | 474–673 | 162 | 2 |
+| after (`after_per_table`) | 728–981 | 316 | 3 |
+
+```bash
+cd backend
+go test ./internal/middleware -run '^$' -bench GuestTableReadLimit -benchtime=200000x -benchmem -count=3
+```
+
+# AI waiter: prices in the venue's money format (2026-12-24)
+
+Prices, bill totals, tips and delivery fees in the waiter's answers are now written like the
+menu beside the chat ("$ 3.000,00" instead of "ARS 3000.00"). Nothing is read from the
+database for it. One amount costs about 22 allocations.
+
+macOS arm64 (Apple M3), 200 dishes, `-count=3`, on a busy shared machine; the allocations are
+the reliable part.
+
+| `FinalizeWaiterV2CartWords` | ms/op before → after | KB/op before → after | allocs/op before → after |
+|---|---:|---:|---:|
+| `question` | 1.00–1.12 → 0.89–1.58 | 185 → 187 | 7,313 → 7,335 |
+| `cart` | 3.29–3.84 → 3.30–3.87 | 716 → 716 | 27,967 → 27,967 |
+| `allergy` | 1.54–2.15 → 1.72–2.14 | 696 → 697 | 10,158 → 10,181 |
+| `price` (new case, two prices) | 0.92–1.26 (after) | 192 | 7,505 |
+
+```bash
+cd backend
+go test ./internal/server -run '^$' -bench FinalizeWaiterV2CartWords -benchmem -count=3
+```
+
+# Guest menu: English stands in for a missing translation (2026-12-24)
+
+A text without a translation in the guest's language is shown in English when that is
+stored, otherwise as the venue wrote it. A fully translated menu keeps its single read. When
+texts are missing, one more read loads the English rows of only those texts. It is skipped
+when the venue writes in English or in the guest's own language.
+
+macOS arm64 (Apple M3), Postgres 18, 100 dishes, French guest at a Spanish venue. Before and
+after ran in turns, 3 times each, on a busy shared machine; the allocations are the reliable
+part.
+
+| `TranslateGuestMenuForLanguage` | ms/op before → after | KB/op before → after | allocs/op before → after |
+|---|---:|---:|---:|
+| `translated` | 3.3–4.7 → 3.8–5.8 | 668 → 668 | 11,945 → 11,945 |
+| `ten_dishes_missing` | 3.1–5.9 → 4.1–6.5 | 653 → 768 | 11,164 → 13,978 |
+| `nothing_translated` | 2.4–4.3 → 6.3–9.3 | 360 → 1,083 | 3,697 → 19,527 |
+
+The last two rows read more because they now load a second language. `ApplyTranslationsToMenu`
+stays at 2,657 allocations. `GuestCheckout` stays at 2,873 with the new check for required
+options.
+
+```bash
+cd backend
+# needs Docker or TEST_DATABASE_URL
+go test ./internal/server -run '^$' -bench TranslateGuestMenuForLanguage -benchmem
+go test ./internal/server -run '^$' -bench ApplyTranslationsToMenu -benchmem -count=3
+go test ./internal/services -run '^$' -bench GuestCheckout -benchmem -count=3
+```
+
+# Names on the bill timeline (2026-12-24)
+
+Opening a bill now shows people's names in its history instead of their email or wallet.
+The names are read once per response, for the returned entries only: at most one narrow
+read of the venue's staff and one of accounts, however long the history is.
+
+macOS arm64 (Apple M3), in-memory SQLite, 500 events with 50 returned, `-count=3`, shared
+machine. "Before" is the history read without the names.
+
+| `BillHistoryWithActorNames` | ns/op | KB/op | allocs/op |
+|---|---:|---:|---:|
+| before | 246,611–367,119 | 693.5 | 1,195 |
+| after | 241,358–303,427 | 697.1 | 1,258 |
+
+```bash
+cd backend
+go test ./internal/database -run BillHistory -bench BillHistoryWithActorNames -benchmem -count=3
+```
+
 # Setup status: first order, pending invitations, narrower reads (2026-12-24)
 
 `GET /businesses/:id/setup-status` now also reports the first order, pending staff
@@ -4127,4 +4271,56 @@ go test ./internal/services/print -run '^$' -bench 'PrintEnqueueKitchen$' -bench
 go test ./internal/services/cashregister -run '^$' -bench CreateManualMovement -benchmem -benchtime=300x
 go test ./internal/llm/openrouter -run '^$' -bench GenerateSuccessPath -benchmem -count=3
 go test ./internal/middleware -run '^$' -bench SimpleRateLimiterBusy -benchmem -count=3
+```
+
+## Bill search and payment history, 2026-12-24
+
+The bill search now finds the number on the bill, tables and counters by name, and amounts
+with thousands separators. Before the list, one small query reads the ids of the matching
+tables and counters. A first version had this lookup as a subquery in the list, which kept
+Postgres from its indexes: `patio` took 56 to 97 ms on a busier machine, so it was replaced.
+
+Confirming a cash or card payment writes one more row, the history event that says who took it.
+
+Test binaries of both versions ran in turns, six times each with 100 iterations
+(`GOMAXPROCS=4`, on a busy machine). The search ran on Postgres 18 with 20,000 bills of one
+venue on 60 tables, the payment on SQLite.
+
+| Benchmark | Median time | Range before | Range after | Bytes/op | allocs/op |
+|---|---:|---:|---:|---:|---:|
+| `BillSearchPostgres`, no search | 20.6 → 18.4 ms | 17.4–41.3 ms | 11.2–21.8 ms | 109.5 → 110.0 KB | 1,720 → 1,720 |
+| `patio` (nothing found) | 5.0 → 6.9 ms | 3.1–9.7 ms | 4.7–13.8 ms | 28.7 → 33.9 KB | 175 → 232 |
+| `table 9` | 9.1 → 7.6 ms | 7.3–17.5 ms | 4.4–9.9 ms | 111.9 → 36.3 KB | 1,840 → 247 |
+| `290` (an amount) | 31.6 → 41.2 ms | 25.8–47.4 ms | 28.7–48.3 ms | 113.2 → 118.4 KB | 1,861 → 1,913 |
+| `139,300` | 6.4 → 54.8 ms | 3.9–13.1 ms | 41.1–74.1 ms | 28.7 → 34.4 KB | 173 → 242 |
+| `CreateConfirmedCashAlternativePayment/no_open_session` | 0.40 → 0.57 ms | 0.28–0.75 ms | 0.55–0.78 ms | 136.8 → 156.9 KB | 1,149 → 1,268 |
+| `CreateConfirmedCashAlternativePayment/open_session` | 0.59 → 0.70 ms | 0.27–1.15 ms | 0.53–1.20 ms | 169.4 → 189.4 KB | 1,460 → 1,580 |
+
+`table 9` compared a database id before and found the wrong bills; now it finds no such table
+here. `139,300` was not read as an amount before. It now costs as much as any other amount,
+because `bills.total_amount` has no index, so all bills of the venue are read. The search runs
+only when an operator types one, so no index was added.
+
+```bash
+cd backend
+TEST_DATABASE_URL=... go test ./internal/database -run '^$' -bench 'BillSearchPostgres|CreateConfirmedCashAlternativePayment' -benchmem -benchtime=100x
+```
+
+## Who may take a dish off a bill, 2026-12-24
+
+Voiding or lowering a dish and cancelling an order now check, under the bill's lock, whether
+this person may do it. Owners and managers skip the check. For other staff it is one narrow
+read by primary key: the order of the dish (id, bill, status), or the bill's paid amount.
+`TestReductionLimitAccessShape` pins that one extra read. "Before" is the same void without a
+limit, which runs the unchanged queries. SQLite, 300 voids, three runs, busy machine; both
+rows include the two reads the benchmark itself does to find the line.
+
+| Benchmark | ns/op | Bytes/op | allocs/op |
+|---|---:|---:|---:|
+| `BillReductionLimit/manager` (as before) | 590,809–676,874 | 117.5–117.7 KB | 1,408–1,409 |
+| `BillReductionLimit/waiter` (after) | 657,466–714,882 | 127.2–127.6 KB | 1,489–1,490 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench 'BillReductionLimit' -benchmem -count=3 -benchtime=300x
 ```

@@ -21,6 +21,9 @@
   "inviteCode": "Invite code",
   "enterInviteCode": "Enter your invite code",
   "inviteCodeHint": "Ask whoever runs this site for an invite code.",
+  "inviteAccepted": "Invitation accepted",
+  "inviteChange": "Change",
+  "inviteChangeAria": "Use another invite code",
   "registrationClosedTitle": "Sign-ups are closed",
   "registrationClosedBody": "This site isn't taking new accounts. If you already have one, sign in. Need access? Ask whoever runs this site.",
   "signInInstead": "Go to sign in",
@@ -56,8 +59,8 @@
   "closeSignUpDialog": "Close sign-up dialog",
   "closeStaffDialog": "Close staff sign-in dialog",
   "sessionExpired": {
-    "title": "Session expired",
-    "body": "For your security we ended this session after a long period of inactivity. Please sign in again to continue.",
+    "title": "Session ended",
+    "body": "Your session has ended. You may have been away for a while, or your access changed. Please sign in again.",
     "loginCta": "Log in again"
   },
   "continueWithWallet": "Continue with wallet",
@@ -88,7 +91,7 @@
     "required": "Enter your invite code.",
     "expired": "This invite code isn't right or has expired. Check it, or ask for a new one.",
     "alreadyClaimed": "This email has already used an invitation. Sign in, or use another email.",
-    "full": "This invitation has no places left. Ask for a new one."
+    "full": "This invitation has no places left. If you already used it, sign in. If not, ask for a new one."
   },
   "resendIn": "Send it again in {{seconds}} s"
 }

@@ -6,7 +6,7 @@
  * grouping/order semantics are identical to the desktop columns.
  */
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   getTranslation: (key: string) => key,
@@ -104,4 +104,51 @@ it("shows the per-column empty state when a column has no tickets", () => {
   expect(
     screen.getAllByText("kitchenDisplay.noOrders").length,
   ).toBeGreaterThanOrEqual(2);
+});
+
+it("names the orders that wait for approval and approves one", () => {
+  const onApprove = jest.fn();
+  const waiting = {
+    ...makeOrder(9, "pending", 1000),
+    bill: { id: 10, table_id: 6, table: { name: "Mesa 6" } },
+  } as unknown as Order;
+  render(
+    <KitchenDisplayMode
+      orders={orders}
+      onExit={jest.fn()}
+      onRefresh={jest.fn()}
+      businessId={1}
+      locale={"en" as never}
+      onOrderStatusChange={jest.fn()}
+      waitingOrders={[waiting]}
+      onApprove={onApprove}
+    />,
+  );
+  const line = screen.getByTestId("kds-waiting-orders");
+  expect(line).toHaveTextContent("Mesa 6");
+  fireEvent.click(within(line).getByRole("button", { name: /approve/i }));
+  expect(onApprove).toHaveBeenCalledWith(9);
+});
+
+it("holds a served order with Undo, and opens an order with a problem", () => {
+  const onUndoServe = jest.fn();
+  const onOpenOrder = jest.fn();
+  render(
+    <KitchenDisplayMode
+      orders={[makeOrder(4, "ready", 1000), makeOrder(5, "approved", 1000)]}
+      onExit={jest.fn()}
+      onRefresh={jest.fn()}
+      businessId={1}
+      locale={"en" as never}
+      onOrderStatusChange={jest.fn()}
+      servingIds={new Set([4])}
+      onServe={jest.fn()}
+      onUndoServe={onUndoServe}
+      onOpenOrder={onOpenOrder}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /undo/i }));
+  expect(onUndoServe).toHaveBeenCalledWith(4);
+  fireEvent.click(screen.getByRole("button", { name: /problem/i }));
+  expect(onOpenOrder).toHaveBeenCalledWith(expect.objectContaining({ id: 5 }));
 });

@@ -66,8 +66,8 @@ existed, not its link or code. Set up a provider: [email.md](email.md).
 **A staff member cannot sign in because no code arrives, or the sign-in page
 asks for no code.** Without an email provider codes are not offered. On the Team page,
 the owner or a manager presses the key button on that person's row and sends
-them the link. It works once and expires after 10 minutes. No email provider
-is needed.
+them the link. It works once, for 1 hour, and a newer link replaces it. No
+email provider is needed.
 
 ## Every visitor has the same IP
 

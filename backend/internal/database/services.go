@@ -487,6 +487,9 @@ func (s *StaffService) SoftDelete(id uint) error {
 		if err := ReleaseFutureShiftsTx(tx, id); err != nil {
 			return fmt.Errorf("failed to release the future shifts: %w", err)
 		}
+		if err := CloseOpenTimeEntryTx(tx, id); err != nil {
+			return fmt.Errorf("failed to close the running time entry: %w", err)
+		}
 		return nil
 	})
 }

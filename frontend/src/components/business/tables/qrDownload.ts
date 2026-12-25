@@ -16,6 +16,19 @@ export interface DownloadTableQROptions {
   poweredByText: string;
 }
 
+/** "Mesa 2 - Cantina Ana.png", without characters that file names refuse. */
+export function qrFileName(tableName: string, businessName: string): string {
+  const clean = (text: string) =>
+    text
+      .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g, " ")
+      .replace(/\s+/g, " ")
+      .replace(/^[. ]+|[. ]+$/g, "");
+  const name = [clean(tableName), clean(businessName)]
+    .filter(Boolean)
+    .join(" - ");
+  return `${name || "QR"}.png`;
+}
+
 export async function downloadTableQR(
   tableCode: string,
   options: DownloadTableQROptions,
@@ -25,7 +38,7 @@ export async function downloadTableQR(
   await drawQrCard(canvas, { tableCode, size, ...options });
 
   const link = document.createElement("a");
-  link.download = `${tableCode || "table"}-qr.png`;
+  link.download = qrFileName(options.tableName, options.businessName);
   link.href = canvas.toDataURL("image/png");
   document.body.appendChild(link);
   link.click();

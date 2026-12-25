@@ -78,6 +78,8 @@ func TestStaffSignInLink_OwnerIssuesSingleUseAuditedLink(t *testing.T) {
 
 	var stored []database.StaffLoginCode
 	require.NoError(t, database.GetDB().Find(&stored).Error)
+	require.WithinDuration(t, time.Now().Add(time.Hour), stored[len(stored)-1].ExpiresAt, time.Minute,
+		"a link travels by chat, so it outlives a six-digit code")
 	for _, row := range stored {
 		require.NotContains(t, row.Code, token, "the token must be stored hashed")
 		// The stored value must be useless on the emailed-code route.

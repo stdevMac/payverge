@@ -25,10 +25,10 @@
     "voidReasonPlaceholder": "Explicá por qué se anula este artículo",
     "quantityHelper": "Usá cambios de cantidad para ajustar conteos. Anular requiere un motivo.",
     "menuSubtitle": "Buscá, filtrá y agregá artículos del menú sin perder el contexto de la cuenta.",
-    "browseHint": "Usá agregar rápido para el camino común, o elegí cantidad y opciones cuando haga falta.",
     "noCurrentItemsDescription": "Agregá artículos desde el menú para seguir armando esta cuenta.",
     "menuEmptyDescription": "Probá otra búsqueda o categoría.",
-    "autoDiscountsHint": "Las ofertas se aplican por pedido. Nombres idénticos con montos distintos son descuentos separados — anulá uno si no debería aplicar."
+    "autoDiscountsHint": "Las ofertas se aplican por pedido. Nombres idénticos con montos distintos son descuentos separados — anulá uno si no debería aplicar.",
+    "notSentToKitchen": "Los platos que agregás acá se cobran, pero la cocina no los recibe."
   },
   "pagination": {
     "totalBills": "{count} cuentas"
@@ -39,10 +39,6 @@
     "listLoadFailed": "No se pudieron cargar las cuentas",
     "listLoadFailedHint": "La lista no cargó, así que no mostramos totales en cero. Reintentá para ver las cuentas abiertas.",
     "listLoadRetry": "Reintentar"
-  },
-  "search": {
-    "activeBillsPlaceholder": "Buscar cuentas activas...",
-    "billHistoryPlaceholder": "Buscar historial de cuentas..."
   },
   "warnings": {
     "activeBillsCapped": "Mostrando las cuentas abiertas más recientes. Acota el rango de fechas si falta alguna."
@@ -58,7 +54,8 @@
       "outcomeUnknown": "El servidor no respondió, así que puede que ya esté hecho. Tocá el mismo botón otra vez sin cambiar nada: no se va a hacer dos veces."
     },
     "refundModal": {
-      "choosePayment": "Elegí un pago"
+      "choosePayment": "Elegí un pago",
+      "explanation": "Devolvele {amount} al cliente. La cuenta queda en tu historial."
     },
     "audit": {
       "loadError": {
@@ -74,6 +71,9 @@
     "errorEmail": "Ingresá un email válido."
   },
   "recordPayment": {
+    "heldShares": {
+      "payingOnline": "Un cliente está pagando una parte en línea ahora mismo. Esperá ese pago o intentá de nuevo en unos minutos."
+    },
     "subtitlePayable": "Quedan {remaining} — registrá efectivo, tarjeta u otro medio.",
     "methods": {
       "mercadopago": "Tarjeta o Mercado Pago"

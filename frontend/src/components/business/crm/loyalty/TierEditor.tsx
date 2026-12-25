@@ -10,6 +10,7 @@ import {
 import { formatMoneyAmount } from "@/lib/moneyFormat";
 import { DecimalInput } from "@/components/ui/DecimalInput";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { moneyLocale } from "@/utils/intlLocale";
 import ConfirmationModal from "../../modals/ConfirmationModal";
 
 interface TierEditorProps {
@@ -23,7 +24,7 @@ interface TierEditorProps {
 /** Currency glyph/code for the threshold prefix (locale-aware, not bare "USD"). */
 function thresholdCurrencyLabel(currency: string, locale: string): string {
   try {
-    const part = new Intl.NumberFormat(locale, {
+    const part = new Intl.NumberFormat(moneyLocale(locale, currency), {
       style: "currency",
       currency,
     })

@@ -19,7 +19,8 @@
     "logoDescription": "Subí el logo de tu negocio. Aparece en menús y recibos.",
     "locationDescription": "Dónde te pueden encontrar los clientes",
     "businessTypePlaceholder": "Seleccioná un tipo",
-    "countryPlaceholder": "Elegí un país"
+    "countryPlaceholder": "Elegí un país",
+    "closeRestaurantHint": "Para cerrar este restaurante, pedíselo a quien administra este sitio."
   },
   "customUrlInput": {
     "defaultDescription": "Creá una URL personalizada para la página de tu negocio",
@@ -128,6 +129,6 @@
   "reopenWizardDescription": "Revisá tu progreso de configuración y completá los pasos pendientes",
   "operatingHoursEditor": {
     "noHoursSet": "Todavía no guardaste tu horario. Los clientes no lo ven y no pueden reservar mesa. Elegí un horario predefinido abajo o definí cada día, y guardá.",
-    "kitchenClosesHint": "Última reserva / último pedido de cocina. Dejalo vacío si la cocina cierra con la puerta."
+    "kitchenClosesHint": "Los clientes ven «Abierto ahora» y pueden reservar hasta el cierre de la cocina. Dejalo vacío si la cocina cierra con el local."
   }
 }

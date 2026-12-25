@@ -29,6 +29,7 @@ import {
   XCircle,
   Clock,
   ChefHat,
+  Undo2,
   PackageCheck,
   CircleCheck,
   AlertCircle,
@@ -60,6 +61,8 @@ const BILL_STATUSES: Record<string, StatusEntry> = {
   open: { icon: CircleDollarSign, label: "Open", tone: "info" },
   partial: { icon: Clock, label: "Partial", tone: "warn" },
   paid: { icon: CheckCircle2, label: "Paid", tone: "success" },
+  // Shown for a paid bill whose money was given back (billDisplayStatus).
+  refunded: { icon: Undo2, label: "Refunded", tone: "neutral" },
   closed: { icon: XCircle, label: "Closed", tone: "neutral" },
   // IMP-15: a voided bill is reversed money — it must read as danger (rose),
   // not the neutral warm-gray of the UNKNOWN fallback. Restores the danger

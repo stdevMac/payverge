@@ -20,7 +20,7 @@ import (
 
 // newGuestLimiterMirrorRouter mirrors the production wiring in main.go for the
 // public guest surface: the global per-IP limiter wraps everything, the shared
-// guestTableReadLimiter guards every public read, and guestOrderRateLimiter
+// guestTableReadLimiter guards every public read per table, and guestOrderRateLimiter
 // guards the guest create/pay writes. Route paths and limiter placement are
 // copied from main.go's publicRoutes block; the budgets come from the SAME
 // middleware constants main.go uses, so a rebalance there is exercised here.
@@ -32,10 +32,19 @@ func newGuestLimiterMirrorRouter(t *testing.T) *gin.Engine {
 	t.Cleanup(cancel)
 
 	global := middleware.NewSimpleRateLimiter(ctx, middleware.GlobalRequestsPerMinute)
-	guestTableReadLimiter := middleware.NewSimpleRateLimiter(ctx, middleware.GuestTableReadRequestsPerMinute)
+	guestTableReadLimiter := middleware.NewGuestReadLimiter(ctx, middleware.GuestTableReadRequestsPerMinute,
+		middleware.GuestReadCeiling(middleware.GlobalRequestsPerMinute, middleware.GuestTableReadRequestsPerMinute))
 	guestOrderRateLimiter := middleware.NewSimpleRateLimiter(ctx, middleware.GuestOrderWriteRequestsPerMinute)
 
-	ok := func(c *gin.Context) { c.Status(http.StatusOK) }
+	// Codes that start with PROBE do not exist.
+	ok := func(c *gin.Context) {
+		if strings.HasPrefix(c.Param("code"), "PROBE") {
+			middleware.MarkUnknownGuestCode(c)
+			c.Status(http.StatusNotFound)
+			return
+		}
+		c.Status(http.StatusOK)
+	}
 
 	r := gin.New()
 	r.Use(global.RateLimit())
@@ -78,6 +87,40 @@ func guestSweepRequest(t *testing.T, r *gin.Engine, method, path, ip string) int
 	return w.Code
 }
 
+// worstMinuteOfOneGuest is the 52 reads counted in
+// TestGuestRateLimit_RealisticDiningSweepReachesBill.
+func worstMinuteOfOneGuest(code string) []string {
+	reads := make([]string, 0, 52)
+	for nav := 0; nav < 4; nav++ {
+		reads = append(reads,
+			"/api/v1/guest/table/"+code,
+			"/api/v1/guest/table/"+code+"/business",
+			"/api/v1/guest/table/"+code+"/menu",
+			"/api/v1/guest/table/"+code+"/bill",
+			"/api/v1/currencies",
+			"/api/v1/languages",
+			"/api/v1/guest/table/"+code+"/loyalty-rate",
+		)
+	}
+	for i := 0; i < 12; i++ {
+		if i%2 == 0 {
+			reads = append(reads, "/api/v1/guest/table/"+code+"/menu")
+		} else {
+			reads = append(reads, "/api/v1/guest/table/"+code+"/bill")
+		}
+	}
+	for i := 0; i < 4; i++ {
+		reads = append(reads, "/api/v1/guest/table/"+code+"/events")
+	}
+	for i := 0; i < 4; i++ {
+		reads = append(reads, "/api/v1/guest/table/"+code+"/bill")
+	}
+	for i := 0; i < 4; i++ {
+		reads = append(reads, "/api/v1/guest/table/"+code+"/service-call")
+	}
+	return reads
+}
+
 // TestGuestRateLimit_RealisticDiningSweepReachesBill replays issue #814: a
 // normal guest click sweep (table home, menu cards, status/event refreshes)
 // followed by viewing and creating the bill must NOT trip the guest read
@@ -99,45 +142,15 @@ func guestSweepRequest(t *testing.T, r *gin.Engine, method, path, ip string) int
 // production limiter without a single 429.
 //
 // Scope of the guarantee: this covers the party-of-four sweep above (~212
-// requests/minute). A larger party reaches the shared guest read budget first,
-// not the global limiter (middleware.GlobalRequestsPerMinute).
+// requests/minute). A larger party reaches its table's read budget first, not
+// the global limiter (middleware.GlobalRequestsPerMinute).
 func TestGuestRateLimit_RealisticDiningSweepReachesBill(t *testing.T) {
 	r := newGuestLimiterMirrorRouter(t)
 
 	const venueNATIP = "203.0.113.7" // one public IP for the whole party
 	code := "M03Y18GB3P"
 
-	perGuestReads := func() []string {
-		reads := make([]string, 0, 52)
-		for nav := 0; nav < 4; nav++ {
-			reads = append(reads,
-				"/api/v1/guest/table/"+code,
-				"/api/v1/guest/table/"+code+"/business",
-				"/api/v1/guest/table/"+code+"/menu",
-				"/api/v1/guest/table/"+code+"/bill",
-				"/api/v1/currencies",
-				"/api/v1/languages",
-				"/api/v1/guest/table/"+code+"/loyalty-rate",
-			)
-		}
-		for i := 0; i < 12; i++ {
-			if i%2 == 0 {
-				reads = append(reads, "/api/v1/guest/table/"+code+"/menu")
-			} else {
-				reads = append(reads, "/api/v1/guest/table/"+code+"/bill")
-			}
-		}
-		for i := 0; i < 4; i++ {
-			reads = append(reads, "/api/v1/guest/table/"+code+"/events")
-		}
-		for i := 0; i < 4; i++ {
-			reads = append(reads, "/api/v1/guest/table/"+code+"/bill")
-		}
-		for i := 0; i < 4; i++ {
-			reads = append(reads, "/api/v1/guest/table/"+code+"/service-call")
-		}
-		return reads
-	}
+	perGuestReads := func() []string { return worstMinuteOfOneGuest(code) }
 
 	limited := []string{}
 	for guest := 0; guest < 4; guest++ {
@@ -176,11 +189,12 @@ func TestGuestRateLimit_AbusiveReadFloodStillLimited(t *testing.T) {
 	const attackerIP = "198.51.100.99"
 	okCount := 0
 	sawLimited := false
-	const flood = 400
+	const flood = 1100
+	ceiling := middleware.GuestReadCeiling(middleware.GlobalRequestsPerMinute, middleware.GuestTableReadRequestsPerMinute)
 	for i := 0; i < flood; i++ {
-		// Rotate table codes: enumeration probes vary the code, but the
-		// limiter keys on IP, so rotation must not reset the budget.
-		path := fmt.Sprintf("/api/v1/guest/table/PROBE%05d/menu", i)
+		// Rotate over real tables: each has its own budget, so the ceiling per
+		// IP must end the flood.
+		path := fmt.Sprintf("/api/v1/guest/table/TABLE%03d/menu", i%40)
 		switch guestSweepRequest(t, r, http.MethodGet, path, attackerIP) {
 		case http.StatusOK:
 			okCount++
@@ -189,9 +203,62 @@ func TestGuestRateLimit_AbusiveReadFloodStillLimited(t *testing.T) {
 		}
 	}
 	assert.True(t, sawLimited, "an abusive %d-request read flood from one IP must see 429s", flood)
-	assert.LessOrEqualf(t, okCount, middleware.GuestTableReadRequestsPerMinute,
-		"per-IP read budget must cap successful abuse requests at GuestTableReadRequestsPerMinute=%d",
-		middleware.GuestTableReadRequestsPerMinute)
+	assert.LessOrEqualf(t, okCount, ceiling, "the ceiling per IP must cap successful abuse requests at %d", ceiling)
+
+	oneTable := 0
+	for i := 0; i < flood; i++ {
+		if guestSweepRequest(t, r, http.MethodGet, "/api/v1/guest/table/T1/menu", "198.51.100.98") == http.StatusOK {
+			oneTable++
+		}
+	}
+	assert.Equal(t, middleware.GuestTableReadRequestsPerMinute, oneTable, "one table keeps to its own budget")
+}
+
+// A full dining room behind one public address (guests-5): several parties
+// order and pay in the same minute, and nobody is refused.
+func TestGuestRateLimit_SeveralTablesShareOneAddress(t *testing.T) {
+	r := newGuestLimiterMirrorRouter(t)
+	const venue = "203.0.113.8"
+	for guest := 0; guest < 12; guest++ {
+		code := fmt.Sprintf("TABLE%02d", guest%6)
+		for _, path := range worstMinuteOfOneGuest(code) {
+			require.Equal(t, http.StatusOK, guestSweepRequest(t, r, http.MethodGet, path, venue), "guest %d GET %s", guest, path)
+		}
+		require.Equal(t, http.StatusOK, guestSweepRequest(t, r, http.MethodPost, "/api/v1/guest/table/"+code+"/order", venue))
+	}
+}
+
+// One phone stuck in a reload loop uses up its own table's budget only.
+func TestGuestRateLimit_OneBusyTableLeavesTheOthersAlone(t *testing.T) {
+	r := newGuestLimiterMirrorRouter(t)
+	const venue = "203.0.113.9"
+	last := http.StatusOK
+	for i := 0; i < 2*middleware.GuestTableReadRequestsPerMinute; i++ {
+		last = guestSweepRequest(t, r, http.MethodGet, "/api/v1/guest/table/T1/bill", venue)
+	}
+	require.Equal(t, http.StatusTooManyRequests, last)
+	for i := 0; i < middleware.GuestTableReadRequestsPerMinute; i++ {
+		require.Equal(t, http.StatusOK, guestSweepRequest(t, r, http.MethodGet, "/api/v1/guest/table/T2/bill", venue), "read %d of the next table", i+1)
+	}
+}
+
+// Guessing table codes stays slow, whatever code comes next, and does not lock
+// out the tables already open on the same Wi-Fi.
+func TestGuestRateLimit_GuessingTableCodesIsStopped(t *testing.T) {
+	r := newGuestLimiterMirrorRouter(t)
+	const venue = "203.0.113.10"
+	require.Equal(t, http.StatusOK, guestSweepRequest(t, r, http.MethodGet, "/api/v1/guest/table/SEATED/bill", venue))
+	answered := 0
+	for i := 0; i < 500; i++ {
+		if guestSweepRequest(t, r, http.MethodGet, fmt.Sprintf("/api/v1/guest/table/PROBE%05d", i), venue) == http.StatusNotFound {
+			answered++
+		}
+	}
+	require.Equal(t, middleware.UnknownGuestCodesPerMinute, answered)
+	require.Equal(t, http.StatusTooManyRequests, guestSweepRequest(t, r, http.MethodGet, "/api/v1/guest/table/REAL", venue),
+		"a lucky guess is refused too, or the guesser would learn it exists")
+	require.Equal(t, http.StatusOK, guestSweepRequest(t, r, http.MethodGet, "/api/v1/guest/table/SEATED/bill", venue))
+	require.Equal(t, http.StatusOK, guestSweepRequest(t, r, http.MethodGet, "/api/v1/guest/table/REAL", "203.0.113.11"))
 }
 
 // TestGuestRateLimit_AbusiveWriteFloodStillLimited pins the guest write budget.
@@ -235,7 +302,8 @@ func TestGuestRateLimit_MainGoUsesSharedConstants(t *testing.T) {
 	// The two guest limiter assignments must not regress to inline literals
 	// (the pattern that let #814's 60/min budget hide from review). Other
 	// limiters (analytics, space-scan) are out of scope here.
-	inlineGuestRead := regexp.MustCompile(`guestTableReadLimiter\s*:=\s*middleware\.NewSimpleRateLimiter\(context\.Background\(\),\s*\d`)
+	require.Contains(t, body, `middleware.GuestReadCeiling(globalRequestsPerMinute, guestTableReadsPerMinute)`)
+	inlineGuestRead := regexp.MustCompile(`guestTableReadLimiter\s*:=\s*middleware\.New\w+\(context\.Background\(\),\s*\d`)
 	assert.False(t, inlineGuestRead.MatchString(body),
 		"guestTableReadLimiter must not be built from an inline literal (use middleware.GuestTableReadRequestsPerMinute)")
 	inlineGuestWrite := regexp.MustCompile(`guestOrderRateLimiter\s*:=\s*middleware\.NewSimpleRateLimiter\(context\.Background\(\),\s*\d`)

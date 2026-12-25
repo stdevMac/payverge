@@ -17,9 +17,14 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/middleware"
 )
 
-// staffLoginCodeTTL is how long an emailed login code and a manager-issued
-// sign-in link stay valid.
+// staffLoginCodeTTL is how long an emailed login code stays valid.
 const staffLoginCodeTTL = 10 * time.Minute
+
+// staffSignInLinkTTL is how long a manager-issued sign-in link stays valid. It
+// travels by chat and may wait to be read, so it outlives a six-digit code: the
+// token cannot be guessed, works once, and dies with any newer link, role change
+// or removal.
+const staffSignInLinkTTL = time.Hour
 
 // RedeemStaffSignInLinkRequest is the body of POST /staff/redeem-sign-in-link.
 type RedeemStaffSignInLinkRequest struct {
@@ -68,7 +73,7 @@ func CreateStaffSignInLink(c *gin.Context) {
 	// The version is part of the hashed token, so removing the member or
 	// changing their access also voids a link that is still outstanding.
 	token := fmt.Sprintf("%d.%s", staff.AuthzVersion, secret)
-	expiresAt := time.Now().Add(staffLoginCodeTTL)
+	expiresAt := time.Now().Add(staffSignInLinkTTL)
 	if err := db.StaffLoginCodeService.CreateSignInLink(staff, token, expiresAt, database.RBACAuditLog{
 		ChangedBy: staffSignInLinkIssuer(c),
 		IPAddress: c.ClientIP(),
@@ -85,7 +90,7 @@ func CreateStaffSignInLink(c *gin.Context) {
 		// A fragment never reaches server logs or Referer headers.
 		"sign_in_url":        fmt.Sprintf("%s/staff/login#staff_sign_in=%s", config.FrontendBaseURL(), token),
 		"expires_at":         expiresAt,
-		"expires_in_minutes": int(staffLoginCodeTTL / time.Minute),
+		"expires_in_minutes": int(staffSignInLinkTTL / time.Minute),
 	})
 }
 

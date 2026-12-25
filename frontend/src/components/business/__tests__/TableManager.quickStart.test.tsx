@@ -87,12 +87,17 @@ describe("first tables", () => {
   it("creates twelve tables in three taps", async () => {
     render(<TableManager businessId={1} />);
     expect(await screen.findByText("How many tables do you have?")).toBeInTheDocument();
+    // Nothing to search, filter or print yet.
+    expect(screen.queryAllByRole("tab")).toHaveLength(0);
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /print/i })).toBeNull();
     const more = screen.getByRole("button", { name: "One more table" });
     fireEvent.click(more);
     fireEvent.click(more);
     fireEvent.click(screen.getByRole("button", { name: "Create 12 tables" }));
 
     expect(await screen.findByText("Table 12")).toBeInTheDocument();
+    expect(screen.getAllByRole("tab").length).toBeGreaterThan(0);
     expect(api.createTablesBulk).toHaveBeenCalledTimes(1);
     const [businessId, body] = api.createTablesBulk.mock.calls[0];
     expect(businessId).toBe(1);

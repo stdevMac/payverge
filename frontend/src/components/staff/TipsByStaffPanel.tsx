@@ -113,10 +113,9 @@ export default function TipsByStaffPanel({
                   <div className="min-w-0">
                     <p className="truncate font-medium text-ink-900">{name}</p>
                     <p className="text-xs text-ink-500">
-                      {t("bills").replace(
-                        "{count}",
-                        String(row.bill_count),
-                      )}
+                      {row.bill_count === 1
+                        ? t("oneBill")
+                        : t("bills").replace("{count}", String(row.bill_count))}
                     </p>
                   </div>
                   <p className="shrink-0 tabular-nums font-semibold text-ink-900">

@@ -21,8 +21,14 @@
     "tip": "Tip",
     "finalTotal": "Total",
     "noItemsSelected": "No items selected yet",
-    "noItemsDescription": "Search the menu or tap an item to start this bill.",
-    "item": "item"
+    "noItemsDescription": "Search the menu or tap an item to add it.",
+    "item": "item",
+    "addNote": "Add note",
+    "addNoteAria": "Add note to {name}",
+    "editNote": "Edit note",
+    "editNoteAria": "Edit note for {name}",
+    "noteAria": "Note for {name}",
+    "notePlaceholder": "No onions, allergy, well done..."
   },
   "menu": {
     "title": "Menu items",
@@ -47,9 +53,6 @@
     "selectTable": "Which table?",
     "tableLabel": "Table",
     "chooseTable": "Choose a table",
-    "noTablesAvailable": "No tables available",
-    "allTablesHaveBills": "All active tables currently have open bills. Please close existing bills or add more tables.",
-    "allTablesOccupied": "All tables are occupied. Use a counter for takeaway orders.",
     "selectCounter": "Or a counter",
     "counterLabel": "Counter",
     "chooseCounter": "Choose a counter for takeaway",
@@ -60,10 +63,11 @@
     "addTables": "Add tables",
     "noActiveTables": "All your tables are turned off",
     "openTables": "Open Tables",
-    "viewOpenBills": "View open bills",
     "whichCounter": "Which counter?",
-    "tableHasBill": "Has an open bill",
-    "tableInKitchen": "Order still in the kitchen"
+    "tableHasBill": "Has an open bill. Your order is added to it.",
+    "tableInKitchen": "Order still in the kitchen",
+    "changePlace": "Change",
+    "changePlaceAria": "Change table or counter"
   },
   "cart": {
     "decreaseQuantityAria": "Decrease quantity of {name}",
@@ -74,20 +78,24 @@
   "buttons": {
     "cancel": "Cancel",
     "createBill": "Create bill",
-    "retry": "Retry"
+    "retry": "Retry",
+    "sendToKitchen": "Send to kitchen"
   },
   "messages": {
     "billCreateFailed": "Failed to create the bill",
     "orderCreateFailed": "The bill was saved, but the kitchen did not get the order. Send it again.",
-    "tableOccupied": "That table already has an open bill. Close it first or choose another table.",
-    "locationOccupied": "That location already has an open bill. Opening it now.",
+    "locationOccupied": "This place already has an open bill. Press Send to kitchen to add your order to it.",
     "loadError": "Could not load the menu. Check your connection and try again.",
     "loadingQuote": "Updating total",
     "quoteFailed": "Live pricing is temporarily unavailable. The undiscounted subtotal is shown.",
-    "quoteBlocked": "An item in this order is no longer available. Remove it before creating the bill.",
-    "quoteInsufficientStock": "There is not enough stock for this quantity. Reduce it before creating the bill.",
-    "quoteInsufficientStockNamed": "{name}: There is not enough stock for this quantity. Reduce it before creating the bill.",
-    "orderAlreadyHandled": "These items are already on a kitchen order, or the bill changed. Check the bill."
+    "quoteBlocked": "An item in this order is no longer available. Remove it to continue.",
+    "quoteInsufficientStock": "There is not enough stock for this quantity. Reduce it to continue.",
+    "quoteInsufficientStockNamed": "{name}: There is not enough stock for this quantity. Reduce it to continue.",
+    "orderAlreadyHandled": "These items are already on a kitchen order, or the bill changed. Check the bill.",
+    "billMaybeSaved": "This place now has an open bill. It may be the one you just created. Check it before you add more.",
+    "billNotOpen": "That bill is already paid or closed. Your dishes are still here. Create a new bill to send them.",
+    "orderRefused": "The order was not sent. Check the dishes and try again.",
+    "orderUnclear": "No answer from the server. Send the order again; it is never created twice."
   },
   "inventoryWarnings": {
     "outBadge": "Inventory out",
@@ -108,14 +116,16 @@
     "done": "Done",
     "sentToKitchen": "Order waiting for approval",
     "approveHint": "Bill created for {location}. Approve the order in Kitchen so cooking can start.",
-    "viewInKitchen": "View in Kitchen"
+    "viewInKitchen": "View in Kitchen",
+    "addedHeader": "Order sent",
+    "addedHint": "Added to {location}. Approve the order in Kitchen; its dishes then go on the same bill."
   },
   "validation": {
     "selectLocation": "Choose a table or counter first",
     "addItems": "Add at least one item",
     "quotePending": "Updating the total…",
     "quoteError": "Could not update the total. Change an item to try again.",
-    "quoteInvalid": "Some items are not available. Check them before creating the bill.",
+    "quoteInvalid": "Some items are not available. Check them to continue.",
     "selectTable": "Choose a table first"
   },
   "unsentOrder": {
@@ -126,5 +136,18 @@
     "leaveDescription": "The bill stays open with these items, but the kitchen will not prepare them. You cannot send this order from the bill later.",
     "leave": "Leave without sending",
     "stay": "Go back"
+  },
+  "addTo": {
+    "title": "Add to {location}",
+    "subtitle": "Pick the dishes for this round and send them to the kitchen.",
+    "placeHint": "Goes on the open bill",
+    "summary": "Check this round before you send it."
+  },
+  "unclearOrder": {
+    "title": "The order for {location} may not have reached the kitchen",
+    "subtitle": "There was no answer. Send it again; this never creates the order twice.",
+    "leaveTitle": "Leave without knowing if it was sent?",
+    "leaveDescription": "The kitchen may or may not have this order. Look in Kitchen before you order these dishes again.",
+    "leave": "Leave"
   }
 }

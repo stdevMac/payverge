@@ -9,7 +9,7 @@ import {
   tryParseLocaleDecimal,
 } from "@/lib/parseLocaleDecimal";
 import { chargesWholeUnits } from "@/lib/currencyUnits";
-import { intlLocaleFor } from "@/utils/intlLocale";
+import { intlLocaleFor, moneyLocale } from "@/utils/intlLocale";
 import { deriveCurrencyPrefix } from "../delivery/currencyPrefix";
 
 /**
@@ -57,7 +57,7 @@ export function PriceSuggestion({
   const amount = thousandsReading(value, currency);
   if (amount === null) return null;
   const digits = chargesWholeUnits(currency) ? 0 : 2;
-  const shown = new Intl.NumberFormat(intlLocaleFor(locale), {
+  const shown = new Intl.NumberFormat(moneyLocale(intlLocaleFor(locale), currency), {
     style: "currency",
     currency: currency || "USD",
     minimumFractionDigits: digits,

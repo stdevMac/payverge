@@ -6,6 +6,7 @@ import {
   dropSettledBillOrders,
   fetchActiveOrdersFeed,
   mergeActiveOrders,
+  withTableName,
 } from "../activeOrdersFeed";
 
 jest.mock("@/api/tools/instance", () => ({
@@ -195,5 +196,21 @@ describe("dropSettledBillOrders", () => {
     const board = { 1: [order(1, "delivered", 1), order(2, "pending", 1)] };
     expect(dropSettledBillOrders(board, 1)).toEqual({});
     expect(dropSettledBillOrders(board, 7)).toBe(board);
+  });
+});
+
+describe("withTableName", () => {
+  const names = new Map([[12, "Mesa 1"]]);
+  it("names the table of a live event", () => {
+    const bill: Parameters<typeof withTableName>[0] = { table_id: 12 };
+    expect(withTableName(bill, names).table_name).toBe("Mesa 1");
+  });
+  it.each<[string, Parameters<typeof withTableName>[0] & { counter_id?: number }]>([
+    ["an unknown table", { table_id: 13 }],
+    ["a counter bill", { counter_id: 2 }],
+    ["a bill that brings its table", { table_id: 12, table: { name: "New" } }],
+    ["a bill that brings the name", { table_id: 12, table_name: "New" }],
+  ])("leaves %s as it is", (_name, bill) => {
+    expect(withTableName(bill, names)).toBe(bill);
   });
 });

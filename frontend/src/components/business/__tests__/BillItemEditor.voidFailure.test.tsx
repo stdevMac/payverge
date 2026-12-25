@@ -40,6 +40,7 @@ jest.mock("../ItemCustomizer", () => ({
 }));
 
 import { BillItemEditor } from "../BillItemEditor";
+import { forgetOwnAction, isOwnAction } from "@/lib/ownActions";
 
 const tString = (k: string) => k;
 
@@ -129,4 +130,54 @@ it("closes the void-reason modal on a successful void", async () => {
   await waitFor(() =>
     expect(screen.queryByLabelText("editItems.voidReasonLabel")).toBeNull(),
   );
+});
+
+describe("voiding the last dish of an order, which cancels the order", () => {
+  const voidFirst = async (items: unknown[]) => {
+    render(
+      <BillItemEditor
+        billId={99}
+        businessId={42}
+        currentItems={items as never}
+        onItemsChanged={jest.fn()}
+        tString={tString}
+        currency="USD"
+      />,
+    );
+    fireEvent.click((await screen.findAllByText("editItems.voidItem"))[0]);
+    fireEvent.change(await screen.findByLabelText("editItems.voidReasonLabel"), {
+      target: { value: "mistake" },
+    });
+    fireEvent.click(await screen.findByText("editItems.voidItemConfirm"));
+    await waitFor(() => expect(mockAdjustBillItem).toHaveBeenCalled());
+  };
+  const line = (id: string, order_id: number) => ({
+    ...baseItems[0],
+    id,
+    order_id,
+  });
+
+  beforeEach(() => forgetOwnAction("cancel", 5));
+
+  it("is not announced back to the person who did it", async () => {
+    let duringRequest = false;
+    mockAdjustBillItem.mockImplementation(async () => {
+      duringRequest = isOwnAction("cancel", 5);
+    });
+    await voidFirst([line("a", 5), line("b", 6)]);
+    expect(duringRequest).toBe(true);
+  });
+
+  it("still announces somebody else's cancel after a failure", async () => {
+    mockAdjustBillItem.mockRejectedValue(new Error("boom"));
+    await voidFirst([line("a", 5)]);
+    await waitFor(() => expect(mockToastError).toHaveBeenCalled());
+    expect(isOwnAction("cancel", 5)).toBe(false);
+  });
+
+  it("notes nothing while the order keeps another dish", async () => {
+    mockAdjustBillItem.mockResolvedValue({});
+    await voidFirst([line("a", 5), line("b", 5)]);
+    expect(isOwnAction("cancel", 5)).toBe(false);
+  });
 });

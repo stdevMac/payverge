@@ -8,6 +8,7 @@ import {
 } from "@nextui-org/react";
 import { parseDate } from "@internationalized/date";
 import { Search, RotateCcw } from "lucide-react";
+import { shiftDateKey } from "@/utils/businessTime";
 
 interface BillFiltersProps {
   searchQuery: string;
@@ -23,6 +24,23 @@ interface BillFiltersProps {
   showStatusFilter?: boolean;
   /** Hide idle date pickers below `sm` so Active Bills stay on the first screen. */
   collapseIdleDates?: boolean;
+  /**
+   * The venue's date (YYYY-MM-DD). Phones then get Today, Yesterday and This
+   * week as one-tap dates.
+   */
+  today?: string;
+}
+
+/** Whole days up to today; the week starts on Monday. */
+function quickDates(today: string): { key: string; from: string; to: string }[] {
+  const yesterday = shiftDateKey(today, -1);
+  const [year, month, day] = today.split("-").map(Number);
+  const sinceMonday = (new Date(year, month - 1, day).getDay() + 6) % 7;
+  return [
+    { key: "today", from: today, to: today },
+    { key: "yesterday", from: yesterday, to: yesterday },
+    { key: "thisWeek", from: shiftDateKey(today, -sinceMonday), to: today },
+  ];
 }
 
 export const BillFilters: React.FC<BillFiltersProps> = ({
@@ -38,8 +56,14 @@ export const BillFilters: React.FC<BillFiltersProps> = ({
   tString,
   showStatusFilter = false,
   collapseIdleDates = false,
+  today,
 }) => {
-  const datesAreIdle = !dateFrom && !dateTo;
+  const quick = today ? quickDates(today) : [];
+  // On a Monday "today" and "this week" are the same dates: the first one shows.
+  const activeQuick = quick.find(
+    ({ from, to }) => from === dateFrom && to === dateTo,
+  )?.key;
+  const datesAreIdle = (!dateFrom && !dateTo) || Boolean(activeQuick);
   const [datesExpanded, setDatesExpanded] = useState(false);
   const hideIdleDatesOnMobile =
     collapseIdleDates && datesAreIdle && !datesExpanded;
@@ -102,15 +126,40 @@ export const BillFilters: React.FC<BillFiltersProps> = ({
           </div>
         )}
 
-        {hideIdleDatesOnMobile ? (
-          <button
-            type="button"
-            className="min-h-11 rounded-full px-3 py-1.5 text-sm font-medium text-ink-600 sm:hidden"
-            onClick={() => setDatesExpanded(true)}
-            data-testid="bill-filters-dates-toggle"
-          >
-            {tString("filters.dateRange")}
-          </button>
+        {hideIdleDatesOnMobile || quick.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2 sm:hidden">
+            {quick.map(({ key, from, to }) => {
+              const isOn = key === activeQuick;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={isOn}
+                  onClick={() => {
+                    onDateFromChange(isOn ? "" : from);
+                    onDateToChange(isOn ? "" : to);
+                  }}
+                  className={`min-h-11 rounded-full border px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                    isOn
+                      ? "border-brand bg-brand text-white"
+                      : "border-warm-200 bg-white text-ink-700"
+                  }`}
+                >
+                  {tString(`filters.${key}`)}
+                </button>
+              );
+            })}
+            {hideIdleDatesOnMobile ? (
+              <button
+                type="button"
+                className="min-h-11 rounded-full px-3 py-1.5 text-sm font-medium text-ink-600"
+                onClick={() => setDatesExpanded(true)}
+                data-testid="bill-filters-dates-toggle"
+              >
+                {tString("filters.dateRange")}
+              </button>
+            ) : null}
+          </div>
         ) : null}
 
         {/* Date Range */}

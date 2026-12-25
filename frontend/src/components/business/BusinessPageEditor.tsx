@@ -406,6 +406,7 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
 
             setGalleryImages(images);
             setOperatingHours(hours);
+            isFirstHoursRef.current = hours.length === 0;
             setOperatingExceptions(exceptionRows);
             setSpecialFeatures(features);
 
@@ -543,10 +544,20 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
         markDirty("gallery");
     }, [markDirty]);
 
+    // Hours typed in for the first time are meant for guests, so the "Show on
+    // page" switch goes on with them, unless the owner has used the switch.
+    const isFirstHoursRef = useRef(false);
+    const changeShowHours = useCallback((show: boolean) => {
+        isFirstHoursRef.current = false;
+        setSettings((prev) => ({ ...prev, show_operating_hours: show }));
+        markDirty("profile");
+    }, [markDirty]);
+
     const handleOperatingHoursChange = useCallback((hours: BusinessOperatingHours[]) => {
         setOperatingHours(hours);
         markDirty("hours");
-    }, [markDirty]);
+        if (isFirstHoursRef.current && hours.length > 0) changeShowHours(true);
+    }, [markDirty, changeShowHours]);
 
     const handleOperatingExceptionsChange = useCallback(
         (rows: BusinessOperatingException[]) => {
@@ -1323,13 +1334,29 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                                                 labelId={`${settingsA11yId}-hours-label`}
                                                 descriptionId={`${settingsA11yId}-hours-desc`}
                                                 isSelected={settings.show_operating_hours || false}
-                                                onValueChange={(value) => { setSettings({ ...settings, show_operating_hours: value }); markDirty("profile"); }}
+                                                onValueChange={changeShowHours}
                                             />
                                         </div>
                                     </div>
 
                                     {/* IA-7 #2: always editable; the Show switch
                                         controls only PUBLIC visibility. */}
+                                    {operatingHours.length > 0 && !settings.show_operating_hours ? (
+                                        <div
+                                            role="status"
+                                            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900"
+                                        >
+                                            <span>{tStringSettings("businessPage.hoursHidden")}</span>
+                                            <button
+                                                type="button"
+                                                onClick={() => changeShowHours(true)}
+                                                className="min-h-11 rounded font-semibold underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                                            >
+                                                {tStringSettings("businessPage.hoursHiddenAction")}
+                                            </button>
+                                        </div>
+                                    ) : null}
+
                                     <div className="mt-4 animate-in fade-in slide-in-from-top-4 duration-300">
                                         <OperatingHoursEditor
                                             businessId={businessId}

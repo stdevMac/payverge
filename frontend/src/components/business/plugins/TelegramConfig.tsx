@@ -10,6 +10,7 @@ import {
 import { axiosInstance } from "@/api/tools/instance";
 import { formatBusinessDateTime } from "@/utils/businessTime";
 import { resolvePluginImageSrc } from "@/utils/pluginImages";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import { PanelFailure } from "@/components/ui/AsyncState";
 import { PluginConfigFooter } from "./PluginConfigFooter";
 
@@ -163,6 +164,8 @@ export default function TelegramConfig({
     onOpen: onDisconnectModalOpen,
     onClose: onDisconnectModalClose,
   } = useDisclosure();
+  useBackToClose(isTestModalOpen, onTestModalClose);
+  useBackToClose(isDisconnectModalOpen, onDisconnectModalClose);
 
   // business_name is not an operator input — derive from saved config or the
   // loaded business profile so save is never blocked by a ghost field (L6-29).

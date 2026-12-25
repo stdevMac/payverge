@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { act, render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { NextUIProvider } from "@nextui-org/react";
 import { visibleTextNotInName } from "@/__tests__/_axeNames";
 import { BillCreator } from "../BillCreator";
@@ -109,6 +109,24 @@ jest.mock("../ItemCustomizer", () => ({
   ),
 }));
 
+/** Closes as the bills screen does, so navigation can follow the closing. */
+function Closable({
+  onClose,
+  ...props
+}: Omit<React.ComponentProps<typeof BillCreator>, "isOpen">) {
+  const [isOpen, setIsOpen] = React.useState(true);
+  return (
+    <BillCreator
+      {...props}
+      isOpen={isOpen}
+      onClose={() => {
+        setIsOpen(false);
+        onClose();
+      }}
+    />
+  );
+}
+
 const occupiedTable = { id: 7, name: "T7", is_active: true, seats: 4 };
 const freeTable = { id: 8, name: "T8", is_active: true, seats: 2 };
 
@@ -186,51 +204,6 @@ beforeEach(() => {
 });
 
 describe("BillCreator accessible empty-location state", () => {
-  it("says every table is busy and offers the open bills", async () => {
-    mockGetTablesWithStatus.mockResolvedValue(
-      statusBoard([occupiedTable], [{ table_id: 7 }]),
-    );
-    mockGetMenu.mockResolvedValue(simpleMenu);
-    mockGetBundles.mockResolvedValue([]);
-    mockGetAvailableCounters.mockResolvedValue({ counters: [] });
-    const onClose = jest.fn();
-
-    render(
-      <BillCreator
-        isOpen
-        onClose={onClose}
-        businessId={1}
-        onBillCreated={jest.fn()}
-      />,
-    );
-
-    expect(
-      await screen.findByText("billCreator.header.itemsSelected", {
-        exact: false,
-      }),
-    ).toHaveClass("!text-ink-950");
-    const primaryPrice = (await screen.findAllByText("$10.00")).find((node) =>
-      node.classList.contains("!text-ink-950"),
-    );
-    expect(primaryPrice).toHaveClass("!text-ink-950");
-
-    const disabledPlaceholder = await screen.findByText(
-      "billCreator.form.noTablesAvailable",
-    );
-    expect(disabledPlaceholder).toHaveClass("!text-ink-700");
-    expect(disabledPlaceholder.closest('[data-slot="base"]')).toHaveClass(
-      "!opacity-100",
-    );
-    expect(screen.getByText("billCreator.form.allTablesHaveBills")).toHaveClass(
-      "text-amber-800",
-    );
-    expect(screen.queryByText("billCreator.form.noTablesYet")).toBeNull();
-
-    fireEvent.click(screen.getByText("billCreator.form.viewOpenBills"));
-    expect(onClose).toHaveBeenCalled();
-    expect(mockPush).toHaveBeenCalledWith("/business/1/dashboard?tab=bills");
-  });
-
   it("offers to add tables when there are none, without a counter block", async () => {
     mockGetTablesWithStatus.mockResolvedValue({ tables: [] });
     mockGetMenu.mockResolvedValue(simpleMenu);
@@ -239,16 +212,10 @@ describe("BillCreator accessible empty-location state", () => {
     const onClose = jest.fn();
 
     render(
-      <BillCreator
-        isOpen
-        onClose={onClose}
-        businessId={1}
-        onBillCreated={jest.fn()}
-      />,
+      <Closable onClose={onClose} businessId={1} onBillCreated={jest.fn()} />,
     );
 
     await screen.findByText("billCreator.form.noTablesYet");
-    expect(screen.queryByText("billCreator.form.allTablesHaveBills")).toBeNull();
     expect(screen.queryByText(/selectCounter/)).toBeNull();
 
     // With dishes already picked, leaving asks first.
@@ -292,15 +259,12 @@ describe("BillCreator accessible empty-location state", () => {
     primeHappyLoad([]);
     mockGetMenu.mockResolvedValue({ categories: [] });
     render(
-      <BillCreator
-        isOpen
-        onClose={jest.fn()}
-        businessId={1}
-        onBillCreated={jest.fn()}
-      />,
+      <Closable onClose={jest.fn()} businessId={1} onBillCreated={jest.fn()} />,
     );
     fireEvent.click(await screen.findByText("billCreator.menu.addItemsAction"));
-    expect(mockPush).toHaveBeenCalledWith("/business/1/dashboard?tab=menu");
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith("/business/1/dashboard?tab=menu"),
+    );
   });
 
   it("does not send a server to pages where they cannot add anything", async () => {
@@ -361,44 +325,222 @@ describe("BillCreator location pickers", () => {
   });
 });
 
-describe("BillCreator deep-link to an occupied table (F2)", () => {
-  it("warns instead of silently selecting an occupied deep-linked table", async () => {
-    primeHappyLoad([{ id: "bill-1", table_id: 7, status: "open" }]);
-
+describe("BillCreator second round on an open bill", () => {
+  const sendName = /billCreator\.buttons\.sendToKitchen/;
+  const openOnBusyTable = async (props = {}) => {
+    primeHappyLoad([{ table_id: 7 }]);
+    const onBillCreated = jest.fn();
+    const onClose = jest.fn();
     render(
+      <BillCreator
+        isOpen
+        onClose={onClose}
+        businessId={1}
+        onBillCreated={onBillCreated}
+        onRecordPayment={jest.fn()}
+        initialTableId={7}
+        {...props}
+      />,
+    );
+    fireEvent.click(await screen.findByText("Burger"));
+    return { onBillCreated, onClose };
+  };
+  const send = async () =>
+    fireEvent.click(await screen.findByRole("button", { name: sendName }));
+
+  it("keeps dishes on their table when a link to another table arrives", async () => {
+    primeHappyLoad([{ table_id: 7 }]);
+    mockCreateOrder.mockResolvedValue({});
+    const form = (tableId: number) => (
       <BillCreator
         isOpen
         onClose={jest.fn()}
         businessId={1}
         onBillCreated={jest.fn()}
-        initialTableId={7}
-      />,
+        initialTableId={tableId}
+      />
     );
-
-    await waitFor(() => {
-      expect(mockToastError).toHaveBeenCalledWith(
-        "billCreator.messages.tableOccupied",
-      );
-    });
+    const { rerender } = render(form(7));
+    fireEvent.click(await screen.findByText("Burger"));
+    rerender(form(8));
+    await send();
+    await screen.findByTestId("bill-creator-success");
+    // Table 8 is free: moved there, this would have been a new bill.
+    expect(mockCreateBill).not.toHaveBeenCalled();
+    expect(mockCreateOrder.mock.calls[0][1]).toMatchObject({ bill_id: 1 });
   });
 
-  it("auto-selects a free deep-linked table without warning", async () => {
-    primeHappyLoad([]);
+  it("adds the order to the table's bill and creates no second bill", async () => {
+    mockCreateOrder.mockResolvedValue({});
+    const { onBillCreated } = await openOnBusyTable();
+    expect(screen.getByText("billCreator.addTo.title")).toBeInTheDocument();
+    expect(mockToastError).not.toHaveBeenCalled();
+    await send();
+    await screen.findByTestId("bill-creator-success");
+    expect(mockCreateBill).not.toHaveBeenCalled();
+    expect(mockCreateOrder).toHaveBeenCalledTimes(1);
+    expect(mockCreateOrder.mock.calls[0][1]).toMatchObject({
+      bill_id: 1,
+      // Not on the bill yet: approving the order charges it, once.
+      items_on_bill: false,
+      items: [{ menu_item_id: "item-1", quantity: 1 }],
+    });
+    expect(onBillCreated).toHaveBeenCalled();
+    expect(screen.getByText("billCreator.success.addedHint")).toBeInTheDocument();
+    expect(screen.queryByText("billCreator.success.recordPayment")).toBeNull();
+  });
 
+  it("sends one order for two quick presses", async () => {
+    let answer: (value: unknown) => void = () => {};
+    mockCreateOrder.mockReturnValue(new Promise((r) => (answer = r)));
+    await openOnBusyTable();
+    const button = await screen.findByRole("button", { name: sendName });
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await waitFor(() => expect(mockCreateOrder).toHaveBeenCalled());
+    // Closing now would hide whether it was sent.
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByText("billCreator.discard")).toBeNull();
+    await act(async () => answer({}));
+    await screen.findByTestId("bill-creator-success");
+    expect(mockCreateOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it("repeats an unanswered order with the same key and content", async () => {
+    mockCreateOrder
+      .mockRejectedValueOnce(new Error("Network Error"))
+      .mockRejectedValueOnce({ response: { status: 503 } })
+      .mockResolvedValueOnce({});
+    await openOnBusyTable();
+    await send();
+    await screen.findByText("billCreator.unclearOrder.title");
+    fireEvent.click(screen.getByText("billCreator.unsentOrder.resend"));
+    await waitFor(() => expect(mockCreateOrder).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByText("billCreator.unsentOrder.resend"));
+    await screen.findByTestId("bill-creator-success");
+    const [first, second, third] = mockCreateOrder.mock.calls;
+    expect(first[2].idempotencyKey).toEqual(expect.any(String));
+    expect(second).toEqual(first);
+    expect(third).toEqual(first);
+    expect(mockCreateBill).not.toHaveBeenCalled();
+  });
+
+  it("keeps the dishes and starts a new bill when the bill was paid meanwhile", async () => {
+    await openOnBusyTable();
+    mockCreateOrder.mockRejectedValueOnce({
+      response: { status: 409, data: { code: "CONFLICT" } },
+    });
+    mockGetTablesWithStatus.mockResolvedValue(
+      statusBoard([occupiedTable, freeTable], []),
+    );
+    await send();
+    const create = await screen.findByRole("button", {
+      name: /billCreator\.buttons\.createBill/,
+    });
+    expect(mockToastError).toHaveBeenCalledWith(
+      "billCreator.messages.billNotOpen",
+    );
+    mockCreateBill.mockResolvedValue({ bill: { id: 50 } });
+    mockCreateOrder.mockResolvedValue({});
+    await waitFor(() => expect(create).toBeEnabled());
+    fireEvent.click(create);
+    await screen.findByTestId("bill-creator-success");
+    expect(mockCreateBill.mock.calls[0][1]).toMatchObject({ table_id: 7 });
+    const [refused, sent] = mockCreateOrder.mock.calls;
+    expect(sent[1]).toMatchObject({ bill_id: 50, items_on_bill: true });
+    expect(sent[2].idempotencyKey).not.toBe(refused[2].idempotencyKey);
+  });
+
+  it("stays in the form when a dish is refused", async () => {
+    await openOnBusyTable();
+    mockCreateOrder.mockRejectedValueOnce({
+      response: { status: 409, data: { code: "item_not_orderable" } },
+    });
+    await send();
+    await waitFor(() =>
+      expect(mockToastError).toHaveBeenCalledWith(
+        "billCreator.messages.orderRefused",
+      ),
+    );
+    expect(screen.getByRole("button", { name: sendName })).toBeInTheDocument();
+    expect(screen.queryByTestId("bill-creator-unsent-order")).toBeNull();
+  });
+
+  it("adds to the bill the bill screen asked for, also at a counter", async () => {
+    mockCreateOrder.mockResolvedValue({});
+    const target = { id: 73, label: "Counter Bar" };
+    await openOnBusyTable({ initialTableId: undefined, addToBill: target });
+    expect(screen.getByText("Counter Bar")).toBeInTheDocument();
+    await send();
+    await waitFor(() => expect(mockCreateOrder).toHaveBeenCalled());
+    expect(mockCreateOrder.mock.calls[0][1]).toMatchObject({ bill_id: 73 });
+    expect(mockCreateBill).not.toHaveBeenCalled();
+  });
+
+  it("shows the preset table in one line until Change is pressed", async () => {
+    await openOnBusyTable();
+    const place = screen.getByTestId("bill-creator-location");
+    expect(place).toHaveTextContent("T7");
+    expect(screen.queryByRole("button", { name: /selectTable/ })).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "billCreator.form.changePlaceAria" }),
+    );
+    expect(
+      await screen.findByRole("button", { name: /selectTable/ }),
+    ).toHaveTextContent("T7");
+  });
+});
+
+describe("BillCreator dish notes and Back", () => {
+  const open = async () => {
+    primeHappyLoad([]);
+    const onClose = jest.fn();
     render(
       <BillCreator
         isOpen
-        onClose={jest.fn()}
+        onClose={onClose}
         businessId={1}
         onBillCreated={jest.fn()}
         initialTableId={8}
       />,
     );
+    fireEvent.click(await screen.findByText("Burger"));
+    return onClose;
+  };
 
-    await waitFor(() => expect(mockGetTablesWithStatus).toHaveBeenCalled());
-    expect(mockToastError).not.toHaveBeenCalledWith(
-      "billCreator.messages.tableOccupied",
+  it("sends a note typed on a dish without add-ons", async () => {
+    mockCreateBill.mockResolvedValue({ bill: { id: 99 } });
+    mockCreateOrder.mockResolvedValue({});
+    await open();
+    fireEvent.click(
+      screen.getByRole("button", { name: "billCreator.billSummary.addNoteAria" }),
     );
+    const note = screen.getByRole("textbox", {
+      name: "billCreator.billSummary.noteAria",
+    });
+    fireEvent.change(note, { target: { value: "no onions " } });
+    fireEvent.blur(note);
+    expect(screen.getByText(/no onions/)).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: /billCreator\.buttons\.createBill/ }),
+    );
+    await waitFor(() => expect(mockCreateOrder).toHaveBeenCalled());
+    expect(mockCreateOrder.mock.calls[0][1].items[0]).toMatchObject({
+      special_requests: "no onions",
+    });
+  });
+
+  it("asks before Back drops the order", async () => {
+    const onClose = await open();
+    act(() => window.history.back());
+    fireEvent.click(await screen.findByText("billCreator.keepEditing"));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: "billCreator.billSummary.addNoteAria" }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -445,43 +587,72 @@ describe("BillCreator partial failure: bill created but order fails (F3)", () =>
   });
 });
 
-describe("BillCreator counter occupancy conflict", () => {
-  it("navigates to the active bill returned by the 409", async () => {
-    primeHappyLoad([]);
-    mockCreateBill.mockRejectedValue({
-      response: {
-        status: 409,
-        data: { code: "counter_occupied", active_bill_id: 73 },
-      },
-    });
-    const onViewBill = jest.fn();
-    const onBillCreated = jest.fn();
-    const onClose = jest.fn();
-
-    render(
-      <BillCreator
-        isOpen
-        onClose={onClose}
-        businessId={1}
-        onBillCreated={onBillCreated}
-        onViewBill={onViewBill}
-        initialTableId={8}
-      />,
-    );
-
-    fireEvent.click(await screen.findByText("Burger"));
+describe("BillCreator when the place got a bill meanwhile", () => {
+  const create = async () =>
     fireEvent.click(
       await screen.findByRole("button", {
         name: /billCreator\.buttons\.createBill/,
       }),
     );
+  const open = async (props = {}) => {
+    primeHappyLoad([]);
+    render(
+      <BillCreator
+        isOpen
+        onClose={jest.fn()}
+        businessId={1}
+        onBillCreated={jest.fn()}
+        initialTableId={8}
+        {...props}
+      />,
+    );
+    fireEvent.click(await screen.findByText("Burger"));
+  };
 
-    await waitFor(() => expect(onViewBill).toHaveBeenCalledWith(73));
-    expect(onBillCreated).toHaveBeenCalled();
-    expect(onClose).toHaveBeenCalled();
-    expect(mockCreateOrder).not.toHaveBeenCalled();
+  it.each([
+    ["counter", { active_bill_id: 73 }, 73],
+    ["table", {}, 1],
+  ])("keeps the order and adds it to the %s's bill", async (_at, data, id) => {
+    mockCreateOrder.mockResolvedValue({});
+    await open();
+    mockCreateBill.mockRejectedValue({ response: { status: 409, data } });
+    mockGetTablesWithStatus.mockResolvedValue(
+      statusBoard([freeTable], [{ table_id: 8 }]),
+    );
+    await create();
+    const send = await screen.findByRole("button", {
+      name: /billCreator\.buttons\.sendToKitchen/,
+    });
     expect(mockToastError).toHaveBeenCalledWith(
       "billCreator.messages.locationOccupied",
+    );
+    // Nothing is added to another bill without a second press.
+    expect(mockCreateOrder).not.toHaveBeenCalled();
+    await waitFor(() => expect(send).toBeEnabled());
+    fireEvent.click(send);
+    await waitFor(() => expect(mockCreateOrder).toHaveBeenCalled());
+    expect(mockCreateOrder.mock.calls[0][1]).toMatchObject({
+      bill_id: id,
+      items_on_bill: false,
+    });
+    expect(mockCreateBill).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the bill instead when it may be this very order", async () => {
+    const onViewBill = jest.fn();
+    await open({ onViewBill });
+    mockCreateBill
+      .mockRejectedValueOnce(new Error("Network Error"))
+      .mockRejectedValueOnce({
+        response: { status: 409, data: { active_bill_id: 73 } },
+      });
+    await create();
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledTimes(1));
+    await create();
+    await waitFor(() => expect(onViewBill).toHaveBeenCalledWith(73));
+    expect(mockCreateOrder).not.toHaveBeenCalled();
+    expect(mockToastError).toHaveBeenLastCalledWith(
+      "billCreator.messages.billMaybeSaved",
     );
   });
 });
@@ -899,8 +1070,8 @@ describe("BillCreator retry after a lost response", () => {
   });
 });
 
-describe("tables that cannot be chosen, or look taken", () => {
-  it("lists them with the reason, and a cleared table can be chosen", async () => {
+describe("tables that have a bill, or look taken", () => {
+  it("lists them with a hint, and each can be chosen", async () => {
     primeHappyLoad([]);
     mockGetTablesWithStatus.mockResolvedValue({
       tables: [
@@ -933,7 +1104,7 @@ describe("tables that cannot be chosen, or look taken", () => {
       await screen.findByRole("button", { name: /billCreator\.form\.selectTable/ }),
     );
     const taken = await screen.findByRole("option", { name: /Bill 2/ });
-    expect(taken).toHaveAttribute("aria-disabled", "true");
+    expect(taken).not.toHaveAttribute("aria-disabled", "true");
     expect(taken).toHaveTextContent("billCreator.form.tableHasBill");
     const cooking = screen.getByRole("option", { name: /Cooking 3/ });
     expect(cooking).not.toHaveAttribute("aria-disabled", "true");

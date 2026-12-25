@@ -107,6 +107,12 @@ type PasswordResetConfirm struct {
 	NewPassword string `json:"new_password" binding:"required,min=8"`
 }
 
+// ChangePasswordRequest represents a password change by a signed-in user
+type ChangePasswordRequest struct {
+	CurrentPassword string `json:"current_password" binding:"required"`
+	NewPassword     string `json:"new_password" binding:"required"`
+}
+
 // VerifyEmailRequest represents email verification
 type VerifyEmailRequest struct {
 	Token string `json:"token" binding:"required"`

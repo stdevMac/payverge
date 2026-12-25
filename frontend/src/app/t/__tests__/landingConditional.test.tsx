@@ -57,7 +57,6 @@ jest.mock("@/i18n/GuestTranslationProvider", () => {
       "table.currentBill": "Current bill",
       "table.noBill": "No open bill",
       "table.noBillDescription": "Start ordering when ready",
-      "table.scanQR": "Scan another table",
       "table.promotions.title": "Active offers",
       "table.promotions.subtitle": "View today's specials",
       "bill.billStatus.open": "Open",
@@ -256,7 +255,7 @@ describe("/t/{code} conditional rewards card + promoted current bill", () => {
     expect(mockedGetProfile).not.toHaveBeenCalled();
   });
 
-  it("renders the current bill card before the menu card when an open bill exists", async () => {
+  it("keeps the menu first, then the current bill, when an open bill exists", async () => {
     mockedGetTable.mockResolvedValue(buildTableResponse({ crmEnabled: false }));
     mockedGetOpenBill.mockResolvedValueOnce(buildOpenBill());
 
@@ -265,8 +264,8 @@ describe("/t/{code} conditional rewards card + promoted current bill", () => {
     const billHeading = await screen.findByText("Current bill");
     const menuHeading = await screen.findByText("Browse menu");
 
-    // DOM order: the current-bill heading must appear before the menu heading.
-    const positionRelation = billHeading.compareDocumentPosition(menuHeading);
+    // DOM order: "See the menu" is the first action of the page.
+    const positionRelation = menuHeading.compareDocumentPosition(billHeading);
     expect(positionRelation & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

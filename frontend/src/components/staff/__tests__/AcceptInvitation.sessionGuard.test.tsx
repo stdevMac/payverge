@@ -42,6 +42,7 @@ jest.mock("@/providers/HybridAuthProvider", () => ({
 }));
 jest.mock("@/utils/staffAuth", () => ({
   setStaffData: jest.fn(),
+  openAsNewSession: jest.fn(),
   clearStaffSession: (...args: unknown[]) => mockClearStaffSession(...args),
 }));
 jest.mock("@/api/auth", () => ({
@@ -61,6 +62,9 @@ jest.mock("../../../api/staff", () => ({
   acceptInvitation: jest.fn(),
 }));
 
+import { toast } from "react-hot-toast";
+import * as StaffAPI from "../../../api/staff";
+import { openAsNewSession } from "@/utils/staffAuth";
 import AcceptInvitation from "../AcceptInvitation";
 
 describe("AcceptInvitation — existing session guard (P2-22)", () => {
@@ -83,5 +87,28 @@ describe("AcceptInvitation — existing session guard (P2-22)", () => {
     expect(
       await screen.findByRole("button", { name: /form\.buttons\.accept/ }),
     ).toBeInTheDocument();
+
+    // The page still holds the old principal, so the work screen loads anew.
+    (StaffAPI.acceptInvitation as jest.Mock).mockResolvedValue({ staff: {} });
+    fireEvent.submit(
+      screen.getByRole("textbox").closest("form") as HTMLFormElement,
+    );
+    await waitFor(() => expect(openAsNewSession).toHaveBeenCalledTimes(1));
+    expect(mockAuth.refreshStaffData).not.toHaveBeenCalled();
+  });
+
+  it("stays on the form when accepting fails", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    mockAuth.isOAuthUser = false;
+    (openAsNewSession as jest.Mock).mockClear();
+    (StaffAPI.acceptInvitation as jest.Mock).mockRejectedValue(new Error("x"));
+    render(<AcceptInvitation token="tok-123" />);
+    const name = await screen.findByRole("textbox");
+    fireEvent.submit(name.closest("form") as HTMLFormElement);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("x"));
+    expect(openAsNewSession).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: /form\.buttons\.accept/ }),
+    ).toBeEnabled();
   });
 });

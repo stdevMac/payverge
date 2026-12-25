@@ -21,6 +21,10 @@ import {
   storefrontLocales,
 } from "../../i18n/localeRegistry";
 import { safeLocalStorage } from "@/lib/safeStorage";
+import {
+  afterBackToClose,
+  useBackToClose,
+} from "@/components/business/modals/useBackToClose";
 
 const ALL_STOREFRONT_CODES = storefrontLocales as readonly string[];
 
@@ -61,6 +65,8 @@ export function FloatingLanguageSelectorBusiness({
   const [isChanging, setIsChanging] = useState(false);
   // PG-6: controlled open state so outside-click / Escape reliably close.
   const [isOpen, setIsOpen] = useState(false);
+  // Back closes the list instead of leaving the page under it.
+  useBackToClose(isOpen, () => setIsOpen(false));
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const selectedOptionRef = useRef<HTMLButtonElement | null>(null);
@@ -218,13 +224,14 @@ export function FloatingLanguageSelectorBusiness({
       // route's query would navigate the dashboard out from under the editor.
       if (previewMode) return;
       if (!pathname) return;
+      // Read now: the list closes, and its history entry goes, before this runs.
       const href = buildGuestLangHref(
         pathname,
         searchParams?.toString() ?? "",
         languageCode,
         typeof window !== "undefined" ? window.location.hash : "",
       );
-      router.replace(href, { scroll: false });
+      afterBackToClose(() => router.replace(href, { scroll: false }));
     },
     [pathname, router, searchParams, previewMode],
   );

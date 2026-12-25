@@ -71,7 +71,7 @@ import StatusBadge, {
   type StatusTone,
 } from "@/components/business/accounting/StatusBadge";
 import { downloadCsv, rowsToCsv } from "@/utils/csvExport";
-import { intlLocaleFor } from "@/utils/intlLocale";
+import { intlLocaleFor, moneyLocale } from "@/utils/intlLocale";
 import {
   DATE_SHORT,
   formatBusinessDateTime,
@@ -403,7 +403,7 @@ function formatMoney(cents: number, currency: string, locale: string): string {
   const amount = cents / 100;
   const normalized = currency.trim().toUpperCase() || "USD";
   try {
-    return new Intl.NumberFormat(intlLocaleFor(locale), {
+    return new Intl.NumberFormat(moneyLocale(intlLocaleFor(locale), normalized), {
       style: "currency",
       currency: normalized,
       minimumFractionDigits: 2,

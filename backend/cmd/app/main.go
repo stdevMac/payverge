@@ -1440,23 +1440,7 @@ func main() {
 	// Initialize new auth handler (email, Google + wallet linking)
 	authHandler := auth.NewAuthHandler(database.GetDB(), emailServer)
 	runtimeControlService := runtimecontrol.New(database.GetDB())
-	server.SetLaunchIdentityAdmission(func(ctx context.Context, identity, code string, create func(*gorm.DB) error) error {
-		err := runtimeControlService.Admit(ctx, identity, code, create)
-		switch {
-		case errors.Is(err, runtimecontrol.ErrRegistrationClosed):
-			return server.ErrRegistrationClosed
-		case errors.Is(err, runtimecontrol.ErrInviteRequired):
-			return server.ErrLaunchInviteRequired
-		case errors.Is(err, runtimecontrol.ErrInviteExpired):
-			return server.ErrLaunchInviteExpired
-		case errors.Is(err, runtimecontrol.ErrCohortFull):
-			return server.ErrLaunchCohortFull
-		case errors.Is(err, runtimecontrol.ErrInviteAlreadyClaimed):
-			return server.ErrLaunchInviteAlreadyClaimed
-		default:
-			return err
-		}
-	})
+	server.SetLaunchIdentityAdmission(runtimeControlService.Admit)
 	authHandler.SetRegistrationAdmission(runtimeControlService)
 	authHandler.SetRegistrationRateLimit(intEnv("REGISTRATION_RATE_LIMIT_PER_HOUR", 5))
 	authHandler.SetLoginThrottle(auththrottle.New(database.GetDB(), auththrottle.Config{
@@ -1504,10 +1488,8 @@ func main() {
 
 	// Per-IP limiter over the whole API.
 	// Use context.Background() — limiter lives for the process lifetime.
-	rateLimiter := middleware.NewSimpleRateLimiter(
-		context.Background(),
-		intEnv("GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE", middleware.GlobalRequestsPerMinute),
-	)
+	globalRequestsPerMinute := intEnv("GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE", middleware.GlobalRequestsPerMinute)
+	rateLimiter := middleware.NewSimpleRateLimiter(context.Background(), globalRequestsPerMinute)
 
 	// Parse allowed CORS origins from environment
 	allowedOrigins := resolveAllowedOrigins(os.Getenv("ALLOWED_ORIGINS"))
@@ -1678,6 +1660,7 @@ func main() {
 		// Password reset
 		auth.POST("/password/reset-request", authHandler.RejectEmptyPasswordResetEmail(), authLimiter, authHandler.RequestPasswordReset)
 		auth.POST("/password/reset", authLimiter, authHandler.ResetPassword)
+		auth.POST("/password/change", server.AuthenticationMiddleware(), authLimiter, authHandler.ChangePassword)
 
 		// Email verification
 		auth.POST("/email/verify", authLimiter, authHandler.VerifyEmail)
@@ -1775,10 +1758,12 @@ func main() {
 
 		// Payverge public routes (for guests). Share the guest-table read
 		// budget so /table/:code cannot bypass /guest/table/:code probing limits (#293).
-		// Budget lives in middleware.GuestTableReadRequestsPerMinute and must
-		// cover a full table of diners behind a venue NAT (#814).
-		guestTableReadLimiter := middleware.NewSimpleRateLimiter(context.Background(),
-			intEnv("GUEST_TABLE_READ_RATE_LIMIT_REQUESTS_PER_MINUTE", middleware.GuestTableReadRequestsPerMinute))
+		// middleware.GuestTableReadRequestsPerMinute must cover a full table of
+		// diners (#814); the venue's Wi-Fi puts every table behind one address,
+		// so each table has its own budget (guests-5).
+		guestTableReadsPerMinute := intEnv("GUEST_TABLE_READ_RATE_LIMIT_REQUESTS_PER_MINUTE", middleware.GuestTableReadRequestsPerMinute)
+		guestTableReadLimiter := middleware.NewGuestReadLimiter(context.Background(), guestTableReadsPerMinute,
+			middleware.GuestReadCeiling(globalRequestsPerMinute, guestTableReadsPerMinute))
 
 		// Spaces phone-scan token routes (opaque token, rate-limited, no broad account access).
 		// Token is crypto/rand base64url; only SHA-256 is stored. Pair code or
@@ -2055,6 +2040,8 @@ func main() {
 		protectedRoutes.DELETE("/businesses/:id/menu/categories/:category_index", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("menu:categories"), server.DeleteMenuCategory)
 		protectedRoutes.POST("/businesses/:id/menu/items", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("menu:items"), server.AddMenuItem)
 		protectedRoutes.PUT("/businesses/:id/menu/items", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("menu:items"), server.UpdateMenuItem)
+		// Only the manual sold-out switch of one dish, for cooks.
+		protectedRoutes.PUT("/businesses/:id/menu/item-availability/:item_id", server.RequireOperationalBusiness(), server.RoleBasedAnyAccessMiddleware("menu:availability", "menu:items"), server.SetMenuItemAvailability)
 		protectedRoutes.DELETE("/businesses/:id/menu/categories/:category_index/items/:item_index", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("menu:items"), server.DeleteMenuItem)
 
 		// Phase 3: ID-based menu routes with optimistic concurrency control
@@ -2188,9 +2175,9 @@ func main() {
 		// bill mutation route above.
 		protectedRoutes.PUT("/bills/:bill_id/fiscal-customer", server.RequireBillBusinessAccess(), server.RoleBasedAccessMiddleware("bills:write"), server.SetBillFiscalCustomer)
 		protectedRoutes.POST("/bills/:bill_id/items", server.RequireBillBusinessAccess(), server.RoleBasedAccessMiddleware("bills:items"), server.AddBillItem)
-		// IMP-14: voids on bill items require a manager PIN + audit log. The
-		// middleware lets the call through when the actor has no PIN yet
-		// (preserves day-1 onboarding) but always records the action.
+		// IMP-14: voids on bill items are written to the audit log and ask for the
+		// person's PIN when they have one. The PIN grants nothing: the handler
+		// refuses a dish that BillReductionLimitFor does not let them take off.
 		protectedRoutes.PATCH("/bills/:bill_id/items/:item_id", server.RequireBillBusinessAccess(), server.RoleBasedAccessMiddleware("bills:items"), server.RequireManagerPIN("bill_item", "void"), server.AdjustBillItem)
 		protectedRoutes.POST("/bills/:bill_id/close",
 			server.RequireBillBusinessAccess(),

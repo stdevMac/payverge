@@ -40,8 +40,8 @@ export default function PasteList({
 
     const fallbackCategory = t("fallbackCategory");
     const categories = useMemo(
-        () => parseMenuList(text, fallbackCategory),
-        [text, fallbackCategory],
+        () => parseMenuList(text, fallbackCategory, currency),
+        [text, fallbackCategory, currency],
     );
     const dishes = categories.flatMap(({ items }) => items);
     const missing = dishes.filter(({ price }) => !price).length;

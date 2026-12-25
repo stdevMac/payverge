@@ -14,7 +14,7 @@ describe("KitchenDisplayMode L1-5", () => {
   it("exits browser fullscreen on KDS exit", () => {
     expect(src).toMatch(/document\.exitFullscreen/);
     expect(src).toMatch(/handleExit/);
-    expect(src).toMatch(/useDialogKeyboard\(containerRef,\s*handleExit\)/);
+    expect(src).toMatch(/useDialogKeyboard\(containerRef,\s*handleExit,\s*!dialogOpen\)/);
   });
 
   it("sits above the top menu", () => {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/services"
 )
 
@@ -249,6 +250,8 @@ func RespondWithFieldError(c *gin.Context, status int, field string, message str
 // server.CancelOrder (PATCH .../cancel).
 func MapDeliveryActionError(err error) (int, string, string) {
 	switch {
+	case errors.Is(err, database.ErrReductionNeedsManager):
+		return http.StatusForbidden, ErrCodeManagerRequired, managerRequiredMessage
 	case errors.Is(err, services.ErrDeliveryOrderNotFound):
 		return http.StatusNotFound, ErrCodeNotFound, "Delivery order not found"
 	case errors.Is(err, services.ErrDeliveryInvalidState):

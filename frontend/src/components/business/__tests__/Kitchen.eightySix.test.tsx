@@ -6,6 +6,11 @@ import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+jest.mock("react-hot-toast", () => ({
+  __esModule: true,
+  default: { success: jest.fn(), error: jest.fn() },
+}));
+
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn() }),
   usePathname: () => "/business/1/dashboard",
@@ -97,17 +102,19 @@ jest.mock("@/api/business", () => ({
       ],
     }),
   ),
-  updateMenuItem: jest.fn(() =>
-    Promise.resolve({ message: "ok", version: 4 }),
+  updateMenuItem: jest.fn(),
+  setMenuItemAvailability: jest.fn(() =>
+    Promise.resolve({ version: 4, is_available: false }),
   ),
 }));
 
 import Kitchen from "@/components/business/Kitchen";
 import type { Order } from "@/api/orders";
-import { getMenu, updateMenuItem } from "@/api/business";
+import toast from "react-hot-toast";
+import { setMenuItemAvailability, updateMenuItem } from "@/api/business";
 
-const mockUpdateMenuItem = updateMenuItem as jest.MockedFunction<
-  typeof updateMenuItem
+const mockSetAvailability = setMenuItemAvailability as jest.MockedFunction<
+  typeof setMenuItemAvailability
 >;
 
 const order = {
@@ -164,50 +171,22 @@ async function confirm86() {
   );
 }
 
-beforeEach(() => mockUpdateMenuItem.mockClear());
+beforeEach(() => jest.clearAllMocks());
 
-it("marks a ticket line item 86 via the menu-item update API", async () => {
+it("marks a dish sold out through the narrow call, never the whole dish", async () => {
   await confirm86();
-  await waitFor(() => expect(mockUpdateMenuItem).toHaveBeenCalled());
-  const call = mockUpdateMenuItem.mock.calls[0] as unknown[];
-  const [businessId, , , updatedItem, version, categoryId, itemId] = call;
-  expect(businessId).toBe(1);
-  expect((updatedItem as { is_available: boolean }).is_available).toBe(false);
-  expect(version).toBe(3);
-  expect(categoryId).toBe("c1");
-  expect(itemId).toBe("m1");
+  await waitFor(() =>
+    expect(mockSetAvailability).toHaveBeenCalledWith(1, "m1", false),
+  );
+  expect(updateMenuItem).not.toHaveBeenCalled();
+  expect(toast.success).toHaveBeenCalled();
 });
 
-it("repeats a refused 86 on the fresh menu, keeping the other person's edit", async () => {
-  mockUpdateMenuItem.mockRejectedValueOnce(
-    Object.assign(new Error("version conflict"), { status: 409 }),
+it("says so when the dish could not be marked", async () => {
+  mockSetAvailability.mockRejectedValueOnce(
+    Object.assign(new Error("no"), { status: 403 }),
   );
-  const getMenuMock = getMenu as jest.Mock;
-  const stale = await getMenuMock();
-  getMenuMock.mockResolvedValueOnce(stale).mockResolvedValueOnce({
-    version: 5,
-    categories: [
-      { id: "c0", name: "New", items: [] },
-      {
-        id: "c1",
-        name: "Mains",
-        items: [
-          {
-            id: "m1",
-            name: "Soup",
-            description: "",
-            price: 14,
-            is_available: true,
-          },
-        ],
-      },
-    ],
-  });
   await confirm86();
-  await waitFor(() => expect(mockUpdateMenuItem).toHaveBeenCalledTimes(2));
-  const [, categoryIndex, , item, version] = mockUpdateMenuItem.mock
-    .calls[1] as unknown[];
-  expect(version).toBe(5);
-  expect(categoryIndex).toBe(1);
-  expect(item).toMatchObject({ price: 14, is_available: false });
+  await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+  expect(toast.success).not.toHaveBeenCalled();
 });

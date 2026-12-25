@@ -39,6 +39,8 @@ X-Request-Id: 3f1c9a4e-7b2d-4c8e-9f10-2a6b5d4e3c21
   table. If you send it, the bill must be open and belong to this table.
 - `items[].price` is informational. The server re-prices every line from the
   menu.
+- A dish with required options needs all of them in `items[].options`. Staff
+  orders are not held to this.
 - `notes` and each `special_requests` can be at most 500 characters.
 
 ### X-Request-Id is the idempotency key
@@ -98,6 +100,7 @@ also carry an English `message` for API clients.
 | 400 | `text_too_long` | `notes` or `special_requests` is over 500 characters. |
 | 400 | `VALIDATION_INVALID_INPUT` | The body is malformed or an item is invalid. |
 | 403 | `business_unavailable` | A server administrator suspended or closed the venue. |
+| 400 | `option_required` | An option that the menu marks as required was not chosen. Sent `options` count only with the menu's `id` and `name`. The delivery quote and order check the same. |
 | 404 | (none) | Unknown table code. |
 | 409 | `ordering_disabled` | The venue has turned off guest ordering. |
 | 409 | `business_closed` | The venue is closed now by its opening hours or a special date. A service that runs past midnight takes orders until it ends, also on a date marked closed. |
@@ -126,6 +129,34 @@ The two `X-Request-Id` errors look like this:
 ```
 
 Both are checked before any order is written, so retrying them is safe.
+
+## Following an order
+
+`GET /api/v1/guest/bill/{token}/orders` lists the orders of a bill. An order that
+ended early has the status `cancelled`:
+
+- `cancelled_by_guest: true` means that a guest at the table cancelled it.
+- `cancel_reason: "bill_closed"` means that it only ended together with its bill.
+- Otherwise the restaurant turned it down, and `cancel_reason` holds its words. With
+  `approved_at` set, it had accepted the order before.
+
+## Asking for the bill
+
+"Ask for the bill" on the bill page is a service call with the reason `check`
+(`POST /api/v1/guest/table/{code}/service-call`), plus a request to pay the staff
+when they can take money and the bill cannot be paid from the phone. That request
+reserves the balance for 5 minutes, so it is not sent where it would get in the way
+of a card payment or a split. A table has one open call: a later one, for water for
+example, replaces it, and the page then offers to ask again. `GET` and `POST` answer with
+`asked_at`, the time the table asked. The page shows it, also after a reload. A paid
+bill ends the call.
+
+## Menu language
+
+`GET /api/v1/guest/table/{code}/menu?language=ja` and the storefront menu return
+names and descriptions in the requested language. A text without a translation
+comes back in English when the venue has an English translation, and as the
+restaurant wrote it otherwise.
 
 ## Delivery quote
 

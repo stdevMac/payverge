@@ -12,7 +12,12 @@
     "email": {
       "title": "Ingresá tu correo electrónico",
       "placeholder": "Ingresá tu dirección de correo electrónico",
-      "subtitleNoEmail": "Pedile un enlace de acceso al dueño o a tu gerente. Lo pueden crear en el panel, en Equipo."
+      "subtitleNoEmail": "Para entrar acá necesitás un enlace del dueño o de tu gerente.",
+      "stepsNoEmail": [
+        "Pedile un enlace de acceso. Lo crea en Payverge: Equipo, y la llave junto a tu nombre.",
+        "Abrí el enlace en este teléfono o computadora.",
+        "Tocá el botón para entrar."
+      ]
     },
     "code": {
       "title": "Ingresá el código de verificación",
@@ -36,7 +41,7 @@
     "emailSent": "Si existe una cuenta de personal para {email}, te enviamos un código de acceso. Revisá tu bandeja de entrada y la carpeta de spam.",
     "networkError": "Error de red. Por favor probá de nuevo.",
     "unknownError": "Ocurrió un error. Por favor probá de nuevo.",
-    "linkInvalid": "Este enlace de acceso venció o ya se usó. Pedí uno nuevo."
+    "linkInvalid": "Este enlace de acceso ya se usó, fue reemplazado por uno más nuevo o es demasiado viejo. Pedile uno nuevo al dueño o a tu gerente."
   },
   "validation": {
     "emailInvalid": "Revisá que tu correo sea válido.",

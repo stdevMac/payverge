@@ -47,6 +47,9 @@ const (
 	PermMenuTranslate  Permission = "menu:translate"
 	PermMenuCategories Permission = "menu:categories"
 	PermMenuItems      Permission = "menu:items"
+	// PermMenuAvailability marks a dish as sold out or back on sale. It changes
+	// nothing else on the menu; menu:items includes it.
+	PermMenuAvailability Permission = "menu:availability"
 
 	// Table Management
 	PermTablesRead   Permission = "tables:read"
@@ -302,7 +305,7 @@ var StaffRolePermissions = map[database.StaffRole][]Permission{
 		PermStaffReactivate, PermStaffAudit, PermStaffAdmin,
 
 		// Menu Management (full control)
-		PermMenuRead, PermMenuWrite, PermMenuTranslate, PermMenuCategories, PermMenuItems,
+		PermMenuRead, PermMenuWrite, PermMenuTranslate, PermMenuCategories, PermMenuItems, PermMenuAvailability,
 
 		// Table Management (full control)
 		PermTablesRead, PermTablesWrite, PermTablesCreate, PermTablesDelete, PermTablesQR,
@@ -503,8 +506,8 @@ var StaffRolePermissions = map[database.StaffRole][]Permission{
 		// Business Operations (read only)
 		PermBusinessRead,
 
-		// Menu Management (read only)
-		PermMenuRead,
+		// Menu Management (read, and mark a dish as sold out)
+		PermMenuRead, PermMenuAvailability,
 
 		// Order Management (kitchen operations)
 		PermOrdersRead, PermOrdersWrite, PermOrdersStatus, PermOrdersKitchen,

@@ -1,6 +1,8 @@
 {
   "metaTitle": "Accept invitation — Payverge",
   "metaDescription": "Accept your Payverge staff invitation and finish setting up your account.",
+  "previewTitle": "You are invited to join a restaurant team",
+  "previewDescription": "Open the link to join. It takes a minute.",
   "title": "Join the team",
   "subtitle": "Check your name and you are in.",
   "loading": {
@@ -9,7 +11,8 @@
   "form": {
     "invitationInfo": {
       "title": "Restaurant Invitation",
-      "emailLabel": "Email"
+      "emailLabel": "Email",
+      "roleLabel": "Role:"
     },
     "nameField": {
       "label": "Your name",
@@ -31,14 +34,6 @@
       "accepting": "Joining..."
     }
   },
-  "success": {
-    "title": "You're on the team",
-    "subtitle": "Your account is ready.",
-    "businessLabel": "Business:",
-    "roleLabel": "Role:",
-    "defaultBusiness": "Restaurant",
-    "continueButton": "Go to my dashboard"
-  },
   "roles": {
     "manager": "Manager",
     "server": "Server",
@@ -50,6 +45,7 @@
     "nameRequired": "Enter your name",
     "invalidToken": "Invalid invitation token",
     "accountCreated": "Your account is ready",
+    "welcome": "Welcome to {business}!",
     "acceptFailed": "Failed to accept invitation",
     "expiredTitle": "This invitation is no longer valid",
     "expiredHelp": "It may have expired or already been used. Ask your manager to send a new invitation.",

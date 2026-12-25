@@ -62,6 +62,16 @@ the `overview:read` permission to connect. Then:
   `IdleTimeout` 120 s), so streams stay open. The Next.js proxy exempts
   `text/event-stream` responses from its 300-second timeout.
 
+**A person's own payment.** When staff record a payment, `payment.received` and
+the metadata of its `payment_received` alert repeat the request's
+`Idempotency-Key` as `client_key`. The device that sent the key leaves out its
+own message; every other device shows it
+([ownActions.ts](../../frontend/src/lib/ownActions.ts)).
+
+**Alert sound.** Sound is off until the venue turns it on in Settings. The
+button on the kitchen screen can also turn it on for one device; that choice is
+kept in the browser and does not change the venue setting.
+
 ## Guest streams
 
 Guests have no account, so their streams are keyed by an unguessable
@@ -69,7 +79,7 @@ capability and carry deliberately little data.
 
 | Stream | Carries | Code |
 |---|---|---|
-| `GET /guest/table/:code/events` | Only that a bill at the table opened, changed or closed. No items, amounts or names. | [guest_table_events.go](../../backend/internal/server/guest_table_events.go), [table_hub.go](../../backend/internal/events/table_hub.go) |
+| `GET /guest/table/:code/events` | Only that a bill at the table opened, changed or closed, or that one of its orders moved on. No items, amounts or names; the page reads those itself. | [guest_table_events.go](../../backend/internal/server/guest_table_events.go), [table_hub.go](../../backend/internal/events/table_hub.go) |
 | `GET /guest/bill/:bill_token/split/events` | Guest-safe split state: shares held, paid and released. | [splitting.go](../../backend/internal/handlers/splitting.go), `StreamSplitEvents` |
 | `GET /ai-waiter/:businessId/stream` | AI waiter replies for one chat session. Authenticated by a bearer token held in the tab's memory, never by a cookie. | [ai_waiter_stream_handler.go](../../backend/internal/server/ai_waiter_stream_handler.go) |
 

@@ -9,24 +9,27 @@ package middleware
 // budget and fail loudly when a rebalance breaks either direction:
 // legitimate dining must pass, abuse must still be limited.
 const (
-	// GuestTableReadRequestsPerMinute is the shared per-IP budget for ALL
-	// public guest read routes: /table/:code, /guest/table/:code{,/bill,
-	// /business,/menu,/status,/events,/service-call,/loyalty-rate},
-	// /currencies, /languages and the /business/:customUrl storefront reads.
+	// GuestTableReadRequestsPerMinute is the budget per client IP and table for
+	// the public guest reads: /guest/table/:code{,/bill,/business,/menu,/events,
+	// /service-call,/loyalty-rate}. /guest/bill/:bill_token/orders counts per
+	// bill, and reads without a code (/currencies, /languages, the
+	// /business/:customUrl storefront reads, ...) per route. See
+	// GuestReadLimiter, also for the ceiling per IP over all of them.
 	//
-	// Issue #814: one SimpleRateLimiter instance serves every route above, so
-	// the budget must cover a whole table's worth of guests behind a venue
-	// NAT (restaurant Wi-Fi presents one public IP for every phone at the
-	// table). A single guest session's worst minute is ~55 reads (page
-	// navigations at ~7 reads each, menu/status refreshes, SSE reconnects,
-	// bill recovery polls); a party of four sharing the NAT quadruples that.
-	// The previous 60/min budget rate-limited a lone diner mid-browse and
-	// blocked GET /guest/table/:code/bill — payment of an open check — with a
-	// 429 + 59s retry. 240/min fixes that reported flow.
+	// It must cover a whole table (#814): a guest's worst minute is ~55 reads
+	// (page navigations at ~7 reads each, menu refreshes, SSE reconnects, bill
+	// recovery polls) and restaurant Wi-Fi shows one public IP for every phone.
+	// That is also why the budget is per table: shared by the venue, five busy
+	// phones locked out every other guest.
 	//
 	// Refused requests still count against GlobalRequestsPerMinute, which is
 	// shared with the staff on the same address and leaves room for both.
 	GuestTableReadRequestsPerMinute = 240
+
+	// UnknownGuestCodesPerMinute is how many reads per client IP may name a
+	// table code or bill token that does not exist. A guest with an old QR code
+	// makes a handful; a program guessing codes makes thousands.
+	UnknownGuestCodesPerMinute = 30
 
 	// GuestOrderWriteRequestsPerMinute is the shared per-IP budget for
 	// unauthenticated guest create/pay routes (order, bill create, service

@@ -721,6 +721,7 @@ func openCashRegisterAttachSQLiteTestDB(t *testing.T) *gorm.DB {
 		&database.Business{},
 		&database.Bill{},
 		&database.AlternativePayment{},
+		&database.BillHistoryEvent{},
 		&database.CashRegisterSession{},
 		&database.CashRegisterMovement{},
 	))

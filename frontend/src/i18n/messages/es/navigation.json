@@ -12,13 +12,19 @@
   "profileActions": "Acciones de Perfil",
   "staffLogin": "Acceso del personal",
   "signIn": "Iniciar sesión",
+  "staffLogout": {
+    "title": "¿Cerrar sesión?",
+    "description": "Para volver a entrar necesitarás un enlace de acceso nuevo del dueño o de tu gerente.",
+    "confirm": "Cerrar sesión"
+  },
   "staffRoles": {
-    "manager": "Encargado",
+    "manager": "Gerente",
     "server": "Mesero",
     "host": "Anfitrión",
     "kitchen": "Cocina"
   },
   "account": "Cuenta",
+  "myShift": "Mi turno",
   "venues": "Tus restaurantes",
   "navigation": "Navegación"
 }

@@ -36,7 +36,7 @@ import { useToast } from "@/contexts/ToastContext";
 import { useStaffRealtime } from "@/hooks/useStaffRealtime";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SkeletonLine } from "@/components/ui/skeletons";
-import { intlLocaleFor } from "@/utils/intlLocale";
+import { intlLocaleFor, moneyLocale } from "@/utils/intlLocale";
 import {
   formatBusinessDateTime,
   resolveBusinessTimeZone,
@@ -121,7 +121,7 @@ export default function TimesheetReview({
 
   const fmtMoney = useCallback(
     (value: number): string =>
-      new Intl.NumberFormat(intlLocaleFor(locale), {
+      new Intl.NumberFormat(moneyLocale(intlLocaleFor(locale), currency ?? ""), {
         style: "currency",
         currency: (currency || "USD").toUpperCase(),
       }).format(value),

@@ -84,11 +84,21 @@ interface PaymentSectionProps {
     paymentMethod: string;
     transactionId?: string;
   }) => void;
-  onCashierPayment: (paymentDetails?: {
+  onCashierPayment?: (paymentDetails?: {
     totalPaid: number;
     tipAmount: number;
     paymentMethod: string;
   }) => void | Promise<void>;
+  /** The guest's way to pay the staff for the whole bill. It takes the place of
+   *  the cashier option; `primary` when nothing can be paid from the phone. */
+  askForBill?: (state: {
+    counterReady: boolean;
+    primary: boolean;
+  }) => React.ReactNode;
+  /** Said instead of the general text when the phone offers no way to pay. */
+  noTenderMessage?: React.ReactNode;
+  /** Reports whether the phone offers a way to pay, once that is known. */
+  onNoTenderChange?: (noTender: boolean) => void;
   /** Shows loading on the pay button while a cashier request is in flight. */
   cashierPaymentLoading?: boolean;
   /** Reports checkout-in-progress so the parent can poll faster. */
@@ -147,6 +157,9 @@ export default function PaymentSection({
   tipBaseAmount,
   onPaymentComplete,
   onCashierPayment,
+  askForBill,
+  noTenderMessage,
+  onNoTenderChange,
   cashierPaymentLoading = false,
   onPaymentBusyChange,
   hideCashier = false,
@@ -379,7 +392,7 @@ export default function PaymentSection({
 
   const handlePayment = async () => {
     if (selectedMethod === "cashier") {
-      await onCashierPayment({
+      await onCashierPayment?.({
         totalPaid: totalAmount,
         tipAmount: effectiveTip,
         paymentMethod: "cashier",
@@ -540,7 +553,7 @@ export default function PaymentSection({
   // is omitted here — it has its own full-width brand treatment above.
   const paymentMethods: PaymentMethodOption[] = [
     ...peerCardPlugins.map(toPluginMethod),
-    ...(!hideCashier && counterSettlementReady === true
+    ...(!hideCashier && !askForBill && counterSettlementReady === true
       ? [
           {
             id: "cashier",
@@ -581,6 +594,9 @@ export default function PaymentSection({
     immediate: false,
     interval: 20_000,
   });
+  useEffect(() => {
+    if (pluginsReady) onNoTenderChange?.(noTender);
+  }, [pluginsReady, noTender, onNoTenderChange]);
   // Auto-select the first available method so the primary CTA is never a
   // dead "Select Payment Method" when methods are already visible above.
   // Wait for pluginsReady so cashier is not locked in before card rails load.
@@ -629,6 +645,12 @@ export default function PaymentSection({
     // amount.
     setTipAmount(toChargeableTip(Math.max(0, parseTip(value) ?? 0)));
   };
+
+  if (noTender && askForBill) {
+    return (
+      <>{askForBill({ counterReady: counterSettlementReady, primary: true })}</>
+    );
+  }
 
   return (
     <>
@@ -714,7 +736,9 @@ export default function PaymentSection({
               className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-warm-200 bg-warm-50 px-4 py-3 text-sm text-ink-800"
               data-testid="guest-no-tender"
             >
-              <span role="status">{t("payment.noTenderAvailable")}</span>
+              <span role="status">
+                {noTenderMessage ?? t("payment.noTenderAvailable")}
+              </span>
               <button
                 type="button"
                 onClick={() => void loadPlugins({ autoRetry: false })}
@@ -854,13 +878,15 @@ export default function PaymentSection({
           </div>
         )}
 
-        {/* Payment Summary — cashier full-bill with no tip already has the
-            amount in the bill hero + CTA; the Amount/Total twin is pure noise. */}
+        {/* Payment Summary — a full bill with no tip already has the amount in
+            the bill hero and on the button; the Amount/Total twin is noise. So
+            is a total next to "tell your server" for a share. */}
         {!(
-          selectedMethod === "cashier" &&
+          (selectedMethod === "cashier" || !!askForBill) &&
           !splitShareId &&
           effectiveTip === 0
-        ) && (
+        ) &&
+          !(noTender && noTenderMessage) && (
           <dl
             data-testid="payment-amount-summary"
             className="space-y-2 rounded-xl border border-warm-200 bg-warm-50 p-4 text-sm"
@@ -969,6 +995,7 @@ export default function PaymentSection({
           )}
         </Button>
         )}
+        {askForBill?.({ counterReady: counterSettlementReady, primary: false })}
       </div>
 
       {isUSDCPaymentOpen && (

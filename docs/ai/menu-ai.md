@@ -145,6 +145,11 @@ list is read in the browser
 through the same review and `POST /ai/import-extracted-menu`, which needs no
 model.
 
+The list reader knows common ways to write a price, such as `Rs. 350/-`,
+`85 TL`, `250 руб.`, `55.000đ` and `($3)`. A price by weight (`€18/kg`) is not a
+price per dish, so the review asks for one. A number like 1990 is read as a price
+when the rest of the list or the currency says so, and as a year in wine names.
+
 ## Known limitations
 
 - Image generation needs an image model. The defaults

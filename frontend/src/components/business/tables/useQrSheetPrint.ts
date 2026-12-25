@@ -50,14 +50,18 @@ export function useQrSheetPrint({
   );
   const activeTableCount = activeTables.length;
 
-  const printAll = useCallback(async () => {
-    if (printing || activeTables.length === 0) return;
+  /** Every active table, or only the one with `tableCode`. */
+  const printAll = useCallback(async (tableCode?: string) => {
+    const chosen = tableCode
+      ? activeTables.filter((t) => t.table_code === tableCode)
+      : activeTables;
+    if (printing || chosen.length === 0) return;
     setPrinting(true);
     try {
       // Most tables share the venue's logo: load each one once.
       const logos = new Map<string, ReturnType<typeof loadQrLogo>>();
       const cards: QrSheetCard[] = await Promise.all(
-        activeTables.map(async (t) => {
+        chosen.map(async (t) => {
           const style = resolveQrStyle(t, defaults);
           if (!logos.has(style.logoUrl)) {
             logos.set(style.logoUrl, loadQrLogo(style.logoUrl));

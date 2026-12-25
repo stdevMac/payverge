@@ -1,6 +1,8 @@
 {
   "metaTitle": "Aceptar invitación — Payverge",
   "metaDescription": "Acepta tu invitación de personal de Payverge y termina de configurar tu cuenta.",
+  "previewTitle": "Te invitan al equipo de un restaurante",
+  "previewDescription": "Abre el enlace para unirte. Toma un minuto.",
   "title": "Únete al equipo",
   "subtitle": "Revisa tu nombre y listo.",
   "loading": {
@@ -9,7 +11,8 @@
   "form": {
     "invitationInfo": {
       "title": "Invitación del Restaurante",
-      "emailLabel": "Email"
+      "emailLabel": "Email",
+      "roleLabel": "Rol:"
     },
     "nameField": {
       "label": "Tu nombre",
@@ -31,14 +34,6 @@
       "accepting": "Un momento..."
     }
   },
-  "success": {
-    "title": "Ya eres parte del equipo",
-    "subtitle": "Tu cuenta está lista.",
-    "businessLabel": "Negocio:",
-    "roleLabel": "Rol:",
-    "defaultBusiness": "Restaurante",
-    "continueButton": "Ir a mi panel"
-  },
   "roles": {
     "manager": "Gerente",
     "server": "Mesero",
@@ -50,6 +45,7 @@
     "nameRequired": "Escribe tu nombre",
     "invalidToken": "Token de invitación inválido",
     "accountCreated": "Tu cuenta está lista",
+    "welcome": "Te damos la bienvenida a {business}",
     "acceptFailed": "Error al aceptar la invitación",
     "expiredTitle": "Esta invitación ya no es válida",
     "expiredHelp": "Es posible que haya expirado o ya se haya usado. Pídele a tu gerente que envíe una nueva invitación.",

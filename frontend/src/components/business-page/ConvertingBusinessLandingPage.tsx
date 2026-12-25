@@ -87,6 +87,18 @@ export default function ConvertingBusinessLandingPage({
     setBusinessId(business.id);
   }, [business.id, setBusinessId]);
 
+  const [inlineSelectorVisible, setInlineSelectorVisible] = useState(false);
+  const inlineSelectorObserver = useRef<IntersectionObserver | null>(null);
+  const inlineSelectorRef = useCallback((node: HTMLDivElement | null) => {
+    inlineSelectorObserver.current?.disconnect();
+    inlineSelectorObserver.current = null;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    inlineSelectorObserver.current = new IntersectionObserver((entries) =>
+      setInlineSelectorVisible(entries[entries.length - 1].isIntersecting),
+    );
+    inlineSelectorObserver.current.observe(node);
+  }, []);
+
   const [storefrontTab, setStorefrontTab] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
     if (previewMode) return "about";
@@ -377,13 +389,15 @@ export default function ConvertingBusinessLandingPage({
           languageSelectorEnabled || assistantInTabBar ? (
             <>
               {languageSelectorEnabled ? (
-                <FloatingLanguageSelectorBusiness
-                  variant="inline"
-                  businessId={business.id}
-                  businessLanguages={business.business_languages!}
-                  supportedLanguages={business.supported_languages!}
-                  previewMode={previewMode}
-                />
+                <div ref={inlineSelectorRef}>
+                  <FloatingLanguageSelectorBusiness
+                    variant="inline"
+                    businessId={business.id}
+                    businessLanguages={business.business_languages!}
+                    supportedLanguages={business.supported_languages!}
+                    previewMode={previewMode}
+                  />
+                </div>
               ) : null}
               {assistantInTabBar ? (
                 <div ref={setAssistantSlot} className="flex pl-2" />
@@ -413,6 +427,11 @@ export default function ConvertingBusinessLandingPage({
           <div role="tabpanel" id="tabpanel-menu" aria-labelledby="tab-menu" tabIndex={-1}>
             <PublicMenuDisplay
               customUrl={customUrl}
+              originalLanguage={
+                previewMode || currentLanguage === defaultLanguage
+                  ? undefined
+                  : defaultLanguage
+              }
               businessId={business.id}
               businessName={business.name}
               categories={menu}
@@ -504,10 +523,10 @@ export default function ConvertingBusinessLandingPage({
         t={t}
       />
 
-      {/* Floating Language Selector — mobile only; desktop renders inline in
-          the tab bar. The preview already renders the inline copy in its tab
+      {/* Floating Language Selector — mobile only, and only while the one in the
+          tab bar is off the screen: after scrolling the two overlapped. The preview already renders the inline copy in its tab
           bar; a second `position: fixed` pill would escape the device frame. */}
-      {languageSelectorEnabled && !previewMode && (
+      {languageSelectorEnabled && !previewMode && !inlineSelectorVisible && (
         <div className="md:hidden">
           <FloatingLanguageSelectorBusiness
             businessId={business.id}

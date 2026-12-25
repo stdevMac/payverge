@@ -142,7 +142,13 @@ jest.mock("@/hooks/useGuestBillSync", () => ({
   },
 }));
 
+jest.mock("@/api/orders", () => ({
+  getGuestOrdersByBillNumber: jest.fn(),
+  parseOrderItems: () => [],
+}));
+
 const { default: GuestBillPage } = require("./page");
+const { getGuestOrdersByBillNumber } = require("@/api/orders");
 const {
   getBillByNumber,
   getBusinessByTableCode,
@@ -169,6 +175,11 @@ describe("GuestBillPage — cashier-paid thank-you screen", () => {
     mockGuestBillProps = null;
     mockUseRealMessages = false;
     sessionStorage.clear();
+    localStorage.clear();
+    (getGuestOrdersByBillNumber as jest.Mock).mockResolvedValue({
+      orders: [],
+      total: 0,
+    });
     // No payment_id params: the cashier path, not the checker path.
     window.history.replaceState({}, "", "/t/T1/bill");
 
@@ -285,7 +296,62 @@ describe("GuestBillPage — cashier-paid thank-you screen", () => {
     expect(screen.getByText("price-3")).toBeInTheDocument();
   });
 
+  it("offers the last bill's receipt on this phone once the table is empty", async () => {
+    const token = "tok-77";
+    const paid = {
+      ...paidBillFixture,
+      bill: { ...paidBillFixture.bill, public_token: token, status: "paid" },
+    };
+    (getOpenBillByTableCode as jest.Mock).mockResolvedValue(paid);
+    const first = render(<GuestBillPage />);
+    await waitFor(() => expect(screen.getByTestId("guest-bill")).toBeTruthy(), {
+      timeout: 3000,
+    });
+    first.unmount();
+
+    // The staff closed the bill; the guest opens the page again.
+    (getOpenBillByTableCode as jest.Mock).mockResolvedValue({ bill: null, items: [] });
+    (getBillByNumber as jest.Mock).mockResolvedValue(paid);
+    render(<GuestBillPage />);
+    const receipt = await screen.findByTestId("last-bill", {}, { timeout: 3000 });
+    expect(receipt).toHaveTextContent("price-45.8");
+    expect(getBillByNumber).toHaveBeenCalledWith(token);
+    fireEvent.click(receipt);
+    expect(await screen.findByText("bill.totalPaid")).toBeInTheDocument();
+  });
+
+  it("shows no earlier bill to a phone that never saw one", async () => {
+    (getOpenBillByTableCode as jest.Mock).mockResolvedValue({ bill: null, items: [] });
+    render(<GuestBillPage />);
+    expect(await screen.findByTestId("call-waiter")).toBeInTheDocument();
+    expect(getBillByNumber).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("last-bill")).toBeNull();
+  });
+
+  it("says a cleared table's bill was closed, not that an order was cancelled", async () => {
+    (getBillByNumber as jest.Mock).mockResolvedValue({
+      ...paidBillFixture,
+      bill: { ...paidBillFixture.bill, status: "voided" },
+    });
+    render(<GuestBillPage />);
+    await waitFor(() => expect(screen.getByTestId("guest-bill")).toBeTruthy(), {
+      timeout: 3000,
+    });
+    mockToast.mockClear();
+    await act(async () => {
+      mockOnActiveBillChange!(false);
+    });
+    await waitFor(() => expect(screen.queryByTestId("guest-bill")).toBeNull());
+    expect(mockToast.mock.calls.map(([text]) => text)).toEqual([
+      "bill.billClosedMessage",
+    ]);
+  });
+
   it("says the order was cancelled when that emptied the bill", async () => {
+    (getGuestOrdersByBillNumber as jest.Mock).mockResolvedValue({
+      orders: [{ id: 5, status: "cancelled", cancelled_by_guest: true }],
+      total: 1,
+    });
     (getBillByNumber as jest.Mock).mockResolvedValue({
       ...paidBillFixture,
       bill: { ...paidBillFixture.bill, status: "voided" },

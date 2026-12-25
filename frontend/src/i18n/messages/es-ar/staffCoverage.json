@@ -9,7 +9,7 @@
   },
   "empty": {
     "openTitle": "No hay turnos libres para tomar",
-    "openSubtitle": "Los turnos libres que publique tu encargado van a aparecer acá para que los tomes.",
+    "openSubtitle": "Los turnos libres que publique tu gerente van a aparecer acá para que los tomes.",
     "inboxSubtitle": "Cuando un compañero ofrezca un cambio que puedas cubrir, va a aparecer acá.",
     "mineTitle": "Todavía no tenés solicitudes de cobertura",
     "mineSubtitle": "Los turnos que tomes y los cambios que solicites van a aparecer acá con su estado."

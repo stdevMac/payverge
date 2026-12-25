@@ -21,7 +21,7 @@ func TestRuntimeControlRoutesStayBehindAdminRecoveryAuthentication(t *testing.T)
 	for _, want := range []string{
 		`r.Use(runtimecontrol.Middleware(runtimeControlService))`,
 		`authHandler.SetRegistrationAdmission(runtimeControlService)`,
-		`server.SetLaunchIdentityAdmission(func(`,
+		`server.SetLaunchIdentityAdmission(runtimeControlService.Admit)`,
 		`adminRoutes.PUT("/runtime-controls/:key"`,
 		`adminRoutes.POST("/runtime-controls/invite-batches"`,
 		`adminRoutes.GET("/runtime-controls/audit"`,

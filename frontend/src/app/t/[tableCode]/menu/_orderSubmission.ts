@@ -73,12 +73,21 @@ export function buildGuestOrderItems(
  * that switches from the create-bill path to the add-items path (G-2
  * recovery, or a network-failure retry after the server committed) must
  * reuse the same X-Request-Id so the backend dedupe catches it.
+ *
+ * Prices are left out: the server sets them, and a price that changed between
+ * a lost answer and the retry must not turn the retry into a second order.
  */
 export function buildCartSignature(
   tableCode: string,
   items: GuestOrderItemPayload[],
 ): string {
-  return JSON.stringify({ tableCode, items });
+  return JSON.stringify({
+    tableCode,
+    items: items.map(({ price: _price, options, ...item }) => ({
+      ...item,
+      options: options.map(({ price_change: _change, ...option }) => option),
+    })),
+  });
 }
 
 /**

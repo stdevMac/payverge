@@ -357,6 +357,9 @@ func (s *RBACService) DeactivateStaff(staffID uint, deactivatedBy string, reason
 		if err := database.ReleaseFutureShiftsTx(tx, staffID); err != nil {
 			return database.RBACAuditLog{}, fmt.Errorf("failed to release the future shifts: %w", err)
 		}
+		if err := database.CloseOpenTimeEntryTx(tx, staffID); err != nil {
+			return database.RBACAuditLog{}, fmt.Errorf("failed to close the running time entry: %w", err)
+		}
 
 		return database.RBACAuditLog{
 			StaffID:    staffID,

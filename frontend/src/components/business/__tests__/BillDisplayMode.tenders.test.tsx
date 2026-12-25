@@ -137,3 +137,38 @@ describe("BillDisplayMode tenders (#649)", () => {
     expect(labels).not.toMatch(/Venmo/i);
   });
 });
+
+it("shows a refunded bill in the refunded tone, not as paid", async () => {
+  const refunded = {
+    ...mockOpenBill,
+    status: "paid",
+    paid_amount: 0,
+  } as Bill;
+  (getBill as jest.Mock).mockResolvedValue({
+    bill: refunded,
+    items: [],
+    history: [],
+  });
+  render(
+    <BillDisplayMode
+      bills={[refunded]}
+      orders={{}}
+      onExit={jest.fn()}
+      onCloseBill={jest.fn()}
+      onCreateBill={jest.fn()}
+      onBillUpdated={jest.fn()}
+      businessId={86}
+      tString={(key: string) => key}
+      currency="USD"
+    />,
+  );
+  // The card in the list, then the open bill next to it.
+  fireEvent.click(await screen.findByText("billStatuses.refunded"));
+  await waitFor(() =>
+    expect(screen.getAllByText("billStatuses.refunded")).toHaveLength(2),
+  );
+  const chips = screen.getAllByText("billStatuses.refunded");
+  for (const chip of chips) {
+    expect(chip.closest("[class*=emerald],[class*=green]")).toBeNull();
+  }
+});

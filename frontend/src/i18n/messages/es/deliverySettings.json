@@ -304,7 +304,8 @@
       "driverAssigned": "Repartidor asignado",
       "driverError": "Error al asignar repartidor",
       "cancelled": "Entrega cancelada",
-      "cancelError": "Error al cancelar la entrega"
+      "cancelError": "Error al cancelar la entrega",
+      "managerNeeded": "Pide a un gerente que cancele esta entrega o la marque como fallida."
     },
     "truncation": {
       "showing": "Mostrando {shown} de {total}+ entregas en esta ventana. Las entregas terminales anteriores están en Historial.",

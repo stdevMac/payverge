@@ -204,9 +204,11 @@ Existing QR tables without a space appear under **Unassigned**. Assign to a spac
 
 ### QR style
 
-A table shows the venue's default QR style until it has a logo, logo size, label or font of its own. The database does not record that a table was deliberately saved plain, so a table saved with no logo, no labels and the standard size and font also shows the venue's style, and saving its QR dialog again stores that style on the table. To keep one table free of the venue logo, remove the logo and turn on the table name or choose another font.
+A table shows the venue's default QR style until its own QR style is saved. The table's name is always printed under the code, so that codes cannot be mixed up. A table saved plain before this was the rule still shows the venue's style; save its QR dialog again to give it its own. To keep one table free of the venue logo, remove the logo in its QR dialog and save.
 
-The preview, the downloaded file and the "Print all" sheet use the same style. A logo takes at most 22% of the code's width, so that phones can still read the code; a larger size saved earlier is drawn at 22%. If the logo cannot be loaded within ten seconds, the code is drawn without it.
+The preview, the downloaded file and the printed sheet use the same style. A downloaded file is named after its table. Until the first order comes in, the tables page shows one print button; one code can always be printed from its table.
+
+A table cannot be deleted, because its bills stay with it. Deactivate it to hide it from guests; it can be brought back. A logo takes at most 22% of the code's width, so that phones can still read the code; a larger size saved earlier is drawn at 22%. If the logo cannot be loaded within ten seconds, the code is drawn without it.
 
 ### Live map
 

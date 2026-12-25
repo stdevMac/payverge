@@ -288,8 +288,9 @@ it("takes the table's style, then the venue's", () => {
     showTableName: true,
     textFont: "Arial",
   });
-  // A table that was styled without a logo keeps having none.
+  // A table that was styled without a logo keeps having none. Its name is on
+  // the code whatever was saved: twelve codes without names cannot be told apart.
   expect(
     resolveQrStyle({ qr_logo_url: "", qr_show_table_name: false }, venue),
-  ).toMatchObject({ logoUrl: "", showTableName: false });
+  ).toMatchObject({ logoUrl: "", showTableName: true });
 });

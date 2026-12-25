@@ -24,6 +24,7 @@ import { sanitizeErrorKey } from "@/utils/errorMessages";
 import { localizedErrorMessage } from "@/utils/localizedError";
 import { sortOrdersFifo } from "@/utils/orderSorting";
 import { useTapGuard } from "@/hooks/useTapGuard";
+import { countKey } from "@/i18n/countForm";
 import { sameOrderPlace } from "@/utils/ordersMapEquals";
 import EnableAlertSoundButton from "./operational-alerts/EnableAlertSoundButton";
 import OperationalAlertClaimStatus from "./operational-alerts/OperationalAlertClaimStatus";
@@ -80,6 +81,33 @@ const renderElapsed = (
   );
 };
 
+/** A held "Served": it says so and lets a wrong tap be taken back. */
+export function ServedNotice({
+  label,
+  undoLabel,
+  onUndo,
+}: {
+  label: string;
+  undoLabel: string;
+  onUndo: () => void;
+}) {
+  return (
+    <div className="flex w-full items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 py-1 pl-4 pr-1 text-emerald-900">
+      <span role="status" className="flex items-center gap-2 font-semibold">
+        <CheckCircle className="h-4 w-4" aria-hidden="true" />
+        {label}
+      </span>
+      <Button
+        variant="light"
+        className="min-h-11 rounded-lg font-semibold text-emerald-900 underline"
+        onPress={onUndo}
+      >
+        {undoLabel}
+      </Button>
+    </div>
+  );
+}
+
 interface KDSOrderCardProps {
   order: Order;
   elapsedMinutes: number;
@@ -89,6 +117,9 @@ interface KDSOrderCardProps {
   t: (key: string) => string;
   locale: Locale;
   allergensByItemId: Record<string, string[]>;
+  serving: boolean;
+  onUndoServe?: (orderId: number) => void;
+  onOpenOrder?: (order: Order) => void;
 }
 
 const OrderCard = React.memo<KDSOrderCardProps>(
@@ -101,6 +132,9 @@ const OrderCard = React.memo<KDSOrderCardProps>(
     t,
     locale,
     allergensByItemId,
+    serving,
+    onUndoServe,
+    onOpenOrder,
   }) {
     const items = toFulfillmentLines(order.items);
     const noteText = visibleKitchenOrderNote(
@@ -238,7 +272,14 @@ const OrderCard = React.memo<KDSOrderCardProps>(
                 {t("actions.ready")}
               </Button>
             )}
-            {order.status === "ready" && (
+            {order.status === "ready" && serving && (
+              <ServedNotice
+                label={t("served.label")}
+                undoLabel={t("served.undo")}
+                onUndo={() => onUndoServe?.(order.id)}
+              />
+            )}
+            {order.status === "ready" && !serving && (
               <Button
                 fullWidth
                 color="secondary"
@@ -250,6 +291,16 @@ const OrderCard = React.memo<KDSOrderCardProps>(
                 className="rounded-xl font-semibold"
               >
                 {t("actions.serve")}
+              </Button>
+            )}
+            {onOpenOrder && !serving && (
+              <Button
+                fullWidth
+                variant="light"
+                className="mt-1 min-h-11 rounded-xl text-sm font-medium text-ink-600"
+                onPress={() => onOpenOrder(order)}
+              >
+                {t("actions.problem")}
               </Button>
             )}
           </div>
@@ -270,7 +321,10 @@ const OrderCard = React.memo<KDSOrderCardProps>(
     prev.onStatusUpdate === next.onStatusUpdate &&
     prev.t === next.t &&
     prev.locale === next.locale &&
-    prev.allergensByItemId === next.allergensByItemId,
+    prev.allergensByItemId === next.allergensByItemId &&
+    prev.serving === next.serving &&
+    prev.onUndoServe === next.onUndoServe &&
+    prev.onOpenOrder === next.onOpenOrder,
 );
 
 interface KitchenDisplayModeProps {
@@ -293,7 +347,21 @@ interface KitchenDisplayModeProps {
   warnings?: string[];
   /** When the orders were last loaded, in epoch ms. */
   lastUpdatedAt?: number | null;
+  /** Orders nobody has approved yet; they are not on the board. */
+  waitingOrders?: Order[];
+  approvingId?: number | null;
+  onApprove?: (orderId: number) => void;
+  /** Opens the order's details, where dishes are marked sold out. */
+  onOpenOrder?: (order: Order) => void;
+  /** Orders in their few seconds between "Served" and being closed. */
+  servingIds?: ReadonlySet<number>;
+  onServe?: (orderId: number) => void;
+  onUndoServe?: (orderId: number) => void;
+  /** A dialog is open above the board and owns the keyboard. */
+  dialogOpen?: boolean;
 }
+
+const NONE_SERVING: ReadonlySet<number> = new Set();
 
 const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
     orders,
@@ -306,6 +374,14 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
   businessTimezone = null,
   warnings = [],
   lastUpdatedAt = null,
+  waitingOrders = [],
+  approvingId = null,
+  onApprove,
+  onOpenOrder,
+  servingIds = NONE_SERVING,
+  onServe,
+  onUndoServe,
+  dialogOpen = false,
 }) => {
     const operationalAlerts = useOptionalOperationalAlerts();
     const [isFullscreen, setIsFullscreen] = useState(false);
@@ -403,7 +479,7 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
     }, [onExit]);
 
     // L1-5 / Root C: Escape exits KDS (and exits fullscreen via handleExit).
-    useDialogKeyboard(containerRef, handleExit);
+    useDialogKeyboard(containerRef, handleExit, !dialogOpen);
 
     useEffect(() => {
         const handleFullscreenChange = () => {
@@ -419,10 +495,27 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
     }, []);
 
     const acceptTap = useTapGuard();
+    // The callbacks change with every parent render; the cards must not.
+    const actionsRef = useRef({ onOpenOrder, onServe, onUndoServe });
+    useEffect(() => {
+      actionsRef.current = { onOpenOrder, onServe, onUndoServe };
+    });
+    const openOrder = useCallback(
+      (order: Order) => actionsRef.current.onOpenOrder?.(order),
+      [],
+    );
+    const undoServe = useCallback(
+      (orderId: number) => actionsRef.current.onUndoServe?.(orderId),
+      [],
+    );
 
     // Status updates — use parent's optimistic callback when available
     const handleStatusUpdate = useCallback(
       async (orderId: number, status: string) => {
+        if (status === "delivered" && actionsRef.current.onServe) {
+          actionsRef.current.onServe(orderId);
+          return;
+        }
         if (!acceptTap()) return;
         void operationalAlerts?.claimByResource(
           "order",
@@ -475,6 +568,16 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
         orders.filter((o) => o.status === "ready"),
     );
 
+    const placeOf = (order: Order) =>
+      orderLocationLabel(order, {
+        table: t("location.table"),
+        counter: t("location.counter"),
+        delivery: t("location.delivery"),
+      });
+    const waitingLabel = t(
+      countKey("waiting.orders", waitingOrders.length),
+    ).replace("{count}", String(waitingOrders.length));
+
     const elapsedMinutesFor = (createdAt: string): number =>
       kdsElapsedMinutes(createdAt, currentTime);
 
@@ -493,6 +596,9 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
         t={t}
         locale={locale}
         allergensByItemId={allergensByItemId}
+        serving={servingIds.has(order.id)}
+        onUndoServe={undoServe}
+        onOpenOrder={onOpenOrder ? openOrder : undefined}
       />
     );
 
@@ -616,12 +722,49 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
               )}
             </div>
 
+            {waitingOrders.length > 0 && onApprove ? (
+              <section
+                aria-label={waitingLabel}
+                data-testid="kds-waiting-orders"
+                className="relative z-10 flex max-h-32 flex-wrap items-center gap-x-4 gap-y-1 overflow-y-auto border-b border-amber-300 bg-amber-50 px-4 py-1 text-sm text-amber-900"
+              >
+                <p role="status" className="flex items-center gap-2 font-semibold">
+                  <Clock className="h-4 w-4" aria-hidden="true" />
+                  {waitingLabel}
+                </p>
+                <ul className="flex flex-wrap gap-x-4 gap-y-1">
+                  {sortOrdersFifo(waitingOrders).map((order) => {
+                    const place = placeOf(order) ?? `#${order.order_number}`;
+                    return (
+                      <li key={order.id} className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          className="min-h-11 rounded-lg px-2 font-bold underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                          onClick={() => onOpenOrder?.(order)}
+                        >
+                          {place}
+                        </button>
+                        <Button
+                          className="min-h-11 rounded-xl bg-brand font-semibold text-white hover:bg-brand-dark"
+                          isLoading={approvingId === order.id}
+                          aria-label={`${t("waiting.approve")}: ${place}`}
+                          onPress={() => onApprove(order.id)}
+                        >
+                          {t("waiting.approve")}
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ) : null}
+
             {/* Kanban Board (desktop) / Stacked List (mobile) */}
             {isLargeScreen ? (
                 <div className="relative z-[1] flex-1 overflow-x-auto overflow-y-hidden p-4">
-                    <div className="flex h-full gap-4 min-w-[1024px]">
+                    <div className="flex h-full gap-4">
                         {/* Column 1: Approved (To Prepare) */}
-                        <div className="flex min-w-[320px] flex-1 flex-col overflow-hidden rounded-3xl border border-amber-200/80 bg-amber-50/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.74),0_18px_45px_rgba(146,64,14,0.08)]">
+                        <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-3xl border border-amber-200/80 bg-amber-50/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.74),0_18px_45px_rgba(146,64,14,0.08)]">
                             <div className="sticky top-0 z-10 flex items-center justify-between border-b border-amber-200/80 bg-white/86 p-3 backdrop-blur-xl">
                                 <h2 className="flex items-center gap-2 font-bold text-amber-900">
                                     <Bell className="w-5 h-5 text-amber-600" />
@@ -644,7 +787,7 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
                         </div>
 
                         {/* Column 2: In Kitchen (Cooking) */}
-                        <div className="flex min-w-[320px] flex-1 flex-col overflow-hidden rounded-3xl border border-brand/20 bg-brand/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.74),0_18px_45px_rgba(26,107,106,0.10)]">
+                        <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-3xl border border-brand/20 bg-brand/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.74),0_18px_45px_rgba(26,107,106,0.10)]">
                             <div className="sticky top-0 z-10 flex items-center justify-between border-b border-brand/15 bg-white/86 p-3 backdrop-blur-xl">
                                 <h2 className="flex items-center gap-2 font-bold text-brand-dark">
                                     <ChefHat className="w-5 h-5 text-brand" />
@@ -667,7 +810,7 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
                         </div>
 
                         {/* Column 3: Ready (To Serve) */}
-                        <div className="flex min-w-[320px] flex-1 flex-col overflow-hidden rounded-3xl border border-emerald-200/80 bg-emerald-50/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.74),0_18px_45px_rgba(6,78,59,0.08)]">
+                        <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-3xl border border-emerald-200/80 bg-emerald-50/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.74),0_18px_45px_rgba(6,78,59,0.08)]">
                             <div className="sticky top-0 z-10 flex items-center justify-between border-b border-emerald-200/80 bg-white/86 p-3 backdrop-blur-xl">
                                 <h2 className="flex items-center gap-2 font-bold text-emerald-900">
                                     <CheckCircle className="w-5 h-5 text-emerald-600" />

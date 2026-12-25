@@ -79,6 +79,15 @@ describe("CallWaiterButton", () => {
     );
   });
 
+  test("leaves asking for the bill to a page that has its own button", async () => {
+    mockGetStatus.mockResolvedValue({ status: "open", reason: "check" });
+    render(<CallWaiterButton tableCode="T42" hideBillRequest />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: /call waiter/i }));
+    expect(await screen.findByRole("button", { name: "Water" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Check, please" })).toBeNull();
+  });
+
   test("tapping call-waiter with a reason posts and shows waiting state", async () => {
     mockCreate.mockResolvedValue("open");
 

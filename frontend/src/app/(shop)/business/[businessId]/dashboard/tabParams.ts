@@ -142,3 +142,13 @@ export function nextTabSearchParams(
 
   return next;
 }
+
+/** What opens without a `?tab=`: a cook's work is on the kitchen board. */
+export function homeTabFor(
+  staffRole: string | null | undefined,
+  allowedTabs: readonly string[],
+): string {
+  return staffRole === "kitchen" && allowedTabs.includes("kitchen")
+    ? "kitchen"
+    : "overview";
+}

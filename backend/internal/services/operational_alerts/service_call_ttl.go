@@ -75,7 +75,8 @@ func SameSeatingCheckPlease(reason string, lastEventAt, billCreatedAt time.Time,
 
 // ServiceCallReason is the guest enum on alert metadata (water/order/check).
 func ServiceCallReason(metadata database.JSONRawMessage) string {
-	return parseGuestServiceCallReason(metadata)
+	reason, _, _ := parseGuestServiceCall(metadata)
+	return reason
 }
 
 func serviceCallLapsedSQL(now time.Time) (string, []any) {

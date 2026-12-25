@@ -34,6 +34,7 @@ import StaffInviteModal from "../staff/StaffInviteModal";
 import InviteLinkFallbackModal from "@/components/staff/InviteLinkFallbackModal";
 import { inviteLinkToShare } from "@/components/staff/inviteLinkFallback";
 import { useInstance } from "@/hooks/useInstance";
+import { useStaffNeedsSignInLink } from "@/hooks/useStaffSignOut";
 import StaffRoleManagement from "../staff/StaffRoleManagement";
 import StaffPinModal from "../staff/StaffPinModal";
 import PositionsManager from "@/components/staff/PositionsManager";
@@ -138,6 +139,7 @@ export default function StaffManagement({
   const [currentLocale, setCurrentLocale] = useState(locale);
   const localizeError = useApiErrorMessage();
   const emailOff = useInstance().isOff("email");
+  const staffNeedsLink = useStaffNeedsSignInLink();
 
   // Owner == not a staff principal (mirrors payroll-management gate).
   const { isStaffUser, staffData } = useAuth();
@@ -324,8 +326,12 @@ export default function StaffManagement({
       | (StaffAPI.StaffSignInLinkResponse & { name: string; email: string })
       | null
     >(null);
-  const [signInLinkFor, setSignInLinkFor] = useState<Staff | null>(null);
-  const [signInLinkLoading, setSignInLinkLoading] = useState(false);
+  const [signInLinkLoadingId, setSignInLinkLoadingId] = useState<number | null>(
+    null,
+  );
+  // Someone whose role just changed: they were signed out, and here only a
+  // link from the team can let them back in.
+  const [signedOutMember, setSignedOutMember] = useState<Staff | null>(null);
   const [pinFor, setPinFor] = useState<Staff | null>(null);
   const [resendLoading, setResendLoading] = useState(false);
   const [invitationToRevoke, setInvitationToRevoke] = useState<{
@@ -436,26 +442,19 @@ export default function StaffManagement({
     }
   };
 
-  // A new link replaces the member's previous one, so ask before creating it.
-  const confirmSignInLink = async () => {
-    if (!signInLinkFor) return;
+  // A new link replaces the member's previous one; the window that shows it
+  // says so.
+  const createSignInLink = async (member: Staff) => {
+    if (signInLinkLoadingId !== null) return;
     try {
-      setSignInLinkLoading(true);
-      const link = await StaffAPI.createStaffSignInLink(
-        businessId,
-        signInLinkFor.id,
-      );
-      setSignInLink({
-        ...link,
-        name: signInLinkFor.name,
-        email: signInLinkFor.email,
-      });
-      setSignInLinkFor(null);
+      setSignInLinkLoadingId(member.id);
+      const link = await StaffAPI.createStaffSignInLink(businessId, member.id);
+      setSignInLink({ ...link, name: member.name, email: member.email });
     } catch (error) {
       console.error("Error creating staff sign-in link:", error);
       toast.error(localizeError(error));
     } finally {
-      setSignInLinkLoading(false);
+      setSignInLinkLoadingId(null);
     }
   };
 
@@ -673,6 +672,7 @@ export default function StaffManagement({
   // plus the people who still have to accept their invitation.
   const nobodyJoined = staff.length === 0;
   const teamEmpty = staff.length === 0 && invitations.length === 0;
+  const checklistInvites = teamEmpty && Boolean(staffQuery.data);
   const peopleSetupSteps = buildSetupSteps(
     setupT,
     { hasPositions: positionsCount > 0, hasTeam: !teamEmpty },
@@ -749,10 +749,9 @@ export default function StaffManagement({
         title: tString("title"),
         subtitle: tString("subtitle"),
         stats: shellStats,
-        /* Invite CTA stays visible even at cold start — the setup checklist
-           guides, but the primary action must never be unreachable. */
+        /* One main button: on an empty team the setup checklist below has it. */
         actions:
-          subTab === "people" && canInvite ? (
+          subTab === "people" && canInvite && !checklistInvites ? (
             <Button
               radius="full"
               className={btnPrimaryNextUI}
@@ -839,7 +838,12 @@ export default function StaffManagement({
                   canManage={canManageMember}
                   canRemove={(member) => canChange(member, "staff:delete")}
                   onInviteClick={canInvite ? handleInviteModalOpen : undefined}
-                  onSignInLink={canInvite ? setSignInLinkFor : undefined}
+                  onSignInLink={
+                    canInvite
+                      ? (member) => void createSignInLink(member)
+                      : undefined
+                  }
+                  signInLinkLoadingId={signInLinkLoadingId}
                   canCreateSignInLink={outranks}
                   onSetPin={canInvite ? setPinFor : undefined}
                   canSetPin={outranks}
@@ -966,17 +970,18 @@ export default function StaffManagement({
       />
 
       <ConfirmationModal
-        isOpen={signInLinkFor !== null}
-        onOpenChange={() => setSignInLinkFor(null)}
-        isLoading={signInLinkLoading}
-        title={tString("signInLink.confirmTitle")}
-        description={tString("signInLink.confirmDescription").replace(
+        isOpen={signedOutMember !== null}
+        onOpenChange={() => setSignedOutMember(null)}
+        title={tString("signInLink.offerTitle").replace(
           "{name}",
-          signInLinkFor?.name ?? "",
+          signedOutMember?.name ?? "",
         )}
-        confirmLabel={tString("signInLink.confirmButton")}
-        cancelLabel={tString("buttons.cancel")}
-        onConfirm={() => confirmSignInLink()}
+        description={tString("signInLink.offerDescription")}
+        confirmLabel={tString("signInLink.offerButton")}
+        cancelLabel={tString("signInLink.offerLater")}
+        onConfirm={async () => {
+          if (signedOutMember) await createSignInLink(signedOutMember);
+        }}
       />
 
       {pinFor && (
@@ -997,6 +1002,15 @@ export default function StaffManagement({
           staffMember={selectedStaff}
           businessId={businessId}
           onStaffUpdated={loadStaffData}
+          needsSignInLink={staffNeedsLink}
+          onRoleChanged={() => {
+            if (
+              staffNeedsLink &&
+              canInvite &&
+              selectedStaff.is_active !== false
+            )
+              setSignedOutMember(selectedStaff);
+          }}
           isOwner={isOwner}
           canEditPermissions={canChange(selectedStaff, "staff:permissions")}
           canChangeRole={canChange(selectedStaff, "staff:role")}

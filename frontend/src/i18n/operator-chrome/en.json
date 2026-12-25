@@ -53,8 +53,8 @@
   },
   "authModal": {
     "sessionExpired": {
-      "title": "Session expired",
-      "body": "For your security we ended this session after a long period of inactivity. Please sign in again to continue.",
+      "title": "Session ended",
+      "body": "Your session has ended. You may have been away for a while, or your access changed. Please sign in again.",
       "loginCta": "Log in again"
     },
     "verifyBannerResent": "Verification link sent — check your inbox.",

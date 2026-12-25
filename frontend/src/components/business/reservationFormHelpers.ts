@@ -300,6 +300,18 @@ export function nextUpcomingArrival<
   graceMinutes?: number | null,
   options?: NextUpcomingArrivalOptions<T>,
 ): T | undefined {
+  return upcomingArrivals(reservations, now, graceMinutes, options)[0];
+}
+
+/** Every arrival {@link nextUpcomingArrival} would consider, earliest first. */
+export function upcomingArrivals<
+  T extends { reservation_time: string; status: string; id?: number },
+>(
+  reservations: T[],
+  now: Date,
+  graceMinutes?: number | null,
+  options?: NextUpcomingArrivalOptions<T>,
+): T[] {
   const zone = options?.businessTimeZone;
   return reservations
     .filter(
@@ -311,7 +323,7 @@ export function nextUpcomingArrival<
       (left, right) =>
         reservationInstant(left.reservation_time, zone).getTime() -
         reservationInstant(right.reservation_time, zone).getTime(),
-    )[0];
+    );
 }
 
 /** Party-size sum for pending/confirmed/waitlist rows on the venue day. */

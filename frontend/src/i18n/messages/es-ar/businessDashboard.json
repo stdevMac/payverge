@@ -13,7 +13,7 @@
   "commandPalette": {
     "search": "Buscar",
     "title": "Menú de comandos",
-    "placeholder": "Buscar secciones, registros y acciones…",
+    "placeholder": "Buscá o escribí qué querés hacer…",
     "recent": "Recientes",
     "navigate": "Ir a",
     "actions": "Acciones",
@@ -28,7 +28,27 @@
     "copyStorefrontLinkDesc": "Copiá la URL de tu página pública para compartir",
     "startTour": "Iniciar el recorrido guiado",
     "startTourDesc": "Volvé a ver el recorrido del panel",
-    "records": "Registros"
+    "records": "Registros",
+    "tasks": {
+      "refund": {
+        "description": "Abrí la cuenta pagada y elegí el reembolso"
+      },
+      "closeDrawer": {
+        "description": "Contá el efectivo y cerrá el día"
+      },
+      "invite": {
+        "description": "Mozos, cocina y encargados"
+      },
+      "printOneCode": {
+        "description": "Abrí la mesa e imprimí su código"
+      },
+      "hideTable": {
+        "description": "Abrí la mesa. Podés volver a activarla"
+      },
+      "help": {
+        "description": "Contactá a soporte o leé la guía"
+      }
+    }
   },
   "moneyMoments": {
     "received": "Pago recibido",
@@ -769,11 +789,10 @@
         "itemDescriptionPlaceholder": "Ingresá descripción del plato",
         "optionNamePlaceholder": "Ingresá nombre de opción",
         "optionUnfinished": "Completá este extra con nombre y precio, o vaciá los dos campos.",
-        "optionPricePlaceholder": "Ingresá precio adicional",
         "optionsHelp": "Agregá opciones que cambian el precio — tamaños, extras, adicionales (ej. Grande +$3). Omitilo si este plato no tiene.",
         "allergensHelp": "Marcá todos los alérgenos que contiene este plato. Los clientes ven advertencias y pueden filtrar por ellos.",
         "dietaryTagsHelp": "Marcá las etiquetas que apliquen para que los clientes puedan filtrar el menú (ej. Vegano, Sin gluten).",
-        "noImageHint": "Hacé clic para agregar foto",
+        "noImageHint": "Agregar foto",
         "duplicateName": "Ya tenés un plato con este nombre."
       },
       "translatedViewNotice": "Estás viendo la traducción en {viewLanguage} — solo lectura. Cambiá a {editLanguage} para editar.",
@@ -968,7 +987,8 @@
         "subtitle": "Buscá y filtrá a los miembros de tu personal"
       },
       "signInLink": {
-        "description": "Permite que {name} entre una vez y vence en {minutes} minutos. Quien lo tenga puede entrar con esa cuenta, así que mandalo solo a esa persona.",
+        "description": "Permite que {name} entre una vez y funciona durante {duration}. Los enlaces anteriores de {name} dejan de funcionar. Quien lo tenga puede entrar con esa cuenta, así que mandalo solo a esa persona.",
+        "offerDescription": "Para trabajar con el rol nuevo necesita un enlace de acceso. Crealo ahora y mandáselo.",
         "copyFailed": "No se pudo copiar. Seleccioná el enlace y copialo a mano.",
         "title": "Compartí este enlace de acceso con {name}"
       },
@@ -1062,7 +1082,6 @@
         "subtitle": "Personalizá el código QR de tu mesa",
         "uploadFailed": "Error al subir el logo. Por favor intentá de nuevo."
       },
-      "confirmDelete": "¿Estás seguro de que querés eliminar esta mesa?",
       "gridView": {
         "noTablesFound": "No se encontraron mesas. ¡Creá tu primera mesa para empezar!"
       },
@@ -1098,7 +1117,7 @@
       "preparedUnitsOne": "{count} ítem",
       "preparedUnitsOther": "{count} ítems",
       "detailModal": {
-        "confirmDeactivateDescription": "Esto la oculta del plano de mesas. Podés reactivarla más tarde — no se elimina de forma permanente.",
+        "confirmDeactivateDescription": "Los clientes dejan de verla. Podés volver a activarla.",
         "nameRequired": "Escribí un nombre — solo espacios no se guardan.",
         "billItemsOne": "{count} artículo",
         "billItemsOther": "{count} artículos",

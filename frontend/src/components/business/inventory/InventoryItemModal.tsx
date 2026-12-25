@@ -26,6 +26,7 @@ import {
 } from "./inventoryDecimal";
 import { isWhitespaceOnly } from "@/lib/fieldValidation";
 import { DecimalInput } from "@/components/ui/DecimalInput";
+import { useDiscardGuard } from "../modals/useDiscardGuard";
 
 /**
  * Form state for the inventory item modal. Fields stay as strings so the
@@ -170,6 +171,15 @@ export default function InventoryItemModal({
     onClose();
   }, [onClose]);
 
+  const { requestClose, prompt } = useDiscardGuard({
+    isOpen,
+    isDirty:
+      JSON.stringify(form) !==
+      JSON.stringify(formStateFrom(initial, unitDefault)),
+    isSaving: saving,
+    onClose: handleClose,
+  });
+
   const costError = useCallback(() => {
     if (!form.costPerUnit.trim()) return undefined;
     const cost = parseInventoryCost(form.costPerUnit, currency);
@@ -279,10 +289,11 @@ export default function InventoryItemModal({
   ]);
 
   return (
+    <>
     <Modal
       isOpen={isOpen}
       onOpenChange={(open) => {
-        if (!open) handleClose();
+        if (!open) requestClose();
       }}
       size="2xl"
       scrollBehavior="inside"
@@ -445,7 +456,7 @@ export default function InventoryItemModal({
             <ModalFooter className="border-t border-warm-200/80 bg-warm-50/70 px-6 py-4">
               <Button
                 variant="flat"
-                onPress={handleClose}
+                onPress={requestClose}
                 isDisabled={saving}
                 className="font-semibold text-ink-700 hover:bg-warm-100"
               >
@@ -475,5 +486,7 @@ export default function InventoryItemModal({
         )}
       </ModalContent>
     </Modal>
+    {prompt}
+    </>
   );
 }

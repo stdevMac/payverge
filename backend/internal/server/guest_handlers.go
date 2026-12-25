@@ -137,20 +137,21 @@ func GetTableByCodePublic(c *gin.Context) {
 	incomplete := false
 	if languageCode != businessDefaultLanguage {
 		translatedCategories, translatedOffers, translatedBundles, missingMenuTranslations, missingPromotionTranslations, _, translationErr :=
-			translateGuestMenuForLanguage(business.ID, categories, offers, bundles, languageCode)
+			translateGuestMenuForLanguage(business.ID, categories, offers, bundles, languageCode, businessDefaultLanguage)
 		if translationErr != nil {
 			// Untranslated fallback: serve it, but never let it stick.
 			incomplete = true
 		} else {
-			categories = translatedCategories
-			offers = translatedOffers
-			bundles = translatedBundles
 			if allowBackfill && missingMenuTranslations {
 				scheduleGuestMenuTranslationBackfill(business.ID, languageCode)
 			}
 			if allowBackfill && missingPromotionTranslations {
+				// From the venue's own texts, not from the stand-ins shown below.
 				scheduleGuestPromotionTranslationBackfill(business.ID, businessDefaultLanguage, languageCode, offers, bundles)
 			}
+			categories = translatedCategories
+			offers = translatedOffers
+			bundles = translatedBundles
 			incomplete = missingMenuTranslations || missingPromotionTranslations
 		}
 	}
@@ -407,7 +408,7 @@ func GetMenuByTableCode(c *gin.Context) {
 	// Apply translations if requested language is different from business default language
 	if languageCode != businessDefaultLanguage {
 		translatedCategories, translatedOffers, translatedBundles, missingMenuTranslations, missingPromotionTranslations, translationRevision, translationErr :=
-			translateGuestMenuForLanguage(business.ID, categories, offers, bundles, languageCode)
+			translateGuestMenuForLanguage(business.ID, categories, offers, bundles, languageCode, businessDefaultLanguage)
 		if translationErr != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load menu translations"})
 			return
@@ -515,7 +516,7 @@ func GetMenuByBusinessCustomUrl(c *gin.Context) {
 	// Apply translations if requested language is different from business default language
 	if languageCode != businessDefaultLanguage {
 		translatedCategories, translatedOffers, translatedBundles, missingMenuTranslations, missingPromotionTranslations, translationRevision, translationErr :=
-			translateGuestMenuForLanguage(business.ID, categories, offers, bundles, languageCode)
+			translateGuestMenuForLanguage(business.ID, categories, offers, bundles, languageCode, businessDefaultLanguage)
 		if translationErr != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load menu translations"})
 			return

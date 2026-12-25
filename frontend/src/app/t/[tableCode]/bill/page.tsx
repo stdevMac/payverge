@@ -48,12 +48,18 @@ import CRMSignupCard from "../../../../components/guest/CRMSignupCard";
 import CallWaiterButton from "../../../../components/guest/CallWaiterButton";
 import { BillItemOptions } from "../../../../components/guest/BillItemOptions";
 import { ORDER_CANCELLED_TOAST_ID } from "../../../../components/guest/guestPaymentToast";
+import GuestOrderStrip from "../../../../components/guest/GuestOrderStrip";
+import {
+  useFollowedGuestBill,
+  useGuestOrderStatus,
+  voidedBillReason,
+} from "../../../../components/guest/useGuestOrderStatus";
 import { guestBillStatusKey } from "../../../../components/guest/guestLandingBill";
 import { getRouteParam } from "@/utils/nextRouteParams";
 import { SplittingAPI } from "@/api/splitting";
 import { paymentMethodLabel } from "@/lib/paymentMethodLabels";
 import { useGuestBillSync } from "@/hooks/useGuestBillSync";
-import { formatEntityName } from "@/lib/tableLabel";
+import { guestTableName } from "@/lib/tableLabel";
 import {
   formatGuestCurrency,
   formatGuestRate,
@@ -489,13 +495,20 @@ function GuestBillPageContent() {
     const clear = (status?: string) => {
       setCurrentBill(null);
       setBillLoadFailed(false);
-      // Cancelling the only order voids its empty bill. The id is shared with
-      // GuestBill, so the guest reads it once.
-      if (status === "voided") {
-        toast(t("orders.cancelled"), { id: ORDER_CANCELLED_TOAST_ID });
-      } else {
+      if (status !== "voided" || !token) {
         toast(t("bill.billClosedMessage"));
+        return;
       }
+      // Cancelling the only order voids its empty bill, and so do staff who
+      // clear a table: say what happened. The id is shared with GuestBill, so
+      // the guest reads a cancellation once. A refusal by the restaurant is
+      // told, with its reason, by the order strip on the empty page.
+      void voidedBillReason(token).then((reason) => {
+        if (reason === "closed") toast(t("bill.billClosedMessage"));
+        if (reason === "cancelled_by_guest") {
+          toast(t("orders.cancelled"), { id: ORDER_CANCELLED_TOAST_ID });
+        }
+      });
     };
     if (!token) {
       clear();
@@ -528,6 +541,36 @@ function GuestBillPageContent() {
       )
       .catch(() => settle(() => clear()));
   }, [currentBill, handleBillPaidAtCashier, loadTableData, t]);
+
+  const followedBillToken = useFollowedGuestBill(
+    tableCode,
+    currentBill?.bill?.public_token,
+    !loading,
+  );
+  // With an open bill GuestBill shows its orders; without one the strip does.
+  const endedBillToken = currentBill ? null : followedBillToken;
+  const { rows: orderRows, dismiss: dismissOrderRow } = useGuestOrderStatus({
+    billToken: endedBillToken,
+    revision: liveRevision,
+    streamConnected: false,
+  });
+  const [lastBill, setLastBill] = useState<BillWithItemsResponse | null>(null);
+  useEffect(() => {
+    setLastBill(null);
+    if (!endedBillToken) return;
+    let cancelled = false;
+    getBillByNumber(endedBillToken)
+      .then((bill) => {
+        const status = bill?.bill?.status;
+        if (!cancelled && (status === "paid" || status === "closed")) {
+          setLastBill(bill);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [endedBillToken]);
 
   const { connected: liveConnected } = useGuestBillSync({
     tableCode,
@@ -966,7 +1009,7 @@ function GuestBillPageContent() {
                   {t("bill.tableLabel")}
                 </p>
                 <p className="text-sm font-semibold text-ink-900">
-                  {formatEntityName(
+                  {guestTableName(
                     t("bill.tableLabel"),
                     tableData.table.name,
                   )}
@@ -1368,6 +1411,11 @@ function GuestBillPageContent() {
         </header>
 
         <div className="mx-auto w-full max-w-2xl px-4 py-10 pb-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom)+1.5rem)] sm:px-6">
+          <GuestOrderStrip
+            rows={orderRows}
+            onDismiss={dismissOrderRow}
+            className="mb-5"
+          />
           <div className="rounded-2xl border border-warm-200 bg-white p-8 text-center sm:p-12">
             <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-brand/10 text-brand">
               <ScrollText className="h-7 w-7" strokeWidth={1.5} />
@@ -1386,6 +1434,36 @@ function GuestBillPageContent() {
               {t("bill.browseMenu")}
             </Link>
           </div>
+          {lastBill ? (
+            <button
+              type="button"
+              data-testid="last-bill"
+              onClick={() => {
+                setPaidBill(lastBill);
+                setPaymentDetails(null);
+                setShowThankYou(true);
+              }}
+              className="mt-5 flex min-h-14 w-full items-center gap-3 rounded-2xl border border-warm-200 bg-white px-5 py-4 text-start transition-colors hover:border-brand/40"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold text-ink-900">
+                  {t("bill.lastBillTitle")}
+                </span>
+                <span className="block text-sm text-ink-600">
+                  <CurrencyPrice
+                    amount={lastBill.bill.total_amount}
+                    fromCurrency={businessCurrencies.default_currency}
+                    displayCurrency={businessCurrencies.display_currency}
+                    locale={moneyLocale}
+                  />{" "}
+                  · {t("bill.billStatus.paid")}
+                </span>
+              </span>
+              <span className="flex-shrink-0 text-sm font-semibold text-brand">
+                {t("bill.seeReceipt")}
+              </span>
+            </button>
+          ) : null}
           <div className="mt-5">
             <CallWaiterButton tableCode={tableCode} />
           </div>
@@ -1445,46 +1523,46 @@ function GuestBillPageContent() {
       </header>
 
       <div className="mx-auto w-full max-w-2xl px-4 py-5 pb-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom)+1.5rem)] sm:px-6 sm:py-8">
-        {/* Amount-due hero — single most important number on this screen */}
-        <section className="mb-5 rounded-2xl border border-warm-200 bg-white p-5 sm:p-6">
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <h1 className="text-label uppercase text-ink-500">
-                {isPayable ? t("bill.amountToPay") : t("bill.total")}
-              </h1>
-              <p className="mt-1 font-mono text-display-md tabular-nums text-ink-950 sm:text-display-lg">
-                <CurrencyPrice
-                  amount={isPayable ? remainingDue : currentBill.bill.total_amount}
-                  fromCurrency={businessCurrencies.default_currency}
-                  displayCurrency={businessCurrencies.display_currency}
-                  locale={moneyLocale}
-                />
-              </p>
-              <p className="mt-1 font-mono text-xs tabular-nums text-ink-500">
-                #{currentBill.bill.bill_number} ·{" "}
-                {formatEntityName(
-                  t("bill.tableLabel"),
-                  tableData.table.name,
-                )}
-              </p>
-            </div>
-            <span
-              className={`flex-shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-wider ${
-                currentBill.bill.status === "open"
-                  ? "bg-emerald-100 text-emerald-800"
-                  : currentBill.bill.status === "partial"
-                    ? "bg-amber-100 text-amber-800"
-                    : currentBill.bill.status === "paid"
-                      ? "bg-brand/10 text-brand-dark"
-                      : "bg-warm-200 text-ink-700"
-              }`}
-            >
-              {t(`bill.billStatus.${guestBillStatusKey(currentBill.bill.status)}`)}
-            </span>
-          </div>
-        </section>
-
         <GuestBill
+          hero={
+            // The single most important number on this screen.
+            <section className="rounded-2xl border border-warm-200 bg-white p-5 sm:p-6">
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <h1 className="text-label uppercase text-ink-500">
+                    {isPayable ? t("bill.amountToPay") : t("bill.total")}
+                  </h1>
+                  <p className="mt-1 font-mono text-display-md tabular-nums text-ink-950 sm:text-display-lg">
+                    <CurrencyPrice
+                      amount={isPayable ? remainingDue : currentBill.bill.total_amount}
+                      fromCurrency={businessCurrencies.default_currency}
+                      displayCurrency={businessCurrencies.display_currency}
+                      locale={moneyLocale}
+                    />
+                  </p>
+                  <p className="mt-1 text-xs text-ink-500">
+                    {guestTableName(
+                      t("bill.tableLabel"),
+                      tableData.table.name,
+                    )}
+                  </p>
+                </div>
+                <span
+                  className={`flex-shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-wider ${
+                    currentBill.bill.status === "open"
+                      ? "bg-emerald-100 text-emerald-800"
+                      : currentBill.bill.status === "partial"
+                        ? "bg-amber-100 text-amber-800"
+                        : currentBill.bill.status === "paid"
+                          ? "bg-brand/10 text-brand-dark"
+                          : "bg-warm-200 text-ink-700"
+                  }`}
+                >
+                  {t(`bill.billStatus.${guestBillStatusKey(currentBill.bill.status)}`)}
+                </span>
+              </div>
+            </section>
+          }
           bill={currentBill}
           business={enhancedBusiness}
           tableCode={tableCode}
@@ -1498,8 +1576,11 @@ function GuestBillPageContent() {
           liveRevision={liveRevision}
         />
         <div className="mt-5">
-          <CallWaiterButton tableCode={tableCode} />
+          <CallWaiterButton tableCode={tableCode} hideBillRequest={isPayable} />
         </div>
+        <p className="mt-5 break-all text-center font-mono text-xs text-ink-500">
+          {t("bill.billNumber", { number: currentBill.bill.bill_number })}
+        </p>
       </div>
 
       <PersistentGuestNav

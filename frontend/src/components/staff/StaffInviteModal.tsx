@@ -16,6 +16,7 @@ import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { UserPlus } from "lucide-react";
 import * as StaffAPI from "../../api/staff";
 import { isValidEmail } from "@/lib/fieldValidation";
+import { useDiscardGuard } from "@/components/business/modals/useDiscardGuard";
 import { useInstance } from "@/hooks/useInstance";
 
 type Staff = StaffAPI.StaffMember;
@@ -66,6 +67,16 @@ export default function StaffInviteModal({
     role?: string;
   }>({});
 
+  const { requestClose, prompt } = useDiscardGuard({
+    isOpen,
+    isDirty: Boolean(inviteForm.name.trim() || inviteForm.email.trim()),
+    isSaving: inviteLoading,
+    onClose: () => {
+      setErrors({});
+      onClose();
+    },
+  });
+
   const validateForm = () => {
     const next: typeof errors = {};
     if (!inviteForm.name.trim()) {
@@ -92,13 +103,11 @@ export default function StaffInviteModal({
     }
   };
   return (
+    <>
     <Modal
       scrollBehavior="inside"
       isOpen={isOpen}
-      onClose={() => {
-        setErrors({});
-        onClose();
-      }}
+      onClose={requestClose}
       size="2xl"
     >
       <ModalContent>
@@ -169,8 +178,11 @@ export default function StaffInviteModal({
               label={tString("modals.invite.role")}
               placeholder={tString("modals.invite.rolePlaceholder")}
               selectedKeys={[inviteForm.role]}
+              // Picking the chosen role again would clear it.
+              disallowEmptySelection
               onSelectionChange={(keys) => {
-                const role = Array.from(keys)[0] as Staff["role"];
+                const role = Array.from(keys)[0] as Staff["role"] | undefined;
+                if (!role) return;
                 setInviteForm((prev) => ({ ...prev, role }));
               }}
               variant="bordered"
@@ -199,7 +211,7 @@ export default function StaffInviteModal({
           </form>
         </ModalBody>
         <ModalFooter>
-          <Button variant="light" radius="full" className="min-h-11" onPress={onClose}>
+          <Button variant="light" radius="full" className="min-h-11" onPress={requestClose}>
             {tString("modals.invite.cancel")}
           </Button>
           <Button
@@ -218,5 +230,7 @@ export default function StaffInviteModal({
         </ModalFooter>
       </ModalContent>
     </Modal>
+    {prompt}
+    </>
   );
 }

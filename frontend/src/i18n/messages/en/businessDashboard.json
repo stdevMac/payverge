@@ -13,7 +13,7 @@
   "commandPalette": {
     "search": "Search",
     "title": "Command menu",
-    "placeholder": "Search sections, records, and actions…",
+    "placeholder": "Search or type what you want to do…",
     "recent": "Recent",
     "navigate": "Go to",
     "actions": "Actions",
@@ -39,7 +39,61 @@
     "openBill": "Open bill",
     "goToMenuItem": "Open in Menu Builder",
     "goToTable": "Open in Tables",
-    "goToStaff": "Open in Staff"
+    "goToStaff": "Open in Staff",
+    "tasks": {
+      "taxes": {
+        "label": "Taxes and service fee",
+        "description": "Settings, Payments & Taxes"
+      },
+      "openingHours": {
+        "label": "Opening hours",
+        "description": "The hours guests see, and closed dates"
+      },
+      "languages": {
+        "label": "Languages and currency",
+        "description": "Settings, Currency & Languages"
+      },
+      "refund": {
+        "label": "Refund a payment",
+        "description": "Open the paid bill, then choose the refund"
+      },
+      "closeDrawer": {
+        "label": "Close the cash drawer",
+        "description": "Count the cash and close the day"
+      },
+      "invite": {
+        "label": "Invite someone to the team",
+        "description": "Waiters, kitchen and managers"
+      },
+      "removeStaff": {
+        "label": "Remove a team member",
+        "description": "They can no longer sign in"
+      },
+      "printOneCode": {
+        "label": "Print one table's QR code",
+        "description": "Open the table, then print its code"
+      },
+      "hideTable": {
+        "label": "Deactivate a table",
+        "description": "Open the table. You can bring it back later"
+      },
+      "deleteDish": {
+        "label": "Delete a dish or category",
+        "description": "From the menu"
+      },
+      "closeRestaurant": {
+        "label": "Close this restaurant",
+        "description": "Who to ask"
+      },
+      "password": {
+        "label": "Change your password",
+        "description": "Your account, Privacy"
+      },
+      "help": {
+        "label": "Get help",
+        "description": "Contact support or read the guide"
+      }
+    }
   },
   "moneyMoments": {
     "received": "Payment received",
@@ -54,6 +108,15 @@
     "methodMercadoPago": "Mercado Pago"
   },
   "cashRegisterDashboard": {
+    "toasts": {
+      "cashInRecorded": "{amount} put in the drawer",
+      "cashOutRecorded": "{amount} taken out of the drawer"
+    },
+    "cashOutOverDrawer": {
+      "title": "More than the drawer holds",
+      "description": "This is more than the {amount} in the drawer. Record it anyway?",
+      "confirm": "Record it"
+    },
     "title": "Cash Register",
     "subtitle": "Track the active cash drawer, manual cash movements, unassigned cash, and recent closes.",
     "shell": {
@@ -125,8 +188,8 @@
     },
     "buttons": {
       "open": "Open",
-      "addCashIn": "Add cash in",
-      "addCashOut": "Add cash out",
+      "addCashIn": "Put cash in",
+      "addCashOut": "Take cash out",
       "submitClose": "Submit close",
       "cancel": "Cancel",
       "previous": "Previous",
@@ -395,6 +458,8 @@
       "tableClearedForPartySize": "The selected table is too small for this party size. Choose another table."
     },
     "todayCard": {
+      "party_one": "{count} guest",
+      "party_other": "{count} guests",
       "title": "Today's reservations",
       "pending": "pending approval",
       "nextAt": "Next arrival at {time}",
@@ -912,6 +977,8 @@
     "hintToday": "Today",
     "hintLast7d": "Last 7 days",
     "hintLive": "Now",
+    "freeTables": "Free tables",
+    "freeTablesOf": "{free} of {total}",
     "hintLiveSplit": "{tables} tables · {delivery} delivery",
     "hintFloorRemaining": "Remaining on open checks",
     "hintRemainingOnFloor": "{amount} remaining on open checks",
@@ -1086,10 +1153,6 @@
         "viewMenu": {
           "title": "View Menu",
           "description": "Check menu items and ingredients for orders"
-        },
-        "orderStatus": {
-          "title": "Order Status",
-          "description": "Track order progress and mark items ready"
         }
       },
       "host": {
@@ -1212,7 +1275,8 @@
     },
     "additionalMetricsHide": "Show less",
     "thisWeek": "This week",
-    "beforeFirstOrder": "Your sales will show here after the first order."
+    "beforeFirstOrder": "Your sales will show here after the first order.",
+    "orderingOff": "Guests can't order right now."
   },
   "tabs": {
     "overview": "Overview",
@@ -1310,6 +1374,12 @@
       "kitchenSound": "Sound for kitchen orders",
       "volume": "Notification volume"
     },
+    "orders": {
+      "ready": "{place} is ready to serve",
+      "cancelled": "Order cancelled: {place}",
+      "again": "Order again",
+      "dismiss": "Dismiss"
+    },
     "sse": {
       "newOrderTitle": "New Order",
       "newOrderBody": "Order #{number} received",
@@ -1375,12 +1445,12 @@
       "period": "Period",
       "vsPriorPeriod": "vs prior 7 days",
       "vsPrior": {
-        "today": "vs yesterday",
+        "today": "vs yesterday by this time",
         "yesterday": "vs prior day",
-        "week": "vs prior week",
-        "month": "vs prior month",
-        "quarter": "vs prior quarter",
-        "year": "vs prior year"
+        "week": "vs last week by this time",
+        "month": "vs last month by this day",
+        "quarter": "vs last quarter by this day",
+        "year": "vs last year by this day"
       },
       "periods": {
         "today": "Today",
@@ -1421,7 +1491,8 @@
         "digitalWallet": "Digital Wallet",
         "cross_chain": "Cross-chain",
         "wallet": "Wallet",
-        "other": "Other"
+        "other": "Other",
+        "plugin": "Online"
       },
       "hourlyBreakdown": {
         "title": "Hourly Performance",
@@ -2144,7 +2215,6 @@
         "categoryDescription": "Category description",
         "categoryNamePlaceholder": "Enter category name",
         "categoryDescriptionPlaceholder": "Enter category description (optional)",
-        "confirmDelete": "Delete this category and all its dishes?",
         "deleteSuccess": "Category deleted successfully",
         "createSuccess": "Category created successfully",
         "updateSuccess": "Category updated successfully",
@@ -2157,7 +2227,10 @@
         "itemPlural": "items",
         "collapse": "Collapse",
         "expand": "Expand",
-        "duplicateName": "You already have a category with this name."
+        "duplicateName": "You already have a category with this name.",
+        "confirmDeleteEmpty": "Delete {name}?",
+        "confirmDelete_one": "Delete {name} and its dish?",
+        "confirmDelete_other": "Delete {name} and its {count} dishes?"
       },
       "items": {
         "title": "Menu items",
@@ -2286,15 +2359,15 @@
         "optionPrice": "Option price",
         "optionNamePlaceholder": "Enter option name",
         "optionUnfinished": "Finish this add-on with a name and a price, or clear both fields.",
-        "optionPricePlaceholder": "Enter additional price",
+        "optionPricePlaceholder": "e.g. 2",
         "currency": "Currency",
         "imagesSection": "Images",
-        "confirmDelete": "Delete this item?",
+        "confirmDelete": "Delete {name}?",
         "deleteSuccess": "Item deleted successfully",
         "createSuccess": "Item created successfully",
         "updateSuccess": "Item updated successfully",
         "noImage": "No image",
-        "noImageHint": "Click to add photo",
+        "noImageHint": "Add photo",
         "itemCogs": "Food cost (per plate)",
         "itemCogsPlaceholder": "0.00",
         "itemCogsHint": "Optional plate cost used when no Inventory recipe is linked. A recipe cost wins when both are set.",
@@ -2831,6 +2904,7 @@
         "subtitle": "Tips credited to the staff who opened the check (covers owner). Kitchen closers are not credited. Tip pooling / tip-out is not configured — treat this as an operational view, not payroll.",
         "unattributed": "Unattributed (no eligible server)",
         "bills": "{count} bills",
+        "oneBill": "1 bill",
         "empty": "No tips recorded in this period.",
         "error": "Couldn't load tips.",
         "retry": "Retry",
@@ -2914,8 +2988,10 @@
         "allRoles": "All Roles",
         "showing": "Showing",
         "staffMembers": "staff members",
+        "staffMember": "staff member",
         "and": "and",
         "pendingInvitations": "pending invitations",
+        "pendingInvitation": "pending invitation",
         "matching": "matching",
         "only": "only",
         "active": "Search active"
@@ -2959,6 +3035,7 @@
         "expiryHint": "Invite links work for 7 days. Renew one to get a new link.",
         "inviteAgain": "Invite again",
         "tableAria": "Pending invitations table",
+        "expiresOn": "Valid until {date}",
         "noPending": "No pending invitations",
         "allAcceptedOrExpired": "All invitations have been accepted or expired",
         "noFound": "No invitations found",
@@ -3011,11 +3088,11 @@
       "roles": {
         "manager": {
           "label": "Manager",
-          "description": "Runs the day to day: menu, tables, bills, schedule and team chat. Also settings, taxes and payment apps, but not payroll or payout wallets."
+          "description": "Runs the day to day: menu, tables, bills, cash drawer, schedule and team chat. Also settings, taxes and payment apps, but not payroll or payout wallets."
         },
         "server": {
           "label": "Server",
-          "description": "Takes orders, manages their tables, creates and closes bills"
+          "description": "Takes orders, manages their tables, creates and closes bills, and works the cash drawer"
         },
         "host": {
           "label": "Host",
@@ -3030,6 +3107,8 @@
         "title": "Manage Staff",
         "currentRole": "Current Access Level",
         "currentRoleHeader": "Current Access Level",
+        "moreOptions": "More options",
+        "fewerOptions": "Fewer options",
         "changeRole": {
           "title": "Change Role",
           "label": "New Role",
@@ -3038,6 +3117,8 @@
           "reasonPlaceholder": "Enter reason for changing role...",
           "button": "Update Role",
           "newRolePreview": "New Role:",
+          "signOutNote": "{name} will be signed out and has to sign in again.",
+          "signOutNoteLink": "{name} will be signed out and will need a new sign-in link to come back.",
           "roles": {
             "kitchen": {
               "title": "Kitchen Staff",
@@ -3130,8 +3211,8 @@
         "roleDescriptions": {
           "kitchen": "Can view orders and mark items as ready. Limited access to kitchen operations.",
           "host": "Can manage table seating and view basic information. Access to front-of-house operations.",
-          "server": "Can take orders, manage bills, and handle customer service. Full service operations.",
-          "manager": "Runs the restaurant: menu, team, analytics, settings, taxes and payment apps. Cannot change payroll or payout wallets."
+          "server": "Can take orders, manage bills, work the cash drawer, and handle customer service. Full service operations.",
+          "manager": "Runs the restaurant: menu, team, cash drawer, analytics, settings, taxes and payment apps. Cannot change payroll or payout wallets."
         },
         "labels": {
           "currentRole": "Current Role:"
@@ -3233,11 +3314,12 @@
         }
       },
       "signInLink": {
-        "confirmTitle": "Create a sign-in link?",
-        "confirmDescription": "This creates a one-time link that signs {name} in. Any earlier sign-in link for them stops working.",
-        "confirmButton": "Create link",
+        "offerTitle": "{name} was signed out",
+        "offerDescription": "To work with the new role they need a sign-in link. Create it now and send it to them.",
+        "offerButton": "Create sign-in link",
+        "offerLater": "Not now",
         "title": "Share this sign-in link with {name}",
-        "description": "It signs {name} in once and expires in {minutes} minutes. Anyone who has it can sign in as them, so send it only to them.",
+        "description": "It signs {name} in once and works for {duration}. Older links for {name} stop working. Anyone who has it can sign in as them, so send it only to them.",
         "linkLabel": "Sign-in link",
         "copy": "Copy link",
         "copied": "Sign-in link copied",
@@ -3374,6 +3456,16 @@
       "cancelOrder": "Cancel order",
       "cancelReason": "Cancellation reason",
       "cancelReasonPlaceholder": "Why is this order being cancelled?",
+      "cancelReasons": {
+        "soldOut": "Sold out",
+        "changedMind": "Guest changed their mind",
+        "mistake": "Mistake",
+        "other": "Other"
+      },
+      "served": {
+        "label": "Served",
+        "undo": "Undo"
+      },
       "cancelConfirm": "Cancel order",
       "keepOrder": "Keep order",
       "orderCancelled": "Cancelled",
@@ -3447,8 +3539,7 @@
         "title": "Error",
         "loadTables": "Failed to load tables",
         "createTable": "Failed to create table",
-        "updateTable": "Failed to update table",
-        "deleteTable": "Failed to delete table"
+        "updateTable": "Failed to update table"
       },
       "buttons": {
         "close": "Dismiss",
@@ -3537,8 +3628,9 @@
         "deactivateTable": "Deactivate table",
         "activateTable": "Activate table",
         "confirmDeactivateTitle": "Deactivate this table?",
-        "confirmDeactivateDescription": "This hides it from the floor plan. You can reactivate it later — it is not permanently deleted.",
+        "confirmDeactivateDescription": "Hidden from guests. You can bring it back.",
         "confirmDeactivateAction": "Confirm deactivate",
+        "share": "Share",
         "copyTableUrl": "Copy table URL",
         "copied": "Copied",
         "copy": "Copy",
@@ -3549,14 +3641,14 @@
         },
         "downloadPng": "Download PNG",
         "customize": "Customize",
-        "deleteTable": "Delete table",
         "close": "Close",
         "qrCodeAria": "QR code",
         "saving": "Saving…",
         "preparedUnitsOne": "{count} item",
         "preparedUnitsOther": "{count} items",
         "saved": "Saved",
-        "addressLabel": "Address"
+        "addressLabel": "Address",
+        "printCode": "Print this code"
       },
       "qrCustomizeSaveError": "Failed to save QR customization",
       "qrCustomizePartialError": "Couldn't update {count} table(s). They were left unchanged — please retry.",
@@ -3590,7 +3682,6 @@
         "backgroundColor": "Background Color",
         "textDisplay": "Text Display",
         "showBusinessName": "Show business name",
-        "showTableName": "Show table name",
         "textFont": "Text Font",
         "fontArial": "Arial",
         "fontHelvetica": "Helvetica",
@@ -3610,7 +3701,6 @@
         "invalidHex": "Enter a valid hex color (e.g. #1a6b6a).",
         "uploadLogoAria": "Upload logo image"
       },
-      "confirmDelete": "This archives the table (soft-deactivates it). It is recoverable and not permanently destroyed.",
       "viewMode": {
         "list": "List View",
         "grid": "Grid View"
@@ -3792,7 +3882,6 @@
       },
       "order": {
         "itemsToPrepare": "{count} items to prepare:",
-        "moreItems": "+{count} more items",
         "notes": "Notes:"
       }
     },
@@ -5678,6 +5767,7 @@
     }
   },
   "tableGrid": {
+    "ready": "Ready",
     "emptyLabel": "No tables yet",
     "emptyTitle": "Add a table to start taking orders",
     "emptyHelp": "Ask an owner or manager to add tables in the Tables tab.",

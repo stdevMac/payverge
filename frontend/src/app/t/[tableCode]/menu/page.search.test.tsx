@@ -37,10 +37,6 @@ jest.mock("@/components/menu/CategoryTabs", () => ({
   __esModule: true,
   default: () => null,
 }));
-jest.mock("./_components/OrderSuccessModal", () => ({
-  __esModule: true,
-  default: () => null,
-}));
 jest.mock("./_components/CartModal", () => ({
   __esModule: true,
   default: () => null,
@@ -65,13 +61,18 @@ jest.mock("../../../../api/bills", () => ({
   tryGuestBillRef: () => "bill-token",
   setBillFiscalCustomerByNumber: jest.fn(),
 }));
-jest.mock("../../../../api/orders", () => ({ createGuestOrder: jest.fn() }));
+jest.mock("../../../../api/orders", () => ({
+  createGuestOrder: jest.fn(),
+  getGuestOrdersByBillNumber: jest.fn(),
+  parseOrderItems: () => [],
+}));
 let mockOnActiveBillChange: (hasActiveBill: boolean) => void = () => {};
 jest.mock("@/hooks/useGuestBillSync", () => ({
   useGuestBillSync: (options: {
     onActiveBillChange: (hasActiveBill: boolean) => void;
   }) => {
     mockOnActiveBillChange = options.onActiveBillChange;
+    return { connected: false };
   },
 }));
 jest.mock("react-hot-toast", () => {
@@ -89,6 +90,7 @@ jest.mock("@/hooks/useOrderQuote", () => ({
 }));
 
 import toast from "react-hot-toast";
+import { getGuestOrdersByBillNumber } from "../../../../api/orders";
 import {
   getBillByNumber,
   getBusinessByTableCode,
@@ -211,10 +213,21 @@ it("leaves out categories without dishes", async () => {
   expect(screen.getByTestId("dishes")).toHaveAttribute("data-sections", "1");
 });
 
+const closedLine = { id: 5, status: "cancelled", cancel_reason: "bill_closed" };
+const guestCancelled = { id: 5, status: "cancelled", cancelled_by_guest: true };
+const refused = { id: 5, status: "cancelled", cancel_reason: "No bread left" };
+
 it.each([
-  ["voided", "orders.cancelled"],
-  ["closed", "bill.billClosedMessage"],
-])("tells a guest whose bill is %s: %s", async (status, message) => {
+  ["voided after the guest cancelled", "voided", guestCancelled, ["orders.cancelled"]],
+  ["cleared by staff", "voided", closedLine, ["bill.billClosedMessage"]],
+  // The strip tells this one, with the reason.
+  ["voided by a refused order", "voided", refused, []],
+  ["closed", "closed", closedLine, ["bill.billClosedMessage"]],
+])("tells the truth about a bill %s", async (_case, status, order, messages) => {
+  (getGuestOrdersByBillNumber as jest.Mock).mockResolvedValue({
+    orders: [order],
+    total: 1,
+  });
   (toast as unknown as jest.Mock).mockClear();
   (getOpenBillByTableCode as jest.Mock).mockResolvedValue({
     bill: { id: 1, bill_number: "B1", status: "open" },
@@ -226,7 +239,7 @@ it.each([
     expect(screen.getByTestId("dishes")).toHaveTextContent("Burger"),
   );
   await act(async () => mockOnActiveBillChange(false));
-  expect((toast as unknown as jest.Mock).mock.calls.map(([text]) => text)).toEqual([
-    message,
-  ]);
+  expect((toast as unknown as jest.Mock).mock.calls.map(([text]) => text)).toEqual(
+    messages,
+  );
 });

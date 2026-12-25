@@ -236,6 +236,7 @@ function FirstServiceBanner({
   billId,
   guestHref,
   onPrint,
+  isPrinting,
   tString,
 }: {
   /** Undefined when the server did not say: then there is nothing to show. */
@@ -243,6 +244,7 @@ function FirstServiceBanner({
   billId?: number;
   guestHref?: string;
   onPrint: () => void;
+  isPrinting: boolean;
   tString: (key: string, params?: Record<string, string | number>) => string;
 }) {
   if (ordered === undefined) return null;
@@ -272,7 +274,12 @@ function FirstServiceBanner({
           </Link>
         ) : (
           <>
-            <button type="button" onClick={onPrint} className={btnPrimary}>
+            <button
+              type="button"
+              onClick={onPrint}
+              disabled={isPrinting}
+              className={btnPrimary}
+            >
               <Printer className="h-4 w-4" aria-hidden />
               {tString("noOrdersBanner.printCta")}
             </button>
@@ -499,12 +506,18 @@ export default function TableManager({
   });
 
   // Phones cannot open a private address, so say so before paper is used.
-  const [privateHost, setPrivateHost] = useState<string | null>(null);
-  const requestPrint = useCallback(() => {
-    const host = unreachableHost();
-    if (host) setPrivateHost(host);
-    else void printAll();
-  }, [printAll]);
+  const [privatePrint, setPrivatePrint] = useState<{
+    host: string;
+    tableCode?: string;
+  } | null>(null);
+  const requestPrint = useCallback(
+    (tableCode?: string) => {
+      const host = unreachableHost();
+      if (host) setPrivatePrint({ host, tableCode });
+      else void printAll(tableCode);
+    },
+    [printAll],
+  );
 
   // Celebration "Print your QR sheet" hand-off (OnboardingHub sets this
   // one-shot flag, then navigates here). Consume it once after tables load.
@@ -582,7 +595,7 @@ export default function TableManager({
   }, [searchParams]);
 
   // Create modal state (Edit modal is intentionally retired; Settings tab
-  // inside the drawer now owns rename / activate / delete).
+  // inside the drawer now owns rename / activate).
   const [tableName, setTableName] = useState("");
   const [tableCapacity, setTableCapacity] = useState(4);
   const [creatingTable, setCreatingTable] = useState(false);
@@ -626,15 +639,6 @@ export default function TableManager({
     [tables, qrDefaults, onCustomizeOpen],
   );
 
-  // Confirmation modal for delete from the drawer's Settings tab.
-  const [tableToDelete, setTableToDelete] = useState<number | null>(null);
-  const {
-    isOpen: isDeleteOpen,
-    onOpen: onDeleteOpen,
-    onOpenChange: onDeleteOpenChange,
-    onClose: onDeleteClose,
-  } = useDisclosure();
-
   // Confirmation for the QR "Apply to All" fan-out — it rewrites every table's
   // branding, so the operator confirms the affected count first (R3-OK LOW).
   const [pendingApplyAll, setPendingApplyAll] =
@@ -648,7 +652,6 @@ export default function TableManager({
 
   // These open over the table's own dialog, so Back has to close them first.
   useBackToClose(isCustomizeOpen && customizingTable !== null, onCustomizeClose);
-  useBackToClose(isDeleteOpen, onDeleteClose);
   useBackToClose(isApplyAllOpen, onApplyAllClose);
 
   const loadTables = useCallback(async () => {
@@ -893,30 +896,6 @@ export default function TableManager({
     }
   };
 
-  // Drawer → Settings tab → Delete
-  const handleDeleteRequest = () => {
-    if (!selectedTable) return;
-    setTableToDelete(selectedTable.id);
-    onDeleteOpen();
-  };
-
-  const confirmDeleteTable = async () => {
-    if (tableToDelete == null) return;
-    try {
-      await businessApi.deleteTable(tableToDelete);
-      setTables(tables.filter((t) => t.table.id !== tableToDelete));
-      // Close the drawer if it was pointing at the deleted row.
-      if (selectedId === tableToDelete) closeTable();
-    } catch (err) {
-      toast.error(
-        getSafeApiErrorMessage(err, tString("error.deleteTable")),
-      );
-    } finally {
-      setTableToDelete(null);
-      onDeleteClose();
-    }
-  };
-
   // Fan-out the branding to every table + the business defaults. Extracted so
   // the "Apply to All" path can run it only after the operator confirms the
   // affected count (R3-OK LOW).
@@ -989,6 +968,16 @@ export default function TableManager({
   const hasOtherMainAction =
     tables.length === 0 || (showFirstService && firstService.ordered === false);
 
+  // Nothing to search, filter or print yet: only the first step, as on Menu.
+  const isEmptyVenue =
+    !isSpacesView && !loadFailed && !hasPublishedSpace && tables.length === 0;
+  // Until the first order the banner below has the one print button.
+  const bannerPrints =
+    !isSpacesView &&
+    showFirstService &&
+    firstService.ordered === false &&
+    activeTableCount > 0;
+
   const isPhone = useMediaQuery("(max-width: 767px)");
   const hostTargets = useMemo(
     () =>
@@ -1048,17 +1037,19 @@ export default function TableManager({
             : [],
         actions: (
           <>
-            <Button
-              variant="bordered"
-              radius="full"
-              className="border-warm-200 bg-white text-ink-700 font-medium hover:border-brand/40"
-              onPress={requestPrint}
-              isDisabled={activeTableCount === 0}
-              isLoading={printingQr}
-              startContent={<Printer className="h-4 w-4" />}
-            >
-              {tString("printAll.button")}
-            </Button>
+            {!isEmptyVenue && !bannerPrints && (
+              <Button
+                variant="bordered"
+                radius="full"
+                className="border-warm-200 bg-white text-ink-700 font-medium hover:border-brand/40"
+                onPress={() => requestPrint()}
+                isDisabled={activeTableCount === 0}
+                isLoading={printingQr}
+                startContent={<Printer className="h-4 w-4" />}
+              >
+                {tString("printAll.button")}
+              </Button>
+            )}
             {tableCaps.canCreate && (
               <Button
                 // An empty tab and a venue without orders have another main
@@ -1077,7 +1068,7 @@ export default function TableManager({
           </>
         ),
       }}
-      tabs={{
+      tabs={isEmptyVenue ? undefined : {
         items: [
           {
             key: "live",
@@ -1181,7 +1172,7 @@ export default function TableManager({
           t={tSpaces}
           statusLabel={(s) => tString(`tableStatus.${s}`)}
         />
-      ) : (
+      ) : isEmptyVenue ? null : (
       <Toolbar
         search={{
           value: searchQuery,
@@ -1252,7 +1243,8 @@ export default function TableManager({
           guestHref={
             firstActiveTable ? `/t/${firstActiveTable.table_code}` : undefined
           }
-          onPrint={requestPrint}
+          onPrint={() => requestPrint()}
+          isPrinting={printingQr}
           tString={tString}
         />
       )}
@@ -1336,7 +1328,8 @@ export default function TableManager({
           businessName={businessName || businessNameProp}
           qrDefaults={qrDefaults}
           currency={businessCurrency}
-          onDelete={tableCaps.canDelete ? handleDeleteRequest : undefined}
+          onPrintQR={() => requestPrint(selectedRow.table_code)}
+          isPrintingQR={printingQr}
           onToggleActive={handleToggleActive}
           onRename={handleRename}
           onCapacityChange={handleCapacityChange}
@@ -1360,18 +1353,6 @@ export default function TableManager({
         />
       )}
       <ConfirmationModal
-        isOpen={isDeleteOpen}
-        onOpenChange={onDeleteOpenChange}
-        title={tString("buttons.delete")}
-        description={tString("confirmDelete")}
-        cancelLabel={tString("modals.create.cancel")}
-        confirmLabel={tString("buttons.delete")}
-        isDanger
-        onConfirm={() => {
-          void confirmDeleteTable();
-        }}
-      />
-      <ConfirmationModal
         isOpen={isApplyAllOpen}
         onOpenChange={onApplyAllOpenChange}
         title={tString("qrCustomization.applyToAll")}
@@ -1386,16 +1367,16 @@ export default function TableManager({
       )}
 
       <ConfirmationModal
-        isOpen={privateHost !== null}
-        onOpenChange={() => setPrivateHost(null)}
+        isOpen={privatePrint !== null}
+        onOpenChange={() => setPrivatePrint(null)}
         title={tString("printAll.privateTitle")}
         description={tString("printAll.privateBody", {
-          host: privateHost ?? "",
+          host: privatePrint?.host ?? "",
         })}
         cancelLabel={tString("modals.create.cancel")}
         confirmLabel={tString("printAll.privateConfirm")}
         onConfirm={() => {
-          void printAll();
+          void printAll(privatePrint?.tableCode);
         }}
       />
 

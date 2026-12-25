@@ -186,4 +186,16 @@ describe("fetchOccupiedTablesCount uses /tables/status, not activeBillsOnly", ()
     await expect(fetchOccupiedTablesCount(86)).resolves.toBe(5);
     expect(getFloor).toHaveBeenCalledWith(86);
   });
+
+  it("notes the table names for live events", async () => {
+    getFloor.mockResolvedValue({
+      tables: [{ table: { id: 4, name: "Mesa 1" } }, { table: null }] as any,
+    });
+    const names = new Map([[9, "Patio"]]);
+    await fetchOccupiedTablesCount(86, names);
+    expect([...names]).toEqual([
+      [9, "Patio"],
+      [4, "Mesa 1"],
+    ]);
+  });
 });

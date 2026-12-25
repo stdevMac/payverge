@@ -208,6 +208,9 @@ func staffSafeOrderStatus(err error) (status int, code string, message string) {
 	if err == nil {
 		return http.StatusInternalServerError, "", "Failed to update order status"
 	}
+	if errors.Is(err, database.ErrReductionNeedsManager) {
+		return server.MapDeliveryActionError(err)
+	}
 	if errors.Is(err, database.ErrInvalidStatusTransition) {
 		return http.StatusConflict, server.ErrCodeConflict, "Failed to update order status. This status change is not allowed."
 	}
@@ -817,7 +820,7 @@ func UpdateOrderStatus(c *gin.Context) {
 				return
 			}
 			// Cancel path.
-			if rerr := sharedDeliveryService.RejectDeliveryByOrder(uint(businessID), uint(orderID), actor, req.Reason); rerr != nil {
+			if rerr := sharedDeliveryService.RejectDeliveryByOrder(uint(businessID), uint(orderID), actor, req.Reason, server.BillReductionLimitFor(c)); rerr != nil {
 				status, code, msg := server.MapDeliveryActionError(rerr)
 				if status == http.StatusInternalServerError {
 					log.Printf("RejectDeliveryByOrder failed: business_id=%d order_id=%d error=%v", businessID, orderID, rerr)
@@ -839,7 +842,7 @@ func UpdateOrderStatus(c *gin.Context) {
 	}
 
 	// Update order status
-	if err := database.UpdateOrderStatus(uint(orderID), req.Status, actor, req.Reason); err != nil {
+	if err := database.UpdateOrderStatus(uint(orderID), req.Status, actor, req.Reason, server.BillReductionLimitFor(c)); err != nil {
 		log.Printf("UpdateOrderStatus failed: business_id=%d order_id=%d requested_status=%s error=%v", businessID, orderID, req.Status, err)
 		status, code, msg := staffSafeOrderStatus(err)
 		server.RespondWithError(c, status, code, msg)
@@ -863,7 +866,10 @@ func UpdateOrderStatus(c *gin.Context) {
 	}
 	events.GetHub().PublishJSON(updatedOrder.BusinessID, "order.updated", updatedOrder)
 	if updatedOrder.Status == database.OrderStatusOrderCancelled {
-		server.PublishBillEmptiedByCancel(updatedOrder.BillID)
+		server.PublishBillAfterCancel(updatedOrder.BillID)
+	} else {
+		// The table's guests follow their order: accepted, in the kitchen, ready.
+		_ = events.NotifyTableBillChangedByBillID(database.GetDB(), updatedOrder.BillID)
 	}
 	alertSvc := operational_alerts.NewService(database.GetDB())
 	alertActor := operational_alerts.Actor{Name: actor}

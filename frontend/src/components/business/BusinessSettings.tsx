@@ -973,6 +973,10 @@ function BusinessProfileTab({
           />
         </div>
       </div>
+
+      <p className="text-sm text-ink-600">
+        {tString("profile.closeRestaurantHint")}
+      </p>
     </div>
   );
 }

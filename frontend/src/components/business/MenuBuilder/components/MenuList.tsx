@@ -22,7 +22,7 @@ interface MenuListProps {
     onAddItemOpen: (catIdx: number) => void;
     handleEditCategory: (catIdx: number) => void;
     handleDeleteCategory: (catIdx: number) => void;
-    handleEditItem: (catIdx: number, itemIdx: number) => void;
+    handleEditItem: (catIdx: number, itemIdx: number, atPhotos?: boolean) => void;
     handleDeleteItem: (catIdx: number, itemIdx: number) => void;
     handleToggleEightySix?: (catIdx: number, itemIdx: number) => void;
     eightySixBusy?: boolean;

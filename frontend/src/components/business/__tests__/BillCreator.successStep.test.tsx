@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { isOwnAction } from "@/lib/ownActions";
 import { BillCreator } from "../BillCreator";
 
@@ -156,16 +156,19 @@ it("shows a success step with View bill after creating", async () => {
 
 it("says the order went to the kitchen and links there", async () => {
   seedHappyPath();
-  const onClose = jest.fn();
-  render(
-    <BillCreator
-      isOpen
-      onClose={onClose}
-      businessId={1}
-      onBillCreated={jest.fn()}
-      initialTableId={1}
-    />,
-  );
+  const Host = () => {
+    const [isOpen, setIsOpen] = React.useState(true);
+    return (
+      <BillCreator
+        isOpen={isOpen}
+        onClose={() => setIsOpen(false)}
+        businessId={1}
+        onBillCreated={jest.fn()}
+        initialTableId={1}
+      />
+    );
+  };
+  render(<Host />);
   fireEvent.click(await screen.findByText("Soup"));
   fireEvent.click(await screen.findByText(/billCreator\.buttons\.createBill/));
   expect(
@@ -174,8 +177,11 @@ it("says the order went to the kitchen and links there", async () => {
   fireEvent.click(
     screen.getByRole("button", { name: "billCreator.success.viewInKitchen" }),
   );
-  expect(onClose).toHaveBeenCalled();
-  expect(mockPush).toHaveBeenCalledWith("/business/1/dashboard?tab=kitchen&kitchenStatus=pending");
+  await waitFor(() =>
+    expect(mockPush).toHaveBeenCalledWith(
+      "/business/1/dashboard?tab=kitchen&kitchenStatus=pending",
+    ),
+  );
 });
 
 it("drops the empty order header and sends no made-up note", async () => {

@@ -513,12 +513,17 @@ describe("guest service call api", () => {
 
   it("polls status with cache disabled", async () => {
     (axiosInstance.get as jest.Mock).mockResolvedValue({
-      data: { status: "acknowledged", reason: "check" },
+      data: {
+        status: "acknowledged",
+        reason: "check",
+        asked_at: "2026-01-01T21:05:00Z",
+      },
     });
 
     await expect(getServiceCallStatus("T42")).resolves.toEqual({
       status: "acknowledged",
       reason: "check",
+      askedAt: "2026-01-01T21:05:00Z",
     });
     expect(axiosInstance.get).toHaveBeenCalledWith(
       "/guest/table/T42/service-call",
@@ -537,6 +542,7 @@ describe("guest service call api", () => {
     await expect(getServiceCallStatus("T42")).resolves.toEqual({
       status: "open",
       reason: null,
+      askedAt: null,
     });
   });
 });

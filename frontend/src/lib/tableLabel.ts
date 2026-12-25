@@ -46,6 +46,23 @@ export function formatEntityName(label: string, name: string): string {
   return `${labelTrim} ${trimmed}`;
 }
 
+/** "7", "A" or "B12": not a name a guest can read without the word table. */
+const BARE_TABLE_CODE_RE = /^(?:\p{L}|\p{L}?\d+\p{L}?)$/u;
+
+/**
+ * The table's name on guest pages. A venue's own name stands alone, because it
+ * often says table already in the venue's language ("Mesa 3", "Patio A"), which
+ * read "Tisch Mesa 3" to a German guest.
+ */
+export function guestTableName(label: string, name: string): string {
+  const trimmed = name.trim();
+  return !trimmed ||
+    BARE_TABLE_CODE_RE.test(trimmed) ||
+    ENGLISH_SEED_RE.test(trimmed)
+    ? formatEntityName(label, trimmed)
+    : trimmed;
+}
+
 // Minimal shape of a bill row needed to derive its location label. Both the
 // detailed (nested `table`) and list (`table_name`) projections are supported.
 export interface BillLocationFields {

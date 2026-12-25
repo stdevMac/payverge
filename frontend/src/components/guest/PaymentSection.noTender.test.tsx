@@ -144,6 +144,50 @@ it("offers no tip while there is nothing to pay with here", async () => {
   expect(screen.queryByText("bill.addTip")).toBeNull();
 });
 
+it("leaves the whole bill to the guest's own button when nothing can be paid here", async () => {
+  getPlugins.mockResolvedValue(closed);
+  const askForBill = jest.fn(({ primary, counterReady }) => (
+    <button type="button">{`ask ${primary} ${counterReady}`}</button>
+  ));
+  const { rerender } = render(
+    <PaymentSection {...baseProps} onCashierPayment={undefined} askForBill={askForBill} />,
+  );
+  await act(async () => {});
+  expect(screen.getByRole("button", { name: "ask true false" })).toBeInTheDocument();
+  expect(screen.queryByTestId("guest-no-tender")).toBeNull();
+
+  // The register opens: still that one button, no cashier option beside it.
+  getPlugins.mockResolvedValue(open);
+  await advance(20_000);
+  rerender(
+    <PaymentSection {...baseProps} onCashierPayment={undefined} askForBill={askForBill} />,
+  );
+  expect(screen.getByRole("button", { name: "ask true true" })).toBeInTheDocument();
+  expect(screen.queryByText("bill.cashier")).toBeNull();
+});
+
+it("tells a guest with a share what to say, and reports that nothing can be paid here", async () => {
+  getPlugins.mockResolvedValue(closed);
+  const onNoTenderChange = jest.fn();
+  render(
+    <PaymentSection
+      {...baseProps}
+      splitShareId={3}
+      noTenderMessage="Your share: 20. Tell your server."
+      onNoTenderChange={onNoTenderChange}
+    />,
+  );
+  await act(async () => {});
+  expect(screen.getByTestId("guest-no-tender")).toHaveTextContent(
+    "Your share: 20. Tell your server.",
+  );
+  expect(onNoTenderChange).toHaveBeenLastCalledWith(true);
+
+  getPlugins.mockResolvedValue(open);
+  await advance(20_000);
+  expect(onNoTenderChange).toHaveBeenLastCalledWith(false);
+});
+
 it("tells the guest where to pay in every language, not about registers or processors", () => {
   const dir = path.resolve(__dirname, "../../i18n/guest-messages");
   const read = (locale: string) =>

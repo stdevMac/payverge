@@ -11,6 +11,8 @@ import {
   Input,
 } from "@nextui-org/react";
 import { Copy, Share2 } from "lucide-react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
+import { humanizeDurationMinutes } from "@/utils/humanizeDuration";
 import { toast } from "react-hot-toast";
 import {
   btnPrimaryNextUI,
@@ -46,13 +48,14 @@ export default function InviteLinkFallbackModal({
   onClose,
   tString,
 }: InviteLinkFallbackModalProps) {
+  useBackToClose(isOpen, onClose);
   const canShare =
     typeof navigator !== "undefined" && typeof navigator.share === "function";
   const fill = (text: string) =>
     text
       .replaceAll("{name}", name?.trim() || email)
       .replaceAll("{email}", email)
-      .replaceAll("{minutes}", String(minutes ?? ""));
+      .replaceAll("{duration}", humanizeDurationMinutes(minutes ?? 0));
 
   const handleCopy = async () => {
     try {

@@ -7,7 +7,8 @@ import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
-import { reservationAPI } from "@/api/reservations";
+import { reservationAPI, type Reservation } from "@/api/reservations";
+import { countKey } from "@/i18n/countForm";
 import { localDateKey } from "@/lib/localDate";
 import {
   DATE_MONTH_DAY,
@@ -17,9 +18,16 @@ import {
   formatBusinessTime,
   isBusinessLocalToday,
 } from "@/utils/businessTime";
-import { nextUpcomingArrival } from "./reservationFormHelpers";
+import { upcomingArrivals } from "./reservationFormHelpers";
 import StaleWidgetBanner from "./shared/StaleWidgetBanner";
 import { loadReservationsToday } from "./overview/loadReservationsToday";
+
+type Arrival = Pick<
+  Reservation,
+  "id" | "reservation_time" | "status" | "customer_name" | "party_size"
+>;
+
+const MAX_ARRIVALS = 3;
 
 interface ReservationsTodayCardProps {
   businessId: number;
@@ -31,6 +39,8 @@ interface ReservationsTodayCardProps {
   businessTimezone?: string | null;
   /** Bump to force a refetch (wired to the overview's refresh button). */
   refreshKey?: number;
+  /** Lists who comes next, for the person at the door. */
+  showArrivals?: boolean;
   /** Navigate to the Reservations tab. */
   onNavigate: () => void;
 }
@@ -49,6 +59,7 @@ export default function ReservationsTodayCard({
   businessId,
   businessTimezone,
   refreshKey = 0,
+  showArrivals = false,
   onNavigate,
 }: ReservationsTodayCardProps) {
   const { locale } = useSimpleLocale();
@@ -67,7 +78,7 @@ export default function ReservationsTodayCard({
 
   const [todayCount, setTodayCount] = useState<number | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
-  const [nextArrival, setNextArrival] = useState<Date | null>(null);
+  const [arrivals, setArrivals] = useState<Arrival[]>([]);
   // L9-2 UX: distinguish "failed" from "zero reservations" — never fabricate 0.
   const [loadError, setLoadError] = useState(false);
   const [retryToken, setRetryToken] = useState(0);
@@ -104,16 +115,14 @@ export default function ReservationsTodayCard({
         setLoadError(true);
         setTodayCount(null);
         setPendingCount(0);
-        setNextArrival(null);
+        setArrivals([]);
         return;
       }
       setTodayCount(result.todayCount);
       setPendingCount(result.pendingCount);
-      const next = nextUpcomingArrival(
-        (result.upcoming as Parameters<typeof nextUpcomingArrival>[0]) ?? [],
-        new Date(),
+      setArrivals(
+        upcomingArrivals((result.upcoming as Arrival[]) ?? [], new Date()),
       );
-      setNextArrival(next ? new Date(next.reservation_time) : null);
       setLoadError(false);
     });
 
@@ -133,25 +142,29 @@ export default function ReservationsTodayCard({
 
   // Still loading — render nothing rather than a skeleton flash.
   if (todayCount === null) return null;
-  const nextArrivalLabel = (() => {
-    if (!nextArrival) return t("noneUpcoming");
+  const arrivalWhen = (at: Date) => {
     const time = formatBusinessTime(
-      nextArrival,
+      at,
       locale,
       businessTimezone ?? null,
       TIME_SHORT,
     );
-    if (isBusinessLocalToday(nextArrival, businessTimezone ?? null)) {
-      return t("nextAt", { time });
+    if (isBusinessLocalToday(at, businessTimezone ?? null)) {
+      return { time };
     }
     // L8-2: named DATE_MONTH_DAY — never ad-hoc { month, day } at the call site.
     const date = formatBusinessDateTime(
-      nextArrival,
+      at,
       locale,
       businessTimezone ?? null,
       DATE_MONTH_DAY,
     );
-    return t("nextOn", { date, time });
+    return { date, time };
+  };
+  const nextArrivalLabel = (() => {
+    if (arrivals.length === 0) return t("noneUpcoming");
+    const { date, time } = arrivalWhen(new Date(arrivals[0].reservation_time));
+    return date ? t("nextOn", { date, time }) : t("nextAt", { time });
   })();
 
   return (
@@ -178,7 +191,30 @@ export default function ReservationsTodayCard({
               </span>
             ) : null}
           </p>
-          <p className="mt-0.5 text-body-sm text-ink-500">{nextArrivalLabel}</p>
+          {showArrivals && arrivals.length > 0 ? (
+            <ul className="mt-1 space-y-0.5 text-body-sm text-ink-700">
+              {arrivals.slice(0, MAX_ARRIVALS).map((arrival) => {
+                const { date, time } = arrivalWhen(
+                  new Date(arrival.reservation_time),
+                );
+                return (
+                  <li key={arrival.id} className="break-words">
+                    <span className="font-semibold tabular-nums">
+                      {date ? `${date}, ${time}` : time}
+                    </span>{" "}
+                    {arrival.customer_name} ·{" "}
+                    {t(countKey("party", arrival.party_size), {
+                      count: arrival.party_size,
+                    })}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="mt-0.5 text-body-sm text-ink-500">
+              {nextArrivalLabel}
+            </p>
+          )}
         </div>
       </CardBody>
     </Card>

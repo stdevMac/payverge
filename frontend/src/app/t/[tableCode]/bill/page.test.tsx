@@ -211,6 +211,7 @@ const { SplittingAPI } = require("../../../../api/splitting");
 describe("GuestBillPage", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    localStorage.clear();
     window.history.replaceState(
       {},
       "",
@@ -480,7 +481,9 @@ describe("GuestBillPage", () => {
     (getBillByNumber as jest.Mock).mockRejectedValue(new Error("offline"));
 
     render(<GuestBillPage />);
-    fireEvent.click(await screen.findByText("confirm full bill"));
+    // The page swaps its view once loading ends: press the button that stays.
+    await screen.findByTestId("bill-load-failed");
+    fireEvent.click(screen.getByText("confirm full bill"));
 
     await waitFor(() => expect(success).toHaveBeenCalledTimes(1));
     expect(success.mock.calls[0][0]).toContain("payment.paymentSuccess");
@@ -493,6 +496,7 @@ describe("GuestBillPage", () => {
 describe("GuestBillPage transient table load", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    localStorage.clear();
     window.history.replaceState({}, "", "/t/T1/bill");
     (getBusinessByTableCode as jest.Mock).mockResolvedValue({
       business: { id: 42, name: "Cafe" },
@@ -586,6 +590,7 @@ describe("GuestBillPage transient table load", () => {
 describe("GuestBillPage 429 cooldown (REV-4)", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    localStorage.clear();
     window.history.replaceState({}, "", "/t/T1/bill");
     (getBusinessByTableCode as jest.Mock).mockResolvedValue({
       business: {

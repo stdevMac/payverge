@@ -177,7 +177,9 @@ raw rows.
   public storage host are dropped from the prompt projection.
 - **Prices are the menu's own.** Menu item prices are `float64` values in
   the menu JSON, not the `int64` cents used by bills. See
-  [architecture/money-flow.md](../architecture/money-flow.md).
+  [architecture/money-flow.md](../architecture/money-flow.md). The server
+  writes amounts in the guest's language and the venue's currency, like the
+  menu beside the chat (`waiterMoneyLabel`).
 
 The bill context is also computed on the server, from the table's open bill
 (`buildServerBillContext`). A client-supplied `bill_context` is accepted for

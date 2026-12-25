@@ -15,7 +15,8 @@ type TranslateFn = (
 
 /** Backend error-message patterns → guest translation keys. A group is {name}. */
 const BACKEND_ERROR_KEYS: Array<[RegExp, string]> = [
-  // First: the dish name in it may contain any word matched below.
+  // First: the dish name in these may contain any word matched below.
+  [/^'.+' must be chosen for '(.+)'/i, "menu.orderErrorOptionRequired"],
   [
     /^(?:menu item|bundle) .*(?:unavailable|not found)/i,
     "menu.orderErrorItemUnavailableGeneric",

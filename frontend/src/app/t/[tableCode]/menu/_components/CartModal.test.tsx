@@ -383,8 +383,13 @@ describe("CartModal", () => {
     );
     placeOrder = screen.getByRole("button", { name: /^menu\.placeOrder/ });
     expect(placeOrder).toBeEnabled();
+    // The tap that opened the cart may land once more, now on this button.
+    fireEvent.click(placeOrder);
+    expect(onSubmitOrder).not.toHaveBeenCalled();
+    const now = jest.spyOn(Date, "now").mockReturnValue(Date.now() + 600);
     fireEvent.click(placeOrder);
     expect(onSubmitOrder).toHaveBeenCalledTimes(1);
+    now.mockRestore();
   });
 
   it("visibly explains and blocks an authoritative orderability rejection", () => {
@@ -434,7 +439,7 @@ describe("CartModal", () => {
     expect(onSubmitOrder).not.toHaveBeenCalled();
   });
 
-  it("does not render 0 tax/service while the quote is pending (#509)", () => {
+  it("shows no zero tax or service row, only a pending total (#509)", () => {
     render(
       <CartModal
         isOpen
@@ -469,12 +474,12 @@ describe("CartModal", () => {
       />,
     );
 
-    expect(screen.getByText("common.tax")).toBeInTheDocument();
-    expect(screen.getByText("common.serviceFee")).toBeInTheDocument();
+    expect(screen.queryByText("common.tax")).not.toBeInTheDocument();
+    expect(screen.queryByText("common.serviceFee")).not.toBeInTheDocument();
     expect(screen.queryByText("0")).not.toBeInTheDocument();
     expect(
       screen.getAllByTestId("quote-pending-amount").length,
-    ).toBeGreaterThanOrEqual(2);
+    ).toBeGreaterThanOrEqual(1);
     expect(
       screen.getByRole("button", { name: /menu\.placeOrder/ }),
     ).toBeDisabled();

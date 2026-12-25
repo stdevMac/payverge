@@ -11,7 +11,8 @@ import {
   Divider,
 } from "@nextui-org/react";
 import { AccessibleInput } from "@/components/ui/AccessibleInput";
-import { KeyRound, Mail, User, Loader2, Wallet, X } from "lucide-react";
+import { flushSync } from "react-dom";
+import { Check, KeyRound, Mail, User, Loader2, Wallet, X } from "lucide-react";
 import { authAPI } from "@/api/auth";
 import { apiErrorDetail, getApiErrorData, getLocalizedApiError } from "@/utils/apiError";
 import { isPasswordTooLong, isValidEmail } from "@/lib/fieldValidation";
@@ -52,6 +53,8 @@ interface AuthModalProps {
   revealInvite?: boolean;
   /** Shown until the first attempt, e.g. why a Google sign-in came back. */
   initialError?: string;
+  /** Show the form as part of the page, for a page that is only for signing in. */
+  inline?: boolean;
 }
 
 type FieldErrors = Partial<Record<"name" | "email" | "password", string>>;
@@ -86,7 +89,7 @@ function walletErrorKey(err: unknown): string | null {
   return null;
 }
 
-// params.reason of a refused invite code (backend respondInviteRefused).
+// params.reason of a refused invite code (backend RespondSignUpRefused).
 const INVITE_REASON_KEYS: Record<string, string> = {
   invite_required: "inviteErrors.required",
   invite_expired: "inviteErrors.expired",
@@ -113,10 +116,10 @@ function navigateToVerification(
   router.push(url);
 }
 
-export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, redirectUrl, initialEmail, initialError, revealInvite = false }: AuthModalProps) {
+export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, redirectUrl, initialEmail, initialError, revealInvite = false, inline = false }: AuthModalProps) {
   // The banner sits outside the dialog, so tapping it would close the dialog
   // and lose what was typed.
-  useSuppressCookieBanner(isOpen);
+  useSuppressCookieBanner(isOpen && !inline);
   // Open-redirect hygiene (#296): never navigate/persist absolute or
   // protocol-relative redirectUrl values from callers or query params.
   const safeRedirectUrl =
@@ -185,6 +188,9 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
   const [name, setName] = useState("");
   const [inviteCode, setInviteCode] = useState("");
   const [inviteError, setInviteError] = useState("");
+  // The code came by link, so there is nothing to type: say so instead of
+  // showing the field, until the person or a refusal asks for it.
+  const [inviteFromLink, setInviteFromLink] = useState(false);
   const inviteOnly = registrationMode === "invite";
   const signupFormAvailable =
     !inviteOnly || inviteRevealed || inviteCode.trim() !== "";
@@ -223,9 +229,10 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
       setNeedsVerification(false);
       if (revealInvite) setInviteRevealed(true);
       const params = new URLSearchParams(window.location.search);
-      const linkedInvite = params.get("invite_code") ?? "";
+      const linkedInvite = params.get("invite_code")?.trim() ?? "";
       if (linkedInvite) {
         setInviteCode(linkedInvite);
+        setInviteFromLink(true);
         // Emptying the field to correct the code must not take the form away.
         setInviteRevealed(true);
       }
@@ -251,6 +258,7 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
     if (!key) return false;
     if (activeTab === "signup" && showInviteField) {
       inviteErrorFromServer.current = true;
+      setInviteFromLink(false);
       setInviteError(t(key));
     }
     else setError(t(key));
@@ -551,28 +559,12 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
       ? t("closeSignUpDialog")
       : t("closeStaffDialog");
 
-  return (
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      size="md"
-      placement="center"
-      // The body scrolls, so title, close button and language link stay in
-      // reach on a short screen.
-      scrollBehavior="inside"
-      aria-label={closeLabel}
-      classNames={{
-        backdrop: "bg-black/50 backdrop-blur-sm",
-        base: "my-2 max-h-[calc(100%-1rem)] border border-gray-200 bg-white sm:my-2",
-        header: "border-b border-gray-200",
-        body: "py-6",
-      }}
-      // NextUI replaces the class and label of a `closeButton` element.
-      hideCloseButton
-    >
-      <ModalContent>
-        {() => (
+  // Part of a page there is nothing to close and no dialog to be labelled.
+  const Header = inline ? "div" : ModalHeader;
+  const Body = inline ? "div" : ModalBody;
+  const content = (
           <>
+            {inline ? null : (
             <button
               type="button"
               onClick={onClose}
@@ -581,7 +573,8 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
             >
               <X className="h-5 w-5" aria-hidden="true" />
             </button>
-            <ModalHeader className="flex flex-col gap-1">
+            )}
+            <Header className={`flex flex-col gap-1 ${inline ? "pb-4" : ""}`}>
               <h2 className="pr-8 text-xl tracking-wide text-gray-900">
                 {activeTab === "signin" ? t("welcomeBack")
                  : showSignupClosedNotice ? t("registrationClosedTitle")
@@ -592,7 +585,8 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
               <div className="flex flex-wrap items-center justify-between gap-x-3">
                 <p className="text-sm text-gray-700">
                   {activeTab === "signin"
-                    ? t("signInSubtitle")
+                    ? // The page around an inline form already says it.
+                      inline ? "" : t("signInSubtitle")
                     : showSignupClosedNotice || showInviteOnlyNotice
                     ? ""
                     : activeTab === "signup"
@@ -601,8 +595,8 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
                 </p>
                 <LanguageLink className="-ml-2 sm:ml-0" />
               </div>
-            </ModalHeader>
-            <ModalBody>
+            </Header>
+            <Body className={inline ? "flex flex-col gap-3" : undefined}>
               {activeTab === "signin" && isPublicDemo(instance) ? (
                 <DemoLoginButtons
                   onOwnerSignedIn={handleDemoOwnerSignedIn}
@@ -726,7 +720,26 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
                       }}
                       required
                     />
-                    {showInviteField && (
+                    {showInviteField && inviteFromLink && (
+                      <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 pl-4 pr-1 text-sm text-emerald-900">
+                        <span className="flex items-center gap-2 font-medium">
+                          <Check className="h-4 w-4" aria-hidden="true" />
+                          {t("inviteAccepted")}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={t("inviteChangeAria")}
+                          onClick={() => {
+                            flushSync(() => setInviteFromLink(false));
+                            inviteRef.current?.focus();
+                          }}
+                          className="inline-flex min-h-11 items-center rounded-md px-3 font-medium underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                        >
+                          {t("inviteChange")}
+                        </button>
+                      </div>
+                    )}
+                    {showInviteField && !inviteFromLink && (
                       <AccessibleInput
                         type="text"
                         label={t("inviteCode")}
@@ -900,9 +913,42 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
               )}
                 </>
               )}
-            </ModalBody>
+            </Body>
           </>
-        )}
+  );
+
+  if (inline) {
+    return (
+      <section
+        aria-label={activeTab === "signup" ? t("signUp") : t("signIn")}
+        className="w-full rounded-2xl border border-warm-200 bg-white p-5 text-left shadow-sm sm:p-6"
+      >
+        {content}
+      </section>
+    );
+  }
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="md"
+      placement="center"
+      // The body scrolls, so title, close button and language link stay in
+      // reach on a short screen.
+      scrollBehavior="inside"
+      aria-label={closeLabel}
+      classNames={{
+        backdrop: "bg-black/50 backdrop-blur-sm",
+        base: "my-2 max-h-[calc(100%-1rem)] border border-gray-200 bg-white sm:my-2",
+        header: "border-b border-gray-200",
+        body: "py-6",
+      }}
+      // NextUI replaces the class and label of a `closeButton` element.
+      hideCloseButton
+    >
+      <ModalContent>
+        {() => content}
       </ModalContent>
     </Modal>
   );

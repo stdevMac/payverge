@@ -124,3 +124,32 @@ describe("PublicMenuDisplay — cart panel without fulfillment context", () => {
     expect(screen.queryByTestId("cart-panel")).toBeNull();
   });
 });
+
+describe("PublicMenuDisplay required options", () => {
+  it("adds the dish only after its required option is chosen", () => {
+    const category = baseProps.categories[0];
+    const steak = {
+      ...category.items[0],
+      options: [
+        { id: "o1", name: "Cooking point", price_change: 0, is_required: true },
+      ],
+    };
+    render(
+      <PublicMenuDisplay
+        {...(baseProps as any)}
+        categories={[{ ...category, items: [steak] }]}
+        isOpen
+        deliveryAvailable
+        fulfillmentContext={fakeContext}
+      />,
+    );
+    fireEvent.click(screen.getByText("Steak"));
+    fireEvent.click(screen.getByTestId("add-to-cart-btn"));
+    expect(screen.getByRole("alert")).toHaveTextContent("menu.chooseRequired");
+    expect(screen.queryByTestId("open-cart-btn")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Cooking point/ }));
+    fireEvent.click(screen.getByTestId("add-to-cart-btn"));
+    expect(screen.getByTestId("open-cart-btn")).toBeInTheDocument();
+  });
+});

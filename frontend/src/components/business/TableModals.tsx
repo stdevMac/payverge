@@ -18,6 +18,7 @@ import {
 // binding tag, so the input must not carry its own literal.
 import { MAX_TABLE_SEATS, TABLE_NAME_MAX_LENGTH } from "./tableNameLimits";
 import { btnPrimaryNextUI } from "@/components/ui/buttonStyles";
+import { useBackToClose } from "./modals/useBackToClose";
 import DuplicateNameHint from "./tables/DuplicateNameHint";
 import NumberStepper from "./tables/NumberStepper";
 
@@ -68,6 +69,10 @@ export default function TableModals({
     const result = getTranslation(fullKey, currentLocale, params);
     return Array.isArray(result) ? result[0] || key : (result as string);
   };
+
+  useBackToClose(isCreateOpen, () => {
+    if (!isCreating) onCreateOpenChange();
+  });
 
   const nameRef = React.useRef<HTMLInputElement>(null);
   const [nameMissing, setNameMissing] = React.useState(false);

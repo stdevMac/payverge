@@ -11,6 +11,7 @@ import {
   Truck,
 } from "lucide-react";
 import { useToast } from "@/contexts/ToastContext";
+import { getApiErrorCode } from "@/utils/apiError";
 import { useAuth } from "@/providers/HybridAuthProvider";
 import {
   deliveryApi,
@@ -600,7 +601,13 @@ export default function DispatchConsole({
         }
         return true;
       }
-      showError(tString(fallbackKey));
+      showError(
+        tString(
+          getApiErrorCode(err) === "manager_required"
+            ? "dispatch.toasts.managerNeeded"
+            : fallbackKey,
+        ),
+      );
       return false;
     },
     [showError, tString],

@@ -31,7 +31,7 @@ import {
 } from "@/api/menuEngineering";
 import type { Dollars } from "@/types/money";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
-import { intlLocaleFor } from "@/utils/intlLocale";
+import { intlLocaleFor, moneyLocale } from "@/utils/intlLocale";
 import { useDisclosure } from "@nextui-org/react";
 import { BarChart3, Package, Tag, Utensils } from "lucide-react";
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
@@ -49,6 +49,8 @@ import EditCategoryModal from "../modals/EditCategoryModal";
 import AddItemModal from "../modals/AddItemModal";
 import EditItemModal from "../modals/EditItemModal";
 import ConfirmationModal from "../modals/ConfirmationModal";
+import { useBackToClose } from "../modals/useBackToClose";
+import { countKey } from "@/i18n/countForm";
 import { MenuItemOption } from '../../../api/business';
 import { InventoryMenuItemStatus, inventoryApi } from "@/api/inventory";
 import { asDollars } from "@/types/money";
@@ -302,7 +304,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     const { locale } = useSimpleLocale();
     const meFormatMoney = useCallback(
         (value: Dollars, currency: string) =>
-            new Intl.NumberFormat(intlLocaleFor(locale), { style: "currency", currency }).format(value as number),
+            new Intl.NumberFormat(moneyLocale(intlLocaleFor(locale), currency), { style: "currency", currency }).format(value as number),
         [locale],
     );
 
@@ -451,7 +453,9 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         isOpen: isConfirmOpen,
         onOpen: onConfirmOpen,
         onOpenChange: onConfirmOpenChange,
+        onClose: onConfirmClose,
     } = useDisclosure();
+    useBackToClose(isConfirmOpen, onConfirmClose);
     const [confirmAction, setConfirmAction] = useState<() => Promise<void> | void>(() => { });
     const [confirmTitle, setConfirmTitle] = useState("");
     const [confirmDescription, setConfirmDescription] = useState("");
@@ -605,7 +609,9 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [openFirstDish, menu]);
 
-    const onEditItemClick = (categoryIndex: number, itemIndex: number) => {
+    // "Add photo" on a card opens the dialog where the photo is added.
+    const [editAtPhotos, setEditAtPhotos] = useState(false);
+    const onEditItemClick = (categoryIndex: number, itemIndex: number, atPhotos = false) => {
         if (guardTranslatedEdit()) return;
         const item = menu[categoryIndex]?.items?.[itemIndex];
         if (!item) return;
@@ -613,6 +619,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         setSelectedCategoryIndex(categoryIndex);
         setSelectedItemIndex(itemIndex);
         populateItemForm(item);
+        setEditAtPhotos(atPhotos);
         onEditItemOpen();
     };
 
@@ -1101,7 +1108,16 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                             handleDeleteCategory={(index) => {
                                 if (guardTranslatedEdit()) return;
                                 setConfirmTitle(tString("categories.deleteCategory"));
-                                setConfirmDescription(tString("categories.confirmDelete"));
+                                const category = menu[index];
+                                const dishes = category?.items?.length ?? 0;
+                                setConfirmDescription(
+                                    tString(
+                                        dishes === 0
+                                            ? "categories.confirmDeleteEmpty"
+                                            : countKey("categories.confirmDelete", dishes),
+                                        { name: category?.name ?? "", count: dishes },
+                                    ),
+                                );
                                 setConfirmAction(() => () => handleDeleteCategory(index));
                                 onConfirmOpen();
                             }}
@@ -1109,7 +1125,11 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                             handleDeleteItem={(catIndex, itemIndex) => {
                                 if (guardTranslatedEdit()) return;
                                 setConfirmTitle(tString("items.deleteItem"));
-                                setConfirmDescription(tString("items.confirmDelete") || "Are you sure you want to delete this item?");
+                                setConfirmDescription(
+                                    tString("items.confirmDelete", {
+                                        name: menu[catIndex]?.items?.[itemIndex]?.name ?? "",
+                                    }),
+                                );
                                 setConfirmAction(() => () => handleDeleteItem(catIndex, itemIndex));
                                 onConfirmOpen();
                             }}
@@ -1314,6 +1334,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
 
             <EditItemModal
                 isOpen={isEditItemOpen}
+                openAtPhotos={editAtPhotos}
                 onOpenChange={onEditItemClose}
                 selectedCategoryIndex={selectedCategoryIndex}
                 menu={menu}

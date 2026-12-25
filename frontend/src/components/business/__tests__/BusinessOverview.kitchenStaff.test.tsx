@@ -208,6 +208,8 @@ describe("BusinessOverview — kitchen staff without the analytics summary", () 
     expect(
       within(strip).queryByText("businessDashboard.overview.todayOrders"),
     ).not.toBeInTheDocument();
+    // The kitchen board does this job; a cook's Bills tab is view-only.
+    expect(screen.queryByText(/kitchen\.orderStatus/)).toBeNull();
     // Nothing measures the kitchen, so no tile may claim that it is ready.
     expect(strip).not.toHaveTextContent(/kitchen\.stats/);
   });

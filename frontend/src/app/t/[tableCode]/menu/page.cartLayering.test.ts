@@ -47,7 +47,13 @@ describe("guest menu cart pointer layering", () => {
       /\bz-/,
     );
     // The page ends above the bar, so its last control can be reached.
-    expect(waiterCall).toMatch(/env\(safe-area-inset-bottom\)\+5rem\)\]/);
+    expect(waiterCall).toContain("MENU_END_PADDING[Number(showCartBar)]");
+    const endPadding = menuSource.slice(
+      menuSource.indexOf("const MENU_END_PADDING"),
+    );
+    expect(
+      endPadding.slice(0, endPadding.indexOf("] as const")).match(/\+\d+rem\)\]/g),
+    ).toHaveLength(6);
     expect(callWaiterSource).toMatch(
       /className="pointer-events-auto group relative z-10/,
     );
@@ -73,9 +79,9 @@ describe("guest menu cart pointer layering", () => {
     expect(menuSource).toMatch(
       /pb-\[calc\(var\(--guest-nav-height,5\.5rem\)\+var\(--cookie-banner-height,0px\)\+env\(safe-area-inset-bottom\)/,
     );
-    // The cart bar (with its quote alert) joins the dock via the same token
+    // The orders and the cart bar join the dock via the same token
     expect(menuSource).toMatch(
-      /data-testid="guest-cart-bar"\s+className="fixed inset-x-0 bottom-0[^"]*pb-\[calc\(var\(--guest-nav-height,5\.5rem\)\+var\(--cookie-banner-height,0px\)\+env\(safe-area-inset-bottom\)\)\]/,
+      /\? "fixed inset-x-0 bottom-0[^"]*pb-\[calc\(var\(--guest-nav-height,5\.5rem\)\+var\(--cookie-banner-height,0px\)\+env\(safe-area-inset-bottom\)\)\]/,
     );
     // No legacy magic 9rem/12rem dock pads on these shells
     expect(landingSource).not.toMatch(

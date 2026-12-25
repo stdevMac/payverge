@@ -20,6 +20,10 @@ import {
   resolveGuestInitialLanguage,
 } from "../../i18n/localeRegistry";
 import { safeLocalStorage } from "@/lib/safeStorage";
+import {
+  afterBackToClose,
+  useBackToClose,
+} from "@/components/business/modals/useBackToClose";
 
 interface SimpleLanguageSelectorProps {
   tableCode: string;
@@ -47,6 +51,8 @@ export function SimpleLanguageSelector({
   >([]);
   const [businessId, setBusinessId] = useState<number | null>(null);
   const [showModal, setShowModal] = useState(false);
+  // Back closes the list instead of leaving the page under it.
+  useBackToClose(showModal, () => setShowModal(false));
   const [loading, setLoading] = useState(true);
   // PG-5: GuestTranslationProvider.setLanguage is not useCallback-stable. If it
   // is in the effect deps, every diner pick re-runs loadLanguages, re-reads
@@ -168,15 +174,13 @@ export function SimpleLanguageSelector({
     // PG-5: keep URL in sync so sticky ?lang= cannot re-defeat the pick.
     // #401: preserve #menu / #bill hashes on the table route too.
     if (pathname) {
-      router.replace(
-        buildGuestLangHref(
-          pathname,
-          searchParams?.toString() ?? "",
-          languageCode,
-          typeof window !== "undefined" ? window.location.hash : "",
-        ),
-        { scroll: false },
+      const href = buildGuestLangHref(
+        pathname,
+        searchParams?.toString() ?? "",
+        languageCode,
+        typeof window !== "undefined" ? window.location.hash : "",
       );
+      afterBackToClose(() => router.replace(href, { scroll: false }));
     }
 
     setTimeout(() => {

@@ -246,6 +246,33 @@ func (s *Service) CreateInviteBatch(ctx context.Context, input CreateInviteBatch
 	return batch, code, nil
 }
 
+// CheckInvite reports whether code could admit someone now, without using it.
+// Sign-up asks before it looks the address up, so that a caller without a good
+// code cannot learn which addresses have an account. Only RegisterWithInvite
+// decides. Any other mode than invite needs no code and returns nil.
+func (s *Service) CheckInvite(ctx context.Context, code string) error {
+	if s.RegistrationMode() != config.RegistrationModeInvite {
+		return nil
+	}
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return ErrInviteRequired
+	}
+	var batch InviteBatch
+	err := s.db.WithContext(ctx).Select("id", "claimed_count", "cohort_cap").
+		Where("code_digest = ? AND active = ? AND expires_at > ?", digestCode(code), true, s.now().UTC()).Take(&batch).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrInviteExpired
+	}
+	if err != nil {
+		return err
+	}
+	if batch.ClaimedCount >= batch.CohortCap {
+		return ErrCohortFull
+	}
+	return nil
+}
+
 // RegisterWithInvite reserves one cohort slot and runs create inside the same
 // transaction. Any user/auth failure rolls back both the claim and cap counter.
 func (s *Service) RegisterWithInvite(ctx context.Context, email, code string, create func(*gorm.DB) error) error {

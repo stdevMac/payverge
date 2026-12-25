@@ -3,7 +3,7 @@ import { parseMenuList } from "./menuListParser";
 
 /** Null when the review stops the import and asks for the price. */
 function read(line: string, currency: string) {
-  const dishes = parseMenuList(line, "Menu").flatMap(({ items }) => items);
+  const dishes = parseMenuList(line, "Menu", currency).flatMap(({ items }) => items);
   expect(dishes).toHaveLength(1);
   return {
     name: dishes[0].name,
@@ -83,6 +83,22 @@ describe("prices as people write them", () => {
     ["ラーメン　９８０円", "JPY", "ラーメン", 980],
     ["ラーメン 1,200円（税込）", "JPY", "ラーメン （税込）", 1200],
     ["Ramen ¥1980", "JPY", "Ramen", 1980],
+    // Written with a sign or word of its own
+    ["Butter chicken Rs. 350/-", "INR", "Butter chicken", 350],
+    ["Butter chicken 350/-", "INR", "Butter chicken", 350],
+    ["Thali Rs 1,250/-", "INR", "Thali", 1250],
+    ["Adana 85 TL", "TRY", "Adana", 85],
+    ["Adana 85,50 TL", "TRY", "Adana", 85.5],
+    ["Борщ 350 руб.", "RUB", "Борщ", 350],
+    ["Борщ - 350 р.", "RUB", "Борщ", 350],
+    ["Phở bò 50.000đ", "VND", "Phở bò", 50000],
+    ["Phở bò 50.000 đ", "VND", "Phở bò", 50000],
+    ["Soda ($3)", "USD", "Soda", 3],
+    ["Café (€ 2,50)", "EUR", "Café", 2.5],
+    // Year-like amounts in currencies where a dish costs that much
+    ["Milanesa 1990", "ARS", "Milanesa", 1990],
+    ["Ramen 1980", "JPY", "Ramen", 1980],
+    ["Milanesa $ 2010", "MXN", "Milanesa", 2010],
   ])("reads %s in %s", (line, currency, name, price) => {
     expect(read(line, currency)).toEqual({ name, price });
   });
@@ -130,7 +146,15 @@ describe("prices as people write them", () => {
     ["Wine 1.2.3", "USD"],
     ["Milanesa 12k", "ARS"],
     ["Pizza desde 900", "ARS"],
+    ["Soda $2 ($3)", "USD"],
+    ["Milanesa 1990", "USD"],
+    // By weight, not by plate
+    ["Jamón 35 €/kg", "EUR"],
+    ["Jamón\t35 €/kg", "EUR"],
+    ["Ribeye $12/lb", "USD"],
+    ["Milanesa Rs. 350/- / 600/-", "INR"],
     // Numbers that are not prices
+    ["Nuggets (6)", "USD"],
     ["Agua 500 ml", "ARS"],
     ["Bife 300 GRS", "ARS"],
     ["Wings 6 PCS", "USD"],
@@ -140,6 +164,7 @@ describe("prices as people write them", () => {
     ["Malbec 2019", "USD"],
     ["Merlot 2010", "ARS"],
     ["Since 1985", "USD"],
+    ["Since 1985", "ARS"],
     ["Happy hour 18:00", "ARS"],
     ["Open 9:30", "USD"],
     ["Open 9:30-22:00", "USD"],
@@ -161,6 +186,18 @@ describe("prices as people write them", () => {
       ["Ramen", "1980"],
       ["Merlot 2010", ""],
     ]);
+    const [cafe] = parseMenuList("Café 1899\nTostado 1999\nVino Rutini 2019", "Menu");
+    expect(cafe.items.map(({ price }) => price)).toEqual(["1899", "1999", ""]);
+    // Next to small prices it is a year, whatever the currency.
+    const [cheap] = parseMenuList("Pan 45\nFernet 1999", "Menu", "ARS");
+    expect(cheap.items[1]).toMatchObject({ name: "Fernet 1999", price: "" });
+  });
+
+  it("asks when a scanned price is by weight", () => {
+    expect(parseExtractedPrice("35 €/kg", "EUR")).toBeNull();
+    expect(parseExtractedPrice("$ 12 / lb", "USD")).toBeNull();
+    expect(parseExtractedPrice("Rs. 350/-", "INR")).toBe(350);
+    expect(parseExtractedPrice("85 TL", "TRY")).toBe(85);
   });
 });
 

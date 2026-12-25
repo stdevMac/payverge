@@ -21,6 +21,10 @@ import { useCookieConsent } from "@/contexts/CookieConsentContext";
 // the scroll restoration browsers apply on reload.
 const COMPACT_SCROLL_THRESHOLD_PX = 24;
 
+/** Accept and Decline look the same and share one row on guest pages. */
+const SLIM_BUTTON_CLASS =
+  "h-auto min-h-11 min-w-0 flex-1 basis-0 whitespace-normal border-ink-950/40 px-2 py-1.5 font-medium leading-snug text-ink-900 md:min-h-9 md:flex-none md:basis-auto md:px-4";
+
 // Decline-by-default consent banner. Shown only when the visitor has not yet
 // made a choice (consent === null) AND after the client hydration read
 // (`ready`) so it never flashes onto the SSR HTML.
@@ -84,6 +88,9 @@ export function CookieConsent() {
   // until the visitor scrolls (see the effect below). Customize forces the
   // full copy back open.
   const expanded = !compact || customizing;
+  // Guests meet the banner on a phone at the table: one sentence, the policy
+  // link and two equal buttons, so the menu under it stays usable.
+  const slim = !expanded && isGuestChromePath(pathname);
 
   // #800 (part 2): reserving page-bottom space fixes bottom-of-page CTAs, but
   // the banner is 328px tall at 390x844 — 39% of the viewport — so mid-page
@@ -96,7 +103,7 @@ export function CookieConsent() {
   // scroll position still shows the full banner until the visitor moves.
   useEffect(() => {
     if (!bannerVisible) {
-      setCompact(false);
+      setCompact(startsCompact);
       return;
     }
     // #947 / #863: table home and storefront #menu often never scroll, so
@@ -238,14 +245,20 @@ export function CookieConsent() {
         /^\/t\//.test(pathname ?? "")
           ? "pointer-events-auto bg-warm-50"
           : "pointer-events-none"
-      } outline-none fixed inset-x-0 bottom-0 z-[10000] p-4 pb-[max(1.75rem,calc(env(safe-area-inset-bottom)+0.75rem))] md:p-0 md:pb-0`}
+      } outline-none fixed inset-x-0 bottom-0 z-[10000] ${
+        slim
+          ? "p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+          : "p-4 pb-[max(1.75rem,calc(env(safe-area-inset-bottom)+0.75rem))]"
+      } md:p-0 md:pb-0`}
     >
       {/* Phone: padded sheet with Accept and Decline side by side, which wrap
           when a language needs more room. Desktop: flush bottom bar — not a
           centered max-w-3xl card sitting on page or hero CTAs. */}
       <div
         data-testid="cookie-consent-card"
-        className={`pointer-events-auto mx-auto flex w-full flex-col rounded-2xl border border-ink-950/10 bg-white p-4 shadow-[0_10px_40px_rgba(28,25,23,0.18)] md:max-w-none md:flex-row md:items-center md:gap-6 md:rounded-none md:border-x-0 md:border-b-0 md:px-6 md:py-3 md:shadow-[0_-8px_24px_rgba(28,25,23,0.10)] ${
+        className={`pointer-events-auto mx-auto flex w-full flex-col rounded-2xl border border-ink-950/10 bg-white ${
+          slim ? "px-3 py-2" : "p-4"
+        } shadow-[0_10px_40px_rgba(28,25,23,0.18)] md:max-w-none md:flex-row md:items-center md:gap-6 md:rounded-none md:border-x-0 md:border-b-0 md:px-6 md:py-3 md:shadow-[0_-8px_24px_rgba(28,25,23,0.10)] ${
           customizing
             ? "max-h-[calc(100dvh-2rem)] md:max-h-[min(50dvh,28rem)] md:items-start"
             : ""
@@ -254,21 +267,23 @@ export function CookieConsent() {
         <div
           className={`min-w-0 flex-1 ${customizing ? "overflow-y-auto" : ""}`}
         >
-          <h2 className="font-serif text-base text-ink-950 md:text-sm">
-            {t("banner.title")}
-          </h2>
+          {!slim && (
+            <h2 className="font-serif text-base text-ink-950 md:text-sm">
+              {t("banner.title")}
+            </h2>
+          )}
           {/* Always rendered (#800). Compact shows one short sentence and
               tightens the policy link; expanded copy is unchanged.
               Customize re-opens the full description. */}
           <p
             data-testid="cookie-consent-description"
-            className="mt-1 text-xs leading-snug text-ink-700 md:text-sm md:leading-snug"
+            className={`${slim ? "" : "mt-1 "}text-xs leading-snug text-ink-700 md:text-sm md:leading-snug`}
           >
             {t(expanded ? "banner.description" : "banner.shortDescription")}
           </p>
           <div
             className={`${
-              expanded ? "mt-2" : "mt-1"
+              slim ? "" : expanded ? "mt-2" : "mt-1"
             } flex flex-wrap items-center gap-x-5`}
           >
             <Link
@@ -350,7 +365,9 @@ export function CookieConsent() {
 
         <div
           data-testid="cookie-consent-actions"
-          className="mt-1 flex w-full shrink-0 flex-wrap gap-2 md:mt-0 md:w-auto md:flex-nowrap md:items-center"
+          className={`flex w-full shrink-0 gap-2 ${
+            slim ? "" : "mt-1 flex-wrap"
+          } md:mt-0 md:w-auto md:flex-nowrap md:items-center`}
         >
           {customizing ? (
             <Button
@@ -367,6 +384,7 @@ export function CookieConsent() {
             </Button>
           ) : (
             <Button
+              variant={slim ? "bordered" : "solid"}
               radius="lg"
               size="sm"
               onPress={() => {
@@ -374,7 +392,11 @@ export function CookieConsent() {
                 accept();
                 restoreOpener();
               }}
-              className="h-auto min-h-11 flex-1 whitespace-normal bg-brand py-1.5 font-medium leading-snug text-white md:min-h-9 md:flex-none"
+              className={
+                slim
+                  ? SLIM_BUTTON_CLASS
+                  : "h-auto min-h-11 flex-1 whitespace-normal bg-brand py-1.5 font-medium leading-snug text-white md:min-h-9 md:flex-none"
+              }
             >
               {t("banner.acceptAll")}
             </Button>
@@ -388,7 +410,11 @@ export function CookieConsent() {
               decline();
               restoreOpener();
             }}
-            className="h-auto min-h-11 flex-1 whitespace-normal border-ink-950/15 py-1.5 font-medium leading-snug text-ink-800 md:min-h-9 md:flex-none"
+            className={
+              slim
+                ? SLIM_BUTTON_CLASS
+                : "h-auto min-h-11 flex-1 whitespace-normal border-ink-950/15 py-1.5 font-medium leading-snug text-ink-800 md:min-h-9 md:flex-none"
+            }
           >
             {t("banner.declineAll")}
           </Button>

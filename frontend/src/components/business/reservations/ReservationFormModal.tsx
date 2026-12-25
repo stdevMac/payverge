@@ -13,6 +13,7 @@ import type {
   CreateReservationRequest,
   ReservationTableOption,
 } from "@/api/reservations";
+import { useDiscardGuard } from "../modals/useDiscardGuard";
 import type { ReservationTimeEntryMode } from "./ReservationTimeField";
 import {
   ReservationFormFields,
@@ -31,6 +32,8 @@ export type ReservationFormModalProps = {
   mode: "create" | "edit";
   isOpen: boolean;
   onClose: () => void;
+  /** Something was typed since the dialog opened: closing asks first. */
+  isDirty: boolean;
   title: string;
   subtitle: string;
   cancelLabel: string;
@@ -62,6 +65,7 @@ export function ReservationFormModal({
   mode,
   isOpen,
   onClose,
+  isDirty,
   title,
   subtitle,
   cancelLabel,
@@ -90,23 +94,31 @@ export function ReservationFormModal({
     if (isOpen) setShowRequiredErrors(false);
   }, [isOpen]);
 
+  const { requestClose, prompt } = useDiscardGuard({
+    isOpen,
+    isDirty,
+    isSaving: isSubmitting,
+    onClose,
+  });
+
   const requiresOverride = Boolean(
     tableOptions.find((option) => option.id === formData.table_id)
       ?.requires_occupancy_override && !occupancyOverrideAcknowledged,
   );
 
   return (
+    <>
     <Modal
       scrollBehavior="inside"
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={requestClose}
       size="3xl"
       classNames={reservationModalClassNames}
       data-testid={`reservation-form-modal-${mode}`}
       disableAnimation
     >
       <ModalContent>
-        {(close) => (
+        {() => (
           <>
             <ModalHeader className="flex flex-col gap-1 pb-4">
               <h3 className="text-xl font-semibold text-ink-950">{title}</h3>
@@ -137,7 +149,7 @@ export function ReservationFormModal({
               <Button
                 variant="light"
                 className="text-ink-700 hover:bg-warm-100 hover:text-ink-950"
-                onPress={close}
+                onPress={requestClose}
               >
                 {cancelLabel}
               </Button>
@@ -157,5 +169,7 @@ export function ReservationFormModal({
         )}
       </ModalContent>
     </Modal>
+    {prompt}
+    </>
   );
 }

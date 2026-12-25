@@ -36,7 +36,7 @@ describe("CookieConsent reserves bottom space for page CTAs (#800)", () => {
       </CookieConsentProvider>,
     );
 
-    await screen.findByText(/We value your privacy/i);
+    await screen.findByText(/We use essential cookies/i);
     expect(document.documentElement.dataset.cookieBanner).toBe("1");
     expect(
       document.documentElement.style.getPropertyValue(

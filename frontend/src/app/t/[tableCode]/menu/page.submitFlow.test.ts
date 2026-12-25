@@ -64,13 +64,17 @@ describe("guest menu submit flow (G-1/G-2/G-3)", () => {
     expect(source).toContain("window.clearTimeout(handle)");
   });
 
-  it("keeps OrderSuccessModal mounted on the loading skeleton (issue 76)", () => {
-    const loadingReturn = source.slice(
-      source.indexOf("if (shouldShowMenuLoadingGate("),
-      source.indexOf("if (!tableData) {"),
+  it("answers a sent order in the strip, without a window over the menu", () => {
+    const submit = source.slice(
+      source.indexOf("const submitCartAsOrder = useCallback("),
+      source.indexOf("const persistFiscalIdentityToBill"),
     );
-    expect(loadingReturn).toContain("OrderSuccessModal");
-    expect(loadingReturn).toContain("isOpen={showOrderSuccess}");
+    // Only after the server confirmed the order.
+    expect(submit.indexOf("showSentOrder(")).toBeGreaterThan(
+      submit.indexOf("await createGuestOrder("),
+    );
+    expect(source).toContain("<GuestOrderStrip");
+    expect(source).not.toContain("OrderSuccessModal");
   });
 
   it("retires a cross-table idempotency key so the next retry can proceed", () => {

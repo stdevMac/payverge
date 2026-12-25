@@ -410,7 +410,7 @@ describe("TableRow", () => {
     );
     expect((await click())[1].style).toMatchObject({
       logoUrl: "/own.png",
-      showTableName: false,
+      showTableName: true,
     });
   });
 });

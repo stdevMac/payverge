@@ -1026,6 +1026,9 @@ func (s *Service) CreateServiceCallAlert(ctx context.Context, businessID uint, t
 			// locales cannot tell WHICH table raised its hand.
 			"table_name": tableName,
 			"reason":     reason,
+			// When staff were told. The guest page shows it, also after a reload;
+			// last_event_at moves when staff claim the call.
+			"asked_at": time.Now().UTC().Format(time.RFC3339),
 		},
 	})
 	return err
@@ -1057,16 +1060,33 @@ func (s *Service) ResolveAITakeoverAlert(ctx context.Context, businessID uint, c
 		database.OperationalAlertResourceTypeAIConversation, uint(conversationID), actor, "claimed")
 }
 
-// GetServiceCallStatus returns the guest-facing state, the last enum reason
-// (water/order/check, empty when unknown), and when the call last resolved
-// (for the guest-side cooldown). Narrow projection: status + reason metadata
+// ServiceCall is the guest-facing state of a table's newest service call.
+type ServiceCall struct {
+	Status ServiceCallStatus
+	// Reason is water, order or check, empty when unknown.
+	Reason string
+	// AskedAt is when staff were told, nil for calls from before it was kept.
+	AskedAt *time.Time
+	// ResolvedAt starts the guest-side cooldown. It is nil when a payment ended
+	// the call: nobody has come over, so the guest may call at once.
+	ResolvedAt *time.Time
+}
+
+// GetServiceCallStatus is GetServiceCall without the time of asking.
+func (s *Service) GetServiceCallStatus(ctx context.Context, businessID uint, tableID uint) (ServiceCallStatus, string, *time.Time, error) {
+	call, err := s.GetServiceCall(ctx, businessID, tableID)
+	return call.Status, call.Reason, call.ResolvedAt, err
+}
+
+// GetServiceCall returns the state of the table's service call. Narrow projection: status + reason metadata
 // + last_event_at (seating SLA). Newest row for the table. Unassigned water/
 // order older than ServiceCallTTL project as none. Stale check-please stays
 // only when the table still has a same-seating unpaid bill; empty checks
 // and a newer bill do not inherit yesterday's "check please". Claimed calls
 // stay live. The bills EXISTS runs only on the stale-check branch so the
 // common poll stays one operational_alerts LIMIT 1.
-func (s *Service) GetServiceCallStatus(ctx context.Context, businessID uint, tableID uint) (ServiceCallStatus, string, *time.Time, error) {
+func (s *Service) GetServiceCall(ctx context.Context, businessID uint, tableID uint) (ServiceCall, error) {
+	none := ServiceCall{Status: ServiceCallStatusNone}
 	var row struct {
 		Status      database.OperationalAlertStatus
 		ResolvedAt  *time.Time
@@ -1083,12 +1103,12 @@ func (s *Service) GetServiceCallStatus(ctx context.Context, businessID uint, tab
 		Limit(1).
 		Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return ServiceCallStatusNone, "", nil, nil
+		return none, nil
 	}
 	if err != nil {
-		return ServiceCallStatusNone, "", nil, err
+		return none, err
 	}
-	reason := parseGuestServiceCallReason(row.Metadata)
+	reason, askedAt, paid := parseGuestServiceCall(row.Metadata)
 	// Past the seating SLA: guest chrome must not keep leftover water or
 	// an empty-table / inherited check-please. Returning none (not resolved)
 	// also skips the 2-minute post-handle cooldown for truly lapsed calls.
@@ -1096,34 +1116,43 @@ func (s *Service) GetServiceCallStatus(ctx context.Context, businessID uint, tab
 		if reason == "check" && s.hasSameSeatingActiveBill(ctx, businessID, tableID, row.LastEventAt) {
 			// unpaid seated check-please — fall through
 		} else {
-			return ServiceCallStatusNone, "", nil, nil
+			return none, nil
 		}
 	}
+	call := ServiceCall{Reason: reason, AskedAt: askedAt}
 	switch row.Status {
 	case database.OperationalAlertStatusOpen:
-		return ServiceCallStatusOpen, reason, nil, nil
+		call.Status = ServiceCallStatusOpen
 	case database.OperationalAlertStatusClaimed:
-		return ServiceCallStatusAcknowledged, reason, nil, nil
+		call.Status = ServiceCallStatusAcknowledged
 	default:
-		return ServiceCallStatusResolved, reason, row.ResolvedAt, nil
+		call.Status = ServiceCallStatusResolved
+		if !paid {
+			call.ResolvedAt = row.ResolvedAt
+		}
 	}
+	return call, nil
 }
 
-func parseGuestServiceCallReason(metadata database.JSONRawMessage) string {
-	if len(metadata) == 0 {
-		return ""
+// parseGuestServiceCall reads the reason, when it was asked, and whether paying
+// the bill ended the call.
+func parseGuestServiceCall(metadata database.JSONRawMessage) (reason string, askedAt *time.Time, paid bool) {
+	var payload struct {
+		Reason   string `json:"reason"`
+		AskedAt  string `json:"asked_at"`
+		ClosedBy string `json:"closed_by"`
 	}
-	var payload map[string]any
-	if err := json.Unmarshal(metadata, &payload); err != nil {
-		return ""
+	if len(metadata) == 0 || json.Unmarshal(metadata, &payload) != nil {
+		return "", nil, false
 	}
-	raw, _ := payload["reason"].(string)
-	switch raw {
+	if at, err := time.Parse(time.RFC3339, payload.AskedAt); err == nil {
+		askedAt = &at
+	}
+	switch payload.Reason {
 	case "water", "order", "check":
-		return raw
-	default:
-		return ""
+		reason = payload.Reason
 	}
+	return reason, askedAt, payload.ClosedBy == database.ServiceCallClosedByPayment
 }
 
 // actorHoldsClaim reports whether the alert's current claim belongs to the

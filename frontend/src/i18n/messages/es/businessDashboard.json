@@ -13,7 +13,7 @@
   "commandPalette": {
     "search": "Buscar",
     "title": "Menú de comandos",
-    "placeholder": "Buscar secciones, registros y acciones…",
+    "placeholder": "Busca o escribe qué quieres hacer…",
     "recent": "Recientes",
     "navigate": "Ir a",
     "actions": "Acciones",
@@ -39,7 +39,61 @@
     "openBill": "Abrir cuenta",
     "goToMenuItem": "Abrir en el menú",
     "goToTable": "Abrir en Mesas",
-    "goToStaff": "Abrir en Personal"
+    "goToStaff": "Abrir en Personal",
+    "tasks": {
+      "taxes": {
+        "label": "Impuestos y cargo por servicio",
+        "description": "Configuración, Pagos e Impuestos"
+      },
+      "openingHours": {
+        "label": "Horario de apertura",
+        "description": "El horario que ven los clientes y las fechas cerradas"
+      },
+      "languages": {
+        "label": "Idiomas y moneda",
+        "description": "Configuración, Monedas e Idiomas"
+      },
+      "refund": {
+        "label": "Reembolsar un pago",
+        "description": "Abre la cuenta pagada y elige el reembolso"
+      },
+      "closeDrawer": {
+        "label": "Cerrar la caja",
+        "description": "Cuenta el efectivo y cierra el día"
+      },
+      "invite": {
+        "label": "Invitar a alguien al equipo",
+        "description": "Meseros, cocina y encargados"
+      },
+      "removeStaff": {
+        "label": "Quitar a alguien del equipo",
+        "description": "Ya no podrá iniciar sesión"
+      },
+      "printOneCode": {
+        "label": "Imprimir el QR de una mesa",
+        "description": "Abre la mesa e imprime su código"
+      },
+      "hideTable": {
+        "label": "Desactivar una mesa",
+        "description": "Abre la mesa. Puedes volver a activarla"
+      },
+      "deleteDish": {
+        "label": "Eliminar un plato o una categoría",
+        "description": "Desde el menú"
+      },
+      "closeRestaurant": {
+        "label": "Cerrar este restaurante",
+        "description": "A quién pedírselo"
+      },
+      "password": {
+        "label": "Cambiar tu contraseña",
+        "description": "Tu cuenta, Privacidad"
+      },
+      "help": {
+        "label": "Pedir ayuda",
+        "description": "Contacta con soporte o lee la guía"
+      }
+    }
   },
   "moneyMoments": {
     "received": "Pago recibido",
@@ -54,6 +108,15 @@
     "methodMercadoPago": "Mercado Pago"
   },
   "cashRegisterDashboard": {
+    "toasts": {
+      "cashInRecorded": "Entrada de {amount} registrada",
+      "cashOutRecorded": "Salida de {amount} registrada"
+    },
+    "cashOutOverDrawer": {
+      "title": "Es más de lo que hay en la caja",
+      "description": "Es más que los {amount} que hay en la caja. ¿Registrarlo igual?",
+      "confirm": "Registrar"
+    },
     "title": "Caja",
     "subtitle": "Controla la caja activa, los movimientos manuales, el efectivo sin asignar y los cierres recientes.",
     "shell": {
@@ -125,8 +188,8 @@
     },
     "buttons": {
       "open": "Abrir",
-      "addCashIn": "Agregar ingreso",
-      "addCashOut": "Agregar retiro",
+      "addCashIn": "Poner efectivo",
+      "addCashOut": "Sacar efectivo",
       "submitClose": "Confirmar cierre",
       "cancel": "Cancelar",
       "previous": "Anterior",
@@ -395,6 +458,8 @@
       "tableClearedForPartySize": "La mesa seleccionada es demasiado pequeña para este tamaño de grupo. Elige otra mesa."
     },
     "todayCard": {
+      "party_one": "{count} persona",
+      "party_other": "{count} personas",
       "title": "Reservaciones de hoy",
       "pending": "pendientes de aprobación",
       "nextAt": "Próxima llegada a las {time}",
@@ -912,6 +977,8 @@
     "hintToday": "Hoy",
     "hintLast7d": "Últimos 7 días",
     "hintLive": "Ahora",
+    "freeTables": "Mesas libres",
+    "freeTablesOf": "{free} de {total}",
     "hintLiveSplit": "{tables} mesas · {delivery} delivery",
     "hintFloorRemaining": "Restante en cuentas abiertas",
     "hintRemainingOnFloor": "{amount} restante en cuentas abiertas",
@@ -1086,10 +1153,6 @@
         "viewMenu": {
           "title": "Ver Menú",
           "description": "Revisar elementos del menú e ingredientes para órdenes"
-        },
-        "orderStatus": {
-          "title": "Estado de Órdenes",
-          "description": "Rastrear progreso de órdenes y marcar elementos listos"
         }
       },
       "host": {
@@ -1212,7 +1275,8 @@
     },
     "additionalMetricsHide": "Ver menos",
     "thisWeek": "Esta semana",
-    "beforeFirstOrder": "Tus ventas aparecerán aquí después del primer pedido."
+    "beforeFirstOrder": "Tus ventas aparecerán aquí después del primer pedido.",
+    "orderingOff": "Los clientes no pueden pedir ahora."
   },
   "tabs": {
     "overview": "Resumen",
@@ -1239,7 +1303,7 @@
     "cashRegisterDesc": "Caja registradora y conciliación de efectivo",
     "staff": "Equipo",
     "staffDesc": "Personas, roles y comunicación",
-    "schedule": "Horario",
+    "schedule": "Turnos",
     "scheduleDesc": "Crea y publica los turnos semanales del equipo",
     "crm": "CRM",
     "crmDesc": "Lealtad y relación con clientes",
@@ -1310,6 +1374,12 @@
       "kitchenSound": "Sonido para órdenes de cocina",
       "volume": "Volumen de notificaciones"
     },
+    "orders": {
+      "ready": "Listo para servir: {place}",
+      "cancelled": "Pedido cancelado: {place}",
+      "again": "Pedir de nuevo",
+      "dismiss": "Cerrar"
+    },
     "sse": {
       "newOrderTitle": "Nueva Orden",
       "newOrderBody": "Orden #{number} recibida",
@@ -1375,12 +1445,12 @@
       "period": "Período",
       "vsPriorPeriod": "vs 7 días previos",
       "vsPrior": {
-        "today": "vs ayer",
+        "today": "vs ayer a esta hora",
         "yesterday": "vs día previo",
-        "week": "vs semana previa",
-        "month": "vs mes previo",
-        "quarter": "vs trimestre previo",
-        "year": "vs año previo"
+        "week": "vs la semana pasada a esta altura",
+        "month": "vs el mes pasado a esta altura",
+        "quarter": "vs el trimestre pasado a esta altura",
+        "year": "vs el año pasado a esta altura"
       },
       "periods": {
         "today": "Hoy",
@@ -1421,7 +1491,8 @@
         "digitalWallet": "Billetera Digital",
         "cross_chain": "Cross-chain",
         "wallet": "Billetera",
-        "other": "Otro"
+        "other": "Otro",
+        "plugin": "En línea"
       },
       "hourlyBreakdown": {
         "title": "Rendimiento por Horas",
@@ -2144,7 +2215,6 @@
         "categoryDescription": "Descripción de categoría",
         "categoryNamePlaceholder": "Ingresa nombre de categoría",
         "categoryDescriptionPlaceholder": "Ingresa descripción de categoría (opcional)",
-        "confirmDelete": "¿Eliminar esta categoría y todos sus platos?",
         "deleteSuccess": "Categoría eliminada exitosamente",
         "createSuccess": "Categoría creada exitosamente",
         "updateSuccess": "Categoría actualizada exitosamente",
@@ -2157,7 +2227,10 @@
         "itemPlural": "platos",
         "collapse": "Contraer",
         "expand": "Expandir",
-        "duplicateName": "Ya tienes una categoría con este nombre."
+        "duplicateName": "Ya tienes una categoría con este nombre.",
+        "confirmDeleteEmpty": "¿Eliminar {name}?",
+        "confirmDelete_one": "¿Eliminar {name} y su plato?",
+        "confirmDelete_other": "¿Eliminar {name} y sus {count} platos?"
       },
       "items": {
         "title": "Platos del menú",
@@ -2286,15 +2359,15 @@
         "optionPrice": "Precio de opción",
         "optionNamePlaceholder": "Ingresa nombre de opción",
         "optionUnfinished": "Completa este extra con nombre y precio, o vacía los dos campos.",
-        "optionPricePlaceholder": "Ingresa precio adicional",
+        "optionPricePlaceholder": "p. ej. 2",
         "currency": "Moneda",
         "imagesSection": "Imágenes",
-        "confirmDelete": "¿Eliminar este plato?",
+        "confirmDelete": "¿Eliminar {name}?",
         "deleteSuccess": "Plato eliminado exitosamente",
         "createSuccess": "Plato creado exitosamente",
         "updateSuccess": "Plato actualizado exitosamente",
         "noImage": "Sin imagen",
-        "noImageHint": "Haz clic para añadir foto",
+        "noImageHint": "Añadir foto",
         "itemCogs": "Costo de comida (por plato)",
         "itemCogsPlaceholder": "0,00",
         "itemCogsHint": "Costo opcional por plato cuando no hay receta en Inventario. Si hay receta, ese costo tiene prioridad.",
@@ -2831,6 +2904,7 @@
         "subtitle": "Propinas acreditadas a quien abrió la cuenta (dueño de la mesa). Quien cocina y solo cierra no recibe crédito. No hay tip pool / tip-out configurado: es una vista operativa, no nómina.",
         "unattributed": "Sin atribuir (sin servidor elegible)",
         "bills": "{count} cuentas",
+        "oneBill": "1 cuenta",
         "empty": "Sin propinas registradas en este período.",
         "error": "No se pudieron cargar las propinas.",
         "retry": "Reintentar",
@@ -2914,8 +2988,10 @@
         "allRoles": "Todos los Roles",
         "showing": "Mostrando",
         "staffMembers": "miembros del personal",
+        "staffMember": "miembro del personal",
         "and": "y",
         "pendingInvitations": "invitaciones pendientes",
+        "pendingInvitation": "invitación pendiente",
         "matching": "que coinciden con",
         "only": "solamente",
         "active": "Búsqueda activa"
@@ -2959,6 +3035,7 @@
         "expiryHint": "Los enlaces de invitación funcionan 7 días. Renueva uno para obtener otro.",
         "inviteAgain": "Invitar de nuevo",
         "tableAria": "Tabla de invitaciones pendientes",
+        "expiresOn": "Válida hasta el {date}",
         "noPending": "No hay invitaciones pendientes",
         "allAcceptedOrExpired": "Todas las invitaciones han sido aceptadas o han expirado",
         "noFound": "No se encontraron invitaciones",
@@ -3011,11 +3088,11 @@
       "roles": {
         "manager": {
           "label": "Gerente",
-          "description": "Lleva el día a día: menú, mesas, cuentas, horarios y chat del equipo. También la configuración, los impuestos y las apps de pago, pero no la nómina ni las billeteras de cobro."
+          "description": "Lleva el día a día: menú, mesas, cuentas, caja, horarios y chat del equipo. También la configuración, los impuestos y las apps de pago, pero no la nómina ni las billeteras de cobro."
         },
         "server": {
           "label": "Mesero",
-          "description": "Toma pedidos, maneja sus mesas y crea y cierra cuentas"
+          "description": "Toma pedidos, maneja sus mesas, crea y cierra cuentas y opera la caja"
         },
         "host": {
           "label": "Anfitrión",
@@ -3030,6 +3107,8 @@
         "title": "Gestionar Personal",
         "currentRole": "Nivel de Acceso Actual",
         "currentRoleHeader": "Nivel de Acceso Actual",
+        "moreOptions": "Más opciones",
+        "fewerOptions": "Menos opciones",
         "changeRole": {
           "title": "Cambiar Rol",
           "label": "Nuevo Rol",
@@ -3038,6 +3117,8 @@
           "reasonPlaceholder": "Ingresa la razón para cambiar el rol...",
           "button": "Actualizar Rol",
           "newRolePreview": "Nuevo Rol:",
+          "signOutNote": "Se cerrará la sesión de {name} y tendrá que entrar de nuevo.",
+          "signOutNoteLink": "Se cerrará la sesión de {name} y necesitará un enlace de acceso nuevo para volver.",
           "roles": {
             "kitchen": {
               "title": "Personal de Cocina",
@@ -3130,8 +3211,8 @@
         "roleDescriptions": {
           "kitchen": "Puede ver órdenes y marcar elementos como listos. Acceso limitado a operaciones de cocina.",
           "host": "Puede gestionar asignación de mesas y ver información básica. Acceso a operaciones de recepción.",
-          "server": "Puede tomar órdenes, gestionar cuentas y manejar servicio al cliente. Operaciones completas de servicio.",
-          "manager": "Lleva el restaurante: menú, equipo, analíticas, configuración, impuestos y apps de pago. No puede cambiar la nómina ni las billeteras de cobro."
+          "server": "Puede tomar órdenes, gestionar cuentas, operar la caja y manejar servicio al cliente. Operaciones completas de servicio.",
+          "manager": "Lleva el restaurante: menú, equipo, caja, analíticas, configuración, impuestos y apps de pago. No puede cambiar la nómina ni las billeteras de cobro."
         },
         "labels": {
           "currentRole": "Rol Actual:"
@@ -3233,11 +3314,12 @@
         }
       },
       "signInLink": {
-        "confirmTitle": "¿Crear un enlace de acceso?",
-        "confirmDescription": "Se creará un enlace de un solo uso para que {name} inicie sesión. Cualquier enlace de acceso anterior dejará de funcionar.",
-        "confirmButton": "Crear enlace",
+        "offerTitle": "Se cerró la sesión de {name}",
+        "offerDescription": "Para trabajar con el rol nuevo necesita un enlace de acceso. Créalo ahora y envíaselo.",
+        "offerButton": "Crear enlace de acceso",
+        "offerLater": "Ahora no",
         "title": "Comparte este enlace de acceso con {name}",
-        "description": "Permite que {name} entre una vez y vence en {minutes} minutos. Quien lo tenga puede entrar con esa cuenta, así que envíalo solo a esa persona.",
+        "description": "Permite que {name} entre una vez y funciona durante {duration}. Los enlaces anteriores de {name} dejan de funcionar. Quien lo tenga puede entrar con esa cuenta, así que envíalo solo a esa persona.",
         "linkLabel": "Enlace de acceso",
         "copy": "Copiar enlace",
         "copied": "Enlace de acceso copiado",
@@ -3374,6 +3456,16 @@
       "cancelOrder": "Cancelar pedido",
       "cancelReason": "Razón de cancelación",
       "cancelReasonPlaceholder": "¿Por qué se cancela este pedido?",
+      "cancelReasons": {
+        "soldOut": "Agotado",
+        "changedMind": "El cliente cambió de idea",
+        "mistake": "Error",
+        "other": "Otro"
+      },
+      "served": {
+        "label": "Servido",
+        "undo": "Deshacer"
+      },
       "cancelConfirm": "Cancelar pedido",
       "keepOrder": "Mantener pedido",
       "orderCancelled": "Cancelado",
@@ -3425,8 +3517,7 @@
         "title": "Error",
         "loadTables": "Error al cargar mesas",
         "createTable": "Error al crear mesa",
-        "updateTable": "Error al actualizar mesa",
-        "deleteTable": "Error al eliminar mesa"
+        "updateTable": "Error al actualizar mesa"
       },
       "buttons": {
         "close": "Cerrar",
@@ -3515,8 +3606,9 @@
         "deactivateTable": "Desactivar mesa",
         "activateTable": "Activar mesa",
         "confirmDeactivateTitle": "¿Desactivar esta mesa?",
-        "confirmDeactivateDescription": "Esto la oculta del plano de mesas. Puedes reactivarla más tarde — no se elimina de forma permanente.",
+        "confirmDeactivateDescription": "Los clientes dejan de verla. Puedes volver a activarla.",
         "confirmDeactivateAction": "Confirmar desactivación",
+        "share": "Compartir",
         "copyTableUrl": "Copiar enlace de la mesa",
         "copied": "Copiado",
         "copy": "Copiar",
@@ -3527,14 +3619,14 @@
         },
         "downloadPng": "Descargar PNG",
         "customize": "Personalizar",
-        "deleteTable": "Eliminar mesa",
         "close": "Cerrar",
         "qrCodeAria": "Código QR",
         "saving": "Guardando…",
         "preparedUnitsOne": "{count} ítem",
         "preparedUnitsOther": "{count} ítems",
         "saved": "Guardado",
-        "addressLabel": "Dirección"
+        "addressLabel": "Dirección",
+        "printCode": "Imprimir este código"
       },
       "qrCustomizeSaveError": "No se pudo guardar la personalización del QR",
       "qrCustomizePartialError": "No se pudieron actualizar {count} mesa(s). Quedaron sin cambios; inténtalo de nuevo.",
@@ -3568,7 +3660,6 @@
         "backgroundColor": "Color de Fondo",
         "textDisplay": "Visualización de Texto",
         "showBusinessName": "Mostrar nombre del negocio",
-        "showTableName": "Mostrar nombre de la mesa",
         "textFont": "Fuente del Texto",
         "fontArial": "Arial",
         "fontHelvetica": "Helvetica",
@@ -3588,7 +3679,6 @@
         "invalidHex": "Ingresa un color hex válido (p. ej. #1a6b6a).",
         "uploadLogoAria": "Subir imagen del logo"
       },
-      "confirmDelete": "Esto archiva la mesa (la desactiva de forma suave). Es recuperable y no se destruye de forma permanente.",
       "viewMode": {
         "list": "Vista de Lista",
         "grid": "Vista de Cuadrícula"
@@ -3792,7 +3882,6 @@
       },
       "order": {
         "itemsToPrepare": "{count} elementos para preparar:",
-        "moreItems": "+{count} elementos más",
         "notes": "Notas:"
       }
     },
@@ -5678,6 +5767,7 @@
     }
   },
   "tableGrid": {
+    "ready": "Listo",
     "emptyLabel": "Sin mesas aún",
     "emptyTitle": "Agrega una mesa para empezar a tomar pedidos",
     "emptyHelp": "Pide al dueño o gerente que agregue mesas en la pestaña Mesas.",

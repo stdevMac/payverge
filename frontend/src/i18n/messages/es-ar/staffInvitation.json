@@ -1,5 +1,6 @@
 {
   "metaDescription": "Aceptá tu invitación de personal de Payverge y terminá de configurar tu cuenta.",
+  "previewDescription": "Abrí el enlace para unirte. Lleva un minuto.",
   "title": "Unite al equipo",
   "subtitle": "Revisá tu nombre y listo.",
   "form": {
@@ -31,8 +32,5 @@
     "signOutCta": "Cerrar sesión y continuar",
     "cancelCta": "Mantener mi sesión actual",
     "signOutFailed": "No se pudo cerrar la sesión actual. Intentá de nuevo."
-  },
-  "success": {
-    "title": "Ya sos parte del equipo"
   }
 }

@@ -41,6 +41,13 @@ describe("dashboard bill events", () => {
     );
   });
 
+  it.each(["order.created", "bill.created"])("%s names the table", (type) => {
+    const start = SOURCE.indexOf(`case "${type}": {`);
+    expect(SOURCE.slice(start, SOURCE.indexOf("break;", start))).toMatch(
+      /withTableName\([^;]*tableNamesRef\.current/,
+    );
+  });
+
   it("gives staff the venue currency", () => {
     expect(SOURCE).toMatch(/default_currency: business\?\.default_currency/);
     expect(SOURCE).toMatch(/display_currency: business\?\.display_currency/);

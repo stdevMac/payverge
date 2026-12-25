@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { InventoryItem } from "@/api/inventory";
 
 const mockUpdateItem = jest.fn().mockResolvedValue({});
@@ -253,5 +253,26 @@ describe("InventoryItemModal – precision, oversold stock and clearing", () => 
     setup({ canAdjust: false });
     expect(screen.getByTestId("inventory-current-quantity")).toBeDisabled();
     expect(screen.getByTestId("inventory-cost-per-unit")).not.toBeDisabled();
+  });
+});
+
+describe("InventoryItemModal and the Back button", () => {
+  const back = () =>
+    act(async () => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+
+  it("closes an untouched item, and asks when something was typed", async () => {
+    const { onClose } = setup();
+    await back();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    onClose.mockClear();
+    fireEvent.change(screen.getByDisplayValue("Tomatoes"), {
+      target: { value: "Cherry tomatoes" },
+    });
+    await back();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 });

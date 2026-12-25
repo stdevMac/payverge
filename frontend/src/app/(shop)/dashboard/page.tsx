@@ -25,7 +25,6 @@ import {
 } from "@/i18n/SimpleTranslationProvider";
 import { usePageTracking, useClickTracking } from "@/hooks/useAnalytics";
 import { AuthModal } from "@/components/auth/AuthModal";
-import { LanguageLink } from "@/components/auth/LanguageLink";
 import {
   getBusinessDashboardPath,
   getOperatorDashboardPath,
@@ -42,8 +41,6 @@ import { resolvePostLoginRedirect } from "@/utils/safeRedirect";
 import { RouteLoadingFallback } from "@/components/ui/AsyncState";
 import { useInstance } from "@/hooks/useInstance";
 import { isPublicDemo } from "@/lib/instance/instanceInfo";
-import { useCookieConsent } from "@/contexts/CookieConsentContext";
-import { readConsent } from "@/lib/analytics/consentGate";
 
 const GOOGLE_ERROR_KEYS: Record<string, string> = {
   cancelled: "cancelled",
@@ -75,19 +72,13 @@ function DashboardInner() {
   // Self-hosted instances without Google sign-in must not offer it from the
   // sign-in gate.
   const { isOff: instanceOff, instance } = useInstance();
-  // "Sign Up" only where this instance takes new accounts.
-  const signUpOpen = instance?.registration_mode === "open";
 
-  // Dashboard state. Invite links (`/?invite_code=…`, redirected here when no
-  // venue is published yet) and `?auth=signin|signup` open the auth dialog
-  // straight away, on the sign-up tab for an invite.
+  // Invite links (`/?invite_code=…`, redirected here when no venue is
+  // published yet) and `?auth=signup` start the form on its sign-up side.
   const linkedInvite = searchParams?.get("invite_code") || "";
   const authParam = searchParams?.get("auth");
   const authModalTab: "signin" | "signup" =
     linkedInvite || authParam === "signup" ? "signup" : "signin";
-  const [showAuthModal, setShowAuthModal] = useState(
-    Boolean(linkedInvite) || authParam === "signin" || authParam === "signup",
-  );
   // The Google callback sends every failure here as `?auth_error=<code>`.
   const [googleError, setGoogleError] = useState(
     () => searchParams?.get("auth_error") || "",
@@ -97,27 +88,8 @@ function DashboardInner() {
     if (!url.searchParams.has("auth_error")) return;
     url.searchParams.delete("auth_error");
     window.history.replaceState(null, "", `${url.pathname}${url.search}`);
-    setShowAuthModal(true);
   }, []);
-  // On the public demo (DEMO_MODE) the dialog opens straight away, once: its
-  // one-click owner/staff buttons are the way in. The instance can arrive
-  // after the first render, so this follows it rather than the initial state.
   const publicDemo = isPublicDemo(instance);
-  const [demoDialogOpened, setDemoDialogOpened] = useState(false);
-  // The cookie banner is outside the modal, so an open dialog would make it
-  // unreachable (the modal hides and blocks everything outside it). The
-  // dialog waits until the visitor has answered the banner. Before the
-  // provider has read storage, read it directly so the dialog cannot win the
-  // race on a cached instance.
-  const { consent: cookieConsent, ready: cookieReady } = useCookieConsent();
-  const cookieDecisionPending = cookieReady
-    ? cookieConsent === null
-    : readConsent() === null;
-  useEffect(() => {
-    if (!publicDemo || demoDialogOpened || cookieDecisionPending) return;
-    setDemoDialogOpened(true);
-    setShowAuthModal(true);
-  }, [publicDemo, demoDialogOpened, cookieDecisionPending]);
 
   // OAuth token handling is centralized in HybridAuthProvider
 
@@ -445,9 +417,9 @@ function DashboardInner() {
   // first paint after init is the sign-in UI, not a businesses spinner.
   const hasAuthSurface = isOAuthUser || isStaffUser || isWeb3User;
 
-  // `?auth=signin|signup` only asks for the dialog. Once a session exists it
-  // has done its job; leaving it in the URL would reopen the dialog on reload
-  // or share a sign-in link instead of the dashboard.
+  // `?auth=signin|signup` only asks for the form. Once a session exists it has
+  // done its job; leaving it in the URL would share a sign-in link instead of
+  // the dashboard.
   // A staff-only session is leaving for its venue (the orchestration effect
   // above), which drops the query anyway; a replace to /dashboard here would
   // race that redirect and could win, leaving the venue spinner up for good.
@@ -459,7 +431,6 @@ function DashboardInner() {
     const next = new URLSearchParams(searchParams?.toString() ?? "");
     next.delete("auth");
     const query = next.toString();
-    setShowAuthModal(false);
     router.replace(query ? `/dashboard?${query}` : "/dashboard");
   }, [
     authParam,
@@ -476,12 +447,11 @@ function DashboardInner() {
       ) as string)
     : "";
   // Already signed in (Google was started again from another tab): there is no
-  // sign-in dialog to carry the message.
+  // sign-in form to carry the message.
   useEffect(() => {
     if (!googleErrorText || !isInitialized || !hasAuthSurface) return;
     toast.error(googleErrorText);
     setGoogleError("");
-    setShowAuthModal(false);
   }, [googleErrorText, isInitialized, hasAuthSurface]);
   const showSignIn =
     authError || needsSignIn || (isInitialized && !hasAuthSurface);
@@ -563,12 +533,12 @@ function DashboardInner() {
         </div>
 
         <div className="relative z-10 grid min-h-screen grid-cols-1 md:grid-cols-2">
-          <div className="flex items-center justify-center px-6 py-16">
-            <div className="text-center max-w-md mx-auto">
-              <h1 className="font-title text-4xl md:text-5xl text-ink-900 mb-4">
+          <div className="flex items-center justify-center px-4 pb-10 pt-20 sm:px-6 md:py-16">
+            <div className="w-full max-w-md mx-auto text-center">
+              <h1 className="font-title text-3xl md:text-5xl text-ink-900 mb-3 md:mb-4">
                 {tString("authentication.title")}
               </h1>
-              <p className="text-ink-600 tracking-wide mb-8">
+              <p className="text-ink-600 tracking-wide mb-6">
                 {tString(
                   instanceOff("google_oauth")
                     ? "authentication.subtitleEmail"
@@ -592,45 +562,24 @@ function DashboardInner() {
                   </button>
                 </div>
               ) : (
-                <div className="space-y-4">
-                  <div className="flex justify-center">
-                    <Button
-                      onPress={() => setShowAuthModal(true)}
-                      className="min-h-11 bg-brand text-white px-6 py-3 rounded-full hover:bg-brand-dark font-semibold"
-                    >
-                      {tString(
-                        signUpOpen
-                          ? "authentication.signInSignUp"
-                          : "authentication.signInOnly",
-                      )}
-                    </Button>
-                  </div>
-                  <div className="flex justify-center">
-                    <LanguageLink />
-                  </div>
-                  <AuthModal
-                    isOpen={showAuthModal}
-                    onClose={() => {
-                      setShowAuthModal(false);
-                      setGoogleError("");
-                    }}
-                    defaultTab={authModalTab}
-                    initialError={googleErrorText}
-                    redirectUrl={searchParams?.get("redirect") ?? undefined}
-                    onSuccess={() => {
-                      setShowAuthModal(false);
-                      setGoogleError("");
-                      const dest = resolvePostLoginRedirect(
-                        searchParams?.get("redirect") ?? null,
-                      );
-                      if (dest) {
-                        window.location.assign(dest);
-                      } else {
-                        window.location.reload();
-                      }
-                    }}
-                  />
-                </div>
+                <AuthModal
+                  inline
+                  isOpen
+                  onClose={() => setGoogleError("")}
+                  defaultTab={authModalTab}
+                  initialError={googleErrorText}
+                  redirectUrl={searchParams?.get("redirect") ?? undefined}
+                  onSuccess={() => {
+                    const dest = resolvePostLoginRedirect(
+                      searchParams?.get("redirect") ?? null,
+                    );
+                    if (dest) {
+                      window.location.assign(dest);
+                    } else {
+                      window.location.reload();
+                    }
+                  }}
+                />
               )}
 
               <div className="mt-6">

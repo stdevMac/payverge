@@ -1,6 +1,10 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import {
+  getTranslation,
+  useSimpleLocale,
+} from "@/i18n/SimpleTranslationProvider";
 import ConfirmationModal from "./ConfirmationModal";
 import { useBackToClose } from "./useBackToClose";
 
@@ -11,10 +15,11 @@ interface DiscardGuardOptions {
   /** A save under way decides itself whether the form closes. */
   isSaving?: boolean;
   onClose: () => void;
-  title: string;
-  description: string;
-  keepLabel: string;
-  discardLabel: string;
+  /** The question; by default a plain "Discard your changes?". */
+  title?: string;
+  description?: string;
+  keepLabel?: string;
+  discardLabel?: string;
 }
 
 /**
@@ -32,6 +37,12 @@ export function useDiscardGuard({
   keepLabel,
   discardLabel,
 }: DiscardGuardOptions): { requestClose: () => void; prompt: React.ReactNode } {
+  const { locale } = useSimpleLocale();
+  const text = (key: string) =>
+    getTranslation(
+      `businessDashboard.dashboard.menuBuilder.discard.${key}`,
+      locale,
+    ) as string;
   const [isAsking, setIsAsking] = useState(false);
   // A save can finish, and close the dialog, under the question.
   useEffect(() => {
@@ -51,10 +62,10 @@ export function useDiscardGuard({
       <ConfirmationModal
         isOpen={isOpen && isDirty && isAsking}
         onOpenChange={() => setIsAsking(false)}
-        title={title}
-        description={description}
-        cancelLabel={keepLabel}
-        confirmLabel={discardLabel}
+        title={title ?? text("changes")}
+        description={description ?? text("typedLost")}
+        cancelLabel={keepLabel ?? text("keep")}
+        confirmLabel={discardLabel ?? text("confirm")}
         onConfirm={onClose}
         isDanger
       />

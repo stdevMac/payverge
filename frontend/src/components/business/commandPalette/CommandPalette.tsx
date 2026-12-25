@@ -73,6 +73,8 @@ export interface CommandPaletteProps {
   actionCommands: Command[];
   /** Live business records (bills, staff, menu items, tables). */
   recordCommands?: Command[];
+  /** Everyday jobs, listed only once something is typed. */
+  taskCommands?: Command[];
   /** True while record index is still loading. */
   recordsLoading?: boolean;
   /** Tab keys of recently visited sections, most-recent first. */
@@ -90,6 +92,7 @@ interface Section {
 }
 
 const RECENT_LIMIT = 5;
+const NO_COMMANDS: Command[] = [];
 
 function CommandIcon({ iconKey }: { iconKey: string }) {
   const Icon = ICONS[iconKey] ?? CircleHelp;
@@ -102,6 +105,7 @@ export default function CommandPalette({
   navCommands,
   actionCommands,
   recordCommands = [],
+  taskCommands = NO_COMMANDS,
   recordsLoading = false,
   recentTabKeys,
   onRun,
@@ -142,6 +146,7 @@ export default function CommandPalette({
     if (query.trim()) {
       const ranked = rankCommands(query, [
         ...navCommands,
+        ...taskCommands,
         ...actionCommands,
         ...recordCommands,
       ]);
@@ -175,7 +180,7 @@ export default function CommandPalette({
     if (actionCommands.length)
       built.push({ label: t("commandPalette.actions"), items: actionCommands });
     return built;
-  }, [query, navCommands, actionCommands, recordCommands, recentTabKeys, t]);
+  }, [query, navCommands, taskCommands, actionCommands, recordCommands, recentTabKeys, t]);
 
   // Flatten for keyboard navigation; keep a parallel id per row for aria.
   const flat = React.useMemo(() => sections.flatMap((s) => s.items), [sections]);

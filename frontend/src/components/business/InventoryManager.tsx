@@ -80,6 +80,7 @@ import {
 } from "./inventory/inventoryEightySix";
 import { useInventoryMovements } from "./inventory/useInventoryMovements";
 import ConfirmationModal from "./modals/ConfirmationModal";
+import { useBackToClose } from "./modals/useBackToClose";
 import { useAuth } from "@/providers/HybridAuthProvider";
 import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
 import { hasPerm } from "@/constants/permissions";
@@ -999,6 +1000,10 @@ export default function InventoryManager({
     setInitialEditItem(item);
     setItemModalOpen(true);
   }, []);
+
+  useBackToClose(adjustOpen, () => setAdjustOpen(false));
+  useBackToClose(detailItem !== null, () => setDetailItem(null));
+  useBackToClose(pendingDelete !== null, () => setPendingDelete(null));
 
   const closeItemModal = useCallback(() => {
     setItemModalOpen(false);

@@ -12,6 +12,11 @@
   "profileActions": "Profile Actions",
   "staffLogin": "Staff Login",
   "signIn": "Sign in",
+  "staffLogout": {
+    "title": "Log out?",
+    "description": "You will need a new sign-in link from the owner or your manager to come back.",
+    "confirm": "Log out"
+  },
   "staffRoles": {
     "manager": "Manager",
     "server": "Server",
@@ -19,6 +24,7 @@
     "kitchen": "Kitchen"
   },
   "account": "Account",
+  "myShift": "My shift",
   "venues": "Your restaurants",
   "navigation": "Navigation"
 }

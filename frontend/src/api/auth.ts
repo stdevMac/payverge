@@ -73,6 +73,7 @@ interface AuthMethod {
   created_at: string;
   wallet_address?: string;
   email_verified?: boolean;
+  has_password?: boolean;
 }
 
 export interface OAuthURLResponse {
@@ -166,7 +167,9 @@ async function unlinkWallet(): Promise<{ success: boolean; message: string }> {
  * Get all authentication methods for the current user
  */
 async function getAuthMethods(): Promise<{ methods: AuthMethod[] }> {
-  const response = await axiosInstance.get("/auth/methods");
+  const response = await axiosInstance.get("/auth/methods", {
+    _skipErrorToast: true,
+  });
   return response.data;
 }
 
@@ -189,6 +192,22 @@ export async function requestPasswordReset(email: string): Promise<{ message: st
 export async function resetPassword(token: string, newPassword: string): Promise<{ message: string }> {
   const response = await axiosInstance.post("/auth/password/reset", { token, new_password: newPassword });
   return response.data;
+}
+
+/**
+ * Change the password of the signed-in account. Every other session ends; this
+ * one stays.
+ */
+async function changePassword(
+  currentPassword: string,
+  newPassword: string,
+): Promise<void> {
+  await axiosInstance.post(
+    "/auth/password/change",
+    { current_password: currentPassword, new_password: newPassword },
+    // The form shows the failure itself.
+    { _skipErrorToast: true },
+  );
 }
 
 /**
@@ -240,6 +259,7 @@ export const authAPI = {
   getAuthMethods,
   requestPasswordReset,
   resetPassword,
+  changePassword,
   verifyEmail,
   resendVerification,
   correctEmail,

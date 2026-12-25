@@ -68,6 +68,8 @@ export interface Order {
   items: string | OrderItem[];
   currency: string;
   cancel_reason?: string | null;
+  /** Guest reads only: somebody at the table took the order back. */
+  cancelled_by_guest?: boolean;
   created_at: string;
   updated_at: string;
   approved_at?: string | null;
@@ -728,6 +730,9 @@ export const createGuestOrder = async (
             "X-Request-Id": options.idempotencyKey,
           }
         : undefined,
+      // The page says what happened to the order. The general "no connection,
+      // try again" next to it would contradict "ask the staff first".
+      _skipErrorToast: true,
     },
   );
   return {

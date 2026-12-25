@@ -1045,3 +1045,25 @@ func TestTimeEntryOverlapIgnoresLessThanAMinute(t *testing.T) {
 	// A punch of a few seconds inside other hours still counts.
 	require.ErrorIs(t, edit(afternoon.ID, at(10, 0, 5), at(10, 0, 20)), ErrTimeEntryOverlap)
 }
+
+// A person who lost access cannot clock out, so removing them ends the punch.
+func TestRemovingStaffClosesTheirOpenTimeEntry(t *testing.T) {
+	d := newTimeEntryTestDB(t)
+	leaver := seedTimeEntryBusiness(t, 1)
+	stays := Staff{BusinessID: 1, Email: "stays@biz1.test", Name: "Eva", Role: "server", IsActive: true}
+	require.NoError(t, db.Create(&stays).Error)
+	for _, id := range []uint{leaver, stays.ID} {
+		require.NoError(t, db.Create(&TimeEntry{BusinessID: 1, StaffID: id, ClockInAt: time.Now().UTC().Add(-time.Hour), Status: TimeEntryStatusOpen}).Error)
+	}
+	require.NoError(t, NewStaffService().SoftDelete(leaver))
+
+	_, err := d.findOpenEntry(1, leaver)
+	require.Error(t, err)
+	var closed TimeEntry
+	require.NoError(t, db.Where("staff_id = ?", leaver).First(&closed).Error)
+	require.Equal(t, TimeEntryStatusPendingReview, closed.Status)
+	require.NotNil(t, closed.ClockOutAt)
+	require.Equal(t, AccessRemovedClockNote, closed.Note)
+	_, err = d.findOpenEntry(1, stays.ID)
+	require.NoError(t, err, "everybody else keeps working")
+}

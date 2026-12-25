@@ -69,17 +69,17 @@ describe("F33 — TableDetailModal labels are localized", () => {
         open
         onClose={jest.fn()}
         businessId={1}
-        onDelete={jest.fn()}
+        onPrintQR={jest.fn()}
         onCustomizeQR={jest.fn()}
       />,
     );
     expect(screen.getByText(`${NS}.detailModal.downloadPng`)).toBeInTheDocument();
     expect(screen.getByText(`${NS}.detailModal.customize`)).toBeInTheDocument();
-    expect(screen.getByText(`${NS}.detailModal.deleteTable`)).toBeInTheDocument();
+    expect(screen.getByText(`${NS}.detailModal.printCode`)).toBeInTheDocument();
     expect(screen.getByText(`${NS}.detailModal.close`)).toBeInTheDocument();
     // No raw English leaked.
     expect(screen.queryByText("Download PNG")).not.toBeInTheDocument();
-    expect(screen.queryByText("Delete table")).not.toBeInTheDocument();
+    expect(screen.queryByText("Print this code")).not.toBeInTheDocument();
   });
 });
 

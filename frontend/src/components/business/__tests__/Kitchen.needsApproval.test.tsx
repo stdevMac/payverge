@@ -239,14 +239,20 @@ it("can cancel an order that waits for approval", async () => {
     }),
   );
   const dialog = await screen.findByRole("dialog");
-  fireEvent.change(within(dialog).getByRole("textbox"), {
-    target: { value: "Sold out" },
-  });
+  // One tap says why; typing is only for "other".
+  expect(within(dialog).queryByRole("textbox")).toBeNull();
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: /cancelReasons.soldOut/ }),
+  );
   fireEvent.click(
     within(dialog).getByRole("button", { name: /cancelConfirm/ }),
   );
   await waitFor(() =>
-    expect(cancelOrder).toHaveBeenCalledWith(1, 7, "Sold out"),
+    expect(cancelOrder).toHaveBeenCalledWith(
+      1,
+      7,
+      "businessDashboard.dashboard.kitchenManager.cancelReasons.soldOut",
+    ),
   );
   // Nobody can approve it after that, also before the next refresh.
   await waitFor(() =>

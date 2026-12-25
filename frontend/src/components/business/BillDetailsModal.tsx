@@ -11,9 +11,10 @@ import {
   Chip,
   Divider,
 } from "@nextui-org/react";
-import { DollarSign, ChefHat, Plus, History } from "lucide-react";
+import { DollarSign, ChefHat, Pencil, Plus, History } from "lucide-react";
 import toast from "react-hot-toast";
 import {
+  Bill,
   BillHistoryEvent,
   BillItem,
   BillWithItemsResponse,
@@ -43,7 +44,7 @@ import { BillVoidRefundActions } from "./BillVoidRefundActions";
 import { OrderLineExtras } from "./OrderTicketLines";
 import { BillRecordPayment } from "./BillRecordPayment";
 import { useBackToClose } from "./modals/useBackToClose";
-import { btnSecondaryNextUI } from "../ui/buttonStyles";
+import { btnPrimaryNextUI, btnSecondaryNextUI } from "../ui/buttonStyles";
 import { useBillCapabilities } from "@/hooks/useBillCapabilities";
 import { useWaitingOrderIds } from "@/hooks/useWaitingOrderIds";
 import { OperatorBillNumber } from "./OperatorBillNumber";
@@ -54,6 +55,7 @@ import {
   formatBusinessDateTime,
 } from "@/utils/businessTime";
 import { isBillClosable } from "@/lib/billClosable";
+import { billDisplayStatus } from "@/lib/billDisplayStatus";
 import { getBillLocationLabel } from "@/lib/tableLabel";
 import { hasPerm } from "@/constants/permissions";
 import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
@@ -85,6 +87,8 @@ interface BillDetailsModalProps {
    * currency between the bills list and the bill detail modal.
    */
   currency?: string;
+  /** Opens the order form for this bill. Left out where orders cannot start. */
+  onAddDishes?: (bill: Bill) => void;
   /** Overrides the signed-in operator's bills:payment permission. */
   canRecordPayment?: boolean;
   businessTimezone?: string | null;
@@ -348,6 +352,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
   businessId,
   tString,
   currency = "USD",
+  onAddDishes,
   canRecordPayment: canRecordPaymentProp,
   businessTimezone = null,
   autoOpenRecordPayment = false,
@@ -584,6 +589,16 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
   // drilldowns) still shows identity read-only when present.
   const canWriteFiscal = isEditableBill && capabilities.canEditBill;
   const isPayableBill = isActiveBillStatus(bill.bill.status);
+  // A partly paid bill takes more orders too. Delivery bills do not.
+  const addDishes =
+    onAddDishes &&
+    isPayableBill &&
+    Boolean(bill.bill.table_id || bill.bill.counter_id)
+      ? () => {
+          setIsEditing(false);
+          onAddDishes(bill.bill);
+        }
+      : undefined;
   const remainingAmount = bill.bill.total_amount - bill.bill.paid_amount;
   // A closed bill still says how it was paid.
   const hasConfirmedPayments = [
@@ -763,19 +778,21 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
       scrollBehavior="inside"
       classNames={{
         base: "max-h-[90vh] overflow-hidden rounded-3xl border border-warm-200 bg-white shadow-2xl shadow-warm-900/15",
-        body: "py-6",
+        // The close button sits in the header's right corner.
+        header: "px-4 pr-14 sm:pl-6",
+        body: "px-4 py-6 sm:px-6",
       }}
     >
       <ModalContent>
         {/* Header area — bill number, status, metadata */}
-        <ModalHeader className="flex flex-col gap-1 pb-4 border-b border-warm-200 bg-warm-50/70">
+        <ModalHeader className="flex flex-col gap-1 border-b border-warm-200 bg-warm-50/70">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-brand/10 rounded-2xl flex items-center justify-center border border-brand/20 shadow-sm shadow-brand/10">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="w-10 h-10 shrink-0 bg-brand/10 rounded-2xl flex items-center justify-center border border-brand/20 shadow-sm shadow-brand/10">
                 <DollarSign className="w-5 h-5 text-brand" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <h2 className="text-lg font-semibold text-ink-950">
                     <OperatorBillNumber
                       id={bill.bill.id}
@@ -787,11 +804,13 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                   </h2>
                   <StatusChip
                     kind="bill"
-                    status={bill.bill.status}
-                    labelOverride={tString(`billStatuses.${bill.bill.status}`)}
+                    status={billDisplayStatus(bill.bill)}
+                    labelOverride={tString(
+                      `billStatuses.${billDisplayStatus(bill.bill)}`,
+                    )}
                   />
                 </div>
-                <div className="flex items-center gap-3 text-sm text-warm-700 mt-0.5">
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-sm text-warm-700">
                   <span>
                     {locationLabel}
                   </span>
@@ -968,17 +987,30 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                   tString={tString}
                   currency={currency}
                   locale={locale}
+                  onAddDishes={addDishes}
                 />
               </div>
             )}
 
-            {/* Prominent Edit / Add button for open bills (when not editing) */}
+            {/* The way to order more: it reaches the kitchen and this bill. */}
+            {addDishes && !isEditing && (
+              <Button
+                radius="full"
+                className={`min-h-11 w-full ${btnPrimaryNextUI}`}
+                startContent={<Plus className="h-4 w-4" aria-hidden="true" />}
+                onPress={addDishes}
+              >
+                {tString("buttons.addDishes")}
+              </Button>
+            )}
+
+            {/* Corrections of an open bill (when not editing) */}
             {isEditableBill && capabilities.canEditItems && !isEditing && (
               <button
                 onClick={() => setIsEditing(true)}
                 className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-brand/30 bg-brand/10 hover:bg-brand/15 hover:border-brand transition text-brand-dark font-semibold text-sm"
               >
-                <Plus className="w-4 h-4" />
+                <Pencil className="w-4 h-4" aria-hidden="true" />
                 {tString("buttons.editItems")}
               </button>
             )}
@@ -1159,7 +1191,9 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
               <div className="space-y-3">
                 {historyEntries.map((entry) => {
                   const copy = getHistoryCopy(entry);
-                  const actorLabel = displayBillHistoryActor(entry.actor);
+                  const actorLabel = displayBillHistoryActor(
+                    entry.actor_name || entry.actor,
+                  );
                   return (
                     <div
                       key={entry.id}

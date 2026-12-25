@@ -214,6 +214,7 @@ export interface BillHistoryEvent {
     | "bill.closed"
     | "bill.voided"
     | "bill.abandoned"
+    | "payment.recorded"
     | "payment.refunded"
     | "bill_item.added"
     | "bill_item.removed"
@@ -223,6 +224,8 @@ export interface BillHistoryEvent {
     | "order.cancelled"
     | string;
   actor?: string;
+  /** The staff member's name, when the actor is one. */
+  actor_name?: string;
   reason?: string;
   order_id?: number;
   order_number?: string;
@@ -1033,6 +1036,8 @@ function getRetryAfterHeaderSeconds(error: unknown): number | null {
 export type ServiceCallSnapshot = {
   status: ServiceCallStatus;
   reason: ServiceCallReason | null;
+  /** When the table asked, by the server's clock. */
+  askedAt?: string | null;
 };
 
 const SERVICE_CALL_REASONS: readonly ServiceCallReason[] = [
@@ -1084,6 +1089,10 @@ export const getServiceCallStatus = async (
   return {
     status: response.data?.status ?? "none",
     reason: parseServiceCallReason(response.data?.reason),
+    askedAt:
+      typeof response.data?.asked_at === "string"
+        ? response.data.asked_at
+        : null,
   };
 };
 

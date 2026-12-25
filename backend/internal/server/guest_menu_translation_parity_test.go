@@ -601,7 +601,7 @@ func TestGuestMenuTranslationQueryErrorsPropagate(t *testing.T) {
 		Items: []database.MenuItem{{ID: "4242", Name: "Steak Plate", Description: "Charred steak"}},
 	}}
 	translatedCategories, translatedOffers, translatedBundles, missingMenu, missingPromotions, revision, err :=
-		translateGuestMenuForLanguage(7, categories, nil, nil, "es")
+		translateGuestMenuForLanguage(7, categories, nil, nil, "es", "en")
 	require.Error(t, err)
 	assert.Nil(t, translatedCategories)
 	assert.Nil(t, translatedOffers)

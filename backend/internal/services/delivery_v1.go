@@ -402,6 +402,13 @@ func (s *DeliveryService) priceDeliveryItems(businessID uint, items []DeliveryCh
 	if err := s.requireDeliveryStock(business, priced.Lines); err != nil {
 		return PromotionResult{}, nil, err
 	}
+	snap, err := getPricingSnapshot(businessID)
+	if err != nil {
+		return PromotionResult{}, nil, fmt.Errorf("%w: %w", ErrPricingDataUnavailable, err)
+	}
+	if err := requireChosenOptions(snap.categories, priced.Lines); err != nil {
+		return PromotionResult{}, nil, fmt.Errorf("%w: %w", ErrDeliveryValidation, err)
+	}
 	return priced, business, nil
 }
 
@@ -1019,11 +1026,11 @@ func (s *DeliveryService) assertDeliveryOrderOwnership(businessID, deliveryID ui
 	return nil
 }
 
-func (s *DeliveryService) UpdateDeliveryStatusByBusiness(businessID, deliveryID uint, status database.DeliveryStatus, location *database.Location, changedBy string) error {
+func (s *DeliveryService) UpdateDeliveryStatusByBusiness(businessID, deliveryID uint, status database.DeliveryStatus, location *database.Location, changedBy string, limits ...database.BillReductionLimit) error {
 	if err := s.assertDeliveryOrderOwnership(businessID, deliveryID); err != nil {
 		return err
 	}
-	return s.UpdateDeliveryStatus(deliveryID, status, location, changedBy)
+	return s.UpdateDeliveryStatus(deliveryID, status, location, changedBy, limits...)
 }
 
 // AssignDriverByBusiness gives the order to a driver of the venue. To change the
@@ -1039,11 +1046,11 @@ func (s *DeliveryService) AssignDriverByBusiness(businessID, deliveryID, driverI
 	return s.assignDriver(deliveryID, driver.ID, replaceDriverID, changedBy)
 }
 
-func (s *DeliveryService) CancelDeliveryOrderByBusiness(businessID, deliveryID uint, reason, cancelledBy string) error {
+func (s *DeliveryService) CancelDeliveryOrderByBusiness(businessID, deliveryID uint, reason, cancelledBy string, limits ...database.BillReductionLimit) error {
 	if err := s.assertDeliveryOrderOwnership(businessID, deliveryID); err != nil {
 		return err
 	}
-	return s.CancelDeliveryOrder(deliveryID, reason, cancelledBy)
+	return s.CancelDeliveryOrder(deliveryID, reason, cancelledBy, limits...)
 }
 
 func rawZonesToDTO(zones []database.DeliveryZone) []DeliveryZoneDTO {

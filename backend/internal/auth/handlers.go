@@ -344,38 +344,6 @@ func (h *AuthHandler) registrationClosed() bool {
 	return config.RegistrationMode() == config.RegistrationModeClosed
 }
 
-// respondRegistrationClosed is the shared 403 for every signup path when
-// REGISTRATION_MODE=closed. params.reason lets the UI show a localized
-// "registration is closed" message instead of the generic forbidden copy.
-func respondRegistrationClosed(c *gin.Context) {
-	server.RespondWithErrorParams(c, http.StatusForbidden, server.ErrCodeForbidden,
-		"Registration is closed on this instance", map[string]interface{}{"reason": "registration_closed"})
-}
-
-// respondInviteRefused answers a sign-up that its invite code did not admit and
-// reports whether it did. params.reason lets the UI explain it on the invite
-// field; an unknown code is indistinguishable from an expired one.
-func respondInviteRefused(c *gin.Context, err error) bool {
-	status, code := http.StatusForbidden, server.ErrCodeForbidden
-	var reason, message string
-	switch {
-	case errors.Is(err, runtimecontrol.ErrInviteRequired):
-		reason, message = "invite_required", "A valid launch invitation is required"
-	case errors.Is(err, runtimecontrol.ErrInviteExpired):
-		reason, message = "invite_expired", "A valid launch invitation is required"
-	case errors.Is(err, runtimecontrol.ErrCohortFull):
-		status, code = http.StatusConflict, server.ErrCodeConflict
-		reason, message = "invite_full", "This launch cohort is full"
-	case errors.Is(err, runtimecontrol.ErrInviteAlreadyClaimed):
-		status, code = http.StatusConflict, server.ErrCodeConflict
-		reason, message = "invite_already_claimed", "This email has already claimed an invitation"
-	default:
-		return false
-	}
-	server.RespondWithErrorParams(c, status, code, message, map[string]interface{}{"reason": reason})
-	return true
-}
-
 // NewAuthHandler creates a new auth handler
 func NewAuthHandler(db *gorm.DB, emailServer *emails.EmailServer) *AuthHandler {
 	handler := &AuthHandler{
@@ -534,7 +502,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 	// neither an account-creation path nor a duplicate-email oracle.
 	if h.registrationClosed() {
 		metrics.AuthOperations.WithLabelValues("register_closed").Inc()
-		respondRegistrationClosed(c)
+		server.RespondSignUpRefused(c, runtimecontrol.ErrRegistrationClosed)
 		return
 	}
 
@@ -578,6 +546,20 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 	req.Name = strings.TrimSpace(req.Name)
+
+	// The code is checked before the address is looked up or released, so that
+	// without a good one the answer is the same whether or not the address has
+	// an account. Admit below still makes the real claim.
+	if h.registrationAdmission != nil {
+		if err := h.registrationAdmission.CheckInvite(c.Request.Context(), req.InviteCode); err != nil {
+			if server.RespondSignUpRefused(c, err) {
+				return
+			}
+			logger.Logger.Errorf("[Auth] Failed to check the invite code: %v", err)
+			server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to register user")
+			return
+		}
+	}
 
 	// Keep active registrations reserved, but release an abandoned email-only
 	// placeholder after its verification window expires. The old identity is
@@ -655,11 +637,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		createErr = h.db.Transaction(createIdentity)
 	}
 	if createErr != nil {
-		if errors.Is(createErr, runtimecontrol.ErrRegistrationClosed) {
-			respondRegistrationClosed(c)
-			return
-		}
-		if respondInviteRefused(c, createErr) {
+		if server.RespondSignUpRefused(c, createErr) {
 			return
 		}
 		if database.IsUniqueConstraintError(createErr) {
@@ -1409,20 +1387,15 @@ func (h *AuthHandler) UnlinkWallet(c *gin.Context) {
 
 // GetAuthMethods returns the authentication methods for the current user
 func (h *AuthHandler) GetAuthMethods(c *gin.Context) {
-	userIDInterface, exists := c.Get("user_id")
-	if !exists {
-		server.RespondWithError(c, http.StatusUnauthorized, server.ErrCodeNotAuthenticated, "Not authenticated")
+	userID, err := h.currentUserID(c)
+	if err != nil {
+		logger.Logger.Errorf("[Auth] Failed to load the signed-in account: %v", err)
+		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to get auth methods")
 		return
 	}
-
-	userID, ok := userIDInterface.(uint)
-	if !ok {
-		if userIDFloat, ok := userIDInterface.(float64); ok {
-			userID = uint(userIDFloat)
-		} else {
-			server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Invalid user ID")
-			return
-		}
+	if userID == 0 {
+		server.RespondWithError(c, http.StatusUnauthorized, server.ErrCodeNotAuthenticated, "Not authenticated")
+		return
 	}
 
 	auths, err := h.authService.GetAuthByUserID(userID)
@@ -1443,6 +1416,7 @@ func (h *AuthHandler) GetAuthMethods(c *gin.Context) {
 		}
 		if auth.Provider == "email" {
 			method["email_verified"] = auth.EmailVerified
+			method["has_password"] = auth.PasswordHash != ""
 		}
 		methods = append(methods, method)
 	}
@@ -1632,6 +1606,120 @@ func (h *AuthHandler) ResetPassword(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "Password reset successfully"})
+}
+
+// currentUserID is the signed-in operator's account id. A wallet session may
+// carry only its address. 0 means the session has no account.
+func (h *AuthHandler) currentUserID(c *gin.Context) (uint, error) {
+	raw, _ := c.Get("user_id")
+	switch id := raw.(type) {
+	case uint:
+		if id != 0 {
+			return id, nil
+		}
+	case float64:
+		if id > 0 {
+			return uint(id), nil
+		}
+	}
+	address := strings.ToLower(strings.TrimSpace(c.GetString("address")))
+	if address == "" {
+		return 0, nil
+	}
+	var user database.User
+	err := h.db.Select("id").Where("address = ?", address).First(&user).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return 0, nil
+	}
+	return user.ID, err
+}
+
+// ChangePassword lets a signed-in operator replace the password. It asks for
+// the current one under the same lockout as sign-in, then signs out every other
+// session of the account and keeps this one. Accounts that sign in with a
+// wallet or Google only have no password and get 409.
+func (h *AuthHandler) ChangePassword(c *gin.Context) {
+	var req ChangePasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		server.RespondBindError(c, err)
+		return
+	}
+	if err := ValidatePassword(req.NewPassword); err != nil {
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeWeakPassword, err.Error())
+		return
+	}
+	fail := func(err error) {
+		logger.Logger.Errorf("[Auth] Password change failed: %v", err)
+		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to change the password")
+	}
+	userID, err := h.currentUserID(c)
+	if err != nil {
+		fail(err)
+		return
+	}
+	keepSessionID := currentSessionID(c)
+	if userID == 0 || (session.GlobalStore != nil && keepSessionID == 0) {
+		server.RespondWithError(c, http.StatusUnauthorized, server.ErrCodeNotAuthenticated, "Not authenticated")
+		return
+	}
+	identity, err := h.authService.PasswordIdentity(userID)
+	if errors.Is(err, ErrNoPassword) {
+		server.RespondWithErrorParams(c, http.StatusConflict, server.ErrCodeConflict,
+			"This account has no password", map[string]interface{}{"reason": "no_password"})
+		return
+	}
+	if err != nil {
+		fail(err)
+		return
+	}
+
+	err = h.loginThrottle.Attempt(c.Request.Context(), NormalizeEmail(identity.ProviderUserID), PasswordLoginThrottleKind, ErrInvalidCredentials, func() error {
+		if !passwordMatches(req.CurrentPassword, identity.PasswordHash) {
+			return ErrInvalidCredentials
+		}
+		return nil
+	})
+	if err == nil {
+		err = h.authService.ChangePassword(identity, req.NewPassword)
+	}
+	var locked *auththrottle.LockedError
+	switch {
+	case err == nil:
+	case errors.Is(err, ErrInvalidCredentials):
+		// Not 401: the session is fine, and clients end it on a 401.
+		server.RespondWithErrorParams(c, http.StatusBadRequest, server.ErrCodeInvalidCredentials,
+			"The current password is not correct", map[string]interface{}{"reason": "current_password_wrong"})
+		return
+	case errors.As(err, &locked), errors.Is(err, auththrottle.ErrUnavailable):
+		server.RespondWithError(c, http.StatusTooManyRequests, server.ErrCodeRateLimited, "Too many attempts. Please try again later.")
+		return
+	default:
+		fail(err)
+		return
+	}
+
+	if session.GlobalStore != nil {
+		if err := session.GlobalStore.RevokeOtherLinkedOperatorSessions(
+			userID, linkedOperatorAddresses(h, userID), keepSessionID, session.RevocationReasonSecurityReset,
+		); err != nil {
+			logger.Logger.Errorf("[Auth] Failed to revoke other sessions after a password change for user %d: %v", userID, err)
+			server.RespondWithError(c, http.StatusInternalServerError, "sign_out_partial", "The password was changed, but your other devices could not be signed out.")
+			return
+		}
+	}
+	metrics.AuthOperations.WithLabelValues("password_change_success").Inc()
+	c.JSON(http.StatusOK, gin.H{"message": "Password changed"})
+}
+
+// currentSessionID is the session of the token AuthenticationMiddleware just
+// accepted, or 0.
+func currentSessionID(c *gin.Context) uint {
+	claims, err := server.VerifyToken(strings.Trim(extractLogoutToken(c), `"`))
+	if err != nil {
+		return 0
+	}
+	id, _ := claims["session_id"].(float64)
+	return uint(max(id, 0))
 }
 
 // clearLoginLockAfterReset drops the failed-login lock of an account whose owner

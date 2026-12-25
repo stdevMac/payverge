@@ -1,4 +1,5 @@
 import { axiosInstance } from './tools/instance';
+import { moneyLocale } from "@/utils/intlLocale";
 
 // Types for currency and language management
 export interface SupportedCurrency {
@@ -244,7 +245,7 @@ export const formatCurrency = (
   }
 
   try {
-    const formatter = new Intl.NumberFormat(locale, {
+    const formatter = new Intl.NumberFormat(moneyLocale(locale, currencyCode), {
       style: 'currency',
       currency: currencyCode,
       ...(options?.maximumFractionDigits !== undefined

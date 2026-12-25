@@ -49,7 +49,7 @@
     "basicInfo": "Información básica",
     "basicInfoDescription": "Nombre y tipo de tu perfil de negocio",
     "contactReadOnlyTitle": "Datos de contacto",
-    "contactReadOnlyDescription": "El teléfono, el sitio web y la dirección se editan en Página del local → Contacto.",
+    "contactReadOnlyDescription": "El teléfono, el sitio web y la dirección se editan en Página del local → Contacto. El horario de apertura está en Página del local → Horarios y Servicios.",
     "editContactOnBusinessPage": "Editar en Página del local",
     "contactEmpty": "Sin definir",
     "guestOrderingTitle": "Pedidos de clientes",
@@ -87,7 +87,8 @@
     "country": "País",
     "countryPlaceholder": "Elige un país",
     "businessType": "Tipo de negocio",
-    "businessTypePlaceholder": "Selecciona un tipo"
+    "businessTypePlaceholder": "Selecciona un tipo",
+    "closeRestaurantHint": "Para cerrar este restaurante, pídeselo a quien administra este sitio."
   },
   "customUrlInput": {
     "defaultPlaceholder": "mi-restaurante",
@@ -133,8 +134,7 @@
     "opens": "Abre",
     "closes": "Cierra",
     "kitchenCloses": "Cierre de cocina",
-    "kitchenClosesHint": "Última reserva / último pedido de cocina. Déjalo vacío si la cocina cierra con la puerta.",
-    "honestyNote": "OPEN NOW y las reservas usan el cierre de cocina cuando está definido. La barra/puerta puede cerrar más tarde.",
+    "kitchenClosesHint": "Los clientes ven «Abierto ahora» y pueden reservar hasta el cierre de la cocina. Déjalo vacío si la cocina cierra con el local.",
     "nextDay": "día siguiente",
     "nextDayHint": "Cierra después de medianoche",
     "closedAllDay": "Cerrado todo el día",
@@ -152,7 +152,7 @@
     "lunchDinner": "Comida + cena",
     "twentyFourSeven": "24/7",
     "exceptionsTitle": "Festivos y cierres",
-    "exceptionsHelp": "Los cierres puntuales anulan la grilla semanal. Las reservas, los pedidos de los clientes, OPEN NOW y el delivery con el horario del negocio respetan estas fechas.",
+    "exceptionsHelp": "Las fechas cerradas reemplazan el horario semanal. Las reservas, los pedidos de los clientes, «Abierto ahora» y el delivery las respetan.",
     "addException": "Añadir fecha cerrada",
     "exceptionDate": "Fecha",
     "exceptionDateRepeated": "Esta fecha ya está en la lista.",
@@ -169,7 +169,8 @@
       "friday": "Viernes",
       "saturday": "Sábado",
       "unknown": "Desconocido"
-    }
+    },
+    "kitchenClosesEarlier": "La cocina cierra antes"
   },
   "specialFeaturesEditor": {
     "title": "Características Especiales y Comodidades",
@@ -432,7 +433,9 @@
       },
       "loadFailedSaveBlocked": "Los datos de la página no se cargaron, así que guardar está deshabilitado para proteger tu contenido. Reintenta la carga primero."
     },
-    "retryLoad": "Reintentar la carga"
+    "retryLoad": "Reintentar la carga",
+    "hoursHidden": "Los clientes no ven tu horario.",
+    "hoursHiddenAction": "Mostrarlo"
   },
   "payment": {
     "cryptoAddressesTitle": "Billeteras cripto opcionales",
@@ -458,7 +461,7 @@
     "tippingAddressPlaceholder": "0x5678...efgh",
     "tippingAddressDescription": "Billetera separada para propinas, aparte de los ingresos por ventas.",
     "copyTippingAddress": "Copiar dirección de propinas",
-    "payoutNotice": "Solo hace falta si aceptás cripto. La billetera de propinas debe ser distinta a la de ventas.",
+    "payoutNotice": "Solo hace falta si aceptas cripto. La billetera de propinas debe ser distinta a la de ventas.",
     "walletAutofillTitle": "Autocompletado de Billetera",
     "noWalletConnected": "No hay billetera conectada",
     "connectWallet": "Conectar Billetera",
@@ -579,6 +582,8 @@
     "claimedBy": "Reclamado por {{name}}",
     "enableAlertSound": "Activar sonido de alerta",
     "alertSoundReady": "Sonido de alerta listo",
+    "turnOnDeviceSound": "Activar el sonido en este dispositivo",
+    "turnOffDeviceSound": "Apagar el sonido en este dispositivo",
     "volume": "Volumen",
     "telegramSection": "Notificaciones de Telegram",
     "telegramDescription": "Eventos que envían un mensaje de Telegram a tu chat conectado",

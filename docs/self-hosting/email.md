@@ -216,7 +216,7 @@ or a manager:
 - creates an invitation and passes its link on. It is valid for 7 days, and
   opening it signs the new person in;
 - presses the key button on a person's row to make a sign-in link for later. It
-  works once and expires after 10 minutes.
+  works once and expires after 1 hour; a newer link replaces it.
 
 Staff can also use Google sign-in if you set it up.
 

@@ -17,6 +17,7 @@ import {
 import { createPortal } from "react-dom";
 import { toast } from "react-hot-toast";
 import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import { X, Sparkles, Bot, RotateCcw, ShoppingCart } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { ImageCarousel } from "./ImageCarousel";
@@ -153,17 +154,17 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
         assistantEventProperties(assistantAnalytics),
       );
     }, [assistantAnalytics]);
+    // Back closes the assistant instead of leaving the page under it.
+    useBackToClose(isOpen, closeAssistant);
 
     // PG-15.3: close panel when hash-tab navigation changes (business page
     // mounts AiWaiter outside the tab switch, so it would otherwise persist).
-    // Also listen to popstate for back/forward; force close so NextUI cannot
-    // leave a hit-testable exit frame over the storefront.
+    // Back and forward are handled by useBackToClose above: a listener of our
+    // own would also hear the step back that ends another dialog.
     useEffect(() => {
         window.addEventListener("hashchange", closeAssistant);
-        window.addEventListener("popstate", closeAssistant);
         return () => {
             window.removeEventListener("hashchange", closeAssistant);
-            window.removeEventListener("popstate", closeAssistant);
         };
     }, [closeAssistant]);
     const floating = triggerSlot === undefined;

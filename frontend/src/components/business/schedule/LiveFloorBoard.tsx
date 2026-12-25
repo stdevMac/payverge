@@ -15,6 +15,7 @@ import {
   useSimpleLocale,
 } from "@/i18n/SimpleTranslationProvider";
 import { formatBusinessTime } from "@/utils/businessTime";
+import { humanizeDurationMinutes } from "@/utils/humanizeDuration";
 
 interface LiveFloorBoardProps {
   businessId: string;
@@ -108,7 +109,10 @@ export default function LiveFloorBoard({
       case "on_clock":
         return t("since").replace("{time}", fmtTime(r.clock_in_at));
       case "late":
-        return t("minLate").replace("{minutes}", String(r.late_minutes ?? 0));
+        return t("lateBy").replace(
+          "{duration}",
+          humanizeDurationMinutes(r.late_minutes ?? 0),
+        );
       case "no_show":
         return `${fmtTime(r.shift_start)}–${fmtTime(r.shift_end)}`;
       default:

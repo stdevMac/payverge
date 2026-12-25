@@ -79,7 +79,6 @@ jest.mock("@/api/analytics", () => ({
 
 import DashboardPage from "../page";
 import { parseInstanceInfo } from "@/lib/instance/instanceInfo";
-import { CONSENT_STORAGE_KEY, writeConsent } from "@/lib/analytics/consentGate";
 import {
   resetInstanceCacheForTests,
   setInstanceForTests,
@@ -106,8 +105,6 @@ describe("dashboard sign-in gate", () => {
     resetInstanceCacheForTests();
   });
 
-  afterEach(() => window.localStorage.removeItem(CONSENT_STORAGE_KEY));
-
   afterAll(() => resetInstanceCacheForTests());
 
   it("shows the sign-in UI when no auth surface is active, independent of locale strings", async () => {
@@ -121,17 +118,9 @@ describe("dashboard sign-in gate", () => {
     expect(
       screen.getByText("dashboard.authentication.subtitle"),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", {
-        name: "dashboard.authentication.signInOnly",
-      }),
-    ).toBeInTheDocument();
-    // No instance info: never promise sign-up.
-    expect(
-      screen.queryByRole("button", {
-        name: "dashboard.authentication.signInSignUp",
-      }),
-    ).not.toBeInTheDocument();
+    // The form itself is on the page; no button and no dialog in between.
+    expect(screen.getByPlaceholderText("authModal.enterPassword")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     // Non-OAuth branch must not repeat connectMessage under the subtitle.
     expect(
       screen.queryByText("dashboard.authentication.connectMessage"),
@@ -162,38 +151,6 @@ describe("dashboard sign-in gate", () => {
     );
   });
 
-  it("offers sign-up only when the instance takes open registration", async () => {
-    setInstanceForTests(
-      parseInstanceInfo({
-        product_name: "Payverge",
-        registration_mode: "open",
-        features: {},
-      }),
-    );
-    renderDashboard();
-    expect(
-      await screen.findByRole("button", {
-        name: "dashboard.authentication.signInSignUp",
-      }),
-    ).toBeInTheDocument();
-  });
-
-  it("labels the button sign-in only on an invite instance", async () => {
-    setInstanceForTests(
-      parseInstanceInfo({
-        product_name: "Payverge",
-        registration_mode: "invite",
-        features: {},
-      }),
-    );
-    renderDashboard();
-    expect(
-      await screen.findByRole("button", {
-        name: "dashboard.authentication.signInOnly",
-      }),
-    ).toBeInTheDocument();
-  });
-
   it("keeps the full gate when the instance has everything on", async () => {
     setInstanceForTests(
       parseInstanceInfo({
@@ -211,26 +168,7 @@ describe("dashboard sign-in gate", () => {
     );
   });
 
-  it("holds the demo dialog until the cookie banner is answered", async () => {
-    window.localStorage.removeItem(CONSENT_STORAGE_KEY);
-    setInstanceForTests(
-      parseInstanceInfo({
-        product_name: "Payverge",
-        registration_mode: "closed",
-        features: {},
-        demo: { enabled: true, mode: true, reset_utc: "03:00" },
-      }),
-    );
-    renderDashboard();
-    expect(
-      await screen.findByText("dashboard.authentication.title"),
-    ).toBeInTheDocument();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.queryByTestId("demo-login")).not.toBeInTheDocument();
-  });
-
-  it("opens the sign-in dialog with the one-click demo buttons on the public demo", async () => {
-    writeConsent({ analytics: false, marketing: false });
+  it("shows the one-click demo buttons on the public demo", async () => {
     setInstanceForTests(
       parseInstanceInfo({
         product_name: "Payverge",
@@ -243,7 +181,7 @@ describe("dashboard sign-in gate", () => {
     expect(await screen.findByTestId("demo-login")).toBeInTheDocument();
   });
 
-  it("keeps the dialog closed on a normal install", async () => {
+  it("shows no demo buttons on a normal install", async () => {
     setInstanceForTests(
       parseInstanceInfo({
         product_name: "Payverge",

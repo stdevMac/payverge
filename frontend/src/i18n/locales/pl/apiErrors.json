@@ -84,5 +84,6 @@
   "cash_session_required": "Otwórz kasę przed przyjęciem gotówki i spróbuj ponownie.",
   "payment_request_expired": "Ta prośba o płatność wygasła i nie można jej potwierdzić.",
   "image_dimensions_too_large": "Ten obraz ma za dużo pikseli. Użyj obrazu o boku do {max_side} pikseli i do {max_megapixels} megapikseli.",
-  "STAFF_ROLE_EXCEEDS_ACCESS": "Ta rola zawiera uprawnienia, których nie masz. Poproś właściciela, aby to zrobił."
+  "STAFF_ROLE_EXCEEDS_ACCESS": "Ta rola zawiera uprawnienia, których nie masz. Poproś właściciela, aby to zrobił.",
+  "manager_required": "Poproś kierownika o usunięcie tego dania"
 }

@@ -54,12 +54,12 @@ import {
   resolveBusinessTimeZone,
 } from "@/utils/businessTime";
 import { addLocalDays } from "@/utils/zonedDateTime";
+import { preferredScrollBehavior } from "@/lib/scrollBehavior";
 import { getRadiusClass, getShadowClass } from "./designClasses";
 import StorefrontLoadError from "./StorefrontLoadError";
 import { getApiErrorStatus } from "@/utils/apiError";
 import {
   getGuestSlotState,
-  pickRecommendedSlotTime,
   type SlotState,
 } from "./guestSlotState";
 import {
@@ -612,15 +612,6 @@ export default function GuestReservationForm({
   const getSlotReasonText = useCallback(
     (slot: ReservationAvailabilitySlotDto) => {
       const state = getSlotState(slot);
-      if (state === "open") {
-        return reservationT(
-          slot.available_tables === 1
-            ? "slotReasonTableReadyOne"
-            : "slotReasonTableReadyOther",
-          { count: slot.available_tables },
-        );
-      }
-
       if (state === "waitlist") {
         return reservationT("slotReasonWaitlist");
       }
@@ -652,14 +643,19 @@ export default function GuestReservationForm({
   const selectedSlot = availableSlots.find(
     (slot) => slot.time === selectedTime,
   );
-  const recommendedSlotTime = useMemo(
-    () =>
-      pickRecommendedSlotTime(
-        availableSlots,
-        availability?.waitlist_available ?? false,
-      ),
-    [availableSlots, availability?.waitlist_available],
-  );
+  // The details appear below the list of times, often off the screen.
+  // They stay once shown, so another date or party size keeps what was typed.
+  const detailsRef = useRef<HTMLDivElement | null>(null);
+  const [detailsShown, setDetailsShown] = useState(false);
+  const showDetails = () => {
+    setDetailsShown(true);
+    window.requestAnimationFrame(() =>
+      detailsRef.current?.scrollIntoView?.({
+        behavior: preferredScrollBehavior(),
+        block: "start",
+      }),
+    );
+  };
   const selectedSlotState = selectedSlot ? getSlotState(selectedSlot) : null;
   const isWaitlistSelection = selectedSlotState === "waitlist";
   const quickDates = quickDateOptions(minDate).filter(
@@ -668,17 +664,10 @@ export default function GuestReservationForm({
   );
 
   const groupedSlots = useMemo(() => {
-    const orderedSlots = [...availableSlots].sort((left, right) => {
-      const leftState = getSlotState(left);
-      const rightState = getSlotState(right);
-      const priority = { open: 0, waitlist: 1, unavailable: 2 };
-      if (priority[leftState] !== priority[rightState]) {
-        return priority[leftState] - priority[rightState];
-      }
-      if (left.time === recommendedSlotTime) return -1;
-      if (right.time === recommendedSlotTime) return 1;
-      return new Date(left.time).getTime() - new Date(right.time).getTime();
-    });
+    const orderedSlots = [...availableSlots].sort(
+      (left, right) =>
+        new Date(left.time).getTime() - new Date(right.time).getTime(),
+    );
 
     const visibleSlots = showUnavailableSlots
       ? orderedSlots
@@ -696,7 +685,6 @@ export default function GuestReservationForm({
   }, [
     availableSlots,
     getSlotState,
-    recommendedSlotTime,
     showUnavailableSlots,
     timezone,
   ]);
@@ -1117,7 +1105,7 @@ export default function GuestReservationForm({
                               })}
                             </span>
                           </div>
-                          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+                          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
                             {slots.map((slot) => {
                               const slotState = getSlotState(slot);
                               const isSelected = selectedTime === slot.time;
@@ -1133,8 +1121,9 @@ export default function GuestReservationForm({
                                   onClick={() => {
                                     if (isDisabled) return;
                                     setSelectedTime(slot.time);
+                                    if (!detailsShown) showDetails();
                                   }}
-                                  className={`min-h-[84px] rounded-2xl border px-3 py-3 text-left transition ${
+                                  className={`min-h-12 rounded-2xl border px-3 py-2 text-center transition ${
                                     isSelected
                                       ? "border-brand bg-brand text-white"
                                       : slotState === "open"
@@ -1144,33 +1133,19 @@ export default function GuestReservationForm({
                                           : "border-gray-200 bg-gray-50 text-gray-400"
                                   } ${isDisabled ? "cursor-not-allowed opacity-70" : "hover:-translate-y-0.5"}`}
                                 >
-                                  <div className="flex items-center justify-between">
-                                    <span className="font-semibold">
-                                      {formatTimeSlot(
-                                        slot.time,
-                                        timezone,
-                                        currentLanguage,
-                                      )}
+                                  <span className="block whitespace-nowrap font-semibold">
+                                    {formatTimeSlot(
+                                      slot.time,
+                                      timezone,
+                                      currentLanguage,
+                                    )}
+                                  </span>
+                                  {/* A free time needs no words, the others do. */}
+                                  {slotState === "open" ? null : (
+                                    <span className="mt-1 block text-xs">
+                                      {getSlotReasonText(slot)}
                                     </span>
-                                    <span className="text-[11px] uppercase tracking-[0.2em]">
-                                      {slotState === "open"
-                                        ? reservationT("slotStateOpen")
-                                        : slotState === "waitlist"
-                                          ? reservationT("slotStateWaitlist")
-                                          : reservationT(
-                                              "slotStateUnavailable",
-                                            )}
-                                    </span>
-                                  </div>
-                                  <p className="mt-2 text-xs opacity-90">
-                                    {getSlotReasonText(slot)}
-                                  </p>
-                                  {recommendedSlotTime === slot.time &&
-                                  slotState === "open" ? (
-                                    <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.2em]">
-                                      {reservationT("recommendedBadge")}
-                                    </p>
-                                  ) : null}
+                                  )}
                                 </button>
                               );
                             })}
@@ -1219,7 +1194,11 @@ export default function GuestReservationForm({
                 ) : null}
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-[1.1fr,0.9fr] gap-8">
+              {detailsShown ? (
+              <div
+                ref={detailsRef}
+                className="scroll-mt-20 grid grid-cols-1 lg:grid-cols-[1.1fr,0.9fr] gap-8"
+              >
                 <div className="space-y-4">
                   <h4 className="text-sm font-semibold uppercase tracking-[0.2em] text-gray-500">
                     {reservationT("yourInfo")}
@@ -1282,6 +1261,7 @@ export default function GuestReservationForm({
                   />
                 </div>
 
+                {selectedSlot ? (
                 <div className="rounded-2xl border border-gray-200 bg-gray-50 p-5 space-y-4 h-fit">
                   <p className="text-sm uppercase tracking-[0.2em] text-gray-500">
                     {reservationT("finalReview")}
@@ -1293,13 +1273,11 @@ export default function GuestReservationForm({
                     </p>
                     <p>
                       <strong>{reservationT("summaryTime")}</strong>{" "}
-                      {selectedTime
-                        ? formatTimeSlot(
-                            selectedTime,
-                            timezone,
-                            currentLanguage,
-                          )
-                        : reservationT("summaryChooseSlot")}
+                      {formatTimeSlot(
+                        selectedSlot.time,
+                        timezone,
+                        currentLanguage,
+                      )}
                     </p>
                     <p>
                       <strong>{reservationT("summaryParty")}</strong>{" "}
@@ -1310,13 +1288,11 @@ export default function GuestReservationForm({
                     </p>
                     <p>
                       <strong>{reservationT("summaryStatusOnSubmit")}</strong>{" "}
-                      {!selectedSlot
-                        ? reservationT("summaryStatusChooseSlot")
-                        : isWaitlistSelection
-                          ? reservationT("summaryStatusWaitlist")
-                          : settings.approval_mode === "manual"
-                            ? reservationT("summaryStatusPending")
-                            : reservationT("summaryStatusConfirmed")}
+                      {isWaitlistSelection
+                        ? reservationT("summaryStatusWaitlist")
+                        : settings.approval_mode === "manual"
+                          ? reservationT("summaryStatusPending")
+                          : reservationT("summaryStatusConfirmed")}
                     </p>
                   </div>
                   <div className="rounded-xl border border-brand/10 bg-brand/10 p-4 text-sm text-brand-dark">
@@ -1355,9 +1331,12 @@ export default function GuestReservationForm({
                     </ul>
                   </div>
                 </div>
+                ) : null}
               </div>
+              ) : null}
             </div>
 
+            {detailsShown ? (
             <div className="mt-8 flex justify-end">
               <Button
                 color="primary"
@@ -1377,6 +1356,7 @@ export default function GuestReservationForm({
                   : reservationT("submit")}
               </Button>
             </div>
+            ) : null}
           </CardBody>
         </Card>
       </div>

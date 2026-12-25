@@ -34,7 +34,7 @@ interface MenuItemCardProps {
     originalCategoryIndex: number;
     originalItemIndex: number;
     tString: (key: string) => string;
-    handleEditItem: (catIdx: number, itemIdx: number) => void;
+    handleEditItem: (catIdx: number, itemIdx: number, atPhotos?: boolean) => void;
     handleDeleteItem: (catIdx: number, itemIdx: number) => void;
     /** One-tap manual 86 / restore without opening Edit Item (#102). */
     handleToggleEightySix?: (catIdx: number, itemIdx: number) => void;
@@ -265,6 +265,37 @@ const actionBtnClass =
 const eightySixBtnClass =
     `${actionBtnClass} w-auto min-w-11 gap-1 px-2 [@media(hover:hover)_and_(pointer:fine)]:w-auto [@media(hover:hover)_and_(pointer:fine)]:px-1.5`;
 
+/** The place of a missing photo; a button only for who may add one. */
+function EmptyPhoto({
+    label,
+    itemName,
+    onAdd,
+}: {
+    label: string;
+    itemName: string;
+    onAdd?: () => void;
+}) {
+    const box =
+        "flex h-full w-full flex-col items-center justify-center gap-2 bg-[radial-gradient(circle_at_30%_18%,rgba(255,255,255,0.86),transparent_34%),linear-gradient(135deg,rgba(26,107,106,0.08),rgba(242,240,234,0.92))]";
+    const icon = (
+        <span className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/80 bg-white/60 shadow-sm shadow-warm-300/30">
+            <Utensils className="h-5 w-5 text-ink-400" aria-hidden />
+        </span>
+    );
+    if (!onAdd) return <div className={box}>{icon}</div>;
+    return (
+        <button
+            type="button"
+            onClick={onAdd}
+            aria-label={`${label}: ${itemName}`}
+            className={`${box} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand`}
+        >
+            {icon}
+            <span className="text-xs font-medium text-ink-600">{label}</span>
+        </button>
+    );
+}
+
 export function MenuItemCard({
     item,
     currency,
@@ -387,17 +418,24 @@ export function MenuItemCard({
                             onError={handleImageError}
                         />
                     ) : (
-                        <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[radial-gradient(circle_at_30%_18%,rgba(255,255,255,0.86),transparent_34%),linear-gradient(135deg,rgba(26,107,106,0.08),rgba(242,240,234,0.92))]">
-                            <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/80 bg-white/60 shadow-sm shadow-warm-300/30">
-                                <Utensils className="h-5 w-5 text-ink-400" />
-                            </div>
-                            <span className="text-[10px] font-medium text-ink-500 opacity-0 transition-opacity group-hover:opacity-100">
-                                {tString("items.noImageHint") || "Click to add photo"}
-                            </span>
-                        </div>
+                        <EmptyPhoto
+                            label={tString("items.noImageHint")}
+                            itemName={item.name}
+                            onAdd={
+                                canEditItems && canMutate
+                                    ? () =>
+                                          handleEditItem(
+                                              originalCategoryIndex,
+                                              originalItemIndex,
+                                              true,
+                                          )
+                                    : undefined
+                            }
+                        />
                     )}
                     {hasOverlayBadges && (
-                        <div className="absolute top-2 left-2 flex flex-wrap gap-1 pointer-events-none">
+                        // At the bottom: the buttons take the top of a narrow card.
+                        <div className="absolute bottom-2 left-2 flex flex-wrap gap-1 pointer-events-none">
                             <StatusPill
                                 showStatusBadge={showStatusBadge}
                                 isManualEightySix={isManualEightySix}

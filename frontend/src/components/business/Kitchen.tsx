@@ -33,7 +33,7 @@ import {
   getMenu,
   MenuCategory,
   MenuItem,
-  updateMenuItem,
+  setMenuItemAvailability,
 } from "../../api/business";
 import { formatCurrency as formatCurrencyIntl } from "../../api/currency";
 import { StatusChip } from "../ui/StatusChip";
@@ -44,12 +44,14 @@ import {
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
 import { useSessionTabState } from "@/hooks/useSessionTabState";
 import DashboardLockedTabView from "./DashboardLockedTabView";
-import { getApiErrorStatus } from "@/utils/apiError";
-import { localizedErrorMessage } from "@/utils/localizedError";
+import {
+  localizedErrorMessage,
+  managerRequiredOr,
+} from "@/utils/localizedError";
 import { sortOrdersFifo } from "@/utils/orderSorting";
 import { useSSEEvents, SSEEvent } from "@/hooks/useSSEEvents";
 import { KitchenOrdersToggle } from "./KitchenOrdersToggle";
-import KitchenDisplayMode from "./KitchenDisplayMode";
+import KitchenDisplayMode, { ServedNotice } from "./KitchenDisplayMode";
 import { KitchenSkeleton } from "./KitchenSkeleton";
 import {
   parentOwnsKitchenOrders,
@@ -94,7 +96,9 @@ import {
 } from "@/utils/kdsTicketTime";
 import { humanizeDurationMinutes } from "@/utils/humanizeDuration";
 import ConfirmationModal from "./modals/ConfirmationModal";
+import { useBackToClose } from "./modals/useBackToClose";
 import { useConnectivity } from "@/contexts/ConnectivityContext";
+import { useDelayedServe } from "@/hooks/useDelayedServe";
 import { useTapGuard } from "@/hooks/useTapGuard";
 import { forgetOwnAction, noteOwnAction } from "@/lib/ownActions";
 import { billingCurrency } from "@/utils/billingCurrency";
@@ -106,10 +110,18 @@ import {
 /** The label is always whole: too narrow a card moves the button down. */
 const CARD_ACTION_CLASS = "min-h-11 min-w-fit flex-1";
 
+/** Above the kitchen display, which covers the page at z-[100]. */
+const DIALOG_LAYER = {
+  wrapper: "z-[110]",
+  backdrop: "z-[110]",
+  base: "z-[110]",
+};
+
+/** What a cancelled order usually comes down to; "other" asks for words. */
+const CANCEL_REASONS = ["soldOut", "changedMind", "mistake", "other"] as const;
+type CancelChoice = (typeof CANCEL_REASONS)[number];
+
 type MenuItemRef = {
-  categoryId: string;
-  categoryIndex: number;
-  itemIndex: number;
   itemId: string;
   item: MenuItem;
   available: boolean;
@@ -184,8 +196,12 @@ const Kitchen: React.FC<KitchenProps> = ({
   const kitchenCaps = isStaffUser
     ? getKitchenCapabilities(permissions)
     : { canActivate: true, canUpdateOrderStatus: true };
-  // Wave 4: one-tap 86 is menu:items gated (owners always).
-  const canEightySix = !isStaffUser || hasPerm(permissions, "menu:items");
+  // The sold-out switch has its own permission, so a cook can use it without
+  // being able to edit the menu.
+  const canEightySix =
+    !isStaffUser ||
+    hasPerm(permissions, "menu:availability") ||
+    hasPerm(permissions, "menu:items");
 
   // React Query client for cache invalidation
   const queryClient = useQueryClient();
@@ -236,7 +252,7 @@ const Kitchen: React.FC<KitchenProps> = ({
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [openedOrder, setOpenedOrder] = useState<Order | null>(null);
   const [showOrderModal, setShowOrderModal] = useState(false);
   // M6: queue tab + list/KDS view survive rail switches for the browser-tab
   // session (a cook mid-service should land back on their queue), then reset.
@@ -280,8 +296,12 @@ const Kitchen: React.FC<KitchenProps> = ({
   const [actionLoading, setActionLoading] = useState<number | null>(null);
   const [fallbackOrdersCapped, setFallbackOrdersCapped] = useState(false);
   const [cancelModalOrder, setCancelModalOrder] = useState<Order | null>(null);
-  const [cancelReason, setCancelReason] = useState("");
+  const [cancelChoice, setCancelChoice] = useState<CancelChoice | null>(null);
+  const [cancelNote, setCancelNote] = useState("");
   const [cancelLoading, setCancelLoading] = useState(false);
+  useBackToClose(cancelModalOrder !== null, () => {
+    if (!cancelLoading) setCancelModalOrder(null);
+  });
   // Used to format option-price-changes and per-item subtotals shown in
   // the order details modal. Default USD until the business loads.
   const [businessCurrency, setBusinessCurrency] = useState<string>("USD");
@@ -304,8 +324,7 @@ const Kitchen: React.FC<KitchenProps> = ({
   const [allergensByItemId, setAllergensByItemId] = useState<
     Record<string, string[]>
   >({});
-  // Wave 4: menu_item_id → identity + version for one-tap 86 (CAS via version).
-  const [menuVersion, setMenuVersion] = useState<number | undefined>(undefined);
+  // menu_item_id → the dish and its sold-out switch.
   const [menuItemIndex, setMenuItemIndex] = useState<
     Record<string, MenuItemRef>
   >({});
@@ -375,16 +394,13 @@ const Kitchen: React.FC<KitchenProps> = ({
           : [];
       const map: Record<string, string[]> = {};
       const index: Record<string, MenuItemRef> = {};
-      cats.forEach((cat, categoryIndex) => {
-        (cat.items || []).forEach((item, itemIndex) => {
+      cats.forEach((cat) => {
+        (cat.items || []).forEach((item) => {
           if (item.id && item.allergens && item.allergens.length > 0) {
             map[item.id] = item.allergens;
           }
           if (!item.id) return;
           index[item.id] = {
-            categoryId: (cat as { id?: string }).id ?? "",
-            categoryIndex,
-            itemIndex,
             itemId: item.id,
             item,
             // #727: the operator menu reports is_available as the effective
@@ -398,9 +414,7 @@ const Kitchen: React.FC<KitchenProps> = ({
       if (isCurrent()) {
         setAllergensByItemId(map);
         setMenuItemIndex(index);
-        setMenuVersion(menu?.version);
       }
-      return { index, version: menu?.version };
     },
     [businessId],
   );
@@ -437,38 +451,12 @@ const Kitchen: React.FC<KitchenProps> = ({
     if (!pending86) return;
     setEightySixBusy(true);
     const nextAvailable = !pending86.available;
-    const save = async (target: MenuItemRef, version: number | undefined) => {
-      const response = await updateMenuItem(
-        businessId,
-        target.categoryIndex,
-        target.itemIndex,
-        {
-          ...target.item,
-          is_available: nextAvailable,
-          manual_available: nextAvailable,
-        },
-        version,
-        target.categoryId,
-        target.itemId,
-      );
-      setMenuVersion(response.version);
+    try {
+      await setMenuItemAvailability(businessId, pending86.itemId, nextAvailable);
       setMenuItemIndex((prev) => ({
         ...prev,
-        [target.itemId]: { ...target, available: nextAvailable },
+        [pending86.itemId]: { ...pending86, available: nextAvailable },
       }));
-    };
-    try {
-      try {
-        await save(pending86, menuVersion);
-      } catch (error) {
-        // 409 = someone edited the menu meanwhile. Repeat the change once on
-        // the fresh item, so their edit is kept.
-        if (getApiErrorStatus(error) !== 409) throw error;
-        const { index, version } = await loadMenuIndex();
-        const fresh = index[pending86.itemId];
-        if (!fresh) throw error;
-        if (fresh.available !== nextAvailable) await save(fresh, version);
-      }
       toast.success(
         tString(nextAvailable ? "eightySix.restoreSuccess" : "eightySix.success").replace(
           "{name}",
@@ -653,9 +641,7 @@ const Kitchen: React.FC<KitchenProps> = ({
     return map;
   }, [orders, pendingOrders]);
 
-  const updateOrderStatusHandler = async (orderId: number, status: string) => {
-    if (!canUpdateOrderStatus || !acceptTap()) return;
-
+  const changeOrderStatus = async (orderId: number, status: string) => {
     void operationalAlerts?.claimByResource(
       "order",
       orderId,
@@ -674,7 +660,7 @@ const Kitchen: React.FC<KitchenProps> = ({
     setActionLoading(orderId);
     try {
       await onOrderStatusChange(orderId, status, "kitchen");
-      setShowOrderModal(false);
+      if (nextStatus !== "delivered") setShowOrderModal(false);
     } catch (error) {
       setOrders(previousOrders);
       setPendingOrders(previousPending);
@@ -688,6 +674,24 @@ const Kitchen: React.FC<KitchenProps> = ({
     } finally {
       setActionLoading(null);
     }
+  };
+
+  // Serving is held for a few seconds with an Undo; when the wait is over the
+  // order may have been cancelled, or served from another screen.
+  const { servingIds, serve, undo } = useDelayedServe((orderId) => {
+    const current = orders.find((order) => order.id === orderId);
+    if (current && current.status !== "ready") return;
+    void changeOrderStatus(orderId, "delivered");
+  });
+
+  const updateOrderStatusHandler = async (orderId: number, status: string) => {
+    if (!canUpdateOrderStatus || !acceptTap()) return;
+    if (status === "delivered") {
+      serve(orderId);
+      setShowOrderModal(false);
+      return;
+    }
+    await changeOrderStatus(orderId, status);
   };
 
   // Approve a pending order — reuses the same status-change endpoint the Bills
@@ -705,6 +709,7 @@ const Kitchen: React.FC<KitchenProps> = ({
     try {
       await onOrderStatusChange(orderId, "approved", "kitchen");
       setPendingOrders((prev) => prev.filter((o) => o.id !== orderId));
+      setShowOrderModal(false);
     } catch (error) {
       forgetOwnAction("approval", orderId);
       console.error("Error approving order:", error);
@@ -719,21 +724,48 @@ const Kitchen: React.FC<KitchenProps> = ({
     }
   };
 
+  const openOrder = (order: Order) => {
+    void operationalAlerts?.claimByResource(
+      "order",
+      order.id,
+      "kitchen_order_open",
+    );
+    setOpenedOrder(order);
+    setShowOrderModal(true);
+  };
+  // The live copy: the order can move on while its details are open.
+  const selectedOrder =
+    openedOrder &&
+    ([...orders, ...pendingOrders].find(
+      (order) => order.id === openedOrder.id,
+    ) ??
+      openedOrder);
+
   const openCancelModal = (order: Order) => {
     void operationalAlerts?.claimByResource(
       "order",
       order.id,
       "kitchen_cancel_open",
     );
+    setShowOrderModal(false);
     setCancelModalOrder(order);
-    setCancelReason("");
+    setCancelChoice(null);
+    setCancelNote("");
   };
 
+  const cancelReason =
+    cancelChoice === "other"
+      ? cancelNote.trim()
+      : cancelChoice
+        ? tString(`cancelReasons.${cancelChoice}`)
+        : "";
+
   const handleCancelOrder = async () => {
-    if (!cancelModalOrder || !cancelReason.trim()) return;
+    if (!cancelModalOrder || !cancelReason) return;
     setCancelLoading(true);
+    noteOwnAction("cancel", cancelModalOrder.id);
     try {
-      await cancelOrder(businessId, cancelModalOrder.id, cancelReason.trim());
+      await cancelOrder(businessId, cancelModalOrder.id, cancelReason);
       // Optimistically update local state
       setOrders((prev) =>
         prev.map((o) =>
@@ -741,7 +773,7 @@ const Kitchen: React.FC<KitchenProps> = ({
             ? {
                 ...o,
                 status: "cancelled" as Order["status"],
-                cancel_reason: cancelReason.trim(),
+                cancel_reason: cancelReason,
               }
             : o,
         ),
@@ -750,17 +782,21 @@ const Kitchen: React.FC<KitchenProps> = ({
         prev.filter((o) => o.id !== cancelModalOrder.id),
       );
       setCancelModalOrder(null);
-      setCancelReason("");
       // Invalidate caches
       queryClient.invalidateQueries({ queryKey: queryKeys.orders.all });
       queryClient.invalidateQueries({
         queryKey: queryKeys.notifications.dashboard(businessId.toString()),
       });
     } catch (error) {
+      forgetOwnAction("cancel", cancelModalOrder.id);
       toast.error(
-        tString("failedToCancelOrder").replace(
-          "{message}",
-          localizedErrorMessage(error, currentLocale),
+        managerRequiredOr(
+          error,
+          currentLocale,
+          tString("failedToCancelOrder").replace(
+            "{message}",
+            localizedErrorMessage(error, currentLocale),
+          ),
         ),
       );
     } finally {
@@ -948,6 +984,382 @@ const Kitchen: React.FC<KitchenProps> = ({
     !globalOrdersLoaded;
   const showLoadFailed = loadFailed || liveQueueUnknown;
 
+  // An accepted delivery order waiting for its online payment is still pending
+  // but cannot be approved; its card in All Orders says so.
+  const approvableOrders = pendingOrders.filter(
+    (order) => deliveryPaymentState(order, now) === null,
+  );
+
+  // One set for both views: the kitchen display covers the list, so the
+  // dialogs sit above it.
+  const dialogs = (
+    <>
+      {/* Cancel Order Modal */}
+      <Modal
+        isOpen={!!cancelModalOrder}
+        onClose={() => setCancelModalOrder(null)}
+        size="md"
+        classNames={DIALOG_LAYER}
+      >
+        <ModalContent>
+          <ModalHeader className="flex items-center gap-2">
+            <span className="text-rose-600">{tString("cancelOrder")}</span>
+          </ModalHeader>
+          <ModalBody>
+            <div className="space-y-3">
+              <div className="bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 text-sm text-rose-700">
+                {tString("cancelWarning")}
+              </div>
+              <p id="cancel-reason-label" className="text-sm text-ink-700">
+                {tString("cancelReason")}
+              </p>
+              <div
+                role="group"
+                aria-labelledby="cancel-reason-label"
+                className="flex flex-wrap gap-2"
+              >
+                {CANCEL_REASONS.map((choice) => (
+                  <Button
+                    key={choice}
+                    radius="full"
+                    variant="bordered"
+                    aria-pressed={cancelChoice === choice}
+                    isDisabled={cancelLoading}
+                    onPress={() => setCancelChoice(choice)}
+                    className={`min-h-11 border px-4 text-sm font-medium ${
+                      cancelChoice === choice
+                        ? "border-brand bg-brand text-white"
+                        : "border-warm-200 bg-white text-ink-700"
+                    }`}
+                  >
+                    {tString(`cancelReasons.${choice}`)}
+                  </Button>
+                ))}
+              </div>
+              {cancelChoice === "other" ? (
+                <Textarea
+                  autoFocus
+                  aria-label={tString("cancelReason")}
+                  placeholder={tString("cancelReasonPlaceholder")}
+                  value={cancelNote}
+                  onValueChange={setCancelNote}
+                  minRows={2}
+                  isRequired
+                />
+              ) : null}
+            </div>
+          </ModalBody>
+          <ModalFooter>
+            <Button
+              variant="light"
+              className="min-h-11"
+              onPress={() => setCancelModalOrder(null)}
+            >
+              {tString("keepOrder")}
+            </Button>
+            <Button
+              color="danger"
+              className="min-h-11"
+              isLoading={cancelLoading}
+              isDisabled={!cancelReason}
+              onPress={handleCancelOrder}
+            >
+              {tString("cancelConfirm")}
+            </Button>
+          </ModalFooter>
+        </ModalContent>
+      </Modal>
+
+      {/* Order Detail Modal */}
+      <Modal
+        scrollBehavior="inside"
+        isOpen={showOrderModal}
+        onClose={() => setShowOrderModal(false)}
+        size="2xl"
+        classNames={DIALOG_LAYER}
+      >
+        <ModalContent>
+          <ModalHeader>
+            <div className="flex items-center gap-2">
+              <ChefHat className="w-5 h-5" />
+              <span>
+                {selectedOrder && orderPlace(selectedOrder)
+                  ? `${orderPlace(selectedOrder)}${KITCHEN_TICKET_IDENTITY_SEP}`
+                  : null}
+                {tString("modal.orderNumber").replace(
+                  "{orderNumber}",
+                  selectedOrder?.order_number || "",
+                )}
+              </span>
+              <StatusChip
+                kind="order"
+                status={selectedOrder?.status || ""}
+                labelOverride={
+                  selectedOrder
+                    ? tString(orderStatusTranslationKey(selectedOrder.status))
+                    : undefined
+                }
+              />
+            </div>
+          </ModalHeader>
+          <ModalBody>
+            {selectedOrder && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <p className="text-sm text-ink-500">
+                      {tString("modal.billId")}
+                    </p>
+                    <button
+                      type="button"
+                      aria-label={tString("order.viewBillAria").replace(
+                        "{billId}",
+                        String(selectedOrder.bill_id),
+                      )}
+                      onClick={() =>
+                        router.push(
+                          `${pathname}?tab=bills&billId=${selectedOrder.bill_id}`,
+                        )
+                      }
+                      className="rounded font-medium text-brand underline decoration-brand/40 underline-offset-2 hover:text-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    >
+                      #{selectedOrder.bill_id}
+                    </button>
+                  </div>
+                  <div>
+                    <p className="text-sm text-ink-500">
+                      {tString("modal.created")}
+                    </p>
+                    <p className="font-medium">
+                      {formatTime(selectedOrder.created_at)}
+                    </p>
+                  </div>
+                </div>
+
+                {orderNote(selectedOrder) && (
+                  <div className="bg-brand/10 rounded-lg p-3">
+                    <p className="text-sm font-medium text-brand-dark mb-1">
+                      {tString("modal.orderNotes")}
+                    </p>
+                    <p className="text-brand">
+                      {orderNote(selectedOrder)}
+                    </p>
+                  </div>
+                )}
+
+                <div>
+                  {!isTerminalKitchenOrder(selectedOrder.status) && (
+                    <h4 className="font-medium mb-2">
+                      {tString("modal.itemsToPrepare")}
+                    </h4>
+                  )}
+                  <div className="space-y-2">
+                    {toFulfillmentLines(selectedOrder.items).map((item, index) => {
+                      const allergens =
+                        (item.menu_item_id &&
+                          allergensByItemId[item.menu_item_id]) ||
+                        [];
+                      return (
+                        <div
+                          key={index}
+                          className="flex items-start justify-between rounded-2xl bg-warm-50/80 p-3"
+                        >
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-medium">
+                                {item.quantity}x
+                              </span>
+                              <span>{item.menu_item_name}</span>
+                            </div>
+                            {item.options && item.options.length > 0 && (
+                              <div className="mt-1">
+                                {item.options.map((option, optionIndex) => (
+                                  <p
+                                    key={optionIndex}
+                                    className="text-sm text-brand"
+                                  >
+                                    + {option.name}
+                                    {option.price_change !== 0 && (
+                                      <span className="ml-1">
+                                        (
+                                        {option.price_change > 0
+                                          ? "+"
+                                          : "\u2212"}
+                                        {formatCurrency(
+                                          Math.abs(option.price_change),
+                                        )}
+                                        )
+                                      </span>
+                                    )}
+                                  </p>
+                                ))}
+                              </div>
+                            )}
+                            {item.special_requests && (
+                              <p className="mt-1 text-sm text-amber-700">
+                                {tString("modal.special")}{" "}
+                                {item.special_requests}
+                              </p>
+                            )}
+                            {/* IMP-13: allergen pills mirror the card view. */}
+                            <KitchenAllergenChips
+                              allergens={allergens}
+                              locale={currentLocale}
+                            />
+                            {!isTerminalKitchenOrder(selectedOrder.status) &&
+                            canEightySix &&
+                            item.menu_item_id &&
+                            menuItemIndex[item.menu_item_id] ? (
+                              menuItemIndex[item.menu_item_id].available ? (
+                                <Button
+                                  size="sm"
+                                  variant="bordered"
+                                  color="danger"
+                                  className="mt-2 min-h-11"
+                                  onPress={() =>
+                                    setPending86(
+                                      menuItemIndex[item.menu_item_id!],
+                                    )
+                                  }
+                                >
+                                  {tString("eightySix.action")}
+                                </Button>
+                              ) : (
+                                <div className="mt-2 flex flex-wrap items-center gap-2">
+                                  <span className="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700">
+                                    {tString("eightySix.alreadyOut")}
+                                  </span>
+                                  <Button
+                                    size="sm"
+                                    variant="bordered"
+                                    className="min-h-11 border-brand/30 text-brand"
+                                    onPress={() =>
+                                      setPending86(
+                                        menuItemIndex[item.menu_item_id!],
+                                      )
+                                    }
+                                  >
+                                    {tString("eightySix.restoreAction")}
+                                  </Button>
+                                </div>
+                              )
+                            ) : null}
+                          </div>
+                          <span className="text-sm font-medium">
+                            {formatCurrency(item.subtotal)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </ModalBody>
+          <ModalFooter>
+            <Button variant="light" onPress={() => setShowOrderModal(false)}>
+              {tString("modal.close")}
+            </Button>
+            {selectedOrder &&
+            canUpdateOrderStatus &&
+            !isTerminalKitchenOrder(selectedOrder.status) &&
+            !servingIds.has(selectedOrder.id) ? (
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  variant="light"
+                  radius="full"
+                  className={`min-h-11 ${btnQuietDanger}`}
+                  isDisabled={actionLoading === selectedOrder.id}
+                  onPress={() => openCancelModal(selectedOrder)}
+                >
+                  {tString("cancelOrder")}
+                </Button>
+                {approvableOrders.some(
+                  (order) => order.id === selectedOrder.id,
+                ) && (
+                  <Button
+                    radius="full"
+                    className={`min-h-11 ${btnPrimaryNextUI}`}
+                    startContent={<CheckCircle className="w-4 h-4" />}
+                    isLoading={actionLoading === selectedOrder.id}
+                    onPress={() => approvePendingOrder(selectedOrder.id)}
+                  >
+                    {tString("needsApproval.approve")}
+                  </Button>
+                )}
+                {selectedOrder.status === "approved" && (
+                  <Button
+                    radius="full"
+                    className={btnPrimaryNextUI}
+                    startContent={<Play className="w-4 h-4" />}
+                    onPress={() => {
+                      updateOrderStatusHandler(selectedOrder.id, "in_kitchen");
+                    }}
+                    isLoading={actionLoading === selectedOrder.id}
+                  >
+                    {tString("modal.startCooking")}
+                  </Button>
+                )}
+                {selectedOrder.status === "in_kitchen" && (
+                  <Button
+                    color="success"
+                    startContent={<CheckCircle className="w-4 h-4" />}
+                    onPress={() =>
+                      updateOrderStatusHandler(selectedOrder.id, "ready")
+                    }
+                    isLoading={actionLoading === selectedOrder.id}
+                  >
+                    {tString("modal.markReady")}
+                  </Button>
+                )}
+                {selectedOrder.status === "ready" && (
+                  <Button
+                    color="default"
+                    startContent={<CheckCircle className="w-4 h-4" />}
+                    onPress={() =>
+                      updateOrderStatusHandler(selectedOrder.id, "delivered")
+                    }
+                    isLoading={actionLoading === selectedOrder.id}
+                  >
+                    {tString("modal.markDelivered")}
+                  </Button>
+                )}
+              </div>
+            ) : null}
+          </ModalFooter>
+        </ModalContent>
+      </Modal>
+
+      <ConfirmationModal
+        zIndexClass="z-[120]"
+        isOpen={pending86 !== null}
+        onOpenChange={() => (eightySixBusy ? undefined : setPending86(null))}
+        isDanger={pending86?.available !== false}
+        title={tString(
+          pending86?.available === false
+            ? "eightySix.restoreConfirmTitle"
+            : "eightySix.confirmTitle",
+        ).replace("{name}", pending86?.item.name ?? "")}
+        description={tString(
+          pending86?.available === false
+            ? "eightySix.restoreConfirmDescription"
+            : "eightySix.confirmDescription",
+        )}
+        confirmLabel={tString(
+          pending86?.available === false
+            ? "eightySix.restoreConfirmLabel"
+            : "eightySix.confirmLabel",
+        )}
+        cancelLabel={tString(
+          pending86?.available === false
+            ? "eightySix.restoreCancelLabel"
+            : "eightySix.cancelLabel",
+        )}
+        onConfirm={() => void confirmEightySix()}
+      />
+    </>
+  );
+
   // Render KDS Mode if active. It has no error state, so a board that never
   // loaded falls through to the list with its retry.
   const boardMissing = liveQueueUnknown || (loadFailed && orders.length === 0);
@@ -960,6 +1372,7 @@ const Kitchen: React.FC<KitchenProps> = ({
     if (globalOrdersCapped || fallbackOrdersCapped)
       warnings.push("kitchenOrdersCapped");
     return (
+      <>
       <KitchenDisplayMode
         warnings={[
           ...(isOnline
@@ -981,7 +1394,21 @@ const Kitchen: React.FC<KitchenProps> = ({
         onOrderStatusChange={onOrderStatusChange}
         allergensByItemId={allergensByItemId}
         businessTimezone={businessTimezone}
+        waitingOrders={approvableOrders}
+        approvingId={actionLoading}
+        onApprove={approvePendingOrder}
+        onOpenOrder={openOrder}
+        servingIds={servingIds}
+        onServe={(orderId) =>
+          void updateOrderStatusHandler(orderId, "delivered")
+        }
+        onUndoServe={undo}
+        dialogOpen={
+          showOrderModal || cancelModalOrder !== null || pending86 !== null
+        }
       />
+      {dialogs}
+      </>
     );
   }
 
@@ -1017,11 +1444,6 @@ const Kitchen: React.FC<KitchenProps> = ({
       </div>
     ) : null;
 
-  // An accepted delivery order waiting for its online payment is still pending
-  // but cannot be approved; its card in All Orders says so.
-  const approvableOrders = pendingOrders.filter(
-    (order) => deliveryPaymentState(order, now) === null,
-  );
   const needsApprovalBanner =
     canUpdateOrderStatus && approvableOrders.length > 0 ? (
       <section
@@ -1264,15 +1686,7 @@ const Kitchen: React.FC<KitchenProps> = ({
                         ]
                           .filter(Boolean)
                           .join(", ")}
-                        onClick={() => {
-                          void operationalAlerts?.claimByResource(
-                            "order",
-                            order.id,
-                            "kitchen_order_open",
-                          );
-                          setSelectedOrder(order);
-                          setShowOrderModal(true);
-                        }}
+                        onClick={() => openOrder(order)}
                         className="block rounded text-left text-2xl font-semibold text-ink-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                       >
                         {place ?? `#${order.order_number}`}
@@ -1481,7 +1895,14 @@ const Kitchen: React.FC<KitchenProps> = ({
                         {tString("buttons.markReady")}
                       </Button>
                     )}
-                    {order.status === "ready" && (
+                    {servingIds.has(order.id) ? (
+                      <ServedNotice
+                        label={tString("served.label")}
+                        undoLabel={tString("served.undo")}
+                        onUndo={() => undo(order.id)}
+                      />
+                    ) : null}
+                    {order.status === "ready" && !servingIds.has(order.id) && (
                       <Button
                         color="default"
                         startContent={<CheckCircle className="w-4 h-4" />}
@@ -1497,7 +1918,8 @@ const Kitchen: React.FC<KitchenProps> = ({
                     {(order.status === "pending" ||
                       order.status === "approved" ||
                       order.status === "in_kitchen" ||
-                      order.status === "ready") && (
+                      order.status === "ready") &&
+                      !servingIds.has(order.id) && (
                       <Button
                         variant="light"
                         radius="full"
@@ -1515,319 +1937,7 @@ const Kitchen: React.FC<KitchenProps> = ({
           </div>
         )}
       </div>
-
-      {/* Cancel Order Modal */}
-      <Modal
-        isOpen={!!cancelModalOrder}
-        onClose={() => {
-          setCancelModalOrder(null);
-          setCancelReason("");
-        }}
-        size="md"
-      >
-        <ModalContent>
-          <ModalHeader className="flex items-center gap-2">
-            <span className="text-rose-600">{tString("cancelOrder")}</span>
-          </ModalHeader>
-          <ModalBody>
-            <div className="space-y-3">
-              <div className="bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 text-sm text-rose-700">
-                {tString("cancelWarning")}
-              </div>
-              <Textarea
-                label={tString("cancelReason")}
-                placeholder={tString("cancelReasonPlaceholder")}
-                value={cancelReason}
-                onValueChange={setCancelReason}
-                minRows={2}
-                isRequired
-              />
-            </div>
-          </ModalBody>
-          <ModalFooter>
-            <Button
-              variant="light"
-              onPress={() => {
-                setCancelModalOrder(null);
-                setCancelReason("");
-              }}
-            >
-              {tString("keepOrder")}
-            </Button>
-            <Button
-              color="danger"
-              isLoading={cancelLoading}
-              isDisabled={!cancelReason.trim()}
-              onPress={handleCancelOrder}
-            >
-              {tString("cancelConfirm")}
-            </Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
-
-      {/* Order Detail Modal */}
-      <Modal
-        scrollBehavior="inside"
-        isOpen={showOrderModal}
-        onClose={() => setShowOrderModal(false)}
-        size="2xl"
-      >
-        <ModalContent>
-          <ModalHeader>
-            <div className="flex items-center gap-2">
-              <ChefHat className="w-5 h-5" />
-              <span>
-                {selectedOrder && orderPlace(selectedOrder)
-                  ? `${orderPlace(selectedOrder)}${KITCHEN_TICKET_IDENTITY_SEP}`
-                  : null}
-                {tString("modal.orderNumber").replace(
-                  "{orderNumber}",
-                  selectedOrder?.order_number || "",
-                )}
-              </span>
-              <StatusChip
-                kind="order"
-                status={selectedOrder?.status || ""}
-                labelOverride={
-                  selectedOrder
-                    ? tString(orderStatusTranslationKey(selectedOrder.status))
-                    : undefined
-                }
-              />
-            </div>
-          </ModalHeader>
-          <ModalBody>
-            {selectedOrder && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <p className="text-sm text-ink-500">
-                      {tString("modal.billId")}
-                    </p>
-                    <button
-                      type="button"
-                      aria-label={tString("order.viewBillAria").replace(
-                        "{billId}",
-                        String(selectedOrder.bill_id),
-                      )}
-                      onClick={() =>
-                        router.push(
-                          `${pathname}?tab=bills&billId=${selectedOrder.bill_id}`,
-                        )
-                      }
-                      className="rounded font-medium text-brand underline decoration-brand/40 underline-offset-2 hover:text-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                    >
-                      #{selectedOrder.bill_id}
-                    </button>
-                  </div>
-                  <div>
-                    <p className="text-sm text-ink-500">
-                      {tString("modal.created")}
-                    </p>
-                    <p className="font-medium">
-                      {formatTime(selectedOrder.created_at)}
-                    </p>
-                  </div>
-                </div>
-
-                {orderNote(selectedOrder) && (
-                  <div className="bg-brand/10 rounded-lg p-3">
-                    <p className="text-sm font-medium text-brand-dark mb-1">
-                      {tString("modal.orderNotes")}
-                    </p>
-                    <p className="text-brand">
-                      {orderNote(selectedOrder)}
-                    </p>
-                  </div>
-                )}
-
-                <div>
-                  {!isTerminalKitchenOrder(selectedOrder.status) && (
-                    <h4 className="font-medium mb-2">
-                      {tString("modal.itemsToPrepare")}
-                    </h4>
-                  )}
-                  <div className="space-y-2">
-                    {toFulfillmentLines(selectedOrder.items).map((item, index) => {
-                      const allergens =
-                        (item.menu_item_id &&
-                          allergensByItemId[item.menu_item_id]) ||
-                        [];
-                      return (
-                        <div
-                          key={index}
-                          className="flex items-start justify-between rounded-2xl bg-warm-50/80 p-3"
-                        >
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="font-medium">
-                                {item.quantity}x
-                              </span>
-                              <span>{item.menu_item_name}</span>
-                            </div>
-                            {item.options && item.options.length > 0 && (
-                              <div className="mt-1">
-                                {item.options.map((option, optionIndex) => (
-                                  <p
-                                    key={optionIndex}
-                                    className="text-sm text-brand"
-                                  >
-                                    + {option.name}
-                                    {option.price_change !== 0 && (
-                                      <span className="ml-1">
-                                        (
-                                        {option.price_change > 0
-                                          ? "+"
-                                          : "\u2212"}
-                                        {formatCurrency(
-                                          Math.abs(option.price_change),
-                                        )}
-                                        )
-                                      </span>
-                                    )}
-                                  </p>
-                                ))}
-                              </div>
-                            )}
-                            {item.special_requests && (
-                              <p className="mt-1 text-sm text-amber-700">
-                                {tString("modal.special")}{" "}
-                                {item.special_requests}
-                              </p>
-                            )}
-                            {/* IMP-13: allergen pills mirror the card view. */}
-                            <KitchenAllergenChips
-                              allergens={allergens}
-                              locale={currentLocale}
-                            />
-                            {!isTerminalKitchenOrder(selectedOrder.status) &&
-                            canEightySix &&
-                            item.menu_item_id &&
-                            menuItemIndex[item.menu_item_id] ? (
-                              menuItemIndex[item.menu_item_id].available ? (
-                                <Button
-                                  size="sm"
-                                  variant="bordered"
-                                  color="danger"
-                                  className="mt-2"
-                                  onPress={() =>
-                                    setPending86(
-                                      menuItemIndex[item.menu_item_id!],
-                                    )
-                                  }
-                                >
-                                  {tString("eightySix.action")}
-                                </Button>
-                              ) : (
-                                <div className="mt-2 flex flex-wrap items-center gap-2">
-                                  <span className="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700">
-                                    {tString("eightySix.alreadyOut")}
-                                  </span>
-                                  <Button
-                                    size="sm"
-                                    variant="bordered"
-                                    className="border-brand/30 text-brand"
-                                    onPress={() =>
-                                      setPending86(
-                                        menuItemIndex[item.menu_item_id!],
-                                      )
-                                    }
-                                  >
-                                    {tString("eightySix.restoreAction")}
-                                  </Button>
-                                </div>
-                              )
-                            ) : null}
-                          </div>
-                          <span className="text-sm font-medium">
-                            {formatCurrency(item.subtotal)}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            )}
-          </ModalBody>
-          <ModalFooter>
-            <Button variant="light" onPress={() => setShowOrderModal(false)}>
-              {tString("modal.close")}
-            </Button>
-            {selectedOrder &&
-            canUpdateOrderStatus &&
-            !isTerminalKitchenOrder(selectedOrder.status) ? (
-              <div className="flex gap-2">
-                {selectedOrder.status === "approved" && (
-                  <Button
-                    radius="full"
-                    className={btnPrimaryNextUI}
-                    startContent={<Play className="w-4 h-4" />}
-                    onPress={() => {
-                      updateOrderStatusHandler(selectedOrder.id, "in_kitchen");
-                    }}
-                    isLoading={actionLoading === selectedOrder.id}
-                  >
-                    {tString("modal.startCooking")}
-                  </Button>
-                )}
-                {selectedOrder.status === "in_kitchen" && (
-                  <Button
-                    color="success"
-                    startContent={<CheckCircle className="w-4 h-4" />}
-                    onPress={() =>
-                      updateOrderStatusHandler(selectedOrder.id, "ready")
-                    }
-                    isLoading={actionLoading === selectedOrder.id}
-                  >
-                    {tString("modal.markReady")}
-                  </Button>
-                )}
-                {selectedOrder.status === "ready" && (
-                  <Button
-                    color="default"
-                    startContent={<CheckCircle className="w-4 h-4" />}
-                    onPress={() =>
-                      updateOrderStatusHandler(selectedOrder.id, "delivered")
-                    }
-                    isLoading={actionLoading === selectedOrder.id}
-                  >
-                    {tString("modal.markDelivered")}
-                  </Button>
-                )}
-              </div>
-            ) : null}
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
-
-      <ConfirmationModal
-        isOpen={pending86 !== null}
-        onOpenChange={() => (eightySixBusy ? undefined : setPending86(null))}
-        isDanger={pending86?.available !== false}
-        title={tString(
-          pending86?.available === false
-            ? "eightySix.restoreConfirmTitle"
-            : "eightySix.confirmTitle",
-        ).replace("{name}", pending86?.item.name ?? "")}
-        description={tString(
-          pending86?.available === false
-            ? "eightySix.restoreConfirmDescription"
-            : "eightySix.confirmDescription",
-        )}
-        confirmLabel={tString(
-          pending86?.available === false
-            ? "eightySix.restoreConfirmLabel"
-            : "eightySix.confirmLabel",
-        )}
-        cancelLabel={tString(
-          pending86?.available === false
-            ? "eightySix.restoreCancelLabel"
-            : "eightySix.cancelLabel",
-        )}
-        onConfirm={() => void confirmEightySix()}
-      />
+      {dialogs}
     </DashboardTabShell>
   );
 };

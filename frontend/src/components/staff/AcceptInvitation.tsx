@@ -10,7 +10,7 @@ import {
   Chip,
   Divider,
 } from "@nextui-org/react";
-import { UserPlus, Building, User, CheckCircle } from "lucide-react";
+import { UserPlus, Building, User } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -18,7 +18,11 @@ import {
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
 import { useAuth } from "@/providers/HybridAuthProvider";
-import { clearStaffSession, setStaffData } from "@/utils/staffAuth";
+import {
+  clearStaffSession,
+  openAsNewSession,
+  setStaffData,
+} from "@/utils/staffAuth";
 import { logout as logoutCurrentSession } from "@/api/auth";
 import * as StaffAPI from "../../api/staff";
 import type { StaffInvitationPreviewResponse } from "../../api/staff";
@@ -27,7 +31,8 @@ import { classifyInvitationError, type InvitationErrorKind } from "./invitationE
 import { useInstance } from "@/hooks/useInstance";
 import { useApiErrorMessage } from "@/i18n/useApiErrorMessage";
 import { getApiErrorCode } from "@/utils/apiError";
-import { getOperatorDashboardPath } from "@/utils/businessUrl";
+import { SESSION_HINT_KEY } from "@/utils/refreshAuth";
+import { staffHomeHref } from "@/app/(shop)/staff/login/staffHomeHref";
 
 interface AcceptInvitationProps {
   token?: string;
@@ -67,7 +72,7 @@ export default function AcceptInvitation({
   const [loading, setLoading] = useState(false);
   const [invitationData, setInvitationData] =
     useState<StaffInvitationPreviewResponse | null>(null);
-  const [step, setStep] = useState<"loading" | "form" | "success" | "error">(
+  const [step, setStep] = useState<"loading" | "form" | "error">(
     token ? "loading" : "error",
   );
   const [errorMessage, setErrorMessage] = useState("");
@@ -177,6 +182,33 @@ export default function AcceptInvitation({
     };
   }, [token, tString, localizeError]);
 
+  // The invitation signs the person in, so the next thing they see is the
+  // screen they work on, the same one that every later sign-in opens.
+  const openWorkScreen = async (businessName?: string) => {
+    const home = staffHomeHref(locale);
+    if (sessionAcknowledged || !isInitialized) {
+      // The page still holds, or is still loading, whoever was signed in before.
+      try {
+        localStorage.setItem(SESSION_HINT_KEY, "1");
+      } catch {
+        // Storage unavailable: the new page asks the server anyway.
+      }
+      openAsNewSession(home);
+      return;
+    }
+    toast.success(
+      businessName
+        ? tString("messages.welcome").replace("{business}", businessName)
+        : tString("messages.accountCreated"),
+    );
+    try {
+      await refreshStaffData();
+    } catch (error) {
+      console.error("Error refreshing staff data after joining:", error);
+    }
+    router.push(home);
+  };
+
   const handleAcceptInvitation = async (event: React.FormEvent) => {
     event.preventDefault();
     if (loading) return;
@@ -198,50 +230,16 @@ export default function AcceptInvitation({
         name: name.trim(),
       });
 
-      // The accept response may refine the role / business name; keep the
-      // rest of the validated preview (email, business_custom_url, etc.) that
-      // the success screen and dashboard redirect rely on.
-      setInvitationData((prev) =>
-        prev
-          ? {
-              ...prev,
-              role: data.role ?? prev.role,
-              business_name: data.business_name ?? prev.business_name,
-            }
-          : prev,
-      );
       setStaffData({
         ...data.staff,
         is_active: true,
       });
-      setStep("success");
-      toast.success(tString("messages.accountCreated"));
+      await openWorkScreen(data.business_name || invitationData?.business_name);
     } catch (error) {
       console.error("Error accepting invitation:", error);
       toast.error(localizeError(error) || tString("messages.acceptFailed"));
-    } finally {
       setLoading(false);
     }
-  };
-
-  const handleContinueToDashboard = async () => {
-    // Only the operator slug (business_slug = businesses.business_id) is safe
-    // for a user-visible dashboard URL: the numeric id would leak into the
-    // address bar, and custom_url is a storefront path the operator routes do
-    // not resolve. Without a slug we route to staff/login.
-    const businessSlug = invitationData?.business_slug;
-    try {
-      await refreshStaffData();
-    } catch (error) {
-      console.error("Error refreshing staff data after invitation acceptance:", error);
-    }
-
-    if (businessSlug) {
-      router.push(getOperatorDashboardPath(businessSlug));
-      return;
-    }
-
-    router.push("/staff/login");
   };
 
   if (step === "loading") {
@@ -253,72 +251,6 @@ export default function AcceptInvitation({
             <p className="text-gray-600">{tString("loading.validating")}</p>
           </CardBody>
         </Card>
-      </div>
-    );
-  }
-
-  if (step === "success") {
-    return (
-      <div className="min-h-screen bg-warm-50 flex items-center justify-center p-4">
-        <div className="relative w-full max-w-md">
-          <Card className="bg-white border border-ink-200 shadow-sm">
-            <CardBody className="p-8 text-center space-y-6">
-              <div className="flex justify-center">
-                <div className="p-4 bg-brand/10 rounded-2xl">
-                  <CheckCircle className="w-12 h-12 text-brand" />
-                </div>
-              </div>
-
-              <div>
-                <h1 className="text-2xl font-light tracking-wide text-gray-900 mb-2">
-                  {tString("success.title")}
-                </h1>
-                <p className="text-gray-600">{tString("success.subtitle")}</p>
-              </div>
-
-              {invitationData && (
-                <div className="bg-gray-50 p-4 rounded-xl space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-gray-600">
-                      {tString("success.businessLabel")}
-                    </span>
-                    <span className="font-medium text-gray-900">
-                      {invitationData.business_name ||
-                        tString("success.defaultBusiness")}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-gray-600">
-                      {tString("success.roleLabel")}
-                    </span>
-                    <Chip
-                      color={
-                        roleColors[
-                          invitationData.role as keyof typeof roleColors
-                        ] || "default"
-                      }
-                      variant="flat"
-                      size="sm"
-                    >
-                      {getRoleLabel(invitationData.role)}
-                    </Chip>
-                  </div>
-                </div>
-              )}
-
-              <div className="space-y-3">
-                <Button
-                  color="primary"
-                  size="lg"
-                  className="w-full bg-brand hover:bg-brand-dark text-white font-medium"
-                  onPress={handleContinueToDashboard}
-                >
-                  {tString("success.continueButton")}
-                </Button>
-              </div>
-            </CardBody>
-          </Card>
-        </div>
       </div>
     );
   }
@@ -464,7 +396,7 @@ export default function AcceptInvitation({
                       <span className="font-medium text-gray-900">{invitationData.email}</span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-gray-500">{tString("success.roleLabel")}</span>
+                      <span className="text-gray-500">{tString("form.invitationInfo.roleLabel")}</span>
                       <Chip
                         color={roleColors[invitationData.role as keyof typeof roleColors] || "default"}
                         variant="flat"

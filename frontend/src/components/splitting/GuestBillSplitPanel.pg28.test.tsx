@@ -40,9 +40,7 @@ jest.mock("../../i18n/GuestTranslationProvider", () => ({
     t: (key: string) => {
       const map: Record<string, string> = {
         "bill.splitBill": "Split Bill",
-        "bill.splitLiveTitle": "Split and pay your share",
-        "bill.splitLiveDescription": "Hold the amount you want to cover.",
-        "bill.splitChooseMethod": "Choose how to split",
+        "bill.splitQuestion": "What are you paying?",
         "bill.splitEqually": "Split equally",
         "bill.splitItems": "Pay for my items",
         "bill.splitCustom": "Pay a custom amount",
@@ -79,7 +77,9 @@ describe("GuestBillSplitPanel PG-28 duplicate accessible name", () => {
     expect(
       screen.queryByRole("button", { name: "Split Bill" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText("Split and pay your share")).toBeInTheDocument();
+    expect(
+      screen.getByRole("group", { name: "What are you paying?" }),
+    ).toBeInTheDocument();
   });
 
   it("still offers Split Bill when used as a standalone panel", () => {

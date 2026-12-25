@@ -702,6 +702,7 @@ type BillHistoryEvent struct {
 	BusinessID  uint                   `gorm:"index;not null" json:"business_id"`
 	EventType   string                 `gorm:"index;not null" json:"event_type"`
 	Actor       string                 `json:"actor"`
+	ActorName   string                 `gorm:"-" json:"actor_name,omitempty"` // filled by NameBillHistoryActors
 	Reason      string                 `gorm:"type:text" json:"reason"`
 	OrderID     *uint                  `gorm:"index" json:"order_id,omitempty"`
 	OrderNumber string                 `json:"order_number,omitempty"`

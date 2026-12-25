@@ -47,6 +47,11 @@ func CorrectedAddressToken(tokenHash, newEmail string) string {
 	return tokenHash + correctedAddressSeparator + newEmail
 }
 
+// IsCorrectedAddressToken reports whether a stored token is a CorrectedAddressToken.
+func IsCorrectedAddressToken(stored string) bool {
+	return strings.Contains(stored, correctedAddressSeparator)
+}
+
 // EmailReservationTTL is the maximum lifetime of an untouched email/password
 // registration placeholder. Resending verification proves continued activity
 // and rotates the expiry; otherwise the email becomes reusable after 24 hours.

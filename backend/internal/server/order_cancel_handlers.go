@@ -35,7 +35,8 @@ var cancelableByOperator = map[database.OrderStatus]bool{
 }
 
 // CancelOrder handles PATCH /inside/businesses/:id/orders/:orderId/cancel
-// Operators (owner or staff with orders:status) may cancel any non-terminal order.
+// Operators (owner or staff with orders:status) may cancel a non-terminal
+// order, within what BillReductionLimitFor lets them take off the bill.
 func CancelOrder(c *gin.Context) {
 	business, ok := requireBusinessAccess(c, "id")
 	if !ok {
@@ -80,6 +81,7 @@ func CancelOrder(c *gin.Context) {
 	}
 
 	actor := resolveCancelActor(c)
+	limit := BillReductionLimitFor(c)
 
 	// Delivery-linked orders must cancel through the delivery lifecycle so the
 	// delivery leg goes terminal, the driver is released, the unpaid bill is
@@ -88,7 +90,7 @@ func CancelOrder(c *gin.Context) {
 	if deliverySvc := GetDeliveryService(); deliverySvc != nil {
 		delivery, derr := deliverySvc.DeliveryByOrderID(business.ID, uint(orderID))
 		if derr == nil && delivery != nil {
-			if rerr := deliverySvc.RejectDeliveryByOrder(business.ID, uint(orderID), actor, req.Reason); rerr != nil {
+			if rerr := deliverySvc.RejectDeliveryByOrder(business.ID, uint(orderID), actor, req.Reason, limit); rerr != nil {
 				// Log the raw error server-side; respond with a safe mapped
 				// message via the shared chokepoint (MapDeliveryActionError) so
 				// no DB/SQL detail leaks. Same mapper as handlers.UpdateOrderStatus.
@@ -108,8 +110,12 @@ func CancelOrder(c *gin.Context) {
 		}
 	}
 
-	if err := database.UpdateOrderStatus(uint(orderID), database.OrderStatusOrderCancelled, actor, req.Reason); err != nil {
+	if err := database.UpdateOrderStatus(uint(orderID), database.OrderStatusOrderCancelled, actor, req.Reason, limit); err != nil {
 		log.Printf("CancelOrder failed: business_id=%d order_id=%d actor=%s error=%v", business.ID, orderID, actor, err)
+		if errors.Is(err, database.ErrReductionNeedsManager) {
+			RespondManagerRequired(c)
+			return
+		}
 		if errors.Is(err, database.ErrDeliveryLinkedCancel) {
 			c.JSON(http.StatusConflict, gin.H{"error": "This order is part of a delivery and must be cancelled from the delivery queue"})
 			return
@@ -133,7 +139,7 @@ func CancelOrder(c *gin.Context) {
 
 	RecordVisitIfBillPaid(order.BillID)
 	publishOrderCancelledEvent(business.ID, uint(orderID), order.BillID, req.Reason, actor)
-	PublishBillEmptiedByCancel(order.BillID)
+	PublishBillAfterCancel(order.BillID)
 
 	c.JSON(http.StatusOK, gin.H{
 		"message":  "Order cancelled",
@@ -242,7 +248,7 @@ func GuestCancelOrder(c *gin.Context) {
 
 	RecordVisitIfBillPaid(order.BillID)
 	publishOrderCancelledEvent(table.BusinessID, uint(orderID), order.BillID, req.Reason, "guest")
-	PublishBillEmptiedByCancel(order.BillID)
+	PublishBillAfterCancel(order.BillID)
 
 	c.JSON(http.StatusOK, gin.H{
 		"message":  "Order cancelled",
@@ -303,10 +309,10 @@ func publishOrderCancelledEvent(businessID, orderID, billID uint, reason, cancel
 	})
 }
 
-// PublishBillEmptiedByCancel tells the dashboard and the table's guests that a
-// cancelled order was the last thing on its bill, so the bill is voided and the
-// table free, as after ClearTable. It does nothing for any other bill.
-func PublishBillEmptiedByCancel(billID uint) {
+// PublishBillAfterCancel tells the table's guests that an order of their bill
+// was cancelled. When it was the last thing on the bill, the bill is voided and
+// the table free, so the dashboard hears it too, as after ClearTable.
+func PublishBillAfterCancel(billID uint) {
 	db := database.GetDB()
 	if db == nil || billID == 0 {
 		return
@@ -316,11 +322,11 @@ func PublishBillEmptiedByCancel(billID uint) {
 		log.Printf("check whether bill %d was emptied by a cancelled order: %v", billID, err)
 		return
 	}
+	events.NotifyTableBillChanged(&bill)
 	if bill.Status != database.BillStatusVoided {
 		return
 	}
 	events.GetHub().PublishJSON(bill.BusinessID, "bill.closed", gin.H{"bill_id": bill.ID, "table_id": bill.TableID})
-	events.NotifyTableBillChanged(&bill)
 	invalidateOwnerHomeCaches(bill.BusinessID)
 	invalidateReservationAvailability(bill.BusinessID)
 }

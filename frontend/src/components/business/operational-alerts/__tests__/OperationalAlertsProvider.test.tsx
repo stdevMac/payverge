@@ -21,6 +21,7 @@ import {
 import { OperationalAlertsProvider } from "../OperationalAlertsProvider";
 import { useOperationalAlerts } from "../useOperationalAlerts";
 import { getChatSoundPrefs } from "@/utils/chatSoundPrefs";
+import { saveLocalAlertSoundOverrides } from "@/utils/operationalAlertSound";
 import { queryKeys } from "@/api/queryKeys";
 import { Toaster } from "react-hot-toast";
 import { clearAll, hasUnsavedChanges, setDirty } from "@/hooks/unsavedChangesRegistry";
@@ -75,7 +76,12 @@ const mockSoundEngine = {
 
 jest.mock("@/utils/operationalAlertSound", () => ({
   createOperationalAlertSoundEngine: jest.fn(() => mockSoundEngine),
-  getLocalAlertSoundOverrides: jest.fn(() => ({ muted: false, volume: null })),
+  getLocalAlertSoundOverrides: jest.fn(() => ({
+    enabled: false,
+    muted: false,
+    volume: null,
+  })),
+  saveLocalAlertSoundOverrides: jest.fn(),
 }));
 
 jest.mock("@/utils/chatSoundPrefs", () => ({
@@ -97,6 +103,11 @@ jest.mock("@/hooks/useSoundLeadership", () => ({
     mockOnAcquire.current = onAcquire;
     return mockLeadershipRef;
   }),
+}));
+
+let mockStaff = { isStaff: false, permissions: [] as string[] };
+jest.mock("@/contexts/StaffPermissionsContext", () => ({
+  useStaffPermissionsContext: () => mockStaff,
 }));
 
 const mockPush = jest.fn();
@@ -239,7 +250,7 @@ const makeAlert = (
 });
 
 const Probe = () => {
-  const { counts, claimByResource, resolveAlert, settings } =
+  const { counts, claimByResource, resolveAlert, settings, enableSound } =
     useOperationalAlerts();
 
   return (
@@ -252,6 +263,7 @@ const Probe = () => {
         claim order
       </button>
       <button onClick={() => resolveAlert(1, "handled")}>resolve alert</button>
+      <button onClick={() => void enableSound()}>enable sound</button>
     </div>
   );
 };
@@ -274,6 +286,7 @@ const renderProvider = () => {
 describe("OperationalAlertsProvider", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockStaff = { isStaff: false, permissions: [] };
     globalThis.__lastAlertSSEOptions = undefined;
     mockLeadershipRef.current = true;
     mockOnAcquire.current = undefined;
@@ -566,6 +579,7 @@ describe("OperationalAlertsProvider", () => {
   });
 
   it("non-leader tab does not play one-shot sounds on alert.created", async () => {
+    mockStaff = { isStaff: true, permissions: ["bills:read"] };
     mockLeadershipRef.current = false;
     renderProvider();
 
@@ -717,6 +731,7 @@ describe("OperationalAlertsProvider", () => {
   });
 
   it("alert.created with normal priority shows an info toast", async () => {
+    mockStaff = { isStaff: true, permissions: ["bills:read"] };
     renderProvider();
 
     await waitFor(() => {
@@ -745,6 +760,94 @@ describe("OperationalAlertsProvider", () => {
       );
     });
     expect(mockShowWarning).not.toHaveBeenCalled();
+  });
+
+  describe("a payment is told once", () => {
+    const paid = async (clientKey?: string) => {
+      renderProvider();
+      await waitFor(() =>
+        expect(screen.getByTestId("settings-loaded")).toHaveTextContent("yes"),
+      );
+      act(() => {
+        globalThis.__lastAlertSSEOptions?.onEvent({
+          type: "alert.created",
+          data: makeAlert({
+            id: 3,
+            alert_type: "payment_received",
+            resource_type: "payment",
+            resource_id: 3,
+            metadata: { bill_id: 5, client_key: clientKey },
+          }) as unknown as Record<string, unknown>,
+        });
+      });
+    };
+
+    it("leaves it to the payment card for who sees that card", async () => {
+      await paid();
+      expect(mockShowInfo).not.toHaveBeenCalled();
+      expect(mockSoundEngine.playOnce).toHaveBeenCalled();
+    });
+
+    it("tells a waiter about a colleague's payment on the same bill", async () => {
+      mockStaff = { isStaff: true, permissions: ["bills:read"] };
+      noteOwnAction("payment", "mine");
+      await paid("theirs");
+      expect(mockShowInfo).toHaveBeenCalledTimes(1);
+    });
+
+    it("says nothing about the person's own payment", async () => {
+      mockStaff = { isStaff: true, permissions: ["bills:read"] };
+      noteOwnAction("payment", "mine");
+      await paid("mine");
+      expect(mockShowInfo).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("sound on this device", () => {
+    const quietVenue = () =>
+      mockFetchOperationalAlertSettings.mockResolvedValue({
+        ...settings,
+        sound_enabled: false,
+      });
+    const orderArrives = () =>
+      act(() => {
+        globalThis.__lastAlertSSEOptions?.onEvent({
+          type: "alert.created",
+          data: makeAlert({
+            id: 4,
+            alert_type: "bill_new",
+            resource_type: "bill",
+            resource_id: 4,
+          }) as unknown as Record<string, unknown>,
+        });
+      });
+
+    it("stays quiet when the venue keeps sound off", async () => {
+      quietVenue();
+      renderProvider();
+      await waitFor(() =>
+        expect(screen.getByTestId("settings-loaded")).toHaveTextContent("yes"),
+      );
+      orderArrives();
+      expect(mockSoundEngine.playOnce).not.toHaveBeenCalled();
+    });
+
+    it("rings after a person turned it on here, starting with a test beep", async () => {
+      quietVenue();
+      renderProvider();
+      await waitFor(() =>
+        expect(screen.getByTestId("settings-loaded")).toHaveTextContent("yes"),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "enable sound" }));
+      await waitFor(() =>
+        expect(mockSoundEngine.playOnce).toHaveBeenCalledTimes(1),
+      );
+      expect(saveLocalAlertSoundOverrides).toHaveBeenCalledWith(
+        expect.objectContaining({ enabled: true }),
+      );
+      orderArrives();
+      expect(mockSoundEngine.playOnce).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe("new-order toast", () => {

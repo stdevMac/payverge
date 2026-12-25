@@ -15,6 +15,8 @@ interface CallWaiterButtonProps {
   tableCode: string;
   /** When true, show a soft hint that staff may still help (closed hours). */
   businessClosed?: boolean;
+  /** The page has its own "Ask for the bill" button: leave that reason to it. */
+  hideBillRequest?: boolean;
 }
 
 type Phase =
@@ -43,6 +45,7 @@ const REASONS: { reason: ServiceCallReason; labelKey: string }[] = [
 const CallWaiterButton: React.FC<CallWaiterButtonProps> = ({
   tableCode,
   businessClosed = false,
+  hideBillRequest = false,
 }) => {
   const { t } = useGuestTranslation();
   const [phase, setPhase] = useState<Phase>("idle");
@@ -93,6 +96,7 @@ const CallWaiterButton: React.FC<CallWaiterButtonProps> = ({
     getServiceCallStatus(tableCode)
       .then((snapshot) => {
         if (cancelled || !mountedRef.current) return;
+        if (hideBillRequest && snapshot.reason === "check") return;
         if (snapshot.reason) setSelectedReason(snapshot.reason);
         if (snapshot.status === "open") transition("open");
         else if (snapshot.status === "acknowledged") transition("acknowledged");
@@ -103,7 +107,7 @@ const CallWaiterButton: React.FC<CallWaiterButtonProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [tableCode, transition]);
+  }, [hideBillRequest, tableCode, transition]);
 
   // Poll the call status every 10s while a call is live.
   useEffect(() => {
@@ -317,7 +321,9 @@ const CallWaiterButton: React.FC<CallWaiterButtonProps> = ({
         ) : null}
       </div>
       <div className="flex flex-wrap gap-2">
-        {REASONS.map(({ reason, labelKey }, index) => {
+        {REASONS.filter(
+          ({ reason }) => !hideBillRequest || reason !== "check",
+        ).map(({ reason, labelKey }, index) => {
           const selected = selectedReason === reason;
           return (
             <button

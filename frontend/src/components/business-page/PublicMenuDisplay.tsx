@@ -23,6 +23,11 @@ import {
 } from "@nextui-org/react";
 import { Bundle, BundleItemRef, MenuCategory, Offer } from "@/api/business";
 import type { Orderability } from "@/api/orders";
+import { getBusinessMenuByCustomUrl } from "@/api/publicBusiness";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
+import { useOriginalMenuTexts } from "@/hooks/useOriginalMenuTexts";
+import { missingRequiredOptions } from "@/lib/requiredOptions";
+import { normalizeStorefrontMenuPayload } from "@/lib/storefront/menuPayload";
 import { CurrencyPrice } from "@/components/common/CurrencyConverter";
 import {
   formatConvertedGuestCurrency,
@@ -96,6 +101,8 @@ import { guestTextMatchesSearch, normalizeGuestSearch } from "@/lib/guestSearch"
 import { roundDollars } from "@/types/money";
 
 interface PublicMenuDisplayProps {
+  /** Language the restaurant wrote the menu in, when the guest reads another. */
+  originalLanguage?: string;
   customUrl: string;
   businessId?: number;
   businessName?: string;
@@ -424,6 +431,7 @@ function CategoryTab({
 }
 
 export default function PublicMenuDisplay({
+  originalLanguage,
   customUrl,
   businessId,
   businessName = "",
@@ -934,6 +942,8 @@ export default function PublicMenuDisplay({
   const [selectedOptions, setSelectedOptions] = useState<Set<string>>(
     new Set(),
   );
+  /** Required options still to choose, named after the guest tapped "Add". */
+  const [missingOptions, setMissingOptions] = useState<string[]>([]);
   const {
     isOpen: isItemModalOpen,
     onOpen: onItemModalOpen,
@@ -942,6 +952,20 @@ export default function PublicMenuDisplay({
 
   const isCartPanelOpen = isCartOpen && cartItemCount > 0;
   useSuppressCookieBanner(isItemModalOpen || isCartPanelOpen);
+  // Back closes the dish or the cart instead of leaving the menu.
+  useBackToClose(isItemModalOpen, onItemModalClose);
+  useBackToClose(isCartPanelOpen, () => setIsCartOpen(false));
+
+  const originalTexts = useOriginalMenuTexts({
+    active: Boolean(
+      originalLanguage && customUrl && normalizeGuestSearch(debouncedSearch),
+    ),
+    scope: customUrl ?? "",
+    load: async () =>
+      normalizeStorefrontMenuPayload(
+        await getBusinessMenuByCustomUrl(customUrl ?? "", originalLanguage),
+      ),
+  });
 
   // Filter items based on debounced search + selected dietary filters
   const filteredCategories = useMemo(
@@ -955,6 +979,9 @@ export default function PublicMenuDisplay({
             guestTextMatchesSearch(
               (item as { search_haystack?: string }).search_haystack,
               debouncedSearch,
+            ) ||
+            (originalTexts?.get(item.id ?? "") ?? []).some((text) =>
+              guestTextMatchesSearch(text, debouncedSearch),
             );
           if (!matchesSearch) return false;
           if (selectedDietaryFilters.size === 0) return true;
@@ -982,6 +1009,7 @@ export default function PublicMenuDisplay({
       categoriesWithPromotions,
       debouncedSearch,
       menuItemDietaryTagsById,
+      originalTexts,
       parseBundleItems,
       selectedDietaryFilters,
     ],
@@ -1068,11 +1096,13 @@ export default function PublicMenuDisplay({
   const handleItemClick = (item: any) => {
     setSelectedItem(item);
     setSelectedOptions(new Set());
+    setMissingOptions([]);
     onItemModalOpen();
   };
 
   // Toggle option selection
   const toggleOption = (optionId: string) => {
+    setMissingOptions([]);
     setSelectedOptions((prev) => {
       const newSet = new Set(prev);
       if (newSet.has(optionId)) {
@@ -1826,7 +1856,7 @@ export default function PublicMenuDisplay({
                   </h2>
                   <button
                     onClick={closeDialog}
-                    className="w-8 h-8 rounded-full bg-white border border-gray-300 text-gray-900 flex items-center justify-center hover:bg-gray-100 transition-colors"
+                    className="w-11 h-11 rounded-full bg-white border border-gray-300 text-gray-900 flex items-center justify-center hover:bg-gray-100 transition-colors"
                     aria-label={t("menu.dismissItemDetails")}
                   >
                     <X className="w-4 h-4 text-gray-900" />
@@ -1897,6 +1927,7 @@ export default function PublicMenuDisplay({
                                     <button
                                       key={index}
                                       type="button"
+                                      aria-pressed={isSelected}
                                       onClick={() => toggleOption(optionId)}
                                       className={`p-4 rounded-lg border cursor-pointer transition-colors w-full text-left ${
                                         isSelected
@@ -1945,10 +1976,15 @@ export default function PublicMenuDisplay({
                                           <span className="font-medium text-gray-900">
                                             {option.name}
                                           </span>
+                                          {option.is_required && (
+                                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
+                                              {t("menu.required")}
+                                            </span>
+                                          )}
                                         </div>
-                                        {option.price_change !== 0 && (
-                                          <span className="text-sm font-semibold text-gray-700">
-                                            +
+                                        {(option.price_change ?? 0) !== 0 && (
+                                          <span className="whitespace-nowrap text-sm font-semibold text-gray-700">
+                                            {option.price_change > 0 ? "+" : ""}
                                             <CurrencyPrice
                                               amount={option.price_change}
                                               fromCurrency={
@@ -2071,6 +2107,16 @@ export default function PublicMenuDisplay({
 
                 {/* Footer */}
                 <ModalFooter className="block px-6 py-4 border-t border-gray-100 bg-white space-y-2">
+                  {missingOptions.length > 0 && (
+                    <p
+                      role="alert"
+                      className="text-sm font-medium text-rose-700"
+                    >
+                      {t("menu.chooseRequired", {
+                        options: missingOptions.join(", "),
+                      })}
+                    </p>
+                  )}
                   {!orderingOpen ? (
                     <Button
                       color="default"
@@ -2088,6 +2134,17 @@ export default function PublicMenuDisplay({
                       className="w-full"
                       data-testid="add-to-cart-btn"
                       onPress={() => {
+                        const missing = missingRequiredOptions(
+                          selectedItem.options,
+                          (_option, index) =>
+                            selectedOptions.has(
+                              `${selectedItem.name}-option-${index}`,
+                            ),
+                        );
+                        if (missing.length > 0) {
+                          setMissingOptions(missing);
+                          return;
+                        }
                         addToCart(selectedItem, selectedOptions);
                         closeDialog();
                       }}
@@ -2181,7 +2238,7 @@ export default function PublicMenuDisplay({
                       </div>
                       <button
                         onClick={closeCart}
-                        className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center hover:bg-gray-200 transition-colors"
+                        className="w-11 h-11 rounded-full bg-gray-100 flex items-center justify-center hover:bg-gray-200 transition-colors"
                         aria-label={t("menu.close")}
                       >
                         <X className="w-4 h-4 text-gray-600" />
@@ -2197,10 +2254,10 @@ export default function PublicMenuDisplay({
                         return (
                           <div
                             key={item.key}
-                            className="flex items-start gap-3 rounded-xl border border-gray-100 bg-gray-50 p-3"
+                            className="flex flex-wrap items-start justify-end gap-x-3 gap-y-1 rounded-xl border border-gray-100 bg-gray-50 p-3"
                           >
-                            <div className="flex-1 min-w-0">
-                              <p className="font-medium text-gray-900 text-sm truncate">
+                            <div className="min-w-0 flex-1 basis-32">
+                              <p className="break-words text-sm font-medium text-gray-900">
                                 {item.menu_item_name}
                               </p>
                               {item.options.length > 0 && (
@@ -2218,7 +2275,7 @@ export default function PublicMenuDisplay({
                             <div className="flex items-center gap-1 shrink-0">
                               <button
                                 onClick={() => updateCartQuantity(item.key, -1)}
-                                className="w-7 h-7 rounded-full border border-gray-200 flex items-center justify-center hover:bg-gray-100 transition-colors"
+                                className="w-11 h-11 rounded-full border border-gray-200 flex items-center justify-center hover:bg-gray-100 transition-colors"
                                 aria-label={
                                   t("publicMenu.decreaseQuantity") ||
                                   "Decrease quantity"
@@ -2231,7 +2288,7 @@ export default function PublicMenuDisplay({
                               </span>
                               <button
                                 onClick={() => updateCartQuantity(item.key, 1)}
-                                className="w-7 h-7 rounded-full border border-gray-200 flex items-center justify-center hover:bg-gray-100 transition-colors"
+                                className="w-11 h-11 rounded-full border border-gray-200 flex items-center justify-center hover:bg-gray-100 transition-colors"
                                 aria-label={
                                   t("publicMenu.increaseQuantity") ||
                                   "Increase quantity"
@@ -2241,7 +2298,7 @@ export default function PublicMenuDisplay({
                               </button>
                               <button
                                 onClick={() => removeFromCart(item.key)}
-                                className="w-7 h-7 ml-1 rounded-full flex items-center justify-center hover:bg-red-50 transition-colors"
+                                className="w-11 h-11 ml-1 rounded-full flex items-center justify-center hover:bg-red-50 transition-colors"
                                 aria-label={
                                   t("publicMenu.removeItem") || "Remove item"
                                 }

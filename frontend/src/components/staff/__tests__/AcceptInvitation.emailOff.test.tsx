@@ -3,6 +3,7 @@ import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
 
+const mockPush = jest.fn();
 const mockLogout = jest.fn().mockResolvedValue(undefined);
 const mockClearStaffSession = jest.fn().mockResolvedValue(undefined);
 const mockAuth = {
@@ -17,7 +18,7 @@ const mockAuth = {
 };
 
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ push: mockPush, replace: jest.fn() }),
   useSearchParams: () => new URLSearchParams("token=tok-123"),
 }));
 jest.mock("react-hot-toast", () => ({
@@ -42,6 +43,7 @@ jest.mock("@/providers/HybridAuthProvider", () => ({
 }));
 jest.mock("@/utils/staffAuth", () => ({
   setStaffData: jest.fn(),
+  openAsNewSession: jest.fn(),
   clearStaffSession: (...args: unknown[]) => mockClearStaffSession(...args),
 }));
 jest.mock("@/api/auth", () => ({
@@ -63,6 +65,7 @@ jest.mock("../../../api/staff", () => ({
 
 import AcceptInvitation from "../AcceptInvitation";
 
+import { toast } from "react-hot-toast";
 import * as StaffAPI from "../../../api/staff";
 import {
   resetInstanceCacheForTests,
@@ -113,5 +116,9 @@ describe("AcceptInvitation next steps follow the email setting", () => {
         name: "Ana",
       }),
     );
+    // Straight to the work screen with a short welcome, no page in between.
+    await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(1));
+    expect(mockPush.mock.calls[0][0]).toBe("/staff/home");
+    expect(toast.success).toHaveBeenCalledWith("Welcome to Resto!");
   });
 });

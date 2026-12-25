@@ -129,6 +129,18 @@ describe("MercadoPagoQRCharge", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expected));
   });
 
+  it("asks what 1.250 means instead of guessing", async () => {
+    renderQR();
+    fireEvent.click(await screen.findByTestId("mp-qr-charge-open"));
+    fireEvent.change(await screen.findByTestId("mp-qr-amount"), {
+      target: { value: "1.250" },
+    });
+    fireEvent.click(screen.getByTestId("mp-qr-confirm"));
+    expect(mockCharge).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /did you mean/i }));
+    expect(screen.queryByRole("button", { name: /did you mean/i })).toBeNull();
+  });
+
   it("renders QR image when orderStatus returns qr_png_base64 after 409", async () => {
     const err = sanitizedError(409, { order_id: "ORD_WITH_QR", error: "pending" });
     mockCharge.mockRejectedValue(err);

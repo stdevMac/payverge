@@ -113,6 +113,15 @@ export function useOrderQuote(options: UseOrderQuoteOptions) {
     tableCode,
   ]);
 
+  // Nobody has to ask again after a lost connection came back.
+  const isConnectionLost =
+    errorResult !== null && guestOrderErrorInfo(errorResult.error).isNetwork;
+  useEffect(() => {
+    if (!isConnectionLost) return;
+    window.addEventListener("online", refresh);
+    return () => window.removeEventListener("online", refresh);
+  }, [isConnectionLost, refresh]);
+
   const quote = quoteResult?.key === requestKey ? quoteResult.quote : null;
   const requestError =
     errorResult?.key === requestKey ? errorResult.error : null;

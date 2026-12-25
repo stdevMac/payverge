@@ -35,6 +35,7 @@ import { pluginAPI } from "@/api/plugins";
 import { hasStaffPermission } from "@/utils/staffAuth";
 import { resolveStaffTabs } from "@/constants/staffTabAccess";
 import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
+import { hasPerm } from "@/constants/permissions";
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
 import Metric from "./overview/Metric";
 import ProactiveInsights from "./overview/ProactiveInsights";
@@ -62,6 +63,7 @@ import { CurrencyPrice } from "@/components/common/CurrencyConverter";
 import { intlLocaleFor } from "@/utils/intlLocale";
 import { formatCurrency } from "@/api/currency";
 import { countKey } from "@/i18n/countForm";
+import { KitchenOrdersToggle } from "./KitchenOrdersToggle";
 import LiveTableGrid, { ActiveBillInfo } from "./staff/LiveTableGrid";
 import ReservationsTodayCard from "./ReservationsTodayCard";
 import PageHeader from "./shared/PageHeader";
@@ -80,6 +82,11 @@ interface BusinessOverviewProps {
   setupRefreshKey?: number;
   /** Orders waiting in Kitchen; null while the live board is loading. */
   ordersAwaitingApproval?: number | null;
+  /** Ordering is known to be off. False while the status is unknown. */
+  orderingOff?: boolean;
+  onOrderingChange?: (enabled: boolean) => void;
+  /** Tables whose food waits at the kitchen. */
+  readyTableIds?: ReadonlySet<number>;
 }
 
 type QuickAction = {
@@ -101,6 +108,9 @@ export default function BusinessOverview({
   staffRole,
   setupRefreshKey = 0,
   ordersAwaitingApproval = null,
+  orderingOff = false,
+  onOrderingChange,
+  readyTableIds,
 }: BusinessOverviewProps) {
   // Translation setup
   const { locale } = useSimpleLocale();
@@ -195,9 +205,12 @@ export default function BusinessOverview({
     !isStaffUser || hasStaffPermission(permissions, "inventory");
   // Servers have no analytics summary, so occupancy comes from the floor board.
   const showServerFloor = staffRole === "server" && canSeeTables;
+  // A host seats people: how many tables are free, not how many exist.
+  const showFreeTables = staffRole === "host" && canSeeTables;
+  const loadsFloor = showServerFloor || showFreeTables;
   const loadTables = useCallback(
     async (businessId: number, signal?: AbortSignal) => {
-      if (!showServerFloor) {
+      if (!loadsFloor) {
         return businessApi.getBusinessTables(businessId, signal);
       }
       const { tables: rows } = await businessApi.getTablesWithStatus(
@@ -208,7 +221,7 @@ export default function BusinessOverview({
       setFloorRows(rows);
       return { tables: rows.map((row) => row.table) };
     },
-    [showServerFloor],
+    [loadsFloor],
   );
   // Mirror the sidebar's gate: owners always see Reservations; staff only when
   // their effective permissions resolve the reservations tab.
@@ -461,6 +474,10 @@ export default function BusinessOverview({
     return Array.isArray(result) ? result[0] || key : (result as string);
   };
 
+  const activeFloor = floorRows.filter((row) => row.table.is_active !== false);
+  const freeTableCount = activeFloor.filter(
+    (row) => row.status === "available",
+  ).length;
   const floorStatusByTableId = Object.fromEntries(
     floorRows.map((row) => [row.table.id, row.status]),
   );
@@ -806,15 +823,6 @@ export default function BusinessOverview({
             ),
             tab: "menu",
           },
-          {
-            key: "bills",
-            icon: Receipt,
-            title: tString("roleSpecificActions.kitchen.orderStatus.title"),
-            description: tString(
-              "roleSpecificActions.kitchen.orderStatus.description",
-            ),
-            tab: "bills",
-          },
         ];
 
       case "host":
@@ -993,6 +1001,28 @@ export default function BusinessOverview({
           }
         />
 
+        {orderingOff &&
+        hasAccess &&
+        !isSuspended &&
+        (!isStaffUser || hasPerm(permissions, "settings:write")) ? (
+          <div
+            role="status"
+            data-testid="overview-ordering-off"
+            className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3"
+          >
+            <p className="font-medium text-amber-900">
+              {tString("orderingOff")}
+            </p>
+            <KitchenOrdersToggle
+              businessId={business.id}
+              isLocked={false}
+              variant="button"
+              externalEnabled={false}
+              onStatusChange={onOrderingChange}
+            />
+          </div>
+        ) : null}
+
         {(!isStaffUser || managerTabs) && business?.id && (
           <OnboardingHub
             businessId={business.id}
@@ -1064,6 +1094,7 @@ export default function BusinessOverview({
                   tables={tables}
                   activeBillsByTableId={floorBillsByTableId}
                   statusByTableId={floorStatusByTableId}
+                  readyTableIds={readyTableIds}
                   onStartNewOrder={(tableId) =>
                     onNavigateToTab?.(`bills?tableId=${tableId}`)
                   }
@@ -1268,8 +1299,17 @@ export default function BusinessOverview({
                             ) : (
                               <Metric
                                 size="card"
-                                label={tString("tables")}
-                                value={String(tableCount)}
+                                label={tString(
+                                  showFreeTables ? "freeTables" : "tables",
+                                )}
+                                value={
+                                  showFreeTables
+                                    ? tWith("freeTablesOf", {
+                                        free: freeTableCount,
+                                        total: activeFloor.length,
+                                      })
+                                    : String(tableCount)
+                                }
                                 hint={tString("hintLive") || "Live"}
                                 loading={loading}
                                 onClick={() => onNavigateToTab?.("tables")}
@@ -1452,6 +1492,7 @@ export default function BusinessOverview({
             businessId={business.id}
             businessTimezone={business.timezone}
             refreshKey={reservationsRefreshKey}
+            showArrivals={staffRole === "host"}
             onNavigate={() => onNavigateToTab?.("reservations")}
           />
         ) : null}

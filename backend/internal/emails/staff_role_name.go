@@ -24,13 +24,13 @@ func StaffRoleDisplayName(role, language string) string {
 			"kitchen": "Cocina",
 			"server":  "Camarero",
 			"host":    "Recepción",
-			"manager": "Encargado",
+			"manager": "Gerente",
 		},
 		"es_ar": {
 			"kitchen": "Cocina",
 			"server":  "Mozo",
 			"host":    "Recepción",
-			"manager": "Encargado",
+			"manager": "Gerente",
 		},
 	}
 	roleKey := strings.ToLower(strings.TrimSpace(role))

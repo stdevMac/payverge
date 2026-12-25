@@ -1,4 +1,4 @@
-import { intlLocaleFor } from "@/utils/intlLocale";
+import { intlLocaleFor, moneyLocale } from "@/utils/intlLocale";
 
 /**
  * Locale-aware currency formatter for accounting views.
@@ -12,7 +12,7 @@ export function formatMoney(
 ): string {
   const value = Number.isFinite(amount) ? amount : 0;
   const normalizedCurrency = currency.trim().toUpperCase();
-  const intlLocale = intlLocaleFor(locale);
+  const intlLocale = moneyLocale(intlLocaleFor(locale), normalizedCurrency);
 
   try {
     return new Intl.NumberFormat(intlLocale, {

@@ -6,6 +6,8 @@ import { usesThreeDecimals } from "@/lib/currencyUnits";
 // ".75" and "$.75" are 0.75, but the dot in "Rs.75" and "S/.75" ends the sign.
 const PRINTED_NUMBER =
   /(?:(?:^|[^\p{L}\p{N}/.,])[.,](?=\d))?\d[\d.,' \u00a0\u202f\u2019]*/gu;
+const PER_WEIGHT =
+  /(?:\/|\b(?:per|por|al|the|el)\s)\s*(?:kg|kilo|lbs?|libra|pound|oz|onza|ounce|gr?|litro|liter|litre|l)(?!\p{L})/iu;
 
 /**
  * Reads a price as printed on a menu: "$12.000", "R$ 45", "120 kr", "12,-".
@@ -19,8 +21,11 @@ export function parseExtractedPrice(
 ): number | null {
   const numbers = String(text ?? "").match(PRINTED_NUMBER);
   if (!numbers) return 0;
-  // "75¢" is not 75, and "¢75" may mean colones.
-  if (numbers.length > 1 || text.includes("¢")) return null;
+  // "75¢" is not 75, and "¢75" may mean colones. "35 €/kg" is not the price of
+  // one plate.
+  if (numbers.length > 1 || text.includes("¢") || PER_WEIGHT.test(text)) {
+    return null;
+  }
   const amount = numbers[0].replace(/^[^\d.,]+|\D+$/g, "");
   // ".500" is only half a dinar where prices have three decimals.
   if (/^[.,]\d{3}/.test(amount) && !usesThreeDecimals(currency)) return null;

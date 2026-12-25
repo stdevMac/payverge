@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -119,8 +120,9 @@ func TestGlobalRateLimitLeavesRoomForStaffBehindVenueNAT(t *testing.T) {
 	r := newGuestLimiterMirrorRouter(t)
 	r.POST("/api/v1/inside/businesses/:id/bills/:bill_id/close", func(c *gin.Context) { c.Status(http.StatusOK) })
 	const venue = "203.0.113.7"
-	for i := 0; i < 2*middleware.GuestTableReadRequestsPerMinute; i++ {
-		guestSweepRequest(t, r, http.MethodGet, "/api/v1/guest/table/T1/bill", venue)
+	ceiling := middleware.GuestReadCeiling(middleware.GlobalRequestsPerMinute, middleware.GuestTableReadRequestsPerMinute)
+	for i := 0; i < ceiling+60; i++ {
+		guestSweepRequest(t, r, http.MethodGet, fmt.Sprintf("/api/v1/guest/table/T%d/bill", i%20), venue)
 	}
 	for i := 0; i < middleware.GuestOrderWriteRequestsPerMinute; i++ {
 		guestSweepRequest(t, r, http.MethodPost, "/api/v1/guest/table/T1/order", venue)

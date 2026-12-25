@@ -45,6 +45,8 @@ const EDIT_ITEM_COGS_ID = "edit-item-cogs-field";
 
 interface EditItemModalProps {
   isOpen: boolean;
+  /** Start in the section with the photos instead of name and price. */
+  openAtPhotos?: boolean;
   onOpenChange: () => void;
   selectedCategoryIndex: number | null;
   menu: MenuCategory[];
@@ -101,6 +103,7 @@ interface EditItemModalProps {
 
 export default function EditItemModal({
   isOpen,
+  openAtPhotos = false,
   onOpenChange,
   selectedCategoryIndex,
   menu,
@@ -193,8 +196,8 @@ export default function EditItemModal({
   // #117: progressive disclosure — ops fields first; enrichment behind a tab.
   const [section, setSection] = useState<"basics" | "details">("basics");
   useEffect(() => {
-    if (isOpen) setSection("basics");
-  }, [isOpen]);
+    if (isOpen) setSection(openAtPhotos ? "details" : "basics");
+  }, [isOpen, openAtPhotos]);
 
   const isDirty = useChangedSinceOpen(isOpen, [
     itemName,
@@ -514,41 +517,6 @@ export default function EditItemModal({
                 </div>
               ) : (
                 <div className="space-y-4" data-testid="edit-item-details-panel">
-                  {/* Full-width food-cost field so the helper is not clipped (#130/#150). */}
-                  <div className="space-y-1.5">
-                    <DecimalInput
-                      id={EDIT_ITEM_COGS_ID}
-                      label={tString("items.itemCogs") || "Food cost (per plate)"}
-                      placeholder={tString("items.itemCogsPlaceholder") || "0.00"}
-                      value={itemCogs}
-                      onValueChange={setItemCogs}
-                      min={0}
-                      currency={defaultCurrency}
-                      allowDecimals
-                      isInvalid={cogsInvalid}
-                      errorMessage={
-                        cogsInvalid
-                          ? tString("validation.invalidPrice")
-                          : undefined
-                      }
-                      variant="bordered"
-                      startContent={currencyMark(defaultCurrency)}
-                      endContent={
-                        <span className="text-xs font-medium text-ink-500">
-                          {defaultCurrency}
-                        </span>
-                      }
-                      data-testid="edit-item-cogs"
-                    />
-                    <p
-                      className="text-xs leading-relaxed text-ink-500"
-                      data-testid="edit-item-cogs-hint"
-                    >
-                      {tString("items.itemCogsHint") ||
-                        "Optional plate cost used when no Inventory recipe is linked."}
-                    </p>
-                  </div>
-
                   <MultipleImageUpload
                     images={itemImages}
                     onImagesChange={setItemImages}
@@ -586,6 +554,41 @@ export default function EditItemModal({
                       />
                     </div>
                   )}
+
+                  {/* Full-width food-cost field so the helper is not clipped (#130/#150). */}
+                  <div className="space-y-1.5">
+                    <DecimalInput
+                      id={EDIT_ITEM_COGS_ID}
+                      label={tString("items.itemCogs") || "Food cost (per plate)"}
+                      placeholder={tString("items.itemCogsPlaceholder") || "0.00"}
+                      value={itemCogs}
+                      onValueChange={setItemCogs}
+                      min={0}
+                      currency={defaultCurrency}
+                      allowDecimals
+                      isInvalid={cogsInvalid}
+                      errorMessage={
+                        cogsInvalid
+                          ? tString("validation.invalidPrice")
+                          : undefined
+                      }
+                      variant="bordered"
+                      startContent={currencyMark(defaultCurrency)}
+                      endContent={
+                        <span className="text-xs font-medium text-ink-500">
+                          {defaultCurrency}
+                        </span>
+                      }
+                      data-testid="edit-item-cogs"
+                    />
+                    <p
+                      className="text-xs leading-relaxed text-ink-500"
+                      data-testid="edit-item-cogs-hint"
+                    >
+                      {tString("items.itemCogsHint") ||
+                        "Optional plate cost used when no Inventory recipe is linked."}
+                    </p>
+                  </div>
 
                   <section className="space-y-2 rounded-2xl border border-warm-200/80 bg-white p-3 shadow-sm shadow-warm-900/5">
                     <header className="flex items-center gap-2">

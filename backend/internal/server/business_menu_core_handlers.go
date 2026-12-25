@@ -18,6 +18,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/utils"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // stampOnboardingAsync runs the server-side onboarding completion check
@@ -339,12 +340,18 @@ func applyTranslationsToMenuWithLookup(lookup *translationLookup, categories []d
 			translatedCategory.Name = value
 		} else if strings.TrimSpace(category.Name) != "" {
 			missing = true
+			if english, ok := missedMenuTranslation(lookup, "category", categoryID, category.ID, "name", category.Name); ok {
+				translatedCategory.Name = english
+			}
 		}
 
 		if value, ok := getFreshMenuTranslation(lookup, "category", categoryID, category.ID, "description", category.Description); ok {
 			translatedCategory.Description = value
 		} else if strings.TrimSpace(category.Description) != "" {
 			missing = true
+			if english, ok := missedMenuTranslation(lookup, "category", categoryID, category.ID, "description", category.Description); ok {
+				translatedCategory.Description = english
+			}
 		}
 
 		translatedItems := make([]database.MenuItem, len(category.Items))
@@ -359,12 +366,18 @@ func applyTranslationsToMenuWithLookup(lookup *translationLookup, categories []d
 				translatedItem.Name = value
 			} else if strings.TrimSpace(item.Name) != "" {
 				missing = true
+				if english, ok := missedMenuTranslation(lookup, "menu_item", entityID, item.ID, "name", item.Name); ok {
+					translatedItem.Name = english
+				}
 			}
 
 			if value, ok := getFreshMenuTranslation(lookup, "menu_item", entityID, item.ID, "description", item.Description); ok {
 				translatedItem.Description = value
 			} else if strings.TrimSpace(item.Description) != "" {
 				missing = true
+				if english, ok := missedMenuTranslation(lookup, "menu_item", entityID, item.ID, "description", item.Description); ok {
+					translatedItem.Description = english
+				}
 			}
 
 			// Options, allergens and dietary tags are best-effort. The batch
@@ -425,6 +438,17 @@ func getFreshMenuTranslation(lookup *translationLookup, entityType string, posit
 	}
 	if actualEntityID, ok := numericMenuEntityID(actualID); ok && actualEntityID != positionID {
 		return lookup.getFresh(entityType, actualEntityID, fieldName, currentSource)
+	}
+	return "", false
+}
+
+// missedMenuTranslation is translationLookup.miss for both identity schemes.
+func missedMenuTranslation(lookup *translationLookup, entityType string, positionID uint, actualID, fieldName, currentSource string) (string, bool) {
+	if value, ok := lookup.miss(entityType, positionID, fieldName, currentSource); ok {
+		return value, true
+	}
+	if actualEntityID, ok := numericMenuEntityID(actualID); ok && actualEntityID != positionID {
+		return lookup.miss(entityType, actualEntityID, fieldName, currentSource)
 	}
 	return "", false
 }
@@ -1266,6 +1290,37 @@ func UpdateMenuItem(c *gin.Context) {
 		"requires_confirmation": false,
 		"sanitization":          sanitization,
 	})
+}
+
+// SetMenuItemAvailability handles PUT /businesses/:id/menu/item-availability/:item_id.
+// It marks a dish as sold out or back on sale and reads nothing else from the
+// request, so menu:availability cannot edit names, prices or texts.
+func SetMenuItemAvailability(c *gin.Context) {
+	business, ok := requireBusinessAccess(c, "id")
+	if !ok {
+		return
+	}
+	var req struct {
+		IsAvailable *bool `json:"is_available" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		RespondBindError(c, err)
+		return
+	}
+	version, err := database.SetMenuItemAvailability(business.ID, c.Param("item_id"), *req.IsAvailable)
+	switch {
+	case errors.Is(err, database.ErrItemNotFound), errors.Is(err, gorm.ErrRecordNotFound):
+		RespondWithError(c, http.StatusNotFound, ErrCodeNotFound, "Menu item not found")
+		return
+	case errors.Is(err, database.ErrMenuVersionConflict):
+		respondVersionConflict(c)
+		return
+	case err != nil:
+		RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not update menu item")
+		return
+	}
+	services.InvalidatePricingCache(business.ID)
+	c.JSON(http.StatusOK, gin.H{"version": version, "is_available": *req.IsAvailable})
 }
 
 // DeleteMenuItem removes an item from a menu category.

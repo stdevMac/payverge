@@ -49,7 +49,7 @@ describe("CookieConsent localized banner", () => {
           <CookieConsent />
         </CookieConsentProvider>,
       );
-      expect(await screen.findByText(title)).toBeInTheDocument();
+      expect(await screen.findByRole("dialog", { name: title })).toBeVisible();
       // The localized Accept control is present in every locale (proves the
       // namespace resolved, not the leaf fallback).
       const acceptBtn = screen.getByRole("button", { name: accept });

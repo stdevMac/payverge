@@ -5,6 +5,8 @@ const STORAGE_KEY = "payverge_operational_alert_sound_overrides";
 export interface LocalAlertSoundOverrides {
   muted: boolean;
   volume: number | null;
+  /** Sound was turned on here while the venue keeps it off. */
+  enabled: boolean;
 }
 
 export interface RepeatingAlarmConfig {
@@ -60,6 +62,7 @@ type AudioContextConstructor = new () => AudioContextLike;
 const DEFAULT_OVERRIDES: LocalAlertSoundOverrides = {
   muted: false,
   volume: null,
+  enabled: false,
 };
 
 const clampVolume = (volume: number): number => {
@@ -88,6 +91,7 @@ const normalizeOverrides = (
       : typeof overrides.volume === "number"
         ? clampVolume(overrides.volume)
         : DEFAULT_OVERRIDES.volume,
+  enabled: overrides.enabled === true,
 });
 
 export function getLocalAlertSoundOverrides(): LocalAlertSoundOverrides {
@@ -116,7 +120,11 @@ export function saveLocalAlertSoundOverrides(
     ...getLocalAlertSoundOverrides(),
     ...overrides,
   });
-  storage.setItem(STORAGE_KEY, JSON.stringify(next));
+  try {
+    storage.setItem(STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Storage is full or blocked: the choice lasts until the page closes.
+  }
 }
 
 const getAudioContextConstructor = (): AudioContextConstructor | null => {

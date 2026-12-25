@@ -98,9 +98,6 @@ export default function QRCustomizationModal({
   const [showBusinessName, setShowBusinessName] = useState(
     table.qr_show_business_name || false,
   );
-  const [showTableName, setShowTableName] = useState(
-    table.qr_show_table_name || false,
-  );
   const [textFont, setTextFont] = useState(table.qr_text_font || "Verdana");
   const [uploading, setUploading] = useState(false);
 
@@ -163,7 +160,7 @@ export default function QRCustomizationModal({
         qr_background_color: backgroundColor,
         qr_logo_size: logoSize,
         qr_show_business_name: showBusinessName,
-        qr_show_table_name: showTableName,
+        qr_show_table_name: true,
         qr_text_font: textFont,
       },
       applyToAll,
@@ -176,7 +173,6 @@ export default function QRCustomizationModal({
     setBackgroundColor("#FFFFFF");
     setLogoSize(20);
     setShowBusinessName(false);
-    setShowTableName(false);
     setTextFont("Verdana");
   };
 
@@ -202,7 +198,7 @@ export default function QRCustomizationModal({
                   businessName={businessName}
                   tableName={table.name}
                   showBusinessName={showBusinessName}
-                  showTableName={showTableName}
+                  showTableName
                   logoUrl={logoUrl}
                   foregroundColor={previewForeground}
                   backgroundColor={previewBackground}
@@ -347,16 +343,7 @@ export default function QRCustomizationModal({
                     {t("showBusinessName")}
                   </Checkbox>
 
-                  <Checkbox
-                    size="sm"
-                    isSelected={showTableName}
-                    onValueChange={setShowTableName}
-                  >
-                    {t("showTableName")}
-                  </Checkbox>
-
                   {/* Font Selector */}
-                  {(showBusinessName || showTableName) && (
                     <div className="space-y-2 mt-3">
                       <label className="text-sm font-semibold text-ink-800">
                         {t("textFont")}
@@ -394,7 +381,6 @@ export default function QRCustomizationModal({
                         </SelectItem>
                       </Select>
                     </div>
-                  )}
                 </div>
 
                 {/* Reset Button */}

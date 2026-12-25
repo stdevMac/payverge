@@ -304,7 +304,8 @@
       "driverAssigned": "Driver assigned",
       "driverError": "Failed to assign driver",
       "cancelled": "Delivery cancelled",
-      "cancelError": "Failed to cancel delivery"
+      "cancelError": "Failed to cancel delivery",
+      "managerNeeded": "Ask a manager to cancel this delivery or mark it as failed."
     },
     "truncation": {
       "showing": "Showing {shown} of {total}+ deliveries in this window. Older terminal orders are under History.",

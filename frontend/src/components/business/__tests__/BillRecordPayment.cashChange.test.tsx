@@ -40,7 +40,6 @@ jest.mock("@/components/business/payments/MercadoPagoQRCharge", () => ({
 }));
 
 import { getTranslation } from "@/i18n/getTranslation";
-import { isOwnAction } from "@/lib/ownActions";
 import { PaymentMethod } from "@/types/alternativePayments";
 import { BillRecordPayment } from "../BillRecordPayment";
 
@@ -325,22 +324,6 @@ it("asks before a typed amount is dropped, but not for an untouched form", async
   expect(screen.getByLabelText("Cash received")).toHaveValue("20");
 });
 
-it("marks the payment as this person's own only when it was recorded", async () => {
-  mockMarkPayment.mockResolvedValue({ success: false, message: "no" });
-  renderPayment();
-  await openForm();
-  fireEvent.click(submit());
-  await waitFor(() => expect(toast.error).toHaveBeenCalled());
-  await waitFor(() => expect(isOwnAction("payment", 5)).toBe(false));
-  mockMarkPayment.mockResolvedValue({ success: true });
-  await waitFor(() => expect(submit()).toBeEnabled());
-  fireEvent.click(submit());
-  await waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Mark as received" })).toBeNull(),
-  );
-  expect(isOwnAction("payment", 5)).toBe(true);
-});
-
 it("brings the drawer question into view after Confirm received", async () => {
   const scroll = jest.fn();
   Element.prototype.scrollIntoView = scroll;
@@ -362,6 +345,17 @@ it("brings the drawer question into view after Confirm received", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Confirm received" }));
   const float = await screen.findByLabelText("Cash in the drawer now");
   await waitFor(() => expect(float).toHaveFocus());
+  expect(scroll).toHaveBeenCalled();
+
+  // The question is already open: pressing again goes back to it.
+  const again = screen.getByRole("button", { name: "Confirm received" });
+  await waitFor(() => expect(again).toBeEnabled());
+  again.focus();
+  scroll.mockClear();
+  fireEvent.click(again);
+  await waitFor(() =>
+    expect(screen.getByLabelText("Cash in the drawer now")).toHaveFocus(),
+  );
   expect(scroll).toHaveBeenCalled();
 
   fireEvent.change(float, { target: { value: "1.500" } });

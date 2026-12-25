@@ -45,6 +45,8 @@ import { DATE_TIME_SHORT, formatBusinessDateTime } from "@/utils/businessTime";
 import { operatorTenderLabel } from "@/lib/operatorBillNumber";
 import { PriceSuggestion } from "./modals/moneyField";
 import { CashRegisterSkeleton } from "./CashRegisterSkeleton";
+import ConfirmationModal from "./modals/ConfirmationModal";
+import { useBackToClose } from "./modals/useBackToClose";
 import { PremiumPanel } from "./premium";
 import { sectionHeadingClass } from "@/components/ui/headingStyles";
 import DashboardTabShell from "./shared/DashboardTabShell";
@@ -310,7 +312,10 @@ export default function CashRegisterDashboard({
   const [movementAmount, setMovementAmount] = useState("");
   const [movementReason, setMovementReason] = useState("");
   const [movementNote, setMovementNote] = useState("");
+  const [confirmCashOutOpen, setConfirmCashOutOpen] = useState(false);
   const [closeModalOpen, setCloseModalOpen] = useState(false);
+  // The count stays typed, as with Cancel.
+  useBackToClose(closeModalOpen, () => setCloseModalOpen(false));
   const [countedCash, setCountedCash] = useState("");
   const [closingNote, setClosingNote] = useState("");
   const [closeResult, setCloseResult] = useState<CashRegisterSession | null>(
@@ -497,6 +502,7 @@ export default function CashRegisterDashboard({
     setMovementAmount("");
     setMovementReason("");
     setMovementNote("");
+    setConfirmCashOutOpen(false);
     setCloseModalOpen(false);
     setCountedCash("");
     setClosingNote("");
@@ -626,7 +632,17 @@ export default function CashRegisterDashboard({
         idempotency_key: attempt.key,
       });
     },
-    onSuccess: async () => {
+    onSuccess: async (saved, movementType) => {
+      toast.success(
+        t(
+          movementType === "cash_out"
+            ? "toasts.cashOutRecorded"
+            : "toasts.cashInRecorded",
+          {
+            amount: formatMoney(saved.movement.amount),
+          },
+        ),
+      );
       movementAttemptsRef.current.clear();
       setMovementAmount("");
       setMovementReason("");
@@ -788,13 +804,30 @@ export default function CashRegisterDashboard({
     });
   }
 
+  // The time column does not fit a phone, so there it sits under the type.
+  const movementTimeOnPhone = (movement: CashRegisterMovement) => (
+    <span className="mt-0.5 block text-xs text-ink-500 sm:hidden">
+      {formatDateTime(movement.occurred_at, locale, businessTimezone)}
+    </span>
+  );
+
   const submitOpen = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     openMutation.mutate();
   };
 
   const submitMovement = (movementType: MovementType) => {
-    if (!validMovementAmount) return;
+    const amount = parsePositiveMoneyInput(movementAmount, businessCurrency);
+    if (amount === null) return;
+    // Usually a typing mistake. It can be right, so ask instead of refusing.
+    if (
+      movementType === "cash_out" &&
+      expectedCashPreview !== null &&
+      Math.round(amount * 100) > Math.round(expectedCashPreview * 100)
+    ) {
+      setConfirmCashOutOpen(true);
+      return;
+    }
     movementMutation.mutate(movementType);
   };
 
@@ -1057,13 +1090,15 @@ export default function CashRegisterDashboard({
                   tabIndex={0}
                   className="mt-4 overflow-x-auto"
                 >
-                  <table className={`${tableRoot} min-w-[560px]`}>
+                  <table className={`${tableRoot} sm:min-w-[560px]`}>
                     <thead>
                       <tr>
                         <th className={tableHeaderCell}>{t("type")}</th>
                         <th className={tableHeaderCell}>{t("amount")}</th>
                         <th className={tableHeaderCell}>{t("reason")}</th>
-                        <th className={tableHeaderCell}>{t("time")}</th>
+                        <th className={`${tableHeaderCell} hidden sm:table-cell`}>
+                          {t("time")}
+                        </th>
                       </tr>
                     </thead>
                     <tbody className={tableBody}>
@@ -1071,6 +1106,7 @@ export default function CashRegisterDashboard({
                         <tr key={movement.id}>
                           <td className={`${tableBodyCell} text-ink-600`}>
                             {t(`movementTypes.${movement.movement_type}`)}
+                            {movementTimeOnPhone(movement)}
                           </td>
                           <td
                             className={`${tableBodyCell} font-medium text-ink-950`}
@@ -1080,7 +1116,9 @@ export default function CashRegisterDashboard({
                           <td className={`${tableBodyCell} text-ink-600`}>
                             {movement.reason || "-"}
                           </td>
-                          <td className={`${tableBodyCell} text-ink-500`}>
+                          <td
+                            className={`${tableBodyCell} hidden text-ink-500 sm:table-cell`}
+                          >
                             {formatDateTime(
                               movement.occurred_at,
                               locale,
@@ -1579,12 +1617,14 @@ export default function CashRegisterDashboard({
                         tabIndex={0}
                         className="mt-3 overflow-x-auto"
                       >
-                        <table className={`${tableRoot} min-w-[420px]`}>
+                        <table className={`${tableRoot} sm:min-w-[420px]`}>
                           <thead>
                             <tr>
                               <th className={tableHeaderCell}>{t("type")}</th>
                               <th className={tableHeaderCell}>{t("amount")}</th>
-                              <th className={tableHeaderCell}>{t("time")}</th>
+                              <th className={`${tableHeaderCell} hidden sm:table-cell`}>
+                                {t("time")}
+                              </th>
                             </tr>
                           </thead>
                           <tbody className={tableBody}>
@@ -1598,6 +1638,7 @@ export default function CashRegisterDashboard({
                                     {t(
                                       `movementTypes.${movement.movement_type}`,
                                     )}
+                                    {movementTimeOnPhone(movement)}
                                   </td>
                                   <td
                                     className={`${tableBodyCell} font-medium text-ink-950`}
@@ -1605,7 +1646,7 @@ export default function CashRegisterDashboard({
                                     {formatMoney(movement.amount)}
                                   </td>
                                   <td
-                                    className={`${tableBodyCell} text-ink-500`}
+                                    className={`${tableBodyCell} hidden text-ink-500 sm:table-cell`}
                                   >
                                     {formatDateTime(
                                       movement.occurred_at,
@@ -1891,6 +1932,17 @@ export default function CashRegisterDashboard({
           </form>
         </ModalContent>
       </Modal>
+
+      <ConfirmationModal
+        isOpen={confirmCashOutOpen}
+        onOpenChange={() => setConfirmCashOutOpen(false)}
+        title={t("cashOutOverDrawer.title")}
+        description={t("cashOutOverDrawer.description", {
+          amount: formatMoney(expectedCashPreview),
+        })}
+        confirmLabel={t("cashOutOverDrawer.confirm")}
+        onConfirm={() => movementMutation.mutate("cash_out")}
+      />
     </DashboardTabShell>
   );
 }

@@ -509,7 +509,7 @@ var ErrDeliveryAlreadyAssigned = errors.New("delivery already has an assigned dr
 // re-notify).
 var errNoopDeliveryStatus = errors.New("delivery status unchanged")
 
-func (s *DeliveryService) UpdateDeliveryStatus(id uint, status database.DeliveryStatus, location *database.Location, changedBy string) error {
+func (s *DeliveryService) UpdateDeliveryStatus(id uint, status database.DeliveryStatus, location *database.Location, changedBy string, limits ...database.BillReductionLimit) error {
 	// Reject arbitrary status strings before they reach the row / history /
 	// notifications. The handler only checks non-empty (binding:"required").
 	if !status.IsValid() {
@@ -525,9 +525,9 @@ func (s *DeliveryService) UpdateDeliveryStatus(id uint, status database.Delivery
 	// NOTE: location is intentionally not forwarded; cancelDeliveryLinked records no location on the terminal history entry.
 	switch status {
 	case database.DeliveryStatusCancelled:
-		return s.cancelDeliveryLinked(id, "cancelled via status update", changedBy, "cancelled", database.DeliveryStatusCancelled)
+		return s.cancelDeliveryLinked(id, "cancelled via status update", changedBy, "cancelled", database.DeliveryStatusCancelled, limits...)
 	case database.DeliveryStatusFailed:
-		return s.cancelDeliveryLinked(id, "delivery failed", changedBy, "failed", database.DeliveryStatusFailed)
+		return s.cancelDeliveryLinked(id, "delivery failed", changedBy, "failed", database.DeliveryStatusFailed, limits...)
 	}
 
 	// Read, guard, and write all happen under a FOR UPDATE row lock inside the
@@ -770,8 +770,8 @@ func (s *DeliveryService) assignDriver(deliveryID, driverID uint, replaceDriverI
 // call on an already-cancelled delivery returns nil without re-emitting or
 // overwriting the first cancellation data. A delivered or failed one returns
 // ErrDeliveryStatusTerminal.
-func (s *DeliveryService) CancelDeliveryOrder(id uint, reason string, cancelledBy string) error {
-	return s.cancelDeliveryLinked(id, reason, cancelledBy, "cancelled", database.DeliveryStatusCancelled)
+func (s *DeliveryService) CancelDeliveryOrder(id uint, reason string, cancelledBy string, limits ...database.BillReductionLimit) error {
+	return s.cancelDeliveryLinked(id, reason, cancelledBy, "cancelled", database.DeliveryStatusCancelled, limits...)
 }
 
 // DeliveryOrderContactPatch is the scoped operator edit surface for contact,

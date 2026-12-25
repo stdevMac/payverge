@@ -77,7 +77,7 @@ func CreateServiceCallByTableCode(c *gin.Context) {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create service call"})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"status": status, "reason": req.Reason})
+		c.JSON(http.StatusOK, gin.H{"status": status, "reason": req.Reason, "asked_at": time.Now().UTC()})
 		return
 	case operational_alerts.ServiceCallStatusResolved:
 		if resolvedAt != nil {
@@ -98,7 +98,7 @@ func CreateServiceCallByTableCode(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusCreated, gin.H{"status": operational_alerts.ServiceCallStatusOpen, "reason": req.Reason})
+	c.JSON(http.StatusCreated, gin.H{"status": operational_alerts.ServiceCallStatusOpen, "reason": req.Reason, "asked_at": time.Now().UTC()})
 }
 
 // GetServiceCallStatusByTableCode is the guest poll: the current service-call
@@ -119,16 +119,19 @@ func GetServiceCallStatusByTableCode(c *gin.Context) {
 		return
 	}
 
-	status, reason, _, err := operational_alerts.NewService(database.GetDB()).
-		GetServiceCallStatus(c.Request.Context(), table.BusinessID, table.ID)
+	call, err := operational_alerts.NewService(database.GetDB()).
+		GetServiceCall(c.Request.Context(), table.BusinessID, table.ID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to check service call status"})
 		return
 	}
 
-	payload := gin.H{"status": status}
-	if reason != "" {
-		payload["reason"] = reason
+	payload := gin.H{"status": call.Status}
+	if call.Reason != "" {
+		payload["reason"] = call.Reason
+	}
+	if call.AskedAt != nil {
+		payload["asked_at"] = call.AskedAt
 	}
 	c.JSON(http.StatusOK, payload)
 }

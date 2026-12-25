@@ -245,6 +245,26 @@ func (d *DB) ClockOut(businessID, staffID uint) (*TimeEntry, error) {
 	return d.getTimeEntry(businessID, e.ID)
 }
 
+// AccessRemovedClockNote marks a punch that was closed because the person lost
+// access. It is stored, and shown, in English.
+const AccessRemovedClockNote = "Closed when access was removed"
+
+// CloseOpenTimeEntryTx ends the running punch of a staff member who loses
+// access and can no longer clock out. It waits for review like any other punch.
+func CloseOpenTimeEntryTx(tx *gorm.DB, staffID uint) error {
+	// Focused SQLite tests own only some of the tables.
+	if tx.Name() != "postgres" && !tx.Migrator().HasTable(&TimeEntry{}) {
+		return nil
+	}
+	return tx.Model(&TimeEntry{}).
+		Where("staff_id = ? AND status = ?", staffID, TimeEntryStatusOpen).
+		Updates(map[string]interface{}{
+			"clock_out_at": time.Now().UTC(),
+			"status":       TimeEntryStatusPendingReview,
+			"note":         AccessRemovedClockNote,
+		}).Error
+}
+
 // AddBreak adds minutes to the caller's open entry's break_minutes. The delta
 // must be >= 0 and accumulated break may not exceed the minutes elapsed since
 // clock-in (you cannot break longer than you have been clocked in).

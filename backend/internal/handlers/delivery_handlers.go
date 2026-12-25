@@ -531,8 +531,10 @@ func (h *DeliveryHandler) UpdateDeliveryStatus(c *gin.Context) {
 
 	changedBy := deliveryActor(c)
 
-	if err := h.deliveryService.UpdateDeliveryStatusByBusiness(businessID, uint(deliveryID), req.Status, req.Location, changedBy); err != nil {
+	if err := h.deliveryService.UpdateDeliveryStatusByBusiness(businessID, uint(deliveryID), req.Status, req.Location, changedBy, serverhelpers.BillReductionLimitFor(c)); err != nil {
 		switch {
+		case errors.Is(err, database.ErrReductionNeedsManager):
+			serverhelpers.RespondManagerRequired(c)
 		case errors.Is(err, services.ErrInvalidDeliveryStatus):
 			serverhelpers.RespondWithError(c, http.StatusBadRequest, serverhelpers.ErrCodeInvalidInput, "Invalid delivery status")
 		case errors.Is(err, services.ErrDeliveryStatusTerminal):
@@ -640,8 +642,10 @@ func (h *DeliveryHandler) CancelDeliveryOrder(c *gin.Context) {
 		return
 	}
 
-	if err := h.deliveryService.CancelDeliveryOrderByBusiness(businessID, uint(deliveryID), req.Reason, deliveryActor(c)); err != nil {
+	if err := h.deliveryService.CancelDeliveryOrderByBusiness(businessID, uint(deliveryID), req.Reason, deliveryActor(c), serverhelpers.BillReductionLimitFor(c)); err != nil {
 		switch {
+		case errors.Is(err, database.ErrReductionNeedsManager):
+			serverhelpers.RespondManagerRequired(c)
 		case errors.Is(err, services.ErrDeliveryStatusTerminal):
 			// Cancelling an already-terminal delivery is a conflict, not a server
 			// error. (The lifecycle path is idempotent for already-cancelled, but a

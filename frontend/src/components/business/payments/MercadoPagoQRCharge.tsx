@@ -37,6 +37,8 @@ import {
   useSimpleLocale,
 } from "@/i18n/SimpleTranslationProvider";
 import { DecimalInput } from "@/components/ui/DecimalInput";
+import { amountForInput } from "@/lib/amountForInput";
+import { PriceSuggestion } from "../modals/moneyField";
 import { normalizeMoneyInput } from "@/types/alternativePayments";
 import { asDollars, dollarsToCents } from "@/types/money";
 
@@ -140,7 +142,7 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     if (phase === "polling") return;
-    setAmount(remaining > 0 ? remaining.toFixed(2) : "");
+    setAmount(remaining > 0 ? amountForInput(remaining, currency, locale) : "");
     if (phase === "form") {
       setOrderId(null);
       setQrPngBase64(null);
@@ -151,7 +153,7 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
       setCharging(false);
       setCancelling(false);
     }
-  }, [isOpen, remaining, phase]);
+  }, [isOpen, remaining, phase, currency, locale]);
 
   // Countdown tick while showing a live QR.
   useEffect(() => {
@@ -274,7 +276,7 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
       toast.error(mercadoPagoChargeError(err, locale, t("toasts.chargeFailed")));
       const balance = mercadoPagoFreshBalance(err);
       if (balance !== null) {
-        setAmount(balance > 0 ? balance.toFixed(2) : "");
+        setAmount(balance > 0 ? amountForInput(balance, currency, locale) : "");
         onPaymentSettled?.(); // reloads the bill
       }
     } finally {
@@ -370,6 +372,7 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
           </ModalHeader>
           <ModalBody className="gap-4 py-5">
             {phase === "form" ? (
+              <div>
               <DecimalInput
                 label={t("amountLabel")}
                 min={0}
@@ -398,6 +401,12 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
                 }
                 data-testid="mp-qr-amount"
               />
+              <PriceSuggestion
+                value={amount}
+                currency={currency}
+                onAccept={setAmount}
+              />
+              </div>
             ) : null}
 
             {phase === "polling" || phase === "done" ? (

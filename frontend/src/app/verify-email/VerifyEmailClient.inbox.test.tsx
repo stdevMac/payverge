@@ -17,6 +17,11 @@ jest.mock("@/providers/HybridAuthProvider", () => ({
 }));
 
 import { authAPI } from "@/api/auth";
+jest.mock("@/contexts/CookieConsentContext", () => ({
+  useSuppressCookieBanner: jest.fn(),
+}));
+
+import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
 import { rememberVerificationEmail } from "@/lib/verificationEmail";
 import { SimpleTranslationProvider } from "@/i18n/SimpleTranslationProvider";
 import VerifyEmailClient from "./VerifyEmailClient";
@@ -45,6 +50,12 @@ describe("VerifyEmailClient without a token", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(document.body.textContent).not.toMatch(/fail|error|didn't work/i);
     expect(authAPI.verifyEmail).not.toHaveBeenCalled();
+  });
+
+  it("keeps the cookie banner off the instructions", async () => {
+    renderPage();
+    await screen.findByRole("heading", { name: "Check your inbox" });
+    expect(useSuppressCookieBanner).toHaveBeenLastCalledWith(true);
   });
 
   it("still helps when the address is not known", async () => {

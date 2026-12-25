@@ -53,8 +53,8 @@
   },
   "authModal": {
     "sessionExpired": {
-      "title": "Sesión expirada",
-      "body": "Por seguridad cerramos la sesión tras un periodo de inactividad. Inicia sesión de nuevo para continuar.",
+      "title": "La sesión terminó",
+      "body": "Tu sesión terminó. Quizás pasó un tiempo sin uso o cambió tu acceso. Inicia sesión de nuevo.",
       "loginCta": "Iniciar sesión otra vez"
     },
     "verifyBannerResent": "Enlace de verificación enviado — revisa tu bandeja de entrada.",

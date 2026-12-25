@@ -90,28 +90,28 @@ func TestBuildServerBillContext_RendersBusinessCurrency(t *testing.T) {
 	items := []database.BillItem{{Name: "Server Steak", Quantity: 1, Subtotal: 42.0}}
 
 	t.Run("USD renders the dollar glyph", func(t *testing.T) {
-		ctx := buildServerBillContext(bill, items, "USD")
+		ctx := buildServerBillContext(bill, items, "USD", "en")
 		assert.Contains(t, ctx, "Server Steak ($42.00)", "BillItem.Subtotal (42.0 dollars) must render as $42.00")
 		assert.Contains(t, ctx, "Total: $42.00", "Bill.TotalAmount (4200 cents) must render as $42.00")
 	})
 
 	t.Run("non-USD (AED) renders the business currency, not a dollar sign", func(t *testing.T) {
-		ctx := buildServerBillContext(bill, items, "AED")
+		ctx := buildServerBillContext(bill, items, "AED", "en")
 		assert.NotContains(t, ctx, "$", "non-USD bill context must not echo a hardcoded $")
-		assert.Contains(t, ctx, "Server Steak (AED 42.00)", "BillItem.Subtotal must render in AED")
-		assert.Contains(t, ctx, "Total: AED 42.00", "Bill total must render in AED")
+		assert.Contains(t, ctx, "Server Steak (AED\u00a042.00)", "BillItem.Subtotal must render in AED")
+		assert.Contains(t, ctx, "Total: AED\u00a042.00", "Bill total must render in AED")
 		assert.NotContains(t, ctx, "%!f(int64", "int64 cents must be converted to dollars before %.2f")
 	})
 
 	t.Run("EUR renders the euro glyph", func(t *testing.T) {
-		ctx := buildServerBillContext(bill, items, "EUR")
+		ctx := buildServerBillContext(bill, items, "EUR", "en")
 		assert.NotContains(t, ctx, "$", "EUR bill context must not echo a hardcoded $")
 		assert.Contains(t, ctx, "Server Steak (€42.00)", "BillItem.Subtotal must render in EUR")
 		assert.Contains(t, ctx, "Total: €42.00", "Bill total must render in EUR")
 	})
 
 	t.Run("empty/unknown currency falls back to $", func(t *testing.T) {
-		ctx := buildServerBillContext(bill, items, "")
+		ctx := buildServerBillContext(bill, items, "", "en")
 		assert.Contains(t, ctx, "Total: $42.00", "empty currency must fall back to $")
 	})
 }

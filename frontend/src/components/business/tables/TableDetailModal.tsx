@@ -17,7 +17,8 @@ import {
   Download,
   ExternalLink,
   Settings2,
-  Trash2,
+  Printer,
+  Share2,
   Users,
 } from "lucide-react";
 import QRCodeWithText from "../QRCodeWithText";
@@ -36,6 +37,8 @@ import {
 import { useBackToClose } from "../modals/useBackToClose";
 import ConfirmationModal from "../modals/ConfirmationModal";
 import { TableRowData } from "./TableRow";
+import { downloadTableQR } from "./qrDownload";
+import toast from "react-hot-toast";
 import { markQRPreviewed } from "@/api/onboarding";
 import { formatPreparedUnits } from "@/utils/formatPreparedUnits";
 // L3-25: single source for the name cap — the same constant backs the BE
@@ -57,7 +60,9 @@ interface TableDetailModalProps {
   qrDefaults?: SavedQrStyle;
   // Currency code (USD / AED / EUR …) for the "Active bill" line.
   currency?: string;
-  onDelete?: () => void;
+  /** Prints this table's code alone. */
+  onPrintQR?: () => void;
+  isPrintingQR?: boolean;
   // Callbacks may return a promise; the modal awaits it to show a saving
   // indicator and, on rejection, resync its local draft to server truth.
   onToggleActive?: () => void | Promise<void>;
@@ -78,7 +83,8 @@ export default function TableDetailModal({
   businessName = "",
   qrDefaults,
   currency = "USD",
-  onDelete,
+  onPrintQR,
+  isPrintingQR = false,
   onToggleActive,
   onRename,
   onCapacityChange,
@@ -123,7 +129,7 @@ export default function TableDetailModal({
   const [nameSaved, setNameSaved] = useState(false);
   // L3-25 residual: whitespace-only / empty rename needs visible feedback.
   const [renameError, setRenameError] = useState<string | null>(null);
-  const canvasWrapRef = useRef<HTMLDivElement>(null);
+  const [downloading, setDownloading] = useState(false);
   const recordedPreviewRef = useRef<string | null>(null);
 
   const handleQRRendered = useCallback(() => {
@@ -150,16 +156,34 @@ export default function TableDetailModal({
     }
   }, [url]);
 
-  const handleDownload = useCallback(() => {
-    const canvas = canvasWrapRef.current?.querySelector("canvas");
-    if (!canvas) return;
-    const link = document.createElement("a");
-    link.download = `${table.table_code || "table"}-qr.png`;
-    link.href = canvas.toDataURL("image/png");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  }, [table.table_code]);
+  // On a phone the link usually goes on by chat, so sharing comes first.
+  const canShare =
+    typeof navigator !== "undefined" && typeof navigator.share === "function";
+  const handleShare = useCallback(async () => {
+    try {
+      await navigator.share({ url });
+    } catch {
+      // Closing the share sheet is not a failure.
+    }
+  }, [url]);
+
+  const handleDownload = async () => {
+    if (downloading) return;
+    setDownloading(true);
+    try {
+      await downloadTableQR(table.table_code, {
+        style: qrStyle,
+        businessName,
+        tableName: table.name,
+        poweredByText,
+      });
+    } catch (err) {
+      console.error("QR download failed", err);
+      toast.error(tTables("qrDownloadError"));
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   const handleRenameCommit = useCallback(async (draft: string) => {
     const next = draft.trim();
@@ -308,7 +332,6 @@ export default function TableDetailModal({
 
               {/* QR preview */}
               <div
-                ref={canvasWrapRef}
                 className="rounded-2xl border border-warm-100 bg-warm-50 p-4 flex items-center justify-center"
               >
                 <QRCodeWithText
@@ -335,7 +358,7 @@ export default function TableDetailModal({
                   type="button"
                   onClick={handleCopy}
                   aria-label={tString("copyTableUrl")}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand hover:text-brand-dark transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded px-2 py-1"
+                  className="inline-flex items-center gap-1.5 text-xs min-h-11 font-semibold text-brand hover:text-brand-dark transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded px-2 py-1"
                 >
                   {copied ? (
                     <Check className="w-3.5 h-3.5" />
@@ -348,6 +371,17 @@ export default function TableDetailModal({
 
               {/* QR actions */}
               <div className="flex flex-wrap gap-2">
+                {canShare && (
+                  <Button
+                    startContent={
+                      <Share2 className="w-4 h-4" aria-hidden="true" />
+                    }
+                    onPress={() => void handleShare()}
+                    className={`min-h-11 ${btnPrimaryNextUI}`}
+                  >
+                    {tString("share")}
+                  </Button>
+                )}
                 {onCustomizeQR && (
                   <Button
                     variant="bordered"
@@ -355,6 +389,17 @@ export default function TableDetailModal({
                     onPress={() => onCustomizeQR(table.id)}
                   >
                     {tString("customize")}
+                  </Button>
+                )}
+                {onPrintQR && table.is_active && (
+                  <Button
+                    variant="bordered"
+                    className="min-h-11"
+                    startContent={<Printer className="w-4 h-4" aria-hidden />}
+                    isLoading={isPrintingQR}
+                    onPress={onPrintQR}
+                  >
+                    {tString("printCode")}
                   </Button>
                 )}
                 <Button
@@ -503,31 +548,18 @@ export default function TableDetailModal({
 
               {/* Out of the footer: next to the main actions these are one slip
                   away, and on a phone they hid the download. */}
-              {(onToggleActive || onDelete) && (
+              {onToggleActive && (
                 <div className="flex flex-wrap items-center gap-2 border-t border-warm-100 pt-3">
-                  {onToggleActive && (
-                    <Button
-                      variant="light"
-                      className="min-h-11"
-                      isLoading={saving}
-                      onPress={handleToggleActiveClick}
-                    >
-                      {table.is_active
-                        ? tString("deactivateTable")
-                        : tString("activateTable")}
-                    </Button>
-                  )}
-                  {onDelete && (
-                    <Button
-                      variant="light"
-                      color="danger"
-                      className="min-h-11"
-                      startContent={<Trash2 className="w-4 h-4" />}
-                      onPress={onDelete}
-                    >
-                      {tString("deleteTable")}
-                    </Button>
-                  )}
+                  <Button
+                    variant="light"
+                    className="min-h-11"
+                    isLoading={saving}
+                    onPress={handleToggleActiveClick}
+                  >
+                    {table.is_active
+                      ? tString("deactivateTable")
+                      : tString("activateTable")}
+                  </Button>
                 </div>
               )}
             </ModalBody>
@@ -545,7 +577,8 @@ export default function TableDetailModal({
                 radius="full"
                 className={`min-h-11 ${btnPrimaryNextUI}`}
                 startContent={<Download className="w-4 h-4" />}
-                onPress={handleDownload}
+                isLoading={downloading}
+                onPress={() => void handleDownload()}
               >
                 {tString("downloadPng")}
               </Button>
