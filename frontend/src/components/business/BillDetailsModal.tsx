@@ -45,6 +45,7 @@ import { billUpdatedCopy } from "./billUpdatedCopy";
 import { RefundDueNotice } from "./cancelRefund";
 import { usePrintBill } from "./printers/usePrintBill";
 import { BillVoidRefundActions } from "./BillVoidRefundActions";
+import { UnsentDishes } from "./UnsentDishes";
 import { OrderLineExtras } from "./OrderTicketLines";
 import { BillRecordPayment } from "./BillRecordPayment";
 import { useBackToClose } from "./modals/useBackToClose";
@@ -445,6 +446,8 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
   const { isStaffUser } = useAuth();
   const { permissions: staffPermissions } = useStaffPermissionsContext();
   const canPrint = !isStaffUser || hasPerm(staffPermissions, "print:bill");
+  const canSendToKitchen =
+    !isStaffUser || hasPerm(staffPermissions, "orders:create");
   const loadedWaitingOrderIds = useWaitingOrderIds(
     businessId,
     bill,
@@ -1042,6 +1045,16 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                   onAddDishes={addDishes}
                 />
               </div>
+            )}
+
+            {addDishes && canSendToKitchen && !isEditing && (
+              <UnsentDishes
+                businessId={businessId}
+                billId={bill.bill.id}
+                items={billItems}
+                tString={tString}
+                onSent={onBillUpdated}
+              />
             )}
 
             {/* The way to order more: it reaches the kitchen and this bill. */}

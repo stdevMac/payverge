@@ -324,6 +324,16 @@
     "preparedUnitsOther": "{count} items",
     "emptySearch": "No bill matches this search."
   },
+  "unsentDishes": {
+    "titleOne": "{count} dish on this bill has no kitchen order",
+    "title": "{count} dishes on this bill have no kitchen order",
+    "hint": "Send them only if the kitchen still has to prepare them. They are not charged again. Notes for the kitchen are not included.",
+    "send": "Send to kitchen",
+    "sent": "Sent to the kitchen",
+    "changed": "These dishes are already on a kitchen order, or the bill changed. Check the bill.",
+    "refused": "The dishes were not sent. Check that they are still on the menu and try again.",
+    "unclear": "No answer from the server. If the dishes still show here, send them again."
+  },
   "editItems": {
     "title": "Edit items",
     "lockedByPayment": "Dishes cannot be removed after a payment. Refund the payment first.",

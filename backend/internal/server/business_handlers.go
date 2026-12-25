@@ -14,12 +14,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stdevmac/payverge/backend/internal/config"
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/demomode"
 	"github.com/stdevmac/payverge/backend/internal/emails"
 	"github.com/stdevmac/payverge/backend/internal/events"
+	requestmiddleware "github.com/stdevmac/payverge/backend/internal/middleware"
 	"github.com/stdevmac/payverge/backend/internal/money"
 	"github.com/stdevmac/payverge/backend/internal/s3"
 	"github.com/stdevmac/payverge/backend/internal/services"
@@ -1351,10 +1353,14 @@ func DeleteBusiness(c *gin.Context) {
 
 // CreateBillRequest represents the request to create a new bill
 type CreateBillRequest struct {
-	TableID   *uint               `json:"table_id"`
-	CounterID *uint               `json:"counter_id"`
-	Notes     string              `json:"notes"`
-	Items     []database.BillItem `json:"items"`
+	TableID   *uint                   `json:"table_id"`
+	CounterID *uint                   `json:"counter_id"`
+	Notes     string                  `json:"notes"`
+	Items     []CreateBillItemRequest `json:"items"`
+	// SendToKitchen creates the kitchen order of the bill's dishes in the same
+	// transaction and returns it as "order". Dashboards up to 1.3.1 do not send
+	// it: they send the order in a second request.
+	SendToKitchen bool `json:"send_to_kitchen"`
 }
 
 // UpdateBillRequest represents the request to update a bill
@@ -1392,6 +1398,18 @@ func CreateBill(c *gin.Context) {
 		return
 	}
 
+	if req.SendToKitchen {
+		if !mayCreateOrders(c) {
+			RespondWithError(c, http.StatusForbidden, ErrCodeForbidden, "You are not allowed to send orders to the kitchen")
+			return
+		}
+		if utf8.RuneCountInString(req.Notes) > services.MaxOrderTextLen {
+			RespondWithError(c, http.StatusBadRequest, services.OrderErrCodeTextTooLong,
+				fmt.Sprintf("Notes must be %d characters or fewer", services.MaxOrderTextLen))
+			return
+		}
+	}
+
 	// Validate that either table_id or counter_id is provided, but not both
 	if req.TableID == nil && req.CounterID == nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Either table_id or counter_id must be provided"})
@@ -1402,6 +1420,8 @@ func CreateBill(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Cannot specify both table_id and counter_id"})
 		return
 	}
+
+	placeName := ""
 
 	// Validate table if provided
 	if req.TableID != nil {
@@ -1415,6 +1435,7 @@ func CreateBill(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Table does not belong to this business"})
 			return
 		}
+		placeName = table.Name
 
 		// Check if table already has an active open or partially paid bill.
 		existingBill, _, err := database.GetOpenBillByTableID(*req.TableID)
@@ -1445,6 +1466,7 @@ func CreateBill(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Counter is not active"})
 			return
 		}
+		placeName = counter.Name
 	}
 
 	_, categories, err := database.GetMenuByBusinessID(uint(businessID))
@@ -1465,7 +1487,7 @@ func CreateBill(c *gin.Context) {
 			BundleID:        item.BundleID,
 			ParentBundleID:  item.ParentBundleID,
 			SourceOfferID:   item.SourceOfferID,
-			SpecialRequests: "",
+			SpecialRequests: item.SpecialRequests,
 		})
 	}
 
@@ -1523,11 +1545,24 @@ func CreateBill(c *gin.Context) {
 		},
 	}
 
+	// The route's Idempotency middleware answers a repeated key.
+	clientKey := strings.TrimSpace(c.GetHeader(requestmiddleware.IdempotencyHeaderName))
+	var kitchenOrder *newBillOrder
+	if req.SendToKitchen {
+		kitchenOrder = prepareNewBillOrder(c, business, placeName, req.Notes, clientKey)
+	}
+
 	if err := database.GetDB().Transaction(func(tx *gorm.DB) error {
 		if err := services.ValidateOperatorOrderableLinesTx(tx, business, categories, promotionResult.Lines); err != nil {
 			return err
 		}
-		return database.CreateBillWithHistoryTx(tx, bill, billItems, historyEvents)
+		if err := database.CreateBillWithHistoryTx(tx, bill, billItems, historyEvents); err != nil {
+			return err
+		}
+		if kitchenOrder == nil {
+			return nil
+		}
+		return kitchenOrder.createTx(tx, bill, billItems, promotionResult.Lines)
 	}); err != nil {
 		var unavailable *services.ItemNotOrderableError
 		if errors.As(err, &unavailable) {
@@ -1581,14 +1616,19 @@ func CreateBill(c *gin.Context) {
 	database.LabelBillCounters(database.GetDB(), bill)
 	events.GetHub().PublishJSON(uint(businessID), "bill.created", bill)
 	_ = events.NotifyTableBillChangedByBillID(database.GetDB(), bill.ID)
-	if err := operational_alerts.NewService(database.GetDB()).CreateBillNewAlert(c.Request.Context(), *bill); err != nil {
+	if err := operational_alerts.NewService(database.GetDB()).CreateBillNewAlert(c.Request.Context(), *bill, clientKey); err != nil {
 		log.Printf("failed to create bill operational alert: business_id=%d bill_id=%d error=%v", bill.BusinessID, bill.ID, err)
 	}
 
-	c.JSON(http.StatusCreated, gin.H{
+	response := gin.H{
 		"bill":  bill,
 		"items": billItems,
-	})
+	}
+	if kitchenOrder != nil {
+		kitchenOrder.announce(c, *bill)
+		response["order"] = kitchenOrder.order
+	}
+	c.JSON(http.StatusCreated, response)
 }
 
 func promotionLinesToBillItems(lines []database.OrderItem) ([]database.BillItem, float64) {

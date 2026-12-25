@@ -827,6 +827,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
           table_id: selectedTable?.id,
           counter_id: selectedCounter?.id,
           notes: notes.trim(),
+          send_to_kitchen: canOpenTab("orders:create"),
           items: items.map((item: SelectedItem) => ({
             id: item.id,
             menu_item_id: item.menu_item_id,
@@ -839,6 +840,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
             parent_bundle_id: item.parent_bundle_id,
             source_offer_id: item.source_offer_id,
             subtotal: item.subtotal,
+            special_requests: item.specialRequests?.trim() || "",
           })),
         };
 
@@ -846,11 +848,24 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
         if (billRequestRef.current?.body !== body) {
           billRequestRef.current = { key: randomUUID(), body };
         }
+        noteOwnAction("bill", billRequestRef.current.key);
         const created = await createBill(businessId, billData, {
           idempotencyKey: billRequestRef.current.key,
         });
         billRequestRef.current = null;
         unclearPlaceRef.current = null;
+        if (created.order) {
+          clearFormFields();
+          setCreatedBill({
+            id: created.bill.id,
+            label: selectedLocationLabel,
+            sentToKitchen: true,
+            added: false,
+          });
+          onBillCreated();
+          return;
+        }
+        // A server from before send_to_kitchen, during an update.
         // Past this point the bill row exists, so a failure of the kitchen order
         // is handled by sendKitchenOrder and never reported as a failed bill.
         await sendKitchenOrder(
