@@ -113,12 +113,13 @@ func aiActorCanOverrideClaim(c *gin.Context) bool {
 // conversation after any exit path that puts a human answer in front of the
 // guest or hands the chat back to the AI (claim, reply, unpause, release,
 // close, stale-claim sweep). Resolving a missing/already-resolved alert is not
-// an error. Detached from the request context so a client disconnect after the
-// state change committed cannot leave the alert stuck open; failures are
+// an error. The alert service detaches itself from the request context, so a
+// client disconnect after the state change committed cannot leave the alert
+// stuck open; failures are
 // logged, never fatal to the request.
 func resolveAITakeoverAlertQuietly(ctx context.Context, businessID, convID uint, actor operational_alerts.Actor) {
 	if err := operational_alerts.NewService(database.GetDB()).ResolveAITakeoverAlert(
-		context.WithoutCancel(ctx), businessID, int64(convID), actor,
+		ctx, businessID, int64(convID), actor,
 	); err != nil {
 		log.Printf("ai takeover alert resolve failed: conv=%d err=%v", convID, err)
 	}
@@ -169,7 +170,7 @@ func ReleaseStaleAiClaims(ctx context.Context, businessID uint, now time.Time) (
 	}
 	alerts := operational_alerts.NewService(database.GetDB())
 	for bizID, convIDs := range byBusiness {
-		if err := alerts.ResolveAlertsForResources(context.WithoutCancel(ctx), bizID,
+		if err := alerts.ResolveAlertsForResources(ctx, bizID,
 			database.OperationalAlertResourceTypeAIConversation, convIDs,
 			operational_alerts.Actor{Name: "system"}, "claimed"); err != nil {
 			log.Printf("ai takeover alert batch resolve failed: business=%d err=%v", bizID, err)

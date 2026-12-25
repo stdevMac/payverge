@@ -778,6 +778,9 @@ func UpdateOrderStatus(c *gin.Context) {
 		return
 	}
 
+	// What follows a saved change (alerts, the kitchen ticket) happens also when
+	// the tablet hangs up: both services detach themselves from this context.
+	ctx := c.Request.Context()
 	actor := getOrderActor(c)
 	if req.Status == database.OrderStatusApproved && actor == "" {
 		server.RespondWithError(c, http.StatusUnauthorized, server.ErrCodeTokenInvalid, "Missing authenticated approver")
@@ -813,14 +816,14 @@ func UpdateOrderStatus(c *gin.Context) {
 				}
 				deliveryAlertSvc := operational_alerts.NewService(database.GetDB())
 				deliveryAlertActor := operational_alerts.Actor{Name: actor}
-				if err := deliveryAlertSvc.ResolveAlertForResource(c.Request.Context(), updatedOrder.BusinessID, database.OperationalAlertResourceTypeOrder, updatedOrder.ID, deliveryAlertActor, string(updatedOrder.Status)); err != nil {
+				if err := deliveryAlertSvc.ResolveAlertForResource(ctx, updatedOrder.BusinessID, database.OperationalAlertResourceTypeOrder, updatedOrder.ID, deliveryAlertActor, string(updatedOrder.Status)); err != nil {
 					log.Printf("failed to resolve order operational alert on delivery approve: business_id=%d order_id=%d error=%v", updatedOrder.BusinessID, updatedOrder.ID, err)
 				}
 				if !result.AwaitingPayment {
-					if err := deliveryAlertSvc.CreateKitchenReadyAlert(c.Request.Context(), *updatedOrder); err != nil {
+					if err := deliveryAlertSvc.CreateKitchenReadyAlert(ctx, *updatedOrder); err != nil {
 						log.Printf("failed to create kitchen alert for delivery order %d: %v", updatedOrder.ID, err)
 					}
-					enqueueKitchenTicketForApprovedOrder(c.Request.Context(), updatedOrder)
+					enqueueKitchenTicketForApprovedOrder(ctx, updatedOrder)
 				}
 				if herr := database.HydrateOrderSnapshotForWire(updatedOrder); herr != nil {
 					log.Printf("order.updated snapshot hydrate failed: order_id=%d error=%v", updatedOrder.ID, herr)
@@ -899,10 +902,10 @@ func UpdateOrderStatus(c *gin.Context) {
 	alertSvc := operational_alerts.NewService(database.GetDB())
 	alertActor := operational_alerts.Actor{Name: actor}
 	if updatedOrder.Status == database.OrderStatusApproved {
-		if err := alertSvc.ResolveAlertForResource(c.Request.Context(), updatedOrder.BusinessID, database.OperationalAlertResourceTypeOrder, updatedOrder.ID, alertActor, string(updatedOrder.Status)); err != nil {
+		if err := alertSvc.ResolveAlertForResource(ctx, updatedOrder.BusinessID, database.OperationalAlertResourceTypeOrder, updatedOrder.ID, alertActor, string(updatedOrder.Status)); err != nil {
 			log.Printf("failed to resolve order operational alert: business_id=%d order_id=%d error=%v", updatedOrder.BusinessID, updatedOrder.ID, err)
 		}
-		if err := alertSvc.CreateKitchenReadyAlert(c.Request.Context(), *updatedOrder); err != nil {
+		if err := alertSvc.CreateKitchenReadyAlert(ctx, *updatedOrder); err != nil {
 			log.Printf("failed to create kitchen operational alert: business_id=%d order_id=%d error=%v", updatedOrder.BusinessID, updatedOrder.ID, err)
 		}
 	}
@@ -910,15 +913,15 @@ func UpdateOrderStatus(c *gin.Context) {
 		updatedOrder.Status == database.OrderStatusOrderReady ||
 		updatedOrder.Status == database.OrderStatusOrderDelivered ||
 		updatedOrder.Status == database.OrderStatusOrderCancelled {
-		if err := alertSvc.ResolveAlertForResource(c.Request.Context(), updatedOrder.BusinessID, database.OperationalAlertResourceTypeOrder, updatedOrder.ID, alertActor, string(updatedOrder.Status)); err != nil {
+		if err := alertSvc.ResolveAlertForResource(ctx, updatedOrder.BusinessID, database.OperationalAlertResourceTypeOrder, updatedOrder.ID, alertActor, string(updatedOrder.Status)); err != nil {
 			log.Printf("failed to resolve order operational alert: business_id=%d order_id=%d status=%s error=%v", updatedOrder.BusinessID, updatedOrder.ID, updatedOrder.Status, err)
 		}
 	}
 	if updatedOrder.Status == database.OrderStatusApproved {
 		enqueueTelegramInventoryLowStockAlerts(updatedOrder.BusinessID)
-		enqueueKitchenTicketForApprovedOrder(c.Request.Context(), updatedOrder)
+		enqueueKitchenTicketForApprovedOrder(ctx, updatedOrder)
 	}
-	noticeReadyFood(c.Request.Context(), updatedOrder, statusBefore, actor)
+	noticeReadyFood(ctx, updatedOrder, statusBefore, actor)
 
 	// Kitchen progress propagates to the delivery leg: order ready means the
 	// delivery enters Dispatch's Ready column for driver assignment.

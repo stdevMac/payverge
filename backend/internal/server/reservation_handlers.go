@@ -223,6 +223,11 @@ func GetReservationTableOptions(c *gin.Context) {
 	}
 	alertService := operational_alerts.NewService(database.GetDB())
 	for _, option := range options {
+		// Each alert is saved also when the client is gone, but the rest of the
+		// list can wait for the next request.
+		if c.Request.Context().Err() != nil {
+			break
+		}
 		var syncErr error
 		if option.OccupancyState == database.TableOccupancyStaleOccupied &&
 			option.ActiveBillID != nil && option.ActiveBillOpenedAt != nil {

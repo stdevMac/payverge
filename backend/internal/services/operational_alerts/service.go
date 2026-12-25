@@ -71,6 +71,9 @@ var sensitiveMetadataKeys = []string{
 	"payment_method",
 }
 
+// Service stores alerts and tells the staff screens about them. The methods that
+// write run on a detached, time-limited context: an alert follows a change that
+// is saved already, so a client that hangs up must not cost staff the alert.
 type Service struct {
 	db *gorm.DB
 }
@@ -193,6 +196,8 @@ func (s *Service) ListActiveAlerts(ctx context.Context, businessID uint, statuse
 }
 
 func (s *Service) UpsertAlert(ctx context.Context, in UpsertAlertInput) (*database.OperationalAlert, error) {
+	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
+	defer cancel()
 	if s == nil || s.db == nil {
 		return nil, ErrInvalidAlertInput
 	}
@@ -335,6 +340,8 @@ func (s *Service) SnoozeAlertForBusiness(ctx context.Context, businessID, alertI
 }
 
 func (s *Service) snoozeAlert(ctx context.Context, businessID, alertID uint, actor Actor, until time.Time) (*database.OperationalAlert, error) {
+	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
+	defer cancel()
 	var out database.OperationalAlert
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		query := tx.Where("id = ?", alertID)
@@ -396,6 +403,8 @@ func (s *Service) ResolveAlertForResource(ctx context.Context, businessID uint, 
 // the other alerts is what raised it, and only staff can say the money is
 // settled.
 func (s *Service) ResolveAlertsForResources(ctx context.Context, businessID uint, resourceType database.OperationalAlertResourceType, resourceIDs []uint, actor Actor, reason string) error {
+	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
+	defer cancel()
 	if len(resourceIDs) == 0 {
 		return nil
 	}
@@ -564,6 +573,8 @@ func (s *Service) UpdateSettings(ctx context.Context, businessID uint, next data
 }
 
 func (s *Service) CreateOrderNewAlert(ctx context.Context, order database.Order) error {
+	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
+	defer cancel()
 	metadata := map[string]any{
 		"order_id":     order.ID,
 		"order_number": order.OrderNumber,
@@ -583,6 +594,17 @@ func (s *Service) CreateOrderNewAlert(ctx context.Context, order database.Order)
 		Metadata:     metadata,
 	})
 	return err
+}
+
+// OrderNewAlertExists reports whether the order was ever announced to staff,
+// also when its alert is claimed or resolved by now.
+func (s *Service) OrderNewAlertExists(ctx context.Context, businessID, orderID uint) (bool, error) {
+	var ids []uint
+	err := s.db.WithContext(ctx).Model(&database.OperationalAlert{}).
+		Where("resource_type = ? AND resource_id = ? AND business_id = ? AND alert_type = ?",
+			database.OperationalAlertResourceTypeOrder, int64(orderID), businessID, database.OperationalAlertTypeOrderNew).
+		Limit(1).Pluck("id", &ids).Error
+	return len(ids) > 0, err
 }
 
 // orderTableName names the table an order came from, or "" for counter and
@@ -609,6 +631,8 @@ func (s *Service) orderTableName(ctx context.Context, order database.Order) stri
 }
 
 func (s *Service) CreateKitchenReadyAlert(ctx context.Context, order database.Order) error {
+	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
+	defer cancel()
 	metadata := map[string]any{
 		"order_id":     order.ID,
 		"order_number": order.OrderNumber,
@@ -747,6 +771,8 @@ func (s *Service) CreatePaymentReceivedAlertForResource(ctx context.Context, bil
 // PSP dashboard. resourceID should be the local Payment row id when known,
 // otherwise the bill id.
 func (s *Service) CreatePaymentRefundReviewAlert(ctx context.Context, bill database.Bill, resourceID uint, metadata map[string]any) error {
+	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
+	defer cancel()
 	if resourceID == 0 {
 		resourceID = bill.ID
 	}
@@ -1050,6 +1076,8 @@ const (
 // Contract: reason must be a caller-validated enum value, never guest free
 // text — it is embedded verbatim into staff-facing alert copy.
 func (s *Service) CreateServiceCallAlert(ctx context.Context, businessID uint, tableID uint, tableName, reason string) error {
+	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
+	defer cancel()
 	// Persist a lapsed call before upsert so a guest re-raise after the
 	// seating SLA starts a fresh row (new created_at) instead of refreshing
 	// yesterday's Open ticket.
@@ -1228,6 +1256,8 @@ func actorHoldsClaim(alert database.OperationalAlert, actor Actor) bool {
 // RowsAffected so a concurrent transition between the read and the write
 // still cannot slip through.
 func (s *Service) transitionAlert(ctx context.Context, businessID, alertID uint, actor Actor, status database.OperationalAlertStatus, eventType database.OperationalAlertEventType, metadata map[string]any, resolvedAt *time.Time) (*database.OperationalAlert, error) {
+	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
+	defer cancel()
 	var out database.OperationalAlert
 	idempotent := false
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {

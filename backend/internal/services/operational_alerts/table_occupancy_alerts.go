@@ -43,6 +43,8 @@ func (s *Service) ResolveStaleOccupiedTableAlert(
 	businessID uint,
 	tableID uint,
 ) error {
+	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
+	defer cancel()
 	var alert database.OperationalAlert
 	result := s.db.WithContext(ctx).Where(
 		"business_id = ? AND alert_type = ? AND resource_type = ? AND resource_id = ? AND status IN ?",

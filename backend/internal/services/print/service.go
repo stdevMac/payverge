@@ -107,6 +107,8 @@ func NewService(db *gorm.DB) *Service {
 // will be printed or reported by RetryWorker, so a failure to route it is not
 // an error: the job is returned unrouted. An error means nothing was queued.
 func (s *Service) Enqueue(ctx context.Context, p EnqueueParams) (*database.PrintJob, error) {
+	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
+	defer cancel()
 	return s.EnqueueWithTx(ctx, s.db, p)
 }
 
@@ -424,6 +426,8 @@ func paidReceiptCycleStart(ctx context.Context, tx *gorm.DB, businessID, billID 
 // MarkPrinted transitions a job to the Printed status and records PrintedAt.
 // actor is informational and reserved for future audit-log use.
 func (s *Service) MarkPrinted(ctx context.Context, id uint, actor string) error {
+	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
+	defer cancel()
 	// Only a job actually in flight (routed/printing) can be marked printed —
 	// a browser double-fire or a late callback after cancel must not re-stamp a
 	// terminal job's printed_at.
@@ -457,6 +461,8 @@ func (s *Service) Cancel(ctx context.Context, id uint, actor string) error {
 // operator has added or re-enabled a station. Used by the Recent Jobs recovery
 // CTA, also for jobs the retry worker gave up on.
 func (s *Service) Reroute(ctx context.Context, jobID uint, actor string) (*database.PrintJob, error) {
+	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
+	defer cancel()
 	job, err := s.queue.Get(ctx, jobID)
 	if err != nil {
 		return nil, err
@@ -695,6 +701,8 @@ func (s *Service) MarkPresented(ctx context.Context, jobID uint, clientID string
 
 // ConfirmPrinted is the explicit operator "Printed" confirmation.
 func (s *Service) ConfirmPrinted(ctx context.Context, jobID uint, clientID string, now time.Time, actor string) error {
+	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
+	defer cancel()
 	if err := s.queue.ConfirmPrinted(ctx, jobID, clientID, now); err != nil {
 		return err
 	}

@@ -1,5 +1,30 @@
 > Short commit SHAs in this log refer to pre-release private history. They do not resolve in the public repository.
 
+# Saved orders and alerts outlive a client that hangs up (2026-12-25)
+
+A guest checkout, an alert and a printed ticket now run on a context that the client cannot cancel,
+with a limit of 15 seconds for the checkout and 5 for each step after it. This costs one timer and
+about 10 allocations per checkout, and no query. The replay of an order that still waits for
+approval after 30 seconds reads once, by resource, whether its alert was ever raised.
+
+macOS arm64 (Apple M3), in-memory SQLite, three runs of `-count=3` in turns, before and after, on a
+busy shared machine; median (fastest). The benchmarks now pass a context that can be cancelled, as
+a request does: with `context.Background()` there is nothing to detach.
+
+| Benchmark | before | after |
+|---|---|---|
+| `GuestCheckout` | 0.73 (0.63) ms, 291 KB, 2,919 allocs | 0.66 (0.63) ms, 292 KB, 2,927 allocs |
+| `GuestCheckoutOnStaffBill/bundles=false` | 0.91 (0.85) ms, 318 KB, 3,397 allocs | 0.92 (0.89) ms, 319 KB, 3,406 allocs |
+| `GuestCheckoutOnStaffBill/bundles=true` | 0.95 (0.86) ms, 333 KB, 3,414 allocs | 1.01 (0.91) ms, 334 KB, 3,423 allocs |
+
+Not measured: `GuestCreateOrder` stops in its own setup, before and after this change, because it
+creates several open bills for one table, which `idx_bills_active_per_table` refuses.
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'GuestCheckout$|GuestCheckoutOnStaffBill$' -benchmem -count=3 -benchtime=0.5s
+```
+
 # Bill history finds refunded bills (2026-12-25)
 
 The status choice "Refunded" adds one sub-select over the refunded card and counter payments, and

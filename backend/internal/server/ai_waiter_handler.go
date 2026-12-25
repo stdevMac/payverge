@@ -604,10 +604,10 @@ func HandleAIWaiter(c *gin.Context) {
 		claimActive := conv.ClaimedAt != nil &&
 			conv.ClaimedAt.After(time.Now().Add(-aiClaimIdleTTL))
 		if !claimActive {
-			// Detach from the request context: a guest disconnect mid-request
-			// is exactly the case where the operator still needs the signal.
+			// A guest disconnect mid-request is exactly the case where the
+			// operator still needs the signal; the alert service detaches itself.
 			if err := operational_alerts.NewService(database.GetDB()).
-				CreateAITakeoverAlert(context.WithoutCancel(c.Request.Context()), conv.BusinessID, int64(conv.ID)); err != nil {
+				CreateAITakeoverAlert(c.Request.Context(), conv.BusinessID, int64(conv.ID)); err != nil {
 				log.Printf("WARNING: failed to create AI takeover alert for conversation %d: %v", conv.ID, err)
 			}
 		}

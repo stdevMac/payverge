@@ -324,4 +324,36 @@ describe("a bundle with a dish that needs a choice", () => {
     expect(await screen.findByTestId("add-bundle-choices")).toBeInTheDocument();
     expect(screen.getByTestId("cart")).toBeEmptyDOMElement();
   });
+
+  it("asks when the bundle was asked for on the table page, then keeps it", async () => {
+    const ids = [
+      "11111111-1111-4111-8111-111111111111",
+      "22222222-2222-4222-8222-222222222222",
+    ];
+    expect(
+      stagePendingCartNavigation(
+        {
+          tableCode: "T1",
+          quantity: 1,
+          metadata: { itemType: "bundle", bundleId: 7 },
+          navigate: jest.fn(),
+        },
+        { storage: sessionStorage, randomUUID: () => ids.shift() ?? "" },
+      ),
+    ).toBe("deferred");
+    render(<GuestMenuPage />);
+    const add = await screen.findByTestId("add-bundle-choices");
+    expect(screen.getByTestId("cart")).toBeEmptyDOMElement();
+    for (const point of screen.getAllByRole("button", { name: /Cooking point/ })) {
+      fireEvent.click(point);
+    }
+    fireEvent.click(add);
+    expect(screen.getByTestId("cart")).toHaveTextContent("Dinner for two");
+    await waitFor(() =>
+      expect(
+        JSON.parse(localStorage.getItem("payverge_cart_T1") ?? "{}").items,
+      ).toEqual([expect.objectContaining({ bundleId: 7, quantity: 1 })]),
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+  });
 });

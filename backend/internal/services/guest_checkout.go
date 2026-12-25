@@ -41,7 +41,7 @@ type GuestCheckoutResult struct {
 	Order  database.Order
 	Quote  Quote
 	Replay bool
-	// TableName is the table's name read under the checkout lock; empty on a replay.
+	// TableName is the table's name read under the checkout lock.
 	TableName string
 }
 
@@ -97,6 +97,16 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 	if s == nil || s.db == nil {
 		return GuestCheckoutResult{}, gorm.ErrInvalidDB
 	}
+	// Nothing is stored yet, so a phone that is gone already costs nothing.
+	if err := ctx.Err(); err != nil {
+		return GuestCheckoutResult{}, err
+	}
+	// From here on a phone that loses its connection must not stop the order half
+	// way. When the context ends during COMMIT the database may still keep the
+	// order while Commit reports an error, so the caller would tell the kitchen
+	// nothing, and the phone's second try is only a replay.
+	ctx, cancel := database.Detached(ctx, database.DetachedTxLimit)
+	defer cancel()
 	input.TableCode = strings.TrimSpace(input.TableCode)
 	input.ClientRequestID = strings.TrimSpace(input.ClientRequestID)
 	if input.TableCode == "" {
@@ -549,7 +559,7 @@ func loadGuestCheckoutReplayTx(tx *gorm.DB, table *database.Table, clientRequest
 		applySettlementRates(&quote, taxRate, serviceFeeRate, 0, currency)
 	}
 	return GuestCheckoutResult{
-		Bill: bill, Order: *order, Quote: quote, Replay: true,
+		Bill: bill, Order: *order, Quote: quote, Replay: true, TableName: table.Name,
 	}, nil
 }
 
