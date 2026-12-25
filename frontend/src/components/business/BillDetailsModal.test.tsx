@@ -653,8 +653,11 @@ it("enqueues a bill job for the station without printing a second local copy", a
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "buttons.printBill" })).toBeEnabled(),
   );
+  // A press within a second of the last print counts as a double click.
+  const now = jest.spyOn(Date, "now").mockReturnValue(Date.now() + 1100);
   fireEvent.click(screen.getByRole("button", { name: "buttons.printBill" }));
   await waitFor(() => expect(mockPrint).toHaveBeenCalledWith("<p>no printer</p>"));
+  now.mockRestore();
 });
 
 // Print Bill is hidden for staff without print:bill.

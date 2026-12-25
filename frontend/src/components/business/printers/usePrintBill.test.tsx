@@ -48,8 +48,35 @@ it("prints one copy when the button is pressed twice", async () => {
   const { result } = renderHook(() => usePrintBill(42, "en", tString));
   await act(() => Promise.all([result.current(7), result.current(7)]));
   expect(mockPrint).toHaveBeenCalledTimes(1);
+
+  const later = Date.now() + 1100;
+  const now = jest.spyOn(Date, "now").mockReturnValue(later);
   await act(() => result.current(7));
   expect(mockPrint).toHaveBeenCalledTimes(2);
+  now.mockRestore();
+});
+
+it.each([{ browser_html: "<p>ticket</p>" }, { id: 5, payload_html: "<p>ticket</p>" }])(
+  "ignores the second click of a double click after a fast print (%j)",
+  async (answer) => {
+    (createBillPrintJob as jest.Mock).mockResolvedValue(answer);
+    const { result } = renderHook(() => usePrintBill(42, "en", tString));
+    await act(() => result.current(7));
+    await act(() => result.current(7));
+    expect(createBillPrintJob).toHaveBeenCalledTimes(1);
+    await act(() => result.current(8));
+    expect(createBillPrintJob).toHaveBeenLastCalledWith(42, 8, "en");
+  },
+);
+
+it("can be pressed again at once after an error", async () => {
+  (createBillPrintJob as jest.Mock)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ browser_html: "<p>ticket</p>" });
+  const { result } = renderHook(() => usePrintBill(42, "en", tString));
+  await act(() => result.current(7));
+  await act(() => result.current(7));
+  expect(mockPrint).toHaveBeenCalledTimes(1);
 });
 
 it("says so when the ticket or the print fails", async () => {

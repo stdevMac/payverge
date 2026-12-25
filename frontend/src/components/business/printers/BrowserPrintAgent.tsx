@@ -565,7 +565,7 @@ export default function BrowserPrintAgent({
           <p className="mt-2 text-xs text-ink-500">
             {t("agent.jobMeta", {
               id: currentJob.id,
-              kind: currentJob.kind,
+              kind: t(`kindLabels.${currentJob.kind}`),
               status: statusLabel(currentJob.status),
             })}
           </p>
