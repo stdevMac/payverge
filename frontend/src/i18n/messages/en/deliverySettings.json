@@ -548,7 +548,9 @@
       "useBusinessHours": "Match business hours",
       "useBusinessHoursHelp": "Off lets you set a separate delivery window.",
       "startTime": "Start",
-      "endTime": "End"
+      "endTime": "End",
+      "openingHoursMissing": "Your weekly opening hours have no open day. Guests can only order delivery inside your opening hours.",
+      "openingHoursLink": "Set opening hours"
     },
     "partners": {
       "cardTitle": "Delivery partners",

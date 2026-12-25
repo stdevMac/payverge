@@ -23,11 +23,30 @@ jest.mock("next/navigation", () =>
 // Mock DeliverySettings to avoid deep render
 jest.mock("@/components/business/DeliverySettings", () => ({
   __esModule: true,
-  default: ({ canEdit }: { canEdit?: boolean }) => (
-    <div data-testid="delivery-settings" data-can-edit={String(canEdit)}>
+  default: ({
+    canEdit,
+    openingHoursMissing,
+    openingHoursHref,
+  }: {
+    canEdit?: boolean;
+    openingHoursMissing?: boolean;
+    openingHoursHref?: string;
+  }) => (
+    <div
+      data-testid="delivery-settings"
+      data-can-edit={String(canEdit)}
+      data-hours-missing={String(openingHoursMissing)}
+      data-hours-href={openingHoursHref ?? ""}
+    >
       DeliverySettings
     </div>
   ),
+}));
+
+const mockGetHours = jest.fn(() => Promise.resolve([]));
+jest.mock("@/api/business", () => ({
+  ...jest.requireActual("@/api/business"),
+  getBusinessOperatingHours: () => mockGetHours(),
 }));
 
 // Mock DispatchConsole
@@ -149,6 +168,23 @@ describe("DeliveryAdmin", () => {
     const board = screen.getByTestId("dispatch-console");
     expect(board).toHaveAttribute("data-can-edit", canEdit);
     expect(board).toHaveAttribute("data-can-load-drivers", canLoad);
+  });
+
+  it.each([
+    [[], 0, "false", false],
+    [["settings:read"], 1, "true", false],
+    [["settings:read", "settings:write"], 1, "true", true],
+  ])("reads and links the opening hours with %j", async (extra, reads, missing, link) => {
+    mockIsStaffUser = true;
+    mockPermissions = ["delivery:settings:read", ...extra];
+    mockGetHours.mockClear();
+    render(<DeliveryAdmin businessId={1} />);
+    const settings = screen.getByTestId("delivery-settings");
+    await waitFor(() =>
+      expect(settings).toHaveAttribute("data-hours-missing", missing),
+    );
+    expect(mockGetHours).toHaveBeenCalledTimes(reads);
+    expect(settings.getAttribute("data-hours-href") !== "").toBe(link);
   });
 
   it("lets owners edit without a staff permission list", () => {

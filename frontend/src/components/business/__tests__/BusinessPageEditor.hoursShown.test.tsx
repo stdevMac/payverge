@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
-// The first saved hours are shown to guests, and hidden hours say so.
+// The first saved hours are shown to guests, and hidden hours say so. A save
+// sends the weekly hours and the closed dates only when each was changed.
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
@@ -35,6 +36,8 @@ jest.mock("@/api/business", () => ({
     getBusinessSpecialFeatures: jest.fn().mockResolvedValue([]),
     updateBusiness: jest.fn().mockResolvedValue({}),
     updateBusinessOperatingHours: jest.fn().mockResolvedValue({}),
+    getBusinessOperatingExceptions: jest.fn().mockResolvedValue([]),
+    updateBusinessOperatingExceptions: jest.fn().mockResolvedValue({}),
     updateBusinessSpecialFeatures: jest.fn().mockResolvedValue({}),
     updateBusinessGalleryImages: jest.fn().mockResolvedValue({}),
     updateBusinessDesignSettings: jest.fn().mockResolvedValue({}),
@@ -88,4 +91,83 @@ it("says that saved hours are hidden, and shows them on request", async () => {
   expect(await save()).toContainEqual(
     expect.objectContaining({ show_operating_hours: true }),
   );
+});
+
+describe("hours and closed dates, each stored as one list", () => {
+  const putHours = api.updateBusinessOperatingHours;
+  const putDates = api.updateBusinessOperatingExceptions;
+  const closing = async (value: string) =>
+    fireEvent.change((await screen.findAllByLabelText("Closes"))[0], {
+      target: { value },
+    });
+  const label = async (value: string) =>
+    fireEvent.change(await screen.findByLabelText(/^label/i), {
+      target: { value },
+    });
+  const saved = async (times: number) => {
+    fireEvent.click(await screen.findByRole("button", { name: /^save/i }));
+    await waitFor(() =>
+      expect(
+        mockToast().showSuccess.mock.calls.length +
+          mockToast().showError.mock.calls.length,
+      ).toBe(times),
+    );
+  };
+  const mockToast = () =>
+    require("@/contexts/ToastContext").useToast() as Record<string, jest.Mock>;
+
+  beforeEach(async () => {
+    api.getBusiness.mockResolvedValue({ ...venue, show_operating_hours: true });
+    // As the server sends them: with ids, and real times on a closed day.
+    api.getBusinessOperatingHours.mockResolvedValue(
+      hours.map((row) => ({ ...row, id: row.day_of_week + 1, is_closed: row.day_of_week === 1 })),
+    );
+    api.getBusinessOperatingExceptions.mockResolvedValue([
+      { id: 5, exception_date: "2027-01-01", is_closed: true, label: "New Year" },
+    ]);
+    await openHours();
+  });
+
+  it("changing a closing time does not send closed dates", async () => {
+    await closing("23:00");
+    await saved(1);
+    expect(putHours).toHaveBeenCalledTimes(1);
+    expect(putDates).not.toHaveBeenCalled();
+
+    // Changed and put back: nothing to send.
+    await closing("21:00");
+    await closing("23:00");
+    await saved(2);
+    expect(putHours).toHaveBeenCalledTimes(1);
+  });
+
+  it("changing a closed date does not send the weekly hours", async () => {
+    await label("Closed");
+    await saved(1);
+    expect(putHours).not.toHaveBeenCalled();
+    expect(putDates).toHaveBeenCalledTimes(1);
+    expect(putDates.mock.calls[0][1]).toEqual([
+      expect.objectContaining({ exception_date: "2027-01-01", label: "Closed" }),
+    ]);
+  });
+
+  it("sends a list again after its save failed, even when it was put back", async () => {
+    putDates.mockRejectedValueOnce(new Error("timeout"));
+    await closing("23:00");
+    await label("Closed");
+    await saved(1);
+    await label("New Year");
+    await saved(2);
+    // The hours were stored the first time, so only the dates go again.
+    expect(putHours).toHaveBeenCalledTimes(1);
+    expect(putDates).toHaveBeenCalledTimes(2);
+
+    putHours.mockRejectedValueOnce(new Error("timeout"));
+    await closing("21:00");
+    await saved(3);
+    await closing("23:00");
+    await saved(4);
+    expect(putHours).toHaveBeenCalledTimes(3);
+    expect(putDates).toHaveBeenCalledTimes(2);
+  });
 });

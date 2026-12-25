@@ -548,7 +548,9 @@
       "useBusinessHours": "Coincidir con el horario del negocio",
       "useBusinessHoursHelp": "Desactivado permite establecer una ventana de entrega separada.",
       "startTime": "Inicio",
-      "endTime": "Fin"
+      "endTime": "Fin",
+      "openingHoursMissing": "Tu horario semanal no tiene ningún día abierto. Los clientes solo pueden pedir entrega dentro de tu horario de apertura.",
+      "openingHoursLink": "Configura el horario de apertura"
     },
     "partners": {
       "cardTitle": "Socios de entrega",

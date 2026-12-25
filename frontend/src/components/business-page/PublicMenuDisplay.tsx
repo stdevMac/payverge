@@ -211,7 +211,9 @@ export const MenuImage = ({
         onLoad={() => markLoaded(src)}
         onError={() => setError(true)}
         classNames={{
-          wrapper: "w-full h-full",
+          // NextUI sets an inline `max-width: fit-content`, which leaves a
+          // square or portrait photo narrower than its frame.
+          wrapper: "w-full h-full !max-w-full",
           img: "w-full h-full object-cover",
         }}
       />

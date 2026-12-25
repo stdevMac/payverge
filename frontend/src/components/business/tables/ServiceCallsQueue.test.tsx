@@ -135,6 +135,17 @@ describe("ServiceCallsQueue (PV-LIVE-20260720-009)", () => {
     expect(screen.getByText("Mark handled")).toBeInTheDocument();
   });
 
+  it("gives the table and the request the whole row on a phone", async () => {
+    mockState.alerts = [makeAlert({ id: 11 })];
+    render(<ServiceCallsQueue businessId={1} />);
+    await screen.findByTestId("service-call-assign-11");
+    const text = screen.getByText(/Table 2/);
+    // jsdom has no layout: without the full basis the select and the button
+    // leave 65 px for the text at 390 px, and it is cut off.
+    expect(text.parentElement).toHaveClass("basis-full", "sm:basis-0");
+    expect(text).not.toHaveClass("truncate");
+  });
+
   it("shows what the table owes on a call for the bill, and on no other", async () => {
     mockState.alerts = [
       makeAlert({

@@ -113,6 +113,9 @@
       "invalidMoney": "Ingresá un monto válido. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
       "activateConfirmBody": "Las zonas activas habilitan la entrega propia. Confirmá que esta zona está lista para recibir pedidos."
     },
+    "hours": {
+      "openingHoursLink": "Configurá el horario de apertura"
+    },
     "configuration": {
       "paymentModeTitle": "Cómo pagan los clientes",
       "paymentModeOnline": "Aceptar primero, pagar en línea después",

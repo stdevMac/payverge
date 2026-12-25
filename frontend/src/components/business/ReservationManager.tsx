@@ -3282,6 +3282,7 @@ export default function ReservationManager({
               </PremiumPanel>
               <ReservationSettings
                 businessId={businessId}
+                onStatusChange={setReservationsEnabled}
                 openingHoursMissing={openingHoursMissing}
                 openingHoursHref={
                   !isStaffUser || hasPerm(permissions, "settings:write")

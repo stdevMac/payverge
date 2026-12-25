@@ -151,6 +151,39 @@ function profilePayload(profile: BusinessProfile, settings: BusinessPageSettings
     } satisfies UpdateBusinessRequest;
 }
 
+/** Closed dates as they are sent. */
+function exceptionsPayload(rows: BusinessOperatingException[]) {
+    return rows.map((row) => ({
+        exception_date: row.exception_date,
+        open_time: row.open_time ?? null,
+        close_time: row.close_time ?? null,
+        kitchen_close_time: row.kitchen_close_time ?? null,
+        is_closed: row.is_closed !== false,
+        label: row.label || "",
+    }));
+}
+
+/**
+ * Weekly hours to compare. The editor rebuilds the rows without their ids, and
+ * with default times on a closed day, so only what a person can set counts.
+ */
+function weeklyHoursKey(hours: BusinessOperatingHours[]): string {
+    return JSON.stringify(
+        [...hours]
+            .sort((a, b) => a.day_of_week - b.day_of_week)
+            .map((row) =>
+                row.is_closed
+                    ? [row.day_of_week]
+                    : [
+                          row.day_of_week,
+                          row.open_time,
+                          row.close_time,
+                          row.kitchen_close_time || "",
+                      ],
+            ),
+    );
+}
+
 /** es-AR public /b/ copy often lives under `es`; try the regional locale first. */
 export function publicCopyOverlayLocales(locale: string): string[] {
     const current = locale.trim();
@@ -261,6 +294,15 @@ export default function BusinessPageEditor({ businessId, onSaved }: BusinessPage
     const [operatingExceptions, setOperatingExceptions] = useState<
         BusinessOperatingException[]
     >([]);
+    /**
+     * Hours and closed dates as last loaded or saved. Each is stored as one
+     * list, so sending an untouched one would undo another window's change.
+     * Null after a failed save: it may have been stored, so send it again.
+     */
+    const savedHoursRef = useRef<{ weekly: string | null; exceptions: string | null }>({
+        weekly: null,
+        exceptions: null,
+    });
     const [specialFeatures, setSpecialFeatures] = useState<BusinessSpecialFeature[]>([]);
     /**
      * Read-only storefront defaults (#591). Not editable on this screen and
@@ -410,6 +452,10 @@ export default function BusinessPageEditor({ businessId, onSaved }: BusinessPage
             setOperatingHours(hours);
             isFirstHoursRef.current = hours.length === 0;
             setOperatingExceptions(exceptionRows);
+            savedHoursRef.current = {
+                weekly: weeklyHoursKey(hours),
+                exceptions: JSON.stringify(exceptionsPayload(exceptionRows)),
+            };
             setSpecialFeatures(features);
 
             const pluginRows = pluginsRes?.plugins ?? [];
@@ -715,21 +761,26 @@ export default function BusinessPageEditor({ businessId, onSaved }: BusinessPage
                     key: "hours",
                     labelKey: "operatingHours",
                     run: async () => {
-                        await businessApi.updateBusinessOperatingHours(
-                            businessId,
-                            operatingHours,
-                        );
-                        await businessApi.updateBusinessOperatingExceptions(
-                            businessId,
-                            operatingExceptions.map((row) => ({
-                                exception_date: row.exception_date,
-                                open_time: row.open_time ?? null,
-                                close_time: row.close_time ?? null,
-                                kitchen_close_time: row.kitchen_close_time ?? null,
-                                is_closed: row.is_closed !== false,
-                                label: row.label || "",
-                            })),
-                        );
+                        const saved = savedHoursRef.current;
+                        const weekly = weeklyHoursKey(operatingHours);
+                        if (weekly !== saved.weekly) {
+                            saved.weekly = null;
+                            await businessApi.updateBusinessOperatingHours(
+                                businessId,
+                                operatingHours,
+                            );
+                            saved.weekly = weekly;
+                        }
+                        const closures = exceptionsPayload(operatingExceptions);
+                        const exceptions = JSON.stringify(closures);
+                        if (exceptions !== saved.exceptions) {
+                            saved.exceptions = null;
+                            await businessApi.updateBusinessOperatingExceptions(
+                                businessId,
+                                closures,
+                            );
+                            saved.exceptions = exceptions;
+                        }
                     },
                 });
             }

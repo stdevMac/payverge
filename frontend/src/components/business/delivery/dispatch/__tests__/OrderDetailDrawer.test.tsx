@@ -330,6 +330,46 @@ describe("OrderDetailDrawer", () => {
     expect(onAdvance).toHaveBeenCalledWith(42, "ready");
   });
 
+  it("follows the amount and the status of the refreshed board", async () => {
+    mockApi.getDeliveryOrder.mockResolvedValue({
+      ...detailOrder,
+      total: 31.5,
+      amount_due: 14.77,
+      paid_amount: 0,
+    } as any);
+    const drawer = (live: object) => (
+      <OrderDetailDrawer
+        businessId={1}
+        orderId={42}
+        isOpen
+        onClose={jest.fn()}
+        drivers={[]}
+        onAdvance={jest.fn()}
+        onAssignDriver={jest.fn()}
+        onCancel={jest.fn()}
+        tString={tString}
+        liveClaim={{ id: 42, ...live } as any}
+      />
+    );
+    // The board is older than the order that was just loaded.
+    const board = { status: "pending", amount_due: 31.5, paid_amount: 0 };
+    const { rerender } = render(drawer(board));
+    await screen.findByText("Dana Guest");
+    const total = screen.getByTestId("delivery-order-detail-total");
+    expect(total).toHaveTextContent("toCollect");
+    expect(screen.queryByText("dispatch.card.awaitingAcceptance")).toBeNull();
+    // A refresh that brings nothing new keeps the loaded order.
+    rerender(drawer({ ...board }));
+    expect(screen.queryByText("dispatch.card.awaitingAcceptance")).toBeNull();
+
+    // The bill was paid and the order moved on elsewhere.
+    rerender(drawer({ status: "ready", amount_due: 0, paid_amount: 31.5 }));
+    expect(total).not.toHaveTextContent("toCollect");
+    // In the header; the timeline has no such entry yet.
+    expect(screen.getByText("dispatch.columns.ready")).toBeInTheDocument();
+    expect(mockApi.getDeliveryOrder).toHaveBeenCalledTimes(1);
+  });
+
   it("shows the live claim and lets the operator claim or release it", async () => {
     const onClaim = jest.fn();
     const onRelease = jest.fn();

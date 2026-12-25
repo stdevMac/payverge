@@ -49,8 +49,12 @@ jest.mock("@/api/delivery", () => ({
   },
 }));
 
+const mockGetHours = jest.fn((): Promise<{ is_closed: boolean }[]> =>
+  Promise.resolve([{ is_closed: false }]),
+);
 jest.mock("@/api/business", () => ({
   getBusiness: jest.fn(() => Promise.resolve({ default_currency: "USD" })),
+  getBusinessOperatingHours: () => mockGetHours(),
 }));
 
 // DeliverySettings reads the shared business row through React Query
@@ -201,5 +205,57 @@ describe("DeliveryAdmin status chip sync", () => {
     expect(
       screen.getByText("deliveryToggle.activationCard.title"),
     ).toBeInTheDocument();
+  });
+});
+
+describe("DeliveryAdmin opening-hours hint", () => {
+  const show = async (
+    hours: () => Promise<{ is_closed: boolean }[]>,
+    settings = {},
+  ) => {
+    mockGetHours.mockClear();
+    mockGetHours.mockImplementation(hours);
+    getDeliverySettings.mockImplementation(() =>
+      Promise.resolve({
+        delivery_enabled: true,
+        delivery_hours_same_as_business: true,
+        zones: [],
+        external_partner_links: [],
+        ...settings,
+      }),
+    );
+    render(<DeliveryAdmin businessId={1} />);
+    await screen.findByTestId("hours-section");
+    await waitFor(() => expect(mockGetHours).toHaveBeenCalled());
+  };
+
+  it.each([
+    ["no hours", []],
+    ["only closed days", [{ is_closed: true }]],
+  ])("warns and links to the hours with %s", async (_name, hours) => {
+    await show(() => Promise.resolve(hours));
+    expect(await screen.findByTestId("delivery-hours-hint")).toHaveTextContent(
+      "deliverySettings.focused.hours.openingHoursMissing",
+    );
+    expect(
+      screen.getByRole("link", { name: /openingHoursLink/ }),
+    ).toHaveAttribute(
+      "href",
+      "/business/1/dashboard?tab=business-page&section=operations",
+    );
+  });
+
+  it.each([
+    ["a day is open", () => Promise.resolve([{ is_closed: false }]), {}],
+    ["the hours could not be read", () => Promise.reject(new Error("503")), {}],
+    [
+      "delivery has its own hours",
+      () => Promise.resolve([]),
+      { delivery_hours_same_as_business: false },
+    ],
+  ])("shows no warning when %s", async (_name, hours, settings) => {
+    await show(hours, settings);
+    await act(async () => {});
+    expect(screen.queryByTestId("delivery-hours-hint")).toBeNull();
   });
 });

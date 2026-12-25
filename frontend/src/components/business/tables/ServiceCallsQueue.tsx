@@ -186,8 +186,9 @@ export default function ServiceCallsQueue({
               className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
               data-testid={`service-call-row-${alert.id}`}
             >
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-ink-900">
+              {/* On a phone the text takes the whole row; the controls go below. */}
+              <div className="min-w-0 flex-1 basis-full sm:basis-0">
+                <p className="break-words text-sm font-semibold text-ink-900 sm:truncate">
                   {tableName || localized.title}
                   {reason ? (
                     <span className="font-medium text-ink-700">

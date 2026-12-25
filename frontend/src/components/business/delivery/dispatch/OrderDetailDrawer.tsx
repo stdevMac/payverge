@@ -64,9 +64,10 @@ export interface OrderDetailDrawerProps {
   onRelease?: (order: ClaimableOrder) => void | Promise<void>;
   /**
    * The parent's live copy of this order. It is refreshed on claim, release and
-   * realtime events, so the holder shown here cannot go stale.
+   * realtime events, so the holder, status and amounts here cannot go stale.
    */
-  liveClaim?: ClaimableOrder;
+  liveClaim?: ClaimableOrder &
+    Partial<Pick<DeliveryOrder, "status" | "amount_due" | "paid_amount">>;
   /** Current operator staff id (null for owner principal). */
   myStaffId?: number | null;
   /** When true, show take-over for claims held by someone else. */
@@ -169,6 +170,25 @@ export default function OrderDetailDrawer({
       cancelled = true;
     };
   }, [isOpen, orderId, businessId]);
+
+  // Only when the parent's copy changes: the order loaded here may be newer
+  // than a board that has not refreshed yet.
+  const liveId = liveClaim?.id;
+  const liveStatus = liveClaim?.status;
+  const liveDue = liveClaim?.amount_due;
+  const livePaid = liveClaim?.paid_amount;
+  useEffect(() => {
+    setDetail((current) =>
+      current && current.id === liveId
+        ? {
+            ...current,
+            status: liveStatus ?? current.status,
+            amount_due: liveDue ?? current.amount_due,
+            paid_amount: livePaid ?? current.paid_amount,
+          }
+        : current,
+    );
+  }, [liveId, liveStatus, liveDue, livePaid]);
 
   const nextStatus = detail ? getOperatorNextStatus(detail.status) : null;
   const isTerminal = ["delivered", "cancelled", "failed"].includes(

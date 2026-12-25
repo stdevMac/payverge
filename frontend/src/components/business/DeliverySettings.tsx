@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import Link from "next/link";
 import { Card, CardBody } from "@nextui-org/react";
 import { AlertCircle, Truck } from "lucide-react";
 import { useToast } from "@/contexts/ToastContext";
@@ -58,6 +59,10 @@ interface DeliverySettingsProps {
   // delivery:settings:write. Without it the settings are shown but cannot be
   // edited, switched on/off or saved.
   canEdit?: boolean;
+  /** The weekly hours are loaded and no day is open. */
+  openingHoursMissing?: boolean;
+  /** Set when this user may edit the opening hours. */
+  openingHoursHref?: string;
 }
 
 const defaultSettings: DeliverySettingsDto = {
@@ -196,6 +201,8 @@ export default function DeliverySettings({
   hideHeader = false,
   onDeliveryStatusChange,
   canEdit = true,
+  openingHoursMissing = false,
+  openingHoursHref,
 }: DeliverySettingsProps) {
   const { showSuccess, showError } = useToast();
   const { hasAccess, loading: accessLoading } = useBusinessAccess(businessId);
@@ -472,6 +479,23 @@ export default function DeliverySettings({
           disabled={!canEdit}
           className="m-0 min-w-0 space-y-6 border-0 p-0"
         >
+          {openingHoursMissing && settings.delivery_hours_same_as_business ? (
+            <div
+              data-testid="delivery-hours-hint"
+              className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-5 text-amber-900"
+            >
+              <p>{tString("focused.hours.openingHoursMissing")}</p>
+              {openingHoursHref ? (
+                <Link
+                  href={openingHoursHref}
+                  className="mt-1 inline-block font-semibold underline underline-offset-2"
+                >
+                  {tString("focused.hours.openingHoursLink")}
+                </Link>
+              ) : null}
+            </div>
+          ) : null}
+
           {/* Status card + toggle button */}
           <Card>
             <CardBody className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">

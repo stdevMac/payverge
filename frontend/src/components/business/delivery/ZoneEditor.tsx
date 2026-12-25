@@ -1,11 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import { numberForInput } from "@/lib/amountForInput";
 import { Input, Switch } from "@nextui-org/react";
 import type { DeliveryZoneDto } from "@/api/delivery";
 import { asDollars } from "@/types/money";
 import ConfirmationModal from "@/components/business/modals/ConfirmationModal";
-import { DecimalInput } from "@/components/ui/DecimalInput";
+import { DecimalInput, applyDecimalBlur } from "@/components/ui/DecimalInput";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { canActivateZone, zoneActivationBlockReason } from "./zoneActivation";
 
@@ -20,6 +20,8 @@ interface ZoneEditorProps {
   /** An amount here cannot be read, so saving would keep the old one. */
   onMoneyInvalidChange?: (invalid: boolean) => void;
 }
+
+type MoneyKey = "delivery_fee" | "minimum_order_amount";
 
 function parseIntInput(raw: string): number {
   const n = parseInt(raw, 10);
@@ -82,6 +84,39 @@ export function ZoneEditor({
   const [minimumText, setMinimumText] = useState(() =>
     fieldText(zone.minimum_order_amount),
   );
+  // The amount being typed: what it was before, and what was reported last. It
+  // is reported while typing so that Save is there at once (same as
+  // ConfigurationSection); the text is only formatted when the field is left.
+  const typing = useRef<
+    { key: MoneyKey; before: number; reported: number } | undefined
+  >(undefined);
+  const typeMoney = (
+    key: MoneyKey,
+    text: string,
+    setText: (text: string) => void,
+  ) => {
+    setText(text);
+    const before =
+      typing.current?.key === key ? typing.current.before : zone[key];
+    // Emptied or unreadable: the amount from before, as when the field is left.
+    const reported =
+      applyDecimalBlur(text, { min: 0, step: 0.01, maxFractionDigits: 2, currency })
+        .value ?? before;
+    typing.current = { key, before, reported };
+    if (reported !== zone[key]) patch({ [key]: asDollars(reported) });
+  };
+  const leaveMoney = (
+    key: MoneyKey,
+    amount: number | null,
+    setText: (text: string) => void,
+  ) => {
+    typing.current = undefined;
+    if (amount === null) return;
+    setText(fieldText(amount));
+    patch({ [key]: asDollars(amount) });
+  };
+  const isTyping = (key: MoneyKey, amount: number) =>
+    typing.current?.key === key && typing.current.reported === amount;
   // L3-40: confirm before activating; block activation when invalid.
   const [activateConfirmOpen, setActivateConfirmOpen] = useState(false);
   const [activationError, setActivationError] = useState<string | null>(null);
@@ -95,9 +130,14 @@ export function ZoneEditor({
   }, [zone.id, cities]);
 
   useEffect(() => {
+    if (isTyping("delivery_fee", zone.delivery_fee)) return;
     setFeeText(fieldText(zone.delivery_fee));
+  }, [zone.id, zone.delivery_fee, fieldText]);
+
+  useEffect(() => {
+    if (isTyping("minimum_order_amount", zone.minimum_order_amount)) return;
     setMinimumText(fieldText(zone.minimum_order_amount));
-  }, [zone.id, zone.delivery_fee, zone.minimum_order_amount, fieldText]);
+  }, [zone.id, zone.minimum_order_amount, fieldText]);
 
   const commitPostal = () => {
     patch({
@@ -196,11 +236,8 @@ export function ZoneEditor({
           maxFractionDigits={2}
           currency={currency}
           value={feeText}
-          onValueChange={setFeeText}
-          onParsedChange={(n) => {
-            if (n === null) return;
-            patch({ delivery_fee: asDollars(n) });
-          }}
+          onValueChange={(text) => typeMoney("delivery_fee", text, setFeeText)}
+          onParsedChange={(n) => leaveMoney("delivery_fee", n, setFeeText)}
           isInvalid={feeInvalid}
           errorMessage={feeInvalid ? moneyError : undefined}
           startContent={
@@ -216,11 +253,12 @@ export function ZoneEditor({
           maxFractionDigits={2}
           currency={currency}
           value={minimumText}
-          onValueChange={setMinimumText}
-          onParsedChange={(n) => {
-            if (n === null) return;
-            patch({ minimum_order_amount: asDollars(n) });
-          }}
+          onValueChange={(text) =>
+            typeMoney("minimum_order_amount", text, setMinimumText)
+          }
+          onParsedChange={(n) =>
+            leaveMoney("minimum_order_amount", n, setMinimumText)
+          }
           isInvalid={minimumInvalid}
           errorMessage={minimumInvalid ? moneyError : undefined}
           startContent={

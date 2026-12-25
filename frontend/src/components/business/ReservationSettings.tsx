@@ -42,6 +42,8 @@ interface ReservationSettingsProps {
   openingHoursMissing?: boolean;
   /** Set when this user may edit the opening hours. */
   openingHoursHref?: string;
+  /** Told the on/off state the server answers a save with. */
+  onStatusChange?: (enabled: boolean) => void;
 }
 
 const reservationSettingsSectionTitleClass =
@@ -69,6 +71,7 @@ export default function ReservationSettings({
   businessId,
   openingHoursMissing = false,
   openingHoursHref,
+  onStatusChange,
 }: ReservationSettingsProps) {
   const { locale } = useSimpleLocale();
   const emailOff = useInstance().isOff("email");
@@ -196,6 +199,8 @@ export default function ReservationSettings({
       );
       setBaseline(JSON.stringify(normalized));
       toast.success(t("saveSuccess"));
+      // Reservations may have been switched on or off elsewhere meanwhile.
+      onStatusChange?.(savedSettings.enabled);
     } catch (error) {
       console.error("Failed to save settings:", error);
       resendRef.current = Object.keys(changed);
