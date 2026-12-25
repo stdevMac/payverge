@@ -8,6 +8,26 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [1.3.1](https://github.com/stdevMac/payverge/compare/v1.3.0...v1.3.1) (2026-12-25)
 
+This release fixes printing bills and receipts.
+
+- **No printer needed.** "Print receipt" and "Print bill" now open the browser's print
+  window when there is no bill printer, or when it is switched off. Before, they only
+  showed an error, and each click left a ticket waiting that a printer added later could
+  print.
+- **A paid bill prints its receipt**, with the tip and the payment method. With a printer
+  it used to print a page marked "PRE-BILL, not a receipt". Staff who may print bills but
+  not receipts still get the bill.
+- **A double click prints one copy.**
+
+### Upgrade notes
+
+The database does not change, and there are no new settings. You can go back to 1.3.0
+without restoring a backup. Reload open dashboard tabs after you upgrade: an old tab keeps
+showing "No bill printer yet".
+
+Printing was tested in Chrome's engine, not on paper and not in Safari or Firefox. Print
+one receipt before a busy shift.
+
 
 ### Fixes
 
@@ -86,7 +106,6 @@ You can go back to 1.2.0 without restoring a backup; see
 - Staff without a PIN could remove items from a bill. Removing now follows the same
   rules on every path.
 - Next.js 16.5.3, a Debian 13 base image for the backend, and other updated dependencies.
-
 
 ### Features
 
