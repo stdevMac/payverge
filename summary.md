@@ -4652,3 +4652,35 @@ cd backend
 go test ./internal/services -run '^$' -bench 'GetBusinessDeliveriesSQLite' -benchmem -count=3
 go test ./internal/middleware -run '^$' -bench 'GuestTableReadLimit' -benchmem -count=3
 ```
+
+## Bill and order numbers per venue, and refunded receipts, 2026-12-25
+
+Every new bill and order takes its number from `business_sequences` in the same transaction, one
+more statement each (`TestBillAndOrderNumbersCountPerVenue_Postgres`). Lists, the live bills and
+receipts select one more column. The printed receipt asks for refunds only when money is missing on
+a settled bill. The public delivery settings leave out zones that match no address, with the query
+they already made. macOS arm64, 8 threads, in-memory SQLite, `-count=3`. Other jobs kept the
+machine much busier during the second run: `GetGuestOrdersByBillNumber`, whose work did not change,
+took five times as long. Compare the bytes and allocations.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `GuestCheckout` | 2.03–2.38 | 2.26–3.19 | 295 → 302 | 2,944 → 3,034 |
+| `GuestCheckoutOnStaffBill` | 2.74–3.49 | 2.81–4.69 | 325–341 → 328–344 | 3,453–3,470 → 3,501–3,515 |
+| `GuestCreateBillByTableCode` | 6.43–7.89 | 19.4–28.3 | 144 → 149 | 1,197 → 1,256 |
+| `CreateOrderAtTableSQLite` | 1.52–2.54 | 4.70–6.65 | 297–311 → 269–313 | 1,381 → 1,412 |
+| `GetBusinessBills` | 4.90–6.42 | 6.76–8.20 | 223–228 → 221–225 | 2,395 → 2,397 |
+| `AnalyticsLiveBillsSQLite` | 5.60–9.88 | 11.4–14.1 | 1,241 → 1,243 | 16,539 → 17,144 |
+| `GetGuestOrdersByBillNumber` | 0.95–1.19 | 4.63–5.42 | 659 → 658 | 1,081 → 1,081 |
+| `PrintBill/enqueue` | 0.70–0.80 | 1.89–3.78 | 181 → 182 | 1,744 → 1,744 |
+| `PrintBill/printer` | 0.87–1.05 | 1.86–2.35 | 199 → 199 | 1,981 → 1,981 |
+| `PrintBill/browser` | 0.62–0.64 | 1.22–1.37 | 100 → 101 | 1,524 → 1,524 |
+| `PrintEnqueueReceipt` | 1.02–1.51 | 3.18–5.35 | 283 → 271–285 | 2,459 → 2,472 |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'GuestCheckout' -benchmem -count=3
+go test ./internal/services/print -run '^$' -bench 'PrintBill|PrintEnqueueReceipt' -benchmem -count=3
+go test ./internal/server -run '^$' -bench 'GetBusinessBills$|GuestCreateBillByTableCode' -benchmem -count=3
+go test ./internal/handlers -run '^$' -bench 'AnalyticsLiveBills|GetGuestOrdersByBillNumber|CreateOrderAtTable' -benchmem -count=3
+```
