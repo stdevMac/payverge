@@ -1,4 +1,8 @@
 {
+  "title": "Ingresá tu propio PIN",
+  "ownPin": "Ingresá tu propio PIN.",
+  "ownPinFor": "Sesión de {name}. Ingresá tu propio PIN.",
+  "locked": "Demasiados PIN incorrectos. Probá de nuevo en unos minutos.",
   "set": {
     "title": "Creá tu PIN",
     "titleChange": "Cambiá tu PIN",

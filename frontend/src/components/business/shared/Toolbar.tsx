@@ -37,7 +37,10 @@ export default function Toolbar({
       withTexture={false}
       className={`flex flex-wrap items-center gap-2 p-2 ${className}`.trim()}
     >
-      <div className="relative min-w-0 flex-1">
+      {/* On a phone the filters would squeeze the search to a few letters. */}
+      <div
+        className={`relative min-w-0 flex-1 ${children ? "basis-full sm:min-w-48 sm:basis-0" : ""}`}
+      >
         <Search
           className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400"
           aria-hidden="true"
@@ -48,7 +51,7 @@ export default function Toolbar({
           onChange={(event) => search.onChange(event.target.value)}
           placeholder={search.placeholder}
           aria-label={search.ariaLabel ?? search.placeholder}
-          className="h-10 w-full rounded-xl border border-warm-200 bg-white px-3 pl-9 text-sm text-ink-900 outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20"
+          className="h-11 w-full rounded-xl [@media(hover:hover)_and_(pointer:fine)]:h-10 border border-warm-200 bg-white px-3 pl-9 text-sm text-ink-900 outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20"
         />
       </div>
       {children ? (

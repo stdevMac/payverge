@@ -2,6 +2,7 @@ import {
   addMenuCategory,
   addMenuItem,
   createBusiness,
+  createTablesBulk,
   updateBusiness,
   updateBusinessGalleryImages,
   updateMenuCategory,
@@ -32,6 +33,17 @@ jest.mock("@/utils/errorLogger", () => ({
 describe("business api", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it("creates several tables with one request", async () => {
+    const data = { created: [{ id: 1, name: "Mesa 1" }], skipped: ["Mesa 2"] };
+    (axiosInstance.post as jest.Mock).mockResolvedValue({ data });
+    const body = { names: ["Mesa 1", "Mesa 2"], capacity: 4 };
+    await expect(createTablesBulk(7, body)).resolves.toEqual(data);
+    expect(axiosInstance.post).toHaveBeenCalledWith(
+      "/inside/businesses/7/tables/bulk",
+      body,
+    );
   });
 
   it.each([
@@ -221,7 +233,7 @@ describe("business api", () => {
     (axiosInstance.post as jest.Mock).mockResolvedValue({ data: response });
     const categories = [{ name: "Mains", description: "", items: [] }];
 
-    await importExtractedMenu(42, categories, "USD", true);
+    await importExtractedMenu(42, categories, "USD", true, "review-1");
 
     expect(axiosInstance.post).toHaveBeenCalledWith(
       "/inside/businesses/42/ai/import-extracted-menu",
@@ -230,6 +242,7 @@ describe("business api", () => {
         currency: "USD",
         confirm_sanitization: true,
       },
+      { headers: { "Idempotency-Key": "review-1" } },
     );
   });
 

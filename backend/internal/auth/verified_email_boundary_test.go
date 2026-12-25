@@ -280,7 +280,7 @@ func TestResendRateLimitKeepsLastIssuedLinkUsable(t *testing.T) {
 
 func TestVerificationURLCarriesOnlyOpaqueToken(t *testing.T) {
 	h, _ := newAuthEnvelopeHandler(t)
-	link := h.buildVerificationLink("opaque-token")
+	link := h.buildVerificationLink("opaque-token", "es-AR")
 	parsed, err := url.Parse(link)
 	require.NoError(t, err)
 	assert.Equal(t, "opaque-token", parsed.Query().Get("token"))

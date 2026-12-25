@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 )
@@ -24,6 +25,7 @@ import (
 // Pre-fix: `now.Before(openTime)` fired (01:00 < 22:00 today) and rejected the
 // request even though the window was still open.
 func TestValidateDeliveryWindow_OvernightAfterMidnightIsInside(t *testing.T) {
+	setupHospitalityServiceTestDB(t)
 	svc := &DeliveryService{}
 
 	// Business timezone UTC so we control "now" deterministically.
@@ -53,6 +55,7 @@ func TestValidateDeliveryWindow_OvernightAfterMidnightIsInside(t *testing.T) {
 // before the overnight window opens (e.g. 20:00 when window is 22:00–02:00) is
 // correctly rejected.
 func TestValidateDeliveryWindow_OvernightBeforeOpenIsOutside(t *testing.T) {
+	setupHospitalityServiceTestDB(t)
 	svc := &DeliveryService{}
 	business := &database.Business{Timezone: "UTC"}
 
@@ -71,6 +74,7 @@ func TestValidateDeliveryWindow_OvernightBeforeOpenIsOutside(t *testing.T) {
 // after the close of an overnight window (e.g. 03:00 when window is 22:00–02:00)
 // is correctly rejected.
 func TestValidateDeliveryWindow_OvernightAfterCloseIsOutside(t *testing.T) {
+	setupHospitalityServiceTestDB(t)
 	svc := &DeliveryService{}
 	business := &database.Business{Timezone: "UTC"}
 
@@ -89,6 +93,7 @@ func TestValidateDeliveryWindow_OvernightAfterCloseIsOutside(t *testing.T) {
 // during the evening opening of an overnight window (e.g. 23:00 when window is
 // 22:00–02:00) is correctly accepted.
 func TestValidateDeliveryWindow_OvernightDuringEveningIsInside(t *testing.T) {
+	setupHospitalityServiceTestDB(t)
 	svc := &DeliveryService{}
 	business := &database.Business{Timezone: "UTC"}
 
@@ -104,4 +109,52 @@ func TestValidateDeliveryWindow_OvernightDuringEveningIsInside(t *testing.T) {
 	require.NotNil(t, quote.CutoffAt)
 	// When now is in the evening portion, CutoffAt should be 02:00 next day.
 	assert.Equal(t, 2, quote.CutoffAt.Hour(), "CutoffAt hour should be 02:00")
+}
+
+// A date the owner marked closed also closes delivery with its own hours. The
+// night before runs to its end, and weekly closed days stay the owner's choice.
+func TestValidateDeliveryWindow_OwnHoursFollowClosedDates(t *testing.T) {
+	db := setupHospitalityServiceTestDB(t)
+	svc := NewDeliveryService(db, nil)
+	business := createTestHospitalityBusiness(t, db, "closed-date-delivery")
+	business.Timezone = "America/Argentina/Buenos_Aires"
+	loc, err := time.LoadLocation(business.Timezone)
+	require.NoError(t, err)
+	newYear := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&database.BusinessOperatingException{
+		BusinessID: business.ID, ExceptionDate: newYear, IsClosed: true,
+	}).Error)
+	open, closeAt := "20:00", "23:00"
+	require.NoError(t, db.Create(&database.BusinessOperatingException{
+		BusinessID: business.ID, ExceptionDate: newYear.AddDate(0, 0, 5), OpenTime: &open, CloseTime: &closeAt,
+	}).Error)
+	settings := &database.DeliverySettings{DeliveryStartTime: "18:00", DeliveryEndTime: "02:00"}
+	at := func(day, hour int) error {
+		return svc.validateDeliveryWindowAt(business, settings, &DeliveryQuoteDTO{}, time.Date(2027, 1, day, hour, 30, 0, 0, loc))
+	}
+
+	assert.NoError(t, at(0, 19), "31 December")
+	assert.NoError(t, at(1, 0), "the night of 31 December runs past midnight")
+	assert.EqualError(t, at(1, 19), "delivery is currently unavailable")
+	assert.EqualError(t, at(1, 23), "delivery is currently unavailable", "2 January in UTC")
+	assert.EqualError(t, at(2, 0), "delivery is currently unavailable", "the closed night past midnight")
+	assert.NoError(t, at(2, 19))
+	assert.NoError(t, at(6, 19), "a date with its own hours is not closed")
+}
+
+// The own-hours check runs on every quote: one read of one date.
+func TestValidateDeliveryWindow_OwnHoursReadOneDate(t *testing.T) {
+	db, business := busyOpeningHours(t)
+	var sqls []string
+	require.NoError(t, db.Callback().Query().After("gorm:query").Register("own_hours_shape", func(tx *gorm.DB) {
+		sqls = append(sqls, tx.Statement.SQL.String())
+	}))
+	settings := &database.DeliverySettings{DeliveryStartTime: "18:00", DeliveryEndTime: "02:00"}
+	for _, wall := range []string{"2026-12-24 20:00", "2026-12-25 01:00"} {
+		sqls = nil
+		require.NoError(t, (&DeliveryService{}).validateDeliveryWindowAt(business, settings, &DeliveryQuoteDTO{}, venueClock(t, business, wall)))
+		require.Len(t, sqls, 1, wall)
+		require.Contains(t, sqls[0], "exception_date = ")
+		require.Contains(t, sqls[0], "LIMIT")
+	}
 }

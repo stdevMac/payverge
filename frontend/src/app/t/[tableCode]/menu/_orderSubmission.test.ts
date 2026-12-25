@@ -84,6 +84,17 @@ describe("buildCartSignature (G-3)", () => {
     // Different table or different cart → different signature.
     expect(buildCartSignature("T2", items)).not.toBe(signature);
   });
+
+  it("stays the same when only a price changed, so a retry is no second order", () => {
+    const items = buildGuestOrderItems(cart, () => undefined);
+    const dearer = buildGuestOrderItems(
+      cart.map((item) => ({ ...item, price: item.price + 2 })),
+      () => undefined,
+    );
+    expect(buildCartSignature("T1", dearer)).toBe(
+      buildCartSignature("T1", items),
+    );
+  });
 });
 
 describe("cartItemContainsBlockedMenuItem", () => {

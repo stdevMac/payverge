@@ -42,7 +42,7 @@ gin.Recovery
   → SecurityHeaders (HSTS/CSP/XFO/Referrer/Permissions)
   → InputValidation (blocks NoSQL injection, path traversal)
   → JSONSizeLimit(10MB)
-  → RateLimit (1200/min; 10/min on /auth, 5/min public forms)
+  → RateLimit (2400/min; 10/min on /auth, 5/min public forms)
   → PrometheusMiddleware
   → [route-group auth middleware]
   → [RBAC: RoleBasedAccessMiddleware("permission:key")]
@@ -84,6 +84,8 @@ func init() {
 - Handlers: `internal/server/space_handlers.go`, `space_scan_handlers.go`
 - Domain service: `internal/spaces/` (layout validate/publish, `AssignLegacyTables`)
 - Models: `internal/database/space_models.go`, table placement columns on `Table` (`space_id`, `pos_*_mm`, …) — **nullable**; create/update table APIs remain name/capacity/QR-only
+- Setup status (`GET /businesses/:id/setup-status`): `required_completed`/`required_total` count profile, tables and menu; `has_first_order` and `pending_invites` are left out when their lookup fails (unknown, not zero); a pending invitation completes the staff step
+- Bulk tables: `POST /businesses/:id/tables/bulk` (`internal/database/table_bulk_create.go`), 1–100 names in one transaction, existing names skipped
 - Setup status: optional `steps.layout` (published space count) — does **not** affect `required_done` / `total_count` / `all_done`
 - Scan worker env: `SPACE_SCAN_SESSION_TTL_MINUTES`, `SPACE_SCAN_MAX_UPLOAD_BYTES`, `SPACE_SCAN_RAW_RETENTION_DAYS`, `SPACE_SCAN_MAX_FRAMES`
 Then blank-import in `main.go`. Active: `stripe`, `paypal`, `mercadopago`, `telegram`, `trustpilot`.
@@ -123,7 +125,7 @@ The AI retention indexes and `ai_generated_images` are in the genesis baseline.
 ### Provider layer
 - `internal/llm/` — provider-neutral interface (`Generate`, `ModelConfig`, `ImageConfig`).
 - `internal/llm/openrouter/` — OpenRouter provider with fallback-chain support.
-- Model: `google/gemini-2.5-flash` for chat/director/wizard; `google/gemini-2.5-flash-image` for images.
+- Model: `google/gemini-3.5-flash-lite` for chat/director/wizard, `google/gemini-3.1-flash-lite` for the guardrail; `google/gemini-2.5-flash-image` for images.
 
 ## Dead-code inventory (2026-10-05)
 

@@ -24,9 +24,11 @@ import (
 type fakeProvider struct {
 	scripted []*llm.Response
 	calls    int
+	lastReq  llm.GenerateRequest
 }
 
-func (f *fakeProvider) Generate(_ context.Context, _ llm.GenerateRequest) (*llm.Response, error) {
+func (f *fakeProvider) Generate(_ context.Context, req llm.GenerateRequest) (*llm.Response, error) {
+	f.lastReq = req
 	if f.calls >= len(f.scripted) {
 		return nil, fmt.Errorf("fakeProvider: no more scripted responses (call #%d)", f.calls+1)
 	}
@@ -111,9 +113,11 @@ func TestRunDirectorLoop_FunctionCallThenJSON(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	toolCall := newFunctionCallResponse("get_business_profile", map[string]any{})
+	toolCall.ReasoningDetails = json.RawMessage(`[{"type":"reasoning.encrypted","data":"c2ln"}]`)
 	fake := &fakeProvider{
 		scripted: []*llm.Response{
-			newFunctionCallResponse("get_business_profile", map[string]any{}),
+			toolCall,
 			newTextResponse(string(finalJSON)), // tool-allowed probe
 			newTextResponse(string(finalJSON)), // schema finalization
 		},
@@ -148,6 +152,8 @@ func TestRunDirectorLoop_FunctionCallThenJSON(t *testing.T) {
 	assert.Equal(t, "gemini-test", res.Model)
 	assert.Len(t, res.ToolCallIDs, 1, "expected one tool call persisted")
 	assert.Equal(t, 3, fake.calls, "probe-with-tool + tool-result turn + schema finalization")
+	assert.Equal(t, toolCall.ReasoningDetails, fake.lastReq.Messages[1].ReasoningDetails,
+		"Gemini 3 refuses a tool loop without the reasoning details it sent")
 
 	assertHasEvent(t, sink.events, "tool.call.started")
 	assertHasEvent(t, sink.events, "tool.call.completed")

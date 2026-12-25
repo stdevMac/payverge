@@ -84,5 +84,7 @@
   "cash_session_required": "Open de kassa voordat je contant geld aanneemt en probeer het opnieuw.",
   "payment_request_expired": "Dit betaalverzoek is verlopen en kan niet worden bevestigd.",
   "image_dimensions_too_large": "Deze afbeelding heeft te veel pixels. Gebruik er een van maximaal {max_side} pixels per zijde en {max_megapixels} megapixels.",
-  "STAFF_ROLE_EXCEEDS_ACCESS": "Deze rol bevat rechten die je niet hebt. Vraag de eigenaar om dit te doen."
+  "STAFF_ROLE_EXCEEDS_ACCESS": "Deze rol bevat rechten die je niet hebt. Vraag de eigenaar om dit te doen.",
+  "manager_required": "Vraag een manager om dit te verwijderen",
+  "order_bill_not_open": "De rekening is al betaald of gesloten. Annuleer deze bestelling en voer deze in op een nieuwe rekening."
 }

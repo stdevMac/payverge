@@ -37,7 +37,7 @@ export function DriverAssignment({
   const hasDrivers = drivers.length > 0;
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex w-full flex-wrap items-center gap-2">
       <Select
         size="sm"
         placeholder={tString("dispatch.actions.selectDriver")}
@@ -46,7 +46,7 @@ export function DriverAssignment({
           const key = Array.from(keys)[0];
           setSelectedDriverId(key ? String(key) : "");
         }}
-        className="min-w-[160px]"
+        className="min-w-[8rem] flex-1 basis-40"
         // With no drivers there is nothing to pick — disable the control and
         // surface an explanatory item so the operator isn't left with a dead,
         // empty dropdown (audit L6 #9).

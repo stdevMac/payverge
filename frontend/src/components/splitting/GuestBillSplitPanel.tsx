@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useReloadOnHoldExpiry } from "@/hooks/useReloadOnHoldExpiry";
 import toast from "react-hot-toast";
 import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
 import {
@@ -19,6 +20,7 @@ import {
   Users,
   WalletCards,
 } from "lucide-react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import PaymentSection from "../guest/PaymentSection";
 import { useGuestTranslation } from "../../i18n/GuestTranslationProvider";
 import {
@@ -67,6 +69,7 @@ interface GuestBillSplitPanelProps {
   /** What earlier payments covered. The gap between the bill's lines and what is
    * left to pay is not that: a loyalty discount lowers only the total. */
   billPaidAmount?: Dollars;
+  billLoyaltyDiscount?: Dollars;
   defaultCurrency: string;
   displayCurrency: string;
   items?: Pick<BillItem, "id" | "name" | "price" | "quantity" | "subtotal" | "item_type">[];
@@ -87,6 +90,8 @@ interface GuestBillSplitPanelProps {
    * start expanded so guests do not have to tap "Split Bill" twice.
    */
   defaultExpanded?: boolean;
+  /** Goes up with every change of the table's bill, such as a merge. */
+  liveRevision?: number;
 }
 
 const fractionOptions: FractionOption[] = ["1", "1/2", "1/3", "1/4"];
@@ -189,6 +194,7 @@ export default function GuestBillSplitPanel({
   billTaxAmount,
   billServiceFeeAmount,
   billPaidAmount,
+  billLoyaltyDiscount,
   defaultCurrency,
   displayCurrency,
   items = [],
@@ -196,12 +202,15 @@ export default function GuestBillSplitPanel({
   onBillRefresh,
   onActiveChange,
   defaultExpanded = false,
+  liveRevision,
 }: GuestBillSplitPanelProps) {
   const { t, currentLanguage } = useGuestTranslation();
   const onBillRefreshRef = useRef(onBillRefresh);
   onBillRefreshRef.current = onBillRefresh;
   const moneyLocale = normalizeGuestLocale(currentLanguage);
   const splitting = useSplittingAPI();
+  const splittingRef = useRef(splitting);
+  splittingRef.current = splitting;
   // Offer discount lines and combo children are not claimable — the backend
   // folds discounts into positive menu bases, and PG-24 requires claim-parent
   // semantics for bundles (children stay kitchen-only). Filter both so a
@@ -220,7 +229,8 @@ export default function GuestBillSplitPanel({
   // second "Split Bill" gate (audit FIND-017). Standalone / unit tests leave
   // the default collapsed so existing click-to-expand flows stay stable.
   const [expanded, setExpanded] = useState(Boolean(defaultExpanded));
-  const [mode, setMode] = useState<SplitMode>("equal");
+  // Null until the guest says what they are paying: the rest waits for that.
+  const [mode, setMode] = useState<SplitMode | null>(null);
   const [displayName, setDisplayName] = useState("");
   // String-backed so clearing the field mid-edit does not snap back to 1
   // (Number("") → 0 → clamp → 1). Numeric consumers normalize via clampWholeNumber.
@@ -234,17 +244,37 @@ export default function GuestBillSplitPanel({
   const [selectedFractions, setSelectedFractions] = useState<Record<string, string>>({});
   const [liveState, setLiveState] = useState<SplitState | null>(null);
   const [heldShare, setHeldShare] = useState<SplitShare | null>(null);
+  // Reserving replaces the form that was pressed, and its focus with it.
+  const justReservedRef = useRef(false);
+  const heldHeadingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!heldShare || !justReservedRef.current) return;
+    justReservedRef.current = false;
+    heldHeadingRef.current?.focus();
+  }, [heldShare]);
   const [settledReceipt, setSettledReceipt] = useState<SplitShareReceipt | null>(null);
+  /** The settled share whose money went back. */
+  const [refundedShareId, setRefundedShareId] = useState<number | null>(null);
   const [isHolding, setIsHolding] = useState(false);
   const [isReleasingShare, setIsReleasingShare] = useState(false);
   // Cashier confirmation modal parity with the full-bill path (GuestBill).
   const [cashierModalOpen, setCashierModalOpen] = useState(false);
+  const closeCashierModal = () => setCashierModalOpen(false);
+  // Paid or released meanwhile: the message goes with its share, or it would
+  // take the next Back press and open again with the next share.
+  const heldShareId = heldShare?.id;
+  useEffect(() => setCashierModalOpen(false), [heldShareId]);
+  const cashierModalShown = cashierModalOpen && heldShareId !== undefined;
+  useBackToClose(cashierModalShown, closeCashierModal);
   // The cashier modal footer sits where the cookie banner is pinned on a phone.
-  useSuppressCookieBanner(cashierModalOpen);
+  useSuppressCookieBanner(cashierModalShown);
   const [cashierRequestAmount, setCashierRequestAmount] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const liveReceiptLoadingShareIDRef = useRef<number | null>(null);
   const recoveredBillNumberRef = useRef<string | null>(null);
+  const askedAboutShareRef = useRef<SplitState | null>(null);
+  // Nothing can be paid from the phone: the share is only what to tell the staff.
+  const [noTender, setNoTender] = useState(false);
 
   // Tell the parent when the guest is engaged in a split share so it can hide
   // the full-bill "Pay Now" section (which would otherwise let them pay the
@@ -258,6 +288,31 @@ export default function GuestBillSplitPanel({
     if (!splitShareActive && !recoverySettled) return;
     onActiveChange?.(splitShareActive);
   }, [splitShareActive, recoverySettled, onActiveChange]);
+
+  // The stream only speaks when a share changes. A dish, a merge or an expired
+  // reservation changes the amounts too, so read them again then.
+  const liveStateReadRef = useRef(0);
+  const hasLiveStateRef = useRef(false);
+  hasLiveStateRef.current = liveState !== null;
+  const reloadLiveState = useCallback(() => {
+    if (!hasLiveStateRef.current) return;
+    const read = ++liveStateReadRef.current;
+    void splittingRef.current
+      .getSplitState(billToken)
+      .then((state) => {
+        // A newer frame of the stream wins.
+        if (state && read === liveStateReadRef.current) setLiveState(state);
+      })
+      .catch(() => undefined);
+  }, [billToken]);
+  useReloadOnHoldExpiry(liveState?.shares, reloadLiveState);
+  const billVersion = `${remainingAmount}:${billPaidAmount ?? ""}:${liveRevision ?? ""}`;
+  const billVersionRef = useRef(billVersion);
+  useEffect(() => {
+    if (billVersionRef.current === billVersion) return;
+    billVersionRef.current = billVersion;
+    reloadLiveState();
+  }, [billVersion, reloadLiveState]);
 
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
@@ -284,6 +339,7 @@ export default function GuestBillSplitPanel({
         // compare state.bill_number (display number) to the public_token.
         const nextState = payload.data ?? payload.state ?? (payload.bill_number ? (payload as SplitState) : null);
         if (nextState) {
+          liveStateReadRef.current += 1;
           setLiveState(nextState);
         }
       } catch {
@@ -338,15 +394,21 @@ export default function GuestBillSplitPanel({
     };
   }, [billToken]);
 
+  // Kept in refs: the lookup below must survive every render that happens while
+  // it waits, or a guest who reloads loses the share they already reserved.
+  const splitShareActiveRef = useRef(splitShareActive);
+  splitShareActiveRef.current = splitShareActive;
+
   useEffect(() => {
     if (recoveredBillNumberRef.current === billToken) return;
-    recoveredBillNumberRef.current = billToken;
     let cancelled = false;
 
     void (async () => {
       try {
-        const shares = await splitting.getMySplitShares(billToken);
-        if (cancelled || heldShare || settledReceipt || shares.length === 0) return;
+        const shares = await splittingRef.current.getMySplitShares(billToken);
+        if (cancelled) return;
+        recoveredBillNumberRef.current = billToken;
+        if (splitShareActiveRef.current || shares.length === 0) return;
 
         const held = shares.find((share) => share.status === "held");
         if (held) {
@@ -358,7 +420,7 @@ export default function GuestBillSplitPanel({
         const settled = shares.find((share) => share.status === "settled");
         if (!settled) return;
         liveReceiptLoadingShareIDRef.current = settled.id;
-        const receipt = await splitting.getSplitShareReceipt(billToken, settled.id);
+        const receipt = await splittingRef.current.getSplitShareReceipt(billToken, settled.id);
         if (cancelled) return;
         setSettledReceipt(receipt);
         setExpanded(true);
@@ -367,14 +429,14 @@ export default function GuestBillSplitPanel({
           console.error("Failed to recover guest split shares:", error);
         }
       } finally {
-        setRecoverySettled(true);
+        if (!cancelled) setRecoverySettled(true);
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [billToken, heldShare, settledReceipt, splitting]);
+  }, [billToken]);
 
   // PG-30: keep typed values visible; normalize only for math/hold, and surface
   // out-of-range reasons instead of silently snapping 0 → 1 or uncapped 100+.
@@ -500,12 +562,50 @@ export default function GuestBillSplitPanel({
       ? Math.floor(customAmountInRange)
       : customAmountInRange,
   );
+  const priorPaidAmount = Math.max(0, Number(billPaidAmount ?? 0));
   const itemPreview = useMemo(() => {
     const selected = new Set(selectedItemIDs);
     const selectedSubtotal = claimableItems.reduce((total, item) => {
       if (!selected.has(item.id)) return total;
       return total + Number(item.subtotal) * fractionToNumber(selectedFractions[item.id] || "1");
     }, 0);
+    const claimableSubtotal = claimableItems.reduce(
+      (total, item) => total + Math.max(0, Number(item.subtotal)),
+      0,
+    );
+    const claimsRemainder =
+      selectedSubtotal > 0 && selectedSubtotal >= availableItemSubtotal - 0.005;
+    const subtotalCents = Math.round(Number(billSubtotal ?? 0) * 100);
+    // Nobody paid yet and no loyalty discount: like the server, dishes cost
+    // their price with tax and service, whatever others hold without claiming
+    // dishes. More than is left is shown as it is, and the server refuses it.
+    if (
+      subtotalCents > 0 &&
+      claimableSubtotal > 0 &&
+      priorPaidAmount < 0.005 &&
+      (liveState?.paid_cents ?? 0) === 0 &&
+      Number(billLoyaltyDiscount ?? 0) < 0.005
+    ) {
+      const parts = [
+        subtotalCents,
+        Math.round(Number(billTaxAmount ?? 0) * 100),
+        Math.round(Number(billServiceFeeAmount ?? 0) * 100),
+      ];
+      const priceUpTo = (claimed: number, floor: boolean) => {
+        const share = Math.min(1, claimed / claimableSubtotal);
+        const cents = parts.reduce(
+          (total, part) => total + Math.round(part * share + 1e-6),
+          0,
+        );
+        return floor ? Math.floor(cents / 100) * 100 : cents;
+      };
+      const claimedBefore = claimableSubtotal - availableItemSubtotal;
+      return asDollars(
+        (priceUpTo(claimedBefore + selectedSubtotal, wholeUnits && !claimsRemainder) -
+          priceUpTo(claimedBefore, wholeUnits)) /
+          100,
+      );
+    }
     // Denominator is gross positive claimable subtotal (discounts already
     // excluded). Proportional share of live available mirrors backend
     // net-base allocation: available * selectedGross / remainingGross.
@@ -514,22 +614,40 @@ export default function GuestBillSplitPanel({
         ? availableItemSubtotal
         : Number(billSubtotal) > 0
           ? Number(billSubtotal)
-          : claimableItems.reduce((total, item) => total + Math.max(0, Number(item.subtotal)), 0);
+          : claimableSubtotal;
     const proportionalShare =
       denominator > 0
         ? Number(liveAvailableAmount) * (selectedSubtotal / denominator)
         : selectedSubtotal;
     const share = Math.min(Math.max(0, proportionalShare), Number(liveAvailableAmount));
-    const claimsRemainder = selectedSubtotal >= denominator - 0.005;
     return asDollars(
-      wholeUnits && !claimsRemainder ? Math.floor(share + 1e-6) : share,
+      wholeUnits && selectedSubtotal < denominator - 0.005
+        ? Math.floor(share + 1e-6)
+        : share,
     );
-  }, [availableItemSubtotal, billSubtotal, claimableItems, liveAvailableAmount, selectedFractions, selectedItemIDs, wholeUnits]);
-  const priorPaidAmount = Math.max(0, Number(billPaidAmount ?? 0));
+  }, [
+    availableItemSubtotal,
+    billLoyaltyDiscount,
+    billServiceFeeAmount,
+    billSubtotal,
+    billTaxAmount,
+    claimableItems,
+    liveAvailableAmount,
+    liveState?.paid_cents,
+    priorPaidAmount,
+    selectedFractions,
+    selectedItemIDs,
+    wholeUnits,
+  ]);
+  const itemsOverRemaining =
+    mode === "items" && Number(itemPreview) > Number(liveAvailableAmount) + 0.005;
   const hasPriorPayment = priorPaidAmount > 0.009;
   // Without the param, t() keeps the token, so the price can render in its place.
   const [priorNoteBefore, priorNoteAfter = ""] = t(
     "bill.splitPriorPaymentNote",
+  ).split("{amount}");
+  const [tellServerBefore, tellServerAfter = ""] = t(
+    "bill.splitTellServer",
   ).split("{amount}");
   const selectedAmount =
     mode === "equal"
@@ -543,27 +661,18 @@ export default function GuestBillSplitPanel({
     if (!heldShare) return undefined;
 
     const shareAmount = Math.max(0, Number(heldShare.amount));
-    if (heldShare.mode === "items") {
-      const itemByID = new Map(claimableItems.map((item) => [item.id, item]));
-      const itemSubtotal = (heldShare.claimed_item_ids ?? []).reduce((total, itemID) => {
-        const item = itemByID.get(itemID);
-        if (!item) return total;
-        return total + Math.max(0, Number(item.subtotal)) * fractionToNumber(heldShare.claimed_fractions?.[itemID] || "1");
-      }, 0);
-      if (itemSubtotal > 0) {
-        return asDollars(Math.min(itemSubtotal, shareAmount));
-      }
-    }
-
+    // Not the prices of the chosen dishes: offers and points lower the share
+    // below them, and the tip buttons are a percentage of what is paid.
     const subtotal = Math.max(0, Number(billSubtotal ?? 0));
     const gross = subtotal + Math.max(0, Number(billTaxAmount ?? 0)) + Math.max(0, Number(billServiceFeeAmount ?? 0));
     if (subtotal > 0 && gross > 0) {
       return asDollars(Math.min(shareAmount, shareAmount * (subtotal / gross)));
     }
     return asDollars(shareAmount);
-  }, [billServiceFeeAmount, billSubtotal, billTaxAmount, heldShare, claimableItems]);
+  }, [billServiceFeeAmount, billSubtotal, billTaxAmount, heldShare]);
   const canHoldShare =
-    mode === "items"
+    mode !== null &&
+    (mode === "items"
       ? selectedItemIDs.length > 0
       : mode === "custom"
         ? coverRemaining || (!customIsNonPositive && selectedAmount > 0)
@@ -571,7 +680,7 @@ export default function GuestBillSplitPanel({
           !sharesOutOfRange &&
           !peopleFieldEmpty &&
           !sharesFieldEmpty &&
-          selectedAmount > 0;
+          selectedAmount > 0);
 
   const toggleItem = (itemID: string) => {
     setSelectedItemIDs((current) => {
@@ -592,7 +701,7 @@ export default function GuestBillSplitPanel({
   };
 
   const handleHoldShare = async () => {
-    if (!canHoldShare) {
+    if (!canHoldShare || mode === null) {
       toast.error(t("bill.splitEnterAmount"));
       return;
     }
@@ -614,6 +723,7 @@ export default function GuestBillSplitPanel({
         claimed_item_ids: mode === "items" ? selectedItemIDs : undefined,
         claimed_fractions: mode === "items" ? claimedFractions : undefined,
       });
+      justReservedRef.current = true;
       setHeldShare(response.share);
       toast.success(t("bill.splitShareHeld"));
     } catch (error) {
@@ -713,9 +823,15 @@ export default function GuestBillSplitPanel({
 
   const handleReleaseShare = async () => {
     if (!heldShare || isReleasingShare) return;
+    if (heldShare.hold_expires_at && Date.parse(heldShare.hold_expires_at) <= Date.now()) {
+      // Only the note for the staff was still on screen.
+      setHeldShare(null);
+      return;
+    }
     setIsReleasingShare(true);
     try {
       const response = await splitting.releaseHeldShare(billToken, heldShare.id);
+      liveStateReadRef.current += 1; // A read from before the release is old.
       setLiveState(response.state);
       setHeldShare(null);
       liveReceiptLoadingShareIDRef.current = null;
@@ -733,7 +849,33 @@ export default function GuestBillSplitPanel({
     if (!heldShare || settledReceipt) return;
 
     const liveShare = liveState?.shares.find((share) => share.id === heldShare.id);
-    if (!liveShare) return;
+    if (!liveShare) {
+      // The live state lists reserved and paid shares only, and may be older
+      // than this one: ask once what became of it.
+      if (
+        !liveState ||
+        isReleasingShare ||
+        askedAboutShareRef.current === liveState
+      ) {
+        return;
+      }
+      askedAboutShareRef.current = liveState;
+      void (async () => {
+        try {
+          const shares = await splitting.getMySplitShares(billToken);
+          const mine = shares.find((share) => share.id === heldShare.id);
+          if (mine?.status !== "released" && mine?.status !== "failed") return;
+          liveReceiptLoadingShareIDRef.current = null;
+          setHeldShare((prev) => (prev?.id === mine.id ? null : prev));
+          // Told to the staff, who freed the share themselves.
+          if (!noTender) toast(t("bill.splitShareEnded"));
+          await onBillRefresh?.();
+        } catch {
+          // The next live update asks again.
+        }
+      })();
+      return;
+    }
 
     if (liveShare.status === "settled") {
       if (liveReceiptLoadingShareIDRef.current === heldShare.id) return;
@@ -759,7 +901,8 @@ export default function GuestBillSplitPanel({
     if (liveShare.status === "released" || liveShare.status === "failed") {
       liveReceiptLoadingShareIDRef.current = null;
       setHeldShare(null);
-      toast.error(t("bill.splitHoldFailed"));
+      // Told to the staff, who took the payment or freed the share themselves.
+      if (!noTender) toast.error(t("bill.splitHoldFailed"));
       void onBillRefresh?.();
       return;
     }
@@ -784,7 +927,36 @@ export default function GuestBillSplitPanel({
         );
       }
     }
-  }, [billToken, heldShare, liveState?.shares, onBillRefresh, settledReceipt, splitting, t]);
+  }, [billToken, heldShare, isReleasingShare, liveState, noTender, onBillRefresh, settledReceipt, splitting, t]);
+
+  // The receipt is a copy. When the bill changes, or the guest looks at the
+  // phone again, ask whether the staff gave the money back meanwhile: a refund
+  // is the only thing that releases a paid share.
+  const settledShareId = settledReceipt?.share_id;
+  const checkRefundRef = useRef<() => void>(() => undefined);
+  checkRefundRef.current = () => {
+    if (settledShareId === undefined || refundedShareId === settledShareId) return;
+    splitting
+      .getMySplitShares(billToken)
+      .then((shares) => {
+        const mine = shares.find((share) => share.id === settledShareId);
+        if (mine?.status === "released") setRefundedShareId(settledShareId);
+      })
+      .catch(() => undefined); // The next change asks again.
+  };
+  const checkedRevisionRef = useRef(liveRevision);
+  useEffect(() => {
+    if (checkedRevisionRef.current === liveRevision) return;
+    checkedRevisionRef.current = liveRevision;
+    checkRefundRef.current();
+  }, [liveRevision]);
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState === "visible") checkRefundRef.current();
+    };
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, []);
 
   // Tick wall-clock while (a) this guest's hold is counting down, or (b) any
   // live equal held share has hold_expires_at — so equal seat preview re-runs
@@ -810,15 +982,43 @@ export default function GuestBillSplitPanel({
     if (!needsTick) return;
 
     let retired = false;
+    const heldShareID = heldShare?.id;
     const retireLocalHoldIfExpired = () => {
-      if (!Number.isFinite(localExpiry) || retired) return false;
+      // The guest is waiting for the staff with this amount: it stays readable.
+      if (!Number.isFinite(localExpiry) || retired || noTender) return false;
       if (Date.now() < localExpiry) return false;
       retired = true;
-      liveReceiptLoadingShareIDRef.current = null;
-      setHeldShare(null);
-      setExpanded(true);
-      toast.error(t("bill.splitShareReleased"));
-      void onBillRefresh?.();
+      void (async () => {
+        // A payment that was started can have extended the hold; only the
+        // server knows. Without an answer the clock decides.
+        try {
+          const shares = await splittingRef.current.getMySplitShares(billToken);
+          const mine = shares.find((share) => share.id === heldShareID);
+          if (
+            mine?.status === "held" &&
+            Date.parse(mine.hold_expires_at ?? "") > Date.now()
+          ) {
+            setHeldShare((prev) =>
+              prev?.id === mine.id
+                ? { ...prev, hold_expires_at: mine.hold_expires_at }
+                : prev,
+            );
+            return;
+          }
+          // Paid in the last second: the live state shows the receipt.
+          if (mine?.status === "settled") {
+            await onBillRefresh?.();
+            return;
+          }
+        } catch {
+          // Falls through to the release below.
+        }
+        liveReceiptLoadingShareIDRef.current = null;
+        setHeldShare((prev) => (prev?.id === heldShareID ? null : prev));
+        setExpanded(true);
+        toast.error(t("bill.splitShareReleased"));
+        void onBillRefresh?.();
+      })();
       return true;
     };
 
@@ -830,11 +1030,11 @@ export default function GuestBillSplitPanel({
       retireLocalHoldIfExpired();
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [equalHoldExpiryKey, heldShare?.hold_expires_at, onBillRefresh, t]);
+  }, [billToken, equalHoldExpiryKey, heldShare?.hold_expires_at, heldShare?.id, noTender, onBillRefresh, t]);
 
   if (settledReceipt) {
     return (
-      <section className="space-y-4 rounded-2xl border border-brand/20 bg-white p-5 sm:p-6">
+      <section className="space-y-4 rounded-2xl border border-brand/20 bg-white p-4 min-[400px]:p-5 sm:p-6">
         <div aria-live="polite" className="flex items-start gap-3">
           <span className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
             <CheckCircle2 className="h-5 w-5" strokeWidth={1.75} />
@@ -842,11 +1042,15 @@ export default function GuestBillSplitPanel({
           <div className="min-w-0">
             <p className="text-label uppercase text-brand">{t("bill.splitBill")}</p>
             <h3 className="mt-1 text-lg font-semibold text-ink-950">
-              {t("bill.splitReceiptTitle")}
+              {refundedShareId === settledReceipt.share_id
+                ? t("bill.billStatus.refunded")
+                : t("bill.splitReceiptTitle")}
             </h3>
-            <p className="mt-1 text-sm text-ink-600">
-              {t("bill.splitReceiptSubtitle")}
-            </p>
+            {refundedShareId !== settledReceipt.share_id && (
+              <p className="mt-1 text-sm text-ink-600">
+                {t("bill.splitReceiptSubtitle")}
+              </p>
+            )}
           </div>
         </div>
 
@@ -883,7 +1087,7 @@ export default function GuestBillSplitPanel({
             [t("bill.splitReceiptService"), settledReceipt.service_fee],
             [t("bill.splitReceiptTip"), settledReceipt.tip_amount],
           ].map(([label, amount]) => (
-            <div key={String(label)} className="flex items-center justify-between gap-3">
+            <div key={String(label)} className="flex flex-wrap items-center justify-between gap-x-3">
               <dt className="text-ink-600">{label}</dt>
               <dd className="font-mono font-semibold tabular-nums text-ink-950">
                 <CurrencyPrice
@@ -895,7 +1099,7 @@ export default function GuestBillSplitPanel({
               </dd>
             </div>
           ))}
-          <div className="flex items-center justify-between gap-3 border-t border-warm-200 pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 border-t border-warm-200 pt-3">
             <dt className="font-semibold text-ink-950">{t("bill.splitReceiptTotalPaid")}</dt>
             <dd className="font-mono text-base font-semibold tabular-nums text-ink-950">
               <CurrencyPrice
@@ -906,7 +1110,7 @@ export default function GuestBillSplitPanel({
                   />
             </dd>
           </div>
-          <div className="flex items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 text-xs">
             <dt className="text-ink-500">{t("bill.splitReceiptTender")}</dt>
             <dd className="font-semibold uppercase tracking-normal text-ink-700">
               {settledReceipt.tender ? splitTenderLabel(settledReceipt.tender, t) : "-"}
@@ -921,7 +1125,7 @@ export default function GuestBillSplitPanel({
             setHeldShare(null);
             setExpanded(true);
           }}
-          className="h-11 w-full rounded-xl border border-warm-200 bg-white text-sm font-semibold text-ink-800 transition-colors hover:border-brand hover:text-brand"
+          className="h-auto min-h-11 w-full whitespace-normal rounded-xl border border-warm-200 bg-white px-3 py-2 text-sm font-semibold text-ink-800 transition-colors hover:border-brand hover:text-brand"
         >
           {t("bill.splitNewShare")}
         </button>
@@ -948,10 +1152,14 @@ export default function GuestBillSplitPanel({
       ? Math.max(0, Math.ceil((holdExpiresAtMs - nowMs) / 1000))
       : null;
     return (
-      <section className="space-y-4 rounded-2xl border border-brand/20 bg-white p-5 sm:p-6">
+      <section className="space-y-4 rounded-2xl border border-brand/20 bg-white p-[min(1rem,5vw)] min-[400px]:p-[min(1.25rem,5vw)] sm:p-6">
         <div aria-live="polite" className="space-y-1">
           <p className="text-label uppercase text-brand">{t("bill.splitBill")}</p>
-          <h3 className="text-lg font-semibold text-ink-950">
+          <h3
+            ref={heldHeadingRef}
+            tabIndex={-1}
+            className="text-lg font-semibold text-ink-950 outline-none"
+          >
             {t("bill.splitShareReady")}
           </h3>
           <p className="text-sm text-ink-600">
@@ -972,7 +1180,7 @@ export default function GuestBillSplitPanel({
               );
             })()}
           </p>
-          {holdSecondsRemaining !== null && (
+          {holdSecondsRemaining !== null && !noTender && (
             <p className="pt-1 text-xs font-medium text-amber-700">
               {t("bill.splitHoldCountdown", {
                 time: formatHoldCountdown(holdSecondsRemaining),
@@ -995,18 +1203,38 @@ export default function GuestBillSplitPanel({
           onPaymentComplete={handleSharePaymentComplete}
           onCashierPayment={handleShareCashierPayment}
           cashierPaymentLoading={isCashierRequestInFlight}
+          noTenderMessage={
+            <>
+              {tellServerBefore}
+              <CurrencyPrice
+                amount={heldShare.amount}
+                fromCurrency={defaultCurrency}
+                displayCurrency={displayCurrency}
+                locale={moneyLocale}
+              />
+              {tellServerAfter}
+            </>
+          }
+          onNoTenderChange={setNoTender}
           splitShareId={heldShare.id}
         />
         <button
           type="button"
           onClick={handleReleaseShare}
           disabled={isReleasingShare}
-          className="h-11 w-full rounded-xl border border-warm-200 bg-white text-sm font-semibold text-ink-700 transition-colors hover:border-rose-300 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
+          className="h-auto min-h-11 w-full whitespace-normal rounded-xl border border-warm-200 bg-white px-3 py-2 text-sm font-semibold text-ink-700 transition-colors hover:border-rose-300 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {t("bill.splitReleaseShare")}
         </button>
         {/* Cashier confirmation — only reachable from the held-share payment path. */}
-        <Modal isOpen={cashierModalOpen} onClose={() => setCashierModalOpen(false)} size="lg">
+        <Modal
+          isOpen={cashierModalOpen}
+          onClose={closeCashierModal}
+          size="lg"
+          scrollBehavior="inside"
+          // As in the cart: with large text on a small phone all of it scrolls.
+          classNames={{ base: "overflow-y-auto", body: "min-h-32" }}
+        >
           <ModalContent>
             <ModalHeader className="flex flex-col gap-1">{t("bill.payWithCashier")}</ModalHeader>
             <ModalBody>
@@ -1022,7 +1250,7 @@ export default function GuestBillSplitPanel({
                 </div>
                 {cashierRequestAmount !== null && (
                   <div className="bg-warm-50 rounded-lg p-4">
-                    <div className="flex justify-between items-center">
+                    <div className="flex flex-wrap items-center justify-between gap-x-3">
                       <span className="text-ink-600">{t("bill.amountToPay")}:</span>
                       <span className="text-xl font-bold text-ink-900">
                         <CurrencyPrice
@@ -1039,7 +1267,7 @@ export default function GuestBillSplitPanel({
               </div>
             </ModalBody>
             <ModalFooter>
-              <Button color="primary" onPress={() => setCashierModalOpen(false)} className="w-full">
+              <Button color="primary" onPress={closeCashierModal} className="w-full">
                 {t("bill.gotIt")}
               </Button>
             </ModalFooter>
@@ -1049,37 +1277,113 @@ export default function GuestBillSplitPanel({
     );
   }
 
-  return (
-    <section className="rounded-2xl border border-warm-200 bg-white p-5 sm:p-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <p className="text-label uppercase text-ink-500">{t("bill.splitBill")}</p>
-          <h3 className="mt-1 text-lg font-semibold text-ink-950">
-            {t("bill.splitLiveTitle")}
-          </h3>
-          <p className="mt-1 text-sm text-ink-600">
-            {t("bill.splitLiveDescription")}
-          </p>
-        </div>
-        {/* PG-28: when parent (GuestBill) owns the disclosure via defaultExpanded,
-            do not render a second control with the same accessible name. */}
-        {!defaultExpanded ? (
-          <button
-            type="button"
-            onClick={() => setExpanded((value) => !value)}
-            className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white transition-colors hover:bg-brand-dark active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-y-0"
-          >
-            <WalletCards className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-            {t("bill.splitBill")}
-          </button>
+  // Rarely needed, so folded away: a name, paying for a friend, half a dish.
+  const moreOptions = (
+    <details className="group rounded-xl border border-warm-200 bg-white">
+      <summary className="flex min-h-11 cursor-pointer items-center px-4 text-sm font-medium text-ink-700">
+        {t("bill.splitMoreOptions")}
+      </summary>
+      <div className="space-y-3 px-4 pb-4">
+        {mode === "equal" ? (
+          <label className="block">
+            <span className="text-xs font-semibold uppercase text-ink-500">
+              {t("bill.splitSharesCovered")}
+            </span>
+            <input
+              type="number"
+              min={1}
+              max={Math.max(1, normalizedNumPeople || MAX_SPLIT_PEOPLE)}
+              aria-label={t("bill.splitSharesCovered")}
+              aria-invalid={sharesOutOfRange}
+              aria-describedby={
+                sharesOutOfRange ? "split-people-range-reason" : undefined
+              }
+              value={sharesCovered}
+              onChange={(event) => {
+                setSharesCovered(event.target.value);
+              }}
+              className={`mt-1 h-11 w-full rounded-xl border bg-warm-50 px-3 font-mono tabular-nums text-ink-950 outline-none focus:border-brand ${
+                sharesOutOfRange ? "border-rose-400" : "border-warm-200"
+              }`}
+            />
+          </label>
         ) : null}
+        {mode === "items" ? (
+          <>
+            <label className="block">
+              <span className="text-xs font-semibold uppercase text-ink-500">
+                {t("bill.splitItemFraction")}
+              </span>
+              <select
+                aria-label={t("bill.splitItemFraction")}
+                value={selectedFraction}
+                onChange={(event) => setSelectedFraction(event.target.value as FractionOption)}
+                className="mt-1 h-11 w-full rounded-xl border border-warm-200 bg-warm-50 px-3 font-mono tabular-nums text-ink-950 outline-none focus:border-brand"
+              >
+                {fractionOptions.map((fraction) => (
+                  <option key={fraction} value={fraction}>
+                    {fraction === "1" ? t("bill.splitFullItem") : fraction}
+                  </option>
+                ))}
+                <option value="custom">{t("bill.splitCustomFraction")}</option>
+              </select>
+            </label>
+            {selectedFraction === "custom" && (
+              <label className="block">
+                <span className="text-xs font-semibold uppercase text-ink-500">
+                  {t("bill.splitCustomFraction")}
+                </span>
+                <input
+                  aria-label={t("bill.splitCustomFraction")}
+                  inputMode="text"
+                  value={customFraction}
+                  placeholder={t("bill.splitCustomFractionPlaceholder")}
+                  onChange={(event) => setCustomFraction(event.target.value)}
+                  className="mt-1 h-11 w-full rounded-xl border border-warm-200 bg-warm-50 px-3 font-mono tabular-nums text-ink-950 outline-none focus:border-brand"
+                />
+              </label>
+            )}
+          </>
+        ) : null}
+        <label className="block">
+          <span className="text-xs font-semibold uppercase text-ink-500">
+            {t("bill.splitDisplayNameLabel")}
+          </span>
+          <input
+            aria-label={t("bill.splitDisplayNameLabel")}
+            autoComplete="given-name"
+            maxLength={40}
+            value={displayName}
+            onChange={(event) => setDisplayName(event.target.value)}
+            placeholder={t("bill.splitDisplayNamePlaceholder")}
+            className="mt-1 h-11 w-full rounded-xl border border-warm-200 bg-warm-50 px-3 text-ink-950 outline-none focus:border-brand"
+          />
+        </label>
       </div>
+    </details>
+  );
+
+  return (
+    <section className={defaultExpanded ? "px-2 pt-2" : "rounded-2xl border border-warm-200 bg-white p-5 sm:p-6"}>
+      {/* PG-28: when the parent (GuestBill) owns the disclosure via
+          defaultExpanded, do not render a second control with the same name. */}
+      {!defaultExpanded ? (
+        <button
+          type="button"
+          onClick={() => setExpanded((value) => !value)}
+          className="inline-flex h-auto min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white transition-colors hover:bg-brand-dark active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-y-0"
+        >
+          <WalletCards className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+          {t("bill.splitBill")}
+        </button>
+      ) : null}
 
       {expanded && (
-        <div className="mt-5 space-y-5 border-t border-warm-200 pt-5">
-          {liveState && (
+        <div className={`space-y-5 ${defaultExpanded ? "" : "mt-5"}`}>
+          {/* Only once somebody pays or holds a part is there progress to show. */}
+          {liveState && (payerRoster.length > 0 || liveState.paid_cents > 0) && (
             <div aria-live="polite" className="rounded-xl border border-warm-200 bg-warm-50 p-4">
-              <div className="flex items-center justify-between gap-3 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm">
                 <span className="text-ink-600">{t("bill.splitProgress")}</span>
                 <span className="font-mono font-semibold tabular-nums text-ink-950">
                   <CurrencyPrice
@@ -1111,7 +1415,7 @@ export default function GuestBillSplitPanel({
                   }}
                 />
               </div>
-              <div className="mt-2 flex items-center justify-between gap-3 text-xs text-ink-600">
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 text-xs text-ink-600">
                 <span>
                   {(() => {
                     const sentence = t("bill.splitHeld", { amount: "__AMT__" });
@@ -1162,7 +1466,7 @@ export default function GuestBillSplitPanel({
                       >
                         <span className="min-w-0">
                           <span className="block truncate text-sm font-semibold text-ink-950">
-                            {share.display_name || t("bill.splitGuestFallback", { id: share.id })}
+                            {share.display_name || t("bill.splitGuestFallback", { id: share.guest_number || share.id })}
                           </span>
                           <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-ink-600">
                             <span>
@@ -1194,87 +1498,42 @@ export default function GuestBillSplitPanel({
             </div>
           )}
 
-          <label className="block">
-            <span className="text-xs font-semibold uppercase text-ink-500">
-              {t("bill.splitDisplayNameLabel")}
-            </span>
-            <input
-              aria-label={t("bill.splitDisplayNameLabel")}
-              autoComplete="given-name"
-              maxLength={40}
-              value={displayName}
-              onChange={(event) => setDisplayName(event.target.value)}
-              placeholder={t("bill.splitDisplayNamePlaceholder")}
-              className="mt-1 h-11 w-full rounded-xl border border-warm-200 bg-warm-50 px-3 text-ink-950 outline-none focus:border-brand"
-            />
-          </label>
-
-          <div>
-            <p className="mb-3 text-label uppercase text-ink-500">
-              {t("bill.splitChooseMethod")}
+          <div role="group" aria-labelledby="split-question">
+            <p id="split-question" className="mb-3 text-sm font-semibold text-ink-900">
+              {t("bill.splitQuestion")}
             </p>
             <div className="grid gap-2 sm:grid-cols-3">
-              <button
-                type="button"
-                aria-label={t("bill.splitEqually")}
-                onClick={() => setMode("equal")}
-                className={`rounded-xl border p-4 text-start transition-colors ${
-                  mode === "equal"
-                    ? "border-brand bg-brand/5"
-                    : "border-warm-200 bg-white hover:border-ink-300"
-                }`}
-              >
-                <Users className="mb-3 h-5 w-5 text-brand" strokeWidth={1.75} />
-                <span className="block text-sm font-semibold text-ink-950">
-                  {t("bill.splitEqually")}
-                </span>
-                <span className="mt-1 block text-xs text-ink-600">
-                  {t("bill.splitEquallyDescription")}
-                </span>
-              </button>
-              <button
-                type="button"
-                aria-label={t("bill.splitItems")}
-                onClick={() => setMode("items")}
-                disabled={claimableItems.length === 0}
-                className={`rounded-xl border p-4 text-start transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-                  mode === "items"
-                    ? "border-brand bg-brand/5"
-                    : "border-warm-200 bg-white hover:border-ink-300"
-                }`}
-              >
-                <ListChecks className="mb-3 h-5 w-5 text-brand" strokeWidth={1.75} />
-                <span className="block text-sm font-semibold text-ink-950">
-                  {t("bill.splitItems")}
-                </span>
-                <span className="mt-1 block text-xs text-ink-600">
-                  {t("bill.splitItemsDescription")}
-                </span>
-              </button>
-              <button
-                type="button"
-                aria-label={t("bill.splitCustom")}
-                onClick={() => setMode("custom")}
-                className={`rounded-xl border p-4 text-start transition-colors ${
-                  mode === "custom"
-                    ? "border-brand bg-brand/5"
-                    : "border-warm-200 bg-white hover:border-ink-300"
-                }`}
-              >
-                <WalletCards className="mb-3 h-5 w-5 text-brand" strokeWidth={1.75} />
-                <span className="block text-sm font-semibold text-ink-950">
-                  {t("bill.splitCustom")}
-                </span>
-                <span className="mt-1 block text-xs text-ink-600">
-                  {t("bill.splitCustomDescription")}
-                </span>
-              </button>
+              {(
+                [
+                  { value: "equal", labelKey: "bill.splitEqually", icon: Users },
+                  { value: "items", labelKey: "bill.splitItems", icon: ListChecks },
+                  { value: "custom", labelKey: "bill.splitCustom", icon: WalletCards },
+                ] as const
+              ).map(({ value, labelKey, icon: Icon }) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={mode === value}
+                  onClick={() => setMode(value)}
+                  disabled={value === "items" && claimableItems.length === 0}
+                  className={`flex min-h-12 items-center gap-3 rounded-xl border px-4 py-3 text-start text-sm font-semibold text-ink-950 transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                    mode === value
+                      ? "border-brand bg-brand/5"
+                      : "border-warm-200 bg-white hover:border-ink-300"
+                  }`}
+                >
+                  <Icon className="h-5 w-5 flex-shrink-0 text-brand" strokeWidth={1.75} aria-hidden="true" />
+                  {t(labelKey)}
+                </button>
+              ))}
             </div>
           </div>
 
+          {mode === null ? null : (
+          <>
           {mode === "equal" ? (
             <div className="space-y-3">
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div>
                 <label className="block">
                   <span className="text-xs font-semibold uppercase text-ink-500">
                     {t("bill.splitPeopleCount")}
@@ -1296,28 +1555,6 @@ export default function GuestBillSplitPanel({
                     }}
                     className={`mt-1 h-11 w-full rounded-xl border bg-warm-50 px-3 font-mono tabular-nums text-ink-950 outline-none focus:border-brand ${
                       peopleOutOfRange ? "border-rose-400" : "border-warm-200"
-                    }`}
-                  />
-                </label>
-                <label className="block">
-                  <span className="text-xs font-semibold uppercase text-ink-500">
-                    {t("bill.splitSharesCovered")}
-                  </span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={Math.max(1, normalizedNumPeople || MAX_SPLIT_PEOPLE)}
-                    aria-label={t("bill.splitSharesCovered")}
-                    aria-invalid={sharesOutOfRange}
-                    aria-describedby={
-                      sharesOutOfRange ? "split-people-range-reason" : undefined
-                    }
-                    value={sharesCovered}
-                    onChange={(event) => {
-                      setSharesCovered(event.target.value);
-                    }}
-                    className={`mt-1 h-11 w-full rounded-xl border bg-warm-50 px-3 font-mono tabular-nums text-ink-950 outline-none focus:border-brand ${
-                      sharesOutOfRange ? "border-rose-400" : "border-warm-200"
                     }`}
                   />
                 </label>
@@ -1348,39 +1585,7 @@ export default function GuestBillSplitPanel({
             </div>
           ) : mode === "items" ? (
             <div className="space-y-3">
-              <label className="block">
-                <span className="text-xs font-semibold uppercase text-ink-500">
-                  {t("bill.splitItemFraction")}
-                </span>
-                <select
-                  aria-label={t("bill.splitItemFraction")}
-                  value={selectedFraction}
-                  onChange={(event) => setSelectedFraction(event.target.value as FractionOption)}
-                  className="mt-1 h-11 w-full rounded-xl border border-warm-200 bg-warm-50 px-3 font-mono tabular-nums text-ink-950 outline-none focus:border-brand"
-                >
-                  {fractionOptions.map((fraction) => (
-                    <option key={fraction} value={fraction}>
-                      {fraction === "1" ? t("bill.splitFullItem") : fraction}
-                    </option>
-                  ))}
-                  <option value="custom">{t("bill.splitCustomFraction")}</option>
-                </select>
-              </label>
-              {selectedFraction === "custom" && (
-                <label className="block">
-                  <span className="text-xs font-semibold uppercase text-ink-500">
-                    {t("bill.splitCustomFraction")}
-                  </span>
-                  <input
-                    aria-label={t("bill.splitCustomFraction")}
-                    inputMode="text"
-                    value={customFraction}
-                    placeholder={t("bill.splitCustomFractionPlaceholder")}
-                    onChange={(event) => setCustomFraction(event.target.value)}
-                    className="mt-1 h-11 w-full rounded-xl border border-warm-200 bg-warm-50 px-3 font-mono tabular-nums text-ink-950 outline-none focus:border-brand"
-                  />
-                </label>
-              )}
+              {moreOptions}
               <div className="grid gap-2">
                 {claimableItems.map((item) => {
                   const selected = selectedItemIDs.includes(item.id);
@@ -1505,12 +1710,14 @@ export default function GuestBillSplitPanel({
                   );
                 }}
                 disabled={Number(liveAvailableAmount) <= 0}
-                className="h-11 w-full rounded-xl border border-brand/30 bg-brand/5 text-sm font-semibold text-brand transition-colors hover:border-brand disabled:cursor-not-allowed disabled:opacity-50"
+                className="h-auto min-h-11 w-full whitespace-normal px-3 py-2 rounded-xl border border-brand/30 bg-brand/5 text-sm font-semibold text-brand transition-colors hover:border-brand disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {t("bill.splitPayRemaining")}
               </button>
             </div>
           )}
+
+          {mode === "items" ? null : moreOptions}
 
           <div className="rounded-xl border border-warm-200 bg-warm-50 p-4">
             {mode === "items" && selectedItemIDs.length > 0 ? (
@@ -1518,7 +1725,7 @@ export default function GuestBillSplitPanel({
                 {/* PG-26: when line totals differ from the allocated share
                     (tax/fees/discounts), surface both figures with labels so
                     guests can reconcile them. Allocation math is unchanged. */}
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-x-3">
                   <span
                     data-testid="split-selected-items-total-label"
                     className="text-sm text-ink-600"
@@ -1546,7 +1753,7 @@ export default function GuestBillSplitPanel({
                     />
                   </span>
                 </div>
-                <div className="mt-2 flex items-center justify-between gap-3 border-t border-warm-200 pt-2">
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 border-t border-warm-200 pt-2">
                   <span
                     data-testid="split-your-share-label"
                     className="text-sm font-medium text-ink-800"
@@ -1582,9 +1789,18 @@ export default function GuestBillSplitPanel({
                     {priorNoteAfter}
                   </p>
                 ) : null}
+                {itemsOverRemaining ? (
+                  <p
+                    data-testid="split-items-over-remaining"
+                    role="status"
+                    className="mt-2 text-sm text-amber-800"
+                  >
+                    {t("bill.splitAmountOverRemaining")}
+                  </p>
+                ) : null}
               </>
             ) : (
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-x-3">
                 <span
                   data-testid="split-your-share-label"
                   className="text-sm text-ink-600"
@@ -1610,10 +1826,12 @@ export default function GuestBillSplitPanel({
             type="button"
             onClick={handleHoldShare}
             disabled={isHolding || !canHoldShare}
-            className="h-12 w-full rounded-xl bg-brand font-semibold text-white transition-colors hover:bg-brand-dark active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none motion-reduce:active:translate-y-0"
+            className="h-auto min-h-12 w-full whitespace-normal rounded-xl bg-brand px-3 py-2 font-semibold text-white transition-colors hover:bg-brand-dark active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none motion-reduce:active:translate-y-0"
           >
             {isHolding ? t("bill.processing") : t("bill.splitHoldShare")}
           </button>
+          </>
+          )}
         </div>
       )}
     </section>

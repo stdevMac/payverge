@@ -95,6 +95,8 @@ describe("orders api", () => {
         headers: {
           "X-Request-Id": "guest-order-retry-1",
         },
+        // The menu page says itself what went wrong.
+        _skipErrorToast: true,
       },
     );
   });

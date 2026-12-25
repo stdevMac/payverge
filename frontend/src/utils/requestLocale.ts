@@ -92,9 +92,6 @@ export function isUnprefixedPublicPagePath(pathname: string): boolean {
  */
 export function isUnprefixedOperatorAppPath(pathname: string): boolean {
   if (explicitPathLocale(pathname)) return false;
-  if (pathname === "/business/register" || pathname.startsWith("/business/register/")) {
-    return false;
-  }
   if (pathname === "/staff/login" || pathname.startsWith("/staff/login/")) {
     return false;
   }
@@ -105,6 +102,9 @@ export function isUnprefixedOperatorAppPath(pathname: string): boolean {
     pathname === "/dashboard" ||
     pathname.startsWith("/dashboard/") ||
     pathname.startsWith("/business/") ||
+    pathname === "/forgot-password" ||
+    pathname === "/reset-password" ||
+    pathname === "/verify-email" ||
     pathname.startsWith("/admin") ||
     pathname.startsWith("/account") ||
     pathname.startsWith("/staff/")
@@ -132,14 +132,14 @@ export function preferStoredOperatorLocale({
 }
 
 /**
- * Internal query marker the middleware puts on its own /es* -> bare path
- * rewrites. When Next proxies such a rewrite, middleware runs again on the bare
+ * Internal query marker proxy.ts puts on its own /es* -> bare path
+ * rewrites. When Next proxies such a rewrite, proxy.ts runs again on the bare
  * path without the original request headers, and only the query survives.
  * Deliberately not `?lang=`, which must stay without effect here (#37).
  */
 export const REWRITTEN_PATH_LOCALE_PARAM = "__path_locale";
 
-/** Resolve the operator locale used by middleware for SSR and first hydration. */
+/** Resolve the operator locale used by proxy.ts for SSR and first hydration. */
 export function resolveOperatorRequestLocale({
   pathname,
   rewrittenPathLocale,

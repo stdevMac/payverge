@@ -87,6 +87,18 @@ export default function ConvertingBusinessLandingPage({
     setBusinessId(business.id);
   }, [business.id, setBusinessId]);
 
+  const [inlineSelectorVisible, setInlineSelectorVisible] = useState(false);
+  const inlineSelectorObserver = useRef<IntersectionObserver | null>(null);
+  const inlineSelectorRef = useCallback((node: HTMLDivElement | null) => {
+    inlineSelectorObserver.current?.disconnect();
+    inlineSelectorObserver.current = null;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    inlineSelectorObserver.current = new IntersectionObserver((entries) =>
+      setInlineSelectorVisible(entries[entries.length - 1].isIntersecting),
+    );
+    inlineSelectorObserver.current.observe(node);
+  }, []);
+
   const [storefrontTab, setStorefrontTab] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
     if (previewMode) return "about";
@@ -288,6 +300,14 @@ export default function ConvertingBusinessLandingPage({
     goToDelivery();
   }, [goToDelivery]);
 
+  const showAssistant = !previewMode && shouldShowAiWaiter(business);
+  // Floating, the assistant's button covers the "Add" buttons of the menu, so
+  // there it sits in the tab bar, which stays in view.
+  const assistantInTabBar = showAssistant && visibleTab === "menu";
+  const [assistantSlot, setAssistantSlot] = useState<HTMLDivElement | null>(
+    null,
+  );
+
   const fontFamilyClass = resolveStorefrontFontClass(designSettings.font_family);
   const patternId = isStorefrontPattern(designSettings.background_pattern)
     ? designSettings.background_pattern
@@ -366,14 +386,23 @@ export default function ConvertingBusinessLandingPage({
         logoUrl={displayBusiness.logo}
         primaryCta={stickyPrimaryCta}
         rightSlot={
-          languageSelectorEnabled ? (
-            <FloatingLanguageSelectorBusiness
-              variant="inline"
-              businessId={business.id}
-              businessLanguages={business.business_languages!}
-              supportedLanguages={business.supported_languages!}
-              previewMode={previewMode}
-            />
+          languageSelectorEnabled || assistantInTabBar ? (
+            <>
+              {languageSelectorEnabled ? (
+                <div ref={inlineSelectorRef}>
+                  <FloatingLanguageSelectorBusiness
+                    variant="inline"
+                    businessId={business.id}
+                    businessLanguages={business.business_languages!}
+                    supportedLanguages={business.supported_languages!}
+                    previewMode={previewMode}
+                  />
+                </div>
+              ) : null}
+              {assistantInTabBar ? (
+                <div ref={setAssistantSlot} className="flex pl-2" />
+              ) : null}
+            </>
           ) : null
         }
       />
@@ -398,6 +427,11 @@ export default function ConvertingBusinessLandingPage({
           <div role="tabpanel" id="tabpanel-menu" aria-labelledby="tab-menu" tabIndex={-1}>
             <PublicMenuDisplay
               customUrl={customUrl}
+              originalLanguage={
+                previewMode || currentLanguage === defaultLanguage
+                  ? undefined
+                  : defaultLanguage
+              }
               businessId={business.id}
               businessName={business.name}
               categories={menu}
@@ -441,6 +475,7 @@ export default function ConvertingBusinessLandingPage({
             defaultCountry={business.address?.country || ""}
             timezone={business.timezone}
             isBusinessOpen={isBusinessOpen}
+            operatingExceptions={business.operating_exceptions}
             fulfillmentContext={fulfillmentContext}
             openAddressEditorToken={addressEditorToken}
             t={t}
@@ -489,10 +524,10 @@ export default function ConvertingBusinessLandingPage({
         t={t}
       />
 
-      {/* Floating Language Selector — mobile only; desktop renders inline in
-          the tab bar. The preview already renders the inline copy in its tab
+      {/* Floating Language Selector — mobile only, and only while the one in the
+          tab bar is off the screen: after scrolling the two overlapped. The preview already renders the inline copy in its tab
           bar; a second `position: fixed` pill would escape the device frame. */}
-      {languageSelectorEnabled && !previewMode && (
+      {languageSelectorEnabled && !previewMode && !inlineSelectorVisible && (
         <div className="md:hidden">
           <FloatingLanguageSelectorBusiness
             businessId={business.id}
@@ -505,7 +540,7 @@ export default function ConvertingBusinessLandingPage({
       {/* AI Waiter Concierge — never in preview: mounting it opens a real
           assistant session and emits assistant analytics from the dashboard.
           Gate on backend ai_available (plan + toggle), not leftover settings. */}
-      {!previewMode && shouldShowAiWaiter(business) && (
+      {showAssistant && (
         <OptionalWidget name="AiWaiter">
           <AiWaiter
             businessId={business.id}
@@ -517,6 +552,8 @@ export default function ConvertingBusinessLandingPage({
             language={currentLanguage}
             onAddToCart={() => {}}
             mode="concierge"
+            nudge={visibleTab !== "reservations" && visibleTab !== "delivery"}
+            triggerSlot={assistantInTabBar ? assistantSlot : undefined}
           />
         </OptionalWidget>
       )}

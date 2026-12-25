@@ -1,5 +1,6 @@
 "use client";
 
+import { countryDisplayName } from "@/lib/isoCountries";
 import dynamic from "next/dynamic";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
@@ -51,6 +52,7 @@ import {
 } from "@/utils/businessUrl";
 import { useUrlState } from "@/hooks/useUrlState";
 import DashboardTabShell from "./shared/DashboardTabShell";
+import { btnSecondaryNextUI } from "@/components/ui/buttonStyles";
 import IconTile from "@/components/ui/IconTile";
 import { PanelFailure } from "@/components/ui/AsyncState";
 import { DashboardTabTransition, PremiumPanel } from "./premium";
@@ -62,6 +64,8 @@ interface BusinessSettingsProps {
   businessId: number;
   /** Tells the dashboard that ordering was turned on or off here. */
   onKitchenStatusChange?: (enabled: boolean) => void;
+  /** The venue changed, so the rest of the dashboard is out of date. */
+  onSaved?: () => void;
 }
 
 interface BusinessProfile {
@@ -113,6 +117,7 @@ const NotificationPreferencesTab = dynamic(
 export default function BusinessSettings({
   businessId,
   onKitchenStatusChange,
+  onSaved,
 }: BusinessSettingsProps) {
   const { locale: currentLocale } = useSimpleLocale();
   const { isStaffUser } = useAuth();
@@ -172,9 +177,12 @@ export default function BusinessSettings({
     service_inclusive: false,
     phone: "",
     website: "",
-    business_type: "other",
+    business_type: "",
   });
 
+  // Read-only here: it is edited in Localization and only labels the sample
+  // check.
+  const [currencyCode, setCurrencyCode] = useState("USD");
   const [isLoading, setIsLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -287,9 +295,10 @@ export default function BusinessSettings({
           // Contact display (edited on Business Page → Contact)
           phone: business.phone || "",
           website: business.website || "",
-          business_type: business.business_type || "other",
+          business_type: business.business_type || "",
         };
         setProfile(next);
+        setCurrencyCode(business.default_currency || "USD");
         setSavedProfile(next);
         markClean(next);
 
@@ -351,6 +360,13 @@ export default function BusinessSettings({
               ),
               business_type: profile.business_type,
             };
+      // Only what was edited: a value the server did not send loads as a blank
+      // or a default here, and must never be written over the stored one.
+      for (const field of SECTION_FIELDS[section]) {
+        if (savedProfile && profile[field] === savedProfile[field]) {
+          delete updateData[field as keyof UpdateBusinessRequest];
+        }
+      }
       // P1-12: owner-only wallet fields. Staff sessions must not submit them —
       // the backend strips them anyway (stripOwnerOnlyFieldsForStaff) and
       // discloses the drop via skipped_fields; omitting keeps the payload honest.
@@ -410,6 +426,7 @@ export default function BusinessSettings({
         }
       }
       setSavedProfile(nextSaved);
+      onSaved?.();
       markClean(nextSaved);
 
       const skipped = updated?.skipped_fields;
@@ -528,15 +545,28 @@ export default function BusinessSettings({
 
   // IMP-30: page-header save on the localization tab delegates to
   // CurrencySettings — keeps it as the single canonical save CTA on
-  // this page. Per-section error toasts come from CurrencySettings
-  // itself (currencyStatus / languageStatus banners).
+  // this page. The reason stands in the section itself; the toast names the
+  // sections, which can be far off screen.
   const handleSaveLocalization = async () => {
     if (!currencyRef.current) return;
     try {
       setIsSaving(true);
-      await currencyRef.current.save();
+      const notSaved = await currencyRef.current.save();
+      if (notSaved.length > 0) {
+        showError(
+          tString("messages.sectionsNotSavedTitle"),
+          tString("messages.sectionsNotSaved").replace(
+            "{sections}",
+            notSaved.join(", "),
+          ),
+          6000,
+        );
+      }
       // Localization dirty is owned by CurrencySettings via onDirtyChange;
-      // profile baseline is unchanged by a localization save.
+      // profile baseline is unchanged by a localization save. Only the currency
+      // is read back, so unsaved edits on the other tabs stay.
+      const saved = await businessApi.getBusiness(businessId).catch(() => null);
+      if (saved?.default_currency) setCurrencyCode(saved.default_currency);
     } finally {
       setIsSaving(false);
     }
@@ -648,6 +678,7 @@ export default function BusinessSettings({
               <PaymentSettingsTab
                 profile={profile}
                 handleInputChange={handleInputChange}
+                currencyCode={currencyCode}
                 walletFieldsDisabled={isStaffUser}
               />
             ))}
@@ -663,6 +694,7 @@ export default function BusinessSettings({
                   ref={currencyRef}
                   businessId={businessId}
                   onDirtyChange={setLocalizationDirty}
+                  onSaved={onSaved}
                 />
               </div>
             ))}
@@ -784,13 +816,13 @@ function BusinessProfileTab({
         <LabelledSelect
           label={tString("profile.businessType")}
           placeholder={tString("profile.businessTypePlaceholder")}
-          selectedKeys={[profile.business_type || "other"]}
+          selectedKeys={profile.business_type ? [profile.business_type] : []}
           onSelectionChange={(keys) => {
             // NextUI can fire an empty selection on mount. Ignoring it keeps
             // the profile form from lighting "unsaved changes" before any
             // operator edit (#224).
             const next = Array.from(keys)[0] as string | undefined;
-            if (!next || next === (profile.business_type || "other")) return;
+            if (!next || next === profile.business_type) return;
             handleInputChange("business_type", next);
           }}
           variant="bordered"
@@ -829,9 +861,9 @@ function BusinessProfileTab({
                 },
                 "contact",
               )}
-              size="sm"
+              radius="full"
               variant="bordered"
-              className="border-warm-300"
+              className={`min-h-11 ${btnSecondaryNextUI}`}
               data-testid="edit-contact-on-business-page"
             >
               {tString("profile.editContactOnBusinessPage")}
@@ -864,7 +896,7 @@ function BusinessProfileTab({
                   profile.address.city,
                   profile.address.state,
                   profile.address.postal_code,
-                  profile.address.country,
+                  countryDisplayName(profile.address.country, currentLocale),
                 ]
                   .map((p) => p?.trim())
                   .filter(Boolean)
@@ -902,7 +934,7 @@ function BusinessProfileTab({
 
       {/* Reopen setup wizard */}
       <div className="border-t border-warm-200 pt-6 mt-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h4 className="text-sm font-semibold text-ink-950">
               {tString("reopenWizard")}
@@ -913,8 +945,8 @@ function BusinessProfileTab({
           </div>
           <Button
             variant="bordered"
-            size="sm"
-            className="rounded-xl border-warm-300 font-semibold text-ink-800"
+            radius="full"
+            className={`min-h-11 shrink-0 ${btnSecondaryNextUI}`}
             onPress={() => {
               if (typeof window !== "undefined") {
                 window.sessionStorage.setItem(
@@ -956,6 +988,10 @@ function BusinessProfileTab({
           />
         </div>
       </div>
+
+      <p className="text-sm text-ink-600">
+        {tString("profile.closeRestaurantHint")}
+      </p>
     </div>
   );
 }

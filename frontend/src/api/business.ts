@@ -98,6 +98,7 @@ export interface Business {
   // Kitchen and Orders feature toggle
   kitchen_enabled?: boolean;
   orders_enabled?: boolean;
+  counter_enabled?: boolean;
   // CRM feature toggle
   crm_enabled?: boolean;
   // Delivery settings
@@ -291,6 +292,8 @@ export const createBusiness = async (
   const response = options
     ? await axiosInstance.post<Business>("/inside/businesses", businessData, {
         headers: { "Idempotency-Key": options.idempotencyKey },
+        // The form shows the error next to its button.
+        _skipErrorToast: true,
       })
     : await axiosInstance.post<Business>("/inside/businesses", businessData);
   return validateBusiness(response.data);
@@ -660,6 +663,19 @@ export const addMenuItem = async (
   return response.data;
 };
 
+/** Marks a dish sold out or back on the menu, and changes nothing else. */
+export const setMenuItemAvailability = async (
+  businessId: number,
+  itemId: string,
+  isAvailable: boolean,
+): Promise<{ version: number; is_available: boolean }> => {
+  const response = await axiosInstance.put(
+    `/inside/businesses/${businessId}/menu/item-availability/${encodeURIComponent(itemId)}`,
+    { is_available: isAvailable },
+  );
+  return response.data;
+};
+
 // Update a menu item (supports both index-based and ID-based)
 export const updateMenuItem = async (
   businessId: number,
@@ -876,6 +892,19 @@ export const createTableWithQR = async (
   return response.data;
 };
 
+// Create one table per name (1 to 100). Names already in use come back in
+// `skipped`, so repeating a request that seemed to fail is safe.
+export const createTablesBulk = async (
+  businessId: number,
+  tables: { names: string[]; capacity: number },
+): Promise<{ created: Table[]; skipped: string[] }> => {
+  const response = await axiosInstance.post<{
+    created: Table[];
+    skipped: string[];
+  }>(`/inside/businesses/${businessId}/tables/bulk`, tables);
+  return response.data;
+};
+
 // Update table details
 export const updateTableDetails = async (
   tableId: number,
@@ -899,11 +928,6 @@ export const updateBusinessTable = async (
     tableData,
   );
   return response.data;
-};
-
-// Delete a table (soft delete)
-export const deleteTable = async (tableId: number): Promise<void> => {
-  await axiosInstance.delete(`/inside/tables/${tableId}`);
 };
 
 export interface QRBrandingPayload {
@@ -1297,11 +1321,17 @@ export const getMenuExtractionJob = async (
   return response.data;
 };
 
+/**
+ * Adds the reviewed dishes to the menu. Repeating the call with the same
+ * `idempotencyKey` adds them once: the server answers with the first result, or
+ * with 409 `menu_already_imported` when the dishes changed in between.
+ */
 export const importExtractedMenu = async (
   businessId: number,
   categories: MenuCategory[],
-  currency?: string,
-  confirmSanitization = false,
+  currency: string | undefined,
+  confirmSanitization: boolean,
+  idempotencyKey: string,
 ): Promise<MenuImportResponse> => {
   const response = await axiosInstance.post<MenuImportResponse>(
     `/inside/businesses/${businessId}/ai/import-extracted-menu`,
@@ -1310,6 +1340,7 @@ export const importExtractedMenu = async (
       currency,
       confirm_sanitization: confirmSanitization,
     },
+    { headers: { "Idempotency-Key": idempotencyKey } },
   );
   return response.data;
 };
@@ -1461,9 +1492,9 @@ export const businessApi = {
   getBusinessTables,
   getTablesWithStatus,
   createTableWithQR,
+  createTablesBulk,
   updateTableDetails,
   updateBusinessTable,
-  deleteTable,
   applyQrBrandingToAllTables,
   getBusinessOperatingHours,
   updateBusinessOperatingHours,

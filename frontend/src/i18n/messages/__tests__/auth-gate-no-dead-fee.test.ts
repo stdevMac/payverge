@@ -10,7 +10,7 @@ import es from "../es/dashboard.json";
 describe("dashboard auth gate does not advertise a dead crypto fee", () => {
   it.each([
     ["en", en, /straight to you/i],
-    ["es", es, /directo a ti/i],
+    ["es", es, /te llegan directo/i],
   ])("%s value prop states the payment truth", (_name, bundle, truth) => {
     const copy = JSON.stringify(
       (bundle as { authentication?: { valueProp?: unknown } }).authentication

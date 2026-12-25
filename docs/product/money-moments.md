@@ -8,16 +8,18 @@ number.
 
 The card is presentation only. It is driven by the `payment.received` SSE
 event the dashboard already receives, whose payload is
-`{ bill_id, amount, method }`.
+`{ bill_id, amount, method }`, plus `request_id` and `client_key` when they apply.
 
 - `parsePaymentEvent` rejects any payload without a finite, positive numeric
   `amount` (zero, negative, NaN, Infinity or a non-number shows no card).
 - `amount` is already in dollars: the backend converts cents before
   publishing, so the frontend does not divide again.
-- The card is not a toast. The `payment.received` toast and its sound belong
-  to `OperationalAlertsProvider` (the `payment_received` alert), so the
-  dashboard's `SSEToastBridge` only calls `celebrate(event.data)` and adds no
-  fallback toast.
+- The card is not a toast, and one payment gives one message. People who may see
+  payments (owners and staff with `financial:read`) get the card. Everybody else
+  gets the `payment_received` toast from `OperationalAlertsProvider`, which also
+  plays the sound for both.
+- Whoever recorded the payment sees neither: the event repeats the key of their
+  request as `client_key`. A colleague's payment on the same bill is still shown.
 - At most three cards are visible at once; older ones are dropped and each
   card dismisses itself after a timeout.
 - Unknown payment methods are shown title-cased instead of as raw tokens.

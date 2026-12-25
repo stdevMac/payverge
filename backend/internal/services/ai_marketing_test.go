@@ -480,3 +480,35 @@ func TestBuildMarketingHeroPromptOmitsReservedBandWhenNoneOrEmpty(t *testing.T) 
 		}
 	}
 }
+
+type cutCaptionProvider struct{ reasons []string }
+
+func (p *cutCaptionProvider) Generate(_ context.Context, req llm.GenerateRequest) (*llm.Response, error) {
+	reason := p.reasons[0]
+	p.reasons = p.reasons[1:]
+	if reason == "length" {
+		return &llm.Response{Text: "#cafesur Come and try our", FinishReason: "length"}, nil
+	}
+	return &llm.Response{Text: "Come and try our soup. #cafesur", FinishReason: reason}, nil
+}
+
+// A caption cut at the token limit can still pass every other check.
+func TestGenerateMarketingCaptionNeverAcceptsACutCaption(t *testing.T) {
+	brief := MarketingCreativeBrief{Locale: "en", ItemName: "Soup", HashtagBehavior: "light"}
+	for _, tc := range []struct {
+		reasons []string
+		ok      bool
+	}{
+		{[]string{"length", "stop"}, true},
+		{[]string{"length", "length"}, false},
+	} {
+		svc := &AIService{provider: &cutCaptionProvider{reasons: tc.reasons}, chatModel: "test"}
+		caption, err := svc.GenerateMarketingCaption(context.Background(), brief)
+		if !tc.ok {
+			require.Error(t, err)
+			continue
+		}
+		require.NoError(t, err)
+		require.Equal(t, "Come and try our soup. #cafesur", caption)
+	}
+}

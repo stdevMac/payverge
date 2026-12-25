@@ -1,5 +1,6 @@
 "use client";
 
+import { storedText } from "@/lib/storedText";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Modal,
@@ -25,10 +26,12 @@ import {
   voidBill,
 } from "@/api/bills";
 import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
+import { useDiscardGuard } from "@/components/business/modals/useDiscardGuard";
 import { useWithManagerPin } from "@/components/business/managerPin/ManagerPinProvider";
 import { CryptoRefundPanel } from "@/components/business/CryptoRefundPanel";
 import { useBillCapabilities } from "@/hooks/useBillCapabilities";
 import { isOnChainPayment } from "@/lib/onChainPayment";
+import { paymentMethodLabel } from "@/lib/billMoneyHistory";
 import { PanelFailure } from "@/components/ui/AsyncState";
 import { randomUUID } from "@/lib/randomUUID";
 import {
@@ -108,18 +111,9 @@ function refundErrorMessage(err: unknown, t: (key: string) => string): string {
   }
 }
 
-const formatPaymentMethod = (
-  payment: Pick<Payment, "payment_method"> | Pick<AlternativeBillPayment, "payment_method">,
-  t: (key: string) => string,
-): string => {
-  const method = (payment.payment_method ?? "").trim();
-  if (!method) return t("voidRefund.paymentMethods.unknown");
-  if (method === "crypto") return t("voidRefund.paymentMethods.crypto");
-  if (method === "cross-chain" || method === "cross_chain")
-    return t("voidRefund.paymentMethods.crossChain");
-  if (method === "plugin") return t("voidRefund.paymentMethods.plugin");
-  return method.charAt(0).toUpperCase() + method.slice(1);
-};
+/** One-tap reasons. What is saved is the text the manager reads. */
+const REFUND_REASONS = ["soldOut", "changedMind", "mistake"] as const;
+type RefundReasonChoice = (typeof REFUND_REASONS)[number] | "other";
 
 type RefundableTender =
   | { kind: "payment"; id: number; payment: Payment }
@@ -127,6 +121,14 @@ type RefundableTender =
 
 const tenderRadioValue = (tender: RefundableTender): string =>
   `${tender.kind}:${tender.id}`;
+
+// Crypto Payment tips arrive as DOLLARS (tip_amount); alt tenders arrive as
+// CENTS (tip_amount_cents, models_json.go). Counting the tip shows the true
+// money returned, matching what the backend reverses (R3-BP-5, ties to R3-BP-1).
+const tenderTip = (tender: RefundableTender): number =>
+  tender.kind === "payment"
+    ? (tender.payment.tip_amount ?? 0)
+    : (tender.payment.tip_amount_cents ?? 0) / 100;
 
 export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
   bill,
@@ -143,8 +145,8 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
   // Operator-tier translation helper (en/es). Strings live under
   // billManager.voidRefund.* alongside the rest of the bill UI.
   const t = React.useCallback(
-    (key: string): string => {
-      const result = getTranslation(`billManager.${key}`, locale);
+    (key: string, params?: Record<string, string>): string => {
+      const result = getTranslation(`billManager.${key}`, locale, params);
       return Array.isArray(result) ? result[0] || key : (result as string);
     },
     [locale],
@@ -169,9 +171,29 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
   };
 
   const [refundOpen, setRefundOpen] = useState(false);
-  const [refundReason, setRefundReason] = useState("");
+  const [refundChoice, setRefundChoice] = useState<RefundReasonChoice | null>(
+    null,
+  );
+  const [refundNote, setRefundNote] = useState("");
+  const refundReason =
+    refundChoice === null || refundChoice === "other"
+      ? refundNote
+      : t(`voidRefund.refundModal.reasons.${refundChoice}`);
   const [refundPaymentId, setRefundPaymentId] = useState<string>("");
   const [refundSubmitting, setRefundSubmitting] = useState(false);
+  const { requestClose: closeVoid, prompt: voidPrompt } = useDiscardGuard({
+    isOpen: voidOpen,
+    isDirty: voidReason.trim() !== "",
+    isSaving: voidSubmitting,
+    onClose: () => setVoidOpen(false),
+  });
+  // Only typed text is asked about; a ready-made reason is one tap to repeat.
+  const { requestClose: closeRefund, prompt: refundPrompt } = useDiscardGuard({
+    isOpen: refundOpen,
+    isDirty: refundNote.trim() !== "",
+    isSaving: refundSubmitting,
+    onClose: () => setRefundOpen(false),
+  });
 
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditEntries, setAuditEntries] = useState<BillAuditEntry[]>([]);
@@ -212,6 +234,9 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
   const canVoid =
     canVoidOrRefund && billStatus === "open" && billRow.paid_amount === 0;
   const canRefund = canVoidOrRefund && refundableTenders.length > 0;
+  const chosenTender = refundableTenders.find(
+    (tender) => tenderRadioValue(tender) === refundPaymentId,
+  );
 
   const loadAudit = React.useCallback(async () => {
     setAuditLoading(true);
@@ -238,7 +263,8 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
   };
 
   const openRefund = () => {
-    setRefundReason("");
+    setRefundChoice(null);
+    setRefundNote("");
     setRefundPaymentId(
       refundableTenders[0] ? tenderRadioValue(refundableTenders[0]) : "",
     );
@@ -365,9 +391,15 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
   };
 
   const renderAuditActionLabel = (entry: BillAuditEntry) => {
-    const action = entry.action || "";
-    const color =
-      action === "refund" ? "warning" : action === "void" ? "danger" : "default";
+    const refused = entry.action?.endsWith("_refused") ?? false;
+    const action = (entry.action || "").replace(/_refused$/, "");
+    const color = refused
+      ? "default"
+      : action === "refund"
+        ? "warning"
+        : action === "void"
+          ? "danger"
+          : "default";
     const label =
       action === "refund"
         ? t("voidRefund.audit.refund")
@@ -378,7 +410,7 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
             : action || t("voidRefund.audit.action");
     return (
       <Chip size="sm" variant="flat" color={color}>
-        {label}
+        {refused ? t("voidRefund.audit.refused", { action: label }) : label}
       </Chip>
     );
   };
@@ -467,19 +499,11 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
                   className="flex items-start justify-between gap-3 rounded-2xl border border-warm-200/80 bg-warm-50/50 px-3 py-2"
                 >
                   <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-2">
-                      {renderAuditActionLabel(entry)}
-                      <span className="text-xs uppercase tracking-wide text-ink-500">
-                        {entry.target_type}
-                      </span>
-                      {!entry.pin_present && (
-                        <Chip size="sm" variant="flat" color="default">
-                          {t("voidRefund.audit.noPin")}
-                        </Chip>
-                      )}
-                    </div>
+                    {renderAuditActionLabel(entry)}
                     {entry.reason && (
-                      <p className="text-sm text-ink-600">{entry.reason}</p>
+                      <p className="text-sm text-ink-600">
+                        {storedText(entry.reason, locale)}
+                      </p>
                     )}
                   </div>
                   <div className="flex flex-col items-end gap-1 text-right">
@@ -502,7 +526,7 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
       {/* Void confirmation modal */}
       <Modal
         isOpen={voidOpen}
-        onClose={() => setVoidOpen(false)}
+        onClose={closeVoid}
         size="md"
       >
         <ModalContent className="overflow-hidden rounded-3xl border border-warm-200 bg-white shadow-2xl shadow-warm-900/15">
@@ -531,7 +555,7 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
           <ModalFooter className="border-t border-warm-200/80 bg-warm-50/70 px-6 py-4">
             <Button
               variant="light"
-              onPress={() => setVoidOpen(false)}
+              onPress={closeVoid}
               isDisabled={voidSubmitting}
             >
               {t("voidRefund.cancel")}
@@ -552,15 +576,37 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
       <Modal
         scrollBehavior="inside"
         isOpen={refundOpen}
-        onClose={() => setRefundOpen(false)}
+        onClose={closeRefund}
         size="md"
       >
         <ModalContent className="overflow-hidden rounded-3xl border border-warm-200 bg-white shadow-2xl shadow-warm-900/15">
           <ModalHeader className="border-b border-warm-200/80 bg-warm-50/70 px-6 py-5 text-lg font-semibold text-ink-950">{t("voidRefund.actions.refundPayment")}</ModalHeader>
           <ModalBody className="space-y-4 px-6 py-5">
-            <p className="text-sm text-ink-600">
-              {t("voidRefund.refundModal.explanation")}
-            </p>
+            {chosenTender ? (
+              <p className="text-sm text-ink-700">
+                {t(
+                  // Cash and the like are handed back here; a provider payment
+                  // is sent back by the provider.
+                  chosenTender.kind === "alternative"
+                    ? "voidRefund.refundModal.explanation"
+                    : "voidRefund.refundModal.explanationProvider",
+                ).replace("{amount}", () =>
+                  formatCurrency(
+                    chosenTender.payment.amount + tenderTip(chosenTender),
+                  ),
+                )}
+              </p>
+            ) : null}
+
+            {chosenTender &&
+            bill.refund_due &&
+            bill.refund_due < chosenTender.payment.amount ? (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                {t("cancelRefund.wholePayment").replace("{due}", () =>
+                  formatCurrency(bill.refund_due ?? 0),
+                )}
+              </p>
+            ) : null}
 
             {refundableTenders.length === 0 ? (
               <p className="text-sm text-ink-500">
@@ -574,21 +620,13 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
               >
                 {refundableTenders.map((tender) => {
                   const payment = tender.payment;
-                  // Crypto Payment tips arrive as DOLLARS (tip_amount); alt
-                  // tenders arrive as CENTS (tip_amount_cents, models_json.go).
-                  // Surfacing the alt tip here makes the picker show the true
-                  // cash returned, matching what the backend reverses (R3-BP-5,
-                  // ties to R3-BP-1).
-                  const tipAmount =
-                    tender.kind === "payment"
-                      ? tender.payment.tip_amount ?? 0
-                      : (tender.payment.tip_amount_cents ?? 0) / 100;
+                  const tipAmount = tenderTip(tender);
                   const totalDollars = payment.amount + tipAmount;
                   return (
                     <Radio key={tenderRadioValue(tender)} value={tenderRadioValue(tender)}>
                       <div className="flex items-center gap-3">
                         <span className="font-medium">
-                          {formatPaymentMethod(payment, t)}
+                          {paymentMethodLabel(payment.payment_method, t)}
                         </span>
                         <span className="text-sm text-ink-600">
                           {formatCurrency(totalDollars)}
@@ -613,22 +651,55 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
               </RadioGroup>
             )}
 
-            <Textarea
-              label={t("voidRefund.reasonLabel")}
-              placeholder={t("voidRefund.refundModal.reasonPlaceholder")}
-              value={refundReason}
-              onValueChange={setRefundReason}
-              minRows={3}
-              isRequired
-            />
-            <p className="text-xs text-ink-500">
-              {t("voidRefund.minChars")}
-            </p>
+            <div className="space-y-2">
+              <p id="refund-reason-label" className="text-sm text-ink-700">
+                {t("voidRefund.reasonLabel")}
+              </p>
+              <div
+                role="group"
+                aria-labelledby="refund-reason-label"
+                className="flex flex-wrap gap-2"
+              >
+                {([...REFUND_REASONS, "other"] as const).map((choice) => (
+                  <Button
+                    key={choice}
+                    radius="full"
+                    variant="bordered"
+                    aria-pressed={refundChoice === choice}
+                    isDisabled={refundSubmitting}
+                    onPress={() => setRefundChoice(choice)}
+                    className={`min-h-11 border px-4 text-sm font-medium ${
+                      refundChoice === choice
+                        ? "border-brand bg-brand text-white"
+                        : "border-warm-200 bg-white text-ink-700"
+                    }`}
+                  >
+                    {t(`voidRefund.refundModal.reasons.${choice}`)}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            {refundChoice === "other" ? (
+              <div className="space-y-1">
+                <Textarea
+                  autoFocus
+                  aria-label={t("voidRefund.reasonLabel")}
+                  placeholder={t("voidRefund.refundModal.reasonPlaceholder")}
+                  value={refundNote}
+                  onValueChange={setRefundNote}
+                  minRows={2}
+                  isRequired
+                />
+                <p className="text-xs text-ink-600">
+                  {t("voidRefund.minChars")}
+                </p>
+              </div>
+            ) : null}
           </ModalBody>
           <ModalFooter className="border-t border-warm-200/80 bg-warm-50/70 px-6 py-4">
             <Button
               variant="light"
-              onPress={() => setRefundOpen(false)}
+              onPress={closeRefund}
               isDisabled={refundSubmitting}
             >
               {t("voidRefund.cancel")}
@@ -647,6 +718,8 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
           </ModalFooter>
         </ModalContent>
       </Modal>
+      {voidPrompt}
+      {refundPrompt}
     </>
   );
 };

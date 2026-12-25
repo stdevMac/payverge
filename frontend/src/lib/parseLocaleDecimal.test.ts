@@ -307,4 +307,15 @@ describe("currencies without decimals", () => {
     expect(parseChargedAmount("1.24", "KWD", 1.234)).toBe(1.24);
     expect(parseChargedAmount("1.500", "CLP", 900)).toBe(1500);
   });
+
+  it("reads long runs of spaces quickly", () => {
+    const spaces = " ".repeat(100_000);
+    const started = Date.now();
+    for (const text of [`${spaces}x`, `-${spaces}x`, `1${spaces}x`, `円${spaces}x`]) {
+      expect(tryParseLocaleDecimal(text, { currency: "ARS" })).toBeNull();
+    }
+    expect(tryParseLocaleDecimal(`-${spaces}R$${spaces}20`, { currency: "BRL" })).toBe(-20);
+    // The former patterns took seconds here.
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
 });

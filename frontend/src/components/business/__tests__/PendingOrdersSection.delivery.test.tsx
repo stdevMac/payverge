@@ -174,3 +174,56 @@ describe("PendingOrdersSection — delivery cards", () => {
     expect(screen.getByText("cancelOrder")).toBeInTheDocument();
   });
 });
+
+describe("PendingOrdersSection — who has to act", () => {
+  const delivery = {
+    delivery_id: 1,
+    delivery_number: "DLV-1",
+    delivery_status: "confirmed" as const,
+    customer_name: "Ana",
+    customer_phone: "1",
+    street: "S",
+    city: "C",
+    payment_expires_at: FUTURE,
+  };
+  const orders = {
+    10: [buildOrder({ id: 1, order_number: "TABLE" })],
+    11: [
+      buildOrder({ id: 2, order_number: "UNPAID", delivery }),
+      buildOrder({
+        id: 3,
+        order_number: "NEW",
+        delivery: {
+          ...delivery,
+          delivery_status: "pending" as const,
+          payment_expires_at: null,
+        },
+      }),
+      buildOrder({
+        id: 4,
+        order_number: "LATE",
+        delivery: { ...delivery, payment_expires_at: PAST },
+      }),
+    ],
+  };
+  const cards = () =>
+    screen.getAllByTestId("pending-order-number").length;
+
+  it("keeps orders that wait for the guest's payment apart", () => {
+    const { rerender } = render(
+      <PendingOrdersSection {...defaultProps} orders={orders} waitingFor="staff" />,
+    );
+    expect(cards()).toBe(2);
+    expect(screen.queryByText("pendingOrders.awaitingPayment")).toBeNull();
+    rerender(
+      <PendingOrdersSection {...defaultProps} orders={orders} waitingFor="guest" />,
+    );
+    expect(cards()).toBe(2);
+    expect(
+      screen.getByText("pendingOrders.guestPaymentTitle"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("approve")).toBeNull();
+    // They can still be cancelled.
+    expect(screen.getAllByText("cancelOrder")).toHaveLength(2);
+  });
+});

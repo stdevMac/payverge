@@ -164,6 +164,77 @@ describe("GuestBill order status timeline (G-6)", () => {
     expect(screen.queryByText("orders.cancel")).not.toBeInTheDocument();
   });
 
+  it("shows the dishes and extras of an active order without prices", async () => {
+    (getGuestOrdersByBillNumber as jest.Mock).mockResolvedValue({
+      orders: [
+        makeOrder({
+          items: JSON.stringify([
+            {
+              menu_item_name: "Burger",
+              quantity: 1,
+              subtotal: 11.5,
+              options: [{ name: "Cheese", price_change: 1.5 }],
+              special_requests: "",
+            },
+          ]),
+        }),
+      ],
+      total: 1,
+    });
+    render(
+      <GuestBill
+        bill={bill}
+        business={business}
+        tableCode="T1"
+        selectedLanguage="en"
+        onPaymentComplete={jest.fn()}
+      />,
+    );
+    const orders = await screen.findByTestId("guest-bill-kitchen-disclosure");
+    expect(orders).toHaveTextContent("Cheese");
+    // They are priced in the bill already; twice reads as charged twice.
+    expect(orders.textContent).not.toMatch(/1\.5/);
+  });
+
+  it("lists dishes only: no offers, and no note that checkout wrote", async () => {
+    (getGuestOrdersByBillNumber as jest.Mock).mockResolvedValue({
+      orders: [
+        makeOrder({
+          items: JSON.stringify([
+            {
+              menu_item_name: "Burger",
+              quantity: 1,
+              subtotal: 10,
+              options: [],
+              special_requests: "Not chosen: Doneness",
+            },
+            {
+              menu_item_name: "Ten off",
+              item_type: "discount",
+              quantity: 1,
+              subtotal: -1,
+              options: [],
+            },
+          ]),
+        }),
+      ],
+      total: 1,
+    });
+    render(
+      <GuestBill
+        bill={bill}
+        business={business}
+        tableCode="T1"
+        selectedLanguage="en"
+        onPaymentComplete={jest.fn()}
+      />,
+    );
+    const orders = await screen.findByTestId("guest-bill-kitchen-disclosure");
+    expect(orders).toHaveTextContent("Burger");
+    expect(orders).not.toHaveTextContent("Ten off");
+    expect(orders).not.toHaveTextContent("Not chosen");
+  });
+
   it("shows the backend cancel_reason on cancelled orders", async () => {
     (getGuestOrdersByBillNumber as jest.Mock).mockResolvedValue({
       orders: [
@@ -188,6 +259,69 @@ describe("GuestBill order status timeline (G-6)", () => {
     expect(screen.getByText(/orders.cancelReasonLabel/)).toBeInTheDocument();
   });
 
+  const showBill = () =>
+    render(
+      <GuestBill
+        bill={bill}
+        business={business}
+        tableCode="T1"
+        selectedLanguage="en"
+        onPaymentComplete={jest.fn()}
+        hero={<p data-testid="hero" />}
+      />,
+    );
+  const isBefore = (a: Element, b: Element) =>
+    Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it.each([
+    ["was not accepted", {}, "orders.notAccepted"],
+    [
+      "was taken back after it was accepted",
+      { approved_at: "2026-01-01T00:01:00Z" },
+      "orders.cancelledByRestaurant",
+    ],
+  ])("says at the top that an order %s", async (_case, extra, text) => {
+    (getGuestOrdersByBillNumber as jest.Mock).mockResolvedValue({
+      orders: [makeOrder({ id: 5, status: "cancelled", ...extra })],
+      total: 1,
+    });
+    showBill();
+    expect(isBefore(await screen.findByText(text), screen.getByTestId("hero"))).toBe(
+      true,
+    );
+    expect(screen.queryByText("orders.cancelled")).toBeNull();
+  });
+
+  it("keeps what guests cancelled themselves at the end, and does not blame the staff", async () => {
+    (getGuestOrdersByBillNumber as jest.Mock)
+      .mockResolvedValueOnce({ orders: [makeOrder({ id: 6 })], total: 1 })
+      .mockResolvedValue({
+        orders: [makeOrder({ id: 6, status: "cancelled", cancelled_by_guest: true })],
+        total: 1,
+      });
+    showBill();
+    expect(isBefore(screen.getByTestId("hero"), await screen.findByText("orders.cancelled"))).toBe(
+      true,
+    );
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("does not show an order that only ended with its bill as cancelled", async () => {
+    (getGuestOrdersByBillNumber as jest.Mock)
+      .mockResolvedValueOnce({ orders: [makeOrder({ id: 7 })], total: 1 })
+      .mockResolvedValue({
+        orders: [makeOrder({ id: 7, status: "cancelled", cancel_reason: "bill_closed" })],
+        total: 1,
+      });
+    showBill();
+    await waitFor(() =>
+      expect(screen.queryByTestId("guest-bill-kitchen-disclosure")).toBeNull(),
+    );
+    expect(screen.queryByText(/bill_closed/)).toBeNull();
+    expect(screen.queryByText("bill.cancelledOrders")).toBeNull();
+    expect(toast).not.toHaveBeenCalled();
+  });
+
   it("announces a cancelled line to screen readers without dimming the row", async () => {
     (getGuestOrdersByBillNumber as jest.Mock).mockResolvedValue({
       orders: [makeOrder({ id: 4, status: "cancelled" })],
@@ -205,12 +339,10 @@ describe("GuestBill order status timeline (G-6)", () => {
     );
 
     const name = await screen.findByText(/Burger/);
-    const row = name.closest("li");
+    const row = name.closest("ul")!.closest("li");
     expect(row).toBeTruthy();
     expect(row).not.toHaveClass("opacity-70");
-    expect(row?.querySelector(".sr-only")).toHaveTextContent(
-      /orders\.cancelled/,
-    );
+    expect(row).toHaveTextContent(/orders\.notAccepted/);
   });
 
   it("toasts exactly once when a staff cancellation is first observed", async () => {

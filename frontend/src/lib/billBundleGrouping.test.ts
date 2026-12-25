@@ -5,6 +5,7 @@ import {
   countGuestFacingBillItems,
   isDiscountBillLine,
   isIncludedBundleChild,
+  countBillPortions,
   isOperatorFoodBillLine,
   resolveBundleGroupKey,
 } from "./billBundleGrouping";
@@ -150,4 +151,15 @@ describe("billBundleGrouping", () => {
     expect(isDiscountBillLine(discount)).toBe(true);
     expect(isDiscountBillLine(food)).toBe(false);
   });
+});
+
+it("counts portions, without discounts and the parts of a bundle", () => {
+  expect(
+    countBillPortions([
+      item({ id: "a", name: "Tea", quantity: 4 }),
+      item({ id: "b", name: "Combo", item_type: "bundle" }),
+      item({ id: "c", name: "Fries", item_type: "bundle_item", quantity: 9 }),
+      item({ id: "d", name: "Promo", item_type: "discount" }),
+    ]),
+  ).toBe(5);
 });

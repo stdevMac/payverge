@@ -21,11 +21,23 @@ import {
   ModalBody,
   ModalFooter,
 } from "@nextui-org/react";
-import { Bundle, BundleItemRef, MenuCategory, Offer } from "@/api/business";
+import {
+  Bundle,
+  BundleItemRef,
+  MenuCategory,
+  MenuItemOption,
+  Offer,
+} from "@/api/business";
 import type { Orderability } from "@/api/orders";
+import { getBusinessMenuByCustomUrl } from "@/api/publicBusiness";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
+import { useOriginalMenuTexts } from "@/hooks/useOriginalMenuTexts";
+import { missingRequiredOptions } from "@/lib/requiredOptions";
+import { normalizeStorefrontMenuPayload } from "@/lib/storefront/menuPayload";
 import { CurrencyPrice } from "@/components/common/CurrencyConverter";
 import {
   formatConvertedGuestCurrency,
+  isolateBidi,
   normalizeGuestLocale,
   percentageCharge,
 } from "@/utils/guestCurrencyFormatter";
@@ -94,8 +106,23 @@ import {
 } from "@/lib/guestPromotionAvailability";
 import { guestTextMatchesSearch, normalizeGuestSearch } from "@/lib/guestSearch";
 import { roundDollars } from "@/types/money";
+import {
+  bundleChoicesKey,
+  bundleDishesToChoose,
+  bundleExtras,
+  type BundleChoice,
+  type BundleDish,
+} from "@/lib/bundleChoices";
+import {
+  BundleChoiceError,
+  BundleChoiceFields,
+  BundleChoiceSummary,
+  useBundleChoices,
+} from "@/components/guest/BundleChoices";
 
 interface PublicMenuDisplayProps {
+  /** Language the restaurant wrote the menu in, when the guest reads another. */
+  originalLanguage?: string;
   customUrl: string;
   businessId?: number;
   businessName?: string;
@@ -184,7 +211,9 @@ export const MenuImage = ({
         onLoad={() => markLoaded(src)}
         onError={() => setError(true)}
         classNames={{
-          wrapper: "w-full h-full",
+          // NextUI sets an inline `max-width: fit-content`, which leaves a
+          // square or portrait photo narrower than its frame.
+          wrapper: "w-full h-full !max-w-full",
           img: "w-full h-full object-cover",
         }}
       />
@@ -424,6 +453,7 @@ function CategoryTab({
 }
 
 export default function PublicMenuDisplay({
+  originalLanguage,
   customUrl,
   businessId,
   businessName = "",
@@ -579,7 +609,7 @@ export default function PublicMenuDisplay({
     effectiveDeliveryFee;
 
   const addToCart = useCallback(
-    (item: any, selectedOpts: Set<string>, specialRequests?: string) => {
+    (item: any, selectedOpts: Set<string>, choices?: BundleChoice[]) => {
       if (item.is_available === false) return;
       const optionList = (item.options || [])
         .map((opt: any, idx: number) => {
@@ -591,6 +621,7 @@ export default function PublicMenuDisplay({
       const key = [
         item.menu_item_id || item.id || item.name,
         ...optionList.map((o) => o.name),
+        ...(choices ? [bundleChoicesKey(choices)] : []),
       ].join("|");
 
       setCart((prev) => {
@@ -605,11 +636,13 @@ export default function PublicMenuDisplay({
           menu_item_name: item.name,
           menu_item_id: item.menu_item_id || item.id,
           quantity: 1,
-          unit_price: item.price || 0,
+          unit_price: roundDollars(
+            (item.price || 0) + bundleExtras(choices ?? []),
+          ),
           item_type: item.item_type,
           bundle_id: item.bundle_id,
           options: optionList,
-          special_requests: specialRequests,
+          choices,
         };
         return [...prev, cartItem];
       });
@@ -645,7 +678,13 @@ export default function PublicMenuDisplay({
   const menuItemById = useMemo(() => {
     const lookup = new Map<
       string,
-      { name: string; price: number; orderable: boolean }
+      {
+        name: string;
+        price: number;
+        orderable: boolean;
+        staysInCart: boolean;
+        options?: MenuItemOption[];
+      }
     >();
     categories.forEach((category) => {
       category.items?.forEach((item) => {
@@ -655,6 +694,16 @@ export default function PublicMenuDisplay({
             name: item.name,
             price: item.price || 0,
             orderable: decision ? decision.orderable : item.is_available,
+            // Closed says nothing about the dish: the order is refused with that
+            // reason, and the guest keeps what they chose.
+            staysInCart:
+              item.is_available !== false &&
+              item.inventory_status !== "out_of_stock" &&
+              (!decision ||
+                decision.orderable ||
+                decision.state === "business_closed" ||
+                decision.state === "ordering_disabled"),
+            options: item.options,
           });
         }
       });
@@ -732,7 +781,7 @@ export default function PublicMenuDisplay({
 
   // Revalidate persisted lines after the current menu projection arrives. A
   // refresh must not resurrect an item that inventory has since made
-  // unorderable; bundle parents are valid only while every child is orderable.
+  // unorderable; bundle parents are valid only while every child stays.
   useEffect(() => {
     if (loading || !menuSnapshotAuthoritative) return;
     setCart((previous) => {
@@ -741,21 +790,25 @@ export default function PublicMenuDisplay({
           const bundleId =
             line.bundle_id ?? Number(line.menu_item_id?.replace("bundle:", ""));
           const bundle = bundles.find((candidate) => candidate.id === bundleId);
-          return bundle ? isBundleOrderable(bundle) : false;
+          const refs = bundle?.is_active ? parseBundleItems(bundle) : [];
+          return (
+            refs.length > 0 &&
+            refs.every((ref) => menuItemById.get(ref.menu_item_id)?.staysInCart)
+          );
         }
 
         return line.menu_item_id
-          ? menuItemById.get(line.menu_item_id)?.orderable === true
+          ? menuItemById.get(line.menu_item_id)?.staysInCart === true
           : false;
       });
       return next.length === previous.length ? previous : next;
     });
   }, [
     bundles,
-    isBundleOrderable,
     loading,
     menuItemById,
     menuSnapshotAuthoritative,
+    parseBundleItems,
   ]);
 
   const offerMatchesBundle = useCallback((offer: Offer, bundle: Bundle) => {
@@ -808,7 +861,7 @@ export default function PublicMenuDisplay({
       .map((bundle) => {
         const refs = parseBundleItems(bundle);
         const summary = refs
-          .map((ref) => `${ref.quantity}× ${bundleChildName(ref)}`)
+          .map((ref) => isolateBidi(`${ref.quantity}× ${bundleChildName(ref)}`))
           .join(" • ");
         const promotion_offers = showPromoMerch
           ? sellableOffers.filter((offer) => offerMatchesBundle(offer, bundle))
@@ -934,6 +987,11 @@ export default function PublicMenuDisplay({
   const [selectedOptions, setSelectedOptions] = useState<Set<string>>(
     new Set(),
   );
+  /** Required options still to choose, named after the guest tapped "Add". */
+  const [missingOptions, setMissingOptions] = useState<string[]>([]);
+  /** Dishes of the open bundle, one per unit; empty when it needs no choice. */
+  const [bundleDishes, setBundleDishes] = useState<BundleDish[]>([]);
+  const bundleState = useBundleChoices(bundleDishes);
   const {
     isOpen: isItemModalOpen,
     onOpen: onItemModalOpen,
@@ -942,6 +1000,20 @@ export default function PublicMenuDisplay({
 
   const isCartPanelOpen = isCartOpen && cartItemCount > 0;
   useSuppressCookieBanner(isItemModalOpen || isCartPanelOpen);
+  // Back closes the dish or the cart instead of leaving the menu.
+  useBackToClose(isItemModalOpen, onItemModalClose);
+  useBackToClose(isCartPanelOpen, () => setIsCartOpen(false));
+
+  const originalTexts = useOriginalMenuTexts({
+    active: Boolean(
+      originalLanguage && customUrl && normalizeGuestSearch(debouncedSearch),
+    ),
+    scope: customUrl ?? "",
+    load: async () =>
+      normalizeStorefrontMenuPayload(
+        await getBusinessMenuByCustomUrl(customUrl ?? "", originalLanguage),
+      ),
+  });
 
   // Filter items based on debounced search + selected dietary filters
   const filteredCategories = useMemo(
@@ -955,6 +1027,9 @@ export default function PublicMenuDisplay({
             guestTextMatchesSearch(
               (item as { search_haystack?: string }).search_haystack,
               debouncedSearch,
+            ) ||
+            (originalTexts?.get(item.id ?? "") ?? []).some((text) =>
+              guestTextMatchesSearch(text, debouncedSearch),
             );
           if (!matchesSearch) return false;
           if (selectedDietaryFilters.size === 0) return true;
@@ -982,6 +1057,7 @@ export default function PublicMenuDisplay({
       categoriesWithPromotions,
       debouncedSearch,
       menuItemDietaryTagsById,
+      originalTexts,
       parseBundleItems,
       selectedDietaryFilters,
     ],
@@ -1067,12 +1143,25 @@ export default function PublicMenuDisplay({
   // Handle item click to open modal
   const handleItemClick = (item: any) => {
     setSelectedItem(item);
+    const bundle =
+      item.item_type === "bundle"
+        ? bundles.find(({ id }) => id === item.bundle_id)
+        : undefined;
+    setBundleDishes(
+      bundle
+        ? bundleDishesToChoose(parseBundleItems(bundle), (id) =>
+            menuItemById.get(id),
+          )
+        : [],
+    );
     setSelectedOptions(new Set());
+    setMissingOptions([]);
     onItemModalOpen();
   };
 
   // Toggle option selection
   const toggleOption = (optionId: string) => {
+    setMissingOptions([]);
     setSelectedOptions((prev) => {
       const newSet = new Set(prev);
       if (newSet.has(optionId)) {
@@ -1086,7 +1175,7 @@ export default function PublicMenuDisplay({
 
   // Calculate total price with selected options
   const calculateItemTotalPrice = (item: any) => {
-    let totalPrice = item.price || 0;
+    let totalPrice = (item.price || 0) + bundleState.extras;
 
     if (item.options) {
       item.options.forEach((option: any, index: number) => {
@@ -1142,7 +1231,7 @@ export default function PublicMenuDisplay({
       >
         <div className="max-w-6xl mx-auto px-6">
           {fulfillmentContext ? (
-            <div className="mb-8 sticky top-24" style={zStyle(Z_DROPDOWN)}>
+            <div className="mb-8 md:sticky md:top-24" style={zStyle(Z_DROPDOWN)}>
               <div
                 className={`${radiusClass} border border-gray-200 bg-white px-5 py-4 shadow-sm`}
               >
@@ -1475,9 +1564,10 @@ export default function PublicMenuDisplay({
                               {refs.length > 0 && (
                                 <p className="text-[11px] text-gray-500 mt-1 truncate">
                                   {refs
-                                    .map(
-                                      (ref) =>
+                                    .map((ref) =>
+                                      isolateBidi(
                                         `${ref.quantity}× ${bundleChildName(ref)}`,
+                                      ),
                                     )
                                     .join(" · ")}
                                 </p>
@@ -1804,7 +1894,8 @@ export default function PublicMenuDisplay({
           size="2xl"
           classNames={{
             wrapper: "items-end md:items-center",
-            base: "m-0 max-h-[85vh] w-full rounded-b-none rounded-t-3xl bg-white text-gray-950 md:m-4 md:w-[90%] md:rounded-3xl",
+            // As in the cart: with large text on a small phone all of it scrolls.
+            base: "m-0 max-h-[85vh] w-full overflow-y-auto rounded-b-none rounded-t-3xl bg-white text-gray-950 md:m-4 md:w-[90%] md:rounded-3xl",
             backdrop: "bg-black/60 backdrop-blur-md",
           }}
         >
@@ -1826,7 +1917,7 @@ export default function PublicMenuDisplay({
                   </h2>
                   <button
                     onClick={closeDialog}
-                    className="w-8 h-8 rounded-full bg-white border border-gray-300 text-gray-900 flex items-center justify-center hover:bg-gray-100 transition-colors"
+                    className="w-11 h-11 rounded-full bg-white border border-gray-300 text-gray-900 flex items-center justify-center hover:bg-gray-100 transition-colors"
                     aria-label={t("menu.dismissItemDetails")}
                   >
                     <X className="w-4 h-4 text-gray-900" />
@@ -1834,16 +1925,19 @@ export default function PublicMenuDisplay({
                 </ModalHeader>
 
                 {/* Scrollable Content */}
-                <ModalBody className="px-6 py-4" tabIndex={0}>
+                <ModalBody className="min-h-32 px-6 py-4" tabIndex={0}>
                   {selectedItem && (
                     <div className="space-y-6">
-                      {/* Item Image with Carousel */}
-                      <MenuCarousel
-                        key={selectedItem.id}
-                        images={selectedItem.images || []}
-                        alt={selectedItem.name}
-                        className="aspect-square rounded-xl bg-gray-100"
-                      />
+                      {/* Item photos: none without one, and low on a phone, so
+                          that the choices below are in sight. */}
+                      {(selectedItem.images?.length ?? 0) > 0 && (
+                        <MenuCarousel
+                          key={selectedItem.id}
+                          images={selectedItem.images ?? []}
+                          alt={selectedItem.name}
+                          className="h-56 rounded-xl bg-gray-100 md:aspect-square md:h-auto"
+                        />
+                      )}
 
                       {/* Price */}
                       <div className="flex items-center justify-between">
@@ -1897,6 +1991,7 @@ export default function PublicMenuDisplay({
                                     <button
                                       key={index}
                                       type="button"
+                                      aria-pressed={isSelected}
                                       onClick={() => toggleOption(optionId)}
                                       className={`p-4 rounded-lg border cursor-pointer transition-colors w-full text-left ${
                                         isSelected
@@ -1945,10 +2040,15 @@ export default function PublicMenuDisplay({
                                           <span className="font-medium text-gray-900">
                                             {option.name}
                                           </span>
+                                          {option.is_required && (
+                                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
+                                              {t("menu.required")}
+                                            </span>
+                                          )}
                                         </div>
-                                        {option.price_change !== 0 && (
-                                          <span className="text-sm font-semibold text-gray-700">
-                                            +
+                                        {(option.price_change ?? 0) !== 0 && (
+                                          <span className="whitespace-nowrap text-sm font-semibold text-gray-700">
+                                            {option.price_change > 0 ? "+" : ""}
                                             <CurrencyPrice
                                               amount={option.price_change}
                                               fromCurrency={
@@ -1968,6 +2068,17 @@ export default function PublicMenuDisplay({
                               )}
                             </div>
                           </div>
+                        )}
+
+                      {bundleDishes.length > 0 &&
+                        fulfillmentContext &&
+                        orderingOpen &&
+                        selectedItem.is_available && (
+                          <BundleChoiceFields
+                            dishes={bundleDishes}
+                            state={bundleState}
+                            formatPrice={fmtCurrency}
+                          />
                         )}
 
                       {/* Allergens */}
@@ -2071,6 +2182,17 @@ export default function PublicMenuDisplay({
 
                 {/* Footer */}
                 <ModalFooter className="block px-6 py-4 border-t border-gray-100 bg-white space-y-2">
+                  <BundleChoiceError missing={bundleState.missing} />
+                  {missingOptions.length > 0 && (
+                    <p
+                      role="alert"
+                      className="text-sm font-medium text-rose-700"
+                    >
+                      {t("menu.chooseRequired", {
+                        options: missingOptions.join(", "),
+                      })}
+                    </p>
+                  )}
                   {!orderingOpen ? (
                     <Button
                       color="default"
@@ -2088,7 +2210,25 @@ export default function PublicMenuDisplay({
                       className="w-full"
                       data-testid="add-to-cart-btn"
                       onPress={() => {
-                        addToCart(selectedItem, selectedOptions);
+                        const missing = missingRequiredOptions(
+                          selectedItem.options,
+                          (_option, index) =>
+                            selectedOptions.has(
+                              `${selectedItem.name}-option-${index}`,
+                            ),
+                        );
+                        if (missing.length > 0) {
+                          setMissingOptions(missing);
+                          return;
+                        }
+                        if (!bundleState.check()) return;
+                        addToCart(
+                          selectedItem,
+                          selectedOptions,
+                          bundleDishes.length > 0
+                            ? bundleState.choices
+                            : undefined,
+                        );
                         closeDialog();
                       }}
                     >
@@ -2181,7 +2321,7 @@ export default function PublicMenuDisplay({
                       </div>
                       <button
                         onClick={closeCart}
-                        className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center hover:bg-gray-200 transition-colors"
+                        className="w-11 h-11 rounded-full bg-gray-100 flex items-center justify-center hover:bg-gray-200 transition-colors"
                         aria-label={t("menu.close")}
                       >
                         <X className="w-4 h-4 text-gray-600" />
@@ -2197,12 +2337,13 @@ export default function PublicMenuDisplay({
                         return (
                           <div
                             key={item.key}
-                            className="flex items-start gap-3 rounded-xl border border-gray-100 bg-gray-50 p-3"
+                            className="flex flex-wrap items-start justify-end gap-x-3 gap-y-1 rounded-xl border border-gray-100 bg-gray-50 p-3"
                           >
-                            <div className="flex-1 min-w-0">
-                              <p className="font-medium text-gray-900 text-sm truncate">
+                            <div className="min-w-0 flex-1 basis-32">
+                              <p className="break-words text-sm font-medium text-gray-900">
                                 {item.menu_item_name}
                               </p>
+                              <BundleChoiceSummary choices={item.choices} />
                               {item.options.length > 0 && (
                                 <p className="text-xs text-gray-500 mt-0.5">
                                   {item.options.map((o) => o.name).join(", ")}
@@ -2218,7 +2359,7 @@ export default function PublicMenuDisplay({
                             <div className="flex items-center gap-1 shrink-0">
                               <button
                                 onClick={() => updateCartQuantity(item.key, -1)}
-                                className="w-7 h-7 rounded-full border border-gray-200 flex items-center justify-center hover:bg-gray-100 transition-colors"
+                                className="w-11 h-11 rounded-full border border-gray-200 flex items-center justify-center hover:bg-gray-100 transition-colors"
                                 aria-label={
                                   t("publicMenu.decreaseQuantity") ||
                                   "Decrease quantity"
@@ -2231,7 +2372,7 @@ export default function PublicMenuDisplay({
                               </span>
                               <button
                                 onClick={() => updateCartQuantity(item.key, 1)}
-                                className="w-7 h-7 rounded-full border border-gray-200 flex items-center justify-center hover:bg-gray-100 transition-colors"
+                                className="w-11 h-11 rounded-full border border-gray-200 flex items-center justify-center hover:bg-gray-100 transition-colors"
                                 aria-label={
                                   t("publicMenu.increaseQuantity") ||
                                   "Increase quantity"
@@ -2241,7 +2382,7 @@ export default function PublicMenuDisplay({
                               </button>
                               <button
                                 onClick={() => removeFromCart(item.key)}
-                                className="w-7 h-7 ml-1 rounded-full flex items-center justify-center hover:bg-red-50 transition-colors"
+                                className="w-11 h-11 ml-1 rounded-full flex items-center justify-center hover:bg-red-50 transition-colors"
                                 aria-label={
                                   t("publicMenu.removeItem") || "Remove item"
                                 }

@@ -8,6 +8,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { Loader2, Send } from "lucide-react";
 
 export interface AssistantComposerLabels {
   textarea: string;
@@ -329,10 +330,14 @@ export function AssistantComposer({
       <button
         type="submit"
         aria-label={isBusy ? labels.busy : labels.send}
-        className="min-h-11 shrink-0 rounded-xl bg-brand px-4 py-2 font-semibold text-white transition hover:bg-brand-dark focus:outline-none focus:ring-2 focus:ring-brand/30 focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-warm-300 disabled:text-ink-600"
+        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand text-white transition hover:bg-brand-dark focus:outline-none focus:ring-2 focus:ring-brand/30 focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-warm-300 disabled:text-ink-600"
         disabled={disabled || isBusy || trimmedDraft.length === 0}
       >
-        {isBusy ? labels.busy : labels.send}
+        {isBusy ? (
+          <Loader2 className="h-5 w-5 motion-safe:animate-spin" aria-hidden />
+        ) : (
+          <Send className="h-5 w-5 rtl:-scale-x-100" aria-hidden />
+        )}
       </button>
     </form>
   );

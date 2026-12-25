@@ -81,6 +81,21 @@ describe("MercadoPagoPointCharge", () => {
       .mockResolvedValue({ order_id: "ORD_1", status: "pending" });
   });
 
+  it("asks what 12.500 means instead of charging twelve pesos", async () => {
+    render(charge(client(), 50000));
+    fireEvent.click(await screen.findByTestId("mp-point-charge-open"));
+    const amount = await screen.findByTestId("mp-point-amount");
+    fireEvent.change(amount, { target: { value: "12.500" } });
+    const confirm = screen.getByTestId("mp-point-confirm");
+    fireEvent.click(confirm);
+    expect(mockCharge).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /did you mean/i }));
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.click(confirm);
+    await waitFor(() => expect(mockCharge).toHaveBeenCalled());
+    expect(JSON.stringify(mockCharge.mock.calls[0])).toContain("12500");
+  });
+
   it("keeps tracking the terminal charge when the balance changes", async () => {
     const queryClient = client();
     const view = await startCharge(queryClient);

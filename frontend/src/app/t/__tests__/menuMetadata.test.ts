@@ -5,11 +5,13 @@ jest.mock("next/headers", () => ({
 }));
 
 import { generateMetadata } from "../[tableCode]/menu/layout";
+import { forgetFoundGuestTables } from "@/lib/guest/lookupGuestTable";
 
 const originalFetch = global.fetch;
 const originalPublicApi = process.env.API_URL;
 
 beforeEach(() => {
+  forgetFoundGuestTables();
   process.env.API_URL = "http://api.test/api/v1";
 });
 

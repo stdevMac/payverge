@@ -7,7 +7,7 @@
  *
  * This module has no React and no Node imports: the client hook
  * (src/hooks/useInstance.ts), the server fetcher (./serverInstance.ts) and
- * middleware all share it.
+ * proxy.ts all share it.
  */
 
 type InstanceRegistrationMode = "invite" | "open" | "closed";

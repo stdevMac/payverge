@@ -8,6 +8,7 @@ import {
   type OrderDraft,
   type OrderQuote,
 } from "@/api/orders";
+import { parseRetryAfterSeconds } from "@/api/bills";
 import { guestOrderErrorInfo } from "@/lib/guestOrderErrors";
 
 type OrderQuoteTarget =
@@ -112,6 +113,36 @@ export function useOrderQuote(options: UseOrderQuoteOptions) {
     requestKey,
     tableCode,
   ]);
+
+  // Nobody has to ask again after a lost connection came back.
+  const isConnectionLost =
+    errorResult !== null && guestOrderErrorInfo(errorResult.error).isNetwork;
+  useEffect(() => {
+    if (!isConnectionLost) return;
+    window.addEventListener("online", refresh);
+    return () => window.removeEventListener("online", refresh);
+  }, [isConnectionLost, refresh]);
+
+  // A full restaurant shares one address, so a phone can be told to wait. Ask
+  // once more by itself when the server says it may; after that the guest asks.
+  const retriedKey = useRef<string | null>(null);
+  const busyError =
+    errorResult?.key === requestKey &&
+    guestOrderErrorInfo(errorResult.error).status === 429
+      ? errorResult.error
+      : null;
+  useEffect(() => {
+    if (busyError === null || retriedKey.current === requestKey) return;
+    const seconds = Math.min(
+      Math.max(parseRetryAfterSeconds(busyError), 1),
+      60,
+    );
+    const timer = window.setTimeout(() => {
+      retriedKey.current = requestKey;
+      refresh();
+    }, seconds * 1000);
+    return () => window.clearTimeout(timer);
+  }, [busyError, refresh, requestKey]);
 
   const quote = quoteResult?.key === requestKey ? quoteResult.quote : null;
   const requestError =

@@ -4,7 +4,7 @@
  *
  * The public chrome must keep the locale control and primary auth CTAs on
  * one unclipped line. Center nav moves into the drawer until `xl` so
- * "Español (Argentina)" / "Acceso Personal" / "Iniciar sesión" cannot blow
+ * "Español (Argentina)" / "Acceso del personal" / "Iniciar sesión" cannot blow
  * the 1024px rail.
  */
 import React from "react";
@@ -120,7 +120,7 @@ describe("TopMenu es-AR header layout (#668)", () => {
     expect(signIn.className).toBe(HEADER_SIGN_IN_CLASS);
     expect(signIn.className).toMatch(/whitespace-nowrap/);
     expect(signIn.className).toMatch(/shrink-0/);
-    const staff = screen.getByRole("link", { name: "Acceso Personal" });
+    const staff = screen.getByRole("link", { name: "Acceso del personal" });
     expect(staff.className).toBe(HEADER_STAFF_LINK_CLASS);
     expect(staff.className).toMatch(/whitespace-nowrap/);
     expect(screen.queryByRole("button", { name: /iniciar sesión/i })).toBeNull();

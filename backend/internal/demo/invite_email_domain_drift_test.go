@@ -36,6 +36,11 @@ func TestEnsureForAdmin_InvitationSurvivesEmailDomainDrift(t *testing.T) {
 	require.NoError(t, db.Model(&database.StaffInvitation{}).Count(&beforeCount).Error)
 	require.Positive(t, beforeCount, "first ensure should create at least one pending invitation")
 
+	// The Team page says that invite links work for 7 days.
+	var invite database.StaffInvitation
+	require.NoError(t, db.First(&invite).Error)
+	require.Equal(t, 7*24*time.Hour, invite.ExpiresAt.Sub(fixedNow()))
+
 	// Second run with the SAME seed version (ensure path, no wipe) but a DIFFERENT
 	// email domain AND a LATER clock — this is the real production scenario: a
 	// service restart re-runs EnsureAllAdmins at a later wall-clock. Both vectors

@@ -369,12 +369,17 @@ func buildTranslatedMenuResponse(
 // guest-menu representation. Keeping the lookup shared makes the body and its
 // ETag observe the same rows, while avoiding three independent translation
 // queries plus a separate revision query on the hot public/table paths.
+//
+// Texts without a translation in the guest's language are shown in English when
+// that is stored, otherwise as the venue wrote them. English costs a second,
+// narrow read, and only for the texts that are missing.
 func translateGuestMenuForLanguage(
 	businessID uint,
 	categories []database.MenuCategory,
 	offers []database.Offer,
 	bundles []database.Bundle,
 	languageCode string,
+	defaultLanguage string,
 ) (translatedCategories []database.MenuCategory, translatedOffers []database.Offer, translatedBundles []database.Bundle, missingMenu bool, missingPromotions bool, revision string, err error) {
 	lookup := newTranslationLookup(
 		database.GetDBWrapper(),
@@ -385,8 +390,37 @@ func translateGuestMenuForLanguage(
 	if lookup.err != nil {
 		return nil, nil, nil, false, false, "", lookup.err
 	}
+	lookup.recordMisses = englishHelpsGuest(languageCode, defaultLanguage)
 	translatedCategories, missingMenu = applyTranslationsToMenuWithLookup(lookup, categories)
 	translatedOffers, missingOffers := applyTranslationsToOffersWithLookup(offers, languageCode, lookup)
 	translatedBundles, missingBundles := applyTranslationsToBundlesWithLookup(bundles, languageCode, lookup)
-	return translatedCategories, translatedOffers, translatedBundles, missingMenu, missingOffers || missingBundles, lookup.revision, nil
+	missingPromotions = missingOffers || missingBundles
+	revision = lookup.revision
+	if len(lookup.missed.entitiesByKey) > 0 {
+		english := newTranslationLookup(database.GetDBWrapper(), businessID, "en", lookup.missed)
+		if english.err != nil {
+			return nil, nil, nil, false, false, "", english.err
+		}
+		if english.revision != "" {
+			// The missing flags of the first pass stand: English is a stand-in.
+			lookup.recordMisses, lookup.english = false, english
+			translatedCategories, _ = applyTranslationsToMenuWithLookup(lookup, categories)
+			translatedOffers, _ = applyTranslationsToOffersWithLookup(offers, languageCode, lookup)
+			translatedBundles, _ = applyTranslationsToBundlesWithLookup(bundles, languageCode, lookup)
+			revision += "+" + english.revision
+		}
+	}
+	return translatedCategories, translatedOffers, translatedBundles, missingMenu, missingPromotions, revision, nil
+}
+
+// englishHelpsGuest reports whether English is a better stand-in than the text
+// the venue wrote: not when that text is English itself, and not when it is in
+// another variant of the guest's own language (es-AR and es).
+func englishHelpsGuest(languageCode, defaultLanguage string) bool {
+	base := func(code string) string {
+		language, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(code)), "-")
+		return language
+	}
+	guest, venue := base(languageCode), base(defaultLanguage)
+	return guest != "en" && venue != "" && venue != "en" && guest != venue
 }

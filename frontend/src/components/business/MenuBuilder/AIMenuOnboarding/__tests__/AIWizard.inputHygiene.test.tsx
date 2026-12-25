@@ -17,7 +17,6 @@ jest.mock("@/api/business", () => ({
   sendWizardMessage: jest.fn(),
   generateMenuFromWizard: jest.fn(),
 }));
-jest.mock("@/utils/apiError", () => ({ errMessage: (e: any) => String(e) }));
 jest.mock("framer-motion", () => {
   const R = require("react");
   const M = R.forwardRef(({ children, ...p }: any, ref: any) => {
@@ -72,4 +71,26 @@ describe("AIWizard input hygiene", () => {
     fireEvent.change(input, { target: { value: "x".repeat(120) } });
     await waitFor(() => expect(screen.queryByText("120/500")).not.toBeInTheDocument());
   });
+});
+
+it("announces replies and the wait for one", async () => {
+  const { sendWizardMessage } = jest.requireMock("@/api/business");
+  sendWizardMessage.mockReturnValue(new Promise(() => {}));
+  const input = await openChat();
+  expect(screen.getByRole("log")).toHaveTextContent("Hi! Tell me about your restaurant.");
+  fireEvent.change(input, { target: { value: "Tacos" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(await screen.findByRole("status")).toHaveTextContent("aiMenuOnboarding.wizard.writing");
+  // The moving dots stop for people who asked for less motion.
+  expect(document.querySelectorAll(".motion-safe\\:animate-bounce")).toHaveLength(3);
+});
+
+it("says so when the conversation could not start", async () => {
+  const { startWizardSession } = jest.requireMock("@/api/business");
+  startWizardSession.mockRejectedValueOnce("down");
+  render(<AIWizard {...baseProps} />);
+  fireEvent.click(screen.getByText("aiMenuOnboarding.wizard.startConversation"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "aiMenuOnboarding.wizard.errors.startSession",
+  );
 });

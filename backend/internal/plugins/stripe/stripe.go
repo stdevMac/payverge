@@ -400,7 +400,7 @@ func (sp *StripePlugin) RefundPayment(businessID uint, paymentID string, amount 
 				return err
 			}
 		}
-		refundRequest["amount"] = money.MinorUnits(amount, currency)
+		refundRequest["amount"] = stripeMinorUnits(amount, currency)
 	}
 
 	// Deterministic idempotency key on the (payment intent, amount) tuple so a
@@ -508,7 +508,7 @@ func (sp *StripePlugin) ReconcilePayment(businessID uint, billID uint, trackerID
 	if err != nil || response == nil || !response.Success || refundedMinor <= 0 {
 		return response, err
 	}
-	refunded := money.FromMinorUnits(int64(refundedMinor), response.Currency)
+	refunded := fromStripeMinorUnits(int64(refundedMinor), response.Currency)
 	response.RefundedCumulativeCents = &refunded
 	if refunded >= response.Amount {
 		response.Status = "refunded"
@@ -634,7 +634,7 @@ func (s *StripePlugin) CreateBillPayment(businessID uint, billID uint, amount in
 					// Stripe expects the currency's smallest unit. That is NOT
 					// the stored ×100 "cents" for zero/three-decimal currencies
 					// (e.g. ¥1000 is 1000, not 100000), so convert.
-					"unit_amount": money.MinorUnits(amount, currency),
+					"unit_amount": stripeMinorUnits(amount, currency),
 				},
 				"quantity": 1,
 			},
@@ -1210,7 +1210,7 @@ func (s *StripePlugin) handleCheckoutCompleted(businessID uint, webhookData map[
 		// settlement's breakdown check matches. The tip/bill_amount_cents in
 		// metadata below are OUR values (written in cents, echoed verbatim by
 		// Stripe) and must NOT be re-converted.
-		Amount:        money.FromMinorUnits(int64(amountTotal), currency),
+		Amount:        fromStripeMinorUnits(int64(amountTotal), currency),
 		Currency:      strings.ToUpper(currency),
 		TransactionID: settlementID,
 		Metadata:      responseMetadata,
@@ -1311,7 +1311,7 @@ func (s *StripePlugin) handleChargeLifecycle(webhookData map[string]interface{},
 		PaymentID:     paymentIntentID,
 		BillID:        billID,
 		Status:        status,
-		Amount:        money.FromMinorUnits(int64(providerAmount), currency),
+		Amount:        fromStripeMinorUnits(int64(providerAmount), currency),
 		Currency:      strings.ToUpper(currency),
 		TransactionID: strings.TrimSpace(fmt.Sprint(object["id"])),
 		Success:       true,
@@ -1324,12 +1324,12 @@ func (s *StripePlugin) handleChargeLifecycle(webhookData map[string]interface{},
 	switch status {
 	case "refunded":
 		if refunded, ok := object["amount_refunded"].(float64); ok && refunded > 0 {
-			cumulative := money.FromMinorUnits(int64(refunded), currency)
+			cumulative := fromStripeMinorUnits(int64(refunded), currency)
 			response.RefundedCumulativeCents = &cumulative
 		}
 	case "reversed":
 		if disputed, ok := object["amount"].(float64); ok && disputed > 0 {
-			withdrawn := money.FromMinorUnits(int64(disputed), currency)
+			withdrawn := fromStripeMinorUnits(int64(disputed), currency)
 			response.DisputedCents = &withdrawn
 		}
 	case "dispute_reinstated":
@@ -1368,3 +1368,32 @@ func (s *StripePlugin) handleDisputeClosed(webhookData map[string]interface{}) (
 
 // Ensure StripePlugin implements PaymentPlugin interface
 var _ plugins.PaymentPlugin = (*StripePlugin)(nil)
+
+// Stripe takes ISK and UGX, which have no minor unit, as two-decimal amounts
+// that end in 00 (https://docs.stripe.com/currencies#special-cases): 5,000 ISK
+// is sent as 500000. The shared table in internal/money is right for the other
+// providers, so the exception lives here.
+func stripeSendsAsTwoDecimals(currency string) bool {
+	switch strings.ToUpper(strings.TrimSpace(currency)) {
+	case "ISK", "UGX":
+		return true
+	}
+	return false
+}
+
+// stripeMinorUnits converts stored cents to the amount Stripe expects.
+func stripeMinorUnits(cents int64, currency string) int64 {
+	units := money.MinorUnits(cents, currency)
+	if stripeSendsAsTwoDecimals(currency) {
+		return units * 100 // whole units only
+	}
+	return units
+}
+
+// fromStripeMinorUnits converts an amount from Stripe back to stored cents.
+func fromStripeMinorUnits(amount int64, currency string) int64 {
+	if stripeSendsAsTwoDecimals(currency) {
+		return amount
+	}
+	return money.FromMinorUnits(amount, currency)
+}

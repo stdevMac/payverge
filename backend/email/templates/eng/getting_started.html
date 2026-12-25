@@ -1,7 +1,7 @@
-{{ define "subject" }}Getting started on Payverge{{ end }}
+{{ define "subject" }}{{ if .missing_steps }}Getting started on Payverge{{ else }}Your restaurant is ready. Try a test order{{ end }}{{ end }}
 {{ define "content" }}
 <h1 style="margin:0 0 14px 0; font-size:20px; line-height:1.3; color:#1c1917;">
-    Getting started on Payverge
+    {{ if .missing_steps }}Getting started on Payverge{{ else }}Your restaurant is ready. Try a test order{{ end }}
 </h1>
 
 <p style="margin:0 0 16px 0;">
@@ -9,34 +9,42 @@
 </p>
 
 <p style="margin:0 0 18px 0;">
-    If you haven’t already, here are a few simple steps to help you get set up on Payverge.
+    {{ if .missing_steps }}Here is what is left before you can take orders. It takes a few minutes, and you can change anything later.{{ else }}Your menu and tables are ready. Two things to do next:{{ end }}
 </p>
 
 <ol style="margin:0 0 22px 18px; padding:0;">
+    {{ range .missing_steps }}{{ if eq .step "menu" }}
     <li style="margin:0 0 12px 0;">
-        <strong>Add your menu</strong><br />
-        Create your menu items, prices, and categories. You can add as many items as you need.
+        <strong><a href="{{ .url }}" style="color:#1a6b6a;">Add your menu</a></strong><br />
+        Your sections, dishes and prices.
     </li>
-
+    {{ else if eq .step "tables" }}
     <li style="margin:0 0 12px 0;">
-        <strong>Create your tables</strong><br />
-        Each table gets a QR code that guests can scan to view your menu.
+        <strong><a href="{{ .url }}" style="color:#1a6b6a;">Set up your tables</a></strong><br />
+        Each table gets a QR code that guests scan to see your menu and order.
     </li>
-
+    {{ else }}
     <li style="margin:0 0 12px 0;">
-        <strong>Review your settings</strong><br />
-        Check taxes, service fees, and basic business details so everything is ready.
+        <strong><a href="{{ .url }}" style="color:#1a6b6a;">Complete your restaurant's details</a></strong><br />
+        Its name and currency, so guests see the right prices.
     </li>
+    {{ end }}{{ else }}
+    <li style="margin:0 0 12px 0;">
+        <strong>Place a test order</strong><br />
+        Scan a table code with your phone, order a coffee, then approve it in Kitchen.
+    </li>
+    <li style="margin:0 0 12px 0;">
+        {{ if $.cards_offered }}<strong>Choose how to get paid</strong><br />
+        You can take cash today. Add cards when you're ready.{{ else }}<strong>Take the payment</strong><br />
+        Take cash at the table and record it on the bill.{{ end }}
+    </li>
+    {{ end }}
 </ol>
-
-<p style="margin:0 0 18px 0;">
-    You can complete all of this in just a few minutes, and update things anytime.
-</p>
 
 <div style="text-align:center; margin:28px 0;">
     <a href="{{ .dashboard_url }}"
         style="display:inline-block; padding:12px 18px; background:#1a6b6a; color:#ffffff; text-decoration:none; border-radius:6px; font-weight:600;">
-        Continue setup
+        {{ if .missing_steps }}Continue setup{{ else }}Open your dashboard{{ end }}
     </a>
 </div>
 

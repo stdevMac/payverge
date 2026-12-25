@@ -9,6 +9,9 @@
     "disclaimer": "Podés desactivar esta función en cualquier momento desde la configuración",
     "ordersManagement": {
       "description": "Creá, aprobá y rastreá pedidos de clientes en tiempo real"
+    },
+    "kitchenWorkflow": {
+      "description": "Gestioná la preparación, cocción y finalización de pedidos"
     }
   }
 }

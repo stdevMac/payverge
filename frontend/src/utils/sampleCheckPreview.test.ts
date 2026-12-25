@@ -47,8 +47,19 @@ describe("previewSampleCheck (#266)", () => {
     expect(preview.serviceInclusive).toBe(true);
   });
 
-  it("formats sample money with two decimals", () => {
-    expect(formatSampleCheckMoney(115)).toBe("$115.00");
-    expect(formatSampleCheckMoney(8.8)).toBe("$8.80");
+  it.each([
+    [115, "USD", "en", "$115.00"],
+    [8.8, "USD", "en", "$8.80"],
+    [115, "EUR", "en", "€115.00"],
+    [115, "JPY", "en", "¥115"],
+  ])("formats %p %s for %s as %s", (amount, currency, locale, expected) => {
+    expect(formatSampleCheckMoney(amount, currency, locale)).toBe(expected);
+  });
+
+  it("follows the operator language", () => {
+    // Intl puts a non-breaking space before the symbol.
+    expect(
+      formatSampleCheckMoney(115, "EUR", "es").replace(/\s/g, " "),
+    ).toBe("115,00 €");
   });
 });

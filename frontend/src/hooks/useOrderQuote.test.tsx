@@ -235,4 +235,74 @@ describe("useOrderQuote", () => {
     expect(result.current.error).toBe(error);
     expect(result.current.isValid).toBe(false);
   });
+
+  it("asks again by itself when a lost connection comes back", async () => {
+    (quoteGuestOrder as jest.Mock)
+      .mockRejectedValueOnce(
+        Object.assign(new Error("Network Error"), {
+          isAxiosError: true,
+          code: "ERR_NETWORK",
+        }),
+      )
+      .mockResolvedValue({ subtotal: 1, discount: 0, total: 1, lines: [] });
+    const { result } = renderHook(() =>
+      useOrderQuote({
+        tableCode: "T1",
+        immediate: true,
+        draft: {
+          items: [{ menu_item_name: "Tea", quantity: 1, price: asDollars(1) }],
+        },
+      }),
+    );
+    act(() => jest.advanceTimersByTime(0));
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    act(() => jest.advanceTimersByTime(0));
+    await waitFor(() => expect(result.current.isValid).toBe(true));
+    expect(quoteGuestOrder).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks once more by itself after a busy answer, when the server says it may", async () => {
+    const busy = {
+      isAxiosError: true,
+      response: { status: 429, data: { retry_after_seconds: 7 }, headers: {} },
+    };
+    const quote = quoteGuestOrder as jest.Mock;
+    quote.mockRejectedValue(busy);
+    const pass = (ms: number) =>
+      act(async () => {
+        await jest.advanceTimersByTimeAsync(ms);
+      });
+    const { result, rerender, unmount } = renderHook(
+      ({ quantity }) =>
+        useOrderQuote({
+          tableCode: "T1",
+          immediate: true,
+          draft: {
+            items: [{ menu_item_name: "Tea", quantity, price: asDollars(1) }],
+          },
+        }),
+      { initialProps: { quantity: 1 } },
+    );
+    await pass(0);
+    expect(result.current.error).toBe(busy);
+    await pass(6_900);
+    expect(quote).toHaveBeenCalledTimes(1);
+    await pass(200);
+    await pass(0);
+    expect(quote).toHaveBeenCalledTimes(2);
+    // Still busy: no loop, the guest asks again.
+    await pass(120_000);
+    expect(quote).toHaveBeenCalledTimes(2);
+
+    // Another cart gets its own single retry, and leaving the page stops it.
+    rerender({ quantity: 2 });
+    await pass(0);
+    expect(quote).toHaveBeenCalledTimes(3);
+    unmount();
+    await pass(60_000);
+    expect(quote).toHaveBeenCalledTimes(3);
+  });
 });

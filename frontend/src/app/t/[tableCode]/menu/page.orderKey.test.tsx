@@ -62,10 +62,6 @@ jest.mock("@/components/menu/CategoryTabs", () => ({
   __esModule: true,
   default: () => null,
 }));
-jest.mock("./_components/OrderSuccessModal", () => ({
-  __esModule: true,
-  default: () => null,
-}));
 jest.mock("./_components/CartModal", () => ({
   __esModule: true,
   default: ({
@@ -110,7 +106,7 @@ jest.mock("../../../../api/bills", () => ({
   setBillFiscalCustomerByNumber: jest.fn(),
 }));
 jest.mock("../../../../api/orders", () => ({ createGuestOrder: jest.fn() }));
-jest.mock("@/hooks/useGuestBillSync", () => ({ useGuestBillSync: jest.fn() }));
+jest.mock("@/hooks/useGuestBillSync", () => ({ useGuestBillSync: () => ({ connected: false }) }));
 jest.mock("@/hooks/useOrderQuote", () => ({
   useOrderQuote: () => ({
     quote: null,

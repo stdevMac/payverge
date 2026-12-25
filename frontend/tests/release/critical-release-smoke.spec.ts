@@ -759,13 +759,15 @@ test.describe("Critical release smoke", () => {
       // Owner session should land on dashboard or a business console route —
       // never bounce to the public login funnel.
       await expect(page).not.toHaveURL(/\/login(\?|$)/, { timeout: 30_000 });
-      const dashUrl = page.url();
-      expect(
-        /dashboard|business|onboarding|home/i.test(dashUrl),
-        `expected operator surface, got ${dashUrl}`,
-      ).toBeTruthy();
-
       observers.assertClean();
+      // The sign-in form lives on /dashboard too, so the address is no proof.
+      // The owner's only venue opens by itself, which needs the session.
+      await expect(page).toHaveURL(/\/business\/[^/]+\/dashboard/, {
+        timeout: 30_000,
+      });
+      await expect(page.getByTestId("dashboard-shell")).toBeVisible({
+        timeout: 30_000,
+      });
     } finally {
       // ── Cleanup: delete isolated business (best-effort cascade) ────────
       if (businessNumericId && token) {

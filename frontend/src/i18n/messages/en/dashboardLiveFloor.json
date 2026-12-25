@@ -4,7 +4,7 @@
   "chipLate": "late",
   "chipNoShow": "no-show",
   "since": "Since {time}",
-  "minLate": "{minutes} min late",
+  "lateBy": "{duration} late",
   "footerScheduled": "{count} scheduled",
   "footerDone": "{count} done",
   "unknownStaff": "Team member"

@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { fiscalApi } from "@/api/fiscal";
+import { saveBlob } from "@/lib/saveBlob";
 
 type PdfReceipt = { id: number; receipt_number?: string | null };
 
@@ -10,17 +11,6 @@ type PdfReceipt = { id: number; receipt_number?: string | null };
 const PRINT_FRAME_TTL_MS = 60_000;
 /** A browser that cannot show the PDF never fires the frame's load event. */
 const PRINT_LOAD_TIMEOUT_MS = 15_000;
-
-function saveBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
-}
 
 /**
  * Prints from a hidden same-origin frame. The PDF viewer is only ready once the

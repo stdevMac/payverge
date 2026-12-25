@@ -1,3 +1,5 @@
+import { saveBlob } from "@/lib/saveBlob";
+
 /** Characters that spreadsheets (Excel/Sheets) interpret as formula prefixes. */
 const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
 
@@ -26,13 +28,5 @@ export function rowsToCsv<Row extends Record<string, unknown>>(
 
 export function downloadCsv(filename: string, csv: string): void {
   if (typeof window === "undefined") return;
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  saveBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), filename);
 }

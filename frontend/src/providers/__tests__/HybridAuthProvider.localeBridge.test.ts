@@ -35,7 +35,7 @@ describe("HybridAuthProvider — operator locale bridge (OP-2/LOCALE-6)", () => 
     );
     expect(SOURCE).toContain("resolveBackendLocaleSeed");
     // Bridge reads the existing explicit `locale` pick to avoid clobbering it.
-    expect(SOURCE).toMatch(/localStorage\.getItem\(\s*["']locale["']\s*\)/);
+    expect(SOURCE).toMatch(/safeLocalStorage\.getItem\(\s*["']locale["']\s*\)/);
     // And applies the resolved seed through setLocale.
     expect(SOURCE).toMatch(/setLocale\(seedLocale\)/);
   });

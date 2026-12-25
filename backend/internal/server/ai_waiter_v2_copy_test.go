@@ -54,9 +54,11 @@ func TestWaiterFinalizerCopyCoversEveryGuestLocale(t *testing.T) {
 }
 
 func TestWaiterFinalizerCopyFallsBackDeterministically(t *testing.T) {
-	assert.Equal(t, waiterFinalizerCopyByLocale["en"], waiterFinalizerCopy("xx-YY"))
-	assert.Equal(t, waiterFinalizerCopyByLocale["es-AR"], waiterFinalizerCopy("es-AR"))
-	assert.Equal(t, waiterFinalizerCopyByLocale["fr"], waiterFinalizerCopy("fr"))
+	for asked, used := range map[string]string{"xx-YY": "en", "es-AR": "es-AR", "fr": "fr"} {
+		want := waiterFinalizerCopyByLocale[used]
+		want.locale = used
+		assert.Equal(t, want, waiterFinalizerCopy(asked), asked)
+	}
 }
 
 // Menu names are operator-controlled and can contain % or brace characters;

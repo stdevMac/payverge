@@ -344,17 +344,34 @@ func TestDirectorLiveOpsQuestionDoesNotAddPluginPadding(t *testing.T) {
 	}, "two best-selling dishes look like they have the thinnest margin, show me the new margin before anything goes live"))
 
 	namedQ := "Raise Harvest Bowl by two dollars and show me the new margin before anything goes live"
-	bump, ok := directorNamedPriceBump(namedQ)
+	bump, ok := directorNamedPriceBump(namedQ, "USD")
 	assert.True(t, ok)
 	assert.InDelta(t, 2.00, bump, 0.001)
-	assert.InDelta(t, 2.00, directorPreviewBump(namedQ), 0.001)
-	plus, plusOK := directorNamedPriceBump("preview Harvest Bowl +$2 before anything goes live")
+	assert.InDelta(t, 2.00, directorPreviewBump(namedQ, "USD"), 0.001)
+	plus, plusOK := directorNamedPriceBump("preview Harvest Bowl +$2 before anything goes live", "USD")
 	assert.True(t, plusOK)
 	assert.InDelta(t, 2.00, plus, 0.001)
-	byCash, byCashOK := directorNamedPriceBump("raise Harvest Bowl by $2 before anything goes live")
+	byCash, byCashOK := directorNamedPriceBump("raise Harvest Bowl by $2 before anything goes live", "USD")
 	assert.True(t, byCashOK)
 	assert.InDelta(t, 2.00, byCash, 0.001)
-	esBump, esOK := directorNamedPriceBump("aumentalo dos dólares antes de que esté en vivo")
+	for _, tc := range []struct {
+		question, currency string
+		want               float64
+	}{
+		{"new margin after +1.250", "ARS", 1250},
+		{"new margin after +$1,250", "ARS", 1250},
+		{"new margin after +$1.250,50", "ARS", 1250.50},
+		{"new margin after +1,250,000", "COP", 1250000},
+		{"new margin after +1.250", "KWD", 1.25},
+		{"new margin after +0.125", "USD", 0.125},
+		{"aumentalo 2,50 dólares", "USD", 2.50},
+		{"raise it by 1.50, please", "USD", 1.50},
+	} {
+		got, ok := directorNamedPriceBump(tc.question, tc.currency)
+		assert.True(t, ok, tc.question)
+		assert.InDelta(t, tc.want, got, 0.0001, "%s in %s", tc.question, tc.currency)
+	}
+	esBump, esOK := directorNamedPriceBump("aumentalo dos dólares antes de que esté en vivo", "USD")
 	assert.True(t, esOK)
 	assert.InDelta(t, 2.00, esBump, 0.001)
 	assert.True(t, directorHasNewMarginDollars(DirectorStructuredResponse{

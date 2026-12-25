@@ -37,6 +37,24 @@ pricing and privacy rules differ between them:
 The resolution lives in `backend/internal/config/llm.go` (`LLMIsOpenRouter`,
 `LLMBaseURLIsLocal`). Startup wiring is in `backend/cmd/app/oss_llm.go`.
 
+After a change in `.env`, run `docker compose up -d` and then
+`bash install.sh --check`, which says whether the backend came back.
+
+### Adding a menu without AI
+
+Scanning a menu and the menu chat need a provider. Without one, the menu tab
+offers **Paste a list** instead: one dish per line with its price, and a line
+without a price starts a category.
+
+```text
+Starters
+Soup of the day  8
+Garden salad  9.50
+```
+
+Rows copied from a spreadsheet work too. The owner checks every name and price
+before anything is added, and a dish without a price has to get one first.
+
 ### Recipes
 
 ```bash
@@ -50,9 +68,12 @@ OPENROUTER_MODEL_MENU=qwen2.5:14b
 OPENROUTER_MODEL_DIRECTOR=qwen2.5:14b
 OPENROUTER_MODEL_GUARDRAIL=qwen2.5:7b
 
-# Ollama on the Docker host (Linux also needs
-#   extra_hosts: ["host.docker.internal:host-gateway"] on the backend service)
+# Ollama on the same server, outside Docker (see the warning below)
 LLM_BASE_URL=http://host.docker.internal:11434/v1
+OPENROUTER_MODEL_CHAT=qwen2.5:14b
+OPENROUTER_MODEL_MENU=qwen2.5:14b
+OPENROUTER_MODEL_DIRECTOR=qwen2.5:14b
+OPENROUTER_MODEL_GUARDRAIL=qwen2.5:7b
 
 # vLLM
 LLM_BASE_URL=http://vllm:8000/v1
@@ -71,6 +92,16 @@ OPENROUTER_MODEL_DIRECTOR=gpt-4o-mini
 OPENROUTER_MODEL_GUARDRAIL=gpt-4o-mini
 ```
 
+Ollama outside Docker listens only to its own machine by default, and the
+backend container does not count as that. Start it with `OLLAMA_HOST=0.0.0.0`
+(on Linux: `sudo systemctl edit ollama`, add `[Service]` and
+`Environment="OLLAMA_HOST=0.0.0.0"`, then `sudo systemctl restart ollama`).
+
+> [!WARNING]
+> `OLLAMA_HOST=0.0.0.0` listens on every network address, and Ollama has no
+> password. Keep port 11434 closed to the internet, in your cloud provider's
+> firewall and on the server.
+
 The model variables keep their `OPENROUTER_` prefix for compatibility, but the
 values are passed verbatim to whichever endpoint `LLM_BASE_URL` names. Use the
 model id that endpoint expects, e.g. `qwen2.5:14b` for Ollama.
@@ -79,11 +110,11 @@ model id that endpoint expects, e.g. `qwen2.5:14b` for Ollama.
 
 | Variable | Used by | Default (OpenRouter id) |
 |---|---|---|
-| `OPENROUTER_MODEL_CHAT` | guest AI waiter, WhatsApp waiter | `google/gemini-2.5-flash` |
-| `OPENROUTER_MODEL_MENU` | menu extraction, setup wizard, menu generation | `google/gemini-2.5-flash` |
+| `OPENROUTER_MODEL_CHAT` | guest AI waiter, WhatsApp waiter | `google/gemini-3.5-flash-lite` |
+| `OPENROUTER_MODEL_MENU` | menu extraction, setup wizard, menu generation | `google/gemini-3.5-flash-lite` |
 | `OPENROUTER_MODEL_IMAGE` | dish image generation | `google/gemini-2.5-flash-image` |
-| `OPENROUTER_MODEL_DIRECTOR` | operator director console | `google/gemini-2.5-flash` |
-| `OPENROUTER_MODEL_GUARDRAIL` | guest input classifier | `google/gemini-2.5-flash-lite` |
+| `OPENROUTER_MODEL_DIRECTOR` | operator director console | `google/gemini-3.5-flash-lite` |
+| `OPENROUTER_MODEL_GUARDRAIL` | guest input classifier | `google/gemini-3.1-flash-lite` |
 
 Each model also has an optional fallback list, comma-separated:
 
@@ -92,6 +123,13 @@ Each model also has an optional fallback list, comma-separated:
 - `OPENROUTER_IMAGE_FALLBACKS`
 - `OPENROUTER_DIRECTOR_FALLBACKS`
 - `OPENROUTER_GUARDRAIL_FALLBACKS`
+
+Models end. Google has announced the end of `gemini-2.5-flash-image` for
+2027-03-15 and of `gemini-3.1-flash-lite` for 2027-05-07 (checked 2026-12-24);
+a release changes the defaults before that. A model you set yourself in `.env`
+is never changed for you: if it names `google/gemini-2.5-flash`, which
+OpenRouter no longer serves, delete that line to use the default. The backend
+log warns about it at startup.
 
 **The defaults are OpenRouter ids.** If you set `LLM_BASE_URL`, you must set
 every model your features use to an id your endpoint serves.

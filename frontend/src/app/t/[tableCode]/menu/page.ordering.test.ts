@@ -9,7 +9,7 @@ describe("guest table menu ordering guards", () => {
       /const addToCart = useCallback\([\s\S]*?if \(!isOrderingEnabled\)[\s\S]*?showOrderingDisabledToast\(\)/,
     );
     expect(source).toMatch(
-      /const handleCreateBill = useCallback\(async \(\) => \{[\s\S]*?if \(!isOrderingEnabled\)[\s\S]*?showOrderingDisabledToast\(\)[\s\S]*?submitCartAsOrder\(null, "create-bill"\)/,
+      /const handleCreateBill = useCallback\(async \(\) => \{[\s\S]*?if \(!isOrderingEnabled\)[\s\S]*?showOrderingDisabledToast\(\)[\s\S]*?submitCartAsOrder\(null\)/,
     );
     expect(source).toMatch(
       /const handleAddItemsToBill = useCallback\(async \(\) => \{[\s\S]*?if \(!isOrderingEnabled\)[\s\S]*?showOrderingDisabledToast\(\)[\s\S]*?submitCartAsOrder/,

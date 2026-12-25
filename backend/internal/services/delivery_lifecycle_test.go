@@ -302,3 +302,103 @@ func TestAccept_OnlineOrderWithNothingToPayStartsKitchen(t *testing.T) {
 		t.Fatalf("order = %s, want approved", o.Status)
 	}
 }
+
+// A delivery follows the rule of every other order: once it is accepted or
+// something is paid, a waiter needs a manager to take it off.
+func TestDeliveryCancelNeedsAManagerOnceAccepted(t *testing.T) {
+	limit := database.ReductionBeforeKitchen
+	doors := map[string]func(svc *DeliveryService, businessID, orderID, deliveryID uint) error{
+		"reject": func(svc *DeliveryService, businessID, orderID, _ uint) error {
+			return svc.RejectDeliveryByOrder(businessID, orderID, "staff:1", "mistake", limit)
+		},
+		"cancel": func(svc *DeliveryService, businessID, _, deliveryID uint) error {
+			return svc.CancelDeliveryOrderByBusiness(businessID, deliveryID, "mistake", "staff:1", limit)
+		},
+	}
+	for name, door := range doors {
+		t.Run(name, func(t *testing.T) {
+			svc, businessID := newDeliveryTestService(t)
+			_, order, delivery := seedDeliveryTriple(t, svc, businessID)
+			if _, err := svc.AcceptDeliveryByOrder(businessID, order.ID, "staff:1", database.DeliveryPaymentCashOnDelivery); err != nil {
+				t.Fatal(err)
+			}
+			if err := door(svc, businessID, order.ID, delivery.ID); !errors.Is(err, database.ErrReductionNeedsManager) {
+				t.Fatalf("after accepting: %v", err)
+			}
+			var after database.DeliveryOrder
+			svc.db.First(&after, delivery.ID)
+			if after.Status != database.DeliveryStatusPreparing {
+				t.Fatalf("a refused cancel changed the delivery to %s", after.Status)
+			}
+		})
+		t.Run(name+" while it waits", func(t *testing.T) {
+			svc, businessID := newDeliveryTestService(t)
+			_, order, delivery := seedDeliveryTriple(t, svc, businessID)
+			if err := door(svc, businessID, order.ID, delivery.ID); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// A delivery made by hand for someone else's unpaid bill has no order to check.
+// Cancelling it writes the bill off, so a waiter needs a manager for that too.
+func TestDeliveryWithoutAnOrderNeedsAManagerToWriteOffItsBill(t *testing.T) {
+	svc, businessID := newDeliveryTestService(t)
+	bill, _, _ := seedDeliveryTriple(t, svc, businessID)
+	made, err := svc.CreateDeliveryOrder(CreateDeliveryOrderRequest{
+		BusinessID: businessID, BillID: bill.ID, CustomerName: "Ana", CustomerPhone: "+5491100000000",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel := func(limits ...database.BillReductionLimit) error {
+		return svc.CancelDeliveryOrderByBusiness(businessID, made.ID, "mistake", "staff:1", limits...)
+	}
+	for _, limit := range []database.BillReductionLimit{database.ReductionBeforeKitchen, database.ReductionByKitchen} {
+		if err := cancel(limit); !errors.Is(err, database.ErrReductionNeedsManager) {
+			t.Fatalf("limit %d: %v", limit, err)
+		}
+	}
+	var after database.Bill
+	svc.db.First(&after, bill.ID)
+	if after.Status != database.BillStatusOpen {
+		t.Fatalf("a refused cancel changed the bill to %s", after.Status)
+	}
+	if err := cancel(database.ReductionUnlimited); err != nil {
+		t.Fatalf("a manager: %v", err)
+	}
+}
+
+// The same with an order of its own: a new one that still waits must not write
+// off the delivered order next to it on the bill.
+func TestDeliveryNeedsAManagerWhenItsBillHasAnotherOrder(t *testing.T) {
+	svc, businessID := newDeliveryTestService(t)
+	bill, delivered, _ := seedDeliveryTriple(t, svc, businessID)
+	setStatus := func(status database.OrderStatus) {
+		if err := svc.db.Model(&database.Order{}).Where("id = ?", delivered.ID).Update("status", status).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	setStatus(database.OrderStatusOrderDelivered)
+	waiting := database.Order{BillID: bill.ID, BusinessID: businessID, OrderNumber: "O-L-2", Status: database.OrderStatusPending, CreatedBy: "staff:1", Items: "[]"}
+	if err := svc.db.Create(&waiting).Error; err != nil {
+		t.Fatal(err)
+	}
+	made, err := svc.CreateDeliveryOrder(CreateDeliveryOrderRequest{
+		BusinessID: businessID, BillID: bill.ID, OrderID: &waiting.ID, CustomerName: "Ana", CustomerPhone: "+5491100000000",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel := func() error {
+		return svc.CancelDeliveryOrderByBusiness(businessID, made.ID, "mistake", "staff:1", database.ReductionBeforeKitchen)
+	}
+	if err := cancel(); !errors.Is(err, database.ErrReductionNeedsManager) {
+		t.Fatalf("with a delivered order on the bill: %v", err)
+	}
+	setStatus(database.OrderStatusOrderCancelled)
+	if err := cancel(); err != nil {
+		t.Fatalf("with only its own order: %v", err)
+	}
+}

@@ -1,25 +1,30 @@
 {
   "metaTitle": "Inicio de sesión del personal — Payverge",
-  "title": "Inicio de Sesión del Personal",
+  "title": "Acceso del personal",
   "subtitle": "Inicia sesión para acceder al panel de tu negocio",
   "errors": {
     "notFound": "No se encontró una cuenta de personal para ese correo de Google.",
     "inactive": "Tu cuenta de personal está inactiva. Contacta a tu gerente.",
     "generic": "El inicio de sesión del personal falló. Inténtalo de nuevo.",
-    "cancelled": "Se canceló el acceso con Google. Inténtalo de nuevo o usa un código de acceso.",
+    "cancelled": "Se canceló el acceso con Google. Inténtalo de nuevo o entra de otra forma.",
     "stateExpired": "El acceso con Google tardó demasiado o se abrió en otro navegador. Inténtalo de nuevo.",
-    "unverifiedEmail": "Google no ha verificado ese correo. Verifícalo con Google o usa un código de acceso.",
-    "membershipSelection": "Tu cuenta pertenece a más de un negocio. Inicia sesión con un código de acceso para elegir dónde quieres trabajar."
+    "unverifiedEmail": "Google no ha verificado ese correo. Verifícalo con Google o entra de otra forma.",
+    "membershipSelection": "Tu cuenta pertenece a más de un negocio. Entra de otra forma para elegir dónde quieres trabajar."
   },
   "steps": {
     "email": {
       "title": "Ingresa tu correo electrónico",
       "subtitle": "Te enviaremos un código de verificación",
       "placeholder": "Ingresa tu dirección de correo electrónico",
-      "button": "Enviar Código",
+      "button": "Enviar código",
       "sending": "Enviando...",
       "googleButton": "Continuar con Google",
-      "subtitleNoEmail": "El correo está desactivado en este servidor, así que no se pueden enviar códigos. Pide un enlace de acceso al propietario o a tu gerente: pueden crearlo en el panel, en Equipo."
+      "subtitleNoEmail": "Para entrar aquí necesitas un enlace del dueño o de tu gerente.",
+      "stepsNoEmail": [
+        "Pídele un enlace de acceso. Lo crea en Payverge: Equipo, y la llave junto a tu nombre.",
+        "Abre el enlace en este teléfono o computadora.",
+        "Pulsa el botón para entrar."
+      ]
     },
     "code": {
       "title": "Ingresa el código de verificación",
@@ -27,12 +32,10 @@
       "placeholder": "Ingresa el código de 6 dígitos",
       "button": "Iniciar Sesión",
       "verifying": "Verificando...",
-      "resend": "Reenviar Código",
-      "resendIn": "Reenviar en {seconds}s",
-      "backToEmail": "Volver al Correo",
-      "notReceiving": "¿No lo recibes? Asegúrate de usar el correo exacto con el que te invitó tu gerente.",
-      "subtitleNoEmail": "El correo está desactivado en este servidor, así que no se te envió el código",
-      "notReceivingNoEmail": "Pide un enlace de acceso al propietario o a tu gerente. Pueden crearlo en el panel, en Equipo."
+      "resend": "Enviar de nuevo",
+      "resendIn": "Enviar de nuevo en {seconds} s",
+      "backToEmail": "Cambiar correo",
+      "notReceiving": "¿No lo recibes? Asegúrate de usar el correo exacto con el que te invitó tu gerente."
     },
     "membership": {
       "title": "Elige un negocio",
@@ -51,11 +54,10 @@
     "codeExpired": "El código de verificación ha expirado. Por favor solicita uno nuevo.",
     "invalidCode": "Código de verificación inválido. Por favor intenta de nuevo.",
     "emailSent": "Si existe una cuenta de personal para {email}, te enviamos un código de acceso. Revisa tu bandeja de entrada y la carpeta de spam.",
-    "codeLogged": "El correo está desactivado en este servidor, así que no se envió ningún código. Pide un enlace de acceso al propietario o a tu gerente.",
     "loginSuccess": "¡Inicio de sesión exitoso! Redirigiendo...",
     "networkError": "Error de red. Por favor intenta de nuevo.",
     "unknownError": "Ocurrió un error. Por favor intenta de nuevo.",
-    "linkInvalid": "Este enlace de acceso venció o ya se usó. Pide uno nuevo."
+    "linkInvalid": "Este enlace de acceso ya se usó, fue reemplazado por uno más nuevo o es demasiado viejo. Pide uno nuevo al dueño o a tu gerente."
   },
   "validation": {
     "emailRequired": "El correo es obligatorio.",

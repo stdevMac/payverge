@@ -36,6 +36,7 @@ func setupOrderTestDB(t testing.TB) {
 		&Menu{},
 		&Offer{},
 		&Table{},
+		&Counter{},
 		&Bill{},
 		&BillHistoryEvent{},
 		&Order{},
@@ -1020,4 +1021,71 @@ func TestUpdateOrderStatus_CancelPreservesLegacyJSONOnlyItems(t *testing.T) {
 	require.Len(t, items, 1, "legacy JSON-only item must survive the rebuild")
 	assert.Equal(t, "legacy-uuid-1", items[0].ID)
 	assert.Equal(t, int64(700), updated.Subtotal, "totals must include the preserved legacy item")
+}
+
+// ─── ORDER THAT WAITS FOR APPROVAL ON A PAID BILL ───
+
+func orderWaitingOnPaidBill(t *testing.T, billed bool) (*Business, *Bill, *Order) {
+	t.Helper()
+	setupOrderTestDB(t)
+	biz := helperBusiness(t, 0, 0)
+	bill := helperBill(t, biz, nil, 0)
+	order := helperOrder(t, biz, bill, []OrderItem{{ID: "p1", MenuItemName: "Pasta", Price: 12, Quantity: 1, Subtotal: 12}})
+	if billed {
+		line, err := json.Marshal([]BillItem{{ID: "line", BillID: bill.ID, Name: "Pasta", Price: 12, Quantity: 1, Subtotal: 12, OrderID: &order.ID}})
+		require.NoError(t, err)
+		require.NoError(t, db.Model(&Bill{}).Where("id = ?", bill.ID).Update("items", string(line)).Error)
+	}
+	require.NoError(t, db.Model(&Bill{}).Where("id = ?", bill.ID).
+		Updates(map[string]any{"status": BillStatusPaid, "subtotal": 1200, "total_amount": 1200, "paid_amount": 1200}).Error)
+	return biz, bill, order
+}
+
+func waitingOrders(t *testing.T, businessID uint) []uint {
+	t.Helper()
+	result, err := GetOrdersByBusinessIDPaginated(businessID, "pending", PaginationParams{Page: 1, PageSize: 20}, OrderListOptions{ActiveBillsOnly: true})
+	require.NoError(t, err)
+	require.EqualValues(t, len(result.Data), result.Total)
+	ids := []uint{}
+	for _, order := range result.Data {
+		ids = append(ids, order.ID)
+	}
+	return ids
+}
+
+func TestGetOrders_KeepsPendingOrderOfPaidBill(t *testing.T) {
+	biz, bill, order := orderWaitingOnPaidBill(t, true)
+	require.Equal(t, []uint{order.ID}, waitingOrders(t, biz.ID))
+
+	require.NoError(t, db.Model(order).Update("created_at", time.Now().Add(-paidPendingOrderMaxAge-time.Minute)).Error)
+	require.Empty(t, waitingOrders(t, biz.ID), "a forgotten order does not come back for ever")
+
+	require.NoError(t, db.Model(order).Update("created_at", time.Now()).Error)
+	for _, status := range []BillStatus{BillStatusClosed, BillStatusVoided} {
+		require.NoError(t, db.Model(&Bill{}).Where("id = ?", bill.ID).Update("status", status).Error)
+		require.Empty(t, waitingOrders(t, biz.ID), status)
+	}
+}
+
+func TestApprovePendingOrderOnPaidBill(t *testing.T) {
+	t.Run("already on the bill: approved, nothing charged again", func(t *testing.T) {
+		_, bill, order := orderWaitingOnPaidBill(t, true)
+		require.NoError(t, UpdateOrderStatus(order.ID, OrderStatusApproved, "staff", ""))
+		var after Bill
+		require.NoError(t, db.First(&after, bill.ID).Error)
+		require.EqualValues(t, 1200, after.TotalAmount)
+		require.EqualValues(t, 1200, after.PaidAmount)
+		require.Equal(t, BillStatusPaid, after.Status)
+		require.NoError(t, db.First(order, order.ID).Error)
+		require.Equal(t, OrderStatusApproved, order.Status)
+	})
+	t.Run("not on the bill: refused, can be cancelled", func(t *testing.T) {
+		_, bill, order := orderWaitingOnPaidBill(t, false)
+		require.ErrorIs(t, UpdateOrderStatus(order.ID, OrderStatusApproved, "staff", ""), errBillNotOpenForOrder)
+		require.NoError(t, UpdateOrderStatus(order.ID, OrderStatusOrderCancelled, "staff", ""))
+		var after Bill
+		require.NoError(t, db.First(&after, bill.ID).Error)
+		require.EqualValues(t, 1200, after.TotalAmount)
+		require.Equal(t, BillStatusPaid, after.Status)
+	})
 }

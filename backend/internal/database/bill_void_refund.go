@@ -31,6 +31,7 @@ import (
 // IMP-15 actions in the timeline alongside item voids and bill closures.
 const (
 	BillHistoryEventBillVoided      = "bill.voided"
+	BillHistoryEventPaymentRecorded = "payment.recorded"
 	BillHistoryEventPaymentRefunded = "payment.refunded"
 )
 
@@ -647,4 +648,32 @@ func ListCompVoidAuditForBill(billID uint, limit int) ([]CompVoidAudit, error) {
 		return nil, fmt.Errorf("failed to list bill audit log: %w", err)
 	}
 	return rows, nil
+}
+
+// SettledBillRefundCents returns how much of a paid or closed bill went back to
+// the guests, or 0. It reads payments only when less than the total is left on
+// the bill, so an ordinary paid bill costs no query. A bill that was closed
+// before it was paid in full lacks money too, so no more counts than the
+// refunded payments held.
+func SettledBillRefundCents(db *gorm.DB, bill *Bill) (int64, error) {
+	if bill.Status != BillStatusPaid && bill.Status != BillStatusClosed {
+		return 0, nil
+	}
+	missing := bill.TotalAmount - max(bill.PaidAmount, 0)
+	if missing <= billPaymentAmountTolerance {
+		return 0, nil
+	}
+	// A payment refunded in steps has its amount lowered to what is left, and
+	// the steps added up in provider_refunded_cents.
+	var refunded int64
+	err := db.Raw(`SELECT CAST(COALESCE((
+			SELECT SUM(CASE WHEN status = ? AND amount > provider_refunded_cents THEN amount ELSE provider_refunded_cents END)
+			FROM payments WHERE bill_id = ? AND (status = ? OR provider_refunded_cents > 0)
+		), 0) + COALESCE((
+			SELECT SUM(amount) FROM alternative_payments WHERE bill_id = ? AND status = ?
+		), 0) AS BIGINT)`, PaymentStatusRefunded, bill.ID, PaymentStatusRefunded, bill.ID, AltPaymentStatusRefunded).Scan(&refunded).Error
+	if err != nil {
+		return 0, err
+	}
+	return min(missing, refunded), nil
 }

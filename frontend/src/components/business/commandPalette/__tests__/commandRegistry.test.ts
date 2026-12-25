@@ -95,6 +95,17 @@ describe("rankCommands", () => {
     expect(ranked.some((c) => c.tabKey === "bills")).toBe(false);
   });
 
+  it("reads keywords and descriptions from the start of a word", () => {
+    const command = (id: string, extra: Partial<Command>) =>
+      ({ id, group: "navigate", kind: "nav", label: id, keywords: [], iconKey: "", locked: false, ...extra }) as Command;
+    const list = [
+      command("a", { keywords: ["catálogo"], description: "Tu catálogo" }),
+      command("b", { label: "Eliminar un plato o una categoría" }),
+      command("c", { keywords: ["cambiar logo"] }),
+    ];
+    expect(rankCommands("logo", list).map((c) => c.id)).toEqual(["c"]);
+  });
+
   it("surfaces the exact-prefix tab ahead of incidental matches", () => {
     // "set" is a prefix of Settings; it also appears scattered elsewhere.
     const ranked = rankCommands("set", all);

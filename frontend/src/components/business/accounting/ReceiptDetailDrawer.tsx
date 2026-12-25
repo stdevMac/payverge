@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useMemo, useRef, useState } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import { useQuery } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 import {
@@ -276,6 +277,9 @@ export default function ReceiptDetailDrawer({
     setCreditAmountError(null);
     setCreditError(null);
   }, []);
+  useBackToClose(confirmCredit && !!receipt, () => {
+    if (!creditMutation.isPending) closeCredit();
+  });
 
   const handleConfirmCredit = useCallback(() => {
     if (!receipt || creditMutation.isPending) return;

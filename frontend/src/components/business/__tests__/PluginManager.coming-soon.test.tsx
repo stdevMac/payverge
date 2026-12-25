@@ -1,10 +1,15 @@
 /** @jest-environment jsdom */
 
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import PluginManager from "@/components/business/PluginManager";
 import { pluginAPI } from "@/api/plugins";
+import {
+  resetInstanceCacheForTests,
+  setInstanceForTests,
+} from "@/hooks/useInstance";
+import { parseInstanceInfo } from "@/lib/instance/instanceInfo";
 
 jest.mock("@/api/plugins", () => ({
   pluginAPI: {
@@ -161,5 +166,36 @@ describe("PluginManager coming-soon plugins", () => {
     expect(screen.queryByTestId("plugin-config-modal")).not.toBeInTheDocument();
     expect(pluginAPI.business.getPluginConfig).not.toHaveBeenCalled();
     expect(pluginAPI.business.enablePlugin).not.toHaveBeenCalled();
+  });
+
+  it("says on the card when this server has no email, and leads to the explanation", async () => {
+    setInstanceForTests(
+      parseInstanceInfo({
+        product_name: "Payverge",
+        registration_mode: "open",
+        features: { email: false },
+      }),
+    );
+    (pluginAPI.protected.getAllPlugins as jest.Mock).mockResolvedValue({
+      plugins: [
+        {
+          ...comingSoonPlugins[0],
+          name: "daily_email_report",
+          display_name: "Daily Email Report",
+          coming_soon: false,
+        },
+      ],
+    });
+    (pluginAPI.business.getPluginConfig as jest.Mock).mockResolvedValue({
+      config: {},
+    });
+    render(<PluginManager businessId="42" />);
+    const how = await screen.findByRole("button", { name: "howToTurnOn" });
+    expect(screen.getByText("notSetUp")).toBeInTheDocument();
+    expect(screen.queryByText("ready")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Enable" })).toBeNull();
+    fireEvent.click(how);
+    expect(await screen.findByTestId("plugin-config-modal")).toBeInTheDocument();
+    resetInstanceCacheForTests();
   });
 });

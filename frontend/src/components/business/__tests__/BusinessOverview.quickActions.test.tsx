@@ -6,7 +6,7 @@ import BusinessOverview, {
   inventoryAlertDescriptionKey,
 } from "../BusinessOverview";
 
-// BusinessOverview reads the menu-item count via React Query now — wrap renders.
+// Parts of the overview use React Query, so every render gets a client.
 const renderWithQuery = (ui: React.ReactElement) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
@@ -15,7 +15,7 @@ const renderWithQuery = (ui: React.ReactElement) => {
     <QueryClientProvider client={client}>{ui}</QueryClientProvider>,
   );
 };
-import { businessApi, getMenu } from "@/api/business";
+import { businessApi } from "@/api/business";
 import { analyticsApi } from "@/api/analytics";
 import { inventoryApi } from "@/api/inventory";
 import { pluginAPI } from "@/api/plugins";
@@ -47,7 +47,6 @@ jest.mock("@/api/business", () => ({
   businessApi: {
     getBusinessTables: jest.fn(),
   },
-  getMenu: jest.fn(),
 }));
 
 jest.mock("@/api/analytics", () => ({
@@ -118,9 +117,6 @@ describe("BusinessOverview — storefront quick action", () => {
     (businessApi.getBusinessTables as jest.Mock).mockResolvedValue({
       tables: [{ id: 1, name: "Table 1", table_code: "T1" }],
     });
-    (getMenu as jest.Mock).mockResolvedValue({
-      categories: [{ items: [{ id: 1, name: "Item" }] }],
-    });
     (inventoryApi.getSummary as jest.Mock).mockResolvedValue(null);
     // Plugin status fetch never resolves — pluginsLoaded stays false so the
     // usdc/cross-chain quick actions don't crowd out the evergreen slots.
@@ -183,7 +179,7 @@ describe("BusinessOverview — storefront quick action", () => {
     expect(buttons[0].textContent).not.toMatch(/Cross-Chain/i);
   });
 
-  it("offers Enable card payments before USDC when only crypto is enabled", async () => {
+  it("offers Add card payments before USDC when only crypto is enabled", async () => {
     (pluginAPI.protected.getAllPlugins as jest.Mock).mockResolvedValue({
       plugins: [
         { id: 1, name: "usdc_payment" },
@@ -200,7 +196,7 @@ describe("BusinessOverview — storefront quick action", () => {
     renderWithQuery(<BusinessOverview business={business} />);
 
     await waitFor(() =>
-      expect(screen.getByText("Enable card payments")).toBeInTheDocument(),
+      expect(screen.getByText("Add card payments")).toBeInTheDocument(),
     );
     expect(screen.queryByText("Enable USDC Payments")).not.toBeInTheDocument();
     expect(
@@ -240,7 +236,7 @@ describe("BusinessOverview — storefront quick action", () => {
     );
     // Let the plugin fetch settle so pluginsLoaded flips before asserting.
     await new Promise((r) => setTimeout(r, 0));
-    expect(screen.queryByText("Enable card payments")).not.toBeInTheDocument();
+    expect(screen.queryByText("Add card payments")).not.toBeInTheDocument();
   });
 
   it("does not treat a coming-soon cross-chain subscription as a working payment rail", async () => {
@@ -268,10 +264,10 @@ describe("BusinessOverview — storefront quick action", () => {
     renderWithQuery(<BusinessOverview business={business} />);
 
     await waitFor(() =>
-      expect(screen.getByText("Enable card payments")).toBeInTheDocument(),
+      expect(screen.getByText("Add card payments")).toBeInTheDocument(),
     );
     expect(
-      screen.getByText(/Connect a payment method in Payments & apps/),
+      screen.getByText(/You take cash today\. Add cards when you're ready\./),
     ).toBeInTheDocument();
     expect(
       screen.queryByText(/Your business is ready to accept payments/),

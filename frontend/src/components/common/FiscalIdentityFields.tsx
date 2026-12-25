@@ -3,6 +3,7 @@
 import React, { useId, useMemo, useState } from "react";
 import { Receipt, ChevronDown } from "lucide-react";
 import type { FiscalCustomerPayload } from "@/api/bills";
+import { useInstance } from "@/hooks/useInstance";
 
 // FiscalIdentityFields — reusable, progressively-disclosed capture of the
 // customer's fiscal identity at checkout (AFIP/ARCA, T22). Collapsed by default
@@ -155,6 +156,7 @@ export function FiscalIdentityFields({
   actions,
 }: FiscalIdentityFieldsProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
+  const emailOff = useInstance().isOff("email");
   const palette = PALETTES[variant];
   const docNumberErrorId = useId();
   const cuitHintId = useId();
@@ -322,9 +324,12 @@ export function FiscalIdentityFields({
               onChange={(e) => update({ email: e.target.value })}
               className={`${palette.field} ${problem === "email" ? palette.fieldError : ""}`}
             />
-            <span className={`mt-1 block text-xs ${palette.hint}`}>
-              {t("fiscalCustomer.emailHint")}
-            </span>
+            {/* Says the invoice will be sent there. */}
+            {emailOff ? null : (
+              <span className={`mt-1 block text-xs ${palette.hint}`}>
+                {t("fiscalCustomer.emailHint")}
+              </span>
+            )}
           </label>
           {problem === "email" && (
             <p className={`text-xs ${palette.error}`}>

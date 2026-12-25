@@ -116,6 +116,8 @@ describe("plugin api", () => {
 
     expect(axiosInstance.post).toHaveBeenCalledWith(
       "/inside/businesses/42/plugins/mercadopago/oauth/start",
+      undefined,
+      { _skipErrorToast: true },
     );
   });
 
@@ -134,6 +136,8 @@ describe("plugin api", () => {
 
     expect(axiosInstance.post).toHaveBeenCalledWith(
       "/inside/businesses/42/plugins/stripe/oauth/start",
+      undefined,
+      { _skipErrorToast: true },
     );
   });
 });

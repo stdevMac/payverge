@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { InventoryItem } from "@/api/inventory";
 
 const mockUpdateItem = jest.fn().mockResolvedValue({});
@@ -72,8 +72,8 @@ describe("InventoryItemModal – edit mode dirty-tracking", () => {
 
     const [, , payload] = mockUpdateItem.mock.calls[0] as [number, number, Record<string, unknown>];
     expect(payload.current_quantity).toBeUndefined();
-    // Other fields are still sent
-    expect(payload.name).toBe("Cherry Tomatoes");
+    // Nor is any other field that was left alone.
+    expect(JSON.parse(JSON.stringify(payload))).toEqual({ name: "Cherry Tomatoes" });
   });
 
   it("sends current_quantity when the operator explicitly changes it", async () => {
@@ -209,6 +209,7 @@ describe("InventoryItemModal – precision, oversold stock and clearing", () => 
     for (const [id, value] of [
       ["inventory-current-quantity", "1,375"],
       ["inventory-reorder-threshold", "0.125"],
+      ["inventory-cost-per-unit", "0.0045"],
     ]) {
       const input = screen.getByTestId(id);
       fireEvent.change(input, { target: { value } });
@@ -218,7 +219,7 @@ describe("InventoryItemModal – precision, oversold stock and clearing", () => 
     expect(await save()).toMatchObject({
       current_quantity: 1.375,
       reorder_threshold: 0.125,
-      cost_per_unit: 0.0035,
+      cost_per_unit: 0.0045,
     });
   });
 
@@ -243,6 +244,25 @@ describe("InventoryItemModal – precision, oversold stock and clearing", () => 
     expect(await save()).toMatchObject({ sku: "", category: "" });
   });
 
+  it("sends a zero, and after a failed save its fields again", async () => {
+    jest.spyOn(console, "error").mockImplementationOnce(() => {});
+    mockUpdateItem.mockRejectedValueOnce(new Error("timeout"));
+    setup();
+    const threshold = screen.getByTestId("inventory-reorder-threshold");
+    fireEvent.change(threshold, { target: { value: "0" } });
+    expect(JSON.parse(JSON.stringify(await save()))).toEqual({ reorder_threshold: 0 });
+    await screen.findByText("timeout");
+
+    fireEvent.change(threshold, { target: { value: "5" } });
+    fireEvent.change(screen.getByDisplayValue("Tomatoes"), { target: { value: "Plum" } });
+    fireEvent.click(screen.getByText("itemForm.updateButton"));
+    await waitFor(() => expect(mockUpdateItem).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(JSON.stringify(mockUpdateItem.mock.calls[1][2]))).toEqual({
+      name: "Plum",
+      reorder_threshold: 5,
+    });
+  });
+
   it("has no Active switch: Delete is the one way to retire an item", async () => {
     setup();
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
@@ -253,5 +273,26 @@ describe("InventoryItemModal – precision, oversold stock and clearing", () => 
     setup({ canAdjust: false });
     expect(screen.getByTestId("inventory-current-quantity")).toBeDisabled();
     expect(screen.getByTestId("inventory-cost-per-unit")).not.toBeDisabled();
+  });
+});
+
+describe("InventoryItemModal and the Back button", () => {
+  const back = () =>
+    act(async () => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+
+  it("closes an untouched item, and asks when something was typed", async () => {
+    const { onClose } = setup();
+    await back();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    onClose.mockClear();
+    fireEvent.change(screen.getByDisplayValue("Tomatoes"), {
+      target: { value: "Cherry tomatoes" },
+    });
+    await back();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 });

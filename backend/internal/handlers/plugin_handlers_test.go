@@ -1605,6 +1605,53 @@ func TestGetBusinessPlugins_ReportsEnabledPaymentRailCount(t *testing.T) {
 	assert.False(t, ready, "no enabled rail must never read as payments-ready (#795)")
 }
 
+// The dashboard hides "Connect with ..." when the server has no platform app
+// for it. Only booleans may leave the server.
+func TestGetBusinessPlugins_ReportsConnectAvailability(t *testing.T) {
+	setupHandlerTestDB(t)
+	require.NoError(t, database.GetDB().AutoMigrate(&database.Plugin{}, &database.BusinessPlugin{}))
+	business := createTestBusiness(t)
+
+	fetch := func() (map[string]interface{}, string) {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{{Key: "id", Value: fmt.Sprintf("%d", business.ID)}}
+		c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		NewPluginHandlers(nil, nil).GetBusinessPlugins(c)
+		require.Equal(t, http.StatusOK, w.Code)
+		var resp struct {
+			ConnectAvailable map[string]interface{} `json:"connect_available"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		return resp.ConnectAvailable, w.Body.String()
+	}
+
+	for _, key := range []string{
+		"STRIPE_CONNECT_CLIENT_ID", "STRIPE_SECRET_KEY",
+		"MERCADOPAGO_CLIENT_ID", "MERCADOPAGO_CLIENT_SECRET",
+	} {
+		t.Setenv(key, "")
+	}
+	available, _ := fetch()
+	assert.Equal(t, map[string]interface{}{"stripe": false, "mercadopago": false}, available)
+
+	// Half a configuration cannot connect anyone.
+	t.Setenv("STRIPE_CONNECT_CLIENT_ID", "ca_should_not_leak")
+	available, _ = fetch()
+	assert.Equal(t, false, available["stripe"])
+
+	t.Setenv("STRIPE_SECRET_KEY", "platform_secret_should_not_leak")
+	available, body := fetch()
+	assert.Equal(t, map[string]interface{}{"stripe": true, "mercadopago": false}, available)
+	assert.NotContains(t, body, "should_not_leak")
+
+	t.Setenv("MERCADOPAGO_CLIENT_ID", "mp_id_should_not_leak")
+	t.Setenv("MERCADOPAGO_CLIENT_SECRET", "mp_secret_should_not_leak")
+	available, body = fetch()
+	assert.Equal(t, map[string]interface{}{"stripe": true, "mercadopago": true}, available)
+	assert.NotContains(t, body, "should_not_leak")
+}
+
 func TestGetBusinessPlugins_PaymentRailsMercadoPagoFirst(t *testing.T) {
 	setupHandlerTestDB(t)
 	require.NoError(t, database.GetDB().AutoMigrate(&database.Plugin{}, &database.BusinessPlugin{}))
@@ -1815,7 +1862,9 @@ func TestGetBusinessPluginConfig_UsesPublicConfigProvider(t *testing.T) {
 	assert.NotContains(t, resp.Config, "secret_encrypted")
 }
 
-func TestGetBusinessPluginConfig_ReturnsNotFoundWhenPluginNotEnabled(t *testing.T) {
+// A provider nobody has set up yet is a normal state, not an error; only an
+// unknown plugin is "not found".
+func TestGetBusinessPluginConfig_ReturnsEmptyConfigWhenNeverSaved(t *testing.T) {
 	setupHandlerTestDB(t)
 	require.NoError(t, database.GetDB().AutoMigrate(&database.Plugin{}, &database.BusinessPlugin{}))
 
@@ -1837,11 +1886,18 @@ func TestGetBusinessPluginConfig_ReturnsNotFoundWhenPluginNotEnabled(t *testing.
 	})
 	router.GET("/inside/businesses/:id/plugins/:plugin_id/config", server.RoleBasedAccessMiddleware(string(server.PermPluginsConfig)), handler.GetBusinessPluginConfig)
 
-	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/inside/businesses/%d/plugins/%d/config", business.ID, plugin.ID), nil)
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, req)
+	get := func(pluginID uint) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/inside/businesses/%d/plugins/%d/config", business.ID, pluginID), nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
 
-	assert.Equal(t, http.StatusNotFound, w.Code)
+	w := get(plugin.ID)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.JSONEq(t, `{"config":{}}`, w.Body.String())
+
+	assert.Equal(t, http.StatusNotFound, get(plugin.ID+999).Code)
 }
 
 func TestCreatePluginPayment_UsesOutstandingBillAmountAndTip(t *testing.T) {

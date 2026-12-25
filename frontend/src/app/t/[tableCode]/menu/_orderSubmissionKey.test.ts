@@ -3,6 +3,10 @@ import fs from "fs";
 import path from "path";
 
 import {
+  buildCartSignature,
+  type GuestOrderItemPayload,
+} from "./_orderSubmission";
+import {
   clearOrderSubmission,
   readOrderSubmission,
   storeOrderSubmission,
@@ -26,6 +30,35 @@ describe("unconfirmed order key across a reload", () => {
     storeOrderSubmission("T1", { signature: "cart-a", key: "k1" });
     expect(readOrderSubmission("T1", "cart-b", HOUR)).toBeNull();
     expect(readOrderSubmission("T2", "cart-a", HOUR)).toBeNull();
+  });
+
+  // 1.2.0 kept the prices in the signature. The order was sent, the server was
+  // upgraded, the answer was lost, and the guest presses again on the new page.
+  it("gives the key of a page from before the upgrade back for the same cart", () => {
+    const items = [
+      {
+        menu_item_name: "Steak",
+        quantity: 1,
+        price: 20,
+        item_type: "menu_item" as const,
+        options: [{ id: "o1", name: "Fries", price_change: 2 }],
+        special_requests: "",
+      },
+    ] as unknown as GuestOrderItemPayload[];
+    storeOrderSubmission("T1", {
+      signature: JSON.stringify({ tableCode: "T1", items }),
+      key: "k1",
+    });
+    expect(
+      readOrderSubmission("T1", buildCartSignature("T1", items), HOUR)?.key,
+    ).toBe("k1");
+    expect(
+      readOrderSubmission(
+        "T1",
+        buildCartSignature("T1", [{ ...items[0], quantity: 2 }]),
+        HOUR,
+      ),
+    ).toBeNull();
   });
 
   it("forgets the key once the cart itself would have expired", () => {

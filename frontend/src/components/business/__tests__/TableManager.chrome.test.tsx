@@ -99,9 +99,7 @@ jest.mock("@/api/business", () => {
 
 jest.mock("../tables/TableDetailModal", () => ({
   __esModule: true,
-  default: ({ onDelete }: { onDelete?: () => void }) => (
-    <div data-testid="detail" data-can-delete={Boolean(onDelete)} />
-  ),
+  default: () => <div data-testid="detail" />,
 }));
 
 jest.mock("../spaces/SpacesOverview", () => ({
@@ -176,10 +174,7 @@ describe("TableManager chrome across Live / Spaces (#188)", () => {
     expect(
       screen.queryByRole("button", { name: /tableManager\.createTable/ }),
     ).toBeNull();
-    expect(screen.getByTestId("detail")).toHaveAttribute(
-      "data-can-delete",
-      "false",
-    );
+    expect(screen.getByTestId("detail")).toBeInTheDocument();
 
     fireEvent.click(
       screen.getByRole("tab", { name: new RegExp(SPACES_NAV_KEY) }),

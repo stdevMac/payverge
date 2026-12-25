@@ -23,7 +23,11 @@ import { getBusinessDashboardPath } from "@/utils/businessUrl";
 import { useAnalyticsTimeseries } from "@/hooks/useAnalyticsTimeseries";
 import { TrendChart } from "./charts/TrendChart";
 import { MetricStat } from "./charts/MetricStat";
-import { averageTicketWeekOverWeekDelta, weekOverWeekDelta } from "./weekOverWeekDelta";
+import {
+  averageTicketWeekOverWeekDelta,
+  lastWeek,
+  weekOverWeekDelta,
+} from "./weekOverWeekDelta";
 import { billingCurrency } from "@/utils/billingCurrency";
 
 interface BusinessOverviewPanelProps {
@@ -69,6 +73,8 @@ export function BusinessOverviewPanel({ business, summary, isOpen, t }: Business
 
   const tipsDelta = weekOverWeekDelta(buckets, (b) => b.tips as number);
   const avgTicketDelta = averageTicketWeekOverWeekDelta(buckets);
+  // The same 7 days as the comparison under each number.
+  const week = lastWeek(buckets);
 
   const body = (
     <div className="border-t border-warm-100 bg-warm-50/40 p-5">
@@ -94,6 +100,10 @@ export function BusinessOverviewPanel({ business, summary, isOpen, t }: Business
         </div>
       </div>
 
+      <p className="-mt-2 mb-4 text-xs text-ink-500">
+        {t("overview.panel.fullDays")}
+      </p>
+
       {/* Revenue hero */}
       {error ? (
         <p className="py-6 text-center text-sm text-ink-500">{t("overview.panel.loadError")}</p>
@@ -103,24 +113,26 @@ export function BusinessOverviewPanel({ business, summary, isOpen, t }: Business
             points={loading ? [] : revenuePoints}
             formatValue={fmt}
             ariaLabel={t("overview.panel.trendTitle")}
-            emptyLabel={t("overview.panel.noData")}
+            emptyLabel={loading ? "…" : t("overview.panel.noData")}
             locale={locale}
           />
         </section>
       )}
 
       {/* Metric tiles */}
-      <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-4">
         <MetricStat
           label={t("overview.panel.tips")}
-          value={fmt((summary?.today.tips as number) ?? 0)}
+          period={t("overview.panel.period7d")}
+          value={week ? fmt(week.tips) : "—"}
           delta={tipsDelta != null ? { percent: tipsDelta, comparedToLabel: t("overview.panel.wow") } : undefined}
           sparklineData={tipsSpark.length > 1 ? tipsSpark : undefined}
           ariaLabel={t("overview.panel.tips")}
         />
         <MetricStat
           label={t("overview.panel.averageTicket")}
-          value={fmt((summary?.week.average_ticket as number) ?? 0)}
+          period={t("overview.panel.period7d")}
+          value={week ? fmt(week.averageTicket) : "—"}
           delta={
             avgTicketDelta != null
               ? { percent: avgTicketDelta, comparedToLabel: t("overview.panel.wow") }

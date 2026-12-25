@@ -25,16 +25,28 @@ import {
 import { shouldShowFiscalIdentityFields } from "@/lib/fiscalIdentityAvailability";
 import { getApiErrorStatus } from "@/utils/apiError";
 import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
+import { BundleChoiceSummary } from "@/components/guest/BundleChoices";
+
+/**
+ * The cart opens with "Place order" where the finger just was. A press this
+ * soon after opening was meant for what was there before.
+ */
+const STRAY_TAP_MS = 500;
 
 interface CartModalProps {
   isOpen: boolean;
   onClose: () => void;
   cart: CartItem[];
+  /** One sentence per dish whose price changed since it was added. */
+  priceNotices?: string[];
   businessCurrencies: BusinessCurrencies;
   promotionPreview: PromotionPreview;
   orderLoading: boolean;
   quotePending: boolean;
   quoteError: unknown | null;
+  /** What quoteError means for the guest. */
+  quoteErrorMessage?: string;
   /** Ask for the total again after quoteError. */
   onRetryQuote?: () => void;
   quoteValid: boolean;
@@ -89,11 +101,13 @@ export default function CartModal({
   isOpen,
   onClose,
   cart,
+  priceNotices = [],
   businessCurrencies,
   promotionPreview,
   orderLoading,
   quotePending,
   quoteError,
+  quoteErrorMessage,
   onRetryQuote,
   quoteValid,
   quoteBlocked,
@@ -121,6 +135,12 @@ export default function CartModal({
   // the first-visit cookie banner is pinned. Keep the banner out of the way
   // while the cart is open; it returns, still unanswered, when the cart closes.
   useSuppressCookieBanner(isOpen);
+  // Back closes the cart instead of leaving the menu under it.
+  useBackToClose(isOpen, onClose);
+  const openedAt = useRef(0);
+  useLayoutEffect(() => {
+    if (isOpen) openedAt.current = Date.now();
+  }, [isOpen]);
 
   const [promoInput, setPromoInput] = useState("");
   const [promoError, setPromoError] = useState("");
@@ -235,9 +255,11 @@ export default function CartModal({
       placement="auto"
       scrollBehavior="inside"
       classNames={{
-        base: "sm:max-w-lg !m-0 sm:mx-4 sm:my-8 max-h-[85vh] sm:max-h-[80vh] rounded-t-3xl sm:rounded-2xl border border-warm-200",
+        base: "sm:max-w-lg !m-0 sm:mx-4 sm:my-8 max-h-[85vh] sm:max-h-[80vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border border-warm-200",
         wrapper: "items-end sm:items-center",
-        body: "p-0 bg-warm-50",
+        // Large text can fill a small phone with the header and footer. The
+        // dishes keep some height then, and the whole sheet scrolls.
+        body: "min-h-32 p-0 bg-warm-50",
         header: "px-5 py-4 bg-white border-b border-warm-200",
         footer: "px-5 py-4 bg-white border-t border-warm-200",
       }}
@@ -305,6 +327,17 @@ export default function CartModal({
             </div>
           ) : (
             <div className="space-y-4 p-5">
+              {priceNotices.length > 0 ? (
+                <div
+                  role="status"
+                  data-testid="cart-price-notices"
+                  className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+                >
+                  {priceNotices.map((notice) => (
+                    <p key={notice}>{notice}</p>
+                  ))}
+                </div>
+              ) : null}
               <ul className="overflow-hidden rounded-2xl border border-warm-200 bg-white divide-y divide-warm-200/70">
                 {cart.map((item, index) => {
                   const lineTotal =
@@ -329,9 +362,9 @@ export default function CartModal({
                       }-${index}`}
                       className="px-4 py-3"
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-start gap-2">
+                      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                        <div className="min-w-[8rem] flex-1">
+                          <div className="flex flex-wrap items-start gap-2">
                             <p className="text-sm font-semibold text-ink-900">
                               {item.name}
                             </p>
@@ -353,6 +386,9 @@ export default function CartModal({
                                 {item.addOns.map((a) => a.name).join(" · ")}
                               </p>
                             )}
+                          {item.itemType === "bundle" && (
+                            <BundleChoiceSummary choices={item.choices} />
+                          )}
                           {item.specialRequests && (
                             <p className="mt-1 text-xs text-ink-500">
                               <span className="font-medium text-ink-700">
@@ -362,7 +398,7 @@ export default function CartModal({
                             </p>
                           )}
                         </div>
-                        <p className="flex-shrink-0 font-mono text-sm font-semibold tabular-nums text-ink-900">
+                        <p className="whitespace-nowrap font-mono text-sm font-semibold tabular-nums text-ink-900">
                           <CurrencyPrice
                             amount={lineTotal}
                             fromCurrency={businessCurrencies.default_currency}
@@ -374,7 +410,7 @@ export default function CartModal({
                         </p>
                       </div>
 
-                      <div className="mt-2 flex items-center justify-between">
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-1">
                         <div className="inline-flex items-center gap-1 rounded-full border border-warm-200 bg-warm-50 p-1">
                           <Button
                             isIconOnly
@@ -384,7 +420,7 @@ export default function CartModal({
                               "accessibility.decreaseItemQuantity",
                               { name: item.name },
                             )}
-                            className="h-9 min-w-9 rounded-full text-ink-700 hover:bg-white"
+                            className="h-11 min-w-11 rounded-full text-ink-700 hover:bg-white"
                             onPress={() => {
                               const nextQty = item.quantity - 1;
                               if (nextQty <= 0) {
@@ -421,7 +457,7 @@ export default function CartModal({
                               "accessibility.increaseItemQuantity",
                               { name: item.name },
                             )}
-                            className="h-9 min-w-9 rounded-full bg-brand text-white hover:bg-brand-dark"
+                            className="h-11 min-w-11 rounded-full bg-brand text-white hover:bg-brand-dark"
                             onPress={() => {
                               const nextQty = item.quantity + 1;
                               announce(
@@ -443,7 +479,7 @@ export default function CartModal({
                           aria-label={t("accessibility.removeNamedItem", {
                             name: item.name,
                           })}
-                          className="text-xs text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+                          className="h-11 text-xs text-rose-700 hover:bg-rose-50 hover:text-rose-800"
                           startContent={
                             <Trash2
                               className="h-3.5 w-3.5"
@@ -503,7 +539,7 @@ export default function CartModal({
                   )}
                   {promotionPreview.promoDiscount > 0 && (
                     <div className="flex justify-between text-emerald-700">
-                      <dt>{t("menu.promoCode")}</dt>
+                      <dt>{t("bill.discount")}</dt>
                       <dd className="font-mono tabular-nums">
                         −
                         <CurrencyPrice
@@ -538,11 +574,9 @@ export default function CartModal({
                       ))}
                     </ul>
                   )}
-                  <div className="flex justify-between text-ink-700">
-                    <dt>{t("common.tax")}</dt>
-                    {quotePending ? (
-                      <QuotePendingAmount label={t("menu.updatingTotal")} />
-                    ) : (
+                  {promotionPreview.tax > 0 && (
+                    <div className="flex justify-between text-ink-700">
+                      <dt>{t("common.tax")}</dt>
                       <dd className="font-mono tabular-nums">
                         <CurrencyPrice
                           amount={promotionPreview.tax}
@@ -551,13 +585,11 @@ export default function CartModal({
                           locale={moneyLocale}
                         />
                       </dd>
-                    )}
-                  </div>
-                  <div className="flex justify-between text-ink-700">
-                    <dt>{t("common.serviceFee")}</dt>
-                    {quotePending ? (
-                      <QuotePendingAmount label={t("menu.updatingTotal")} />
-                    ) : (
+                    </div>
+                  )}
+                  {promotionPreview.serviceFee > 0 && (
+                    <div className="flex justify-between text-ink-700">
+                      <dt>{t("common.serviceFee")}</dt>
                       <dd className="font-mono tabular-nums">
                         <CurrencyPrice
                           amount={promotionPreview.serviceFee}
@@ -566,8 +598,8 @@ export default function CartModal({
                           locale={moneyLocale}
                         />
                       </dd>
-                    )}
-                  </div>
+                    </div>
+                  )}
                   {promotionPreview.tip > 0 && (
                     <div className="flex justify-between text-ink-700">
                       <dt>{t("common.tip")}</dt>
@@ -653,7 +685,7 @@ export default function CartModal({
                       isIconOnly
                       aria-label={t("menu.removePromo")}
                       onPress={handleRemovePromo}
-                      className="h-7 min-w-7 rounded-full text-ink-400 hover:bg-rose-50 hover:text-rose-600"
+                      className="h-11 min-w-11 rounded-full text-ink-400 hover:bg-rose-50 hover:text-rose-600"
                     >
                       <X className="h-3.5 w-3.5" strokeWidth={2} />
                     </Button>
@@ -675,7 +707,7 @@ export default function CartModal({
                         classNames={{
                           input: "text-sm",
                           inputWrapper:
-                            "h-9 bg-warm-50 border-warm-200 data-[hover=true]:bg-warm-50 data-[hover=true]:border-ink-300",
+                            "h-11 min-h-11 bg-warm-50 border-warm-200 data-[hover=true]:bg-warm-50 data-[hover=true]:border-ink-300",
                         }}
                         aria-label={t("menu.promoCodePlaceholder")}
                         isInvalid={Boolean(promoError)}
@@ -687,7 +719,7 @@ export default function CartModal({
                         size="sm"
                         onPress={handleApplyPromo}
                         isLoading={promoLoading}
-                        className="h-9 shrink-0 rounded-xl bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark"
+                        className="h-11 shrink-0 rounded-xl bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark"
                       >
                         {t("menu.applyPromo")}
                       </Button>
@@ -706,7 +738,7 @@ export default function CartModal({
                   <button
                     type="button"
                     onClick={() => setShowPromoInput(true)}
-                    className="flex items-center gap-2 text-sm font-medium text-brand-dark hover:text-brand-800"
+                    className="flex min-h-11 w-full items-center gap-2 text-sm font-medium text-brand-dark hover:text-brand-800"
                   >
                     <Tag className="h-4 w-4" strokeWidth={1.75} />
                     {t("menu.promoCode")}
@@ -730,7 +762,7 @@ export default function CartModal({
                     {quoteBlocked
                       ? quoteBlockedMessage ||
                         t("menu.orderErrorItemUnavailableGeneric")
-                      : t("errors.menuUnavailableDescription")}
+                      : quoteErrorMessage || t("errors.menuUnavailableDescription")}
                   </p>
                   {quoteError && !quoteBlocked && onRetryQuote ? (
                     <Button
@@ -745,12 +777,21 @@ export default function CartModal({
                   ) : null}
                 </div>
               ) : null}
+              {confirmClear ? (
+                <p role="status" className="text-end text-sm text-rose-700">
+                  {t("menu.clearCartConfirm")}
+                </p>
+              ) : null}
               <div className="flex w-full gap-2">
                 <Button
                   type="button"
                   size="lg"
                   data-testid="cart-place-order"
-                  onPress={onSubmitOrder}
+                  onPress={() => {
+                    if (Date.now() - openedAt.current >= STRAY_TAP_MS) {
+                      onSubmitOrder();
+                    }
+                  }}
                   isLoading={orderLoading || quotePending}
                   isDisabled={
                     orderLoading ||
@@ -759,11 +800,24 @@ export default function CartModal({
                     !quoteValid ||
                     confirmClear
                   }
-                  className="flex-1 h-12 rounded-xl bg-ink-950 font-semibold text-white shadow-sm hover:bg-ink-900"
+                  className="h-auto min-h-12 min-w-0 flex-1 flex-wrap gap-x-3 gap-y-0 whitespace-normal rounded-xl bg-ink-950 py-1 font-semibold text-white shadow-sm hover:bg-ink-900"
                 >
                   {orderLoading
                     ? t("menu.orderProcessing")
                     : t("menu.placeOrder")}
+                  {!orderLoading && !quotePending && !quoteError && quoteValid ? (
+                    <span
+                      data-testid="cart-order-total"
+                      className="whitespace-nowrap font-mono tabular-nums"
+                    >
+                      <CurrencyPrice
+                        amount={promotionPreview.finalTotal}
+                        fromCurrency={businessCurrencies.default_currency}
+                        displayCurrency={businessCurrencies.display_currency}
+                        locale={moneyLocale}
+                      />
+                    </span>
+                  ) : null}
                 </Button>
                 <Button
                   type="button"
@@ -798,7 +852,7 @@ export default function CartModal({
           <Button
             variant="light"
             onPress={onClose}
-            className="w-full text-ink-500 hover:text-ink-900"
+            className="h-auto min-h-11 w-full whitespace-normal text-ink-600 hover:text-ink-900"
           >
             {t("menu.continueShopping")}
           </Button>

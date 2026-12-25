@@ -59,11 +59,11 @@ it("hands a failure that is not about the PIN to the caller and closes", async (
 });
 
 it.each([
-  [403, { code: "pin_invalid", error: "Invalid manager PIN" }, "Invalid manager PIN"],
-  [429, { code: "RATE_LIMITED", error: "Too many incorrect PINs" }, "Too many incorrect PINs"],
+  [403, { code: "pin_invalid", error: "Wrong PIN" }, "managerPin.invalidPin"],
+  [429, { code: "RATE_LIMITED", error: "Too many wrong PINs" }, "managerPin.locked"],
 ])("keeps the dialog open when the PIN is refused with %s", async (status, data, message) => {
   const outcome = await submitPin(() => Promise.reject(httpError(status, data)));
-  expect(screen.getByText(message)).toBeInTheDocument();
+  expect(await screen.findByText(message)).toBeInTheDocument();
   expect(screen.getByText("managerPin.title")).toBeInTheDocument();
   expect(outcome).toEqual({});
 });
@@ -71,4 +71,28 @@ it.each([
 it("returns the result of the accepted request", async () => {
   const outcome = await submitPin(() => Promise.resolve("done"));
   expect(outcome).toEqual({ value: "done" });
+});
+
+it("asks for the own PIN of the person who is signed in", async () => {
+  function Action() {
+    const { withManagerPin } = useWithManagerPin();
+    return (
+      <button
+        onClick={() =>
+          void withManagerPin(() =>
+            Promise.reject(httpError(403, { code: "pin_required" })),
+          ).catch(() => undefined)
+        }
+      >
+        refund
+      </button>
+    );
+  }
+  render(
+    <ManagerPinProvider signedInAs="Marta">
+      <Action />
+    </ManagerPinProvider>,
+  );
+  fireEvent.click(screen.getByText("refund"));
+  expect(await screen.findByText("managerPin.ownPinFor")).toBeInTheDocument();
 });

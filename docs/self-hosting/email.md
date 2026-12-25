@@ -18,7 +18,14 @@ Postmark.
 | Deliver through Resend | every variable of the [Resend recipe](#resend); production refuses to start when one is missing |
 | Deliver through Postmark | `EMAIL_PROVIDER=postmark`, `EMAIL_API_KEY`, `FROM_EMAIL`, `FROM_EMAIL_UPDATES` |
 
-After changing these values, restart the backend (`docker compose up -d backend`).
+After changing these values, restart the backend and check that it came back: in
+production it does not start with a wrong email setting.
+
+```sh
+docker compose up -d backend
+bash install.sh --check
+```
+
 The startup log names the provider and the verification mode in use:
 
 ```
@@ -205,6 +212,20 @@ does a guest's reset (`POST /api/v1/crm/password/reset-request`).
 
 The mode applies to email/password accounts. Google sign-in, wallet sign-in
 and staff login codes and sign-in links are not affected.
+
+### Staff sign-in without email
+
+Staff normally sign in with a code sent by email. With the `log` provider the
+staff sign-in page does not ask for a code, because none can arrive. This is
+also true with `EMAIL_LOG_CONTENT=true`. Instead, in the **Team** tab, the owner
+or a manager:
+
+- creates an invitation and passes its link on. It is valid for 7 days, and
+  opening it signs the new person in;
+- presses the key button on a person's row to make a sign-in link for later. It
+  works once and expires after 1 hour; a newer link replaces it.
+
+Staff can also use Google sign-in if you set it up.
 
 ## The `log` provider
 

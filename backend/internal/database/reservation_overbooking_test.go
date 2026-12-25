@@ -162,3 +162,38 @@ func TestCreateReservationTx_ConcurrentLastSlotOnlyOneWins(t *testing.T) {
 		Count(&count).Error)
 	require.Equal(t, int64(1), count, "exactly one reservation row for the contested slot")
 }
+
+// Two people edit one booking, or the guest cancels it while the host types.
+func TestUpdateReservationTx_KeepsWhatChangedMeanwhile(t *testing.T) {
+	setupReservationPerfTestDB(t, nil)
+	biz := helperReservationPerfBusiness(t)
+	slot := time.Date(2030, 3, 4, 18, 0, 0, 0, time.UTC)
+	loaded := TableReservation{
+		BusinessID: biz.ID, CustomerName: "A", PartySize: 2,
+		ReservationTime: slot, Duration: 60, Status: "confirmed", Source: "staff", ConfirmationCode: "M-1",
+	}
+	require.NoError(t, db.Create(&loaded).Error)
+	require.NoError(t, db.First(&loaded, loaded.ID).Error)
+	save := func(edit func(*TableReservation)) error {
+		edited := loaded
+		edit(&edited)
+		return db.Transaction(func(tx *gorm.DB) error {
+			return UpdateReservationTx(tx, &edited, 0, ReservationWriteGuards{Loaded: &loaded})
+		})
+	}
+	saved := func() (row TableReservation) {
+		require.NoError(t, db.First(&row, loaded.ID).Error)
+		return row
+	}
+
+	require.NoError(t, save(func(r *TableReservation) { r.ReservationTime = slot.Add(time.Hour) }))
+	require.NoError(t, save(func(r *TableReservation) { r.Notes = "Window" }))
+	require.True(t, saved().ReservationTime.Equal(slot.Add(time.Hour)))
+	require.Equal(t, "Window", saved().Notes)
+	// This one was checked against the old time.
+	require.ErrorIs(t, save(func(r *TableReservation) { r.PartySize = 6 }), ErrReservationStatusConflict)
+
+	require.NoError(t, db.Model(&TableReservation{}).Where("id = ?", loaded.ID).Update("status", "cancelled").Error)
+	require.ErrorIs(t, save(func(r *TableReservation) { r.Notes = "Late" }), ErrReservationStatusConflict)
+	require.Equal(t, "cancelled", saved().Status)
+}

@@ -97,6 +97,10 @@ export interface AlternativePaymentRequest {
   businessConfirmation: boolean;
   requestId?: string;
   idempotencyKey?: string;
+  /** Staff chose to take this money in place of shares guests are holding. */
+  releaseHeldShares?: boolean;
+  /** The reserved split share this money pays. */
+  splitShareId?: number;
 }
 
 export interface AlternativePaymentResponse {

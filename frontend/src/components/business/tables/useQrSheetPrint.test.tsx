@@ -81,6 +81,27 @@ describe("useQrSheetPrint (P2-16)", () => {
     expect(html).not.toContain("Retired");
   });
 
+  it("prints the public address and reports the sheet as printed", async () => {
+    const env = window as { __PAYVERGE_ENV__?: unknown };
+    env.__PAYVERGE_ENV__ = { PUBLIC_URL: "https://casapepa.example" };
+    const onPrinted = jest.fn();
+    try {
+      const { result } = renderHook(() =>
+        useQrSheetPrint({ businessName: "Biz", tables, strings, onPrinted }),
+      );
+      await act(async () => {
+        await result.current.printAll();
+      });
+    } finally {
+      delete env.__PAYVERGE_ENV__;
+    }
+    expect((QRCode.toDataURL as jest.Mock).mock.calls[0][0]).toBe(
+      "https://casapepa.example/t/PATIO1",
+    );
+    expect(mockPrint.mock.calls[0][0]).toContain("casapepa.example<wbr>/t/PATIO1");
+    expect(onPrinted).toHaveBeenCalledTimes(1);
+  });
+
   it("no-ops with zero active tables and reports errors through onError", async () => {
     const onError = jest.fn();
     const { result } = renderHook(() =>

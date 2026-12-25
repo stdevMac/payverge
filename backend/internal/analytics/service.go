@@ -252,9 +252,9 @@ func (s *AnalyticsService) GetDailySales(businessID uint, date time.Time) (*Sale
 	for _, event := range events {
 		report.TotalRevenue += centsToDollars(event.AmountCents)
 		report.TotalTips += centsToDollars(event.TipCents)
-		report.TransactionCount++
 		// A refund is a negative event of its own, not one more payment.
 		if event.AmountCents >= 0 && event.TipCents >= 0 {
+			report.TransactionCount++
 			report.PaymentMethods[event.PaymentMethod]++
 		}
 		billNet[event.BillID] += event.AmountCents
@@ -317,7 +317,8 @@ func (s *AnalyticsService) GetPaymentWindowSummary(businessID uint, startDate, e
 		SELECT
 			COALESCE(SUM(recognized_events.amount_cents), 0) AS total_revenue_cents,
 			COALESCE(SUM(recognized_events.tip_cents), 0) AS total_tip_cents,
-			COUNT(*) AS transaction_count,
+			-- A refund is a negative event, not one more payment.
+			COALESCE(SUM(CASE WHEN recognized_events.amount_cents >= 0 AND recognized_events.tip_cents >= 0 THEN 1 ELSE 0 END), 0) AS transaction_count,
 			(
 				SELECT COUNT(*)
 				FROM (
@@ -890,7 +891,7 @@ func (s *AnalyticsService) aggregateRecognizedPaymentPeriodMetrics(
 			SELECT
 				COALESCE(SUM(recognized_events.amount_cents), 0) AS total_revenue_cents,
 				COALESCE(SUM(recognized_events.tip_cents), 0) AS total_tip_cents,
-				COUNT(*) AS transaction_count,
+				COALESCE(SUM(CASE WHEN recognized_events.amount_cents >= 0 AND recognized_events.tip_cents >= 0 THEN 1 ELSE 0 END), 0) AS transaction_count,
 				(
 					SELECT COUNT(*)
 					FROM (
@@ -916,7 +917,7 @@ func (s *AnalyticsService) aggregateRecognizedPaymentPeriodMetrics(
 					recognized_events.bill_id AS bill_id,
 					COALESCE(SUM(recognized_events.amount_cents), 0) AS revenue_cents,
 					COALESCE(SUM(recognized_events.tip_cents), 0) AS tip_cents,
-					COUNT(*) AS transaction_count
+					COALESCE(SUM(CASE WHEN recognized_events.amount_cents >= 0 AND recognized_events.tip_cents >= 0 THEN 1 ELSE 0 END), 0) AS transaction_count
 				FROM recognized_events
 				GROUP BY %s, recognized_events.bill_id
 			) AS hour_bill_totals

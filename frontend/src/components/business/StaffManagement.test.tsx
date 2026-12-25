@@ -190,7 +190,7 @@ describe("StaffManagement L5-17 ConfirmationModal for resend/revoke", () => {
 });
 
 describe("StaffManagement cold start", () => {
-  it("keeps the Invite Staff button reachable with zero staff and invitations", async () => {
+  it("has one invite button with zero staff and invitations", async () => {
     mockedStaff.getBusinessStaff.mockResolvedValue({
       staff: [],
       pending_invitations: [],
@@ -202,17 +202,53 @@ describe("StaffManagement cold start", () => {
         screen.getByText("dashboardSetup.title"),
       ).toBeInTheDocument(),
     );
-    // …but the header CTA must never disappear — it's the primary action.
+    // …and its step is the only invite button.
     expect(
-      screen.getByRole("button", {
+      screen.getByRole("button", { name: "dashboardSetup.inviteAction" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
         name: /businessDashboard\.dashboard\.staffManagement\.buttons\.inviteStaff/,
       }),
+    ).toBeNull();
+  });
+});
+
+describe("StaffManagement before anyone has joined", () => {
+  it("shows who was invited, not an empty staff table, and positions as the next step", async () => {
+    mockedStaff.getBusinessStaff.mockResolvedValue({
+      staff: [],
+      pending_invitations: [
+        {
+          id: 9,
+          email: "new@example.com",
+          name: "New Hire",
+          role: "server",
+          business_id: 42,
+          expires_at: "2099-01-01T00:00:00Z",
+          created_at: "2026-04-10T00:00:00Z",
+          status: "pending",
+        },
+      ],
+    });
+    renderTeam();
+    expect(await screen.findByText("New Hire")).toBeInTheDocument();
+    expect(screen.queryByText(/table\.noStaffYet/)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "dashboardSetup.positionsAction" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "dashboardSetup.inviteAction" }),
+    ).not.toBeInTheDocument();
+    // With the setup step gone, the header has the invite button again.
+    expect(
+      screen.getByRole("button", { name: /buttons\.inviteStaff/ }),
     ).toBeInTheDocument();
   });
 });
 
 describe("StaffManagement sign-in link", () => {
-  it("creates the link only after confirmation and shows it for sharing", async () => {
+  it("creates the link at once and shows it for sharing", async () => {
     mockedStaff.getBusinessStaff.mockResolvedValue({
       staff: [
         {
@@ -238,11 +274,8 @@ describe("StaffManagement sign-in link", () => {
     renderTeam();
 
     fireEvent.click(await screen.findByRole("button", { name: /signInLinkNamed/ }));
-    expect(create).not.toHaveBeenCalled();
-    fireEvent.click(
-      await screen.findByRole("button", { name: /signInLink\.confirmButton/ }),
-    );
     await waitFor(() => expect(create).toHaveBeenCalledWith("42", 7));
+    expect(create).toHaveBeenCalledTimes(1);
     expect(
       await screen.findByDisplayValue(
         "https://pos.example/staff/login#staff_sign_in=1.t",

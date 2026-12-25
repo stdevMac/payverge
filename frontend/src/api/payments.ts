@@ -8,7 +8,11 @@ export interface PaymentHistoryItem {
   source?: string;
   bill_id: number;
   bill_number: string;
+  /** Empty for counter and delivery bills. */
   table_name: string;
+  table_id?: number;
+  counter_id?: number | null;
+  counter_name?: string;
   payer_address: string;
   /** Payment amount in dollars (see wire contract in @/types/money). */
   amount: Dollars;

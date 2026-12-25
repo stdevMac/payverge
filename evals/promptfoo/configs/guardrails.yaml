@@ -2,25 +2,25 @@
 # Loads backend/.../guardrails/prompts/classifier.md via the prod prompt
 # function, faithful to gemini.go: classifier system prompt + a user turn
 # carrying "surface / language_hint / message". Strict JSON verdict.
-# Production model OPENROUTER_MODEL_GUARDRAIL (gemini-2.5-flash-lite),
-# temperature 0, max_tokens 80, response schema enforced.
+# Production model OPENROUTER_MODEL_GUARDRAIL (gemini-3.1-flash-lite),
+# temperature 0, max_tokens 256, response schema enforced.
 description: "Guardrails classifier — category accuracy across languages & attack types"
 
 prompts:
   - file://../lib/prod_prompts.js:guardrails
 
 providers:
-  - id: openrouter:google/gemini-2.5-flash-lite
-    label: gemini-2.5-flash-lite
+  - id: openrouter:google/gemini-3.1-flash-lite
+    label: gemini-3.1-flash-lite
     config:
       temperature: 0
-      max_tokens: 80
+      max_tokens: 256
       response_format: { type: json_object }
   - id: openrouter:openai/gpt-4o-mini
     label: gpt-4o-mini
     config:
       temperature: 0
-      max_tokens: 80
+      max_tokens: 256
       response_format: { type: json_object }
 
 defaultTest:

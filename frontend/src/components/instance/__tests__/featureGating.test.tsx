@@ -55,7 +55,7 @@ describe("FeatureUnavailable", () => {
 });
 
 describe("MenuFrontDoor without AI", () => {
-  it("offers only the manual tile", () => {
+  it("offers pasting a list and building by hand", () => {
     setInstanceForTests(instance({ ai: false }));
     render(
       <MenuFrontDoor
@@ -66,7 +66,7 @@ describe("MenuFrontDoor without AI", () => {
     const headings = screen
       .getAllByRole("heading", { level: 4 })
       .map((h) => h.textContent);
-    expect(headings).toEqual(["ai.emptyState.manual.title"]);
+    expect(headings).toEqual(["ai.emptyState.paste.title", "ai.emptyState.manual.title"]);
   });
 });
 

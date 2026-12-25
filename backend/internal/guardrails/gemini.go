@@ -108,6 +108,12 @@ func buildClassifierMessages(req ClassifyRequest) []llm.Message {
 // the caller's context is already tighter, the tighter one wins.
 const classifierTimeout = 2 * time.Second
 
+// classifierMaxTokens is a ceiling, not a target: the verdict is about 30
+// tokens. Current Gemini models may think briefly even at their minimal
+// setting, and that counts against the limit too; a cut-off verdict would turn
+// guests away in strict mode.
+const classifierMaxTokens = 256
+
 // Classify implements InputClassifier. It NEVER surfaces an error: provider
 // failures, the 2s timeout, empty/malformed JSON, an unknown category, or a nil
 // provider are all resolved by the classifier's failure mode and logged with
@@ -164,7 +170,7 @@ func (c *GeminiClassifier) classifyRaw(ctx context.Context, req ClassifyRequest)
 		Messages:       buildClassifierMessages(req),
 		ResponseSchema: classifierVerdictSchema,
 		Temperature:    &temp,
-		MaxTokens:      80,
+		MaxTokens:      classifierMaxTokens,
 		BusinessID:     req.BusinessID,
 		BudgetAudience: audience,
 	})

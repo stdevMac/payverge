@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/events"
 )
 
 const returnedMoneyOrderID = "ORD01RETURNEDMONEY"
@@ -87,11 +88,26 @@ func TestMercadoPagoOrderRefundsReachTheBill(t *testing.T) {
 	requireMPBillPaid(t, bill, 5000, "capture")
 	require.Zero(t, refundReviewAlerts(t, bill))
 
+	// Open bills and guests' split panels hear of it without a reload.
+	require.NoError(t, database.GetDB().AutoMigrate(&database.BillSplitShare{}))
+	var heard []<-chan events.BusinessEvent
+	for _, topic := range []string{"bill.updated", "bill.split.updated"} {
+		ch, _, stop := events.GetHub().SubscribeWithReplayTopic(bill.BusinessID, 0, topic)
+		defer stop()
+		heard = append(heard, ch)
+	}
 	first := `{"id":"REF1","amount":"20.00","status":"processed"}`
 	body = orderJSON(bill, "processed", "partially_refunded", first+`,{"id":"REFX","amount":"5.00","status":"failed"}`)
 	sendMercadoPagoNotice(t, bill, "order.refunded", returnedMoneyOrderID)
 	requireMPBillPaid(t, bill, 3000, "first partial refund; the failed one does not count")
 	require.EqualValues(t, 1, refundReviewAlerts(t, bill))
+	for i, ch := range heard {
+		select {
+		case <-ch:
+		case <-time.After(time.Second):
+			t.Errorf("refund event %d was not announced", i)
+		}
+	}
 	sendMercadoPagoNotice(t, bill, "order.refunded", returnedMoneyOrderID)
 	requireMPBillPaid(t, bill, 3000, "replay")
 

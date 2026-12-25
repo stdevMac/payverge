@@ -57,7 +57,6 @@ jest.mock("@/i18n/GuestTranslationProvider", () => {
       "table.currentBill": "Current bill",
       "table.noBill": "No open bill",
       "table.noBillDescription": "Start ordering when ready",
-      "table.scanQR": "Scan another table",
       "table.promotions.title": "Active offers",
       "table.promotions.subtitle": "View today's specials",
       "bill.billStatus.open": "Open",
@@ -173,7 +172,9 @@ function buildTableResponse(overrides?: {
       crm_enabled: overrides?.crmEnabled ?? false,
     },
     menu: { categories: "[]" },
-    categories: [],
+    categories: [
+      { name: "Mains", items: [{ id: "soup", name: "Soup", price: 9 }] },
+    ],
     offers: [],
     bundles: [],
   };
@@ -199,6 +200,20 @@ describe("/t/{code} conditional rewards card + promoted current bill", () => {
     jest.clearAllMocks();
     mockedGetProfile.mockRejectedValue(new Error("not logged in"));
     mockedGetOpenBill.mockRejectedValue(new Error("no open bill"));
+  });
+
+  it("says the menu is being prepared while it has no dishes", async () => {
+    mockedGetTable.mockResolvedValue({
+      ...buildTableResponse(),
+      categories: [{ name: "Mains", items: [] }],
+    });
+
+    render(<GuestTableView tableCode="AI-T01" />);
+
+    expect(
+      await screen.findByTestId("landing-menu-preparing"),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("landing-browse-menu")).toBeNull();
   });
 
   it("hides the rewards card when crm_enabled is false", async () => {
@@ -240,7 +255,7 @@ describe("/t/{code} conditional rewards card + promoted current bill", () => {
     expect(mockedGetProfile).not.toHaveBeenCalled();
   });
 
-  it("renders the current bill card before the menu card when an open bill exists", async () => {
+  it("keeps the menu first, then the current bill, when an open bill exists", async () => {
     mockedGetTable.mockResolvedValue(buildTableResponse({ crmEnabled: false }));
     mockedGetOpenBill.mockResolvedValueOnce(buildOpenBill());
 
@@ -249,8 +264,8 @@ describe("/t/{code} conditional rewards card + promoted current bill", () => {
     const billHeading = await screen.findByText("Current bill");
     const menuHeading = await screen.findByText("Browse menu");
 
-    // DOM order: the current-bill heading must appear before the menu heading.
-    const positionRelation = billHeading.compareDocumentPosition(menuHeading);
+    // DOM order: "See the menu" is the first action of the page.
+    const positionRelation = menuHeading.compareDocumentPosition(billHeading);
     expect(positionRelation & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

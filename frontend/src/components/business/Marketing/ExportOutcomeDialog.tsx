@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import {
   Button,
   Modal,
@@ -65,6 +66,7 @@ export function ExportOutcomeDialog({
   isConfirming = false,
   t,
 }: Props) {
+  useBackToClose(handoff != null, onNotYet);
   const mode = handoff?.mode ?? "downloaded";
   const destinationLabel = handoff?.destinationLabel?.trim() || "";
   const bodyKey = outcomeBodyKey(mode, destinationLabel.length > 0);

@@ -101,7 +101,9 @@ const mkOrder = (id: number, status: string): Order =>
     updated_at: new Date().toISOString(),
   }) as Order;
 
-function renderKitchen() {
+function renderKitchen(
+  orders = [mkOrder(9, "approved"), mkOrder(11, "in_kitchen")],
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -109,9 +111,7 @@ function renderKitchen() {
     <QueryClientProvider client={client}>
       <Kitchen
         businessId={1}
-        globalOrders={{
-          10: [mkOrder(9, "approved"), mkOrder(11, "in_kitchen")],
-        }}
+        globalOrders={{ 10: orders }}
         globalOrdersLoaded
         kitchenEnabled
         kitchenStatusLoading={false}
@@ -144,4 +144,11 @@ it("ignores an invalid kitchenStatus value and stays on the default queue", asyn
     name: /tabs\.approved/,
   });
   expect(tab).toHaveAttribute("aria-selected", "true");
+});
+
+it("leaves the kitchen display when an alert asks to review a waiting order", async () => {
+  sessionStorage.setItem("payverge_kitchen_viewmode:1", '"kds"');
+  mockSearchParams = new URLSearchParams("kitchenStatus=pending");
+  renderKitchen([mkOrder(12, "pending")]);
+  expect(await screen.findByTestId("needs-approval-banner")).toBeInTheDocument();
 });

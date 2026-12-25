@@ -15,8 +15,9 @@ jest.mock("@/api/business", () => ({
   getBusiness: () => mockGetBusiness(),
 }));
 
+let mockLocale = "en";
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
-  useSimpleLocale: () => ({ locale: "en", setLocale: jest.fn() }),
+  useSimpleLocale: () => ({ locale: mockLocale, setLocale: jest.fn() }),
   getTranslation: (
     key: string,
     _locale?: string,
@@ -80,9 +81,9 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
       "businessDashboard.cashRegisterDashboard.closed": "Closed",
       "businessDashboard.cashRegisterDashboard.buttons.open": "Open",
       "businessDashboard.cashRegisterDashboard.buttons.addCashIn":
-        "Add cash in",
+        "Put cash in",
       "businessDashboard.cashRegisterDashboard.buttons.addCashOut":
-        "Add cash out",
+        "Take cash out",
       "businessDashboard.cashRegisterDashboard.buttons.submitClose":
         "Submit close",
       "businessDashboard.cashRegisterDashboard.buttons.cancel": "Cancel",
@@ -111,11 +112,12 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
 }));
 
 const mockToastError = jest.fn();
+const mockToastSuccess = jest.fn();
 jest.mock("react-hot-toast", () => ({
   __esModule: true,
   default: {
     error: (...args: unknown[]) => mockToastError(...args),
-    success: jest.fn(),
+    success: (...args: unknown[]) => mockToastSuccess(...args),
   },
 }));
 
@@ -359,7 +361,7 @@ describe("CashRegisterDashboard", () => {
     await userEvent.type(screen.getByLabelText("Reason"), "Bank top-up");
     await userEvent.type(screen.getByLabelText("Note"), "Manager approved");
     await userEvent.type(screen.getByLabelText("Amount"), "30");
-    await userEvent.click(screen.getByRole("button", { name: "Add cash in" }));
+    await userEvent.click(screen.getByRole("button", { name: "Put cash in" }));
 
     await waitFor(() =>
       expect(mockedApi.createMovement).toHaveBeenCalledWith("1", 10, {
@@ -377,7 +379,7 @@ describe("CashRegisterDashboard", () => {
     await userEvent.clear(screen.getByLabelText("Note"));
     await userEvent.clear(screen.getByLabelText("Amount"));
     await userEvent.type(screen.getByLabelText("Amount"), "12.25");
-    await userEvent.click(screen.getByRole("button", { name: "Add cash out" }));
+    await userEvent.click(screen.getByRole("button", { name: "Take cash out" }));
 
     await waitFor(() =>
       expect(mockedApi.createMovement).toHaveBeenCalledWith("1", 10, {
@@ -387,6 +389,65 @@ describe("CashRegisterDashboard", () => {
         note: "",
         idempotency_key: expect.any(String),
       }),
+    );
+  });
+
+  it("asks before taking out more than the drawer holds", async () => {
+    setupApi({
+      currentSession: openSession({
+        opening_float: asDollars(100),
+        cash_sales: asDollars(0),
+        cash_refunds: asDollars(0),
+        cash_in: asDollars(0),
+        cash_out: asDollars(0),
+      }),
+    });
+    mockedApi.createMovement.mockResolvedValue({
+      movement: { movement_type: "cash_out", amount: asDollars(150) } as any,
+      session: openSession(),
+    });
+    renderDashboard();
+    await screen.findByRole("heading", { name: "Manual movement" });
+    await userEvent.type(screen.getByLabelText("Reason"), "Supplier");
+    await userEvent.type(screen.getByLabelText("Amount"), "150");
+    await userEvent.click(screen.getByRole("button", { name: "Take cash out" }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(mockedApi.createMovement).not.toHaveBeenCalled();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: /cashOutOverDrawer.confirm/ }),
+    );
+    await waitFor(() =>
+      expect(mockedApi.createMovement).toHaveBeenCalledTimes(1),
+    );
+    await waitFor(() =>
+      expect(mockToastSuccess).toHaveBeenCalledWith(
+        expect.stringContaining("cashOutRecorded"),
+      ),
+    );
+  });
+
+  it("takes out exactly what the drawer holds without asking", async () => {
+    setupApi({
+      currentSession: openSession({
+        opening_float: asDollars(100.1),
+        cash_sales: asDollars(0.2),
+        cash_refunds: asDollars(0),
+        cash_in: asDollars(0),
+        cash_out: asDollars(0),
+      }),
+    });
+    mockedApi.createMovement.mockResolvedValue({
+      movement: { movement_type: "cash_out", amount: asDollars(100.3) } as any,
+      session: openSession(),
+    });
+    renderDashboard();
+    await screen.findByRole("heading", { name: "Manual movement" });
+    await userEvent.type(screen.getByLabelText("Reason"), "Bank");
+    await userEvent.type(screen.getByLabelText("Amount"), "100.30");
+    await userEvent.click(screen.getByRole("button", { name: "Take cash out" }));
+    await waitFor(() =>
+      expect(mockedApi.createMovement).toHaveBeenCalledTimes(1),
     );
   });
 
@@ -412,31 +473,31 @@ describe("CashRegisterDashboard", () => {
 
     await userEvent.type(await screen.findByLabelText("Reason"), "Bank top-up");
     await fill("30");
-    const first = await send("Add cash in");
+    const first = await send("Put cash in");
     expect(first).toBeTruthy();
-    expect(await send("Add cash in")).toBe(first);
-    expect(await send("Add cash out")).not.toBe(first);
+    expect(await send("Put cash in")).toBe(first);
+    expect(await send("Take cash out")).not.toBe(first);
 
     await fill("31");
-    const edited = await send("Add cash in");
+    const edited = await send("Put cash in");
     expect(edited).not.toBe(first);
 
     mockedApi.createMovement.mockResolvedValue({
       movement: {} as any,
       session: openSession(),
     });
-    expect(await send("Add cash in")).toBe(edited);
+    expect(await send("Put cash in")).toBe(edited);
     await waitFor(() => expect(screen.getByLabelText("Amount")).toHaveValue(""));
     await userEvent.type(screen.getByLabelText("Reason"), "Bank top-up");
     await fill("31");
-    expect(await send("Add cash in")).not.toBe(edited);
+    expect(await send("Put cash in")).not.toBe(edited);
   });
 
   it("records an identical movement that was typed again as a new one", async () => {
     setupApi({ currentSession: openSession() });
     mockedApi.createMovement.mockRejectedValue(new Error("Network Error"));
     renderDashboard();
-    const button = await screen.findByRole("button", { name: "Add cash in" });
+    const button = await screen.findByRole("button", { name: "Put cash in" });
     for (const times of [1, 2]) {
       await userEvent.clear(screen.getByLabelText("Amount"));
       await userEvent.type(screen.getByLabelText("Amount"), "30");
@@ -460,7 +521,7 @@ describe("CashRegisterDashboard", () => {
     renderDashboard();
     await userEvent.type(await screen.findByLabelText("Amount"), "30");
     await userEvent.type(screen.getByLabelText("Reason"), "Bank top-up");
-    const button = screen.getByRole("button", { name: "Add cash in" });
+    const button = screen.getByRole("button", { name: "Put cash in" });
     const press = async (times: number) => {
       await waitFor(() => expect(button).toBeEnabled());
       await userEvent.click(button);
@@ -498,7 +559,7 @@ describe("CashRegisterDashboard", () => {
     await userEvent.type(await screen.findByLabelText("Reason"), "Bank top-up");
     await userEvent.type(screen.getByLabelText("Amount"), "30");
     const reads = mockedApi.getCurrent.mock.calls.length;
-    await userEvent.click(screen.getByRole("button", { name: "Add cash in" }));
+    await userEvent.click(screen.getByRole("button", { name: "Put cash in" }));
 
     await waitFor(() =>
       expect(mockToastError).toHaveBeenCalledWith(
@@ -537,7 +598,7 @@ describe("CashRegisterDashboard", () => {
     await userEvent.type(screen.getByLabelText("Reason"), "Bank top-up");
     const amount = screen.getByLabelText("Amount");
     await userEvent.type(amount, "1.500");
-    await userEvent.click(screen.getByRole("button", { name: "Add cash in" }));
+    await userEvent.click(screen.getByRole("button", { name: "Put cash in" }));
 
     expect(amount).toHaveValue("1.500");
     expect(mockedApi.createMovement).not.toHaveBeenCalled();
@@ -551,8 +612,8 @@ describe("CashRegisterDashboard", () => {
     await userEvent.type(screen.getByLabelText("Reason"), "Zero adjustment");
     await userEvent.type(screen.getByLabelText("Amount"), "0");
 
-    const cashIn = screen.getByRole("button", { name: "Add cash in" });
-    const cashOut = screen.getByRole("button", { name: "Add cash out" });
+    const cashIn = screen.getByRole("button", { name: "Put cash in" });
+    const cashOut = screen.getByRole("button", { name: "Take cash out" });
     expect(cashIn).toBeDisabled();
     expect(cashOut).toBeDisabled();
 
@@ -624,6 +685,49 @@ describe("CashRegisterDashboard", () => {
     expect(within(preview).getByText("$355.00")).toBeInTheDocument();
     expect(within(preview).getByText("Counted cash")).toBeInTheDocument();
     expect(within(preview).getByText("Over / Short")).toBeInTheDocument();
+  });
+
+  it("reads the drawer again when the person comes back to it", async () => {
+    setupApi({ currentSession: openSession() });
+    renderDashboard();
+    await screen.findByRole("heading", { name: "Current session" });
+    const reads = mockedApi.getCurrent.mock.calls.length;
+    act(() => focusManager.setFocused(false));
+    act(() => focusManager.setFocused(true));
+    await waitFor(() =>
+      expect(mockedApi.getCurrent.mock.calls.length).toBeGreaterThan(reads),
+    );
+    act(() => focusManager.setFocused(undefined));
+  });
+
+  it("reads the drawer again while it stays open", async () => {
+    jest.useFakeTimers();
+    try {
+      setupApi({ currentSession: openSession() });
+      renderDashboard();
+      await act(async () => void (await jest.advanceTimersByTimeAsync(1_000)));
+      const reads = mockedApi.getCurrent.mock.calls.length;
+      await act(async () => void (await jest.advanceTimersByTimeAsync(31_000)));
+      expect(mockedApi.getCurrent.mock.calls.length).toBeGreaterThan(reads);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("Back closes the close dialog and keeps the count that was typed", async () => {
+    setupApi({ currentSession: openSession() });
+    renderDashboard();
+    await screen.findByRole("heading", { name: "Current session" });
+    const close = screen.getByRole("button", { name: "Close session" });
+    await userEvent.click(close);
+    await userEvent.type(screen.getByLabelText("Drawer count"), "360");
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(mockedApi.closeSession).not.toHaveBeenCalled();
+    await userEvent.click(close);
+    expect(screen.getByLabelText("Drawer count")).toHaveValue("360");
   });
 
   it("sends a close again for the same session after its answer was lost", async () => {
@@ -780,6 +884,26 @@ describe("CashRegisterDashboard", () => {
     );
     expect((openingInput as HTMLInputElement).value).toBe("200");
     expect((openingInput as HTMLInputElement).value).not.toBe("1473.07");
+  });
+
+  it("fills the suggested float with the venue's decimal sign", async () => {
+    mockLocale = "es";
+    const usd = { default_currency: "USD", timezone: "UTC" };
+    mockGetBusiness.mockResolvedValue({ ...usd, default_currency: "ARS" });
+    try {
+      setupApi({ suggestedOpeningFloat: asDollars(200.5) });
+      renderDashboard();
+      const input = await screen.findByRole("textbox", {
+        name: /opening float/i,
+      });
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Use suggested" }),
+      );
+      expect(input).toHaveValue("200,5");
+    } finally {
+      mockLocale = "en";
+      mockGetBusiness.mockResolvedValue(usd);
+    }
   });
 
   it("prefers /current suggested_opening_float over a history counted total", async () => {

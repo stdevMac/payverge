@@ -29,6 +29,9 @@ type ReservationWriteGuards struct {
 	OccupancyCheckAt      *time.Time
 	StaleAfter            time.Duration
 	AllowOccupiedOverride bool
+	// Loaded is the row as the edit read it. With it, UpdateReservationTx writes
+	// only what the edit changed and refuses an edit the stored row outran.
+	Loaded *TableReservation
 }
 
 // TableOccupancyState describes whether an operator may safely assign a

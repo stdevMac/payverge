@@ -5,6 +5,8 @@ const STORAGE_KEY = "payverge_operational_alert_sound_overrides";
 export interface LocalAlertSoundOverrides {
   muted: boolean;
   volume: number | null;
+  /** Sound was turned on here while the venue keeps it off. */
+  enabled: boolean;
 }
 
 export interface RepeatingAlarmConfig {
@@ -21,6 +23,12 @@ export interface OneShotAlarmConfig {
 }
 
 const EMPHASIZE_REPEAT_DELAY_MS = 350;
+/**
+ * How long a browser gets to start the sound. Before the first press on the
+ * page, resume() neither succeeds nor fails: it waits. Waiting along would hide
+ * that sound is blocked, and play every missed alert at once after the press.
+ */
+const RESUME_TIMEOUT_MS = 1_000;
 
 export interface SoundEngineState {
   unlocked: boolean;
@@ -50,6 +58,7 @@ type OscillatorNodeLike = {
 type AudioContextLike = {
   currentTime: number;
   destination: unknown;
+  state?: string;
   resume?: () => Promise<void>;
   createGain: () => GainNodeLike;
   createOscillator: () => OscillatorNodeLike;
@@ -60,6 +69,7 @@ type AudioContextConstructor = new () => AudioContextLike;
 const DEFAULT_OVERRIDES: LocalAlertSoundOverrides = {
   muted: false,
   volume: null,
+  enabled: false,
 };
 
 const clampVolume = (volume: number): number => {
@@ -88,6 +98,7 @@ const normalizeOverrides = (
       : typeof overrides.volume === "number"
         ? clampVolume(overrides.volume)
         : DEFAULT_OVERRIDES.volume,
+  enabled: overrides.enabled === true,
 });
 
 export function getLocalAlertSoundOverrides(): LocalAlertSoundOverrides {
@@ -116,7 +127,11 @@ export function saveLocalAlertSoundOverrides(
     ...getLocalAlertSoundOverrides(),
     ...overrides,
   });
-  storage.setItem(STORAGE_KEY, JSON.stringify(next));
+  try {
+    storage.setItem(STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Storage is full or blocked: the choice lasts until the page closes.
+  }
 }
 
 const getAudioContextConstructor = (): AudioContextConstructor | null => {
@@ -193,6 +208,20 @@ const beep = (
   oscillator.stop(end);
 };
 
+/** Whether the context makes sound, after a short wait for it to start. */
+const startContext = async (context: AudioContextLike): Promise<boolean> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const resumed = Promise.resolve(context.resume?.()).then(() => true);
+  const gaveUp = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), RESUME_TIMEOUT_MS);
+  });
+  try {
+    return (await Promise.race([resumed, gaveUp])) || context.state === "running";
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 const playPattern = (
   context: AudioContextLike,
   config: RepeatingAlarmConfig,
@@ -211,6 +240,9 @@ const playPattern = (
 export function createOperationalAlertSoundEngine() {
   let context: AudioContextLike | null = null;
   let intervalID: ReturnType<typeof setInterval> | null = null;
+  // Starting can take a second. A start that was stopped or replaced meanwhile
+  // must not leave a second alarm running.
+  let alarm = 0;
   let state: SoundEngineState = {
     unlocked: false,
     blocked: false,
@@ -228,8 +260,8 @@ export function createOperationalAlertSoundEngine() {
 
     try {
       context = context ?? new AudioContextCtor();
-      await context.resume?.();
-      state = { ...state, unlocked: true, blocked: false };
+      const running = await startContext(context);
+      state = { ...state, unlocked: running, blocked: !running };
     } catch {
       state = { ...state, unlocked: false, blocked: true };
     }
@@ -238,6 +270,7 @@ export function createOperationalAlertSoundEngine() {
   };
 
   const stopRepeating = (): void => {
+    alarm += 1;
     if (intervalID) {
       clearInterval(intervalID);
       intervalID = null;
@@ -253,8 +286,10 @@ export function createOperationalAlertSoundEngine() {
       intervalID = null;
     }
 
+    const started = ++alarm;
     state = { ...state, repeating: true };
     const current = await unlock();
+    if (started !== alarm) return;
     if (current.unlocked && context) {
       playPattern(context, config);
     }
@@ -262,7 +297,7 @@ export function createOperationalAlertSoundEngine() {
     const intervalSeconds = Math.max(30, config.repeatIntervalSeconds);
     intervalID = setInterval(() => {
       void unlock().then((updatedState) => {
-        if (updatedState.unlocked && context && state.repeating) {
+        if (updatedState.unlocked && context && started === alarm) {
           playPattern(context, config);
         }
       });

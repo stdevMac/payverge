@@ -399,13 +399,17 @@ var waiterFinalizerCopyByLocale = map[string]waiterV2Copy{
 // waiterFinalizerCopy returns the server-owned deterministic copy for a
 // canonical guest locale, falling back to English for anything unrecognized.
 func waiterFinalizerCopy(locale string) waiterV2Copy {
-	if copy, ok := waiterFinalizerCopyByLocale[locale]; ok {
-		return copy
+	copy, ok := waiterFinalizerCopyByLocale[locale]
+	if !ok {
+		locale = normalizeWaiterMenuSnapshotLocale(locale, "")
+		copy, ok = waiterFinalizerCopyByLocale[locale]
 	}
-	if copy, ok := waiterFinalizerCopyByLocale[normalizeWaiterMenuSnapshotLocale(locale, "")]; ok {
-		return copy
+	if !ok {
+		locale = "en"
+		copy = waiterFinalizerCopyByLocale[locale]
 	}
-	return waiterFinalizerCopyByLocale["en"]
+	copy.locale = locale
+	return copy
 }
 
 // waiterNativeSmallTalkLocale gates the untrusted-prose paths (validated jokes

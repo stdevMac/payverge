@@ -1,3 +1,4 @@
+import { SsrLastKnownGoodCache } from "@/lib/guest/ssrLastKnownGood";
 import { getServerApiUrl } from "@/lib/serverApiUrl";
 import { fetchWithTransientRetry } from "@/lib/guest/fetchWithTransientRetry";
 import {
@@ -6,6 +7,21 @@ import {
 } from "@/i18n/localeRegistry";
 
 const GUEST_TABLE_LOOKUP_TIMEOUT_MS = 2500;
+
+/**
+ * Every page change of every phone looks its table up here, on the one budget
+ * of reads the phones at a table share. A table found a moment ago still
+ * exists. A code that was not found is always asked again.
+ */
+const FOUND_TABLE_MS = 30_000;
+const MAX_FOUND_TABLES = 2000;
+type FoundTable = Extract<GuestTableLookup, { kind: "found" }>;
+const foundTables = new SsrLastKnownGoodCache<FoundTable>({
+  ttlMs: FOUND_TABLE_MS,
+  now: () => Date.now(),
+  maxEntries: MAX_FOUND_TABLES,
+});
+export const forgetFoundGuestTables = () => foundTables.clear();
 
 export type GuestTableLookup =
   | {
@@ -30,6 +46,9 @@ export async function lookupGuestTable(
   if (!apiUrl) return { kind: "not_found" };
 
   const suffix = path === "business" ? "/business" : "";
+  const key = `${apiUrl}|${tableCode}`;
+  const found = foundTables.get(key);
+  if (found) return found;
   try {
     const res = await fetchWithTransientRetry(
       `${apiUrl}/guest/table/${encodeURIComponent(tableCode)}${suffix}`,
@@ -49,11 +68,13 @@ export async function lookupGuestTable(
     const defaultLanguage = normalizeGuestLangParam(
       data.business?.default_language ?? data.default_language,
     );
-    return {
+    const lookup: FoundTable = {
       kind: "found",
       businessName: data.business?.name ?? null,
       ...(defaultLanguage ? { defaultLanguage } : {}),
     };
+    foundTables.set(key, lookup);
+    return lookup;
   } catch {
     return { kind: "unavailable" };
   }

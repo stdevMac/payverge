@@ -144,7 +144,10 @@ export default function TimeOffRequests({ staff, labels, locale }: TimeOffReques
     [canSubmit, createMutation],
   );
 
-  const requests: TimeOffRequest[] = query.data ?? [];
+  // A manager gets the requests of the whole team.
+  const requests: TimeOffRequest[] = (query.data ?? []).filter(
+    (request) => request.staff_id === staff.id,
+  );
 
   return (
     <section className="space-y-4" aria-label={labels.title}>

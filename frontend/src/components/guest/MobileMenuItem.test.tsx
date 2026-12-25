@@ -325,3 +325,48 @@ it("lets the description pick its own direction in a right-to-left menu", () => 
   );
   expect(screen.getByText("Tomato and basil.")).toHaveAttribute("dir", "auto");
 });
+
+it("keeps the add button's size, holding both labels, and reads only the shown one", () => {
+  const card = (isAdded: boolean) => (
+    <MobileMenuItem
+      item={item}
+      isAnimating={false}
+      isAdded={isAdded}
+      quantity={isAdded ? 1 : 0}
+      defaultCurrency="USD"
+      displayCurrency="USD"
+      locale="en"
+      onItemClick={jest.fn()}
+      onAddToCart={jest.fn()}
+      isOrderingEnabled
+      t={t}
+    />
+  );
+  const hidden = () =>
+    ["menu.add", "menu.added"].map(
+      (label) => screen.getByText(label).closest("[aria-hidden=true]") !== null,
+    );
+  const { rerender } = render(card(false));
+  expect(hidden()).toEqual([false, true]);
+  rerender(card(true));
+  expect(hidden()).toEqual([true, false]);
+});
+
+it("shows every diet tag of a dish", () => {
+  render(
+    <MobileMenuItem
+      item={{ ...item, dietary_tags: ["vegetarian", "vegan", "gluten-free"] } as MenuItem}
+      isAnimating={false}
+      isAdded={false}
+      quantity={0}
+      defaultCurrency="USD"
+      displayCurrency="USD"
+      locale="en"
+      onItemClick={jest.fn()}
+      onAddToCart={jest.fn()}
+      isOrderingEnabled
+      t={t}
+    />,
+  );
+  expect(screen.getByText(/gluten/i)).toBeInTheDocument();
+});

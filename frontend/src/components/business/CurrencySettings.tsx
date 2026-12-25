@@ -43,7 +43,9 @@ import {
 } from "@/i18n/SimpleTranslationProvider";
 import { PanelFailure } from "@/components/ui/AsyncState";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
-import { timezoneOptionsFor } from "@/utils/timezones";
+import { TimezoneField } from "./TimezoneField";
+import ConfirmationModal from "./modals/ConfirmationModal";
+import { getApiErrorCode, getApiErrorData } from "@/utils/apiError";
 import {
   applyUnlockedLanguageDraft,
   buildBusinessLanguagesPayload,
@@ -65,6 +67,8 @@ interface CurrencySettingsProps {
    * button uses this to enable/disable itself on the localization tab.
    */
   onDirtyChange?: (isDirty: boolean) => void;
+  /** Currency, timezone or service day changed, so other screens are out of date. */
+  onSaved?: () => void;
 }
 
 export interface CurrencySettingsHandle {
@@ -72,13 +76,38 @@ export interface CurrencySettingsHandle {
    * Persist any dirty Currency and/or Language sections. The page-header
    * "Save All Changes" CTA calls this — IMP-30 collapsed the previous
    * per-section save buttons into a single canonical save.
+   * Resolves to the names of the sections that were not saved.
    */
-  save: () => Promise<void>;
+  save: () => Promise<string[]>;
 }
 
 interface BusinessCurrencySettings {
   default_currency: string;
   display_currency: string;
+}
+
+/** The fields that differ from what was loaded. The rest is never sent. */
+function editedFields<T extends object>(next: T, loaded: T | null): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(next).filter(
+      ([field, value]) => value !== loaded?.[field as keyof T],
+    ),
+  ) as Partial<T>;
+}
+
+/** The message for a pricing currency refused while bills or the drawer are open. */
+function currencyInUseMessage(err: unknown, tString: (key: string) => string) {
+  if (getApiErrorCode(err) !== "pricing_currency_in_use") return null;
+  const { open_bills = 0, drawer_open = false } = getApiErrorData(err) as {
+    open_bills?: number;
+    drawer_open?: boolean;
+  };
+  const key =
+    open_bills > 0 ? (drawer_open ? "Both" : "Bills") : "Drawer";
+  return tString(`errors.currencyInUse${key}`).replace(
+    "{count}",
+    String(open_bills),
+  );
 }
 
 interface SectionStatus {
@@ -89,7 +118,7 @@ interface SectionStatus {
 const CurrencySettings = forwardRef<
   CurrencySettingsHandle,
   CurrencySettingsProps
->(function CurrencySettings({ businessId, onDirtyChange }, ref) {
+>(function CurrencySettings({ businessId, onDirtyChange, onSaved }, ref) {
   const { locale: currentLocale } = useSimpleLocale();
 
   // Translation helper
@@ -211,13 +240,18 @@ const CurrencySettings = forwardRef<
         setLoadedTimezone(venue.timezone);
       }
 
-      // Set language selections and treat English as the default fallback.
+      // A new venue has no language rows yet, only the language it was created
+      // in. English is for a venue without a language we offer.
+      const venueLanguage =
+        languages.find((l) => l.code === business?.default_language)?.code ??
+        "en";
       const langCodes = businessLang.map((l) => l.language_code);
-      const fallbackLanguages = langCodes.length > 0 ? langCodes : ["en"];
+      const fallbackLanguages =
+        langCodes.length > 0 ? langCodes : [venueLanguage];
       const fallbackDefaultLanguage =
         businessLang.find((l) => l.is_default)?.language_code ||
-        fallbackLanguages[0] ||
-        "en";
+        fallbackLanguages.find((code) => code === venueLanguage) ||
+        fallbackLanguages[0];
 
       setOriginalLanguages(fallbackLanguages);
       setOriginalDefaultLanguage(fallbackDefaultLanguage);
@@ -339,62 +373,81 @@ const CurrencySettings = forwardRef<
     setVenueStatus(null);
   }, [venueSettings?.timezone, venueSettings?.service_day_start_minute]);
 
+  // Resolves once the owner answers the pricing currency prompt.
+  const answerCurrencyPrompt = useRef<((change: boolean) => void) | null>(null);
+  const [currencyPromptOpen, setCurrencyPromptOpen] = useState(false);
+  const closeCurrencyPrompt = (change: boolean) => {
+    answerCurrencyPrompt.current?.(change);
+    answerCurrencyPrompt.current = null;
+    setCurrencyPromptOpen(false);
+  };
+  useEffect(() => () => answerCurrencyPrompt.current?.(false), []);
+
+  // Each section handler resolves to whether its section was saved.
   const handleSaveCurrency = useCallback(async () => {
     if (!settings) {
-      return;
+      return true;
     }
     try {
       setSavingCurrency(true);
       setCurrencyStatus(null);
 
       // Save currency settings
-      await businessApi.updateBusiness(businessId, {
-        default_currency: settings.default_currency,
-        display_currency: settings.display_currency,
-      });
+      await businessApi.updateBusiness(
+        businessId,
+        editedFields(settings, originalSettings),
+      );
 
       setOriginalSettings({ ...settings });
+      onSaved?.();
       setCurrencyStatus({
         type: "success",
         message: tString("currency.savedMessage"),
       });
+      return true;
     } catch (err: unknown) {
       console.error("Error saving currency settings:", err);
       setCurrencyStatus({
         type: "error",
-        message: tString("errors.saveCurrencyFailed"),
+        message:
+          currencyInUseMessage(err, tString) ??
+          tString("errors.saveCurrencyFailed"),
       });
+      return false;
     } finally {
       setSavingCurrency(false);
     }
-  }, [businessId, settings, tString]);
+  }, [businessId, onSaved, originalSettings, settings, tString]);
 
   const handleSaveVenue = useCallback(async () => {
     if (!venueSettings) {
-      return;
+      return true;
     }
     try {
       setSavingVenue(true);
       setVenueStatus(null);
-      await businessApi.updateBusiness(businessId, {
-        timezone: venueSettings.timezone,
-        service_day_start_minute: venueSettings.service_day_start_minute,
-      });
+      await businessApi.updateBusiness(
+        businessId,
+        editedFields(venueSettings, originalVenueSettings),
+      );
       setOriginalVenueSettings({ ...venueSettings });
+      onSaved?.();
       setVenueStatus({
         type: "success",
         message: tString("venue.savedMessage"),
       });
+      return true;
     } catch (err: unknown) {
       console.error("Error saving venue time settings:", err);
       setVenueStatus({
         type: "error",
         message: tString("errors.saveVenueFailed"),
       });
+      return false;
     } finally {
       setSavingVenue(false);
     }
-  }, [businessId, tString, venueSettings]);
+  }, [businessId, onSaved, originalVenueSettings, tString, venueSettings]);
 
   const handleSaveLanguage = useCallback(async () => {
     try {
@@ -407,7 +460,7 @@ const CurrencySettings = forwardRef<
           type: "error",
           message: tString("errors.selectLanguage"),
         });
-        return;
+        return false;
       }
 
       if (
@@ -420,7 +473,7 @@ const CurrencySettings = forwardRef<
           type: "error",
           message: tString("errors.selectDefaultLanguage"),
         });
-        return;
+        return false;
       }
 
       // Save language settings
@@ -438,12 +491,14 @@ const CurrencySettings = forwardRef<
         type: "success",
         message: tString("language.savedMessage"),
       });
+      return true;
     } catch (err: unknown) {
       console.error("Error saving language settings:", err);
       setLanguageStatus({
         type: "error",
         message: tString("errors.saveLanguageFailed"),
       });
+      return false;
     } finally {
       setSavingLanguage(false);
     }
@@ -587,18 +642,27 @@ const CurrencySettings = forwardRef<
 
   // IMP-30: expose a single imperative save() so the page-header
   // "Save All Changes" CTA is the canonical save for this tab. It
-  // fans out to the existing per-section handlers — only sections
+  // runs the per-section handlers one after another — only sections
   // with dirty state hit the network.
   useImperativeHandle(
     ref,
     () => ({
       save: async () => {
-        const tasks: Promise<void>[] = [];
-        if (hasCurrencyChanges) tasks.push(handleSaveCurrency());
-        if (hasLanguageChanges) tasks.push(handleSaveLanguage());
-        if (hasVenueChanges) tasks.push(handleSaveVenue());
-        if (tasks.length === 0) return;
-        await Promise.all(tasks);
+        if (settings?.default_currency !== originalSettings?.default_currency) {
+          const change = await new Promise<boolean>((resolve) => {
+            answerCurrencyPrompt.current = resolve;
+            setCurrencyPromptOpen(true);
+          });
+          if (!change) return [];
+        }
+        const notSaved: string[] = [];
+        if (hasCurrencyChanges && !(await handleSaveCurrency()))
+          notSaved.push(tString("currency.title"));
+        if (hasLanguageChanges && !(await handleSaveLanguage()))
+          notSaved.push(tString("language.title"));
+        if (hasVenueChanges && !(await handleSaveVenue()))
+          notSaved.push(tString("venue.title"));
+        return notSaved;
       },
     }),
     [
@@ -608,6 +672,9 @@ const CurrencySettings = forwardRef<
       hasCurrencyChanges,
       hasLanguageChanges,
       hasVenueChanges,
+      originalSettings?.default_currency,
+      settings?.default_currency,
+      tString,
     ],
   );
 
@@ -694,6 +761,19 @@ const CurrencySettings = forwardRef<
 
   return (
     <div className="space-y-8 min-h-[50vh]">
+      <ConfirmationModal
+        isOpen={currencyPromptOpen}
+        onOpenChange={() => closeCurrencyPrompt(false)}
+        title={tString("currency.changeTitle").replace(
+          "{currency}",
+          settings.default_currency,
+        )}
+        description={tString("currency.changeDescription")
+          .replaceAll("{from}", originalSettings?.default_currency ?? "")
+          .replaceAll("{to}", settings.default_currency)}
+        confirmLabel={tString("currency.changeConfirm")}
+        onConfirm={() => closeCurrencyPrompt(true)}
+      />
       {loadError && (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 flex items-center gap-2 text-rose-700 text-sm">
           <X className="w-4 h-4" />
@@ -717,28 +797,17 @@ const CurrencySettings = forwardRef<
           </div>
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <div className="space-y-2">
-              <LabelledSelect
+              <TimezoneField
                 label={tString("venue.timezoneLabel")}
                 placeholder={tString("venue.timezonePlaceholder")}
-                selectedKeys={
-                  venueSettings.timezone ? [venueSettings.timezone] : []
-                }
-                onSelectionChange={(keys) => {
-                  const selected = Array.from(keys)[0] as string;
-                  if (!selected) return;
+                value={venueSettings.timezone}
+                loaded={loadedTimezone}
+                onChange={(timezone) =>
                   setVenueSettings((prev) =>
-                    prev ? { ...prev, timezone: selected } : prev,
-                  );
-                }}
-                classNames={controlClassNames}
-                data-testid="venue-timezone-select"
-              >
-                {timezoneOptionsFor(loadedTimezone).map((tz) => (
-                  <SelectItem key={tz.value} textValue={tz.label}>
-                    {tz.label}
-                  </SelectItem>
-                ))}
-              </LabelledSelect>
+                    prev ? { ...prev, timezone } : prev,
+                  )
+                }
+              />
               <p className={fieldCopyClass}>{tString("venue.timezoneHelp")}</p>
             </div>
             <div className="space-y-2">
@@ -758,7 +827,10 @@ const CurrencySettings = forwardRef<
                 data-testid="venue-service-day-select"
               >
                 {SERVICE_DAY_OPTIONS.map((minute) => (
-                  <SelectItem key={String(minute)} textValue={String(minute)}>
+                  <SelectItem
+                    key={String(minute)}
+                    textValue={tString(`venue.serviceDayOptions.${minute}`)}
+                  >
                     {tString(`venue.serviceDayOptions.${minute}`)}
                   </SelectItem>
                 ))}

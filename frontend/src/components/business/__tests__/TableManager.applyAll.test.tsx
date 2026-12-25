@@ -262,7 +262,7 @@ it("starts every dialog from the opened table's own style, also after a cancel",
     qr_background_color: "#FFFFFF",
     qr_logo_size: 20,
     qr_show_business_name: false,
-    qr_show_table_name: false,
+    qr_show_table_name: true,
     qr_text_font: "Verdana",
   });
 });

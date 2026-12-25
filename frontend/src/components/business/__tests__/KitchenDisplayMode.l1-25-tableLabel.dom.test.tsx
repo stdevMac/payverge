@@ -128,7 +128,7 @@ describe("KitchenDisplayMode L1-25 table label DOM (D1)", () => {
     expect(screen.queryByText("Table Table Vista")).not.toBeInTheDocument();
   });
 
-  it("KitchenDisplayMode routes location through getBillLocationLabel (wired)", () => {
+  it("KitchenDisplayMode routes location through orderLocationLabel (wired)", () => {
     const fs = require("fs") as typeof import("fs");
     const path = require("path") as typeof import("path");
     const src = fs.readFileSync(
@@ -138,7 +138,15 @@ describe("KitchenDisplayMode L1-25 table label DOM (D1)", () => {
       ),
       "utf8",
     );
-    expect(src).toMatch(/getBillLocationLabel/);
+    expect(src).toMatch(/orderLocationLabel/);
+    const identity = fs.readFileSync(
+      path.join(
+        process.cwd(),
+        "src/components/business/kitchenTicketIdentity.ts",
+      ),
+      "utf8",
+    );
+    expect(identity).toMatch(/getBillLocationLabel\(/);
     expect(src).not.toMatch(/T-\$\{/);
   });
 });

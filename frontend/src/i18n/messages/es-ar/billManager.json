@@ -1,107 +1,62 @@
 {
+  "pendingOrders": {
+    "askManagerToCancel": "Pedile a un gerente que cancele este pedido."
+  },
+  "cancelRefund": {
+    "paid": "Esta cuenta ya tiene {amount} pagados. Cancelar no devuelve dinero. Si hay que devolver algo, reembolsá después el pago en la cuenta.",
+    "paidStaff": "Esta cuenta ya tiene {amount} pagados. Cancelar no devuelve dinero. Si hay que devolver algo, pedile después al dueño que lo reembolse.",
+    "due": "Hay que devolver {amount} al cliente. Podés reembolsar un pago en la cuenta.",
+    "dueStaff": "Hay que devolver {amount} al cliente. Pedile al dueño que lo reembolse."
+  },
   "title": "Cuentas",
   "subtitle": "Gestioná y seguí todas tus cuentas",
   "loading": "Cargando cuentas...",
   "billLabel": "cuenta",
-  "tabs": {
-    "active": "Cuentas Activas",
-    "history": "Historial de Cuentas"
-  },
-  "buttons": {
-    "createBill": "Crear Cuenta",
-    "closeBill": "Cerrar Cuenta",
-    "launchDisplay": "Pantalla de Cuentas",
-    "printBill": "Imprimir cuenta"
-  },
   "print": {
     "queued": "Cuenta enviada a la estación de impresión seleccionada",
-    "noPrinter": "No hay impresora de cuentas registrada: agregá una en Configuración → Impresoras"
+    "noPrinter": "Todavía no hay impresora de cuentas. Agregá una en Impresoras."
   },
   "confirmation": {
     "closeBillTitle": "¿Cerrar esta cuenta?",
-    "closeBillDescription": "Esto cerrará permanentemente la cuenta. Esta acción no se puede deshacer.",
-    "closeBillConfirm": "Sí, Cerrar Cuenta"
+    "closeBillDescription": "Esto cerrará permanentemente la cuenta. Esta acción no se puede deshacer."
   },
   "display": {
-    "title": "Pantalla de Cuentas",
     "searchPlaceholder": "Buscar por cuenta, mesa, mostrador, nota o total...",
-    "openBills": "Cuentas Abiertas",
-    "completedBills": "Cuentas Completadas",
     "noBills": "Sin cuentas",
-    "preparedUnits": "{count} ítems",
-    "itemsSubtitle": "Revisá la cuenta en vivo y editala solo cuando haga falta.",
-    "preparedUnitsOne": "{count} ítem",
-    "preparedUnitsOther": "{count} ítems"
+    "itemsSubtitle": "Revisá la cuenta en vivo y editala solo cuando haga falta."
   },
   "editItems": {
     "currentItemsSubtitle": "Revisá la cuenta en vivo antes de hacer cambios manuales.",
     "increaseQuantityOrderedAria": "Agregá más con un pedido nuevo",
     "removalWarning": "Quitar un artículo acá actualiza la cuenta de inmediato y lo saca de su pedido, salvo que ya se haya servido. Los pedidos de delivery se gestionan en Delivery.",
+    "lockedByPayment": "No se pueden quitar platos después de un pago. Primero reembolsá el pago.",
+    "lockedByPaymentStaff": "No se pueden quitar platos después de un pago. Pedile al dueño que primero reembolse el pago.",
     "manualChangesDescription": "Los cambios actualizan el total al instante y quedan en el historial de la cuenta. Para agregar más de un plato pedido, creá un pedido nuevo para que la cocina lo prepare. Bajar una cantidad solo cambia la cuenta; quitar una línea también la saca del pedido, salvo que ya se haya servido. Los pedidos de delivery no cambian acá; gestionalos en Delivery.",
     "removeItemHelper": "Quitá esta línea de la cuenta en vivo de inmediato.",
     "voidReasonPlaceholder": "Explicá por qué se anula este artículo",
     "quantityHelper": "Usá cambios de cantidad para ajustar conteos. Anular requiere un motivo.",
     "menuSubtitle": "Buscá, filtrá y agregá artículos del menú sin perder el contexto de la cuenta.",
-    "browseHint": "Usá agregar rápido para el camino común, o elegí cantidad y opciones cuando haga falta.",
     "noCurrentItemsDescription": "Agregá artículos desde el menú para seguir armando esta cuenta.",
     "menuEmptyDescription": "Probá otra búsqueda o categoría.",
-    "autoDiscountsHint": "Las ofertas se aplican por pedido. Nombres idénticos con montos distintos son descuentos separados — anulá uno si no debería aplicar."
+    "autoDiscountsHint": "Las ofertas se aplican por pedido. Nombres idénticos con montos distintos son descuentos separados — anulá uno si no debería aplicar.",
+    "notSentToKitchen": "Los platos que agregás acá se cobran, pero la cocina no los recibe.",
+    "askManager": "Pedile a un gerente que lo quite."
   },
   "pagination": {
     "totalBills": "{count} cuentas"
   },
-  "tableColumns": {
-    "billNumber": "Número de Cuenta"
-  },
   "emptyState": {
-    "noActiveBills": "Sin Cuentas Activas",
-    "noMatchingBills": "Sin Cuentas Coincidentes",
-    "createFirstBill": "Creá tu primera cuenta para comenzar",
+    "createFirstBill": "Las cuentas empiezan cuando los clientes escanean el QR de la mesa y piden, o cuando creás una.",
     "adjustFilters": "Intentá ajustar tus filtros para ver más resultados",
     "listLoadFailed": "No se pudieron cargar las cuentas",
     "listLoadFailedHint": "La lista no cargó, así que no mostramos totales en cero. Reintentá para ver las cuentas abiertas.",
     "listLoadRetry": "Reintentar"
   },
-  "search": {
-    "activeBillsPlaceholder": "Buscar cuentas activas...",
-    "billHistoryPlaceholder": "Buscar historial de cuentas..."
-  },
   "warnings": {
     "activeBillsCapped": "Mostrando las cuentas abiertas más recientes. Acota el rango de fechas si falta alguna."
   },
-  "billDetails": "Detalles de Cuenta",
-  "billInformation": "Información de Cuenta",
-  "billSummary": "Resumen de Cuenta",
-  "splitBill": "Dividir Cuenta",
   "noItemsDescription": "Esta cuenta no tiene artículos",
   "billNumber": "Cuenta",
-  "empty": {
-    "title": "Aún no hay cuentas",
-    "subtitle": "Las cuentas se crean cuando los invitados escanean el QR de la mesa y piden — o creá una vos mismo.",
-    "action": "Crear cuenta",
-    "previewTablesAction": "Ver QR de una mesa"
-  },
-  "splitSummary": {
-    "title": "Progreso de división",
-    "subtitle": "Partes retenidas y pagadas por clientes para esta cuenta.",
-    "shares": "partes",
-    "paidOfTotal": "Pagado del total",
-    "held": "Retenido",
-    "available": "Disponible",
-    "managePayments": "Gestionar pagos",
-    "guestFallback": "Cliente {id}",
-    "mode": {
-      "equal": "División igual",
-      "custom": "Monto personalizado",
-      "items": "Ítems reclamados"
-    },
-    "status": {
-      "held": "Retenida",
-      "settled": "Liquidada",
-      "released": "Liberada",
-      "failed": "Fallida"
-    }
-  },
   "voidRefund": {
     "errors": {
       "selectPayment": "Seleccioná un pago para reembolsar",
@@ -111,7 +66,8 @@
       "outcomeUnknown": "El servidor no respondió, así que puede que ya esté hecho. Tocá el mismo botón otra vez sin cambiar nada: no se va a hacer dos veces."
     },
     "refundModal": {
-      "choosePayment": "Elegí un pago"
+      "choosePayment": "Elegí un pago",
+      "explanation": "Devolvele {amount} al cliente. La cuenta queda en tu historial."
     },
     "audit": {
       "loadError": {
@@ -127,8 +83,12 @@
     "errorEmail": "Ingresá un email válido."
   },
   "recordPayment": {
+    "heldShares": {
+      "payingOnline": "Un cliente está pagando una parte en línea ahora mismo. Esperá ese pago o intentá de nuevo en unos minutos."
+    },
+    "subtitlePayable": "Quedan {remaining} — registrá efectivo, tarjeta u otro medio.",
     "methods": {
-      "mercadopago": "Mercado Pago"
+      "mercadopago": "Tarjeta o Mercado Pago"
     },
     "pending": {
       "reject": "Rechazar"
@@ -138,20 +98,22 @@
     },
     "errors": {
       "amountInvalid": "Ingresá un monto mayor que cero. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
+      "shareAmount": "Una parte se paga completa. Ingresá al menos su monto.",
+      "shareGone": "Esta parte ya se pagó o se liberó. Revisá la cuenta.",
       "tipInvalid": "Ingresá una propina válida. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
       "rejectFailed": "No se pudo rechazar la solicitud de pago. Intentá de nuevo o consultá al gerente.",
-      "cashSessionRequired": "Abrí una sesión de caja registradora antes de registrar efectivo.",
-      "cashSessionLookupFailed": "No se pudo comprobar la sesión de caja. Abrí un cajón e intentá de nuevo.",
+      "cashSessionRequired": "Abrí la caja para cobrar en efectivo.",
+      "cashSessionLookupFailed": "No se pudo comprobar la caja. Intentá de nuevo.",
       "openDrawerFailed": "No se pudo abrir la caja. Probá la pestaña Caja registradora.",
-      "failed": "No se pudo registrar el pago. Intentá de nuevo o consultá al gerente."
+      "failed": "No se pudo registrar el pago. Intentá de nuevo o consultá al gerente.",
+      "noAnswer": "El servidor no respondió. Tocá el botón otra vez: el pago se cuenta una sola vez.",
+      "changed": "La cuenta cambió mientras tanto. Revisá el importe e intentá de nuevo."
     },
     "warnings": {
-      "cashSessionRequired": "Abrí el cajón de la caja registradora antes de registrar efectivo.",
-      "cashSessionChecking": "Comprobando la sesión de caja registradora…"
+      "cashSessionRequired": "Abrí la caja para cobrar en efectivo."
     },
     "toasts": {
-      "rejected": "Solicitud de pago rechazada",
-      "drawerOpened": "Caja abierta"
+      "rejected": "Solicitud de pago rechazada"
     },
     "actions": {
       "openDrawer": "Abrir caja"
@@ -159,6 +121,16 @@
     "empty": "Aún no hay pagos. Usá Registrar pago cuando el cliente pague en caja.",
     "loadError": {
       "message": "Pueden faltar acá solicitudes pendientes de confirmar. Intentá de nuevo."
+    },
+    "drawer": {
+      "unreadable": "Escribí el monto sin separador de miles, por ejemplo 1500.",
+      "invalid": "Escribí el efectivo que hay en la caja. Usá 0 si está vacía.",
+      "askManager": "Para cobrar en efectivo la caja tiene que estar abierta. Pedile a un gerente que abra la caja."
+    },
+    "subtitleReadOnly": "Pagos de clientes en espera de confirmación por mozo o gerente.",
+    "paidByOthers": {
+      "nothingLeftHint": "Acá no se registró nada: devolvé el efectivo si lo recibiste.",
+      "hint": "Otra persona registró el pago. Acá no se registró nada: devolvé el efectivo si lo recibiste."
     }
   },
   "cryptoRefund": {
@@ -216,9 +188,13 @@
   "messages": {
     "closeBillError": "No se pudo cerrar la cuenta. Intentalo de nuevo.",
     "closeBillUnpaid": "Esta cuenta todavía tiene saldo pendiente. Registrá el pago o anulá la cuenta.",
+    "closeBillUnpaidStaff": "Esta cuenta todavía tiene saldo pendiente. Registrá primero el pago.",
     "closeBillLiveKitchen": "Esta cuenta todavía tiene pedidos en cocina. Marcalos como entregados o cancelalos y después cerrá la cuenta.",
     "approveOrderError": "No se pudo aprobar el pedido. Intentalo de nuevo.",
     "loadBillsError": "No se pudieron cargar las cuentas. Intentalo de nuevo.",
     "viewBillError": "No se pudo abrir la cuenta. Intentalo de nuevo."
+  },
+  "header": {
+    "handoff": "Controlá mesas abiertas, pagos parciales y cuentas completadas desde un solo lugar."
   }
 }

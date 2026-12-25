@@ -1,8 +1,10 @@
 "use client";
 
 import { getSafeApiErrorMessage } from "@/utils/apiError";
+import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
+import { numberForInput } from "@/lib/amountForInput";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Autocomplete,
   AutocompleteItem,
@@ -26,6 +28,8 @@ import {
 } from "./inventoryDecimal";
 import { isWhitespaceOnly } from "@/lib/fieldValidation";
 import { DecimalInput } from "@/components/ui/DecimalInput";
+import { useDiscardGuard } from "../modals/useDiscardGuard";
+import { changedFields } from "@/hooks/useDirtyForm";
 
 /**
  * Form state for the inventory item modal. Fields stay as strings so the
@@ -58,6 +62,8 @@ function defaultItemForm(unitDefault: string): InventoryItemFormState {
 function formStateFrom(
   initial: InventoryItem | null,
   unitDefault: string,
+  locale: string,
+  currency: string,
 ): InventoryItemFormState {
   if (!initial) return defaultItemForm(unitDefault);
   return {
@@ -65,9 +71,21 @@ function formStateFrom(
     sku: initial.sku || "",
     category: initial.category || "",
     unit: initial.unit || unitDefault,
-    currentQuantity: String(initial.current_quantity ?? 0),
-    reorderThreshold: String(initial.reorder_threshold ?? 0),
-    costPerUnit: inventoryCostText(initial.cost_per_unit ?? 0),
+    currentQuantity: numberForInput(
+      initial.current_quantity ?? 0,
+      locale,
+      currency,
+    ),
+    reorderThreshold: numberForInput(
+      initial.reorder_threshold ?? 0,
+      locale,
+      currency,
+    ),
+    costPerUnit: inventoryCostText(
+      initial.cost_per_unit ?? 0,
+      locale,
+      currency,
+    ),
   };
 }
 
@@ -138,8 +156,21 @@ export default function InventoryItemModal({
 }: InventoryItemModalProps) {
   // L5-37: localized unit default/placeholder (not English "unit" literal).
   const unitDefault = t("itemForm.unitDefault") || t("itemForm.fields.unit") || "unit";
+  const { locale } = useSimpleLocale();
+  // The currency can load while the form is open; that must not reset it.
+  const numberStyle = useRef({ locale, currency });
+  const hydrate = useCallback(
+    () =>
+      formStateFrom(
+        initial,
+        unitDefault,
+        numberStyle.current.locale,
+        numberStyle.current.currency,
+      ),
+    [initial, unitDefault],
+  );
   const [form, setForm] = useState<InventoryItemFormState>(() =>
-    formStateFrom(initial, unitDefault),
+    hydrate(),
   );
   const [saving, setSaving] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
@@ -148,6 +179,8 @@ export default function InventoryItemModal({
   // payload so that concurrent order-deductions made after the modal was opened
   // are not silently overwritten.
   const [quantityDirty, setQuantityDirty] = useState(false);
+  // Fields of a failed save, sent again with the next one.
+  const resendRef = useRef<string[]>([]);
   // An untouched quantity is not sent, so it is not validated either: an
   // oversold item (negative stock) stays editable.
   const includeQuantity = mode === "create" || quantityDirty;
@@ -156,12 +189,15 @@ export default function InventoryItemModal({
   // and create always shows a blank form — no leak of the last-edited row.
   useEffect(() => {
     if (isOpen) {
-      setForm(formStateFrom(initial, unitDefault));
+      numberStyle.current = { locale, currency };
+      setForm(hydrate());
       setFieldError(null);
       setSaving(false);
       setQuantityDirty(false);
+      resendRef.current = [];
     }
-  }, [isOpen, initial, unitDefault]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new language must not clear the form
+  }, [isOpen, hydrate]);
 
   const handleClose = useCallback(() => {
     // Never reset *before* close — the exit animation still renders the
@@ -169,6 +205,15 @@ export default function InventoryItemModal({
     // the mount-time `useEffect` above to re-initialize on the next open.
     onClose();
   }, [onClose]);
+
+  const { requestClose, prompt } = useDiscardGuard({
+    isOpen,
+    isDirty:
+      JSON.stringify(form) !==
+      JSON.stringify(hydrate()),
+    isSaving: saving,
+    onClose: handleClose,
+  });
 
   const costError = useCallback(() => {
     if (!form.costPerUnit.trim()) return undefined;
@@ -237,14 +282,23 @@ export default function InventoryItemModal({
     const sku = form.sku.trim();
     const category = form.category.trim();
 
+    // The other fields of an existing item are sent only when edited too.
+    const changed =
+      mode === "edit" ? changedFields(form, hydrate(), resendRef.current) : form;
+    const ifChanged = <T,>(field: keyof InventoryItemFormState, value: T) =>
+      field in changed ? value : undefined;
+
     const payload = {
-      name,
-      sku: mode === "edit" ? sku : sku || undefined,
-      category: mode === "edit" ? category : category || undefined,
-      unit: form.unit.trim() || undefined,
+      name: ifChanged("name", name),
+      sku: ifChanged("sku", mode === "edit" ? sku : sku || undefined),
+      category: ifChanged(
+        "category",
+        mode === "edit" ? category : category || undefined,
+      ),
+      unit: ifChanged("unit", form.unit.trim() || undefined),
       current_quantity: includeQuantity ? currentQuantity : undefined,
-      reorder_threshold: reorderThreshold,
-      cost_per_unit: costPerUnit,
+      reorder_threshold: ifChanged("reorderThreshold", reorderThreshold),
+      cost_per_unit: ifChanged("costPerUnit", costPerUnit),
     };
 
     try {
@@ -252,11 +306,12 @@ export default function InventoryItemModal({
       const saved =
         mode === "edit" && initial?.id
           ? await inventoryApi.updateItem(businessId, initial.id, payload)
-          : await inventoryApi.createItem(businessId, payload);
+          : await inventoryApi.createItem(businessId, { ...payload, name });
       await onSaved({ item: saved, mode });
       handleClose();
     } catch (err) {
       console.error("Failed to save inventory item:", err);
+      resendRef.current = Object.keys(changed);
       const message = getSafeApiErrorMessage(err, t("errors.saveItem"));
       setFieldError(message);
       onError?.(message);
@@ -276,13 +331,15 @@ export default function InventoryItemModal({
     includeQuantity,
     currency,
     costError,
+    hydrate,
   ]);
 
   return (
+    <>
     <Modal
       isOpen={isOpen}
       onOpenChange={(open) => {
-        if (!open) handleClose();
+        if (!open) requestClose();
       }}
       size="2xl"
       scrollBehavior="inside"
@@ -445,7 +502,7 @@ export default function InventoryItemModal({
             <ModalFooter className="border-t border-warm-200/80 bg-warm-50/70 px-6 py-4">
               <Button
                 variant="flat"
-                onPress={handleClose}
+                onPress={requestClose}
                 isDisabled={saving}
                 className="font-semibold text-ink-700 hover:bg-warm-100"
               >
@@ -475,5 +532,7 @@ export default function InventoryItemModal({
         )}
       </ModalContent>
     </Modal>
+    {prompt}
+    </>
   );
 }

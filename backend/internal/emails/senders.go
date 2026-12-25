@@ -3,6 +3,7 @@ package emails
 import (
 	"fmt"
 	"html/template"
+	"slices"
 	"strings"
 	"time"
 
@@ -130,25 +131,59 @@ func (e *EmailServer) SendBusinessOnboardingEmail(to []string, ownerName, dashbo
 	return e.SendTransactionalEmail(to, welcomeTemplate(), templateBody, language)
 }
 
-// SendGettingStartedEmail sends a getting started guide email
-func (e *EmailServer) SendGettingStartedEmail(to []string, ownerName, dashboardURL, language string) error {
-	templateBody := map[string]interface{}{
-		"owner_name":    ownerName,
-		"dashboard_url": dashboardURL,
+// setupStepTabs maps a required setup step to the dashboard tab that finishes it.
+var setupStepTabs = map[string]string{
+	"menu":    "menu",
+	"tables":  "tables",
+	"profile": "settings",
+}
+
+// setupStepURL opens the dashboard on the step's own tab, or the dashboard
+// itself when there is nothing left to do.
+func setupStepURL(dashboardURL, step string) string {
+	tab, ok := setupStepTabs[step]
+	if !ok {
+		return dashboardURL
 	}
-	return e.SendTransactionalEmail(to, "getting_started", templateBody, language)
+	return dashboardURL + "?tab=" + tab
+}
+
+// SendGettingStartedEmail sends the day-1 guide. missingSteps are the required
+// steps still open, most important first; with none, the venue is ready and the
+// email suggests a test order instead. cardsOffered says whether this server has
+// a card provider to connect; without one the email mentions cash only.
+func (e *EmailServer) SendGettingStartedEmail(to []string, ownerName, dashboardURL, language string, cardsOffered bool, missingSteps ...string) error {
+	steps := make([]map[string]string, 0, len(missingSteps))
+	for _, step := range missingSteps {
+		steps = append(steps, map[string]string{"step": step, "url": setupStepURL(dashboardURL, step)})
+	}
+	buttonURL := dashboardURL
+	if len(missingSteps) > 0 {
+		buttonURL = setupStepURL(dashboardURL, missingSteps[0])
+	}
+	return e.SendTransactionalEmail(to, "getting_started", map[string]interface{}{
+		"owner_name":    ownerName,
+		"dashboard_url": buttonURL,
+		"missing_steps": steps,
+		"cards_offered": cardsOffered,
+	}, language)
 }
 
 // SendSetupNudgeEmail nudges a business (~day 3) that has not finished its
-// required setup, segmented by the first missing step (menu | tables | profile).
-// verifyEmail adds a "verify your email" reminder for owners whose email-auth
-// record is still unverified (they'd otherwise hit the login lockout later). The
-// photo-to-menu tip appears only when this server can serve AI.
-func (e *EmailServer) SendSetupNudgeEmail(to []string, ownerName, missingStep, dashboardURL string, verifyEmail bool, language string) error {
+// required setup, segmented by the first missing step (menu | tables | profile);
+// otherMissingSteps are the ones after it, so the email never says "one step
+// left" when there are more. verifyEmail adds a "verify your email" reminder for
+// owners whose email-auth record is still unverified (they'd otherwise hit the
+// login lockout later). The photo-to-menu tip appears only when this server can
+// serve AI.
+func (e *EmailServer) SendSetupNudgeEmail(to []string, ownerName, missingStep, dashboardURL string, verifyEmail bool, language string, otherMissingSteps ...string) error {
 	templateBody := map[string]interface{}{
 		"owner_name":    ownerName,
 		"missing_step":  missingStep,
-		"dashboard_url": dashboardURL,
+		"missing_count": 1 + len(otherMissingSteps),
+		"several_steps": len(otherMissingSteps) > 0,
+		"tables_later":  missingStep != "tables" && slices.Contains(otherMissingSteps, "tables"),
+		"dashboard_url": setupStepURL(dashboardURL, missingStep),
 		"verify_email":  verifyEmail,
 		"ai_available":  aiProviderConfiguredForEmail(),
 	}

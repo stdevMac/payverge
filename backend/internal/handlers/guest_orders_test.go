@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func TestGetGuestOrdersByBillNumber_Success(t *testing.T) {
@@ -122,6 +124,40 @@ func TestGetGuestOrdersByBillNumber_DoesNotLeakActorPII(t *testing.T) {
 	assert.Contains(t, body, `"order_number"`)
 }
 
+// The guest page says "the restaurant could not take this order" only when that
+// is what happened, so it must see who ended the order, never which employee.
+func TestGetGuestOrdersByBillNumber_TellsGuestCancelFromRejection(t *testing.T) {
+	setupHandlerTestDB(t)
+	biz := createTestBusiness(t)
+	bill := createTestBill(t, biz.ID)
+	for number, actor := range map[string]string{
+		"BY-GUEST": database.GuestCancelActor,
+		"BY-STAFF": "staff@example.com",
+	} {
+		require.NoError(t, database.GetDB().Create(&database.Order{
+			BillID: bill.ID, BusinessID: biz.ID, OrderNumber: number,
+			Status: "cancelled", CreatedBy: "guest",
+			CancelledBy: actor, Items: "[]",
+		}).Error)
+	}
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Params = gin.Params{{Key: "bill_token", Value: bill.PublicToken}}
+	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	GetGuestOrdersByBillNumber(c)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.NotContains(t, w.Body.String(), "staff@example.com")
+	var response guestOrdersResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+	byGuest := map[string]bool{}
+	for _, order := range response.Orders {
+		byGuest[order.OrderNumber] = order.CancelledByGuest
+	}
+	assert.Equal(t, map[string]bool{"BY-GUEST": true, "BY-STAFF": false}, byGuest)
+}
+
 func TestGetGuestOrdersByBillNumber_NotFound(t *testing.T) {
 	setupHandlerTestDB(t)
 
@@ -133,6 +169,28 @@ func TestGetGuestOrdersByBillNumber_NotFound(t *testing.T) {
 	GetGuestOrdersByBillNumber(c)
 
 	assert.Equal(t, http.StatusNotFound, w.Code)
+}
+
+// A database fault must not count as a guessed code: that budget is small, and it
+// is shared by every phone on the venue's Wi-Fi.
+func TestGetGuestOrdersByBillNumber_FaultIsNotAnUnknownCode(t *testing.T) {
+	setupHandlerTestDB(t)
+	bill := createTestBill(t, createTestBusiness(t).ID)
+	queries := database.GetDB().Callback().Query()
+	require.NoError(t, queries.Before("gorm:query").Register("test:fault", func(tx *gorm.DB) {
+		_ = tx.AddError(errors.New("connection lost"))
+	}))
+	t.Cleanup(func() { _ = queries.Remove("test:fault") })
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Params = gin.Params{{Key: "bill_token", Value: bill.PublicToken}}
+	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	GetGuestOrdersByBillNumber(c)
+
+	require.Equal(t, http.StatusInternalServerError, w.Code)
+	require.Empty(t, c.Keys, "the token must not be marked as unknown")
+	require.NotContains(t, w.Body.String(), "connection lost")
 }
 
 // TestGetGuestOrdersByBillNumber_InactiveBusiness locks in the lean resolver's

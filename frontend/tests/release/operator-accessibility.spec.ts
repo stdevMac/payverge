@@ -485,8 +485,8 @@ test.describe.serial("operator accessibility release gate", () => {
     });
     expect(draft.status(), await draft.text()).toBe(201);
     const draftID = Number((await draft.json()).id);
-    // The checklist and the assistant nudge both read this status, so every
-    // read fails until the operator retries.
+    // Other parts of the page may read this status too, so every read fails
+    // until the operator retries.
     let setupStatusFails = true;
     let retriedReads = 0;
     let lastFailureAt = Infinity;
@@ -661,7 +661,7 @@ test.describe.serial("operator accessibility release gate", () => {
 
     const dialog = page.locator('[role="dialog"]:visible');
     await expect(dialog).toHaveCount(1);
-    await expect(dialog).toContainText("Edit Item");
+    await expect(dialog).toContainText("Edit item");
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
   });

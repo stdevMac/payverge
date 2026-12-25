@@ -110,7 +110,7 @@ function Harness({ initiallyOpen }: { initiallyOpen: boolean }) {
   );
 }
 
-const bannerTitle = /We value your privacy/i;
+const bannerText = /We use essential cookies/i;
 
 describe("CartModal and the cookie banner", () => {
   beforeEach(() => {
@@ -125,7 +125,7 @@ describe("CartModal and the cookie banner", () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 50));
     });
-    expect(screen.queryByText(bannerTitle)).toBeNull();
+    expect(screen.queryByText(bannerText)).toBeNull();
     expect(document.querySelector("[data-cookie-consent]")).toBeNull();
     // The banner no longer reserves page-bottom space while it steps aside.
     expect(document.documentElement.dataset.cookieBanner).toBeUndefined();
@@ -135,25 +135,25 @@ describe("CartModal and the cookie banner", () => {
   it("brings the unanswered banner back when the cart closes, and records the choice", async () => {
     render(<Harness initiallyOpen />);
     expect(await screen.findByText("Burger")).toBeInTheDocument();
-    expect(screen.queryByText(bannerTitle)).toBeNull();
+    expect(screen.queryByText(bannerText)).toBeNull();
 
     fireEvent.click(screen.getByText("close cart (test)"));
-    expect(await screen.findByText(bannerTitle)).toBeInTheDocument();
+    expect(await screen.findByText(bannerText)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Decline non-essential/i }));
     await waitFor(() =>
       expect(localStorage.getItem(CONSENT_STORAGE_KEY)).not.toBeNull(),
     );
-    expect(screen.queryByText(bannerTitle)).toBeNull();
+    expect(screen.queryByText(bannerText)).toBeNull();
   });
 
   it("hides a visible banner when the cart opens", async () => {
     render(<Harness initiallyOpen={false} />);
-    expect(await screen.findByText(bannerTitle)).toBeInTheDocument();
+    expect(await screen.findByText(bannerText)).toBeInTheDocument();
 
     fireEvent.click(screen.getByText("open cart"));
     expect(await screen.findByText("Burger")).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByText(bannerTitle)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(bannerText)).toBeNull());
     expect(localStorage.getItem(CONSENT_STORAGE_KEY)).toBeNull();
   });
 });

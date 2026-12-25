@@ -98,6 +98,11 @@ const MAX_BACKOFF_MS = 30_000;
 // cookie forever just latches the disconnected banner.
 const REFRESH_AFTER_RETRIES = 2;
 
+// The server sends a ping every 15 s. A stream this quiet is dead, even when
+// the browser still calls it open: a phone or laptop that slept loses the
+// connection without an `error`.
+const SILENT_STREAM_MS = 45_000;
+
 interface SSESubscriber {
   onEvent: (event: SSEEvent) => void;
   onConnectionChange?: (connected: boolean) => void;
@@ -136,6 +141,8 @@ class SharedSSEConnection {
   // connection while reconnects are failing. (The shared singleton dedupes
   // globally too, but this avoids redundant scheduling churn.)
   private refreshing = false;
+  // Clock time of the last frame. Timers stand still during sleep; this does not.
+  private lastFrameAt = 0;
   // Highest event id seen on this stream. Sent as last_event_id on reconnect so
   // the backend replays ONLY events missed during the drop — recovering lost
   // orders/payments while avoiding a full-buffer replay storm (duplicate sounds
@@ -214,15 +221,18 @@ class SharedSSEConnection {
 
   /**
    * Force an immediate reconnect when the tab/network wakes — but only if the
-   * stream is actually down (no live EventSource, a pending backoff retry, or a
-   * surfaced degraded state). A healthy connection is left untouched so wake
+   * stream is actually down (no live EventSource, a pending backoff retry, a
+   * surfaced degraded state, or no ping for a while). A healthy connection is left untouched so wake
    * events don't needlessly churn it. Bound as a field so it can be added/
    * removed as an event listener. A terminally `blocked` stream is never woken.
    */
   private wake = (): void => {
     if (this.closed || this.blocked) return;
     const isDown = !this.es || this.degraded || this.reconnectTimer !== null;
-    if (!isDown) return;
+    const isSilent = Date.now() - this.lastFrameAt > SILENT_STREAM_MS;
+    if (!isDown && !isSilent) return;
+    // What happened meanwhile was missed: the reconnect has to catch up.
+    if (isSilent) this.wasDisconnected = true;
     this.reconnectNow();
   };
 
@@ -276,6 +286,11 @@ class SharedSSEConnection {
     if (this.blocked === value && this.blockedReason === nextReason) return;
     this.blocked = value;
     this.blockedReason = nextReason;
+    if (nextReason === "session_revoked") {
+      // The role was changed or the access removed: this session is over, and
+      // no request may come that would find out.
+      window.dispatchEvent(new Event("auth:session-expired"));
+    }
     for (const sub of this.subscribers) sub.onBlockedChange?.(value, nextReason);
   }
 
@@ -301,15 +316,19 @@ class SharedSSEConnection {
 
     const es = new EventSource(url, { withCredentials: true });
     this.es = es;
+    this.lastFrameAt = Date.now();
 
     for (const type of namedSSEEventTypes) {
       es.addEventListener(type, (e: MessageEvent) => {
+        this.lastFrameAt = Date.now();
         try {
           if (type === "sync.reset") {
             // Our resume point is unrecoverable (server ring rebuilt or evicted).
             // Drop the stale id so the next reconnect starts fresh, and fire the
             // full-heal path so consumers refetch domain state for the gap.
             this.lastEventId = "";
+            // The "connected" that follows must not reload everything again.
+            this.wasDisconnected = false;
             for (const sub of this.subscribers) sub.onReconnect?.();
             return;
           }
@@ -357,6 +376,7 @@ class SharedSSEConnection {
     });
 
     es.onmessage = (e: MessageEvent) => {
+      this.lastFrameAt = Date.now();
       try {
         if (e.lastEventId) this.lastEventId = e.lastEventId;
         const envelope = JSON.parse(e.data) as {
@@ -508,7 +528,7 @@ export function useSSEEvents({
   }, [onReconnect]);
 
   useEffect(() => {
-    if (!enabled || !businessId) {
+    if (!enabled || !businessId || typeof EventSource === "undefined") {
       setDegraded(false);
       setBlocked(false);
       setBlockedReason(null);

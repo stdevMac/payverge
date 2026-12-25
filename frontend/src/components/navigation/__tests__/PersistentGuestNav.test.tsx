@@ -8,6 +8,13 @@ import PersistentGuestNav, {
   GUEST_NAV_HEIGHT_PX,
 } from "../PersistentGuestNav";
 
+jest.mock("next/link", () => ({
+  __esModule: true,
+  default: ({ prefetch, ...props }: { prefetch?: boolean; href: string }) => (
+    <a {...props} data-prefetch={String(prefetch)} />
+  ),
+}));
+
 let mockPathname = "/t/TBL1/menu";
 jest.mock("next/navigation", () => ({
   usePathname: () => mockPathname,
@@ -198,4 +205,13 @@ describe("PersistentGuestNav", () => {
     expect(screen.queryByRole("link", { name: /bill/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /bill/i })).toBeNull();
   });
+});
+
+// next/link reads a page ahead for every link on screen, and each of those reads
+// counts against the budget that all phones at the table share.
+it("does not read its other pages ahead", () => {
+  render(<PersistentGuestNav tableCode="TBL1" isOrderingEnabled currentBill={null} />);
+  const links = screen.getAllByRole("link");
+  expect(links.length).toBeGreaterThan(2);
+  for (const link of links) expect(link).toHaveAttribute("data-prefetch", "false");
 });

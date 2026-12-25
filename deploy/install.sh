@@ -14,7 +14,7 @@
 #   2. fetches the deploy files of a release (checksum-verified, and
 #      signature-verified when cosign is available) into the install
 #      directory, or uses the checkout it runs from;
-#   3. asks for the domain, the admin email and demo data (or takes flags);
+#   3. asks for the domain and the admin email (or takes flags);
 #   4. writes .env (mode 600) with freshly generated secrets. An existing .env
 #      is never overwritten unless you pass --force. A clone never records
 #      PAYVERGE_VERSION=latest: a release number, or "local" when building;
@@ -28,8 +28,15 @@
 # existing database it takes a backup set (skip with --no-backup). Nothing is
 # sent anywhere except the GitHub release download and the image pulls.
 #
+# `bash install.sh --check` says whether an installed server works. It changes
+# nothing.
+#
 # Every flag has an environment variable (PAYVERGE_DOMAIN, ...) for
 # unattended installs. Run with --help for the list.
+if [ -z "${BASH_VERSION:-}" ]; then
+	echo "error: this script needs bash, not sh. Run: bash install.sh" >&2
+	exit 1
+fi
 set -Eeuo pipefail
 
 readonly REPO="stdevMac/payverge"
@@ -67,6 +74,9 @@ build=${PAYVERGE_BUILD:-0}
 no_backup=${PAYVERGE_NO_BACKUP:-0}
 allow_downgrade=${PAYVERGE_ALLOW_DOWNGRADE:-0}
 require_signature=${PAYVERGE_REQUIRE_SIGNATURE:-0}
+# The file that names the Linux distribution (for the Docker install page).
+readonly OS_RELEASE=${PAYVERGE_OS_RELEASE:-/etc/os-release}
+check_only=0
 start=1
 # probe_https records a public check that failed; main warns and exits after
 # the summary, so the generated admin password is still printed once.
@@ -125,14 +135,16 @@ run() {
 usage() {
 	cat <<'EOF'
 Usage: install.sh [options]
+       install.sh --check [--dir DIR]
 
+  --check              say whether this server works: settings, containers,
+                       backend, HTTPS and backups, one line each. Changes
+                       nothing; exits non-zero when something is wrong
   --domain NAME        public host name (DNS must point here), or localhost
                        for a local trial                    [PAYVERGE_DOMAIN]
   --admin-email EMAIL  first platform admin                 [PAYVERGE_ADMIN_EMAIL]
-  --acme-email EMAIL   Let's Encrypt account email (optional; must be a real,
-                       deliverable address or Let's Encrypt refuses it)
-                                                            [PAYVERGE_ACME_EMAIL]
-  --demo / --no-demo   seed demo restaurants on first boot   [PAYVERGE_DEMO=1|0]
+  --demo               load demo restaurants on the first start
+                                                             [PAYVERGE_DEMO=1]
   --dir DIR            install directory (default: /opt/payverge as root,
                        ~/payverge otherwise; in place when run from a
                        checkout)                             [PAYVERGE_DIR]
@@ -196,6 +208,7 @@ while [[ $# -gt 0 ]]; do
 	--allow-downgrade) allow_downgrade=1 ;;
 	--require-signature) require_signature=1 ;;
 	--no-start) start=0 ;;
+	--check) check_only=1 ;;
 	-h | --help)
 		usage
 		exit 0
@@ -223,7 +236,7 @@ interactive() {
 }
 
 # ask VAR PROMPT [DEFAULT]: read one line from the terminal (works under
-# curl | bash, where stdin is the script).
+# curl | bash, where stdin is the script). Spaces around the answer are dropped.
 ask() {
 	local __var=$1 __prompt=$2 __default=${3:-} __reply=""
 	if [[ -n $__default ]]; then
@@ -231,6 +244,8 @@ ask() {
 	fi
 	printf '%s: ' "$__prompt" >/dev/tty
 	IFS= read -r __reply </dev/tty || true
+	__reply=${__reply#"${__reply%%[![:space:]]*}"}
+	__reply=${__reply%"${__reply##*[![:space:]]}"}
 	[[ -n $__reply ]] || __reply=$__default
 	printf -v "$__var" '%s' "$__reply"
 }
@@ -238,17 +253,56 @@ ask() {
 valid_domain() {
 	local d=$1
 	[[ ${#d} -le 253 ]] || return 1
-	[[ $d =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] && return 0
+	if [[ $d =~ ^[0-9.]+$ ]]; then
+		[[ $d =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+		((10#${BASH_REMATCH[1]} <= 255 && 10#${BASH_REMATCH[2]} <= 255 && 10#${BASH_REMATCH[3]} <= 255 && 10#${BASH_REMATCH[4]} <= 255))
+		return
+	fi
 	[[ $d =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$ ]]
 }
 
-# normalize_domain: lower-case DOMAIN and strip a scheme or path pasted with it.
-normalize_domain() {
+# clean_domain: lower-case DOMAIN and strip a scheme or path pasted with it.
+clean_domain() {
 	domain=$(lower "$domain")
 	domain=${domain#http://}
 	domain=${domain#https://}
 	domain=${domain%%/*}
-	valid_domain "$domain" || die "'$domain' is not a valid host name"
+}
+
+normalize_domain() {
+	clean_domain
+	valid_domain "$domain" || die "'$domain' is not a valid host name (example: pos.example.com)"
+}
+
+# ask_domain, ask_admin_email: up to three tries, so a typo does not end the
+# installation. No default: pressing Enter on a server must not silently make
+# an install only that server can reach. Without a usable answer the variable
+# stays empty and the caller stops.
+ask_domain() {
+	local tries=0
+	while [[ -z $domain ]] && ((tries++ < 3)); do
+		ask domain "Domain name (its DNS pointing at this server), or localhost for a trial"
+		clean_domain
+		if [[ -z $domain ]]; then
+			note "a domain is required; type localhost to try Payverge on this machine only"
+		elif ! valid_domain "$domain"; then
+			note "'$domain' is not a valid host name: use letters, digits, dots and hyphens, for example pos.example.com"
+			domain=""
+		fi
+	done
+}
+
+ask_admin_email() {
+	local tries=0
+	while [[ -z $admin_email ]] && ((tries++ < 3)); do
+		ask admin_email "Admin email (your sign-in)"
+		if [[ -z $admin_email ]]; then
+			note "an admin email is required, for example you@example.com"
+		elif ! valid_email "$admin_email"; then
+			note "'$admin_email' is not an email address, for example you@example.com"
+			admin_email=""
+		fi
+	done
 }
 
 valid_email() {
@@ -524,14 +578,25 @@ docker_answers() {
 }
 
 docker_up=0
+# docker_install_url: Docker's own instructions for this distribution.
+docker_install_url() {
+	local id
+	id=$(env_get ID "$OS_RELEASE" 2>/dev/null) || id=""
+	case $id in
+	debian | ubuntu | fedora | centos | rhel) printf 'https://docs.docker.com/engine/install/%s/' "$id" ;;
+	*) printf 'https://docs.docker.com/engine/install/' ;;
+	esac
+}
+
 check_docker() {
 	step "Checking Docker"
 	if ! have docker; then
 		[[ $dry_run == 1 ]] && {
-			warn "docker not found (install Docker Engine: https://docs.docker.com/engine/install/)"
+			warn "docker not found (install Docker Engine: $(docker_install_url))"
 			return 0
 		}
-		die "docker not found. Install Docker Engine and the Compose plugin: https://docs.docker.com/engine/install/"
+		die "docker not found. Payverge runs in Docker. Install Docker Engine with the Compose plugin: $(docker_install_url)
+Then run this same command again."
 	fi
 	local cv
 	if ! cv=$(with_timeout "$DOCKER_TIMEOUT" docker compose version --short 2>/dev/null); then
@@ -558,6 +623,47 @@ check_docker() {
 	fi
 	docker_up=1
 	note "Docker $(with_timeout "$DOCKER_TIMEOUT" docker version --format '{{.Server.Version}}' 2>/dev/null || echo '?'), Compose $cv"
+}
+
+# free_disk_kb: free space, in KB, where Docker keeps its data. Fails when
+# this machine cannot tell (Docker Desktop, a remote daemon).
+free_disk_kb() {
+	local root free
+	[[ $docker_up == 1 ]] || return 1
+	case ${DOCKER_HOST:-} in "" | unix://*) ;; *) return 1 ;; esac
+	root=$(with_timeout "$DOCKER_TIMEOUT" docker info --format '{{.DockerRootDir}}' 2>/dev/null) || return 1
+	[[ -n $root && -d $root ]] || return 1
+	free=$(df -Pk "$root" 2>/dev/null | awk 'NR == 2 { print $4 }') || return 1
+	[[ $free =~ ^[0-9]+$ ]] || return 1
+	printf '%s' "$free"
+}
+
+# check_host: a server the images cannot run on stops here, before anything is
+# downloaded; one that is only small gets a warning. A value that cannot be
+# read is skipped. An install that already exists is never stopped for its disk.
+check_host() {
+	local arch mem free gb
+	[[ $docker_up == 1 ]] || return 0
+	arch=$(with_timeout "$DOCKER_TIMEOUT" docker info --format '{{.Architecture}}' 2>/dev/null) || arch=""
+	case $arch in
+	"" | x86_64 | amd64 | aarch64 | arm64) ;;
+	*)
+		if [[ $build != 1 ]]; then
+			[[ $dry_run == 1 ]] || die "this server's CPU type is $arch, and the Payverge images are for amd64 (x86_64) and arm64. Nothing was changed. Use another server, or build the images yourself from a clone: ./deploy/install.sh --build"
+			warn "this server's CPU type is $arch, and the Payverge images are for amd64 (x86_64) and arm64; a real run stops here"
+		fi
+		;;
+	esac
+	mem=$(with_timeout "$DOCKER_TIMEOUT" docker info --format '{{.MemTotal}}' 2>/dev/null) || mem=""
+	if [[ $mem =~ ^[0-9]+$ ]] && ((mem > 0 && mem < 3500000000)); then
+		warn "this server has about $((mem / 1048576)) MB of memory; Payverge needs 4 GB. It may be slow, or stop when it runs out."
+	fi
+	free=$(free_disk_kb) || return 0
+	gb=$((free / 1048576))
+	if ((free < 5 * 1048576)) && [[ $reinstall == 0 && $start == 1 && $dry_run != 1 ]]; then
+		die "only $gb GB of disk is free where Docker keeps its data; Payverge needs 20 GB. Nothing was changed. Free some space and run install.sh again."
+	fi
+	((free >= 20 * 1048576)) || warn "only $gb GB of disk is free where Docker keeps its data; 20 GB is recommended"
 }
 
 # Name of the compose project in install_dir (the `name:` key unless
@@ -628,7 +734,7 @@ refuse_legacy_postgres() {
 	if ((status == 4)); then
 		die "PostgreSQL 15 has run on this install's db volume since its data was copied to PostgreSQL 18 (a rollback), so the PostgreSQL 18 copy in the pgdata volume is missing the writes made since. Nothing was started and neither volume was changed. To upgrade again from the current data:
     cd $install_dir && docker compose down && docker volume rm $(project_name)_pgdata && ./upgrade-postgres.sh
-See docs/self-hosting/upgrades.md, \"PostgreSQL 18\"."
+See https://github.com/$REPO/blob/main/docs/self-hosting/postgresql-15.md"
 	fi
 	if ((status != 3)); then
 		printf '%s\n' "$output" | tail -n 20 >&2
@@ -636,7 +742,7 @@ See docs/self-hosting/upgrades.md, \"PostgreSQL 18\"."
 	fi
 	die "this install's database is PostgreSQL 15 (the db volume) and this release runs PostgreSQL 18. Nothing was started and your data is unchanged. Move it with:
     cd $install_dir && ./upgrade-postgres.sh
-which dumps it with PostgreSQL 15, restores it into PostgreSQL 18, checks every table's row count, keeps the old volume for rollback and starts Payverge. See docs/self-hosting/upgrades.md, \"PostgreSQL 18\"."
+which dumps it with PostgreSQL 15, restores it into PostgreSQL 18, checks every table's row count, keeps the old volume for rollback and starts Payverge. See https://github.com/$REPO/blob/main/docs/self-hosting/postgresql-15.md"
 }
 
 # --- sources -----------------------------------------------------------------
@@ -749,11 +855,24 @@ verify_release_signature() {
 	note "signature verified (cosign)"
 }
 
-fetch_release() { # fetch_release VERSION
-	local v=$1 tmp tarball="payverge-deploy-$1.tar.gz" base="$RELEASES_URL/download/v$1"
+# check_release VERSION: stop before the pre-upgrade backup when the download
+# cannot work: a version that was never published, or a signature that cannot
+# be checked. Only a clear "not found" counts; for any other answer the
+# download itself says what is wrong.
+check_release() {
+	local code
 	if [[ $require_signature == 1 ]] && ! have cosign; then
 		die "cosign is required to verify the release signature; install it (https://docs.sigstore.dev/cosign/system_config/installation/) or drop --require-signature"
 	fi
+	[[ $1 != X.Y.Z ]] && have curl || return 0
+	code=$(curl -sS -I --proto '=https' --tlsv1.2 --max-time 20 -o /dev/null -w '%{http_code}' "$RELEASES_URL/download/v$1/payverge-deploy-$1.tar.gz" 2>/dev/null) || return 0
+	[[ $code == 404 ]] || return 0
+	[[ $dry_run == 1 ]] || die "version $1 was not found, so nothing was changed. The published versions are listed on $RELEASES_URL"
+	warn "version $1 was not found on $RELEASES_URL; a real run stops here"
+}
+
+fetch_release() { # fetch_release VERSION
+	local v=$1 tmp tarball="payverge-deploy-$1.tar.gz" base="$RELEASES_URL/download/v$1"
 	step "Downloading release v$v"
 	if [[ $dry_run == 1 ]]; then
 		run curl -fsSLO "$base/$tarball"
@@ -872,7 +991,7 @@ write_env() {
 			printf 'DEMO_DATA=true\n'
 			# Serve the core showroom venue's storefront at "/" (the same slug
 			# the public-demo overlay uses) instead of the venue
-			# directory. A slug that no longer exists (after `demo reset`)
+			# directory. A slug that no longer exists (after `demo remove`)
 			# falls back to the directory, so this is safe to leave.
 			printf 'PRIMARY_VENUE=bodegon-mesa-larga\n'
 		fi
@@ -1016,8 +1135,21 @@ require_free_ports() {
 	done
 }
 
+# domain_addresses: what the domain resolves to on this server, or nothing.
+# getent and host fail for a name that does not resolve yet; that is not an
+# error here (pipefail would otherwise end the script).
+domain_addresses() {
+	local addrs=""
+	if have getent; then
+		addrs=$(getent ahosts "$domain" 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ') || addrs=""
+	elif have host; then
+		addrs=$(host "$domain" 2>/dev/null | awk '/has (IPv6 )?address/ {print $NF}' | sort -u | tr '\n' ' ') || addrs=""
+	fi
+	printf '%s' "$addrs"
+}
+
 network_hints() {
-	local p addrs="" fix
+	local p addrs fix
 	if [[ $dry_run == 1 && ($reinstall == 0 || $force == 1) ]]; then
 		fix="pass --http-port/--https-port"
 	else
@@ -1042,13 +1174,7 @@ network_hints() {
 	if internal_tls_name "$domain"; then
 		return 0
 	fi
-	# getent and host fail for a name that does not resolve yet; that is a
-	# hint below, not an error (pipefail would otherwise end the script).
-	if have getent; then
-		addrs=$(getent ahosts "$domain" 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ') || addrs=""
-	elif have host; then
-		addrs=$(host "$domain" 2>/dev/null | awk '/has (IPv6 )?address/ {print $NF}' | sort -u | tr '\n' ' ') || addrs=""
-	fi
+	addrs=$(domain_addresses)
 	if [[ -n $addrs ]]; then
 		note "$domain resolves to: $addrs"
 		note "it must be this server's public address, with ports 80 and 443 open (e.g. ufw allow 80,443/tcp)."
@@ -1061,6 +1187,11 @@ network_hints() {
 }
 
 # --- wait for the stack --------------------------------------------------------
+
+# in_dir CMD: CMD as it can be pasted from any directory.
+in_dir() {
+	printf 'cd %q && %s' "$install_dir" "$1"
+}
 
 # wait_ready: return 0 once the backend answers /api/v1/health/ready.
 # Otherwise print its log, set ready_error and return 1. The check goes through
@@ -1083,7 +1214,7 @@ wait_ready() {
 		if ((restarts >= 3)); then
 			printf '\n'
 			compose logs --tail 40 backend >&2 || true
-			ready_error="the backend keeps stopping. The log above names the problem; fix $env_file and run: docker compose up -d"
+			ready_error="the backend keeps stopping. The log above names the problem; fix $env_file and run: $(in_dir "docker compose up -d")"
 			return 1
 		fi
 		state=$(compose ps -a --format '{{.State}}' caddy 2>/dev/null || true)
@@ -1102,7 +1233,7 @@ wait_ready() {
 	done
 	printf '\n'
 	compose logs --tail 40 backend >&2 || true
-	ready_error="the backend was not ready after ${READY_TIMEOUT}s. Check: docker compose logs backend"
+	ready_error="the backend was not ready after ${READY_TIMEOUT}s. Check: $(in_dir "docker compose logs backend")"
 	return 1
 }
 
@@ -1175,7 +1306,7 @@ keep_pg15_images() {
 		pg15_rollback_version=$pg15_rollback_version-pg15
 		note "kept this install's images as ghcr.io/stdevmac/payverge-{backend,frontend}:$pg15_rollback_version"
 	elif [[ -n $pg15_rollback_version ]]; then
-		warn "could not keep this install's images under a separate tag; if a release reuses PAYVERGE_VERSION=$pg15_rollback_version, keep a copy of them before the pull (docs/self-hosting/upgrades.md, \"PostgreSQL 18\")"
+		warn "could not keep this install's images under a separate tag; if a release reuses PAYVERGE_VERSION=$pg15_rollback_version, keep a copy of them before the pull (docs/self-hosting/postgresql-15.md)"
 	fi
 }
 
@@ -1184,14 +1315,14 @@ keep_pg15_images() {
 # old files, not a restore: the files now in place would run PostgreSQL 18 and
 # an old backend refuses it. STAMP is the pre-upgrade backup set, if any.
 pg15_rollback_hint() {
-	note "the upgrade does not change the db volume, so to roll back (docs/self-hosting/upgrades.md, \"PostgreSQL 18\"):"
-	say "    docker compose down"
+	note "the upgrade does not change the db volume, so to roll back (docs/self-hosting/postgresql-15.md):"
+	say "    $(in_dir "docker compose down")"
 	if [[ -n $pg15_rollback_version ]]; then
 		say "    put back the deploy files you upgraded from, with PAYVERGE_VERSION=$pg15_rollback_version in .env"
 	else
 		say "    put back the deploy files you upgraded from"
 	fi
-	say "    docker compose up -d"
+	say "    $(in_dir "docker compose up -d")"
 	if [[ -n ${1:-} ]]; then
 		note "restore daily/$1 only if the db volume itself is lost"
 	fi
@@ -1256,25 +1387,29 @@ pre_upgrade_backup() {
 		return 0
 	fi
 	note "to roll back to it (README.md, \"Upgrades\"):"
-	say "    docker compose stop backend frontend"
+	say "    $(in_dir "docker compose stop backend frontend")"
 	if [[ -n ${previous_version#v} ]]; then
 		say "    set PAYVERGE_VERSION=${previous_version#v} in .env"
 	fi
-	say "    docker compose --profile restore run --rm restore daily/$stamp --yes"
-	say "    docker compose up -d"
+	say "    $(in_dir "docker compose --profile restore run --rm restore daily/$stamp --yes")"
+	say "    $(in_dir "docker compose up -d")"
 }
 
 # warn_probe WHAT: the public check named WHAT failed. The hints are the ones
 # probe_https used to print itself; main calls this after the summary.
 warn_probe() {
 	if [[ $probe_scheme == http ]]; then
-		warn "$1 does not answer on http://$probe_bind:$probe_port yet. Check: docker compose logs caddy"
+		warn "$1 does not answer on http://$probe_bind:$probe_port yet. Check: $(in_dir "docker compose logs caddy")"
 	else
-		warn "$1 does not answer on port $probe_port yet. For a public domain check DNS and ports 80/443, then: docker compose logs caddy"
+		warn "$1 does not answer on port $probe_port yet. For a public domain check DNS and ports 80/443, then: $(in_dir "docker compose logs caddy")"
 	fi
 }
 
+# probe_https [TRIES]: the public check through Caddy, TRIES times (default
+# PROBE_ATTEMPTS). Certificates are not judged here (-k): a trial has one from
+# Caddy's own CA, and without any certificate Caddy does not answer at all.
 probe_https() {
+	local tries=${1:-$PROBE_ATTEMPTS}
 	local port=${https_port:-443} scheme=https bind=127.0.0.1 backend frontend resolve=() i
 	local backend_ok=0 frontend_ok=0
 	have curl || return 0
@@ -1288,7 +1423,7 @@ probe_https() {
 	backend="$scheme://$domain:$port/api/v1/health/live"
 	frontend="$scheme://$domain:$port/"
 	[[ $domain =~ ^[0-9.]+$ ]] || resolve=(--resolve "$domain:$port:$bind")
-	for ((i = 1; i <= PROBE_ATTEMPTS; i++)); do
+	for ((i = 1; i <= tries; i++)); do
 		if [[ $backend_ok != 1 ]] && curl -fsS -k -o /dev/null --max-time 5 ${resolve[@]+"${resolve[@]}"} "$backend" 2>/dev/null; then
 			backend_ok=1
 		fi
@@ -1303,7 +1438,7 @@ probe_https() {
 			fi
 			return 0
 		fi
-		((i == PROBE_ATTEMPTS)) || sleep 5
+		((i == tries)) || sleep 5
 	done
 	# Remember the miss. main() warns and exits only after the summary, so a
 	# generated admin password is still shown once.
@@ -1313,6 +1448,158 @@ probe_https() {
 	probe_port=$port
 	[[ $backend_ok == 1 ]] || probe_backend_failed=1
 	[[ $frontend_ok == 1 ]] || probe_frontend_failed=1
+}
+
+# --- check ----------------------------------------------------------------------
+
+check_failures=0
+check_ok() { printf '%sok%s       %s\n' "$green" "$reset" "$1"; }
+check_warn() { printf '%swarning%s  %s\n' "$yellow" "$reset" "$1"; }
+check_fail() { # check_fail WHAT NEXT_STEP
+	printf '%sFAILED%s   %s\n         next: %s\n' "$red" "$reset" "$1" "$2"
+	check_failures=$((check_failures + 1))
+}
+
+# refusal CMD: what CMD says when it stops with die, without "error: ".
+# Nothing when CMD is content.
+refusal() {
+	local text
+	if text=$("$@" 2>&1 >/dev/null); then return 0; fi
+	text=${text#*error:"$reset" }
+	printf '%s' "${text//$'\n'/ }"
+}
+
+# service_rows: SERVICE|STATE|HEALTH|EXIT for every container of the install.
+service_rows() {
+	compose ps -a --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}' 2>/dev/null
+}
+
+# check_containers: every service .env turns on runs and is healthy.
+# minio-init is a one-time job: finished without an error is right.
+check_containers() {
+	local wanted rows svc row state health code before=$check_failures count=0
+	if ! wanted=$(compose config --services 2>/dev/null); then
+		wanted=$(compose config --services 2>&1) || true
+		check_fail "Settings: Docker Compose refuses them: $(printf '%s' "$wanted" | tail -n 1)" "fix $env_file, then: $(in_dir "docker compose up -d && bash install.sh --check")"
+		return 1
+	fi
+	rows=$(service_rows) || rows=""
+	# Right after a change of settings the containers are still starting.
+	local tries=0
+	while [[ $'\n'$rows == *$'\n'"backend|running|starting|"* ]] && ((tries++ < 24)); do
+		sleep 5
+		rows=$(service_rows) || rows=""
+	done
+	if [[ -z $rows ]]; then
+		check_fail "Containers: Payverge is not running" "$(in_dir "docker compose up -d && bash install.sh --check")"
+		return 1
+	fi
+	while IFS= read -r svc; do
+		[[ -n $svc ]] || continue
+		count=$((count + 1))
+		row=$(printf '%s\n' "$rows" | grep "^$svc|" | head -n 1) || row="$svc|missing||"
+		IFS='|' read -r _ state health code <<<"$row"
+		if [[ $svc == minio-init && $state == exited && $code == 0 ]]; then
+			continue
+		elif [[ $state == missing ]]; then
+			check_fail "Container $svc: does not exist" "$(in_dir "docker compose up -d")"
+		elif [[ $state != running ]]; then
+			check_fail "Container $svc: $state" "fix what its log names, then run docker compose up -d. The log: $(in_dir "docker compose logs --tail 40 $svc")"
+		elif [[ $health == unhealthy && $svc != backup ]]; then
+			check_fail "Container $svc: running, but not healthy" "$(in_dir "docker compose logs --tail 40 $svc")"
+		fi
+	done <<<"$wanted"
+	((check_failures > before)) || check_ok "Containers: all $count are running"
+
+	row=$(printf '%s\n' "$rows" | grep '^backup|' | head -n 1) || row=""
+	if [[ $'\n'$wanted$'\n' != *$'\n'backup$'\n'* ]]; then
+		check_warn "Backups: off. To turn them on, add backup to COMPOSE_PROFILES in $env_file, then: $(in_dir "docker compose up -d")"
+	elif [[ $row == *"|running|healthy|"* ]]; then
+		check_ok "Backups: the last nightly backup worked, or the first one is still to come"
+	elif [[ $row == *"|running|unhealthy|"* ]]; then
+		check_fail "Backups: the last one failed or is too old" "$(in_dir "docker compose logs --tail 40 backup")"
+	elif [[ $row == *"|running|"* ]]; then
+		check_warn "Backups: the backup job has just started; check again in a few minutes"
+	fi
+}
+
+# check_install: --check. Reads only: no download, no file, no container is
+# changed. One line per item, with the next step for each problem.
+check_install() {
+	local problem free addrs target
+	say "${bold}Checking Payverge in $install_dir${reset}"
+	say ""
+	dry_run=0
+	if [[ ! -f $env_file ]]; then
+		check_fail "Settings: there is no $install_dir/.env, so Payverge is not installed here" "pass the install directory: bash install.sh --check --dir DIR (usually /opt/payverge or ~/payverge)"
+		return 1
+	fi
+	if [[ ! -r $env_file ]]; then
+		check_fail "Settings: this user cannot read $env_file" "run the check as the user who installed Payverge, or with sudo"
+		return 1
+	fi
+	problem=$(refusal check_docker)
+	if [[ -n $problem ]]; then
+		check_fail "Docker: $problem" "run the check again once Docker works"
+		return 1
+	fi
+	docker_up=1
+	check_ok "Docker: running"
+
+	problem=$(refusal check_env_settings)
+	if [[ -n $problem ]]; then
+		check_fail "Settings: $problem" "fix it, then: $(in_dir "docker compose up -d && bash install.sh --check")"
+	else
+		check_ok "Settings: $env_file, version $(env_get PAYVERGE_VERSION "$env_file")"
+	fi
+
+	check_containers || return 1
+
+	if compose exec -T caddy wget -q -O /dev/null -T 5 http://backend:8080/api/v1/health/ready >/dev/null 2>&1; then
+		check_ok "Backend: ready"
+	elif [[ $'\n'$(service_rows) != *$'\n'"caddy|running|"* ]]; then
+		# The question goes through the caddy container, reported above.
+		check_warn "Backend: not checked, because the caddy container is not running"
+	else
+		check_fail "Backend: not ready" "fix what its log names, then run docker compose up -d. The log: $(in_dir "docker compose logs --tail 40 backend")"
+	fi
+
+	domain=$(env_get DOMAIN "$env_file")
+	domain=${domain#*://}
+	domain=${domain%%/*}
+	http_port=$(env_get HTTP_PORT "$env_file")
+	https_port=$(env_get HTTPS_PORT "$env_file")
+	target="https://$domain"
+	! behind_proxy || target="$(caddy_http_addr) (for your web server)"
+	if ! have curl; then
+		check_warn "Web address: not checked, because curl is not installed"
+	elif [[ -n $domain ]]; then
+		probe_https 2 >/dev/null
+		if [[ $probe_failed == 0 ]]; then
+			check_ok "Web address: $target answers on this server"
+		else
+			check_fail "Web address: $target does not answer on this server" "for a public domain, check that its DNS points here and that ports 80 and 443 are open. The log: $(in_dir "docker compose logs --tail 40 caddy")"
+		fi
+	fi
+	if [[ -n $domain ]] && ! internal_tls_name "$domain" && { have getent || have host; }; then
+		addrs=$(domain_addresses)
+		if [[ -n $addrs ]]; then
+			check_ok "DNS: $domain resolves to ${addrs% }; it must be this server or the proxy in front of it"
+		else
+			check_warn "DNS: $domain does not resolve. Create its A/AAAA record"
+		fi
+	fi
+
+	if free=$(free_disk_kb); then
+		if ((free < 1048576)); then
+			check_fail "Disk: less than 1 GB is free where Docker keeps its data" "free some space (docker image prune removes old images)"
+		elif ((free < 5 * 1048576)); then
+			check_warn "Disk: only $((free / 1048576)) GB is free where Docker keeps its data"
+		else
+			check_ok "Disk: $((free / 1048576)) GB free"
+		fi
+	fi
+	((check_failures == 0))
 }
 
 # --- main ----------------------------------------------------------------------
@@ -1328,10 +1615,10 @@ main() {
 	[[ -z $admin_email ]] || valid_email "$admin_email" || die "'$admin_email' is not an email address"
 	[[ -z $domain ]] || normalize_domain
 
-	say "${bold}Payverge installer${reset}"
-	[[ $dry_run != 1 ]] || say "${dim}dry run: nothing is downloaded, written or started${reset}"
+	[[ $check_only == 1 ]] || say "${bold}Payverge installer${reset}"
+	[[ $dry_run != 1 || $check_only == 1 ]] || say "${dim}dry run: nothing is downloaded, written or started${reset}"
 
-	check_docker
+	[[ $check_only == 1 ]] || check_docker
 
 	# Where to install.
 	if [[ -z $install_dir ]]; then
@@ -1353,6 +1640,16 @@ main() {
 	# .env may be a link to a file kept elsewhere: write there, or the rename
 	# in set_env_key would replace the link and leave that file behind.
 	env_file=$(link_target "$install_dir/.env")
+	if [[ $check_only == 1 ]]; then
+		if check_install; then
+			say ""
+			say "${green}${bold}Payverge works.${reset}"
+			exit 0
+		fi
+		say ""
+		say "${red}${bold}Something needs attention: follow the \"next\" steps above, then run the check again.${reset}"
+		exit 1
+	fi
 	[[ ! -L $install_dir/.env || $dry_run == 1 || -w $(dirname "$env_file") ]] ||
 		die "$install_dir/.env is a link to $env_file, and its directory cannot be written. Nothing was changed."
 	step "Install directory: $install_dir"
@@ -1386,6 +1683,8 @@ main() {
 	else
 		compose_files="docker-compose.yml:docker-compose.build.yml"
 	fi
+
+	check_host
 
 	# Pin a real version. Images built here are payverge-*:local, so a source
 	# install records "local". Otherwise "latest" (a moving tag) and a
@@ -1424,6 +1723,8 @@ main() {
 		fi
 		warn "going back from ${previous_version#v} to $version (--allow-downgrade): the backend stops at startup if ${previous_version#v} migrated the database"
 	fi
+
+	[[ $in_place == 1 || -n $local_source ]] || check_release "$version"
 
 	# Before an upgrade changes anything: a backup of the current data.
 	pre_upgrade_backup
@@ -1470,29 +1771,38 @@ main() {
 		http_port=$(env_get HTTP_PORT "$env_file")
 		https_port=$(env_get HTTPS_PORT "$env_file")
 	else
-		# No default: pressing Enter on a server must not silently make an
-		# install only that server can reach.
-		local tries=0
-		while [[ -z $domain ]] && interactive && ((tries++ < 3)); do
-			ask domain "Domain name (its DNS pointing at this server), or localhost for a trial"
-			[[ -n $domain ]] || note "a domain is required; type localhost to try Payverge on this machine only"
+		local tries=0 asked answer
+		while :; do
+			asked=0
+			if [[ -z $domain ]] && interactive; then
+				ask_domain
+				asked=1
+			fi
+			[[ -n $domain ]] || die "no domain: pass --domain NAME (or --domain localhost for a trial)"
+			normalize_domain
+			if [[ -z $admin_email ]] && interactive; then
+				ask_admin_email
+				asked=1
+			fi
+			[[ -n $admin_email ]] || die "no admin email: pass --admin-email EMAIL"
+			valid_email "$admin_email" || die "'$admin_email' is not an email address"
+			if [[ $domain != *.* && $domain != localhost ]]; then
+				warn "'$domain' has no dot, so it is not a public domain name: it works only on a network that knows this name"
+			fi
+			[[ $asked == 1 ]] || break
+			say ""
+			say "  Domain       $domain"
+			say "  Admin email  $admin_email"
+			ask answer "Is this right? (Y/n)" "y"
+			! is_true "$answer" || break
+			((++tries < 3)) || die "stopped without an answer to install with; .env was not written. Run install.sh again."
+			domain="" admin_email=""
 		done
-		[[ -n $domain ]] || die "no domain: pass --domain NAME (or --domain localhost for a trial)"
-		normalize_domain
 		if loopback_name "$domain"; then
 			bind_loopback
 			note "local trial: Caddy listens on $http_port and $https_port only (pass --https-port 0.0.0.0:443 to open it to the network)"
 		fi
 
-		if [[ -z $admin_email ]] && interactive; then
-			ask admin_email "Admin email (your sign-in)"
-		fi
-		[[ -n $admin_email ]] || die "no admin email: pass --admin-email EMAIL"
-		valid_email "$admin_email" || die "'$admin_email' is not an email address"
-
-		if [[ -z $demo ]] && interactive; then
-			ask demo "Load demo restaurants to explore? (y/N)" "n"
-		fi
 		if is_true "$demo"; then demo=1; else demo=0; fi
 
 		template=$install_dir/.env.example
@@ -1585,7 +1895,7 @@ main() {
 
 	if [[ $start != 1 ]]; then
 		step "Not starting (--no-start)"
-		say "  Start it later with: cd $install_dir && ./install.sh"
+		say "  Start it later with: $(in_dir "bash install.sh")"
 		if has_generated_mark "$env_file"; then
 			say "  That shows the generated admin password once and takes it back out of .env."
 			say "  (A plain 'docker compose up -d' works too, but the password then stays in .env as ADMIN_PASSWORD.)"
@@ -1649,7 +1959,7 @@ main() {
 			remove_password=1
 			;;
 		*)
-			warn "the backend log does not say whether it created the admin account; the password stays in .env (ADMIN_PASSWORD). Check: docker compose logs backend | grep -i admin"
+			warn "the backend log does not say whether it created the admin account; the password stays in .env (ADMIN_PASSWORD). Check: $(in_dir "docker compose logs backend | grep -i admin")"
 			password_note="not confirmed; it is ADMIN_PASSWORD in $env_file"
 			;;
 		esac
@@ -1657,7 +1967,7 @@ main() {
 			set_env_key "$env_file" ADMIN_PASSWORD ""
 			# The password is printed below even if this restart fails.
 			if ! compose up -d backend >/dev/null 2>&1 || ! wait_ready; then
-				warn "the backend did not come back after ADMIN_PASSWORD was removed from .env${ready_error:+: $ready_error}. Run: docker compose up -d"
+				warn "the backend did not come back after ADMIN_PASSWORD was removed from .env${ready_error:+: $ready_error}. Run: $(in_dir "docker compose up -d")"
 			fi
 		fi
 	fi
@@ -1693,18 +2003,22 @@ main() {
 		say "  Password     $password_note"
 	fi
 	say ""
-	say "Next steps:"
 	if internal_tls_name "$domain"; then
-		say "  - Browsers warn about the certificate: Caddy issued it from its own local CA. To trust it:"
-		say "      cd $install_dir && docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./payverge-local-ca.crt"
-		say "    and import payverge-local-ca.crt into your system or browser trust store."
+		say "Browsers warn about the certificate, because Caddy made it itself. Accept the"
+		say "warning, or trust it: README.md, \"Local trial\"."
+		say ""
 	fi
 	if behind_proxy; then
-		say "  - Your web server must forward https://$domain to $(caddy_http_addr) (README.md, \"Behind another web server\")."
+		say "Your web server must forward https://$domain to $(caddy_http_addr) (README.md, \"Behind another web server\")."
+		say ""
 	fi
-	say "  - Lost password, upgrades, backups and restore: $install_dir/README.md"
-	say "  - Backups run nightly into $install_dir/backups; copy them off this server."
-	say "  - Settings live in $install_dir/.env; apply a change with: docker compose up -d"
+	say "Next steps:"
+	say "  1. Sign in at $public_url/dashboard and create your restaurant (demo ones: $public_url/admin/demo)."
+	say "  2. Save $install_dir/.env in your password manager: a restore on another server needs it."
+	say "  3. Copy $install_dir/backups off this server regularly (README.md, \"Off-site copies\")."
+	say "  4. Check that everything works, now and after every change: $(in_dir "bash install.sh --check")"
+	say ""
+	say "Upgrades, restore, lost password: $install_dir/README.md"
 
 	if [[ $probe_failed == 1 ]]; then
 		if [[ $probe_backend_failed == 1 ]]; then

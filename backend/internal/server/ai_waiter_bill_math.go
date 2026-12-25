@@ -1,7 +1,6 @@
 package server
 
 import (
-	"fmt"
 	"math"
 	"regexp"
 	"strconv"
@@ -170,10 +169,6 @@ func waiterTipCents(totalCents int64, percent float64) int64 {
 	return int64(math.Round(float64(totalCents) * percent / 100))
 }
 
-func waiterMoneyLabel(cents int64, currency string) string {
-	return aiWaiterCurrencySymbol(currency) + fmt.Sprintf("%.2f", float64(cents)/100.0)
-}
-
 func waiterPercentLabel(percent float64) string {
 	return strconv.FormatFloat(percent, 'f', -1, 64)
 }
@@ -196,13 +191,13 @@ func waiterBillAnswerWithMath(locale string, in WaiterFinalizeInput, copy waiter
 		tip := waiterTipCents(in.Bill.TotalCents, ask.TipPercent)
 		splitBase = in.Bill.TotalCents + tip
 		line := strings.ReplaceAll(copy.billTip, waiterPercentPlaceholder, waiterPercentLabel(ask.TipPercent))
-		line = strings.ReplaceAll(line, waiterAmountPlaceholder, waiterMoneyLabel(tip, currency))
-		line = strings.ReplaceAll(line, waiterTotalPlaceholder, waiterMoneyLabel(splitBase, currency))
+		line = strings.ReplaceAll(line, waiterAmountPlaceholder, waiterMoneyLabel(tip, currency, locale))
+		line = strings.ReplaceAll(line, waiterTotalPlaceholder, waiterMoneyLabel(splitBase, currency, locale))
 		lines = append(lines, line)
 	}
 	if ask.SplitCount > 1 {
 		share, exact := waiterSplitShareCents(splitBase, ask.SplitCount)
-		shareLabel := waiterMoneyLabel(share, currency)
+		shareLabel := waiterMoneyLabel(share, currency, locale)
 		if !exact {
 			shareLabel = "≈ " + shareLabel
 		}

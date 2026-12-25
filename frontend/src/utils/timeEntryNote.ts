@@ -7,3 +7,9 @@ export function rejectionReason(note: string | null | undefined): string {
   const at = (note ?? "").lastIndexOf(marker);
   return at < 0 ? "" : (note ?? "").slice(at + marker.length).trim();
 }
+
+/**
+ * What the server notes on a punch it closed because the person lost access
+ * (AccessRemovedClockNote). Stored in English and shown translated.
+ */
+export const ACCESS_REMOVED_NOTE = "Closed when access was removed";

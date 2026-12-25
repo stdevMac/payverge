@@ -10,33 +10,53 @@ import {
   Button,
   Input,
 } from "@nextui-org/react";
-import { Copy, KeyRound, MailWarning } from "lucide-react";
+import { Copy, Share2 } from "lucide-react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
+import { humanizeDurationMinutes } from "@/utils/humanizeDuration";
 import { toast } from "react-hot-toast";
+import {
+  btnPrimaryNextUI,
+  btnSecondaryNextUI,
+} from "@/components/ui/buttonStyles";
 
 interface InviteLinkFallbackModalProps {
   isOpen: boolean;
   /** Which message group to show: the invite link, or a member's sign-in link. */
   copyKey?: "inviteFallback" | "signInLink";
   minutes?: number;
+  /** Who gets the link; falls back to the email address. */
+  name?: string;
   email: string;
+  /** Email is off here, so nothing failed: the link is the normal way. */
+  emailOff?: boolean;
   invitationUrl: string;
   onClose: () => void;
   tString: (key: string) => string;
 }
 
-// P2-21: shown when the backend created the invitation but reported
-// email_sent:false (provider outage / email unconfigured). The inviter is
-// already authorized to mint invitations, so showing them the tokenized link
-// grants no new privilege — it just makes delivery possible out-of-band.
+// P2-21: the inviter shares the link when the server did not email it. They
+// are already authorized to mint invitations, so showing them the tokenized
+// link grants no new privilege.
 export default function InviteLinkFallbackModal({
   isOpen,
   copyKey = "inviteFallback",
   minutes,
+  name,
   email,
+  emailOff = false,
   invitationUrl,
   onClose,
   tString,
 }: InviteLinkFallbackModalProps) {
+  useBackToClose(isOpen, onClose);
+  const canShare =
+    typeof navigator !== "undefined" && typeof navigator.share === "function";
+  const fill = (text: string) =>
+    text
+      .replaceAll("{name}", name?.trim() || email)
+      .replaceAll("{email}", email)
+      .replaceAll("{duration}", humanizeDurationMinutes(minutes ?? 0));
+
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(invitationUrl);
@@ -46,45 +66,65 @@ export default function InviteLinkFallbackModal({
     }
   };
 
+  const handleShare = async () => {
+    try {
+      await navigator.share({ url: invitationUrl });
+    } catch (error) {
+      // Closing the share sheet is not a failure.
+      if ((error as Error)?.name !== "AbortError") await handleCopy();
+    }
+  };
+
+  const descriptionKey =
+    copyKey === "inviteFallback" && emailOff
+      ? "inviteFallback.descriptionNoEmail"
+      : `${copyKey}.description`;
+
   return (
     <Modal isOpen={isOpen} onClose={onClose} size="lg">
       <ModalContent>
-        <ModalHeader className="flex items-center gap-2">
-          {copyKey === "signInLink" ? (
-            <KeyRound className="w-5 h-5 text-brand" />
-          ) : (
-            <MailWarning className="w-5 h-5 text-amber-600" />
-          )}
-          {tString(`${copyKey}.title`)}
-        </ModalHeader>
+        <ModalHeader>{fill(tString(`${copyKey}.title`))}</ModalHeader>
         <ModalBody>
           <p className="text-sm text-ink-600">
-            {tString(`${copyKey}.description`)
-              .replace("{email}", email)
-              .replace("{minutes}", String(minutes ?? ""))}
+            {fill(tString(descriptionKey))}
           </p>
           <Input
             isReadOnly
             value={invitationUrl}
             variant="bordered"
+            size="lg"
             aria-label={tString(`${copyKey}.linkLabel`)}
-            endContent={
-              <Button
-                isIconOnly
-                size="sm"
-                variant="light"
-                aria-label={tString(`${copyKey}.copy`)}
-                onPress={handleCopy}
-              >
-                <Copy className="w-4 h-4" />
-              </Button>
-            }
+            onFocus={(event) => (event.target as HTMLInputElement).select?.()}
           />
         </ModalBody>
-        <ModalFooter>
-          <Button color="primary" onPress={onClose}>
+        <ModalFooter className="flex-wrap">
+          <Button
+            variant="light"
+            radius="full"
+            className="min-h-11"
+            onPress={onClose}
+          >
             {tString(`${copyKey}.done`)}
           </Button>
+          <Button
+            variant={canShare ? "bordered" : "solid"}
+            radius="full"
+            className={`min-h-11 ${canShare ? btnSecondaryNextUI : btnPrimaryNextUI}`}
+            startContent={<Copy className="h-4 w-4" aria-hidden="true" />}
+            onPress={handleCopy}
+          >
+            {tString(`${copyKey}.copy`)}
+          </Button>
+          {canShare ? (
+            <Button
+              radius="full"
+              className={`min-h-11 ${btnPrimaryNextUI}`}
+              startContent={<Share2 className="h-4 w-4" aria-hidden="true" />}
+              onPress={handleShare}
+            >
+              {tString(`${copyKey}.share`)}
+            </Button>
+          ) : null}
         </ModalFooter>
       </ModalContent>
     </Modal>

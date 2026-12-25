@@ -32,6 +32,20 @@ export function averageTicketWeekOverWeekDelta(
   });
 }
 
+/** The last 7 days of the series: the first half of the comparison above. */
+export function lastWeek(
+  buckets: readonly TimeseriesBucket[],
+): { tips: number; averageTicket: number } | null {
+  if (buckets.length === 0) return null;
+  const week = buckets.slice(-WINDOW);
+  const bills = sum(week, (b) => b.bills);
+  return {
+    tips: sum(week, (b) => b.tips as number),
+    averageTicket:
+      bills > 0 ? sum(week, (b) => b.revenue as number) / bills : 0,
+  };
+}
+
 function sum(
   window: readonly TimeseriesBucket[],
   select: (bucket: TimeseriesBucket) => number,

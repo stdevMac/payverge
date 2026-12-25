@@ -129,6 +129,7 @@ func (h *AccountingHandler) UpdateRecurringTemplate(c *gin.Context) {
 		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, err.Error())
 		return
 	}
+	before := existing
 	existing.EntryType = built.EntryType
 	existing.Category = built.Category
 	existing.AmountCents = built.AmountCents
@@ -158,7 +159,7 @@ func (h *AccountingHandler) UpdateRecurringTemplate(c *gin.Context) {
 		}
 		existing.Active = *req.Active
 	}
-	if err := h.db.GetGorm().Save(&existing).Error; err != nil {
+	if err := database.SaveChangedColumns(h.db.GetGorm(), &before, &existing); err != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to update template")
 		return
 	}

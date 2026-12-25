@@ -52,6 +52,7 @@
   "pageStatus": "Showing {from}–{to} of {total}",
   "pagePrev": "Previous",
   "pageNext": "Next",
+  "accessRemovedNote": "Closed when access was removed",
   "viewPending": "To review",
   "viewRejected": "Rejected",
   "rejectedHint": "Edit an entry to correct it and send it back to review.",

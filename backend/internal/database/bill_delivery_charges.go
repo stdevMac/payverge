@@ -59,6 +59,22 @@ func SplitDeliveryCharges(bill *Bill, deliveries []DeliveryOrder) (fee, tip int6
 	return fee, tip
 }
 
+// BillDeliveryChargeLines loads what SplitDeliveryCharges needs. A bill whose
+// total is just its lines costs no query.
+func BillDeliveryChargeLines(db *gorm.DB, bill *Bill) (fee, tip int64, err error) {
+	if bill.TotalAmount <= NetBillTotalCents(bill.Subtotal+bill.TaxAmount+bill.ServiceFeeAmount, bill.LoyaltyDiscountCents) {
+		return 0, 0, nil
+	}
+	var deliveries []DeliveryOrder
+	if err := db.Select("id", "status", "delivery_fee", "driver_tip").
+		Where("bill_id = ? AND business_id = ?", bill.ID, bill.BusinessID).
+		Order("id DESC").Find(&deliveries).Error; err != nil {
+		return 0, 0, fmt.Errorf("failed to load deliveries of bill: %w", err)
+	}
+	fee, tip = SplitDeliveryCharges(bill, deliveries)
+	return fee, tip, nil
+}
+
 // ApplyBillTotals sets a bill's totals from its new lines: tax, service fee,
 // the discount already on it, and the delivery fee and driver tip its total
 // carried. bill must still have the totals it is stored with.

@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1@sha256:87999aa3d42bdc6bea60565083ee17e86d1f3339802f543c0d03998580f9cb89
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # Builder: cgo-free static Go build (CGO_ENABLED=0).
 FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS builder
 
@@ -45,7 +45,7 @@ RUN mkdir -p /out/storage && chmod 0700 /out/storage
 
 # Runtime: distroless static, runs as user nonroot (uid/gid 65532) by default.
 # Eliminates the entire Debian/glibc/openssl/etc. attack surface from the image.
-FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 
 # OCI metadata (D-8). LICENSE and NOTICE in this directory are byte-identical
 # copies of the repository root files (scripts/ci/d10_hygiene_contract.test.mjs

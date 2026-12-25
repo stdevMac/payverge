@@ -10,6 +10,7 @@ import {
 import { useReducedMotion } from "framer-motion";
 import { X } from "lucide-react";
 import ConfirmationModal from "@/components/business/modals/ConfirmationModal";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 
 /**
  * Fully-translated copy for the dirty-discard ConfirmationModal.
@@ -35,8 +36,11 @@ interface DetailDrawerBaseProps {
   subtitle?: string;
   /** NextUI drawer size. Defaults to `"md"`. */
   size?: "md" | "lg";
-  /** Primary/secondary action slot rendered in a sticky footer. */
-  footer?: React.ReactNode;
+  /**
+   * Primary/secondary action slot rendered in a sticky footer. As a function it
+   * gets the close that asks about unsaved text, for a Cancel button.
+   */
+  footer?: React.ReactNode | ((requestClose: () => void) => React.ReactNode);
   children: React.ReactNode;
 }
 
@@ -104,6 +108,7 @@ export default function DetailDrawer({
   };
   const requestCloseRef = useRef(requestClose);
   requestCloseRef.current = requestClose;
+  useBackToClose(open, requestClose);
 
   // issue 259: NextUI Drawer can swallow Escape without calling onOpenChange
   // when hideCloseButton is set. Capture-phase listener is the fallback so
@@ -184,7 +189,7 @@ export default function DetailDrawer({
                   data-testid="detail-drawer-footer"
                   className="justify-end gap-2 border-t border-warm-200/80 bg-warm-50/70 px-5 py-4 sm:px-6"
                 >
-                  {footer}
+                  {typeof footer === "function" ? footer(requestClose) : footer}
                 </DrawerFooter>
               ) : null}
             </>

@@ -272,7 +272,7 @@ func kitchenLineItems(orderItems []database.OrderItem, allergensByItemID map[str
 			Name:      oi.MenuItemName,
 			Quantity:  oi.Quantity,
 			Modifiers: mods,
-			Notes:     oi.SpecialRequests,
+			Notes:     formatters.LocalizeItemNote(lang, oi.SpecialRequests),
 			Allergens: allergens,
 		})
 	}
@@ -376,6 +376,9 @@ func decodeBillItems(raw string) ([]formatters.BillLineItem, error) {
 		ParentBundleID *uint   `json:"parent_bundle_id"`
 		OrderID        *uint   `json:"order_id"`
 		OccurrenceID   string  `json:"bundle_occurrence_id"`
+		Options        []struct {
+			Name string `json:"name"`
+		} `json:"options"`
 	}
 	var parsed []rawItem
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
@@ -464,8 +467,16 @@ func decodeBillItems(raw string) ([]formatters.BillLineItem, error) {
 		})
 		if itemType == "bundle" && occurrenceKey != "" {
 			for _, child := range bundleChildren[occurrenceKey] {
+				name := child.Name
+				if len(child.Options) > 0 {
+					chosen := make([]string, len(child.Options))
+					for i, option := range child.Options {
+						chosen[i] = option.Name
+					}
+					name += " (" + strings.Join(chosen, ", ") + ")"
+				}
 				out = append(out, formatters.BillLineItem{
-					Name:     child.Name,
+					Name:     name,
 					Quantity: child.Quantity,
 					Kind:     formatters.BillLineKindDetail,
 				})

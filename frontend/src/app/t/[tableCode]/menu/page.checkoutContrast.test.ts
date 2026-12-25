@@ -27,13 +27,13 @@ describe("guest checkout contrast", () => {
     expect(cartSource).not.toContain("opacity: 1");
     expect(cartSource).toContain('className="text-xs text-ink-600"');
     expect(cartSource).toContain(
-      'className="text-xs text-rose-700 hover:bg-rose-50 hover:text-rose-800"',
+      'className="h-11 text-xs text-rose-700 hover:bg-rose-50 hover:text-rose-800"',
     );
     expect(cartSource).toContain(
-      'className="flex items-center gap-2 text-sm font-medium text-brand-dark hover:text-brand-800"',
+      'className="flex min-h-11 w-full items-center gap-2 text-sm font-medium text-brand-dark hover:text-brand-800"',
     );
     expect(cartSource).toContain(
-      'className="flex-1 h-12 rounded-xl bg-ink-950 font-semibold text-white shadow-sm hover:bg-ink-900"',
+      'className="h-auto min-h-12 min-w-0 flex-1 flex-wrap gap-x-3 gap-y-0 whitespace-normal rounded-xl bg-ink-950 py-1 font-semibold text-white shadow-sm hover:bg-ink-900"',
     );
     expect(fiscalFieldsSource).toContain(
       'toggle: "text-brand-dark hover:text-brand-800"',

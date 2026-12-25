@@ -6,7 +6,7 @@
  */
 
 import React from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 // BusinessOverview reads the menu-item count via React Query now — wrap renders.
@@ -25,7 +25,8 @@ const renderWithQuery = (ui: React.ReactElement) => {
 // regardless of locale state. Matches the pattern used by the AiWaiter tests.
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   useSimpleLocale: () => ({ locale: "en", setLocale: jest.fn() }),
-  getTranslation: (key: string) => key,
+  getTranslation: (key: string) =>
+    key.endsWith(".freeTablesOf") ? "{free} of {total}" : key,
 }));
 
 // Business tier hook — pretend owner has full access.
@@ -221,6 +222,48 @@ describe("BusinessOverview — server floor", () => {
     expect(analyticsApi.getDashboardSummary).not.toHaveBeenCalled();
   });
 
+  it("tells a host how many tables are free, leaving out inactive ones", async () => {
+    getFloor.mockResolvedValue({
+      tables: [
+        row(1, "available"),
+        row(2, "occupied", [{ id: 90 }]),
+        row(3, "reserved"),
+        { ...row(4, "available"), table: { id: 4, name: "T4", is_active: false } },
+      ],
+    });
+    renderWithQuery(
+      <BusinessOverview business={fakeBusiness} isStaffUser staffRole="host" />,
+    );
+    const label = await screen.findByText(/overview\.freeTables$/);
+    await waitFor(() =>
+      expect(label.parentElement!.parentElement).toHaveTextContent(
+        "1 of 3",
+      ),
+    );
+  });
+
+  it("offers counters only where they are in use, and never as the main button", async () => {
+    getFloor.mockResolvedValue({ tables: [row(1, "available")] });
+    const view = renderWithQuery(
+      <BusinessOverview business={fakeBusiness} isStaffUser staffRole="server" />,
+    );
+    await screen.findByText("T1");
+    expect(screen.queryByText(/counterShortcut$/)).toBeNull();
+    expect(screen.queryByText(/counterService\.title$/)).toBeNull();
+    view.unmount();
+
+    renderWithQuery(
+      <BusinessOverview
+        business={{ ...fakeBusiness, counter_enabled: true }}
+        isStaffUser
+        staffRole="server"
+      />,
+    );
+    const shortcut = await screen.findByText(/counterShortcut$/);
+    expect(shortcut.className).not.toMatch(/(^|\s)bg-brand(\s|$)/);
+    expect(screen.getByText(/counterService\.title$/)).toBeInTheDocument();
+  });
+
   it("shows an error with retry when the floor fails to load", async () => {
     getFloor.mockRejectedValueOnce(new Error("down"));
     renderWithQuery(
@@ -231,5 +274,43 @@ describe("BusinessOverview — server floor", () => {
     getFloor.mockResolvedValue({ tables: [row(1, "occupied")] });
     fireEvent.click(within(banner).getByRole("button"));
     expect(await screen.findByText("T1")).toBeInTheDocument();
+  });
+});
+
+describe("BusinessOverview — ordering is off", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    primeMocks();
+    (businessApi.getTablesWithStatus as jest.Mock).mockResolvedValue({ tables: [] });
+  });
+
+  it("tells the owner, with the button that turns it on", async () => {
+    renderWithQuery(<BusinessOverview business={fakeBusiness} orderingOff />);
+    const note = await screen.findByTestId("overview-ordering-off");
+    expect(within(note).getByRole("button")).toBeInTheDocument();
+  });
+
+  it("stays quiet while ordering is on or its state is unknown", async () => {
+    renderWithQuery(<BusinessOverview business={fakeBusiness} />);
+    await waitFor(() =>
+      expect(analyticsApi.getDashboardSummary).toHaveBeenCalled(),
+    );
+    expect(screen.queryByTestId("overview-ordering-off")).toBeNull();
+  });
+
+  it("does not ask a server, who cannot change it", async () => {
+    (businessApi.getTablesWithStatus as jest.Mock).mockResolvedValue({
+      tables: [row(1, "available")],
+    });
+    renderWithQuery(
+      <BusinessOverview
+        business={fakeBusiness}
+        isStaffUser
+        staffRole="server"
+        orderingOff
+      />,
+    );
+    await screen.findByText("T1");
+    expect(screen.queryByTestId("overview-ordering-off")).toBeNull();
   });
 });

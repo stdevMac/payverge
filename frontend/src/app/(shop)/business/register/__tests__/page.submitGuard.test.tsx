@@ -81,14 +81,21 @@ beforeEach(() => {
 
 describe("business/register — workspace step revalidates the draft", () => {
   it("cannot create a workspace when required country is missing", async () => {
-    // A restored draft that filled everything EXCEPT the country must not
-    // slip through isStepValid and seed USD/UTC defaults.
+    // A restored draft that filled everything EXCEPT the country, on a device
+    // that does not say where it is, must not seed USD/UTC defaults.
+    const zone = jest
+      .spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
+      .mockReturnValue({ timeZone: "UTC" } as Intl.ResolvedDateTimeFormatOptions);
+    const languages = jest
+      .spyOn(window.navigator, "languages", "get")
+      .mockReturnValue(["en"]);
     localStorage.setItem(
       "payverge_registration_draft",
       JSON.stringify({
         name: "Café Rio",
         owner_name: "Mara",
         email: "owner@example.com",
+        business_type: "cafe",
         address: { street: "", city: "", state: "", postal_code: "", country: "" },
       }),
     );
@@ -108,6 +115,11 @@ describe("business/register — workspace step revalidates the draft", () => {
       fireEvent.click(submit);
     });
     expect(mockCreateBusiness).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("businessRegister.businessInfo.fields.country.required"),
+    ).toBeInTheDocument();
+    zone.mockRestore();
+    languages.mockRestore();
   });
 
   // MIN-3: authenticated owners who already own a venue skip the register wizard.

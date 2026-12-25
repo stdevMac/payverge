@@ -5,6 +5,8 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 import PluginManager from "@/components/business/PluginManager";
 import { pluginAPI } from "@/api/plugins";
+import { setInstanceForTests } from "@/hooks/useInstance";
+import { parseInstanceInfo } from "@/lib/instance/instanceInfo";
 
 jest.mock("@/api/plugins", () => ({
   pluginAPI: {
@@ -123,6 +125,17 @@ const catalog = [
 // active — including the one moment it is most relevant, when the operator
 // searched for an integration the catalog does not have. A zero-result search is
 // the strongest signal of unmet need the marketplace ever gets.
+// The root layout seeds this in the app; without it the page would ask the network.
+beforeAll(() =>
+  setInstanceForTests(
+    parseInstanceInfo({
+      product_name: "Payverge",
+      registration_mode: "open",
+      features: { crypto: true, email: true, telegram: true },
+    }),
+  ),
+);
+
 describe("PluginManager — custom-plugin card on an empty search", () => {
   beforeEach(() => {
     jest.clearAllMocks();

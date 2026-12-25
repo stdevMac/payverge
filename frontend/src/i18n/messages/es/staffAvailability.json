@@ -16,11 +16,11 @@
   },
   "availability": {
     "title": "Disponibilidad",
-    "subtitle": "Avísale a tu encargado cuándo puedes trabajar",
+    "subtitle": "Avísale a tu gerente cuándo puedes trabajar",
     "loading": "Cargando tu disponibilidad…",
     "error": "No pudimos cargar tu disponibilidad. Actualiza o vuelve a intentarlo en un momento.",
     "emptyTitle": "Sin disponibilidad",
-    "emptySubtitle": "Agrega las franjas en las que prefieres trabajar, o marca los horarios en que no puedes. Tu encargado lo ve al armar el horario.",
+    "emptySubtitle": "Agrega las franjas en las que prefieres trabajar, o marca los horarios en que no puedes. Tu gerente lo ve al armar el horario.",
     "addTitle": "Agregar una franja",
     "weekdayLabel": "Día",
     "kindLabel": "Tipo",

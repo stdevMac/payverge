@@ -65,7 +65,7 @@ describe("CombinedOverviewPanel", () => {
     jest.clearAllMocks();
   });
 
-  it("says No activity today instead of asking to select a business", async () => {
+  it("names the empty period instead of asking to select a business", async () => {
     (analyticsApi.getTimeseries as jest.Mock).mockResolvedValue({
       buckets: [],
       range: { from: "", to: "" },
@@ -85,7 +85,7 @@ describe("CombinedOverviewPanel", () => {
       expect(analyticsApi.getTimeseries).toHaveBeenCalledTimes(2),
     );
     expect(await screen.findByTestId("chart-empty")).toHaveTextContent(
-      "noActivityToday",
+      "noActivityPeriod",
     );
     expect(screen.queryByText(/selectBusinessHint/i)).toBeNull();
   });

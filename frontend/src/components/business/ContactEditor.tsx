@@ -1,7 +1,7 @@
 "use client";
 
-import React from "react";
-import { Input } from "@nextui-org/react";
+import React, { useMemo } from "react";
+import { Autocomplete, AutocompleteItem, Input } from "@nextui-org/react";
 import { Phone, Star, MapPin } from "lucide-react";
 import { BusinessAddress } from "@/api/business";
 import {
@@ -9,6 +9,8 @@ import {
   normalize,
   type SocialNetwork,
 } from "@/lib/socialHandle";
+import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
+import { countryCodeFor, getAllCountryOptions } from "@/lib/isoCountries";
 import { PremiumPanel } from "./premium";
 
 type SocialPlatform = SocialNetwork;
@@ -82,6 +84,20 @@ export default function ContactEditor({
   onSocialChange,
   t,
 }: ContactEditorProps) {
+  const { locale } = useSimpleLocale();
+  const savedCountry = (address.country || "").trim();
+  const countryKey = savedCountry
+    ? (countryCodeFor(savedCountry) ?? savedCountry)
+    : null;
+  // An older venue may have typed something that is no country we know: it stays
+  // in the list, as written, until another one is picked.
+  const countryOptions = useMemo(() => {
+    const options = getAllCountryOptions(locale);
+    return countryKey && !options.some((c) => c.code === countryKey)
+      ? [{ code: countryKey, name: countryKey }, ...options]
+      : options;
+  }, [locale, countryKey]);
+
   return (
     <div className="w-full space-y-6">
       {/* Contact details */}
@@ -176,15 +192,22 @@ export default function ContactEditor({
             variant="bordered"
             classNames={inputClassNames}
           />
-          <Input
+          <Autocomplete
             label={t("profile.country")}
+            aria-label={t("profile.country")}
             placeholder={t("profile.countryPlaceholder")}
-            value={address.country || ""}
-            onValueChange={(v) => onAddressChange("country", v)}
+            defaultItems={countryOptions}
+            selectedKey={countryKey}
+            onSelectionChange={(key) => {
+              if (key === countryKey) return;
+              onAddressChange("country", (key as string) || "");
+            }}
             size="lg"
             variant="bordered"
-            classNames={inputClassNames}
-          />
+            inputProps={{ classNames: inputClassNames }}
+          >
+            {(c) => <AutocompleteItem key={c.code}>{c.name}</AutocompleteItem>}
+          </Autocomplete>
         </div>
       </PremiumPanel>
 

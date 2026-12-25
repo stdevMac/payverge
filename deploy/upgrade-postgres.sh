@@ -26,7 +26,7 @@
 #
 # Usage: ./upgrade-postgres.sh [--yes] [--dry-run] [--no-start] [--dir DIR]
 #
-# Docs: docs/self-hosting/upgrades.md, "PostgreSQL 18".
+# Docs: docs/self-hosting/postgresql-15.md
 set -Eeuo pipefail
 
 # The release that wrote the db volume, and the one deploy/docker-compose.yml

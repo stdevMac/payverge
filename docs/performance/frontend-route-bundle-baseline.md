@@ -9,8 +9,10 @@
 `CLAUDE.md` defines a **Backend** Performance Gate only (`testing.B`, `-benchmem`,
 `-count=3`, results in `summary.md`). Frontend changes that only move bundle
 weight (dashboard code splitting, polling changes) had no gate to report against. This document is the
-FE sibling: **per-route raw on-disk KiB** from `.next/app-build-manifest.json` +
-`statSync` on each listed chunk. FE numbers live here under `docs/performance/`;
+FE sibling: **per-route raw on-disk KiB** measured with
+`statSync` on each chunk a page loads up front. (Until Next.js 15 the chunk list
+came from `.next/app-build-manifest.json`; since Next.js 16 the script derives
+the same list from the client-reference manifests.) FE numbers live here under `docs/performance/`;
 do **not** append them to `summary.md`.
 
 Sibling (different metric): `frontend/scripts/check-bundle-budget.js` measures

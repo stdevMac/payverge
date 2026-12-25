@@ -1,4 +1,11 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+} from "react";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Modal,
   ModalContent,
@@ -24,7 +31,6 @@ import {
   X,
   Search,
   ChefHat,
-  MapPin,
   AlertCircle,
   CheckCircle2,
 } from "lucide-react";
@@ -56,15 +62,31 @@ import {
 import { useOrderQuote } from "@/hooks/useOrderQuote";
 import { formatCurrency as formatCurrencyIntl } from "../../api/currency";
 import { asDollars } from "../../types/money";
-import { getAvailableCounters, Counter } from "../../api/counters";
+import { getAvailableCounters, type BusyCounter, type Counter } from "../../api/counters";
 import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
-import { formatEntityName } from "@/lib/tableLabel";
+import { guestTableName } from "@/lib/tableLabel";
 import { randomUUID } from "@/lib/randomUUID";
-import { getApiErrorCode } from "@/utils/apiError";
+import { noteOwnAction } from "@/lib/ownActions";
+import { getApiErrorCode, getApiErrorStatus } from "@/utils/apiError";
+import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
+import { hasPerm } from "@/constants/permissions";
+import {
+  btnPrimaryNextUI,
+  btnSecondaryNextUI,
+  touchIconBtn,
+} from "@/components/ui/buttonStyles";
 import PageHeader from "./shared/PageHeader";
+import { afterBackToClose, useBackToClose } from "./modals/useBackToClose";
+
+/** An open bill that gets one more order instead of a second bill. */
+export interface OpenBillTarget {
+  id: number;
+  label: string;
+  tableId?: number;
+}
 
 interface BillCreatorProps {
   isOpen: boolean;
@@ -73,6 +95,8 @@ interface BillCreatorProps {
   onBillCreated: () => void;
   /** When set, the table with this ID is pre-selected as soon as table data loads. */
   initialTableId?: number;
+  /** Opens the form to add dishes to this bill. Keep the object stable. */
+  addToBill?: OpenBillTarget | null;
   // Business default currency. Required so the price chips, totals,
   // and bundle savings render in the operator's actual currency
   // instead of a hardcoded "$".
@@ -94,6 +118,22 @@ interface SelectedItem extends BillItem {
   source_offer_id?: number;
 }
 
+/** No clear answer: the server may have done it, so only a repeat is safe. */
+const isUnclearOutcome = (error: unknown) => {
+  const status = getApiErrorStatus(error);
+  return (
+    status === undefined || status >= 500 || [408, 425, 429].includes(status)
+  );
+};
+
+/** A free counter, or one whose open bill gets the order. */
+type FormCounter = Pick<Counter, "id" | "counter_number" | "name"> & {
+  active_bill_id?: number;
+};
+
+const MAX_ITEM_NOTE = 200;
+const categoryBtn = "min-h-11 shrink-0 lg:min-h-8";
+
 /** `price` is the dish alone, as on the backend; add-ons come on top of it. */
 const lineSubtotal = (
   price: number,
@@ -111,6 +151,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
   businessId,
   onBillCreated,
   initialTableId,
+  addToBill = null,
   currency = "USD",
   onViewBill,
   onRecordPayment,
@@ -133,23 +174,49 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
     formatCurrencyIntl(amount, currency, undefined, currentLocale);
 
   const [selectedTable, setSelectedTable] = useState<Table | null>(null);
-  const [selectedCounter, setSelectedCounter] = useState<Counter | null>(null);
+  const [selectedCounter, setSelectedCounter] = useState<FormCounter | null>(
+    null,
+  );
   const [tables, setTables] = useState<Table[]>([]);
-  const [counters, setCounters] = useState<Counter[]>([]);
+  const [counters, setCounters] = useState<FormCounter[]>([]);
   const [createdBill, setCreatedBill] = useState<{
     id: number;
     label: string;
+    sentToKitchen: boolean;
+    /** The order went to a bill that was already open. */
+    added: boolean;
   } | null>(null);
-  // The bill is saved but its kitchen order did not go through. The dialog
-  // stays on a resend step with this exact order until it is sent or left.
+  // Missing choices are only pointed out after the first press on Create.
+  const [attempted, setAttempted] = useState(false);
+  const locationRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const router = useRouter();
+  const pathname = usePathname();
+  const { isStaff, permissions: staffPermissions } =
+    useStaffPermissionsContext();
+  const canOpenTab = (permission: string) =>
+    !isStaff || hasPerm(staffPermissions, permission);
+  const canOpenKitchen =
+    canOpenTab("orders:read") || canOpenTab("orders:kitchen");
+  // Where to go once the operator agrees to drop the order being built.
+  const leaveToRef = useRef<string | null>(null);
+  // The kitchen order of a saved bill did not go through, or got no answer. The
+  // dialog stays on a resend step with this exact order until it is sent or left.
   const [unsentOrder, setUnsentOrder] = useState<{
     label: string;
     data: CreateOrderRequest;
   } | null>(null);
-  // Occupancy is derived from the status board (which nests active bills per
-  // table) rather than hydrating every active bill in the business just to know
-  // which tables are taken. Only the occupied table id set is needed here.
-  const [occupiedTableIds, setOccupiedTableIds] = useState<Set<number>>(
+  // The open bill of each table, from the status board (which nests active
+  // bills per table) rather than from every active bill of the business.
+  const [tableBills, setTableBills] = useState<Map<number, number>>(
+    () => new Map(),
+  );
+  // An open bill that is not known from the chosen table: the bill screen asked
+  // for it, or the server named it when it refused a second bill.
+  const [target, setTarget] = useState<OpenBillTarget | null>(null);
+  // The place came with the tap that opened the form, so it takes one line.
+  const [isPlacePreset, setIsPlacePreset] = useState(false);
+  const [cookingTableIds, setCookingTableIds] = useState<Set<number>>(
     () => new Set(),
   );
   const [menu, setMenu] = useState<{ categories: MenuCategory[] }>({
@@ -168,6 +235,12 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
     Record<string, string>
   >({});
   const [isCreating, setIsCreating] = useState(false);
+  // State lands a render later, so two quick taps would both get through.
+  const isSendingRef = useRef(false);
+  // The place where creating a bill got no clear answer. A bill that shows up
+  // there may be this very order, so nothing is added to it unseen.
+  const unclearPlaceRef = useRef<string | null>(null);
+  const [noteItemId, setNoteItemId] = useState<string | null>(null);
   const [loadingData, setLoadingData] = useState(false);
   // Distinguishes a transient load failure (show error panel + Retry) from a
   // genuinely-empty menu (keep the empty state). Without this a network blip
@@ -205,6 +278,40 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
     }
   };
 
+  const applyTables = useCallback(
+    (tableRows: Awaited<ReturnType<typeof getTablesWithStatus>>["tables"]) => {
+      const bills = new Map<number, number>();
+      const cooking = new Set<number>();
+      tableRows.forEach((t) => {
+        const bill = t.active_bills?.[0];
+        if (bill) bills.set(t.table.id, bill.id);
+        // Its bill is closed but an order of it is still being prepared.
+        else if (t.status === "occupied") cooking.add(t.table.id);
+      });
+      setTables(tableRows.map((t) => t.table));
+      setTableBills(bills);
+      setCookingTableIds(cooking);
+      return bills;
+    },
+    [],
+  );
+
+  // Counters are optional, so a failure must not stop the form.
+  const loadCounters = useCallback(async () => {
+    try {
+      const { counters: free, busy_counters: busy } =
+        await getAvailableCounters(businessId);
+      const all = [...(free || []), ...(busy || [])].sort(
+        (a, b) => a.counter_number - b.counter_number,
+      );
+      setCounters(all);
+      return all;
+    } catch {
+      setCounters([]);
+      return null;
+    }
+  }, [businessId]);
+
   const loadData = useCallback(async () => {
     setLoadingData(true);
     setLoadError(false);
@@ -217,35 +324,17 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
           getMenu(businessId),
           businessApi.getBundles(businessId),
         ]);
-      const tableRows = tablesResponse.tables || [];
-      setTables(tableRows.map((t) => t.table));
-      setOccupiedTableIds(
-        new Set(
-          tableRows
-            .filter(
-              (t) =>
-                t.status === "occupied" ||
-                (t.active_bills?.length ?? 0) > 0,
-            )
-            .map((t) => t.table.id),
-        ),
-      );
+      applyTables(tablesResponse.tables || []);
       setBundles(bundlesResponse || []);
       setItemOrderability(menuResponse.item_orderability || {});
 
-      // Try to load counters, but don't fail if they're not available
-      try {
-        const countersResponse = await getAvailableCounters(businessId);
-        setCounters(countersResponse.counters || []);
-      } catch (error) {
-        setCounters([]);
-      }
+      await loadCounters();
 
       setMenu({ categories: parseMenuCategories(menuResponse) });
     } catch (error) {
       console.error("Error loading data:", error);
       setMenu({ categories: [] }); // Ensure safe fallback
-      setOccupiedTableIds(new Set()); // Ensure safe fallback
+      setTableBills(new Map()); // Ensure safe fallback
       setBundles([]);
       setItemOrderability({});
       // Flag the failure so we render the retry panel instead of the empty
@@ -254,7 +343,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
     } finally {
       setLoadingData(false);
     }
-  }, [businessId]);
+  }, [businessId, applyTables, loadCounters]);
 
   // Load tables and menu when modal opens
   useEffect(() => {
@@ -264,11 +353,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
   }, [isOpen, businessId, loadData]);
 
   // Pre-select the table requested via deep-link (initialTableId) once tables
-  // load. The table <Select> only renders tables WITHOUT an active bill, so
-  // selecting an occupied table here would leave the field blank (a key with no
-  // SelectItem). Instead we only auto-select when the deep-linked table is
-  // actually available; if it already has an open bill we surface a warning so
-  // staff don't silently start a second bill on an occupied table.
+  // load. With an open bill on it the order is added to that bill.
   const deepLinkHandledRef = React.useRef<number | undefined>(undefined);
   // B-6: one key per logical kitchen-order submission. Kept across a failed
   // attempt so the retry replays instead of duplicating; cleared on success
@@ -289,21 +374,37 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
     // Only act once per opened deep-link to avoid re-toasting on bill refresh.
     if (deepLinkHandledRef.current === initialTableId) return;
 
-    const match = tables.find((t) => t.id === initialTableId);
+    const match = tables.find((t) => t.id === initialTableId && t.is_active);
     if (!match) return;
 
-    const hasOpenBill = occupiedTableIds.has(match.id);
-
     deepLinkHandledRef.current = initialTableId;
-    if (hasOpenBill || !match.is_active) {
-      // Cannot render this table in the Select; warn instead of leaving a blank
-      // selection that still passes handleCreateBill's truthiness check.
-      toast.error(tString("messages.tableOccupied"));
+    // "Order again" pressed while an order is being written for another place:
+    // these dishes must not move to that table.
+    if (
+      items.length > 0 &&
+      (selectedTable || selectedCounter || target)
+    ) {
       return;
     }
     setSelectedTable(match);
     setSelectedCounter(null);
-  }, [isOpen, initialTableId, tables, occupiedTableIds, tString]);
+    setTarget(null);
+    setIsPlacePreset(true);
+  }, [
+    isOpen,
+    initialTableId,
+    tables,
+    items.length,
+    selectedTable,
+    selectedCounter,
+    target,
+  ]);
+
+  useEffect(() => {
+    if (!isOpen || !addToBill) return;
+    setTarget(addToBill);
+    setIsPlacePreset(true);
+  }, [isOpen, addToBill]);
 
   const menuLookup = useMemo(() => {
     const byId = new Map<
@@ -404,6 +505,13 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
   // the +/- controls or the number input — only the explicit X/remove button
   // deletes a cart line (and its customizations). Clearing the field to retype
   // must NOT wipe the row, so we floor the committed value at 1.
+  const updateItemNote = (itemId: string, note: string) =>
+    setItems((prev) =>
+      prev.map((item) =>
+        item.id === itemId ? { ...item, specialRequests: note } : item,
+      ),
+    );
+
   const updateItemQuantity = (itemId: string, quantity: number) => {
     const next = Number.isFinite(quantity)
       ? Math.max(1, Math.floor(quantity))
@@ -468,7 +576,6 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
         parent_bundle_id: item.parent_bundle_id,
         source_offer_id: item.source_offer_id,
         options: item.options,
-        special_requests: item.specialRequests,
       })),
     }),
     [items],
@@ -479,6 +586,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
     error: quoteError,
     isValid: quoteValid,
     blockedLines: quoteBlockedLines = [],
+    refresh: refreshQuote,
   } = useOrderQuote({
     businessId,
     draft: quoteDraft,
@@ -529,149 +637,250 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
     [neutralCartSubtotal, serverQuote],
   );
 
+  const selectedLocationLabel = target
+    ? target.label
+    : selectedTable
+      ? guestTableName(tString("form.tableLabel"), selectedTable.name)
+      : selectedCounter
+        ? guestTableName(tString("form.counterLabel"), selectedCounter.name)
+        : "";
+  // The bill that gets this order. Without one a new bill is created.
+  const openBillId =
+    target?.id ??
+    (selectedTable
+      ? tableBills.get(selectedTable.id)
+      : selectedCounter?.active_bill_id) ??
+    null;
+  const isAdding = openBillId !== null;
+
+  const refreshTables = async () => {
+    try {
+      const { tables: rows } = await getTablesWithStatus(businessId);
+      return applyTables(rows || []);
+    } catch (error) {
+      console.error("Error refreshing tables:", error);
+      return null;
+    }
+  };
+
+  // The server refused to add the order, so nothing was saved.
+  const handleRefusedOrder = async (error: unknown) => {
+    orderRequestIdRef.current = null;
+    setUnsentOrder(null);
+    if (getApiErrorCode(error) === "CONFLICT") {
+      // The bill was paid or closed meanwhile; the next press starts a new one.
+      const table = tables.find(
+        (t) => t.id === (target?.tableId ?? selectedTable?.id) && t.is_active,
+      );
+      const isFresh = (await refreshTables()) !== null;
+      if (table && !isFresh) {
+        setTableBills((prev) => {
+          const next = new Map(prev);
+          next.delete(table.id);
+          return next;
+        });
+      }
+      setSelectedTable(table ?? null);
+      setTarget(null);
+      if (!table) {
+        setIsPlacePreset(false);
+        // The counter of a closed bill is free again.
+        const fresh = await loadCounters();
+        setSelectedCounter(
+          (chosen) => fresh?.find((c) => c.id === chosen?.id) ?? null,
+        );
+      }
+      toast.error(tString("messages.billNotOpen"));
+      onBillCreated();
+      return;
+    }
+    toast.error(tString("messages.orderRefused"));
+    refreshQuote?.();
+  };
+
   // Sends the kitchen order of a saved bill. The same request id is kept until
   // it succeeds, so a retry after a lost response returns the first order.
   const sendKitchenOrder = async (label: string, data: CreateOrderRequest) => {
     if (!orderRequestIdRef.current) {
       orderRequestIdRef.current = randomUUID();
     }
+    const added = data.items_on_bill === false;
+    let sentToKitchen = true;
+    noteOwnAction("bill", data.bill_id);
     try {
       await createOrder(businessId, data, {
         idempotencyKey: orderRequestIdRef.current,
       });
-      toast.success(tString("messages.billCreated"));
     } catch (error) {
       if (getApiErrorCode(error) !== "order_items_not_on_bill") {
         console.error("Error creating kitchen order:", error);
-        toast.error(tString("messages.orderCreateFailed"));
+        if (added && !isUnclearOutcome(error)) {
+          await handleRefusedOrder(error);
+          return;
+        }
+        toast.error(
+          tString(added ? "messages.orderUnclear" : "messages.orderCreateFailed"),
+        );
         setUnsentOrder({ label, data });
+        onBillCreated();
         return;
       }
       // Someone already sent these items, or changed the bill since.
+      sentToKitchen = false;
       toast.error(tString("messages.orderAlreadyHandled"));
     }
     clearFormFields();
-    setCreatedBill({ id: data.bill_id, label });
+    setCreatedBill({ id: data.bill_id, label, sentToKitchen, added });
+    onBillCreated();
   };
 
-  const handleResendOrder = async () => {
-    if (!unsentOrder || isCreating) return;
+  /** One request at a time, whatever is tapped. */
+  const runSending = async (send: () => Promise<void>) => {
+    if (isSendingRef.current) return;
+    isSendingRef.current = true;
     setIsCreating(true);
     try {
-      await sendKitchenOrder(unsentOrder.label, unsentOrder.data);
-      onBillCreated();
+      await send();
     } finally {
+      isSendingRef.current = false;
       setIsCreating(false);
     }
   };
 
-  const handleCreateBill = async () => {
-    if (
-      (!selectedTable && !selectedCounter) ||
-      items.length === 0 ||
-      quotePending ||
-      quoteError ||
-      !quoteValid ||
-      !serverQuote
-    )
-      return;
-
-    setIsCreating(true);
-    try {
-      // First, create the bill
-      const billData: CreateBillRequest = {
-        table_id: selectedTable?.id,
-        counter_id: selectedCounter?.id,
-        notes: notes.trim(),
-        items: items.map((item: SelectedItem) => ({
-          id: item.id,
-          menu_item_id: item.menu_item_id,
-          name: item.name,
-          price: item.price,
-          quantity: item.quantity,
-          options: item.options,
-          item_type: item.item_type || "menu_item",
-          bundle_id: item.bundle_id,
-          parent_bundle_id: item.parent_bundle_id,
-          source_offer_id: item.source_offer_id,
-          subtotal: item.subtotal,
-        })),
-      };
-
-      const body = JSON.stringify(billData);
-      if (billRequestRef.current?.body !== body) {
-        billRequestRef.current = { key: randomUUID(), body };
+  const handleResendOrder = () =>
+    runSending(async () => {
+      if (unsentOrder) {
+        await sendKitchenOrder(unsentOrder.label, unsentOrder.data);
       }
-      const created = await createBill(businessId, billData, {
-        idempotencyKey: billRequestRef.current.key,
-      });
-      billRequestRef.current = null;
-      // Past this point the bill row exists, so a failure of the kitchen order
-      // is handled by sendKitchenOrder and never reported as a failed bill.
+    });
 
-      // Then, create the kitchen order
-      // Table/counter names already embed the type word ("Table 1", "Counter
-      // 1"), so we use the name as-is — prefixing here produced kitchen notes
-      // like "Order for Counter Counter 1".
-      const orderLocation = (selectedTable ?? selectedCounter)?.name ?? "";
-      const orderForLocation = tString("kitchenNote.orderFor").replace(
-        "{location}",
-        orderLocation,
-      );
-      const orderNotes = notes.trim()
-        ? `${orderForLocation}\n\n${tString("kitchenNote.notesLabel")} ${notes.trim()}`
-        : orderForLocation;
-      const orderData: CreateOrderRequest = {
-        bill_id: created.bill.id,
-        items_on_bill: true,
-        notes: orderNotes,
-        items: items.map((item: SelectedItem) => ({
-          menu_item_name: item.name,
-          menu_item_id: item.menu_item_id,
-          quantity: item.quantity,
-          price: item.price,
-          item_type: item.item_type || "menu_item",
-          bundle_id: item.bundle_id,
-          parent_bundle_id: item.parent_bundle_id,
-          source_offer_id: item.source_offer_id,
-          options: item.options,
-          special_requests: item.specialRequests || "",
-        })),
-      };
+  const orderFor = (billId: number, onBill: boolean): CreateOrderRequest => ({
+    bill_id: billId,
+    items_on_bill: onBill,
+    // The ticket names the table or counter itself, so the notes hold only
+    // what was typed.
+    notes: notes.trim(),
+    items: items.map((item: SelectedItem) => ({
+      menu_item_name: item.name,
+      menu_item_id: item.menu_item_id,
+      quantity: item.quantity,
+      price: item.price,
+      item_type: item.item_type || "menu_item",
+      bundle_id: item.bundle_id,
+      parent_bundle_id: item.parent_bundle_id,
+      source_offer_id: item.source_offer_id,
+      options: item.options,
+      special_requests: item.specialRequests?.trim() || "",
+    })),
+  });
 
-      await sendKitchenOrder(selectedLocationLabel, orderData);
-      onBillCreated();
-    } catch (error) {
-      // A refusal is final and the server repeats it for the same key, so the
-      // next try gets a new one. No answer, or "try again", keeps the key.
-      const status = (error as { response?: { status?: number } })?.response
-        ?.status;
+  // The place got a bill while this order was being put together.
+  const handlePlaceTaken = async (error: unknown, place: string) => {
+    const billId =
+      getActiveBillConflictID(error) ??
+      (selectedTable
+        ? (await refreshTables())?.get(selectedTable.id)
+        : undefined);
+    if (billId === undefined) return false;
+    onBillCreated();
+    if (unclearPlaceRef.current === place) {
+      toast.error(tString("messages.billMaybeSaved"));
+      resetForm();
+      onViewBill?.(billId);
+      return true;
+    }
+    setTarget({
+      id: billId,
+      label: selectedLocationLabel,
+      tableId: selectedTable?.id,
+    });
+    toast.error(tString("messages.locationOccupied"));
+    return true;
+  };
+
+  const handleSubmitOrder = () =>
+    runSending(async () => {
       if (
-        status !== undefined &&
-        status < 500 &&
-        ![408, 425, 429].includes(status)
-      ) {
-        billRequestRef.current = null;
+        !selectedLocationLabel ||
+        items.length === 0 ||
+        quotePending ||
+        quoteError ||
+        !quoteValid ||
+        !serverQuote
+      )
+        return;
+
+      if (openBillId !== null) {
+        await sendKitchenOrder(
+          selectedLocationLabel,
+          orderFor(openBillId, false),
+        );
+        return;
       }
-      const activeBillID = getActiveBillConflictID(error);
-      if (activeBillID !== null) {
-        toast.error(tString("messages.locationOccupied"));
-        onBillCreated();
-        resetForm();
-        onViewBill?.(activeBillID);
-      } else {
+
+      const place = selectedTable
+        ? `table:${selectedTable.id}`
+        : `counter:${selectedCounter?.id}`;
+      try {
+        // First, create the bill
+        const billData: CreateBillRequest = {
+          table_id: selectedTable?.id,
+          counter_id: selectedCounter?.id,
+          notes: notes.trim(),
+          items: items.map((item: SelectedItem) => ({
+            id: item.id,
+            menu_item_id: item.menu_item_id,
+            name: item.name,
+            price: item.price,
+            quantity: item.quantity,
+            options: item.options,
+            item_type: item.item_type || "menu_item",
+            bundle_id: item.bundle_id,
+            parent_bundle_id: item.parent_bundle_id,
+            source_offer_id: item.source_offer_id,
+            subtotal: item.subtotal,
+          })),
+        };
+
+        const body = JSON.stringify(billData);
+        if (billRequestRef.current?.body !== body) {
+          billRequestRef.current = { key: randomUUID(), body };
+        }
+        const created = await createBill(businessId, billData, {
+          idempotencyKey: billRequestRef.current.key,
+        });
+        billRequestRef.current = null;
+        unclearPlaceRef.current = null;
+        // Past this point the bill row exists, so a failure of the kitchen order
+        // is handled by sendKitchenOrder and never reported as a failed bill.
+        await sendKitchenOrder(
+          selectedLocationLabel,
+          orderFor(created.bill.id, true),
+        );
+      } catch (error) {
+        // A refusal is final and the server repeats it for the same key, so the
+        // next try gets a new one. No answer, or "try again", keeps the key.
+        if (isUnclearOutcome(error)) unclearPlaceRef.current = place;
+        else billRequestRef.current = null;
+        if (
+          getApiErrorStatus(error) === 409 &&
+          (await handlePlaceTaken(error, place))
+        ) {
+          return;
+        }
         console.error("Error creating bill:", error);
         toast.error(tString("messages.billCreateFailed"));
       }
-    } finally {
-      setIsCreating(false);
-    }
-  };
+    });
 
   const clearFormFields = () => {
     orderRequestIdRef.current = null;
     billRequestRef.current = null;
+    unclearPlaceRef.current = null;
     setUnsentOrder(null);
+    setTarget(null);
+    setIsPlacePreset(false);
+    setNoteItemId(null);
     setSelectedTable(null);
     setSelectedCounter(null);
     setItems([]);
@@ -679,20 +888,25 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
     setSearchQuery("");
     setSelectedCategory("all");
     setNotes("");
+    setAttempted(false);
   };
   const resetForm = () => {
     clearFormFields();
-    setOccupiedTableIds(new Set());
+    setTableBills(new Map());
+    setCookingTableIds(new Set());
     setCounters([]);
     setCreatedBill(null);
     onClose();
   };
 
-  // Intercept any close attempt (backdrop click, Escape, Cancel button). If the
+  // Intercept any close attempt (backdrop click, Escape, Back, Cancel). If the
   // operator has already built up an order, confirm before discarding so a stray
   // click can't wipe items and their customizations. With an empty cart, close
   // straight through. Success step is always safe to close.
   const handleAttemptClose = () => {
+    // The answer decides what the form shows next.
+    if (isSendingRef.current) return;
+    leaveToRef.current = null;
     if (createdBill) {
       resetForm();
       return;
@@ -702,6 +916,21 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
       return;
     }
     resetForm();
+  };
+
+  useBackToClose(isOpen, handleAttemptClose);
+
+  const leaveTo = (tab: string) => {
+    resetForm();
+    afterBackToClose(() => router.push(`${pathname}?tab=${tab}`));
+  };
+  const goToTab = (tab: string) => {
+    if (items.length > 0) {
+      leaveToRef.current = tab;
+      onDiscardOpen();
+      return;
+    }
+    leaveTo(tab);
   };
 
   // Filter menu items based on search query
@@ -762,26 +991,63 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
     (sum, item) => sum + item.quantity,
     0,
   );
-  const selectedLocationLabel = selectedTable
-    ? formatEntityName(tString("form.tableLabel"), selectedTable.name)
-    : selectedCounter
-      ? formatEntityName(tString("form.counterLabel"), selectedCounter.name)
-      : "";
+  const activeTables = tables.filter((table) => table.is_active);
+  const tableHint = (tableId: number) => {
+    if (tableBills.has(tableId)) return tString("form.tableHasBill");
+    if (cookingTableIds.has(tableId)) return tString("form.tableInKitchen");
+    return undefined;
+  };
 
-  // Filter out inactive tables and any table already occupied by an active
-  // bill (occupancy derived from the status board, not a fetch-all of bills).
-  const availableTables = tables.filter(
-    (table) => table.is_active && !occupiedTableIds.has(table.id),
-  );
+  const hasActiveTables = activeTables.length > 0;
+
+  // The first choice still missing. Pressing Create shows it and goes there.
+  const missingChoice =
+    !selectedLocationLabel
+      ? "location"
+      : items.length === 0
+        ? "items"
+        : null;
+  const missingMessage =
+    missingChoice === "location"
+      ? tString(
+          counters.length > 0
+            ? "validation.selectLocation"
+            : "validation.selectTable",
+        )
+      : missingChoice === "items"
+        ? tString("validation.addItems")
+        : null;
+  const changePlace = () => {
+    const table = tables.find((t) => t.id === target?.tableId && t.is_active);
+    if (table) setSelectedTable(table);
+    setTarget(null);
+    setIsPlacePreset(false);
+    // The button is gone after this, so the focus moves to the choice.
+    setTimeout(() =>
+      locationRef.current
+        ?.querySelector<HTMLElement>("button:not([disabled])")
+        ?.focus(),
+    );
+  };
+  const handleCreatePress = () => {
+    if (!missingChoice) {
+      void handleSubmitOrder();
+      return;
+    }
+    setAttempted(true);
+    const section =
+      missingChoice === "location" ? locationRef.current : menuRef.current;
+    section?.scrollIntoView?.({ block: "nearest" });
+    section
+      ?.querySelector<HTMLElement>(
+        missingChoice === "location" ? "button:not([disabled])" : "input",
+      )
+      ?.focus();
+  };
 
   // L2-6: surface the primary create block reason next to the action (S-5).
   const createBlockReason = (() => {
-    if (!selectedTable && !selectedCounter) {
-      return tString("validation.selectLocation");
-    }
-    if (items.length === 0) {
-      return tString("validation.addItems");
-    }
+    if (missingChoice) return null;
     if (quotePending) {
       return tString("validation.quotePending");
     }
@@ -793,6 +1059,9 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
     }
     return null;
   })();
+
+  const unsentCopy =
+    unsentOrder?.data.items_on_bill === false ? "unclearOrder" : "unsentOrder";
 
   return (
     <>
@@ -808,7 +1077,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
       }}
     >
       <ModalContent>
-        <ModalHeader className="flex flex-col gap-3 border-b border-warm-200 bg-white pb-4">
+        <ModalHeader className="flex flex-col gap-3 border-b border-warm-200 bg-white pb-4 pe-12">
           {/* Shared PageHeader gives this modal the same serif title size /
               tracking / color as sibling dashboard tabs, removing the visible
               title-size jump. The Modal chrome (5xl, scroll-inside, two-column
@@ -816,25 +1085,39 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
               dialog, so we adopt only the header primitive here. */}
           <div id="bill-creator-title">
           <PageHeader
-            title={tString("title")}
-            subtitle={tString("header.subtitle")}
+            title={
+              createdBill
+                ? tString(
+                    createdBill.added ? "success.addedHeader" : "success.header",
+                  )
+                : isAdding
+                  ? tString("addTo.title").replace(
+                      "{location}",
+                      () => selectedLocationLabel,
+                    )
+                  : tString("title")
+            }
+            subtitle={
+              createdBill
+                ? undefined
+                : tString(isAdding ? "addTo.subtitle" : "header.subtitle")
+            }
             className="w-full"
             actions={
+              createdBill ? undefined : (
               <div className="flex flex-wrap items-center gap-2">
-                <Chip
-                  variant="flat"
-                  color={selectedLocationLabel ? "success" : "warning"}
-                  classNames={{
-                    base: selectedLocationLabel
-                      ? "!bg-emerald-50 border border-emerald-200"
-                      : "!bg-amber-50 border border-amber-200",
-                    content: selectedLocationLabel
-                      ? "!text-emerald-900"
-                      : "!text-amber-950",
-                  }}
-                >
-                  {selectedLocationLabel || tString("header.locationRequired")}
-                </Chip>
+                {selectedLocationLabel && !isAdding ? (
+                  <Chip
+                    variant="flat"
+                    color="success"
+                    classNames={{
+                      base: "!bg-emerald-50 border border-emerald-200",
+                      content: "!text-emerald-900",
+                    }}
+                  >
+                    {selectedLocationLabel}
+                  </Chip>
+                ) : null}
                 <Chip
                   variant="flat"
                   color="primary"
@@ -843,7 +1126,12 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                     content: "!text-ink-950",
                   }}
                 >
-                  {totalSelectedQuantity} {tString("header.itemsSelected")}
+                  {totalSelectedQuantity}{" "}
+                  {tString(
+                    totalSelectedQuantity === 1
+                      ? "header.itemSelected"
+                      : "header.itemsSelected",
+                  )}
                 </Chip>
                 <Chip
                   variant="flat"
@@ -871,6 +1159,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                   </Chip>
                 ) : null}
               </div>
+              )
             }
           />
           </div>
@@ -885,13 +1174,13 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                 />
                 <div>
                   <p className="text-lg font-semibold text-ink-950">
-                    {tString("unsentOrder.title").replace(
+                    {tString(`${unsentCopy}.title`).replace(
                       "{location}",
-                      unsentOrder.label,
+                      () => unsentOrder.label,
                     )}
                   </p>
                   <p className="mt-1 text-sm text-ink-600">
-                    {tString("unsentOrder.subtitle")}
+                    {tString(`${unsentCopy}.subtitle`)}
                   </p>
                 </div>
                 <Button
@@ -913,19 +1202,38 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                 />
                 <div>
                   <p className="text-lg font-semibold text-ink-950">
-                    {tString("success.title").replace(
-                      "{location}",
-                      createdBill.label,
-                    )}
+                    {createdBill.sentToKitchen
+                      ? tString("success.sentToKitchen")
+                      : tString("success.title").replace(
+                          "{location}",
+                          createdBill.label,
+                        )}
                   </p>
                   <p className="mt-1 text-sm text-ink-600">
-                    {tString("success.subtitle")}
+                    {createdBill.sentToKitchen
+                      ? tString(
+                          createdBill.added
+                            ? "success.addedHint"
+                            : "success.approveHint",
+                        ).replace("{location}", () => createdBill.label)
+                      : tString("success.subtitle")}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2">
+                  {createdBill.sentToKitchen && canOpenKitchen ? (
+                    <Button
+                      radius="full"
+                      className={`min-h-11 ${btnPrimaryNextUI}`}
+                      onPress={() => leaveTo("kitchen&kitchenStatus=pending")}
+                    >
+                      {tString("success.viewInKitchen")}
+                    </Button>
+                  ) : null}
                   {onViewBill ? (
                     <Button
-                      color="primary"
+                      variant="bordered"
+                      radius="full"
+                      className={`min-h-11 ${btnSecondaryNextUI}`}
                       onPress={() => {
                         const id = createdBill.id;
                         resetForm();
@@ -935,10 +1243,12 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                       {tString("success.viewBill")}
                     </Button>
                   ) : null}
-                  {onRecordPayment ? (
+                  {/* An added order is charged on approval, so it is not paid yet. */}
+                  {onRecordPayment && !createdBill.added ? (
                     <Button
-                      variant="flat"
-                      className="bg-brand/10 font-medium text-ink-950"
+                      variant="bordered"
+                      radius="full"
+                      className={`min-h-11 ${btnSecondaryNextUI}`}
                       onPress={() => {
                         const id = createdBill.id;
                         resetForm();
@@ -948,7 +1258,12 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                       {tString("success.recordPayment")}
                     </Button>
                   ) : null}
-                  <Button variant="light" onPress={resetForm}>
+                  <Button
+                    variant="light"
+                    radius="full"
+                    className="min-h-11"
+                    onPress={resetForm}
+                  >
                     {tString("success.done")}
                   </Button>
                 </div>
@@ -985,9 +1300,161 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 p-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+            <div className="grid grid-cols-1 gap-4 p-4 xl:grid-cols-[minmax(0,1fr)_360px] xl:grid-rows-[auto_1fr]">
+              {/* The one required choice comes first, also on a phone. */}
+              <div
+                ref={locationRef}
+                data-testid="bill-creator-location"
+                className="xl:col-start-2 xl:row-start-1"
+              >
+                <Card className="border border-warm-200/90 bg-white/95 shadow-sm shadow-warm-900/5">
+                  <CardBody className="space-y-3">
+                    {isPlacePreset && selectedLocationLabel ? (
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-ink-950">
+                            {selectedLocationLabel}
+                          </p>
+                          {isAdding ? (
+                            <p className="text-sm text-ink-600">
+                              {tString("addTo.placeHint")}
+                            </p>
+                          ) : null}
+                        </div>
+                        <Button
+                          variant="light"
+                          radius="full"
+                          className="min-h-11 shrink-0 text-brand-dark"
+                          aria-label={tString("form.changePlaceAria")}
+                          onPress={changePlace}
+                        >
+                          {tString("form.changePlace")}
+                        </Button>
+                      </div>
+                    ) : (
+                      <>
+                        {hasActiveTables ? (
+                          <div>
+                            <LabelledSelect
+                              label={tString("form.selectTable")}
+                              classNames={{
+                                base: "!opacity-100",
+                                label: "!text-ink-700",
+                                trigger:
+                                  "!bg-white border border-warm-200 data-[disabled=true]:!bg-white data-[disabled=true]:!opacity-100",
+                                value:
+                                  "!text-ink-700 group-data-[has-value=true]:!text-ink-950",
+                              }}
+                              placeholder={tString("form.chooseTable")}
+                              selectedKeys={
+                                selectedTable ? [selectedTable.id.toString()] : []
+                              }
+                              onSelectionChange={(keys) => {
+                                const key = Array.from(keys)[0] as string;
+                                const table = activeTables.find(
+                                  (t) => t.id.toString() === key,
+                                );
+                                setSelectedTable(table || null);
+                                setTarget(null);
+                                if (table) setSelectedCounter(null); // Clear counter selection
+                              }}
+                              isInvalid={attempted && missingChoice === "location"}
+                            >
+                              {activeTables.map((table) => (
+                                <SelectItem
+                                  key={table.id.toString()}
+                                  value={table.id.toString()}
+                                  textValue={table.name}
+                                  description={tableHint(table.id)}
+                                >
+                                  {table.name}
+                                </SelectItem>
+                              ))}
+                            </LabelledSelect>
+                          </div>
+                        ) : counters.length === 0 ? (
+                          <div className="space-y-2">
+                            <p className="text-sm font-semibold text-ink-950">
+                              {tString(
+                                tables.length === 0
+                                  ? "form.noTablesYet"
+                                  : "form.noActiveTables",
+                              )}
+                            </p>
+                            {canOpenTab(
+                              tables.length === 0 ? "tables:create" : "tables:read",
+                            ) ? (
+                              <Button
+                                radius="full"
+                                className={`min-h-11 ${btnPrimaryNextUI}`}
+                                onPress={() => goToTab("tables")}
+                              >
+                                {tString(
+                                  tables.length === 0
+                                    ? "form.addTables"
+                                    : "form.openTables",
+                                )}
+                              </Button>
+                            ) : null}
+                          </div>
+                        ) : null}
+
+                        {counters.length > 0 ? (
+                          <LabelledSelect
+                            label={tString(
+                              hasActiveTables
+                                ? "form.selectCounter"
+                                : "form.whichCounter",
+                            )}
+                            placeholder={tString("form.chooseCounter")}
+                            classNames={{
+                              label: "!text-ink-700",
+                              trigger:
+                                "!bg-white border border-warm-200 data-[disabled=true]:!bg-white data-[disabled=true]:!opacity-100",
+                              value:
+                                "!text-ink-700 group-data-[has-value=true]:!text-ink-950",
+                            }}
+                            selectedKeys={
+                              selectedCounter ? [selectedCounter.id.toString()] : []
+                            }
+                            onSelectionChange={(keys) => {
+                              const key = Array.from(keys)[0] as string;
+                              const counter = counters.find(
+                                (c) => c.id.toString() === key,
+                              );
+                              setSelectedCounter(counter || null);
+                              setTarget(null);
+                              if (counter) setSelectedTable(null); // Clear table selection
+                            }}
+                            isInvalid={attempted && missingChoice === "location"}
+                          >
+                            {counters.map((counter) => (
+                              <SelectItem
+                                key={counter.id.toString()}
+                                value={counter.id.toString()}
+                                textValue={counter.name}
+                                description={
+                                  counter.active_bill_id
+                                    ? tString("form.tableHasBill")
+                                    : undefined
+                                }
+                              >
+                                {counter.name}
+                              </SelectItem>
+                            ))}
+                          </LabelledSelect>
+                        ) : null}
+                      </>
+                    )}
+                  </CardBody>
+                </Card>
+              </div>
+
               {/* Menu Selection */}
-              <div className="min-w-0">
+              <div
+                ref={menuRef}
+                className="min-w-0 xl:col-start-1 xl:row-span-2 xl:row-start-1"
+              >
                 <Card className="border border-warm-200/90 bg-white/90 shadow-sm shadow-warm-900/5">
                   <CardHeader className="pb-2">
                     <div className="w-full space-y-3">
@@ -996,7 +1463,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                           <h3 className="font-title text-lg font-semibold tracking-0 text-ink-950">
                             {tString("menu.title")}
                           </h3>
-                          <p className="text-sm text-ink-600">
+                          <p className="hidden text-sm text-ink-600 sm:block">
                             {tString("menu.description")}
                           </p>
                         </div>
@@ -1015,9 +1482,11 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                         />
                       </div>
 
-                      <div className="flex flex-wrap gap-2">
+                      {/* One row to swipe on a phone, all of them on a desktop. */}
+                      <div className="flex gap-2 overflow-x-auto pb-1 lg:flex-wrap lg:overflow-visible lg:pb-0">
                         <Button
                           size="sm"
+                          className={categoryBtn}
                           color={
                             selectedCategory === "all" ? "primary" : "default"
                           }
@@ -1031,6 +1500,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                         {bundles.some((bundle) => bundle.is_active) && (
                           <Button
                             size="sm"
+                            className={categoryBtn}
                             color={
                               selectedCategory === "__bundles__"
                                 ? "primary"
@@ -1050,6 +1520,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                           <Button
                             key={category.name}
                             size="sm"
+                            className={categoryBtn}
                             color={
                               selectedCategory === category.name
                                 ? "primary"
@@ -1068,7 +1539,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                       </div>
                     </div>
                   </CardHeader>
-                  <CardBody className="max-h-[34rem] overflow-y-auto pt-2">
+                  <CardBody className="pt-2 lg:max-h-[34rem] lg:overflow-y-auto">
                     {filteredMenu.length === 0 &&
                     filteredBundles.length === 0 ? (
                       <div className="text-center py-8">
@@ -1097,6 +1568,15 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                             {tString("menu.clearSearch")}
                           </Button>
                         )}
+                        {!searchQuery && canOpenTab("menu:items") ? (
+                          <Button
+                            radius="full"
+                            className={`mt-3 min-h-11 ${btnPrimaryNextUI}`}
+                            onPress={() => goToTab("menu")}
+                          >
+                            {tString("menu.addItemsAction")}
+                          </Button>
+                        ) : null}
                       </div>
                     ) : (
                       <>
@@ -1416,7 +1896,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
               </div>
 
               {/* Bill Summary */}
-              <div className="xl:sticky xl:top-0 xl:self-start">
+              <div className="xl:sticky xl:top-0 xl:col-start-2 xl:row-start-2 xl:self-start">
                 <Card className="border border-warm-200/90 bg-white/95 shadow-card">
                   <CardHeader>
                     <div className="w-full space-y-3">
@@ -1426,7 +1906,11 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                             {tString("billSummary.title")}
                           </h3>
                           <p className="text-sm text-ink-600">
-                            {tString("billSummary.description")}
+                            {tString(
+                              isAdding
+                                ? "addTo.summary"
+                                : "billSummary.description",
+                            )}
                           </p>
                         </div>
                         <Chip
@@ -1440,173 +1924,18 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                             content: "!text-ink-950",
                           }}
                         >
-                          {items.length} {tString("billSummary.items")}
+                          {items.length}{" "}
+                          {tString(
+                            items.length === 1
+                              ? "billSummary.item"
+                              : "billSummary.items",
+                          )}
                         </Chip>
-                      </div>
-
-                      <div
-                        className={`rounded-2xl border px-3 py-3 ${
-                          selectedLocationLabel
-                            ? "border-emerald-200 bg-emerald-50"
-                            : "border-amber-200 bg-amber-50"
-                        }`}
-                      >
-                        <div className="flex items-start gap-3">
-                          <div
-                            className={`rounded-full p-2 ${
-                              selectedLocationLabel
-                                ? "bg-emerald-100"
-                                : "bg-amber-100"
-                            }`}
-                          >
-                            <MapPin
-                              className={`h-4 w-4 ${
-                                selectedLocationLabel
-                                  ? "text-emerald-700"
-                                  : "text-amber-900"
-                              }`}
-                            />
-                          </div>
-                          <div>
-                            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-ink-600">
-                              {tString("billSummary.location")}
-                            </p>
-                            <p className="text-sm font-semibold text-ink-950">
-                              {selectedLocationLabel ||
-                                tString("billSummary.locationPlaceholder")}
-                            </p>
-                            <p className="text-xs text-ink-600">
-                              {selectedLocationLabel
-                                ? tString("billSummary.locationReady")
-                                : tString("billSummary.locationHint")}
-                            </p>
-                          </div>
-                        </div>
                       </div>
                     </div>
                   </CardHeader>
                   <CardBody>
-                    {/* Table/Counter Selection */}
-                    <div className="mb-4 space-y-4">
-                      {/* Table Selection */}
-                      <div>
-                        <LabelledSelect
-                          label={tString("form.selectTable")}
-                          classNames={{
-                            base: "!opacity-100",
-                            label: "!text-ink-700",
-                            trigger:
-                              "!bg-white border border-warm-200 data-[disabled=true]:!bg-white data-[disabled=true]:!opacity-100",
-                            value:
-                              "!text-ink-700 group-data-[has-value=true]:!text-ink-950",
-                          }}
-                          placeholder={
-                            availableTables.length > 0
-                              ? tString("form.chooseTable")
-                              : tString("form.noTablesAvailable")
-                          }
-                          selectedKeys={
-                            selectedTable ? [selectedTable.id.toString()] : []
-                          }
-                          onSelectionChange={(keys) => {
-                            const key = Array.from(keys)[0] as string;
-                            const table = availableTables.find(
-                              (t) => t.id.toString() === key,
-                            );
-                            setSelectedTable(table || null);
-                            if (table) setSelectedCounter(null); // Clear counter selection
-                          }}
-                          isDisabled={
-                            availableTables.length === 0 ||
-                            selectedCounter !== null
-                          }
-                        >
-                          {availableTables.map((table) => (
-                            <SelectItem
-                              key={table.id.toString()}
-                              value={table.id.toString()}
-                            >
-                              {table.name}
-                            </SelectItem>
-                          ))}
-                        </LabelledSelect>
-                        {availableTables.length === 0 &&
-                          counters.length === 0 && (
-                            <p className="mt-2 text-small font-medium text-amber-800">
-                              {tString("form.allTablesHaveBills")}
-                            </p>
-                          )}
-                        {availableTables.length === 0 &&
-                          counters.length > 0 &&
-                          !selectedCounter && (
-                            <p className="mt-2 text-small text-ink-700">
-                              {tString("form.allTablesOccupied")}
-                            </p>
-                          )}
-                      </div>
-
-                      {/* Counter Selection */}
-                      <div>
-                        <div className="flex items-center justify-center mb-2">
-                          <div className="flex-1 border-t border-warm-200"></div>
-                          <span className="px-3 text-small text-ink-700">
-                            {tString("form.or")}
-                          </span>
-                          <div className="flex-1 border-t border-warm-200"></div>
-                        </div>
-
-                        {counters.length > 0 ? (
-                          <div>
-                            <LabelledSelect
-                              label={tString("form.selectCounter")}
-                              placeholder={tString("form.chooseCounter")}
-                              classNames={{
-                                label: "!text-ink-700",
-                                trigger:
-                                  "!bg-white border border-warm-200 data-[disabled=true]:!bg-white data-[disabled=true]:!opacity-100",
-                                value:
-                                  "!text-ink-700 group-data-[has-value=true]:!text-ink-950",
-                              }}
-                              selectedKeys={
-                                selectedCounter
-                                  ? [selectedCounter.id.toString()]
-                                  : []
-                              }
-                              onSelectionChange={(keys) => {
-                                const key = Array.from(keys)[0] as string;
-                                const counter = counters.find(
-                                  (c) => c.id.toString() === key,
-                                );
-                                setSelectedCounter(counter || null);
-                                if (counter) setSelectedTable(null); // Clear table selection
-                              }}
-                              isDisabled={selectedTable !== null}
-                            >
-                              {counters.map((counter) => (
-                                <SelectItem
-                                  key={counter.id.toString()}
-                                  value={counter.id.toString()}
-                                >
-                                  {counter.name}
-                                </SelectItem>
-                              ))}
-                            </LabelledSelect>
-                            <p className="mt-1 text-small text-ink-700">
-                              {tString("form.perfectForTakeaway")}
-                            </p>
-                          </div>
-                        ) : (
-                          <div className="text-center py-4">
-                            <p className="mb-2 text-small font-medium text-ink-800">
-                              {tString("form.noCountersAvailable")}
-                            </p>
-                            <p className="text-tiny text-ink-700">
-                              {tString("form.enableCountersMessage")}
-                            </p>
-                          </div>
-                        )}
-                      </div>
-
+                    <div className="mb-4">
                       {/* Order Notes */}
                       <div>
                         <Textarea
@@ -1629,7 +1958,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                       <h4 className="font-medium mb-2">
                         {tString("billSummary.selectedItems")} ({items.length})
                       </h4>
-                      <div className="max-h-48 overflow-y-auto space-y-2">
+                      <div className="space-y-2 lg:max-h-80 lg:overflow-y-auto">
                         {items.length === 0 ? (
                           <div className="rounded-2xl border border-dashed border-warm-300 bg-white px-4 py-8 text-center">
                             <ChefHat className="mx-auto mb-2 h-8 w-8 text-ink-700" />
@@ -1646,8 +1975,8 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                               key={item.id}
                               className="border border-warm-200/90 bg-white p-2 shadow-none"
                             >
-                              <div className="flex justify-between items-start">
-                                <div className="flex-1">
+                              <div className="flex flex-wrap items-start justify-between gap-x-2">
+                                <div className="min-w-32 flex-1">
                                   <div className="flex items-center gap-2">
                                     <p className="text-sm font-semibold text-ink-950">
                                       {item.name}
@@ -1681,18 +2010,19 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                                           .join(", ")}
                                       </div>
                                     )}
-                                  {item.specialRequests && (
-                                    <div className="mt-1 text-xs text-ink-700">
-                                      {tString("billSummary.note")}:{" "}
-                                      {item.specialRequests}
-                                    </div>
-                                  )}
+                                  {item.specialRequests &&
+                                    noteItemId !== item.id && (
+                                      <div className="mt-1 break-words text-xs text-ink-700">
+                                        {tString("billSummary.note")}:{" "}
+                                        {item.specialRequests}
+                                      </div>
+                                    )}
                                 </div>
                                 <div className="flex items-center gap-1">
                                   <Button
                                     isIconOnly
-                                    size="sm"
                                     variant="light"
+                                    className={touchIconBtn}
                                     aria-label={tString(
                                       "cart.decreaseQuantityAria",
                                     ).replace("{name}", item.name)}
@@ -1738,8 +2068,8 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                                   />
                                   <Button
                                     isIconOnly
-                                    size="sm"
                                     variant="light"
+                                    className={touchIconBtn}
                                     aria-label={tString(
                                       "cart.increaseQuantityAria",
                                     ).replace("{name}", item.name)}
@@ -1754,9 +2084,9 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                                   </Button>
                                   <Button
                                     isIconOnly
-                                    size="sm"
                                     color="danger"
                                     variant="light"
+                                    className={touchIconBtn}
                                     aria-label={tString(
                                       "cart.removeItemAria",
                                     ).replace("{name}", item.name)}
@@ -1766,6 +2096,47 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
                                   </Button>
                                 </div>
                               </div>
+                              {noteItemId === item.id ? (
+                                <Input
+                                  autoFocus
+                                  size="sm"
+                                  variant="bordered"
+                                  className="mt-2"
+                                  aria-label={tString(
+                                    "billSummary.noteAria",
+                                  ).replace("{name}", () => item.name)}
+                                  placeholder={tString(
+                                    "billSummary.notePlaceholder",
+                                  )}
+                                  maxLength={MAX_ITEM_NOTE}
+                                  value={item.specialRequests || ""}
+                                  onValueChange={(note) =>
+                                    updateItemNote(item.id, note)
+                                  }
+                                  onBlur={() => setNoteItemId(null)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") setNoteItemId(null);
+                                  }}
+                                />
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  variant="light"
+                                  className="mt-1 min-h-11 self-start px-2 text-brand-dark lg:min-h-8"
+                                  aria-label={tString(
+                                    item.specialRequests
+                                      ? "billSummary.editNoteAria"
+                                      : "billSummary.addNoteAria",
+                                  ).replace("{name}", () => item.name)}
+                                  onPress={() => setNoteItemId(item.id)}
+                                >
+                                  {tString(
+                                    item.specialRequests
+                                      ? "billSummary.editNote"
+                                      : "billSummary.addNote",
+                                  )}
+                                </Button>
+                              )}
                               <div className="flex justify-between items-center mt-1">
                                 <span className="text-xs text-ink-600">
                                   {item.quantity} ×{" "}
@@ -1859,30 +2230,42 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
         <ModalFooter>
           {createdBill || unsentOrder ? null : (
             <>
-              <Button variant="light" onPress={handleAttemptClose}>
+              <Button
+                variant="light"
+                radius="full"
+                className="min-h-11"
+                onPress={handleAttemptClose}
+              >
                 {tString("buttons.cancel")}
               </Button>
               <div className="flex flex-col items-end gap-1">
                 <Button
-                  color="primary"
-                  onPress={handleCreateBill}
+                  radius="full"
+                  className={`min-h-11 ${btnPrimaryNextUI}`}
+                  onPress={handleCreatePress}
                   isLoading={isCreating}
                   isDisabled={Boolean(createBlockReason) || isCreating}
                   aria-describedby={
-                    createBlockReason ? "bill-creator-block-reason" : undefined
+                    createBlockReason || (attempted && missingMessage)
+                      ? "bill-creator-block-reason"
+                      : undefined
                   }
                 >
-                  {`${tString("buttons.createBill")} ${formatCurrency(
-                    promotionPreview.finalTotal,
-                  )}`}
+                  {`${tString(
+                    isAdding ? "buttons.sendToKitchen" : "buttons.createBill",
+                  )} ${formatCurrency(promotionPreview.finalTotal)}`}
                 </Button>
-                {createBlockReason ? (
+                {createBlockReason || (attempted && missingMessage) ? (
                   <p
                     id="bill-creator-block-reason"
-                    className="max-w-xs text-right text-xs text-rose-700"
+                    className={`max-w-xs text-right text-xs ${
+                      quotePending && !missingMessage
+                        ? "text-ink-600"
+                        : "text-rose-700"
+                    }`}
                     role="status"
                   >
-                    {createBlockReason}
+                    {createBlockReason || missingMessage}
                   </p>
                 ) : null}
               </div>
@@ -1910,15 +2293,22 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
       isOpen={isDiscardOpen}
       onOpenChange={onDiscardOpenChange}
       title={tString(
-        unsentOrder ? "unsentOrder.leaveTitle" : "discardOrderTitle",
+        unsentOrder ? `${unsentCopy}.leaveTitle` : "discardOrderTitle",
       )}
       description={tString(
-        unsentOrder ? "unsentOrder.leaveDescription" : "discardOrderDescription",
+        unsentOrder
+          ? `${unsentCopy}.leaveDescription`
+          : "discardOrderDescription",
       )}
       cancelLabel={tString(unsentOrder ? "unsentOrder.stay" : "keepEditing")}
-      confirmLabel={tString(unsentOrder ? "unsentOrder.leave" : "discard")}
+      confirmLabel={tString(unsentOrder ? `${unsentCopy}.leave` : "discard")}
       isDanger
-      onConfirm={resetForm}
+      onConfirm={() => {
+        const tab = leaveToRef.current;
+        leaveToRef.current = null;
+        if (tab) leaveTo(tab);
+        else resetForm();
+      }}
     />
     </>
   );

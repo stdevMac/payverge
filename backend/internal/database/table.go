@@ -97,7 +97,8 @@ func GetTablesWithStatus(businessID uint, includeInactive bool) ([]map[string]in
 	if !includeInactive {
 		tablesQuery = tablesQuery.Where("is_active = ?", true)
 	}
-	if err := tablesQuery.Find(&tables).Error; err != nil {
+	// Without an order, Postgres moves a table to another place when it is edited.
+	if err := tablesQuery.Order("id").Find(&tables).Error; err != nil {
 		return nil, err
 	}
 

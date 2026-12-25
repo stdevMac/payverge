@@ -29,13 +29,12 @@ const useStandaloneOutput =
   process.env.NEXT_OUTPUT_STANDALONE === "1" || process.env.CI === "true";
 // Builds are strict by default. Set NEXT_STRICT_BUILD=0 to relax for local WIP.
 const relaxedBuild = process.env.NEXT_STRICT_BUILD === "0";
-const optimizeCss = process.env.NEXT_OPTIMIZE_CSS === "1";
 // Production source maps add ~10–20% to JS bundle size. Default off; flip on
 // for an explicit build (NEXT_PROD_SOURCEMAPS=1) when DevTools-level
 // debugability of a deployed bundle is needed.
 const emitProdSourceMaps = process.env.NEXT_PROD_SOURCEMAPS === "1";
 
-// CSP is now set dynamically per-request in middleware.ts with a nonce.
+// CSP is now set dynamically per-request in proxy.ts with a nonce.
 // The connect-src origins helper moved there as well.
 
 const nextConfig = {
@@ -48,6 +47,9 @@ const nextConfig = {
   // a build when DevTools-level debugability is required.
   productionBrowserSourceMaps: emitProdSourceMaps,
   experimental: {
+    // Tabs still running the Next 15 client get a redirect loop when this is
+    // on. Turn it on once clients from 1.2.x and older are gone.
+    validateRSCRequestHeaders: false,
     webpackBuildWorker: true,
     // Tree-shake barrel exports for libraries that PageSpeed flagged as
     // duplicated/oversized chunks. Without this, importing a single
@@ -65,11 +67,6 @@ const nextConfig = {
       "lodash",
       "date-fns",
     ],
-    // Inline critical CSS only when explicitly requested. Critters' selector
-    // parser emits build warnings for valid web-component/Tailwind selectors
-    // used in the app, so normal local builds keep this off to stay
-    // warning-clean.
-    optimizeCss,
     // Preserve CSS import order strictly. Default ("loose") merges sibling
     // CSS chunks aggressively, which produced a single ~42 KiB chunk
     // covering every route; strict mode keeps per-route CSS distinct so
@@ -84,9 +81,6 @@ const nextConfig = {
   typescript: {
     ignoreBuildErrors: relaxedBuild,
   },
-  eslint: {
-    ignoreDuringBuilds: relaxedBuild,
-  },
   trailingSlash: false,
   async redirects() {
     return [
@@ -99,8 +93,8 @@ const nextConfig = {
       {
         source: "/(.*)",
         headers: [
-          // Content-Security-Policy is now set dynamically in middleware.ts
-          // with a per-request nonce for script-src. See src/middleware.ts.
+          // Content-Security-Policy is now set dynamically in proxy.ts
+          // with a per-request nonce for script-src. See src/proxy.ts.
           {
             key: "X-Frame-Options",
             value: "DENY",
@@ -148,8 +142,9 @@ const nextConfig = {
     // immutable URL hash Next ships, repeat visitors skip the network round
     // trip entirely and PageSpeed stops flagging cache TTL on logos.
     minimumCacheTTL: 31536000,
-    // `localPatterns` is deliberately unset: every same-origin path is
-    // optimizable, including uploads proxied from the backend at /media/**.
+    // `localPatterns` is deliberately unset: every same-origin path
+    // without a query string is optimizable, including uploads proxied from the
+    // backend at /media/**.
     // `remotePatterns` is BUILD-TIME (Next freezes it into the image): only
     // the generic hosts in src/config/imageOrigins.json. A deployment that
     // serves uploads from its own S3/CDN host adds it to MEDIA_ORIGINS at
@@ -172,10 +167,7 @@ const nextConfig = {
       { module: /@prisma\/instrumentation/ },
     ];
 
-    if (isServer) {
-      config.externals = config.externals || [];
-      config.externals.push("pino-pretty", "lokijs", "encoding");
-    } else {
+    if (!isServer) {
       // Drop the legacy polyfills entry: that chunk is loaded with `nomodule`,
       // so none of the supported browsers would run it. Next's small
       // polyfill-module (Array.at, Object.hasOwn) stays in the main chunk:

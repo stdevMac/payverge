@@ -63,6 +63,7 @@ import mercadoPagoPoint from "./mercadoPagoPoint.json";
 import mercadoPagoQR from "./mercadoPagoQR.json";
 import pluginsManagement from "./pluginsManagement.json";
 import printers from "./printers.json";
+import rbacPermissions from "./rbacPermissions.json";
 import resetPassword from "./resetPassword.json";
 import scan from "./scan.json";
 import staffAvailability from "./staffAvailability.json";
@@ -130,6 +131,7 @@ const esArOverrides: Record<string, Record<string, unknown>> = {
   mercadoPagoQR,
   pluginsManagement,
   printers,
+  rbacPermissions,
   resetPassword,
   scan,
   staffAvailability,

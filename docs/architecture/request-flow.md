@@ -48,8 +48,8 @@ The Next.js proxy
 When `BACKEND_INTERNAL_URL` is unset, the proxy answers `404`, so an edge that
 routes `/api` itself is unaffected.
 
-The Next.js middleware
-([middleware.ts](../../frontend/src/middleware.ts)) resolves the guest or
+The Next.js proxy file
+([proxy.ts](../../frontend/src/proxy.ts)) resolves the guest or
 operator locale and sets a per-request Content-Security-Policy nonce. It does
 not authenticate anyone: every access decision is made by the backend.
 

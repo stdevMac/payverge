@@ -57,7 +57,7 @@ export default async function MenuLayout({
           className="sr-only"
           aria-hidden="true"
         >
-          <h2>{catalog.businessName ? `${catalog.businessName} menu` : "Menu"}</h2>
+          {catalog.businessName && <h2>{catalog.businessName}</h2>}
           <ul>
             {catalog.dishes.map((name) => (
               <li key={name}>{name}</li>

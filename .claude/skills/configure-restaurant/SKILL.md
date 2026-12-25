@@ -96,8 +96,8 @@ maps a weekday (`monday` .. `sunday`) to `{closed: true}` or to up to two
    happen. Tell the owner, and leave ordering to the dashboard's menu tab.
 5. For a photo or PDF of a printed menu, the in-app menu wizard extracts it
    (it needs an LLM provider, see `docs/agents/README.md`). Send the owner
-   to the dashboard's menu onboarding instead of transcribing images
-   yourself.
+   to the dashboard's menu tab instead of transcribing images yourself.
+   Without a provider the owner can paste the menu there as a list.
 
 ## 6. Tables and QR codes
 
@@ -114,9 +114,10 @@ maps a weekday (`monday` .. `sunday`) to `{closed: true}` or to up to two
 `payverge_list_staff`, then `payverge_invite_staff` with `email`, `name` and
 `role` (`manager`, `server`, `host` or `kitchen`). Use
 `payverge_change_staff_role` with a `reason` to change a role later. The
-invitee gets an email. If the instance has no email provider, the email
-only goes to the backend log: say so, and offer
-`reveal_invitation_url: true` so the owner can pass the link on themselves.
+invitee gets an email. If the instance has no email provider, no email is
+sent: say so, and offer `reveal_invitation_url: true` so the owner can pass the
+link on themselves. To sign in again later, those staff need a sign-in link that
+the owner or a manager makes in the dashboard's Team tab.
 
 ## 8. Reservations
 
@@ -141,7 +142,7 @@ only goes to the backend log: say so, and offer
 `payverge_payment_plugin_status` reports the installed and enabled payment
 plugins, their last error and whether payments are ready. Connecting Stripe,
 MercadoPago or PayPal needs the provider's credentials or an OAuth sign-in,
-so it stays in the dashboard's plugins page. Tell the owner which plugin
+so it stays in the dashboard's Payments & apps tab. Tell the owner which plugin
 needs attention, and never ask them for API keys in chat. Cash and
 pay-at-counter work without any plugin.
 

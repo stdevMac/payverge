@@ -132,6 +132,11 @@ type OperationalAlert struct {
 	CreatedAt        time.Time                    `json:"created_at"`
 	UpdatedAt        time.Time                    `json:"updated_at"`
 
+	// AmountDue is what the table still owes, in dollars like every amount on
+	// the wire. Only the alerts list sets it, on a call for the bill and for
+	// callers who may read bills. Never stored: orders and payments change it.
+	AmountDue *float64 `gorm:"-" json:"amount_due,omitempty"`
+
 	// Business is GORM-only — zero embeds dumped ~3KB/row on alerts list (FIND-038).
 	Business       Business                `gorm:"foreignKey:BusinessID;constraint:OnDelete:CASCADE" json:"-"`
 	ClaimedByStaff *Staff                  `gorm:"foreignKey:ClaimedByStaffID;constraint:OnDelete:SET NULL" json:"claimed_by_staff,omitempty"`
@@ -183,6 +188,10 @@ type OperationalAlertEventSettings struct {
 	PaymentRefundReview AlertTypeSetting `json:"payment_refund_review"`
 	ServiceCall         AlertTypeSetting `json:"service_call"`
 	AITakeover          AlertTypeSetting `json:"ai_takeover"`
+	// OrderReadyToServe is no alert type: it switches the notice that ready food
+	// sends to the person who took the order. KitchenOrderReady is the earlier
+	// "the kitchen can start" alert.
+	OrderReadyToServe AlertTypeSetting `json:"order_ready_to_serve"`
 }
 
 type BusinessAlertSettings struct {
@@ -260,6 +269,7 @@ func DefaultBusinessAlertSettings(businessID uint) BusinessAlertSettings {
 			PaymentRefundReview: highSingle,
 			ServiceCall:         urgentRepeating,
 			AITakeover:          urgentRepeating,
+			OrderReadyToServe:   highSingle,
 		},
 	}
 }

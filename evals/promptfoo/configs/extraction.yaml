@@ -8,7 +8,7 @@ prompts:
   - file://../prompts/extraction_system.txt
 
 providers:
-  - id: openrouter:google/gemini-2.5-flash
+  - id: openrouter:google/gemini-3.5-flash-lite
     config:
       temperature: 0.1
       max_tokens: 16384

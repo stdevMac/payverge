@@ -11,8 +11,8 @@
  *
  * NOTE ON CURRENT UI (differs from the wave-5 plan draft): the guest ordering
  * flow lives at /t/[tableCode]/menu (the landing /t/[tableCode] is a menu
- * gateway rendering GuestTableView). The guest menu components are driven by
- * accessible copy/roles, not test-ids; the `add-to-cart-btn` / `place-order-btn`
+ * gateway rendering GuestTableView). After sending, the cart closes and the
+ * order strip on the menu says how far the order is. The `add-to-cart-btn` / `place-order-btn`
  * test-ids the draft referenced belong to the /business/[slug] storefront menu
  * (PublicMenuDisplay), not this dine-in flow. This spec targets the real
  * dine-in path. Copy strings are the English guest bundle
@@ -26,7 +26,8 @@ import {
   resolveBusinessId,
   TABLE_CODE,
 } from "./helpers/journeys";
-import { prepareGuestPage } from "./helpers/guest-page";
+import { orderFirstDish } from "./helpers/guest-order";
+import { firstDishAddButton, prepareGuestPage } from "./helpers/guest-page";
 import { ensureBusinessOpenForJourney } from "./helpers/delivery-test-setup";
 
 test.describe("QR dine-in journey", () => {
@@ -39,6 +40,33 @@ test.describe("QR dine-in journey", () => {
     ensureBusinessOpenForJourney(await resolveBusinessId());
   });
 
+  // The combo holds a dish with a required choice, so it cannot go straight to
+  // the cart like a single dish.
+  test("a bundle asks for the required choice before it goes in the cart", async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await prepareGuestPage(page);
+    await page.goto(`/t/${TABLE_CODE}/menu`);
+    await expect(firstDishAddButton(page)).toBeVisible({ timeout: 30_000 });
+    await page
+      .getByRole("button", { name: "Add Core Lunch Combo bundle" })
+      .click();
+
+    const sheet = page.getByRole("dialog", { name: "Core Lunch Combo" });
+    const add = sheet.getByTestId("add-bundle-choices");
+    await add.click();
+    await expect(sheet.getByRole("alert")).toContainText("Base choice");
+    await expect(page.getByTestId("guest-cart-bar")).toHaveCount(0);
+
+    await sheet.getByRole("button", { name: /Base choice/ }).click();
+    await add.click();
+    await expect(sheet).toHaveCount(0);
+    await expect(
+      page.getByTestId("guest-cart-bar").getByRole("button"),
+    ).toBeVisible();
+  });
+
   test("guest orders from table QR and bill reaches the manager", async ({
     page,
     playwright,
@@ -46,66 +74,23 @@ test.describe("QR dine-in journey", () => {
     test.setTimeout(90_000);
     await prepareGuestPage(page);
 
-    // 1. Table landing (QR target) → open the menu. The landing re-renders
-    // while hydrating and when the current-bill card loads above the link, so
-    // a first click can be lost; retry until the menu route is reached.
-    await page.goto(`/t/${TABLE_CODE}`);
-    const browseMenu = page.getByRole("link", { name: /browse menu/i }).first();
-    await expect(async () => {
-      await browseMenu.click({ timeout: 5_000 });
-      await expect(page).toHaveURL(new RegExp(`/t/${TABLE_CODE}/menu`), {
-        timeout: 5_000,
-      });
-    }).toPass({ timeout: 30_000 });
-
-    // 2. Add the first available menu item, then open the cart.
-    const addButton = page
-      .getByRole("button", { name: /^add(,|\s|$)/i })
-      .first();
-    await expect(addButton).toBeVisible({ timeout: 15_000 });
-    await addButton.click();
-    await page
-      .getByRole("button", { name: /view cart|your order/i })
-      .first()
-      .click();
-
-    // 3. Place the order from the cart. The order response names the bill the
-    //    guest's items landed on — "Indoor 1" already carries a seeded open
-    //    bill (CORE-DEMO-061), so the order appends to it rather than opening
-    //    a new one, and the business has a dozen other open bills.
-    const orderResponsePromise = page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        new RegExp(`/guest/table/${TABLE_CODE}/order$`, "i").test(
-          new URL(response.url()).pathname,
-        ),
+    // 1-4. Scan, add a dish, send the order. "Indoor 1" already carries a
+    // seeded open bill (CORE-DEMO-061), so the order appends to it rather than
+    // opening a new one, and the business has a dozen other open bills.
+    const { dish, billId: guestBillId } = await orderFirstDish(
+      page,
+      TABLE_CODE,
     );
-    await page
-      .getByRole("button", { name: /place order/i })
-      .first()
-      .click();
-    const orderResponse = await orderResponsePromise;
-    expect(orderResponse.status(), await orderResponse.text()).toBe(201);
-    const placed = (await orderResponse.json()) as {
-      bill?: { id?: number };
-      order?: { bill_id?: number };
-    };
-    const guestBillId = placed.bill?.id ?? placed.order?.bill_id;
-    expect(
-      typeof guestBillId,
-      `order response missing bill id: ${JSON.stringify(placed)}`,
-    ).toBe("number");
 
-    // 4. Order confirmation (OrderSuccessModal → "Order Submitted!").
-    await expect(page.getByText(/order submitted/i).first()).toBeVisible({
-      timeout: 15_000,
-    });
-
-    // 5. Guest bill page shows the running total.
+    // 5. The guest bill page names the dish and lets the guest ask for the bill.
     await page.goto(`/t/${TABLE_CODE}/bill`);
     await expect(page.getByText(/total/i).first()).toBeVisible({
       timeout: 15_000,
     });
+    await expect(
+      page.getByTestId("guest-bill-kitchen-disclosure").getByText(dish).first(),
+    ).toBeVisible();
+    await expect(page.getByTestId("ask-for-bill")).toBeVisible();
 
     // 6. Payment seam: the manager finds the guest's bill among the open
     //    bills and records an alternative (cash) payment against it. Route +

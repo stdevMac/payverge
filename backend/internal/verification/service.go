@@ -31,6 +31,27 @@ var (
 	ErrUnprovenEmailAccount = errors.New("account email ownership is unproven")
 )
 
+// correctedAddressSeparator splits a stored verification token hash from the
+// address its link was mailed to, when that is not the account's address yet.
+const correctedAddressSeparator = "|"
+
+// AnyCorrectedAddressToken is the LIKE pattern of every stored
+// CorrectedAddressToken; an ordinary token is a bare hex hash.
+const AnyCorrectedAddressToken = "%" + correctedAddressSeparator + "%"
+
+// CorrectedAddressToken is the stored form of a link that both proves newEmail
+// and moves the account to it. Only the hash travels in the link, so the
+// address never appears in a URL. The account keeps its current address until
+// the link is opened.
+func CorrectedAddressToken(tokenHash, newEmail string) string {
+	return tokenHash + correctedAddressSeparator + newEmail
+}
+
+// IsCorrectedAddressToken reports whether a stored token is a CorrectedAddressToken.
+func IsCorrectedAddressToken(stored string) bool {
+	return strings.Contains(stored, correctedAddressSeparator)
+}
+
 // EmailReservationTTL is the maximum lifetime of an untouched email/password
 // registration placeholder. Resending verification proves continued activity
 // and rotates the expiry; otherwise the email becomes reusable after 24 hours.
@@ -74,7 +95,9 @@ func (s *Service) VerifyEmail(tokenHash string, now time.Time) (*VerifiedIdentit
 	var result VerifiedIdentity
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var auth emailAuthState
-		if err := tx.Where("provider = ? AND verification_token = ?", "email", tokenHash).First(&auth).Error; err != nil {
+		// tokenHash is hex, so it holds no LIKE wildcard.
+		if err := tx.Where("provider = ? AND (verification_token = ? OR verification_token LIKE ?)",
+			"email", tokenHash, tokenHash+correctedAddressSeparator+"%").First(&auth).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrTokenInvalid
 			}
@@ -100,14 +123,29 @@ func (s *Service) VerifyEmail(tokenHash string, now time.Time) (*VerifiedIdentit
 		if auth.EmailVerified {
 			return ErrAlreadyVerified
 		}
+		_, correctedEmail, corrected := strings.Cut(auth.VerificationToken, correctedAddressSeparator)
+
+		claimUpdates := map[string]interface{}{"email_verified": true, "updated_at": now}
+		userUpdates := map[string]interface{}{"email_verified": true, "updated_at": now}
+		if corrected {
+			taken, err := addressTaken(tx, correctedEmail, user.ID)
+			if err != nil {
+				return err
+			}
+			if taken {
+				return ErrTokenInvalid
+			}
+			claimUpdates["provider_user_id"] = correctedEmail
+			// A reset link may have gone to the mistyped address.
+			claimUpdates["reset_token"] = ""
+			claimUpdates["reset_expiry"] = nil
+			userUpdates["email"] = correctedEmail
+		}
 
 		claim := tx.Model(&emailAuthState{}).
 			Where("id = ? AND provider = ? AND email_verified = ? AND verification_token = ? AND verification_expiry > ?",
-				auth.ID, "email", false, tokenHash, now).
-			Updates(map[string]interface{}{
-				"email_verified": true,
-				"updated_at":     now,
-			})
+				auth.ID, "email", false, auth.VerificationToken, now).
+			Updates(claimUpdates)
 		if claim.Error != nil {
 			return claim.Error
 		}
@@ -115,7 +153,7 @@ func (s *Service) VerifyEmail(tokenHash string, now time.Time) (*VerifiedIdentit
 			// A concurrent request used or replaced the token. Read which.
 			var used int64
 			if err := tx.Model(&emailAuthState{}).
-				Where("id = ? AND email_verified = ? AND verification_token = ?", auth.ID, true, tokenHash).
+				Where("id = ? AND email_verified = ? AND verification_token = ?", auth.ID, true, auth.VerificationToken).
 				Count(&used).Error; err != nil {
 				return err
 			}
@@ -127,7 +165,10 @@ func (s *Service) VerifyEmail(tokenHash string, now time.Time) (*VerifiedIdentit
 
 		userUpdate := tx.Model(&database.User{}).
 			Where("id = ? AND LOWER(email) = LOWER(?)", user.ID, auth.ProviderUserID).
-			Updates(map[string]interface{}{"email_verified": true, "updated_at": now})
+			Updates(userUpdates)
+		if corrected && database.IsUniqueConstraintError(userUpdate.Error) {
+			return ErrTokenInvalid // taken since the check above
+		}
 		if userUpdate.Error != nil {
 			return userUpdate.Error
 		}
@@ -135,6 +176,12 @@ func (s *Service) VerifyEmail(tokenHash string, now time.Time) (*VerifiedIdentit
 			return ErrTokenInvalid
 		}
 
+		if corrected {
+			if err := moveInviteClaim(tx, auth.ProviderUserID, correctedEmail); err != nil {
+				return err
+			}
+			user.Email = correctedEmail
+		}
 		user.EmailVerified = true
 		user.UpdatedAt = now
 		result.User = user
@@ -338,4 +385,35 @@ func (s *Service) ReleaseExpiredEmailReservation(email string, now time.Time) (b
 		return nil
 	})
 	return released, err
+}
+
+// AddressTaken reports whether another account than userID uses email.
+func (s *Service) AddressTaken(email string, userID uint) (bool, error) {
+	return addressTaken(s.db, email, userID)
+}
+
+func addressTaken(tx *gorm.DB, email string, userID uint) (bool, error) {
+	var count int64
+	if err := tx.Model(&database.User{}).
+		Where("LOWER(email) = LOWER(?) AND id <> ?", email, userID).
+		Count(&count).Error; err != nil || count != 0 {
+		return count != 0, err
+	}
+	err := tx.Model(&emailAuthState{}).
+		Where("provider = ? AND LOWER(provider_user_id) = LOWER(?) AND user_id <> ?", "email", email, userID).
+		Count(&count).Error
+	return count != 0, err
+}
+
+// moveInviteClaim keeps the account's used invitation with the account when its
+// address is corrected. The place stays used once.
+func moveInviteClaim(tx *gorm.DB, from, to string) error {
+	if !tx.Migrator().HasTable("runtime_invite_claims") {
+		return nil
+	}
+	from, to = strings.ToLower(strings.TrimSpace(from)), strings.ToLower(strings.TrimSpace(to))
+	return tx.Exec(`UPDATE runtime_invite_claims SET normalized_email = ?
+		WHERE normalized_email = ?
+		  AND NOT EXISTS (SELECT 1 FROM runtime_invite_claims other WHERE other.normalized_email = ?)`,
+		to, from, to).Error
 }

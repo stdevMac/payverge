@@ -4,7 +4,8 @@
   },
   "labels": {
     "dragOrClick": "Arrastrá y soltá o hacé clic para subir. PNG, JPG, WebP hasta 5MB.",
-    "orDrop": "o soltá aquí"
+    "orDrop": "o soltala acá",
+    "takeOrChoose": "Sacá una foto o elegí una."
   },
   "gallery": {
     "maxCountBody": "Podés subir hasta {max} imágenes."

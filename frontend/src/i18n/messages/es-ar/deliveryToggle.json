@@ -8,6 +8,9 @@
       },
       "management": {
         "description": "Pausá la entrega sin perder tus proveedores"
+      },
+      "fees": {
+        "description": "Mostrá nombres y logos de proveedores en tu página"
       }
     }
   },

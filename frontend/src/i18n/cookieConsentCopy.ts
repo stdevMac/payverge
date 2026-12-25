@@ -18,6 +18,8 @@ import enCookies from "./cookie-consent/en.json";
 export type CookieBannerCopy = {
   title: string;
   description: string;
+  /** One full sentence for the compact banner. */
+  shortDescription: string;
   acceptAll: string;
   declineAll: string;
   customize: string;
@@ -179,6 +181,7 @@ export async function loadCookieConsentCopy(
 export const COOKIE_CONSENT_GUEST_KEYS = [
   "cookies.banner.title",
   "cookies.banner.description",
+  "cookies.banner.shortDescription",
   "cookies.banner.acceptAll",
   "cookies.banner.declineAll",
   "cookies.banner.customize",

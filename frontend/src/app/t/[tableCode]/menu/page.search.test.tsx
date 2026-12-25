@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 jest.mock("next/navigation", () => ({
   useParams: () => ({ tableCode: "T1" }),
@@ -15,7 +15,7 @@ jest.mock("next/dynamic", () => ({
       categories?: Array<{ items: Array<{ name: string }> }>;
     }) =>
       categories ? (
-        <div data-testid="dishes">
+        <div data-testid="dishes" data-sections={categories.length}>
           {categories
             .flatMap((category) => category.items)
             .map((item) => item.name)
@@ -34,10 +34,6 @@ jest.mock("../../../../components/guest/CallWaiterButton", () => ({
   default: () => null,
 }));
 jest.mock("@/components/menu/CategoryTabs", () => ({
-  __esModule: true,
-  default: () => null,
-}));
-jest.mock("./_components/OrderSuccessModal", () => ({
   __esModule: true,
   default: () => null,
 }));
@@ -60,11 +56,29 @@ jest.mock("../../../../api/bills", () => ({
   getOpenBillByTableCode: jest.fn(),
   getBusinessByTableCode: jest.fn(),
   getMenuByTableCode: jest.fn(),
+  getBillByNumber: jest.fn(),
   guestBillRef: () => "bill-token",
+  tryGuestBillRef: () => "bill-token",
   setBillFiscalCustomerByNumber: jest.fn(),
 }));
-jest.mock("../../../../api/orders", () => ({ createGuestOrder: jest.fn() }));
-jest.mock("@/hooks/useGuestBillSync", () => ({ useGuestBillSync: jest.fn() }));
+jest.mock("../../../../api/orders", () => ({
+  createGuestOrder: jest.fn(),
+  getGuestOrdersByBillNumber: jest.fn(),
+  parseOrderItems: () => [],
+}));
+let mockOnActiveBillChange: (hasActiveBill: boolean) => void = () => {};
+jest.mock("@/hooks/useGuestBillSync", () => ({
+  useGuestBillSync: (options: {
+    onActiveBillChange: (hasActiveBill: boolean) => void;
+  }) => {
+    mockOnActiveBillChange = options.onActiveBillChange;
+    return { connected: false };
+  },
+}));
+jest.mock("react-hot-toast", () => {
+  const toast = Object.assign(jest.fn(), { error: jest.fn(), success: jest.fn() });
+  return { __esModule: true, default: toast };
+});
 jest.mock("@/hooks/useOrderQuote", () => ({
   useOrderQuote: () => ({
     quote: null,
@@ -75,7 +89,10 @@ jest.mock("@/hooks/useOrderQuote", () => ({
   }),
 }));
 
+import toast from "react-hot-toast";
+import { getGuestOrdersByBillNumber } from "../../../../api/orders";
 import {
+  getBillByNumber,
   getBusinessByTableCode,
   getMenuByTableCode,
   getOpenBillByTableCode,
@@ -119,6 +136,8 @@ beforeEach(() => {
     business,
     menu: { categories: "[]" },
     categories,
+    offers,
+    bundles,
   });
   (getBusinessByTableCode as jest.Mock).mockResolvedValue({ business });
   (getOpenBillByTableCode as jest.Mock).mockResolvedValue({ bill: null });
@@ -161,4 +180,69 @@ it("finds offers and bundles without accents", async () => {
 it("shows the whole menu for a search of only spaces", async () => {
   await search("  ");
   expect(screen.getByTestId("dishes").textContent).toBe("Burger,Jamón");
+});
+
+it("hides search and filters while the menu has no dishes", async () => {
+  const empty = [{ name: "Food", items: [] }];
+  (getTableByCode as jest.Mock).mockResolvedValue({
+    table: { table_code: "T1", name: "Table 1", capacity: 2, is_active: true },
+    business,
+    menu: { categories: "[]" },
+    categories: empty,
+  });
+  (getMenuByTableCode as jest.Mock).mockResolvedValue({
+    categories: empty,
+    offers: [],
+    bundles: [],
+  });
+  render(<GuestMenuPage />);
+  expect(await screen.findByTestId("guest-menu-chrome")).toBeInTheDocument();
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: "menu.filters.title" })).toBeNull();
+});
+
+it("leaves out categories without dishes", async () => {
+  const withEmpty = [...categories, { name: "Desserts", items: [] }];
+  (getTableByCode as jest.Mock).mockResolvedValue({
+    table: { table_code: "T1", name: "Table 1", capacity: 2, is_active: true },
+    business,
+    menu: { categories: "[]" },
+    categories: withEmpty,
+  });
+  render(<GuestMenuPage />);
+  await waitFor(() =>
+    expect(screen.getByTestId("dishes")).toHaveTextContent("Burger,Jamón"),
+  );
+  expect(screen.getByTestId("dishes")).toHaveAttribute("data-sections", "1");
+});
+
+const closedLine = { id: 5, status: "cancelled", cancel_reason: "bill_closed" };
+const guestCancelled = { id: 5, status: "cancelled", cancelled_by_guest: true };
+const refused = { id: 5, status: "cancelled", cancel_reason: "No bread left" };
+
+it.each([
+  ["voided after the guest cancelled", "voided", guestCancelled, ["orders.cancelled"]],
+  ["cleared by staff", "voided", closedLine, ["bill.billClosedMessage"]],
+  // The strip tells this one, with the reason.
+  ["voided by a refused order", "voided", refused, []],
+  ["closed", "closed", closedLine, ["bill.billClosedMessage"]],
+])("tells the truth about a bill %s", async (_case, status, order, messages) => {
+  (getGuestOrdersByBillNumber as jest.Mock).mockResolvedValue({
+    orders: [order],
+    total: 1,
+  });
+  (toast as unknown as jest.Mock).mockClear();
+  (getOpenBillByTableCode as jest.Mock).mockResolvedValue({
+    bill: { id: 1, bill_number: "B1", status: "open" },
+    items: [],
+  });
+  (getBillByNumber as jest.Mock).mockResolvedValue({ bill: { status } });
+  render(<GuestMenuPage />);
+  await waitFor(() =>
+    expect(screen.getByTestId("dishes")).toHaveTextContent("Burger"),
+  );
+  await act(async () => mockOnActiveBillChange(false));
+  expect((toast as unknown as jest.Mock).mock.calls.map(([text]) => text)).toEqual(
+    messages,
+  );
 });

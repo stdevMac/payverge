@@ -128,7 +128,7 @@ describe("TableRow", () => {
     );
   });
 
-  it("keeps the table name and current bill on one line", () => {
+  it("keeps the name on one line and lets a long bill text wrap, not hide", () => {
     renderRow(baseTable);
     const name = screen.getByTestId("table-name");
     const bill = screen.getByTestId("table-current-bill");
@@ -136,7 +136,9 @@ describe("TableRow", () => {
     expect(bill).toHaveTextContent(/\$380\.00/);
     expect(bill).toHaveTextContent(/2 items/);
     expect(name.className).toMatch(/whitespace-nowrap/);
-    expect(bill.className).toMatch(/whitespace-nowrap/);
+    // The actions column stays in view and would cover a longer line.
+    expect(bill.outerHTML).not.toMatch(/whitespace-nowrap/);
+    expect(bill.className).toMatch(/min-w-\[7rem\]/);
     expect(`${name.className} ${bill.className}`).not.toMatch(
       /writing-mode|vertical|[\\s:]rotate-/,
     );
@@ -151,7 +153,7 @@ describe("TableRow", () => {
     const { container } = render(
       <TableRow table={longCode} onSelect={jest.fn()} currency="USD" />,
     );
-    const codeCell = container.querySelector("td span.truncate");
+    const codeCell = container.querySelector("td span.font-mono.truncate");
     expect(codeCell).not.toBeNull();
     expect(codeCell).toHaveAttribute("title", "DEMO-75-AI-PRO-TABLE-01");
     expect(screen.getByText("Patio Window")).toBeInTheDocument();
@@ -410,7 +412,7 @@ describe("TableRow", () => {
     );
     expect((await click())[1].style).toMatchObject({
       logoUrl: "/own.png",
-      showTableName: false,
+      showTableName: true,
     });
   });
 });

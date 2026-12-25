@@ -23,7 +23,8 @@ import IconTile from "@/components/ui/IconTile";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { tableClassNames } from "../business/shared/tableStyles";
 import { sectionHeadingClass } from "@/components/ui/headingStyles";
-import { btnPrimaryNextUI } from "@/components/ui/buttonStyles";
+import { btnPrimaryNextUI, touchIconBtn } from "@/components/ui/buttonStyles";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { StatusChip, type StatusTone } from "../ui/StatusChip";
 
 type Staff = StaffAPI.StaffMember;
@@ -46,6 +47,8 @@ interface StaffTableProps {
   /** Creates a one-time sign-in link. Omit when the viewer may not. */
   onSignInLink?: (staff: Staff) => void;
   canCreateSignInLink?: (staff: Staff) => boolean;
+  /** The member whose link is being created. */
+  signInLinkLoadingId?: number | null;
   /**
    * L5-15: when a search/filter is active and the list is empty, show the
    * filtered empty framing (not the cold-start "no team yet" setup copy).
@@ -88,12 +91,15 @@ export default function StaffTable({
   onInviteClick,
   onSignInLink,
   canCreateSignInLink = () => true,
+  signInLinkLoadingId = null,
   isFiltered = false,
   filterQuery = "",
   onClearFilter,
   filteredEmptyTitle,
   filteredEmptyBody,
 }: StaffTableProps) {
+  // The table's last column, the buttons, is off a phone's screen.
+  const isPhone = useMediaQuery("(max-width: 767px)");
   if (staff.length === 0) {
     if (isFiltered) {
       const title =
@@ -148,9 +154,119 @@ export default function StaffTable({
     );
   }
 
+  const renderName = (member: Staff) => (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <div className="flex items-center gap-2">
+        <p className="font-medium text-ink-900">{member.name}</p>
+        {member.is_active === false && (
+          <StatusChip
+            tone="neutral"
+            label={tString("table.inactive")}
+          />
+        )}
+      </div>
+      {member.email ? (
+        <p
+          className="max-w-[14rem] truncate text-xs text-ink-500"
+          title={member.email}
+        >
+          {member.email}
+        </p>
+      ) : null}
+    </div>
+  );
+
+  const renderActions = (member: Staff) => (
+    <div className="flex gap-2">
+      {canManage(member) && (
+        <Button
+          isIconOnly
+          aria-label={staffActionName(
+            tString("table.manageStaffNamed"),
+            member.name,
+          )}
+          size="sm"
+          variant="light"
+          onPress={() => handleUpdateRole(member)}
+          className={`${touchIconBtn} text-ink-600 hover:text-brand`}
+          title={staffActionName(
+            tString("table.manageStaffNamed"),
+            member.name,
+          )}
+        >
+          <Edit className="w-4 h-4" />
+        </Button>
+      )}
+      {onSignInLink &&
+        member.is_active !== false &&
+        canCreateSignInLink(member) && (
+          <Button
+            isIconOnly
+            aria-label={staffActionName(
+              tString("table.signInLinkNamed"),
+              member.name,
+            )}
+            size="sm"
+            variant="light"
+            isLoading={signInLinkLoadingId === member.id}
+            onPress={() => onSignInLink(member)}
+            className={`${touchIconBtn} text-ink-600 hover:text-brand`}
+            title={staffActionName(
+              tString("table.signInLinkNamed"),
+              member.name,
+            )}
+          >
+            <KeyRound className="w-4 h-4" />
+          </Button>
+        )}
+      {onSetPin &&
+        member.is_active !== false &&
+        canSetPin(member) && (
+          <Button
+            isIconOnly
+            aria-label={staffActionName(
+              tString("table.setPinNamed"),
+              member.name,
+            )}
+            size="sm"
+            variant="light"
+            onPress={() => onSetPin(member)}
+            className={`${touchIconBtn} text-ink-600 hover:text-brand`}
+            title={staffActionName(
+              tString("table.setPinNamed"),
+              member.name,
+            )}
+          >
+            <LockKeyhole className="w-4 h-4" />
+          </Button>
+        )}
+      {canRemove(member) && (
+        <Button
+          isIconOnly
+          aria-label={staffActionName(
+            tString("table.removeStaffNamed"),
+            member.name,
+          )}
+          size="sm"
+          variant="light"
+          onPress={() =>
+            handleRemoveStaff(member.id, member.name)
+          }
+          className={`${touchIconBtn} text-ink-600 hover:text-red-600`}
+          title={staffActionName(
+            tString("table.removeStaffNamed"),
+            member.name,
+          )}
+        >
+          <Trash2 className="w-4 h-4" />
+        </Button>
+      )}
+    </div>
+  );
+
   return (
     <div className="mb-6 rounded-2xl border border-warm-200 bg-white">
-      <div className="border-b border-warm-200 p-6">
+      <div className="border-b border-warm-200 p-4 sm:p-6">
         <div className="flex items-center gap-3">
           <IconTile icon={Users} size="lg" />
           <div>
@@ -163,7 +279,26 @@ export default function StaffTable({
           </div>
         </div>
       </div>
-      <div className="p-6">
+      <div className="p-4 sm:p-6">
+        {isPhone ? (
+          <ul
+            aria-label={tString("table.tableAria")}
+            className="divide-y divide-warm-100"
+          >
+            {staff.map((member) => (
+              <li key={member.id} className="space-y-2 py-4 first:pt-0 last:pb-0">
+                <div className="flex items-start justify-between gap-3">
+                  {renderName(member)}
+                  <StatusChip
+                    tone={roleTone(member.role)}
+                    label={getRoleLabel(member.role)}
+                  />
+                </div>
+                {renderActions(member)}
+              </li>
+            ))}
+          </ul>
+        ) : (
         <Table
           aria-label={tString("table.tableAria")}
           removeWrapper
@@ -181,25 +316,7 @@ export default function StaffTable({
                 <TableCell>
                   {/* Name leads; email is secondary under the name so long
                       demo/internal addresses never dominate the row (#189). */}
-                  <div className="flex min-w-0 flex-col gap-0.5">
-                    <div className="flex items-center gap-2">
-                      <p className="font-medium text-ink-900">{member.name}</p>
-                      {member.is_active === false && (
-                        <StatusChip
-                          tone="neutral"
-                          label={tString("table.inactive")}
-                        />
-                      )}
-                    </div>
-                    {member.email ? (
-                      <p
-                        className="max-w-[14rem] truncate text-xs text-ink-500"
-                        title={member.email}
-                      >
-                        {member.email}
-                      </p>
-                    ) : null}
-                  </div>
+                  {renderName(member)}
                 </TableCell>
                 <TableCell>
                   {/* The description repeated under every row was wallpaper —
@@ -217,95 +334,13 @@ export default function StaffTable({
                   </span>
                 </TableCell>
                 <TableCell>
-                  <div className="flex gap-2">
-                    {canManage(member) && (
-                      <Button
-                        isIconOnly
-                        aria-label={staffActionName(
-                          tString("table.manageStaffNamed"),
-                          member.name,
-                        )}
-                        size="sm"
-                        variant="light"
-                        onPress={() => handleUpdateRole(member)}
-                        className="text-ink-600 hover:text-brand"
-                        title={staffActionName(
-                          tString("table.manageStaffNamed"),
-                          member.name,
-                        )}
-                      >
-                        <Edit className="w-4 h-4" />
-                      </Button>
-                    )}
-                    {onSignInLink &&
-                      member.is_active !== false &&
-                      canCreateSignInLink(member) && (
-                        <Button
-                          isIconOnly
-                          aria-label={staffActionName(
-                            tString("table.signInLinkNamed"),
-                            member.name,
-                          )}
-                          size="sm"
-                          variant="light"
-                          onPress={() => onSignInLink(member)}
-                          className="text-ink-600 hover:text-brand"
-                          title={staffActionName(
-                            tString("table.signInLinkNamed"),
-                            member.name,
-                          )}
-                        >
-                          <KeyRound className="w-4 h-4" />
-                        </Button>
-                      )}
-                    {onSetPin &&
-                      member.is_active !== false &&
-                      canSetPin(member) && (
-                        <Button
-                          isIconOnly
-                          aria-label={staffActionName(
-                            tString("table.setPinNamed"),
-                            member.name,
-                          )}
-                          size="sm"
-                          variant="light"
-                          onPress={() => onSetPin(member)}
-                          className="text-ink-600 hover:text-brand"
-                          title={staffActionName(
-                            tString("table.setPinNamed"),
-                            member.name,
-                          )}
-                        >
-                          <LockKeyhole className="w-4 h-4" />
-                        </Button>
-                      )}
-                    {canRemove(member) && (
-                      <Button
-                        isIconOnly
-                        aria-label={staffActionName(
-                          tString("table.removeStaffNamed"),
-                          member.name,
-                        )}
-                        size="sm"
-                        variant="light"
-                        onPress={() =>
-                          handleRemoveStaff(member.id, member.name)
-                        }
-                        className="text-ink-600 hover:text-red-600"
-                        title={staffActionName(
-                          tString("table.removeStaffNamed"),
-                          member.name,
-                        )}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    )}
-                  </div>
+                  {renderActions(member)}
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
+        )}
       </div>
     </div>
   );

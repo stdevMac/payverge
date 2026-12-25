@@ -12,8 +12,8 @@ import { useGuestTranslation } from "../../i18n/GuestTranslationProvider";
 // GuestFiscalReceiptCard — shows the legal AFIP/ARCA factura for a settled
 // bill on the guest thank-you view. Issuance is asynchronous (outbox worker,
 // normally seconds), so while status is none/pending we poll a bounded number
-// of times, then give up silently: the card renders nothing for businesses
-// without fiscal invoicing, and the factura still arrives by email/print.
+// of times, then give up silently: the factura still arrives by email/print.
+// A business without fiscal invoicing answers "disabled": nothing to wait for.
 const POLL_INTERVAL_MS = 5000;
 const MAX_POLLS = 12; // ~60s
 
@@ -52,12 +52,14 @@ function GuestFiscalReceiptCard({
           setReceipt(data);
           return;
         }
-        pollCount.current += 1;
-        if (pollCount.current < MAX_POLLS) {
-          timer = setTimeout(poll, POLL_INTERVAL_MS);
-        }
+        if (data.status === "disabled") return;
       } catch {
-        // Endpoint unavailable / no fiscal setup — stay hidden.
+        // A busy or restarting server: this look counts, the next one may work.
+        if (cancelled) return;
+      }
+      pollCount.current += 1;
+      if (pollCount.current < MAX_POLLS) {
+        timer = setTimeout(poll, POLL_INTERVAL_MS);
       }
     };
     void poll();

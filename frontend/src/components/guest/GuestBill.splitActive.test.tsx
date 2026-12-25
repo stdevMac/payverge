@@ -45,6 +45,11 @@ jest.mock("@/components/guest/PaymentSection", () => {
   return MockPaymentSection;
 });
 
+jest.mock("@/components/guest/AskForBill", () => {
+  const MockAskForBill = () => <button>ask for the bill</button>;
+  return { __esModule: true, default: MockAskForBill };
+});
+
 // The split panel exposes buttons to toggle its "active share" state so we can
 // assert the parent hides/reveals the full-bill section accordingly.
 jest.mock("@/components/splitting/GuestBillSplitPanel", () => {
@@ -134,9 +139,13 @@ describe("GuestBill hides the full-bill Pay Now while a split share is active", 
       expect(screen.queryByTestId("full-bill-pay")).not.toBeInTheDocument(),
     );
 
+    // The staff can still be called for the bill.
+    expect(screen.getByRole("button", { name: "ask for the bill" })).toBeInTheDocument();
+
     // Releasing the share restores it.
     fireEvent.click(screen.getByTestId("release-share"));
     expect(await screen.findByTestId("full-bill-pay")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "ask for the bill" })).toBeNull();
   });
 
   const renderBill = () =>

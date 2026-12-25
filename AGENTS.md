@@ -31,7 +31,7 @@ The codebase lives in a monorepo with three main workspaces:
 | Workspace | Technology | Purpose |
 |-----------|-----------|---------|
 | `backend/` | Go 1.26 + Gin (Go 1.27.5 toolchain) | REST API, business logic, blockchain integration |
-| `frontend/` | Next.js 15 + React 19 | Web application (App Router) |
+| `frontend/` | Next.js 16 + React 19 | Web application (App Router) |
 | `docs/` | Plain Markdown (no build step) | Self-hosting, AI, architecture, ADRs, runbooks, codemaps |
 | `deploy/` | Docker Compose + Caddy + shell | Self-hosting stack and `install.sh` |
 | `tools/` | Node / shell | Admin MCP server, public-repo export tooling, screenshot extension |
@@ -57,7 +57,7 @@ The codebase lives in a monorepo with three main workspaces:
 - **Testing**: `stretchr/testify`, race detector enabled
 
 ### Frontend
-- **Framework**: Next.js 15.5 with App Router
+- **Framework**: Next.js 16.5 with App Router
 - **Language**: TypeScript 6.0
 - **Styling**: Tailwind CSS 3.4 + NextUI 2.4
 - **State**: Zustand + React Query (`@tanstack/react-query`)
@@ -72,7 +72,7 @@ The codebase lives in a monorepo with three main workspaces:
 - **Reverse Proxy**: Caddy (stock image; self-host config and edge test under `deploy/` and `scripts/ci/deploy-caddy-edge_test.sh`)
 - **Containerization**: Docker + Docker Compose
 - **CI/CD**: GitHub Actions (`.github/workflows/ci.yml`, `e2e.yml`, `acceptance.yml`, `codeql.yml`, `scorecard.yml`, `release.yml`)
-- **Node Version**: 26.15.1 for repository, CI, and release builds (package minimum remains >= 20.18.0)
+- **Node Version**: 26.15.1 for repository, CI, and release builds (the frontend needs at least 22.13)
 
 ---
 
@@ -128,7 +128,7 @@ payverge/
 │   │   ├── constants/           # Constant values
 │   │   ├── styles/              # Global styles
 │   │   ├── __tests__/           # Jest tests (component-level)
-│   │   └── middleware.ts        # Next.js middleware: locale prefixes, CSP, guest table/storefront lookups, invite links on / → /dashboard, bare-path redirects
+│   │   └── proxy.ts             # Next.js proxy (formerly middleware): locale prefixes, CSP, guest table/storefront lookups, invite links on / → /dashboard, bare-path redirects
 │   ├── public/                  # Static assets
 │   ├── Dockerfile
 │   ├── next.config.mjs
@@ -374,7 +374,7 @@ All routes are wired in `backend/cmd/app/main.go`. The API is organized under `/
 4. `middleware.SecurityHeaders()` — HSTS, CSP, X-Frame-Options, etc.
 5. `middleware.InputValidation()` — prevents NoSQL injection, path traversal
 6. `middleware.JSONSizeLimit(10MB)`
-7. `rateLimiter.RateLimit()` — 1200 req/min per IP in every mode (`GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE`)
+7. `rateLimiter.RateLimit()` — 2400 req/min per IP in every mode (`GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE`)
 8. `PrometheusMiddleware()` — request metrics
 
 **Auth middleware variants**:
@@ -527,7 +527,7 @@ npx jest --watchman=false --runInBand
 - File uploads: `MaxMultipartMemory = 100MiB`
 
 ### Rate Limiting
-- General: 1200 req/min per IP in every mode (`GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE`)
+- General: 2400 req/min per IP in every mode (`GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE`)
 - Auth endpoints: 10 req/min, burst 3
 - Staff sign-in: 30 req/min, burst 10 (`STAFF_AUTH_RATE_LIMIT_*`)
 - Public forms (email unsubscribe): 5 req/min, burst 2
@@ -560,7 +560,7 @@ npx jest --watchman=false --runInBand
 3. **Frontend** — i18n validators, lint, typecheck, sharded Jest, `next build`
 4. **AI offline evals and audits** — recorded-fixture eval suites and AI contract scenarios, dependency and secret scans
 
-`e2e.yml` runs Playwright against the compose stack, `acceptance.yml` runs the weekly one-click self-host acceptance, `codeql.yml` and `scorecard.yml` do static analysis, and `release.yml` (release-please) builds multi-arch images, an SBOM and the `install.sh` release assets. A published image is not a deployment; rolling it out to a host is always a separate step.
+`e2e.yml` runs Playwright against the compose stack (all journeys in Chromium, whole visits also in WebKit and Firefox), `acceptance.yml` runs the weekly self-host acceptance (one-click install, upgrade from 1.2.0 and back, busy night; see `scripts/acceptance/README.md`), `codeql.yml` and `scorecard.yml` do static analysis, and `release.yml` (release-please) builds multi-arch images, an SBOM and the `install.sh` release assets. A published image is not a deployment; rolling it out to a host is always a separate step.
 
 ### Frontend Build Behavior
 - Browser-visible settings are runtime config, not build-time: `window.__PAYVERGE_ENV__` is rendered from the container environment by `src/config/publicConfig.ts`, so one image serves any domain (see `docs/self-hosting/frontend-config.md`). Do not add new `NEXT_PUBLIC_*` variables for runtime settings; an ESLint rule guards direct reads

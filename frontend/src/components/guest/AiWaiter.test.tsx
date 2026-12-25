@@ -314,6 +314,62 @@ describe("AiWaiter", () => {
     },
   );
 
+  it("names the option to choose, keeps adding the rest and makes way for the dish", async () => {
+    const response = v2CartResponse("burger");
+    for (const id of ["coke", "pizza"]) {
+      response.actions.push({
+        ...response.actions[0],
+        id: `add-cart-${id}`,
+        target: { ...response.actions[0].target, id },
+      });
+    }
+    mockedAxios.post.mockResolvedValueOnce({
+      data: {
+        role: "model",
+        parts: [{ text: "legacy" }],
+        response_v2: response,
+      },
+    });
+    const onAddToCart = jest.fn((name: string) =>
+      name === "Coke"
+        ? ("applied" as const)
+        : { needsChoice: `${name}. Please choose: Size` },
+    );
+    render(
+      <AiWaiter
+        businessId={1}
+        businessName="Cafe"
+        menuData={[
+          {
+            items: [
+              { id: "burger", name: "Burger", price: 12, is_available: true },
+              { id: "coke", name: "Coke", price: 3, is_available: true },
+              { id: "pizza", name: "Pizza", price: 9, is_available: true },
+            ],
+          },
+        ]}
+        onAddToCart={onAddToCart}
+        tableCode="TABLE123"
+      />,
+    );
+    fireEvent.click(screen.getAllByRole("button")[0]);
+    const input = await screen.findByPlaceholderText(
+      /what goes well with Burger/i,
+    );
+    fireEvent.change(input, { target: { value: "A burger, a coke, a pizza" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    await waitFor(() => expect(onAddToCart).toHaveBeenCalledTimes(3));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getAllByRole("button")[0]);
+    const answer = await screen.findByText(/Burger\. Please choose: Size/);
+    expect(answer).toHaveTextContent(/Added 1x Coke to your cart/i);
+    expect(answer).toHaveTextContent(/please add Pizza from the menu/i);
+    expect(answer).not.toHaveTextContent(/trouble understanding|unavailable/i);
+  });
+
   it("uses the authoritative V2 stable ID once when translated names collide", async () => {
     const chosenId = "55555555-5555-4555-8555-555555555555";
     mockedAxios.post.mockResolvedValueOnce({
@@ -1125,4 +1181,35 @@ describe("AiWaiter SSE streaming", () => {
       await screen.findByText(/A waiter is on the way!/),
     ).toBeInTheDocument();
   });
+});
+
+it("keeps its greeting to itself where a form would be covered", () => {
+  jest.useFakeTimers();
+  sessionStorage.clear();
+  const waiter = (nudge: boolean) => (
+    <AiWaiter
+      businessId={77}
+      businessName="Cafe"
+      menuData={[]}
+      onAddToCart={() => {}}
+      mode="concierge"
+      nudge={nudge}
+    />
+  );
+  try {
+    const { rerender } = render(waiter(false));
+    const dismiss = () => screen.queryByRole("button", { name: /dismiss|close/i });
+    act(() => void jest.advanceTimersByTime(9000));
+    expect(sessionStorage.getItem("pv_ai_waiter_nudge_seen_77")).toBeNull();
+    expect(dismiss()).toBeNull();
+    // Another tab of the venue page: now it may.
+    rerender(waiter(true));
+    act(() => void jest.advanceTimersByTime(9000));
+    expect(sessionStorage.getItem("pv_ai_waiter_nudge_seen_77")).toBe("1");
+    expect(dismiss()).not.toBeNull();
+    rerender(waiter(false));
+    expect(dismiss()).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
 });

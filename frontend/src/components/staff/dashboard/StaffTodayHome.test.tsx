@@ -197,6 +197,8 @@ describe("StaffTodayHome pending requests", () => {
   ])("opens %s when that is where requests are waiting", async (section, claims) => {
     availabilityApi.listTimeOff.mockResolvedValueOnce([
       { id: 5, staff_id: 7, status: "pending" },
+      // A manager gets the requests of the whole team.
+      { id: 6, staff_id: 8, status: "pending" },
     ]);
     coverageApi.listMine.mockResolvedValueOnce({ claims, swaps: [] });
     const onOpenSection = jest.fn();
@@ -271,4 +273,67 @@ it("picks today's checklist by the venue's date, not the phone's", async () => {
     expect(await screen.findByText("1 left to finish")).toBeInTheDocument();
     unmount();
   }
+});
+
+describe("StaffTodayHome after midnight", () => {
+  const get = scheduleApi.get as jest.Mock;
+  const { checklistsApi } = jest.requireMock("@/api/engagement");
+  const { scheduleSettingsApi } = jest.requireMock("@/api/scheduleSettings");
+  const { timeclockApi } = jest.requireMock("@/api/timeclock");
+  // Monday 28 December, 00:30 at the venue; its week starts on Monday.
+  const now = new Date("2026-12-28T00:30:00Z").getTime();
+  const shift = {
+    id: 1, staff_id: 7, position_id: 2, status: "filled", published: true,
+    starts_at: "2026-12-27T18:00:00Z", ends_at: "2026-12-28T02:00:00Z",
+  };
+  const lists = [
+    { id: 1, for_date: "2026-12-27T00:00:00Z", status: "in_progress" },
+    { id: 2, for_date: "2026-12-26T00:00:00Z", status: "pending" },
+  ];
+
+  beforeEach(() => {
+    jest.spyOn(Date, "now").mockReturnValue(now);
+    scheduleSettingsApi.get.mockResolvedValue({ week_start_day: 1, timezone: "UTC" });
+    checklistsApi.listRuns.mockResolvedValue(lists);
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    get.mockReset().mockResolvedValue({ shifts: [] });
+    scheduleSettingsApi.get.mockReset().mockResolvedValue({ week_start_day: 1 });
+    checklistsApi.listRuns.mockReset().mockResolvedValue([]);
+    timeclockApi.myTimesheet.mockReset().mockResolvedValue([]);
+  });
+
+  it("still shows the shift filed under last week, and its checklist", async () => {
+    get.mockImplementation(async (_id: string, week: string) => ({
+      shifts: week === "2026-12-21" ? [shift] : [],
+    }));
+    renderHome();
+    expect(await screen.findByText("On shift now")).toBeInTheDocument();
+    expect(await screen.findByText("1 left to finish")).toBeInTheDocument();
+  });
+
+  it("keeps last evening's checklist for someone still clocked in", async () => {
+    timeclockApi.myTimesheet.mockResolvedValue([
+      { id: 9, status: "open", clock_in_at: "2026-12-27T18:00:00Z" },
+    ]);
+    renderHome();
+    expect(await screen.findByText("1 left to finish")).toBeInTheDocument();
+  });
+
+  it("keeps it for everyone until the venue's day turns", async () => {
+    scheduleSettingsApi.get.mockResolvedValue({
+      week_start_day: 1, timezone: "UTC", service_day_start_minute: 240,
+    });
+    renderHome();
+    expect(await screen.findByText("1 left to finish")).toBeInTheDocument();
+  });
+
+  it("drops it once that evening is over", async () => {
+    get.mockResolvedValue({ shifts: [] });
+    renderHome();
+    expect(await screen.findByText("No upcoming shifts")).toBeInTheDocument();
+    await waitFor(() => expect(checklistsApi.listRuns).toHaveBeenCalled());
+    expect(screen.queryByText("1 left to finish")).not.toBeInTheDocument();
+  });
 });

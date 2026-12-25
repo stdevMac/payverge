@@ -14,13 +14,16 @@ import {
   ModalContent,
   ModalBody,
 } from "@nextui-org/react";
+import { createPortal } from "react-dom";
 import { toast } from "react-hot-toast";
 import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import { X, Sparkles, Bot, RotateCcw, ShoppingCart } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { ImageCarousel } from "./ImageCarousel";
 import { classifyChatError } from "@/api/aiWaiter";
 import { getStarterQuestions } from "./aiWaiterCopy";
+import { getScriptedStarters } from "./aiWaiterScriptedStarters";
 import { AI_WAITER_PANEL_MODAL } from "./aiWaiterPanel";
 import { resolveCartActions, resolveLegacyCartAction } from "./aiWaiterActions";
 import type { AiWaiterCartActionResult } from "./aiWaiterTypes";
@@ -63,7 +66,12 @@ const appendAssistantCopy = (base: string, extra: string): string => {
 
 // Local greetings removed in favor of backend-driven persistent greetings
 
-export type AiWaiterCartActionOutcome = "applied" | "deferred" | "rejected";
+export type AiWaiterCartActionOutcome =
+  | "applied"
+  | "deferred"
+  | "rejected"
+  /** The host opened the dish because the guest must choose; says what. */
+  | { needsChoice: string };
 
 interface AiWaiterProps {
     businessId: number;
@@ -102,12 +110,13 @@ interface AiWaiterProps {
     itemOrderability?: DinerOrderabilityMap;
     currency?: string;
     /**
-     * True when the guest cart pill is currently on-screen. The cart pill lives
-     * in the same bottom band as this floating button; when it is present we
-     * lift the button above it so the two controls cannot collide in the
-     * bottom-right thumb zone on notched phones (L7).
+     * Where to put the open button. On the menu it sits in the page header,
+     * because a floating button covers the "Add" buttons. Leave it out for the
+     * floating button; pass null while the slot is not mounted yet.
      */
-    cartVisible?: boolean;
+    triggerSlot?: HTMLElement | null;
+    /** False where the greeting bubble would cover a form. */
+    nudge?: boolean;
     /**
      * `ai_waiter_mode` from the guest business projection. "basic" means no
      * model is configured and the helper answers with set replies built from
@@ -131,7 +140,8 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
     isOrderingEnabled = true,
     itemOrderability = {},
     currency = "USD",
-    cartVisible = false,
+    triggerSlot,
+    nudge = true,
     waiterMode,
 }) => {
     const prefersReducedMotion = useReducedMotion();
@@ -152,19 +162,20 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
         assistantEventProperties(assistantAnalytics),
       );
     }, [assistantAnalytics]);
+    // Back closes the assistant instead of leaving the page under it.
+    useBackToClose(isOpen, closeAssistant);
 
     // PG-15.3: close panel when hash-tab navigation changes (business page
     // mounts AiWaiter outside the tab switch, so it would otherwise persist).
-    // Also listen to popstate for back/forward; force close so NextUI cannot
-    // leave a hit-testable exit frame over the storefront.
+    // Back and forward are handled by useBackToClose above: a listener of our
+    // own would also hear the step back that ends another dialog.
     useEffect(() => {
         window.addEventListener("hashchange", closeAssistant);
-        window.addEventListener("popstate", closeAssistant);
         return () => {
             window.removeEventListener("hashchange", closeAssistant);
-            window.removeEventListener("popstate", closeAssistant);
         };
     }, [closeAssistant]);
+    const floating = triggerSlot === undefined;
     const [nudgeVisible, setNudgeVisible] = useState(false);
     /** Once the guest has opened the chat, never nudge them this page-load. */
     const openedEverRef = useRef(false);
@@ -186,7 +197,11 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
     ): { outcome: AiWaiterCartActionOutcome; surfacedByHost: boolean } => {
       try {
         const outcome = onAddToCart(itemName, price, quantity, notes, metadata);
-        if (outcome === "applied" || outcome === "deferred") {
+        if (
+          outcome === "applied" ||
+          outcome === "deferred" ||
+          typeof outcome === "object"
+        ) {
           return { outcome, surfacedByHost: false };
         }
         // An explicit "rejected" means the host cart handler refused and
@@ -220,10 +235,10 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
     // Quiet discovery nudge: many guests never notice the AI waiter. Tease it
     // once per tab session per business, well after page load, and auto-hide so
     // it never lingers over the cramped mobile bottom band. Opening the chat or
-    // dismissing it wins permanently for the session. Hide while the cart pill
-    // is up so the coachmark cannot cover Add / Place Order (#84).
+    // dismissing it wins permanently for the session. Only beside the floating
+    // button: on the menu it would cover the dishes (#84).
     useEffect(() => {
-        if (isOpen || cartVisible) {
+        if (isOpen || !floating || !nudge) {
             setNudgeVisible(false);
             return;
         }
@@ -249,7 +264,7 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
             window.clearTimeout(showId);
             if (hideId) window.clearTimeout(hideId);
         };
-    }, [isOpen, businessId, cartVisible]);
+    }, [isOpen, businessId, floating, nudge]);
 
     const { sessionToken, ensureSession, recreateSession } = useAiWaiterSession({
         businessId,
@@ -308,6 +323,16 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
   // Identity copy: in basic mode (no model) the helper is not an AI, so the
   // header, disclosure and accessible names use the "Scripted" variants.
   const scripted = waiterMode === "basic";
+  const starters = useMemo(
+    () =>
+      scripted
+        ? getScriptedStarters(starterQuestions, menuData, itemOrderability)
+        : starterQuestions.map((question) => ({
+            question,
+            vegetarianDishes: undefined,
+          })),
+    [itemOrderability, menuData, scripted, starterQuestions],
+  );
   const tId = useCallback(
     (key: string, vars?: Record<string, string | number>): string =>
       tUi(scripted ? `${key}Scripted` : key, vars),
@@ -335,6 +360,8 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
       >[1],
     ): AssistantResponse => {
       let content = response.answer.content;
+      let choosing = false;
+      const leftForMenu: string[] = [];
 
       // Returns true when the host opened the menu to continue with this item.
       const applyResolvedCart = (
@@ -367,6 +394,16 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
             ? { itemType: "bundle", bundleId: request.bundleId }
             : { itemType: "menu_item", menuItemId: request.menuItemId },
         );
+        if (typeof outcome === "object") {
+          // One dish can be open at a time; the others stay on the menu.
+          if (choosing) {
+            leftForMenu.push(request.itemName);
+          } else {
+            choosing = true;
+            content = appendAssistantCopy(content, outcome.needsChoice);
+          }
+          return false;
+        }
         if (outcome === "applied") {
           trackAssistantEvent(
             "assistant_action_completed",
@@ -435,7 +472,6 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
             applyResolvedCart(resolved[0].result);
           } else {
             let menuOpened = false;
-            const leftForMenu: string[] = [];
             for (const { name, result } of resolved) {
               if (menuOpened && result.ok) {
                 // The menu page takes over one item at a time.
@@ -499,6 +535,9 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
         }
       }
 
+      // The dish is open on the menu, under this panel.
+      if (choosing) closeAssistant();
+
       if (!content.trim()) {
         content = tUi("emptyResponseRetry");
       }
@@ -510,6 +549,7 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
     [
       bundles,
       assistantAnalytics,
+      closeAssistant,
       dispatchCartAction,
       isOrderingEnabled,
       menuData,
@@ -547,6 +587,7 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
     sendMessage,
     retryFailedMessage,
     appendAssistantText,
+    appendLocalTurn,
     resetConversation,
   } = useAiWaiterTransport({
     businessId,
@@ -1010,22 +1051,29 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
 
     return (
         <>
-            {/* Floating Button */}
-            {/*
-             * Dock-aware bottom: PersistentGuestNav publishes --guest-nav-height.
-             * Safe-area keeps the FAB clear of the home indicator; cartVisible
-             * lifts an extra band so the 56px button clears the cart pill row.
-             * Avoid magic 96px/148px that ignore dock height changes.
-             */}
+            {triggerSlot
+              ? createPortal(
+                  <Button
+                    isIconOnly
+                    aria-label={tId("openAssistant")}
+                    className="h-11 w-11 min-w-11 flex-shrink-0 rounded-xl bg-brand text-white"
+                    onPress={openAssistant}
+                  >
+                    <Bot className="h-5 w-5" strokeWidth={1.75} />
+                  </Button>,
+                  triggerSlot,
+                )
+              : null}
+            {/* Floating button, clear of the dock that publishes
+                --guest-nav-height and of the home indicator. Hidden while the
+                cookie banner is open: lifted above it, the button covers the
+                page's own actions. */}
+            {floating ? (
             <div
-                className={`fixed end-6 z-40 ${
-                    cartVisible
-                        ? "bottom-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom)+5.5rem)]"
-                        : "bottom-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom)+0.75rem)]"
-                }`}
+                className="fixed end-6 z-40 [[data-cookie-banner]_&]:hidden bottom-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom)+0.75rem)]"
             >
                 <AnimatePresence>
-                    {nudgeVisible && !isOpen && !cartVisible ? (
+                    {nudgeVisible && !isOpen ? (
                         <ProactiveNudge
                             message={tUi("nudgeMessage", { name: aiName })}
                             dismissLabel={tUi("nudgeDismiss")}
@@ -1068,6 +1116,7 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
                     </Button>
                 </motion.div>
             </div>
+            ) : null}
 
             {/* Chat Interface — mount only while open (PG-15.3): a controlled
                 isOpen=false exit can leave the portaled dialog hit-testable. */}
@@ -1237,16 +1286,23 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
                               animate={{ opacity: 1 }}
                               className="flex flex-wrap gap-2 pt-2"
                             >
-                              {starterQuestions.map((question) => (
+                              {starters.map(({ question, vegetarianDishes }) => (
                                 <Button
                                   key={question}
                                   size="sm"
                                   variant="flat"
                                   radius="full"
-                                  className="h-8 border border-warm-200 bg-white text-[11px] text-ink-600 hover:bg-warm-50"
-                                  onPress={() =>
-                                    void handleSendMessage(question)
-                                  }
+                                  className="h-auto min-h-11 max-w-full whitespace-normal border border-warm-200 bg-white py-1.5 text-start text-xs text-ink-600 hover:bg-warm-50"
+                                  onPress={() => {
+                                    if (vegetarianDishes) {
+                                      appendLocalTurn(
+                                        question,
+                                        `${tUi("vegetarianList", { dishes: vegetarianDishes.join(", ") })}\n\n${tUi("allergenDisclaimer")}`,
+                                      );
+                                      return;
+                                    }
+                                    void handleSendMessage(question);
+                                  }}
                                 >
                                   {question}
                                 </Button>

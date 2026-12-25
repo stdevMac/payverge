@@ -115,6 +115,7 @@ export default function Dashboard({
     // Keep the default in the URL so a shared link is reproducible (mirrors
     // the sub-tab default-in-URL policy). omitDefault false.
     omitDefault: false,
+    activeWhen: { key: "tab", values: ["analytics"] },
   });
 
   const selectTab = (key: string) => {

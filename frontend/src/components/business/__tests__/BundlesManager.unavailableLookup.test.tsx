@@ -136,10 +136,10 @@ describe("L3-43 bundle lookup covers unavailable items", () => {
 
     // Fries ($5) must not render at $0.00.
     expect(
-      screen.getByText(`${NS}.form.eachPrice:value=5.00`),
+      screen.getByText(`${NS}.form.eachPrice:value=$5.00`),
     ).toBeInTheDocument();
     expect(
-      screen.queryByText(`${NS}.form.eachPrice:value=0.00`),
+      screen.queryByText(`${NS}.form.eachPrice:value=$0.00`),
     ).not.toBeInTheDocument();
 
     // 12*1 + 5*2 = 22 (not 12).
@@ -164,5 +164,28 @@ describe("L3-43 bundle lookup covers unavailable items", () => {
     );
     expect(options).toContain("Burger");
     expect(options).not.toContain("Fries");
+  });
+});
+
+describe("a dish of the bundle was deleted", () => {
+  beforeEach(() =>
+    mockGetBundles.mockResolvedValue([
+      {
+        ...bundle,
+        items: [...bundle.items, { menu_item_id: "gone", name: "Soup", quantity: 1 }],
+      },
+    ]),
+  );
+
+  it("does not call the bundle active", async () => {
+    render(<BundlesManager businessId={1} />);
+    expect(await screen.findByText(`${NS}.status.missingDish`)).toBeInTheDocument();
+    expect(screen.queryByText(`${NS}.status.active`)).not.toBeInTheDocument();
+  });
+
+  it("marks the dish and claims no saving in the editor", async () => {
+    await openEditor();
+    expect(screen.getByText(`${NS}.form.missingDish`)).toBeInTheDocument();
+    expect(screen.queryByText(`${NS}.summary.customerSaves`)).not.toBeInTheDocument();
   });
 });

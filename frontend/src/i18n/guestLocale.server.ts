@@ -7,7 +7,7 @@ import {
 
 /**
  * Server-only guest locale resolution for App Router pages (PG-21).
- * Mirrors middleware: ?lang= → guest cookie → Accept-Language → en.
+ * Mirrors proxy.ts: ?lang= → guest cookie → Accept-Language → en.
  */
 export async function resolveGuestLocaleFromRequest(
   langParam: string | null | undefined,
@@ -15,7 +15,7 @@ export async function resolveGuestLocaleFromRequest(
   const cookieStore = await cookies();
   const headerStore = await headers();
   return resolveGuestRequestLocale({
-    // Path-locale /es/b/{slug} arrives as x-payverge-locale from middleware
+    // Path-locale /es/b/{slug} arrives as x-payverge-locale from proxy.ts
     // (#644). Prefer ?lang=, then that header, then cookie / Accept-Language.
     langParam: langParam || headerStore.get("x-payverge-locale"),
     guestCookie: cookieStore.get(GUEST_LOCALE_COOKIE)?.value ?? null,

@@ -163,7 +163,7 @@ export default function RecurringTemplatesPanel({
         <h4 className="text-sm font-semibold text-ink-900">
           {t("recurring.title")}
         </h4>
-        <div className="flex gap-2">
+        <div className="flex max-w-full flex-wrap gap-2">
           {open && canWrite ? (
             <button
               type="button"

@@ -4,10 +4,10 @@
     "imageSizeLimit": "Image size must be less than {maxSize}MB",
     "businessIdRequired": "Business ID is required for file upload",
     "uploadFailed": "Failed to upload image",
-    "uploadFailedTitle": "Upload Failed"
+    "uploadFailedTitle": "Upload failed"
   },
   "success": {
-    "uploaded": "Image Uploaded!",
+    "uploaded": "Image uploaded!",
     "uploadedDescription": "{title} has been uploaded successfully."
   },
   "labels": {
@@ -23,12 +23,13 @@
     "dragOrClick": "Drag and drop or click to upload. PNG, JPG, WebP up to 5MB.",
     "primary": "Primary",
     "preview": "Preview",
-    "orDrop": "or drop here"
+    "orDrop": "or drop it here",
+    "takeOrChoose": "Take a photo or choose one."
   },
   "buttons": {
-    "changeImage": "Change Image",
+    "changeImage": "Change image",
     "remove": "Remove",
-    "chooseFile": "Choose File",
+    "chooseFile": "Choose file",
     "dismiss": "Dismiss",
     "addImage": "Add image",
     "addFirstImage": "Add image",

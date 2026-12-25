@@ -14,6 +14,11 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   getTranslation: (key: string) => key,
 }));
 
+let mockStaffContext = { isStaff: false, permissions: [] as string[] };
+jest.mock("@/contexts/StaffPermissionsContext", () => ({
+  useStaffPermissionsContext: () => mockStaffContext,
+}));
+
 import CloseBillModal from "./CloseBillModal";
 
 // The shape api/tools/instance.ts rejects with.
@@ -42,4 +47,22 @@ it.each([
   fireEvent.click(screen.getByText("confirmation.closeBillConfirm"));
   await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith(message));
   expect(onClosed).not.toHaveBeenCalled();
+});
+
+it("does not send staff to a void they are not offered", async () => {
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  mockStaffContext = { isStaff: true, permissions: ["bills:close"] };
+  (closeBill as jest.Mock).mockRejectedValue(refusal("bill_unpaid_remaining"));
+  render(
+    <CloseBillModal
+      bill={{ id: 7 }}
+      onDismiss={jest.fn()}
+      onClosed={jest.fn()}
+      tString={(key) => key}
+    />,
+  );
+  fireEvent.click(screen.getByText("confirmation.closeBillConfirm"));
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenLastCalledWith("messages.closeBillUnpaidStaff"),
+  );
 });

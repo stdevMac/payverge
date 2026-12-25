@@ -1,6 +1,8 @@
 "use client";
 
+import { storedText } from "@/lib/storedText";
 import { getApiErrorStatus, getSafeApiErrorMessage } from "@/utils/apiError";
+import { numberForInput } from "@/lib/amountForInput";
 import { useSubTab } from "@/lib/subTabs";
 
 import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
@@ -80,6 +82,7 @@ import {
 } from "./inventory/inventoryEightySix";
 import { useInventoryMovements } from "./inventory/useInventoryMovements";
 import ConfirmationModal from "./modals/ConfirmationModal";
+import { useBackToClose } from "./modals/useBackToClose";
 import { useAuth } from "@/providers/HybridAuthProvider";
 import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
 import { hasPerm } from "@/constants/permissions";
@@ -445,6 +448,11 @@ export default function InventoryManager({
     [t],
   );
 
+  const recipeQuantityText = useCallback(
+    (quantity: number) => numberForInput(quantity, locale, currencyCode),
+    [locale, currencyCode],
+  );
+
   // Inventory item badges use the SAME three words as the toolbar filter chips
   // (Healthy / Low / Out) so a brand-new operator who clicks the "Healthy"
   // filter sees items badged with the matching word — no "Healthy" pill ⇄ "OK"
@@ -482,10 +490,10 @@ export default function InventoryManager({
         case "physical_count":
           return t("quickAdjust.reasons.physicalCount");
         default:
-          return reason;
+          return storedText(reason, locale);
       }
     },
-    [t],
+    [t, locale],
   );
 
   const movementTypeLabel = useCallback(
@@ -697,10 +705,10 @@ export default function InventoryManager({
     setRecipeDraft(
       existing.map((recipe) => ({
         inventoryItemId: String(recipe.inventory_item_id),
-        quantityRequired: String(recipe.quantity_required),
+        quantityRequired: recipeQuantityText(recipe.quantity_required),
       })),
     );
-  }, [menuItems, recipeGroups, selectedRecipeMenuItemId]);
+  }, [menuItems, recipeGroups, recipeQuantityText, selectedRecipeMenuItemId]);
 
   // The saved-recipe baseline for the currently selected menu item, derived the
   // SAME way the restore effect above builds recipeDraft. Comparing the live
@@ -715,9 +723,9 @@ export default function InventoryManager({
     }
     return existing.map((recipe) => ({
       inventoryItemId: String(recipe.inventory_item_id),
-      quantityRequired: String(recipe.quantity_required),
+      quantityRequired: recipeQuantityText(recipe.quantity_required),
     }));
-  }, [recipeGroups, selectedRecipeMenuItemId]);
+  }, [recipeGroups, recipeQuantityText, selectedRecipeMenuItemId]);
 
   // True when the live draft diverges from the saved recipe — i.e. switching
   // menu items now would silently discard unsaved ingredient rows.
@@ -1000,6 +1008,10 @@ export default function InventoryManager({
     setItemModalOpen(true);
   }, []);
 
+  useBackToClose(adjustOpen, () => setAdjustOpen(false));
+  useBackToClose(detailItem !== null, () => setDetailItem(null));
+  useBackToClose(pendingDelete !== null, () => setPendingDelete(null));
+
   const closeItemModal = useCallback(() => {
     setItemModalOpen(false);
     // Clearing the initial snapshot is deferred so the modal's close
@@ -1267,7 +1279,7 @@ export default function InventoryManager({
                   {t("valuation.currencyUnavailable")}
                 </div>
               )}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-3">
                 <PremiumPanel
                   tone="accent"
                   className="px-4 py-3"
@@ -1276,7 +1288,7 @@ export default function InventoryManager({
                   <p className="text-sm text-emerald-700">
                     {t("valuation.stockValue")}
                   </p>
-                  <p className="mt-1 text-2xl font-semibold tabular-nums text-emerald-900">
+                  <p className="mt-1 break-words text-2xl font-semibold tabular-nums text-emerald-900">
                     {fmtCurrency(stockValueDisplay)}
                   </p>
                 </PremiumPanel>
@@ -2510,6 +2522,7 @@ export default function InventoryManager({
       <QuickAdjustDrawer
         isOpen={adjustOpen}
         item={adjustItem}
+        currency={currencyCode}
         businessId={businessId}
         onClose={() => setAdjustOpen(false)}
         onSaved={async ({ item }) => {

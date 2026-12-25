@@ -212,7 +212,7 @@ func TestAdjustBillItem_VoidOnlyLineCancelsOrder(t *testing.T) {
 	require.NoError(t, db.First(&reloaded, order.ID).Error)
 	assert.Equal(t, OrderStatusOrderCancelled, reloaded.Status)
 	assert.Equal(t, "staff@example.com", reloaded.CancelledBy)
-	assert.Equal(t, "guest cancelled the only plate", reloaded.CancelReason)
+	assert.Empty(t, reloaded.CancelReason, "guests read this field; the void reason is for staff")
 	assert.NotNil(t, reloaded.CancelledAt)
 	assert.Empty(t, orderItemLines(t, order.ID))
 
@@ -221,6 +221,7 @@ func TestAdjustBillItem_VoidOnlyLineCancelsOrder(t *testing.T) {
 	require.Len(t, history, 1)
 	assert.Equal(t, float64(order.ID), history[0].Details["order_id"])
 	assert.Equal(t, true, history[0].Details["order_cancelled"])
+	assert.Equal(t, "guest cancelled the only plate", history[0].Reason)
 }
 
 func TestRestoreCancelledOrderInventoryTx_AfterLineVoidRestoresOnlyRemainder(t *testing.T) {

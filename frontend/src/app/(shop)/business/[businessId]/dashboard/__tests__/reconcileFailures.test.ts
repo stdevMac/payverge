@@ -6,6 +6,8 @@ import {
   nextReconcileFailureCount,
   RECONCILE_LEG_OK,
   reconcileLegAccess,
+  isOutdatedFailure,
+  reconcileIntervalMs,
   shouldShowStaleBanner,
   skippedReconcileLeg,
   STALE_BANNER_THRESHOLD,
@@ -434,5 +436,19 @@ describe("dashboard live-reconcile legs a staff role cannot read", () => {
     });
     expect(allOk).toBe(false);
     expect(isReconcileClean({ billsOk: true, ordersOk: true })).toBe(true);
+  });
+});
+
+describe("after the connection is back", () => {
+  it("looks again soon while the last read failed, and only then", () => {
+    expect(reconcileIntervalMs(2, true)).toBe(15_000);
+    expect(reconcileIntervalMs(2, false)).toBe(60_000);
+    expect(reconcileIntervalMs(0, true)).toBe(60_000);
+  });
+
+  it("ignores a read that hung since before the last good one", () => {
+    expect(isOutdatedFailure(1_000, 5_000)).toBe(true);
+    expect(isOutdatedFailure(6_000, 5_000)).toBe(false);
+    expect(isOutdatedFailure(1_000, 0)).toBe(false);
   });
 });

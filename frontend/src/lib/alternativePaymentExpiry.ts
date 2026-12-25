@@ -1,3 +1,5 @@
+import { DATE_TIME_SHORT, formatBusinessDateTime } from "@/utils/businessTime";
+
 export const ALTERNATIVE_PAYMENT_REQUEST_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 export function alternativePaymentRequestIsExpired(
@@ -35,12 +37,11 @@ export function formatAlternativePaymentRequestAge(
 export function formatAlternativePaymentRequestedAt(
   timestamp: number,
   locale: string,
+  /** The venue's zone, so the time agrees with the bill's timeline. */
+  timeZone: string | null,
 ): string {
   if (!Number.isFinite(timestamp) || timestamp <= 0) {
     return "";
   }
-  return new Intl.DateTimeFormat(locale, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(timestamp));
+  return formatBusinessDateTime(timestamp, locale, timeZone, DATE_TIME_SHORT);
 }

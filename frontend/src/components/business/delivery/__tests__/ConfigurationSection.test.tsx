@@ -91,6 +91,45 @@ describe("ConfigurationSection", () => {
     expect(onChange).toHaveBeenCalledWith("free_delivery_minimum", 5);
   });
 
+  it.each([
+    ["delivery-base-fee", "flat_delivery_fee"],
+    ["delivery-free-above", "free_delivery_minimum"],
+    ["delivery-minimum-order", "minimum_order_amount"],
+  ] as const)("reports %s while typing, and formats it only on leaving", (id, key) => {
+    let current: number = -1;
+    const Form = () => {
+      const [settings, setSettings] = React.useState({ ...baseSettings, [key]: asDollars(40) });
+      current = settings[key];
+      return (
+        <ConfigurationSection
+          settings={settings}
+          onChange={(k, v) => setSettings((s) => ({ ...s, [k]: v }))}
+          tString={t}
+        />
+      );
+    };
+    render(<Form />);
+    const field = screen.getByTestId(id);
+    const type = (value: string, amount: number) => {
+      fireEvent.change(field, { target: { value } });
+      expect(field).toHaveValue(value);
+      expect(current).toBe(amount);
+    };
+    // Emptied: the amount from before, never the half-deleted "4".
+    type("4", 4);
+    type("", 40);
+    type("1", 1);
+    type("12.", 12);
+    type("12.0", 12);
+    type("12.05", 12.05);
+    type("0", 0);
+    type("12.50", 12.5);
+    fireEvent.blur(field);
+    expect(field).toHaveValue("12.5");
+    expect(current).toBe(12.5);
+    type("", 12.5);
+  });
+
   it("renders payment mode radio group with both options", () => {
     render(
       <ConfigurationSection

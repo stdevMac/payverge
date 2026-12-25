@@ -3,6 +3,12 @@ import { asDollars } from "@/types/money";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { usesThreeDecimals } from "@/lib/currencyUnits";
 
+// ".75" and "$.75" are 0.75, but the dot in "Rs.75" and "S/.75" ends the sign.
+const PRINTED_NUMBER =
+  /(?:(?:^|[^\p{L}\p{N}/.,])[.,](?=\d))?\d[\d.,' \u00a0\u202f\u2019]*/gu;
+const PER_WEIGHT =
+  /(?:\/|\b(?:per|por|al|the|el)\s)\s*(?:kg|kilo|lbs?|libra|pound|oz|onza|ounce|gr?|litro|liter|litre|l)(?!\p{L})/iu;
+
 /**
  * Reads a price as printed on a menu: "$12.000", "R$ 45", "120 kr", "12,-".
  * A menu that prints "1,200" or "12.000" means thousands, except in currencies
@@ -13,10 +19,16 @@ export function parseExtractedPrice(
   text: string,
   currency: string,
 ): number | null {
-  const numbers = String(text ?? "").match(/\d[\d.,' \u00a0\u202f\u2019]*/g);
+  const numbers = String(text ?? "").match(PRINTED_NUMBER);
   if (!numbers) return 0;
-  if (numbers.length > 1) return null;
-  const amount = numbers[0].replace(/\D+$/, "");
+  // "75¢" is not 75, and "¢75" may mean colones. "35 €/kg" is not the price of
+  // one plate.
+  if (numbers.length > 1 || text.includes("¢") || PER_WEIGHT.test(text)) {
+    return null;
+  }
+  const amount = numbers[0].replace(/^[^\d.,]+|\D+$/g, "");
+  // ".500" is only half a dinar where prices have three decimals.
+  if (/^[.,]\d{3}/.test(amount) && !usesThreeDecimals(currency)) return null;
   const parsed = tryParseLocaleDecimal(amount, { currency });
   if (parsed !== null) return parsed;
   return /^[1-9]\d{0,2}[.,]\d{3}$/.test(amount) && !usesThreeDecimals(currency)
@@ -70,7 +82,7 @@ export function mapExtractedMenu(
   }));
 }
 
-/** The printed text of each price that could not be read, by item id. */
+/** The printed text of each price that could not be read, by dish or add-on id. */
 export function unreadPriceTexts(
   extractedMenu: ExtractedMenu,
   categories: MenuCategory[],
@@ -83,6 +95,12 @@ export function unreadPriceTexts(
       if (id && parseExtractedPrice(item.price, currency) === null) {
         texts[id] = item.price;
       }
+      item.add_ons?.forEach((addon, a) => {
+        const addonId = categories[c].items[i].options?.[a]?.id;
+        if (addonId && parseExtractedPriceChange(addon.price, currency) === null) {
+          texts[addonId] = addon.price;
+        }
+      });
     }),
   );
   return texts;

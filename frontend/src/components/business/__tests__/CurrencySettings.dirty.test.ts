@@ -54,7 +54,7 @@ describe("CurrencySettings load-time dirty state (F16)", () => {
     expect(source).toMatch(/const handleSaveLanguage = useCallback\(async \(\) =>/);
     expect(source).toMatch(/const handleSaveVenue = useCallback\(async \(\) =>/);
     expect(source).toMatch(
-      /\[\s*handleSaveCurrency,\s*handleSaveLanguage,\s*handleSaveVenue,\s*hasCurrencyChanges,\s*hasLanguageChanges,\s*hasVenueChanges,\s*\]/,
+      /\[\s*handleSaveCurrency,\s*handleSaveLanguage,\s*handleSaveVenue,\s*hasCurrencyChanges,\s*hasLanguageChanges,\s*hasVenueChanges,[^\]]*\]/,
     );
     expect(source).not.toMatch(/react-hooks\/exhaustive-deps/);
   });

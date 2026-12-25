@@ -22,14 +22,14 @@ interface MenuListProps {
     onAddItemOpen: (catIdx: number) => void;
     handleEditCategory: (catIdx: number) => void;
     handleDeleteCategory: (catIdx: number) => void;
-    handleEditItem: (catIdx: number, itemIdx: number) => void;
+    handleEditItem: (catIdx: number, itemIdx: number, atPhotos?: boolean) => void;
     handleDeleteItem: (catIdx: number, itemIdx: number) => void;
     handleToggleEightySix?: (catIdx: number, itemIdx: number) => void;
     eightySixBusy?: boolean;
     viewMode: "grid" | "list";
     clearSearch: () => void;
     inventoryStatuses?: Record<string, InventoryMenuItemStatus>;
-    onOpenAIFeature?: (feature: "pdf" | "wizard") => void;
+    onOpenAIFeature?: (feature: "pdf" | "wizard" | "paste") => void;
     // Optimistic-lock version + reload plumbing for the CAS-guarded reorder save.
     menuVersion: number;
     setMenuVersion: (version: number) => void;

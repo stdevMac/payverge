@@ -120,8 +120,8 @@ func TestCatalog_SpanishMenuUsesCanonicalAddItemCTA(t *testing.T) {
 		locale string
 		want   string
 	}{
-		{locale: "es", want: "Pulsa Agregar Elemento"},
-		{locale: "es-AR", want: "Tocá Agregar Elemento"},
+		{locale: "es", want: "Pulsa Agregar plato"},
+		{locale: "es-AR", want: "Tocá Agregar plato"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.locale, func(t *testing.T) {

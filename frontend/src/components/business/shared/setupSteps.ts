@@ -23,20 +23,20 @@ export function buildSetupSteps(
 ): SetupStep[] {
   return [
     {
-      key: "positions",
-      title: t("positionsTitle"),
-      description: t("positionsDescription"),
-      done: state.hasPositions,
-      actionLabel: t("positionsAction"),
-      onAction: actions.addPositions,
-    },
-    {
       key: "invite",
       title: t("inviteTitle"),
       description: t("inviteDescription"),
       done: state.hasTeam,
       actionLabel: t("inviteAction"),
       onAction: actions.invite,
+    },
+    {
+      key: "positions",
+      title: t("positionsTitle"),
+      description: t("positionsDescription"),
+      done: state.hasPositions,
+      actionLabel: t("positionsAction"),
+      onAction: actions.addPositions,
     },
     {
       key: "schedule",

@@ -10,16 +10,23 @@ import {
   TableCell,
   Button,
 } from "@nextui-org/react";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  btnPrimaryNextUI,
+  btnSecondaryNextUI,
+} from "@/components/ui/buttonStyles";
 import {
   Eye,
+  Banknote,
   DollarSign,
   Printer as PrinterIcon,
   CheckCircle2,
 } from "lucide-react";
 import toast from "react-hot-toast";
-import { Bill } from "../../api/bills";
+import { Bill, isActiveBillStatus } from "../../api/bills";
 import { getBillLocationLabel } from "@/lib/tableLabel";
 import { isBillClosable } from "@/lib/billClosable";
+import { billDisplayStatus } from "@/lib/billDisplayStatus";
 import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 import { formatCurrency as formatCurrencyIntl } from "../../api/currency";
 import { StatusChip } from "../ui/StatusChip";
@@ -47,6 +54,8 @@ interface BillsTableProps {
   loading?: boolean;
   onViewBill: (billId: number) => void;
   onCloseBill: (billId: number) => void;
+  /** Opens the bill with the payment form on top. */
+  onRecordPayment?: (billId: number) => void;
   /** Left out when new bills cannot be started here. */
   onCreateBill?: () => void;
   onResetFilters: () => void;
@@ -68,6 +77,7 @@ export const BillsTable = React.memo(function BillsTable({
   loading = false,
   onViewBill,
   onCloseBill,
+  onRecordPayment,
   onCreateBill,
   onResetFilters,
   tString,
@@ -97,12 +107,16 @@ export const BillsTable = React.memo(function BillsTable({
     isActive && !!businessId,
   );
 
-  const { canCloseBill, ...capabilities } = useBillCapabilities();
+  const { canCloseBill, canRecordPayment, ...capabilities } =
+    useBillCapabilities();
   const canCreateBill = capabilities.canCreateBill && Boolean(onCreateBill);
   const { isStaffUser } = useAuth();
   const { permissions: staffPermissions } = useStaffPermissionsContext();
   // Owners always; staff need print:bill (no feature flags).
   const canPrint = !isStaffUser || hasPerm(staffPermissions, "print:bill");
+  const canViewTables = !isStaffUser || hasPerm(staffPermissions, "tables:read");
+  const router = useRouter();
+  const pathname = usePathname();
 
   const renderPendingBadge = (billId: number) =>
     pendingPaymentBillIds.has(billId) ? (
@@ -167,6 +181,18 @@ export const BillsTable = React.memo(function BillsTable({
     // NextUI button labels. Keep View as the primary action; put the rest in
     // the shared ellipsis menu so every label stays fully readable.
     const overflowItems: RowActionItem[] = [];
+    if (
+      onRecordPayment &&
+      canRecordPayment &&
+      isActiveBillStatus(bill.status) &&
+      bill.total_amount > bill.paid_amount
+    ) {
+      overflowItems.push({
+        key: "record-payment",
+        label: tString("recordPayment.actions.record"),
+        icon: <Banknote className="h-4 w-4" />,
+      });
+    }
     if (canCloseBill && isBillClosable(bill)) {
       overflowItems.push({
         key: "close",
@@ -209,6 +235,7 @@ export const BillsTable = React.memo(function BillsTable({
             items={overflowItems}
             placement="bottom-end"
             onAction={(key) => {
+              if (key === "record-payment") onRecordPayment?.(bill.id);
               if (key === "close") onCloseBill(bill.id);
               if (key === "print") void handlePrintBill(bill.id);
             }}
@@ -260,14 +287,28 @@ export const BillsTable = React.memo(function BillsTable({
         }
         action={
           isActive ? (
-            canCreateBill ? (
-            <Button
-              onPress={onCreateBill}
-              radius="full"
-              className="bg-brand px-6 font-medium text-white shadow-[0_18px_34px_rgba(26,107,106,0.22)] hover:bg-brand-dark"
-            >
-              {tString("buttons.createBill")}
-            </Button>
+            canCreateBill || canViewTables ? (
+              <div className="flex flex-wrap justify-center gap-2">
+                {canCreateBill ? (
+                  <Button
+                    onPress={onCreateBill}
+                    radius="full"
+                    className={`min-h-11 px-6 ${btnPrimaryNextUI}`}
+                  >
+                    {tString("buttons.createBill")}
+                  </Button>
+                ) : null}
+                {canViewTables ? (
+                  <Button
+                    onPress={() => router.push(`${pathname}?tab=tables`)}
+                    radius="full"
+                    variant="bordered"
+                    className={`min-h-11 px-6 ${btnSecondaryNextUI}`}
+                  >
+                    {tString("empty.previewTablesAction")}
+                  </Button>
+                ) : null}
+              </div>
             ) : undefined
           ) : (
             <Button
@@ -295,7 +336,10 @@ export const BillsTable = React.memo(function BillsTable({
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="break-words text-sm font-semibold text-ink-900">
+                  <p className="break-words text-base font-semibold text-ink-950">
+                    {getTableLabel(bill)}
+                  </p>
+                  <p className="mt-0.5 text-xs text-ink-600">
                     <OperatorBillNumber
                       id={bill.id}
                       bill_number={bill.bill_number}
@@ -304,15 +348,12 @@ export const BillsTable = React.memo(function BillsTable({
                       copiedLabel={tString("bills.copiedBillNumber")}
                     />
                   </p>
-                  <p className="mt-1 text-xs font-medium text-ink-500">
-                    {getTableLabel(bill)}
-                  </p>
                 </div>
                 <div className="flex flex-col items-end gap-1">
                   <StatusChip
                     kind="bill"
-                    status={bill.status}
-                    labelOverride={tString(`billStatuses.${bill.status}`)}
+                    status={billDisplayStatus(bill)}
+                    labelOverride={tString(`billStatuses.${billDisplayStatus(bill)}`)}
                   />
                   {renderPendingBadge(bill.id)}
                 </div>
@@ -414,8 +455,8 @@ export const BillsTable = React.memo(function BillsTable({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <StatusChip
                       kind="bill"
-                      status={bill.status}
-                      labelOverride={tString(`billStatuses.${bill.status}`)}
+                      status={billDisplayStatus(bill)}
+                      labelOverride={tString(`billStatuses.${billDisplayStatus(bill)}`)}
                     />
                     {renderPendingBadge(bill.id)}
                   </div>

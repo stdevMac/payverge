@@ -2,11 +2,15 @@
   "errors": {
     "selectLanguage": "Por favor seleccioná al menos un idioma",
     "selectDefaultLanguage": "Por favor seleccioná un idioma predeterminado de tus idiomas seleccionados",
-    "saveVenueFailed": "Error al guardar la hora del local"
+    "saveVenueFailed": "Error al guardar la hora del local",
+    "currencyInUseBills": "No se guardó. Primero cobrá o anulá las cuentas abiertas ({count}).",
+    "currencyInUseDrawer": "No se guardó. Primero cerrá la caja.",
+    "currencyInUseBoth": "No se guardó. Primero cobrá o anulá las cuentas abiertas ({count}) y cerrá la caja."
   },
   "currency": {
     "description": "Configurá cómo funcionan las monedas en tu negocio.",
-    "defaultDescription": "La moneda que usás para establecer precios en los elementos de tu menú."
+    "defaultDescription": "La moneda que usás para establecer precios en los elementos de tu menú.",
+    "changeDescription": "Los importes no se convierten. Los precios del menú y las ventas pasadas conservan su número: 10 {from} pasan a ser 10 {to}. Después revisá los precios del menú."
   },
   "language": {
     "description": "Configurá idiomas para tu menú e interfaz de cliente.",

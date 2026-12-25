@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { numberForInput } from "@/lib/amountForInput";
 import { DecimalInput } from "@/components/ui/DecimalInput";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { Button, Input, SelectItem, Textarea } from "@nextui-org/react";
@@ -146,6 +147,10 @@ export default function EntryFormDrawer({
     };
   }, [open, businessId, entryType]);
 
+  // The currency can load while the form is open; that must not empty it.
+  const numberStyle = useRef({ locale, currency });
+  numberStyle.current = { locale, currency };
+
   // Reset / prefill whenever the drawer opens (or initial changes while open).
   useEffect(() => {
     if (!open) return;
@@ -158,7 +163,11 @@ export default function EntryFormDrawer({
       setCategory(initial.category || "");
       setAmount(
         initial.amount != null && initial.amount !== ("" as never)
-          ? String(initial.amount)
+          ? numberForInput(
+              Number(initial.amount),
+              numberStyle.current.locale,
+              numberStyle.current.currency,
+            )
           : "",
       );
       setDescription(initial.description || "");
@@ -341,12 +350,12 @@ export default function EntryFormDrawer({
     value: "text-sm",
   };
 
-  const footer = (
+  const footer = (requestClose: () => void) => (
     <div className="flex w-full flex-wrap items-center justify-end gap-2">
       <button
         type="button"
         className={accountingSecondaryButtonClass}
-        onClick={onClose}
+        onClick={requestClose}
         disabled={isSaving}
       >
         {unsavedTemplate ? t("entryForm.close") : t("entryForm.cancel")}

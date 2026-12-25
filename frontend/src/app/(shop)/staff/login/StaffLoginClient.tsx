@@ -9,6 +9,8 @@ import { useAuth } from "@/providers/HybridAuthProvider";
 import toast from "react-hot-toast";
 import { getSearchParam } from "@/utils/nextRouteParams";
 import { isSafeRedirectUrl } from "@/utils/safeRedirect";
+import { clearAssistantSessions } from "@/utils/assistantSession";
+import { releasePushSubscription } from "@/utils/releasePushSubscription";
 import { openAsNewSession } from "@/utils/staffAuth";
 import {
   useSimpleLocale,
@@ -105,6 +107,10 @@ function StaffLoginPageInner() {
 
     // An unfinished bootstrap may still be loading the previous session.
     if (linkPending && (alreadyAuthed || !isInitialized || isLoading)) {
+      // This device belongs to somebody else now: no more notices for the
+      // previous person, and none of their assistant conversations.
+      await releasePushSubscription();
+      clearAssistantSessions();
       openAsNewSession(destination);
       return;
     }

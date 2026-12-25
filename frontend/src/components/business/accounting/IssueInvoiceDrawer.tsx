@@ -30,6 +30,7 @@ import {
 } from "@/utils/localizedError";
 import { getTranslation } from "@/i18n/getTranslation";
 import DetailDrawer from "../shared/DetailDrawer";
+import { storedText } from "@/lib/storedText";
 import {
   accountingPrimaryButtonClass,
   accountingSecondaryButtonClass,
@@ -789,7 +790,10 @@ function IssuableBillRow({
             {t("issueInvoice.lastAttemptFailed")}{" "}
             {bill.last_error_code === "credentials_expired"
               ? t("invoices.failed.credentialsExpired")
-              : bill.last_error_message || bill.last_error_code}
+              : storedText(
+                  bill.last_error_message || bill.last_error_code || "",
+                  locale,
+                )}
           </p>
         ) : null}
       </div>

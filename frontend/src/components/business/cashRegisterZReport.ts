@@ -1,4 +1,5 @@
 import type { CashRegisterMovement, CashRegisterSession } from "@/api/cashRegister";
+import { saveBlob } from "@/lib/saveBlob";
 
 export type ZReportMoneyFormatter = (value: number | null | undefined) => string;
 
@@ -120,11 +121,8 @@ function escapeHtml(value: string): string {
 }
 
 export function downloadTextFile(filename: string, contents: string) {
-  const blob = new Blob([contents], { type: "text/plain;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
+  saveBlob(
+    new Blob([contents], { type: "text/plain;charset=utf-8" }),
+    filename,
+  );
 }

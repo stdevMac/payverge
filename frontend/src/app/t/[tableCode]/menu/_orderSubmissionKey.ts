@@ -1,3 +1,8 @@
+import {
+  buildCartSignature,
+  type GuestOrderItemPayload,
+} from "./_orderSubmission";
+
 /**
  * The idempotency key of an order that was sent but not confirmed yet, kept in
  * localStorage next to the cart. The cart survives a reload, so the key has to
@@ -14,6 +19,19 @@ export interface OrderSubmission {
   key: string;
 }
 
+/**
+ * Up to 1.2.0 the signature carried prices. A guest whose order was on its way
+ * while the server was upgraded presses again on the new page, and has to send
+ * the old key: another one would be a second order.
+ */
+function withoutPrices(signature: string): string {
+  const { tableCode, items } = JSON.parse(signature) as {
+    tableCode: string;
+    items: GuestOrderItemPayload[];
+  };
+  return buildCartSignature(tableCode, items);
+}
+
 export function readOrderSubmission(
   tableCode: string,
   signature: string,
@@ -23,13 +41,14 @@ export function readOrderSubmission(
     const raw = localStorage.getItem(`${KEY_PREFIX}${tableCode}`);
     if (!raw) return null;
     const stored = JSON.parse(raw) as
-      | (Partial<OrderSubmission> & { timestamp?: unknown })
-      | null;
+      (Partial<OrderSubmission> & { timestamp?: unknown }) | null;
     if (
       !stored ||
       typeof stored.key !== "string" ||
       !stored.key ||
-      stored.signature !== signature ||
+      typeof stored.signature !== "string" ||
+      (stored.signature !== signature &&
+        withoutPrices(stored.signature) !== signature) ||
       typeof stored.timestamp !== "number" ||
       Date.now() - stored.timestamp > maxAgeMs
     ) {

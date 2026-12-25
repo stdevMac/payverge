@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { numberForInput } from "@/lib/amountForInput";
 import {
   Button,
   Modal,
@@ -27,6 +28,7 @@ import { useSharedMenu } from "@/hooks/useSharedMenu";
 import { useSimpleLocale, getTranslation } from "@/i18n/SimpleTranslationProvider";
 import ImageUpload from "./ImageUpload";
 import ConfirmationModal from "./modals/ConfirmationModal";
+import { useChangedSinceOpen, useDiscardGuard } from "./modals/useDiscardGuard";
 import { runWithFeedback } from "@/lib/runWithFeedback";
 import { businessDateKey } from "@/utils/businessTime";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
@@ -239,20 +241,7 @@ export default function OffersManager({ businessId, canWrite = true }: OffersMan
     [businessCurrency, t],
   );
 
-  const { isOpen, onOpen, onOpenChange, onClose } = useDisclosure();
-  // #665: Cancel calls ModalContent's `close`. useDisclosure.onClose alone
-  // leaves NextUI's portaled overlay mounted on live. Keep a ref to the same
-  // close function the footer uses.
-  const dismissOfferModal = useRef(onClose);
-  dismissOfferModal.current = onClose;
-
-  useEffect(() => {
-    if (!isOpen) return;
-    return bindOfferModalEscape(
-      () => dismissOfferModal.current(),
-      () => document.querySelector(`[data-testid="${OFFER_EDIT_MODAL_TEST_ID}"]`),
-    );
-  }, [isOpen]);
+  const { isOpen, onOpen, onClose } = useDisclosure();
   const {
     isOpen: isDeleteOpen,
     onOpen: onDeleteOpen,
@@ -279,6 +268,25 @@ export default function OffersManager({ businessId, canWrite = true }: OffersMan
   });
   // null = paint the committed target label; a string is in-progress typing.
   const [targetDraft, setTargetDraft] = useState<string | null>(null);
+  const { requestClose, prompt: discardPrompt } = useDiscardGuard({
+    isOpen,
+    isDirty: useChangedSinceOpen(isOpen, [formData, targetDraft]),
+    isSaving: saving,
+    onClose,
+  });
+  // #665: Cancel calls ModalContent's `close`. useDisclosure.onClose alone
+  // leaves NextUI's portaled overlay mounted on live. Keep a ref to the same
+  // close function the footer uses.
+  const dismissOfferModal = useRef(requestClose);
+  dismissOfferModal.current = requestClose;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    return bindOfferModalEscape(
+      () => dismissOfferModal.current(),
+      () => document.querySelector(`[data-testid="${OFFER_EDIT_MODAL_TEST_ID}"]`),
+    );
+  }, [isOpen]);
 
   const fetchData = useCallback(async () => {
     const loaded = await runWithFeedback(
@@ -536,7 +544,9 @@ export default function OffersManager({ businessId, canWrite = true }: OffersMan
       image: offer.image || "",
       code: offer.code || "",
       discount_type: offer.discount_type || "percentage",
-      discount_value: offer.discount_value ? String(offer.discount_value) : "",
+      discount_value: offer.discount_value
+        ? numberForInput(offer.discount_value, locale, businessCurrency)
+        : "",
       // #835: is_active on a read is the effective answer; the modal edits
       // the operator switch, so seed it from the stored column.
       is_active: offerManualActive(offer),
@@ -908,8 +918,9 @@ export default function OffersManager({ businessId, canWrite = true }: OffersMan
 
       <Modal
         isOpen={isOpen}
-        onOpenChange={onOpenChange}
-        onClose={onClose}
+        onOpenChange={(open) => {
+          if (!open) requestClose();
+        }}
         size="3xl"
         scrollBehavior="inside"
         isDismissable
@@ -1249,6 +1260,7 @@ export default function OffersManager({ businessId, canWrite = true }: OffersMan
           }}
         </ModalContent>
       </Modal>
+      {discardPrompt}
       <ConfirmationModal
         isOpen={isDeleteOpen}
         onOpenChange={onDeleteOpenChange}

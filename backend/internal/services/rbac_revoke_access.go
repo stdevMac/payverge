@@ -9,6 +9,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/session"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // staffSessionProviders are the session.Provider values used when minting staff
@@ -124,7 +125,9 @@ func (s *RBACService) applyAuthzMutation(
 	var businessID uint
 	err := s.db.GetGorm().Transaction(func(tx *gorm.DB) error {
 		var staff database.Staff
-		if err := tx.First(&staff, staffID).Error; err != nil {
+		// Locked: the mutation saves the whole row, so two changes at once would
+		// undo each other, and a role edit could reactivate removed staff.
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&staff, staffID).Error; err != nil {
 			return fmt.Errorf("staff member not found: %w", err)
 		}
 		businessID = staff.BusinessID

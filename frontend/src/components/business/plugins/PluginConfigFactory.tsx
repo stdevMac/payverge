@@ -1,7 +1,7 @@
 import React, { useCallback } from "react";
 import Image from "next/image";
 import { PLUGIN } from "@/constants/plugins";
-import { pluginAPI } from "@/api/plugins";
+import { pluginAPI, type ConnectAvailability } from "@/api/plugins";
 
 import {
   useSimpleLocale,
@@ -106,6 +106,8 @@ interface PluginConfigFactoryProps {
   onDisconnected?: () => void;
   businessId?: string;
   businessProfile?: any;
+  /** Which one-click connect flows this server offers; undefined = unknown. */
+  connectAvailable?: ConnectAvailability;
 }
 
 export default function PluginConfigFactory({
@@ -117,6 +119,7 @@ export default function PluginConfigFactory({
   onDisconnected,
   businessId,
   businessProfile,
+  connectAvailable,
 }: PluginConfigFactoryProps) {
   const { isOff } = useInstance();
   // Integrations this install has not configured: explain, do not offer setup.
@@ -173,6 +176,7 @@ export default function PluginConfigFactory({
           onCancel={onCancel}
           onDisconnected={onDisconnected}
           businessId={businessId}
+          connectAvailable={connectAvailable?.stripe}
         />
       );
 
@@ -186,6 +190,8 @@ export default function PluginConfigFactory({
           onCancel={onCancel}
           onDisconnected={onDisconnected}
           businessId={businessId}
+          businessCountry={businessProfile?.address?.country}
+          connectAvailable={connectAvailable?.mercadopago}
         />
       );
 

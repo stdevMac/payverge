@@ -121,6 +121,7 @@ func (h *PaymentHandler) VoidBill(c *gin.Context) {
 	// Announce the state change so operator dashboards drop the bill from
 	// open/paid views immediately instead of waiting for the next poll.
 	publishBillUpdatedSSE(updated)
+	publishGuestSplitStateForBill(updated)
 
 	c.JSON(http.StatusOK, gin.H{
 		"bill": updated,
@@ -210,6 +211,7 @@ func (h *PaymentHandler) RefundBillPayment(c *gin.Context) {
 
 		// Announce the ledger reversal so dashboards refresh the bill.
 		publishBillUpdatedSSE(updatedBill)
+		publishGuestSplitStateForBill(updatedBill)
 
 		c.JSON(http.StatusOK, gin.H{
 			"bill":                updatedBill,
@@ -265,6 +267,7 @@ func (h *PaymentHandler) RefundBillPayment(c *gin.Context) {
 
 	// Announce the ledger reversal so dashboards refresh the bill.
 	publishBillUpdatedSSE(updatedBill)
+	publishGuestSplitStateForBill(updatedBill)
 	refundedPayment.Currency = updatedBill.Currency
 
 	c.JSON(http.StatusOK, gin.H{

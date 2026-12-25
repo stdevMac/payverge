@@ -66,6 +66,34 @@ describe("PublicMenuDisplay item card keyboard access (F21)", () => {
     expect(details.closest("article")).not.toHaveAttribute("role", "button");
   });
 
+  it("keeps the choices near the top of the dish window", async () => {
+    const show = (images: string[]) => {
+      const [category] = baseProps.categories;
+      const props = {
+        ...baseProps,
+        categories: [
+          { ...category, items: [{ ...category.items[0], images }] },
+        ],
+      };
+      const view = render(<PublicMenuDisplay {...(props as any)} />);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Open Grilled Steak" }),
+      );
+      return view;
+    };
+    // No photo, no empty picture in its place.
+    const { unmount } = show([]);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.querySelector(".bg-gray-100.rounded-xl")).toBeNull();
+    unmount();
+    show(["/steak.jpg"]);
+    const photo = (await screen.findByRole("dialog")).querySelector(
+      ".bg-gray-100.rounded-xl",
+    );
+    expect(photo).toHaveClass("h-56", "md:aspect-square");
+    expect(photo).not.toHaveClass("aspect-square");
+  });
+
   it("leaves the price and description outside the control's label", () => {
     render(<PublicMenuDisplay {...(baseProps as any)} />);
     const details = screen.getByRole("button", { name: "Open Grilled Steak" });

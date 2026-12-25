@@ -1,21 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import Image from "next/image";
-import {
-  Button,
-  Chip,
-  Input,
-  Link,
-  SelectItem,
-  Accordion,
-  AccordionItem,
-  Modal,
-  ModalBody,
-  ModalContent,
-  ModalFooter,
-  ModalHeader,
-} from "@nextui-org/react";
-import { CircleCheck, CircleAlert, Shield, ExternalLink, Settings } from "lucide-react";
-import toast from "react-hot-toast";
+import { Input, Link, SelectItem } from "@nextui-org/react";
+import { CircleCheck, CircleAlert, Shield } from "lucide-react";
 import {
   useSimpleLocale,
   getTranslation,
@@ -28,6 +14,26 @@ import {
   isMaskedSecret,
   isSecretSatisfied,
 } from "./configFields";
+import {
+  ProviderForm,
+  ProviderFormFooter,
+  WebhookAddress,
+  formBlockers,
+} from "./ProviderSetup";
+
+const PAYPAL_APPS_PAGE = "https://developer.paypal.com/dashboard/applications";
+
+/** Spelled as in PayPal's own event picker, which is in English. */
+const PAYPAL_WEBHOOK_EVENTS = [
+  "Checkout order",
+  "Payment capture",
+  "Customer dispute created",
+] as const;
+
+const CLIENT_ID_ID = "paypal-client-id";
+const CLIENT_SECRET_ID = "paypal-client-secret";
+const WEBHOOK_ID_ID = "paypal-webhook-id";
+const BRAND_NAME_ID = "paypal-brand-name";
 
 interface Plugin {
   id: number;
@@ -109,7 +115,6 @@ export default function PayPalConfig({
   );
 
   const [isConnected, setIsConnected] = useState(false);
-  const [isSetupGuideOpen, setIsSetupGuideOpen] = useState(false);
   const [formData, setFormData] = useState(() => {
     const initial = buildPayPalInitialConfig(config);
     return {
@@ -182,48 +187,32 @@ export default function PayPalConfig({
     onConfigChange(newFormData);
   };
 
-  const handleConnectPayPal = () => {
-    setIsSetupGuideOpen(true);
-  };
-
-  const handleOpenDeveloperDashboard = () => {
-    window.open(
-      "https://developer.paypal.com/developer/applications/create",
-      "paypal-setup",
-      "width=1200,height=800,scrollbars=yes,resizable=yes,noopener,noreferrer",
-    );
-    toast.success(t("setupGuideToast"));
-    setIsSetupGuideOpen(false);
-  };
-
-  // Honest local format check. This does NOT contact PayPal — a real credential
-  // probe runs server-side on save (Initialize fetches an OAuth token), and the
-  // enabled plugin can be verified via the /plugins/:id/test endpoint. Labeling
-  // this "Test Connection" implied a live check it never performed, so it is
-  // surfaced as "Check format" with copy that says save verifies the keys.
-  const handleCheckFormat = () => {
-    if (!formData.client_id || !formData.client_secret) {
-      toast.error(t("credentialsRequiredError"));
-      return;
-    }
-
-    if (
-      credentialsValid.clientId &&
-      (isMaskedSecret(formData.client_secret) ||
-        isClientSecretValid(formData.client_secret))
-    ) {
-      toast.success(t("formatLooksValid"));
-    } else {
-      toast.error(t("formatInvalid"));
-    }
-  };
+  const blockers = formBlockers([
+    {
+      id: CLIENT_ID_ID,
+      label: t("clientId"),
+      value: formData.client_id,
+      ok: credentialsValid.clientId,
+    },
+    {
+      id: CLIENT_SECRET_ID,
+      label: t("clientSecret"),
+      value: formData.client_secret,
+      ok: credentialsValid.clientSecret,
+    },
+    {
+      id: WEBHOOK_ID_ID,
+      label: t("webhookId"),
+      value: formData.webhook_id,
+      ok: webhookIdValid,
+    },
+  ]);
 
   return (
-    <>
-      <div className="space-y-6">
+    <ProviderForm>
       {/* Header */}
       <div className="flex items-center gap-3">
-        <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-warm-200 bg-white shadow-sm">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-warm-200 bg-white shadow-sm">
           <Image
             src={
               resolvePluginImageSrc(plugin) ?? "/images/plugins/paypal-logo.png"
@@ -282,51 +271,7 @@ export default function PayPalConfig({
               </div>
             </div>
           ) : (
-            <div className="space-y-3">
-              <p className={paypalCopyClass}>
-                {t("connectAccountMessage")}
-              </p>
-              <div className="flex gap-3">
-                <Button
-                  color="primary"
-                  variant="flat"
-                  size="sm"
-                  onPress={handleCheckFormat}
-                >
-                  {t("checkFormat")}
-                </Button>
-                <Button
-                  color="primary"
-                  variant="flat"
-                  size="sm"
-                  onPress={handleConnectPayPal}
-                >
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="currentColor"
-                  >
-                    <path d="M7.076 21.337H2.47a.641.641 0 0 1-.633-.74L4.944.901C5.026.382 5.474 0 5.998 0h7.46c2.57 0 4.578.543 5.69 1.81 1.01 1.15 1.304 2.42 1.012 4.287-.023.143-.047.288-.077.437-.983 5.05-4.349 6.797-8.647 6.797h-2.19c-.524 0-.968.382-1.05.9l-1.12 7.106zm14.146-14.42a3.35 3.35 0 0 0-.607-.541c-.013.076-.026.175-.041.26-.983 5.05-4.349 6.797-8.647 6.797h-2.19c-.524 0-.968.382-1.05.9L7.076 21.337H2.47a.641.641 0 0 1-.633-.74L4.944.901C5.026.382 5.474 0 5.998 0h7.46c2.57 0 4.578.543 5.69 1.81.394.45.67.99.837 1.607.013.05.024.101.037.15z" />
-                  </svg>
-                  {t("connectWithPayPal")}
-                </Button>
-                <Button
-                  variant="bordered"
-                  onPress={() =>
-                    window.open(
-                      "https://developer.paypal.com/developer/applications/create",
-                      "_blank",
-                      "noopener,noreferrer",
-                    )
-                  }
-                  endContent={<ExternalLink size={16} />}
-                >
-                  {t("manualSetup")}
-                </Button>
-              </div>
-              <p className="text-xs text-ink-600">{t("setupInstructions")}</p>
-            </div>
+            <p className={paypalCopyClass}>{t("connectAccountMessage")}</p>
           )}
         </div>
       </div>
@@ -336,7 +281,9 @@ export default function PayPalConfig({
         <h4 className={`${paypalSectionTitleClass} mb-4`}>
           {t("apiConfiguration")}
         </h4>
-        <div className="space-y-4">
+        {/* flex + gap, not space-y: space-y overrides the top margin NextUI gives
+            a field with an outside label, and the label lands on the line above. */}
+        <div className="flex flex-col gap-4">
           <LabelledSelect
             label={t("environment")}
             description={t("environmentDescription")}
@@ -363,9 +310,29 @@ export default function PayPalConfig({
           <div className="border-t border-warm-200/80" />
 
           {/* API Credentials */}
-          <div className="space-y-4">
-            <h5 className="text-sm font-semibold text-ink-950">{t("apiCredentials")}</h5>
+          <div className="flex flex-col gap-4">
+            <div className={paypalHelpBoxClass}>
+              <p className="mb-1 font-medium">{t("credentialsHelpTitle")}</p>
+              <ol className="list-inside list-decimal space-y-1">
+                <li>
+                  {t("credentialsHelpGoTo")}{" "}
+                  <Link
+                    href={PAYPAL_APPS_PAGE}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    size="sm"
+                    underline="always"
+                  >
+                    PayPal Developer
+                  </Link>
+                </li>
+                <li>{t("credentialsHelpCreateApp")}</li>
+                <li>{t("credentialsHelpCopyKeys")}</li>
+              </ol>
+            </div>
             <Input
+              id={CLIENT_ID_ID}
+              autoComplete="off"
               label={
                 <>
                   {t("clientId")} <span className="text-rose-500">*</span>
@@ -394,6 +361,8 @@ export default function PayPalConfig({
             />
 
             <Input
+              id={CLIENT_SECRET_ID}
+              autoComplete="off"
               type="password"
               label={
                 <>
@@ -426,66 +395,21 @@ export default function PayPalConfig({
               }
             />
 
-            <div className="space-y-3">
-              <div className={paypalHelpBoxClass}>
-                <p className="font-medium mb-1">
-                  {t("credentialsHelpTitle")}
-                </p>
-                <ol className="list-decimal list-inside space-y-1">
-                  <li>
-                    {t("credentialsHelpGoTo")}{" "}
-                    <Link
-                      href="https://developer.paypal.com"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      size="sm"
-                    >
-                      PayPal Developer
-                    </Link>
-                  </li>
-                  <li>{t("credentialsHelpLogin")}</li>
-                  <li>{t("credentialsHelpCreateApp")}</li>
-                  <li>
-                    {t("credentialsHelpCopyKeys")}
-                  </li>
-                  <li>{t("credentialsHelpSandbox")}</li>
-                </ol>
-              </div>
+            <WebhookAddress
+              provider="paypal"
+              hint={t("webhookInfo")}
+              events={PAYPAL_WEBHOOK_EVENTS}
+              testId="paypal-webhook-url"
+            />
 
-              {credentialsValid.clientId && credentialsValid.clientSecret && (
-                <button
-                  onClick={handleCheckFormat}
-                  className="bg-brand text-white px-4 py-2 rounded-lg font-medium hover:bg-brand-dark transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-dark focus-visible:ring-offset-2"
-                >
-                  {t("checkFormat")}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Advanced Configuration - Collapsible */}
-      <Accordion variant="bordered">
-        <AccordionItem
-          key="advanced-settings"
-          aria-label={t("advancedSettings") || "Advanced Settings"}
-          title={
-            <div className="flex items-center gap-2">
-              <Settings size={16} className="text-brand" />
-              <span>{t("advancedSettings")}</span>
-              <Chip size="sm" variant="flat" color="danger">
-                {t("required")}
-              </Chip>
-            </div>
-          }
-        >
-          <div className="space-y-4 pb-4">
             <div>
-              <label className={paypalLabelClass}>
-                {t("webhookId")}
+              <label htmlFor={WEBHOOK_ID_ID} className={paypalLabelClass}>
+                {t("webhookId")} <span className="text-rose-500">*</span>
               </label>
               <input
+                id={WEBHOOK_ID_ID}
+                autoComplete="off"
+                aria-invalid={Boolean(formData.webhook_id) && !webhookIdValid}
                 type="text"
                 placeholder={t("webhookIdPlaceholder")}
                 value={formData.webhook_id}
@@ -506,10 +430,14 @@ export default function PayPalConfig({
             </div>
 
             <div>
-              <label className={paypalLabelClass}>
-                {t("brandName")}
+              <label htmlFor={BRAND_NAME_ID} className={paypalLabelClass}>
+                {t("brandName")}{" "}
+                <span className="text-xs text-ink-500">
+                  ({tCommon("common.optional")})
+                </span>
               </label>
               <input
+                id={BRAND_NAME_ID}
                 type="text"
                 maxLength={127}
                 placeholder={t("brandNamePlaceholder")}
@@ -519,79 +447,19 @@ export default function PayPalConfig({
                 }
                 className={`${paypalInputBaseClass} ${paypalInputDefaultClass}`}
               />
-            </div>
-
-            <div className="rounded-2xl border border-brand/15 bg-brand/5 p-3 text-xs text-ink-700">
-              <p className="font-medium mb-1">{t("advancedFeaturesInfo")}</p>
-              <ul className="list-disc list-inside space-y-1">
-                <li>{t("webhookInfo")}</li>
-                <li>{t("brandNameInfo")}</li>
-              </ul>
+              <p className="mt-1 text-xs text-ink-600">{t("brandNameInfo")}</p>
             </div>
           </div>
-        </AccordionItem>
-      </Accordion>
-
-      <div className="border-t border-warm-200/80" />
-
-        {/* Actions */}
-        <div className="flex gap-3 justify-end">
-          <button
-            onClick={onCancel}
-            className="rounded-xl px-4 py-2 text-sm font-medium text-ink-600 transition hover:bg-brand/5 hover:text-brand-700"
-          >
-            {tCommon("cancel")}
-          </button>
-          <button
-            onClick={onSave}
-            disabled={
-              !credentialsValid.clientId ||
-              !credentialsValid.clientSecret ||
-              !webhookIdValid
-            }
-            className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {tCommon("save")}
-          </button>
         </div>
       </div>
 
-      <Modal
-        isOpen={isSetupGuideOpen}
-        onClose={() => setIsSetupGuideOpen(false)}
-      >
-        <ModalContent>
-          <ModalHeader className="flex flex-col gap-1">
-            {t("setupGuideTitle")}
-          </ModalHeader>
-          <ModalBody>
-            <p className={paypalCopyClass}>
-              {t("setupGuideDescription")}
-            </p>
-            <ol className="list-inside list-decimal space-y-2 text-sm text-ink-700">
-              <li>{t("setupGuideStep1")}</li>
-              <li>{t("setupGuideStep2")}</li>
-              <li>{t("setupGuideStep3")}</li>
-              <li>{t("setupGuideStep4")}</li>
-              <li>{t("setupGuideStep5")}</li>
-            </ol>
-            <div className="rounded-lg border border-brand/10 bg-brand/10 px-3 py-2 text-sm text-brand-dark">
-              {t("environmentStatus")}: {environment === "sandbox" ? t("sandboxLabel") : t("liveLabel")}
-            </div>
-          </ModalBody>
-          <ModalFooter>
-            <Button
-              variant="light"
-              onPress={() => setIsSetupGuideOpen(false)}
-            >
-              {tCommon("close")}
-            </Button>
-            <Button color="primary" onPress={handleOpenDeveloperDashboard}>
-              {t("openPayPalDashboard")}
-            </Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
-    </>
+      <div className="border-t border-warm-200/80" />
+
+      <ProviderFormFooter
+        blockers={blockers}
+        onSave={onSave}
+        onCancel={onCancel}
+      />
+    </ProviderForm>
   );
 }

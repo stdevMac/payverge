@@ -101,6 +101,8 @@ export interface UseAiWaiterTransportResult {
     content: string,
     status?: AssistantResponse["status"],
   ) => void;
+  /** Answer a question on the device, without asking the server. */
+  appendLocalTurn: (question: string, answer: string) => void;
   resetConversation: () => void;
 }
 
@@ -927,6 +929,24 @@ export function useAiWaiterTransport({
     [updateMessages],
   );
 
+  const appendLocalTurn = useCallback(
+    (question: string, answer: string) => {
+      updateMessages((previous) => [
+        ...previous,
+        {
+          role: "user",
+          content: question,
+          createdAt: Math.floor(Date.now() / 1000),
+          clientNonce: `local-${Date.now()}`,
+          delivery: "client",
+          transient: true,
+        },
+      ]);
+      appendAssistantText(answer);
+    },
+    [appendAssistantText, updateMessages],
+  );
+
   const resetConversation = useCallback(() => {
     generationRef.current += 1;
     historyInFlightRef.current = null;
@@ -968,6 +988,7 @@ export function useAiWaiterTransport({
     retryFailedMessage,
     replaceMessages,
     appendAssistantText,
+    appendLocalTurn,
     resetConversation,
   };
 }

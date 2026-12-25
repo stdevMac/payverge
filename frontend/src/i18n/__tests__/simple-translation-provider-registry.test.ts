@@ -13,11 +13,13 @@ describe("registry-backed simple translation provider", () => {
 
   test("substitutes single-brace {var} placeholders in operator copy", () => {
     const result = getTranslation(
-      "businessRegister.messages.stepProgress",
+      "businessRegister.businessInfo.localeHint",
       "en",
-      { current: 1, total: 2 },
+      { currency: "USD", city: "Lima" },
     ) as string;
-    expect(result).toBe("Step 1 of 2");
+    expect(result).toBe(
+      "Prices in USD, Lima time. Change it any time in Settings.",
+    );
   });
 
   test("still substitutes double-brace {{var}} placeholders", () => {

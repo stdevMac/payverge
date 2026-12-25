@@ -35,6 +35,8 @@ interface BusinessDeliveryTabProps {
   timezone?: string;
   /** Closed Mode: when false, card must not claim delivery is available. */
   isBusinessOpen?: boolean;
+  /** The venue's special dates: one marked closed also closes delivery. */
+  operatingExceptions?: { exception_date: string; is_closed: boolean }[];
   /** Saved guest delivery context — prefills the editor and labels a live quote. */
   fulfillmentContext?: GuestDeliveryEditorContext;
   /** Increment to open the address editor in one action from Edit. */
@@ -58,6 +60,7 @@ export default function BusinessDeliveryTab({
   defaultCountry = "",
   timezone,
   isBusinessOpen,
+  operatingExceptions,
   fulfillmentContext = null,
   openAddressEditorToken = 0,
   t,
@@ -109,6 +112,7 @@ export default function BusinessDeliveryTab({
               defaultCountry={defaultCountry}
               timezone={timezone}
               isBusinessOpen={isBusinessOpen}
+              operatingExceptions={operatingExceptions}
               fulfillmentContext={fulfillmentContext}
               openAddressEditorToken={openAddressEditorToken}
             />

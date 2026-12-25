@@ -22,6 +22,11 @@ jest.mock("@/providers/HybridAuthProvider", () => ({
   useAuth: () => ({ refreshSession: mockRefreshSession }),
 }));
 
+const mockGetMyBusinesses = jest.fn();
+jest.mock("@/api/business", () => ({
+  getMyBusinesses: () => mockGetMyBusinesses(),
+}));
+
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   useSimpleLocale: () => ({ locale: "en" }),
   getTranslation: (key: string) => key,
@@ -55,5 +60,27 @@ describe("VerifyEmailClient — provider refresh on verify success", () => {
       expect(screen.getByText("verifyEmail.headings.error")).toBeInTheDocument(),
     );
     expect(mockRefreshSession).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no venue", [], "verifyEmail.actions.setUpRestaurant", "/business/register"],
+    [
+      "only the demo venue",
+      [{ id: 1, is_demo: true }],
+      "verifyEmail.actions.setUpRestaurant",
+      "/business/register",
+    ],
+    [
+      "a venue",
+      [{ id: 2 }],
+      "verifyEmail.actions.continueToDashboard",
+      "/dashboard",
+    ],
+  ])("sends a signed-in account with %s to its next step", async (_, venues, name, href) => {
+    mockVerifyEmail.mockResolvedValue({ message: "ok" });
+    mockRefreshSession.mockResolvedValueOnce(true);
+    mockGetMyBusinesses.mockResolvedValue(venues);
+    render(<VerifyEmailClient />);
+    expect(await screen.findByRole("link", { name })).toHaveAttribute("href", href);
   });
 });

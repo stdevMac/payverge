@@ -16,6 +16,7 @@ import {
 } from "@/i18n/SimpleTranslationProvider";
 import { buildReservationTogglePayload } from "@/utils/partnerFallbackToggles";
 import ActivationPanel from "./shared/ActivationPanel";
+import { useInstance } from "@/hooks/useInstance";
 import { btnPrimaryNextUI } from "@/components/ui/buttonStyles";
 
 interface ReservationToggleProps {
@@ -137,6 +138,7 @@ export default function ReservationToggle({
   onStatusResolved,
 }: ReservationToggleProps) {
   const { locale } = useSimpleLocale();
+  const emailOff = useInstance().isOff("email");
   const [currentLocale, setCurrentLocale] = useState(locale);
   const [enabled, setEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -323,10 +325,14 @@ export default function ReservationToggle({
             title: t("toggle.features.automation"),
             description: t("toggle.features.automationDesc"),
           },
-          {
-            title: t("toggle.features.notifications"),
-            description: t("toggle.features.notificationsDesc"),
-          },
+          ...(emailOff
+            ? []
+            : [
+                {
+                  title: t("toggle.features.notifications"),
+                  description: t("toggle.features.notificationsDesc"),
+                },
+              ]),
         ]}
         action={
           <Button

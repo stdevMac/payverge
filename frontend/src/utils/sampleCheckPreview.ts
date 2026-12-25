@@ -2,11 +2,10 @@
  * Sample-check math for Settings → Payments fee preview (#266).
  *
  * Mirrors backend `money.BillTotalsCents`: tax and service fee are each a
- * percentage of subtotal (half-up to the cent), then added. Inclusive toggles
- * do not change bill math today — they only affect how menu prices are labeled
- * — so the preview always shows additive totals and surfaces the inclusive
- * flags as display notes.
+ * percentage of subtotal (half-up to the cent), then added. The inclusive
+ * switches do not change bill math today, so the preview is always additive.
  */
+import { formatMoneyAmount } from "@/lib/moneyFormat";
 
 export const SAMPLE_CHECK_SUBTOTAL = 100;
 
@@ -54,7 +53,14 @@ export function previewSampleCheck(
   };
 }
 
-export function formatSampleCheckMoney(amount: number): string {
-  const safe = Number.isFinite(amount) ? amount : 0;
-  return `$${safe.toFixed(2)}`;
+/** The sample amount in the venue's own currency (EUR 115.00, JPY 115). */
+export function formatSampleCheckMoney(
+  amount: number,
+  currencyCode: string,
+  locale?: string,
+): string {
+  return formatMoneyAmount(Number.isFinite(amount) ? amount : 0, currencyCode, {
+    surface: "operator",
+    locale,
+  });
 }

@@ -2,12 +2,16 @@
 
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import toast from "react-hot-toast";
-import { Chip, Button, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, useDisclosure } from "@nextui-org/react";
-import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
-import { Receipt, Clock, CreditCard, AlertCircle, Gift, ChevronDown } from "lucide-react";
+import { Chip, Button } from "@nextui-org/react";
+import { Receipt, Clock, AlertCircle, Gift, ChevronDown } from "lucide-react";
 import OrderStatusTimeline from "./OrderStatusTimeline";
 import { detectOrderTransitions } from "./orderTransitions";
-import { getApiErrorCode, getLocalizedApiError } from "@/utils/apiError";
+import {
+  cancelledOrderLabelKey,
+  endedWithBill,
+  isRejectedByRestaurant,
+} from "./useGuestOrderStatus";
+import { getLocalizedApiError } from "@/utils/apiError";
 import { guestCancelConflictFromError } from "./guestCancelConflict";
 import {
   BillWithItemsResponse,
@@ -21,15 +25,18 @@ import { Business } from "../../api/business";
 import { Order, OrderItem, getGuestOrdersByBillNumber, guestCancelOrder, parseOrderItems } from "../../api/orders";
 import { usePolling } from "../../hooks/usePolling";
 import { useInstance } from "@/hooks/useInstance";
+import { useGuestItemTranslations } from "@/hooks/useGuestItemTranslations";
+import AskForBill from "./AskForBill";
 import PaymentSection from "./PaymentSection";
 import { guestBillPollInterval } from "./guestBillPollInterval";
 import { guestBillAmountDue } from "./guestLandingBill";
 import GuestBillSplitPanel from "../splitting/GuestBillSplitPanel";
 import { SplittingAPI } from "@/api/splitting";
-import { requestAlternativePayment } from "@/api/alternativePayments";
-import { PaymentMethod, asMoneyString } from "@/types/alternativePayments";
-import { guestPaymentToastMessage } from "@/components/guest/guestPaymentToast";
+import { ORDER_CANCELLED_TOAST_ID } from "@/components/guest/guestPaymentToast";
 import { resolveBillItemTranslatedName } from "@/components/guest/billItemTranslation";
+import { BillItemOptions } from "./BillItemOptions";
+import { isMissingChoiceNote } from "@/utils/kitchenTicketCopy";
+import { guestCancelReason } from "./orderCancelReason";
 import { useGuestTranslation } from "../../i18n/GuestTranslationProvider";
 import CurrencyConverter, { CurrencyPrice } from "../common/CurrencyConverter";
 import { useCustomerAuth } from "../../contexts/CustomerAuthContext";
@@ -70,6 +77,8 @@ interface GuestBillProps {
   onBillUpdate?: (updatedBill: BillWithItemsResponse) => void;
   onBillPaidAtCashier?: (bill: BillWithItemsResponse) => void;
   compact?: boolean;
+  /** The amount to pay. It follows the order status, which guests look for first. */
+  hero?: React.ReactNode;
   /** True while the table SSE stream is connected. Quiet polling slows to a backstop. */
   liveConnected?: boolean;
   /** Increments on each `table.bill_changed` event so the bill refetches immediately. */
@@ -87,6 +96,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
   onBillUpdate,
   onBillPaidAtCashier,
   compact = false,
+  hero,
   liveConnected = false,
   liveRevision,
 }) => {
@@ -141,20 +151,6 @@ const GuestBill: React.FC<GuestBillProps> = ({
   // "paid", it won't re-fire — so the guest keeps seeing an already-paid bill
   // as still-due and can pay twice. Mirrors the page-level loadGenerationRef.
   const loadBillGenRef = useRef(0);
-  const {
-    isOpen: isCashierModalOpen,
-    onOpen: onCashierModalOpen,
-    onClose: onCashierModalClose,
-  } = useDisclosure();
-  // The cashier modal footer sits where the cookie banner is pinned on a phone.
-  useSuppressCookieBanner(isCashierModalOpen);
-  const [cashierRequestSent, setCashierRequestSent] = useState(false);
-  const [cashierRequestLoading, setCashierRequestLoading] = useState(false);
-  // What staff were asked to collect, tip included. Null when an earlier
-  // request is still open: its amount is not known here.
-  const [cashierRequestTotal, setCashierRequestTotal] = useState<number | null>(
-    null,
-  );
   // True while the guest holds/settles a split share; hides the full-bill
   // "Pay Now" section so they can't also pay the whole bill at an amount that
   // ignores held shares.
@@ -189,59 +185,6 @@ const GuestBill: React.FC<GuestBillProps> = ({
     };
   }, [billRef, canPayBill]);
 
-  const handleCashierPayment = useCallback(
-    async (details?: {
-      totalPaid: number;
-      tipAmount: number;
-      paymentMethod: string;
-    }) => {
-      if (!billRef) {
-        toast.error(t("bill.missingAccessTokenBody"));
-        return;
-      }
-      if (!details || details.totalPaid <= 0) {
-        toast.error(t("bill.cashierAmountInvalid"));
-        return;
-      }
-      setCashierRequestLoading(true);
-      setCashierRequestSent(false);
-      setCashierRequestTotal(null);
-      try {
-        const result = await requestAlternativePayment(
-          billRef,
-          asMoneyString(details.totalPaid),
-          PaymentMethod.CASH,
-          t("bill.cashierGuestLabel"),
-        );
-        if (result.success) {
-          setCashierRequestTotal(details.totalPaid);
-          setCashierRequestSent(true);
-          onCashierModalOpen();
-        } else {
-          toast.error(
-            guestPaymentToastMessage(result, t) ||
-              t("payment.errors.cashierRequestFailed"),
-          );
-        }
-      } catch (err) {
-        // A repeat tap while staff already hold a request for this balance:
-        // show the "staff are on the way" state, not an error.
-        if (getApiErrorCode(err) === "payment_request_pending") {
-          setCashierRequestSent(true);
-          onCashierModalOpen();
-          return;
-        }
-        toast.error(
-          guestPaymentToastMessage(err, t) ||
-            t("payment.errors.cashierRequestFailed"),
-        );
-      } finally {
-        setCashierRequestLoading(false);
-      }
-    },
-    [billRef, onCashierModalOpen, t],
-  );
-
   // Detect bill status transition to paid/closed (cashier payment)
   useEffect(() => {
     const currentStatus = bill.bill.status;
@@ -258,45 +201,11 @@ const GuestBill: React.FC<GuestBillProps> = ({
     prevBillStatusRef.current = currentStatus;
   }, [bill.bill.status, bill, onBillPaidAtCashier]);
 
-  // Menu item translations fetched from backend
-  const [itemTranslations, setItemTranslations] = useState<Record<string, Record<string, string>>>({});
-
-  useEffect(() => {
-    if (!selectedLanguage || selectedLanguage === "en") {
-      setItemTranslations({});
-      return;
-    }
-    let cancelled = false;
-    // Guest bill is rendered on the unauthenticated /t/[tableCode] pages, so
-    // we use the public guest endpoint instead of the authenticated
-    // /inside/menu-translations route to avoid a silent 401 that leaves
-    // non-English diners with untranslated menus.
-    import("../../api/currency").then(({ getGuestMenuTranslations }) => {
-      getGuestMenuTranslations(tableCode, selectedLanguage)
-        .then((data) => {
-          if (cancelled) return;
-          const menuItems = data?.translations?.menu_item ?? {};
-          const bundles = data?.translations?.bundle ?? {};
-          const merged: Record<string, Record<string, string>> = {
-            ...menuItems,
-          };
-          for (const [id, value] of Object.entries(bundles)) {
-            if (!value || typeof value !== "object") continue;
-            merged[id] = value;
-            merged[`bundle:${id}`] = value;
-          }
-          setItemTranslations(merged);
-        })
-        .catch((err) => {
-          if (cancelled) return;
-          // Translations unavailable — fall back to original names. Logged at
-          // warn level so ops can distinguish "guest translated menu is
-          // unavailable" from "translations just don't exist."
-          console.warn("[GuestBill] guest menu translations unavailable:", err?.message);
-        });
-    });
-    return () => { cancelled = true; };
-  }, [selectedLanguage, tableCode]);
+  const itemTranslations = useGuestItemTranslations(
+    tableCode,
+    selectedLanguage,
+    business.default_language,
+  );
 
   // Load updated bill data
   const loadBillData = useCallback(async () => {
@@ -353,7 +262,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
           ACTIVE_GUEST_ORDER_STATUSES.includes(order.status),
         );
         const cancelled = orders.filter(
-          (order) => order.status === "cancelled",
+          (order) => order.status === "cancelled" && !endedWithBill(order),
         );
 
         // One-time toasts on observed transitions (pure detector; refs own
@@ -365,6 +274,9 @@ const GuestBill: React.FC<GuestBillProps> = ({
         );
         transitions.staffCancelled.forEach((orderId) => {
           if (
+            !orders.some(
+              (order) => order.id === orderId && isRejectedByRestaurant(order),
+            ) ||
             guestCancelledIdsRef.current.has(orderId) ||
             staffCancelToastedIdsRef.current.has(orderId)
           ) {
@@ -460,8 +372,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
   const splitFallbackPollInterval = guestBillPollInterval({
     isActive: isActiveBillStatus(bill.bill.status),
     splitPanelOpen: splitExpanded || splitShareActive,
-    paymentInFlight:
-      paymentBusy || cashierRequestLoading || cashierRequestSent,
+    paymentInFlight: paymentBusy,
     sseConnected: Boolean(liveConnected),
   });
 
@@ -532,7 +443,9 @@ const GuestBill: React.FC<GuestBillProps> = ({
       try {
         await guestCancelOrder(tableCode, orderId);
         guestCancelledIdsRef.current.add(orderId);
-        toast.success(t("orders.cancelled"));
+        toast.success(t("orders.cancelled"), {
+          id: ORDER_CANCELLED_TOAST_ID,
+        });
         await loadPendingOrders();
       } catch (error: unknown) {
         // Always refresh: a 409 means kitchen state moved; the stale Pending
@@ -583,6 +496,16 @@ const GuestBill: React.FC<GuestBillProps> = ({
       resolveBillItemTranslatedName(item, itemTranslations),
     [itemTranslations],
   );
+  const orderItemName = (item: OrderItem) =>
+    resolveBillItemTranslatedName(
+      {
+        id: item.id,
+        menu_item_id: item.menu_item_id || "",
+        name: item.menu_item_name,
+        item_type: item.item_type,
+      },
+      itemTranslations,
+    );
 
   // Load guest's loyalty points for this business
   useEffect(() => {
@@ -790,7 +713,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
   );
 
   // Clamp at zero to match the page-level amount-due hero. This value drives the
-  // PaymentSection charge base, the tip presets, and the cashier-modal amount,
+  // PaymentSection charge base, the tip presets, and what the staff are told,
   // so an overpaid/edge partial bill (paid_amount > total_amount) must not show
   // a negative "Pay Now"/tip or forward a negative amount downstream.
   const remainingAmount = useMemo(
@@ -854,11 +777,194 @@ const GuestBill: React.FC<GuestBillProps> = ({
 
   // Convert bill data for splitting component (use stable IDs and memoize)
 
+  // A refusal belongs with the order status at the top; what guests cancelled
+  // themselves stays at the end.
+  const hasRefusedOrder = cancelledOrders.some(isRejectedByRestaurant);
+  const cancelledOrdersCard =
+    cancelledOrders.length > 0 ? (
+      <div className="overflow-hidden rounded-2xl border border-rose-200 bg-rose-50/60">
+        <header className="flex items-center justify-between px-5 pt-4 pb-2">
+          <h3 className="inline-flex items-center gap-2 text-label uppercase text-rose-800">
+            <AlertCircle className="h-3.5 w-3.5" strokeWidth={1.75} />
+            {t("bill.cancelledOrders")}
+          </h3>
+        </header>
+        <ul className="divide-y divide-rose-200/70 bg-white">
+          {cancelledOrders.map((order) => (
+            <li key={order.id} className="px-4 py-3">
+              <p className="mb-1 text-sm font-semibold text-rose-800">
+                {t(cancelledOrderLabelKey(order))}
+              </p>
+              <ul className="space-y-1">
+                {parseOrderItems(order.items)
+                  .filter((item) => item.item_type !== "discount")
+                  .map(
+                  (item: OrderItem, itemIndex: number) => (
+                    <li
+                      key={`${order.id}-${itemIndex}`}
+                      className="flex items-start justify-between gap-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium text-ink-700 line-through">
+                          <span className="text-ink-600">
+                            {item.quantity} ×
+                          </span>{" "}
+                          {orderItemName(item)}
+                        </p>
+                      </div>
+                      <span className="font-mono text-sm tabular-nums text-ink-600 line-through">
+                        <CurrencyPrice
+                          amount={item.subtotal}
+                          fromCurrency={defaultCurrency}
+                          displayCurrency={displayCurrency}
+                          locale={moneyLocale}
+                        />
+                      </span>
+                    </li>
+                  ),
+                )}
+              </ul>
+              {guestCancelReason(order.cancel_reason, t) && (
+                <p className="mt-1.5 text-xs text-ink-500">
+                  <span className="font-medium">
+                    {t("orders.cancelReasonLabel")}:{" "}
+                  </span>
+                  {guestCancelReason(order.cancel_reason, t)}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+        <p className="border-t border-rose-200 px-5 py-3 text-xs text-rose-800">
+          {t("bill.cancelledOrdersNote")}
+        </p>
+      </div>
+    ) : null;
+
   return (
     <div className="space-y-4 sm:space-y-5">
+      {hasRefusedOrder ? cancelledOrdersCard : null}
+      {/* Kitchen / active orders — first and open by default: "where is my food"
+          is the question guests open this page with. */}
+      {activeOrders.length > 0 && (
+        <div
+          data-testid="guest-bill-kitchen-disclosure"
+          className="overflow-hidden rounded-2xl border border-amber-200 bg-amber-50/60"
+        >
+          <button
+            type="button"
+            data-testid="guest-bill-kitchen-toggle"
+            aria-expanded={kitchenExpanded}
+            onClick={() => setKitchenExpanded((v) => !v)}
+            className="flex w-full items-center justify-between gap-3 px-5 py-4 text-start transition-colors hover:bg-amber-50"
+          >
+            <span className="inline-flex min-w-0 items-center gap-2 text-sm font-semibold text-amber-900">
+              <Clock className="h-3.5 w-3.5" strokeWidth={1.75} />
+              {t("bill.activeOrders")} ({activeOrders.length})
+            </span>
+            <ChevronDown
+              className={`h-4 w-4 flex-shrink-0 text-amber-800 transition-transform ${
+                kitchenExpanded ? "rotate-180" : ""
+              }`}
+              strokeWidth={1.75}
+              aria-hidden
+            />
+          </button>
+          {kitchenExpanded ? (
+            <>
+              <ul className="divide-y divide-amber-200/70 border-t border-amber-200 bg-white">
+                {activeOrders.map((order) => (
+                  <li key={order.id} className="px-4 py-3">
+                    <OrderStatusTimeline status={order.status} t={t} />
+                    <ul className="mt-2 space-y-1">
+                      {parseOrderItems(order.items)
+                        // Offers are on the bill below; the kitchen cooks none.
+                        .filter((item) => item.item_type !== "discount")
+                        .map(
+                        (item: OrderItem, itemIndex: number) => (
+                          <li
+                            key={`${order.id}-${itemIndex}`}
+                          >
+                            {/* No prices: the same dishes are priced in the bill
+                                itself, and twice reads as charged twice. */}
+                            <div>
+                              <p className="text-sm font-medium text-ink-900">
+                                <span className="text-ink-500">
+                                  {item.quantity} ×
+                                </span>{" "}
+                                {orderItemName(item)}
+                              </p>
+                              <BillItemOptions
+                                options={item.options?.map(({ name }) => ({
+                                  name,
+                                  price_change: asDollars(0),
+                                }))}
+                                defaultCurrency={defaultCurrency}
+                                displayCurrency={displayCurrency}
+                                locale={moneyLocale}
+                              />
+                              {item.special_requests &&
+                                !isMissingChoiceNote(item.special_requests) && (
+                                <p className="mt-0.5 text-xs text-ink-500">
+                                  {t("bill.specialRequests")}:{" "}
+                                  {item.special_requests}
+                                </p>
+                              )}
+                            </div>
+                          </li>
+                        ),
+                      )}
+                    </ul>
+                    {order.status === "pending" &&
+                      (() => {
+                        const cancelling = cancellingOrderIds.has(order.id);
+                        const armed = armedCancelOrderId === order.id;
+                        return (
+                          <>
+                          <button
+                            type="button"
+                            onClick={() => handleGuestCancel(order.id)}
+                            disabled={cancelling}
+                            aria-label={cancelling ? t("orders.cancel") : undefined}
+                            className={`mt-2 inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+                              cancelling
+                                ? "cursor-not-allowed text-ink-400"
+                                : armed
+                                  ? "bg-rose-600 text-white hover:bg-rose-700"
+                                  : "text-rose-600 underline hover:bg-rose-50"
+                            }`}
+                          >
+                            {cancelling
+                              ? "…"
+                              : armed
+                                ? t("orders.cancelConfirmTap")
+                                : t("orders.cancel")}
+                          </button>
+                          {/* The button's new text alone is not read out. */}
+                          <span aria-live="polite" className="sr-only">
+                            {armed && !cancelling
+                              ? t("orders.cancelConfirmTap")
+                              : ""}
+                          </span>
+                          </>
+                        );
+                      })()}
+                  </li>
+                ))}
+              </ul>
+              <p className="border-t border-amber-200 px-5 py-3 text-xs text-amber-800">
+                {t("bill.activeOrdersNote")}
+              </p>
+            </>
+          ) : null}
+        </div>
+      )}
+
+      {hero}
+
       {/* Items list — single card, divider rows, no per-item card overuse */}
       <div className="overflow-hidden rounded-2xl border border-warm-200 bg-white">
-        <header className="flex items-center justify-between px-5 pt-5 pb-3">
+        <header className="flex flex-wrap items-center justify-between gap-x-3 px-5 pt-5 pb-3">
           <h3 className="text-label uppercase text-ink-500">
             {t("bill.orderItems")}
           </h3>
@@ -878,8 +984,10 @@ const GuestBill: React.FC<GuestBillProps> = ({
 
             return (
               <li key={item.id || index} className="px-5 py-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
+                {/* With large text the amount goes below a name it leaves no
+                    room for. */}
+                <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                  <div className="min-w-[min(100%,8rem)] flex-1 break-words">
                     <div className="flex items-center gap-2 flex-wrap">
                       <p className="text-sm font-semibold text-ink-900">
                         {getTranslatedItemName(item)}
@@ -899,8 +1007,14 @@ const GuestBill: React.FC<GuestBillProps> = ({
                       locale={moneyLocale}
                   />
                     </p>
+                    <BillItemOptions
+                      options={item.options}
+                      defaultCurrency={defaultCurrency}
+                      displayCurrency={displayCurrency}
+                      locale={moneyLocale}
+                    />
                   </div>
-                  <p className="flex-shrink-0 font-mono text-sm font-semibold tabular-nums text-ink-900">
+                  <p className="ms-auto whitespace-nowrap font-mono text-sm font-semibold tabular-nums text-ink-900">
                     <CurrencyPrice
                       amount={item.subtotal}
                       fromCurrency={defaultCurrency}
@@ -917,12 +1031,18 @@ const GuestBill: React.FC<GuestBillProps> = ({
                       return (
                       <li
                         key={child.id || `${index}-child-${childIndex}`}
-                        className="flex justify-between text-xs text-ink-600"
+                        className="flex flex-wrap justify-between gap-x-3 text-xs text-ink-600"
                       >
-                        <span>
+                        <div className="min-w-[min(100%,7rem)] flex-1 break-words">
                           {child.quantity || 1} × {getTranslatedItemName(child)}
-                        </span>
-                        <span className="font-mono tabular-nums text-ink-500">
+                          <BillItemOptions
+                            options={child.options}
+                            defaultCurrency={defaultCurrency}
+                            displayCurrency={displayCurrency}
+                            locale={moneyLocale}
+                          />
+                        </div>
+                        <span className="ms-auto max-w-full whitespace-nowrap font-mono tabular-nums text-ink-500">
                           {included ? (
                             t("bill.includedInBundle")
                           ) : (
@@ -952,12 +1072,12 @@ const GuestBill: React.FC<GuestBillProps> = ({
             {discountItems.map((discount: BillItem, index: number) => (
               <div
                 key={`discount-${discount.id || index}`}
-                className="flex items-center justify-between text-sm"
+                className="flex flex-wrap items-center justify-between gap-x-3 text-sm"
               >
-                <span className="text-emerald-800">
+                <span className="min-w-0 break-words text-emerald-800">
                   {discount.name || t("bill.discount")}
                 </span>
-                <span className="font-mono font-semibold tabular-nums text-emerald-800">
+                <span className="ms-auto whitespace-nowrap font-mono font-semibold tabular-nums text-emerald-800">
                   <CurrencyPrice
                     amount={discount.subtotal || discount.price || 0}
                     fromCurrency={defaultCurrency}
@@ -976,7 +1096,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
         <h3 className="mb-4 text-label uppercase text-ink-500">
           {t("bill.summary")}
         </h3>
-        <dl className="space-y-2 text-sm">
+        <dl className="space-y-2 text-sm [&>div]:flex-wrap [&>div]:gap-x-3 [&_dd]:ms-auto [&_dd]:whitespace-nowrap">
           <div className="flex justify-between">
             <dt className="text-ink-600">{t("bill.subtotal")}</dt>
             <dd className="font-mono tabular-nums text-ink-900">
@@ -1244,117 +1364,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
         </div>
       )}
 
-      {/* Kitchen / active orders — open by default so pending→kitchen→ready is
-          obvious after Place Order; sits above pay so it isn't buried. */}
-      {activeOrders.length > 0 && (
-        <div
-          data-testid="guest-bill-kitchen-disclosure"
-          className="overflow-hidden rounded-2xl border border-amber-200 bg-amber-50/60"
-        >
-          <button
-            type="button"
-            data-testid="guest-bill-kitchen-toggle"
-            aria-expanded={kitchenExpanded}
-            onClick={() => setKitchenExpanded((v) => !v)}
-            className="flex w-full items-center justify-between gap-3 px-5 py-4 text-start transition-colors hover:bg-amber-50"
-          >
-            <span className="inline-flex items-center gap-2 text-sm font-semibold text-amber-900">
-              <Clock className="h-3.5 w-3.5" strokeWidth={1.75} />
-              {t("bill.activeOrders")} ({activeOrders.length})
-            </span>
-            <ChevronDown
-              className={`h-4 w-4 flex-shrink-0 text-amber-800 transition-transform ${
-                kitchenExpanded ? "rotate-180" : ""
-              }`}
-              strokeWidth={1.75}
-              aria-hidden
-            />
-          </button>
-          {kitchenExpanded ? (
-            <>
-              <ul className="divide-y divide-amber-200/70 border-t border-amber-200 bg-white">
-                {activeOrders.map((order) => (
-                  <li key={order.id} className="px-4 py-3">
-                    <OrderStatusTimeline status={order.status} t={t} />
-                    <ul className="mt-2 space-y-1">
-                      {parseOrderItems(order.items).map(
-                        (item: OrderItem, itemIndex: number) => (
-                          <li
-                            key={`${order.id}-${itemIndex}`}
-                            className="flex items-start justify-between gap-3"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <p className="text-sm font-medium text-ink-900">
-                                <span className="text-ink-500">
-                                  {item.quantity} ×
-                                </span>{" "}
-                                {resolveBillItemTranslatedName(
-                                  {
-                                    id: item.id,
-                                    menu_item_id: item.menu_item_id || "",
-                                    name: item.menu_item_name,
-                                    item_type: item.item_type,
-                                  },
-                                  itemTranslations,
-                                )}
-                              </p>
-                              {item.special_requests && (
-                                <p className="mt-0.5 text-xs text-ink-500">
-                                  {t("bill.specialRequests")}:{" "}
-                                  {item.special_requests}
-                                </p>
-                              )}
-                            </div>
-                            <span className="font-mono text-sm tabular-nums text-ink-500">
-                              <CurrencyPrice
-                                amount={item.subtotal}
-                                fromCurrency={defaultCurrency}
-                                displayCurrency={displayCurrency}
-                                locale={moneyLocale}
-                              />
-                            </span>
-                          </li>
-                        ),
-                      )}
-                    </ul>
-                    {order.status === "pending" &&
-                      (() => {
-                        const cancelling = cancellingOrderIds.has(order.id);
-                        const armed = armedCancelOrderId === order.id;
-                        return (
-                          <button
-                            type="button"
-                            onClick={() => handleGuestCancel(order.id)}
-                            disabled={cancelling}
-                            aria-label={t("orders.cancel")}
-                            className={`mt-2 inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
-                              cancelling
-                                ? "cursor-not-allowed text-ink-400"
-                                : armed
-                                  ? "bg-rose-600 text-white hover:bg-rose-700"
-                                  : "text-rose-600 underline hover:bg-rose-50"
-                            }`}
-                          >
-                            {cancelling
-                              ? "…"
-                              : armed
-                                ? t("orders.cancelConfirmTap")
-                                : t("orders.cancel")}
-                          </button>
-                        );
-                      })()}
-                  </li>
-                ))}
-              </ul>
-              <p className="border-t border-amber-200 px-5 py-3 text-xs text-amber-800">
-                {t("bill.activeOrdersNote")}
-              </p>
-            </>
-          ) : null}
-        </div>
-      )}
-
-      {/* Payment primary — after kitchen status so "kitchen got it" is visible. */}
+      {/* Payment primary. */}
       {isPayableBill && !splitShareActive && (
         <PaymentSection
           billId={bill.bill.id}
@@ -1384,8 +1394,15 @@ const GuestBill: React.FC<GuestBillProps> = ({
               transactionId: paymentDetails.transactionId,
             });
           }}
-          onCashierPayment={handleCashierPayment}
-          cashierPaymentLoading={cashierRequestLoading}
+          askForBill={(primary) => (
+            <AskForBill
+              tableCode={tableCode}
+              billToken={billRef}
+              billOpenedAt={bill.bill.created_at}
+              primary={primary}
+              timezone={business.timezone}
+            />
+          )}
           onPaymentBusyChange={setPaymentBusy}
         />
       )}
@@ -1429,9 +1446,11 @@ const GuestBill: React.FC<GuestBillProps> = ({
                 billTaxAmount={bill.bill.tax_amount}
                 billServiceFeeAmount={bill.bill.service_fee_amount}
                 billPaidAmount={bill.bill.paid_amount}
+                billLoyaltyDiscount={asDollars(loyaltyDiscount)}
                 defaultCurrency={defaultCurrency}
                 displayCurrency={displayCurrency}
                 defaultExpanded
+                liveRevision={liveRevision}
                 items={billItemsForSplitting}
                 onPaymentComplete={(paymentDetails) => {
                   onPaymentComplete({
@@ -1451,64 +1470,19 @@ const GuestBill: React.FC<GuestBillProps> = ({
         </div>
       )}
 
-      {/* Cancelled Orders — single card, row list */}
-      {cancelledOrders.length > 0 && (
-        <div className="overflow-hidden rounded-2xl border border-rose-200 bg-rose-50/60">
-          <header className="flex items-center justify-between px-5 pt-4 pb-2">
-            <h3 className="inline-flex items-center gap-2 text-label uppercase text-rose-800">
-              <AlertCircle className="h-3.5 w-3.5" strokeWidth={1.75} />
-              {t("bill.cancelledOrders")}
-            </h3>
-          </header>
-          <ul className="divide-y divide-rose-200/70 bg-white">
-            {cancelledOrders.map((order) => (
-              <li key={order.id} className="px-4 py-3">
-                <ul className="space-y-1">
-                  {parseOrderItems(order.items).map(
-                    (item: OrderItem, itemIndex: number) => (
-                      <li
-                        key={`${order.id}-${itemIndex}`}
-                        className="flex items-start justify-between gap-3"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-medium text-ink-700 line-through">
-                            <span className="sr-only">
-                              {t("orders.cancelled")}:{" "}
-                            </span>
-                            <span className="text-ink-600">
-                              {item.quantity} ×
-                            </span>{" "}
-                            {item.menu_item_name}
-                          </p>
-                        </div>
-                        <span className="font-mono text-sm tabular-nums text-ink-600 line-through">
-                          <CurrencyPrice
-                            amount={item.subtotal}
-                            fromCurrency={defaultCurrency}
-                            displayCurrency={displayCurrency}
-                            locale={moneyLocale}
-                          />
-                        </span>
-                      </li>
-                    ),
-                  )}
-                </ul>
-                {order.cancel_reason && (
-                  <p className="mt-1.5 text-xs text-ink-500">
-                    <span className="font-medium">
-                      {t("orders.cancelReasonLabel")}:{" "}
-                    </span>
-                    {order.cancel_reason}
-                  </p>
-                )}
-              </li>
-            ))}
-          </ul>
-          <p className="border-t border-rose-200 px-5 py-3 text-xs text-rose-800">
-            {t("bill.cancelledOrdersNote")}
-          </p>
-        </div>
+      {/* The payment card above is away while this guest holds a share, and that
+          share may have to be paid to the staff. */}
+      {isPayableBill && splitShareActive && (
+        <AskForBill
+          tableCode={tableCode}
+          billToken={billRef}
+          billOpenedAt={bill.bill.created_at}
+          primary={false}
+          timezone={business.timezone}
+        />
       )}
+
+      {hasRefusedOrder ? null : cancelledOrdersCard}
 
       {/* Bill Status Messages */}
       {bill.bill.status === "paid" && (
@@ -1542,74 +1516,6 @@ const GuestBill: React.FC<GuestBillProps> = ({
           </p>
         </div>
       )}
-
-      {/* Cashier Payment Modal */}
-      <Modal
-        isOpen={isCashierModalOpen}
-        onClose={() => {
-          setCashierRequestSent(false);
-          onCashierModalClose();
-        }}
-        size="lg"
-      >
-        <ModalContent>
-          <ModalHeader className="flex flex-col gap-1">
-            {t("bill.payWithCashier")}
-          </ModalHeader>
-          <ModalBody>
-            <div className="text-center space-y-4">
-              <div className="w-16 h-16 bg-brand/10 rounded-full flex items-center justify-center mx-auto">
-                <CreditCard className="w-8 h-8 text-brand" />
-              </div>
-
-              <div>
-                <h3 className="text-lg font-semibold text-ink-900 mb-2">
-                  {t("bill.pleasePayAtCashier")}
-                </h3>
-                <p className="text-ink-600 mb-4">
-                  {t("bill.cashierInstructions")}
-                </p>
-              </div>
-
-              <div className="bg-warm-50 rounded-lg p-4">
-                <div className="flex justify-between items-center">
-                  <span className="text-ink-600">
-                    {t("bill.amountToPay")}:
-                  </span>
-                  <span className="text-xl font-bold text-ink-900">
-                    <CurrencyPrice
-                      amount={cashierRequestTotal ?? remainingAmount}
-                      fromCurrency={defaultCurrency}
-                      displayCurrency={displayCurrency}
-                    locale={moneyLocale}
-                  />
-                  </span>
-                </div>
-                <div className="flex justify-between items-center mt-2">
-                  <span className="text-sm text-ink-500">
-                    {t("bill.billNumber", { number: bill.bill.bill_number })}
-                  </span>
-                </div>
-              </div>
-
-              <div className="text-sm text-ink-500">
-                {cashierRequestSent
-                  ? t("bill.cashierRequestSentNote")
-                  : t("bill.cashierUpdateNote")}
-              </div>
-            </div>
-          </ModalBody>
-          <ModalFooter>
-            <Button
-              color="primary"
-              onPress={onCashierModalClose}
-              className="w-full"
-            >
-              {t("bill.gotIt")}
-            </Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
     </div>
   );
 };

@@ -1,10 +1,12 @@
 "use client";
 
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
+import { amountForInput } from "@/lib/amountForInput";
 import { useSearchParams } from "next/navigation";
 import { useMenuData } from "./hooks/useMenuData";
 import { useMenuMutations, type ManualMenuMutationKind } from "./hooks/useMenuMutations";
 import { countMenuSearchResults } from "./menuSearchStats";
+import { useSearchFromAddress } from "@/hooks/useSearchFromAddress";
 import { MenuPageHeader } from "./components/MenuPageHeader";
 import { LanguagesPopover } from "./components/LanguagesPopover";
 import { AddSourceMenu } from "./components/AddSourceMenu";
@@ -12,6 +14,8 @@ import { ActiveLanguagePills } from "./components/ActiveLanguagePills";
 import { AIMenuOnboardingModal } from "./components/AIMenuOnboardingModal";
 import MenuSanitizationReview from "./AIMenuOnboarding/MenuSanitizationReview";
 import { MenuList } from "./components/MenuList";
+import { MenuNextStep } from "./components/MenuNextStep";
+import { useSetupStatus } from "../onboarding/setupStatusCache";
 import { MenuLoadingSkeleton } from "./MenuLoadingSkeleton";
 import { PrintMenuButton } from "./print/PrintMenuButton";
 import { PrintMenuStudio } from "./print/PrintMenuStudio";
@@ -29,7 +33,7 @@ import {
 } from "@/api/menuEngineering";
 import type { Dollars } from "@/types/money";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
-import { intlLocaleFor } from "@/utils/intlLocale";
+import { intlLocaleFor, moneyLocale } from "@/utils/intlLocale";
 import { useDisclosure } from "@nextui-org/react";
 import { BarChart3, Package, Tag, Utensils } from "lucide-react";
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
@@ -47,7 +51,10 @@ import EditCategoryModal from "../modals/EditCategoryModal";
 import AddItemModal from "../modals/AddItemModal";
 import EditItemModal from "../modals/EditItemModal";
 import ConfirmationModal from "../modals/ConfirmationModal";
-import { MenuItemOption } from '../../../api/business';
+import { useBackToClose } from "../modals/useBackToClose";
+import { countKey } from "@/i18n/countForm";
+import { activeBundlesWith } from "@/lib/bundleItems";
+import { businessApi, type MenuItem, MenuItemOption } from '../../../api/business';
 import { InventoryMenuItemStatus, inventoryApi } from "@/api/inventory";
 import { asDollars } from "@/types/money";
 import {
@@ -212,6 +219,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     const [searchQuery, setSearchQuery] = useState(
         () => menuSearchParams?.get("menuSearch") ?? "",
     );
+    useSearchFromAddress("menuSearch", setSearchQuery);
     // Debounced copy of searchQuery drives the filter memo (§3.7 fix 9) so a
     // large menu doesn't re-filter + re-render every category on every keystroke.
     // The input itself stays instant (controlled by searchQuery).
@@ -300,22 +308,19 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     const { locale } = useSimpleLocale();
     const meFormatMoney = useCallback(
         (value: Dollars, currency: string) =>
-            new Intl.NumberFormat(intlLocaleFor(locale), { style: "currency", currency }).format(value as number),
+            new Intl.NumberFormat(moneyLocale(intlLocaleFor(locale), currency), { style: "currency", currency }).format(value as number),
         [locale],
     );
 
-    /** Seed money fields with fixed 2dp so Price matches list formatting (#184). */
+    /** Seed money fields as the list writes them (#184), in the venue's currency. */
     const seedMoneyField = useCallback(
         (value: unknown): string => {
             if (value == null || value === "") return "";
             const n = Number(value);
             if (!Number.isFinite(n)) return "";
-            const fixed = n.toFixed(2);
-            return locale === "es" || locale === "es-AR"
-                ? fixed.replace(".", ",")
-                : fixed;
+            return amountForInput(n, defaultCurrency, locale);
         },
-        [locale],
+        [locale, defaultCurrency],
     );
 
     useEffect(() => {
@@ -397,30 +402,33 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
 
     // AI onboarding modal
     const [aiOnboardingOpen, setAiOnboardingOpen] = useState(false);
-    const [aiInitialTab, setAiInitialTab] = useState<"pdf" | "wizard">("wizard");
+    const [aiInitialTab, setAiInitialTab] = useState<"pdf" | "wizard" | "paste">("wizard");
 
     // Modal Disclosures
     const {
         isOpen: isAddCategoryOpen,
         onOpen: onAddCategoryOpen,
-        onOpenChange: onAddCategoryOpenChange,
+        onClose: onAddCategoryClose,
     } = useDisclosure();
     const {
         isOpen: isEditCategoryOpen,
         onOpen: onEditCategoryOpen,
-        onOpenChange: onEditCategoryOpenChange,
+        onClose: onEditCategoryClose,
     } = useDisclosure();
     const {
         isOpen: isAddItemOpen,
         onOpen: onAddItemOpen,
-        onOpenChange: onAddItemOpenChange,
+        onClose: onAddItemClose,
     } = useDisclosure();
     const {
         isOpen: isEditItemOpen,
         onOpen: onEditItemOpen,
         onClose: onEditItemClose,
-        onOpenChange: onEditItemOpenChange,
     } = useDisclosure();
+
+    // Dishes saved from the add form while it stays open for the next one.
+    const [lastAdded, setLastAdded] = useState<{ name: string; count: number } | null>(null);
+    const keepAddingRef = useRef(false);
 
     // Form states (kept locally as they interact with modals deeply)
     const [categoryName, setCategoryName] = useState("");
@@ -446,10 +454,40 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         isOpen: isConfirmOpen,
         onOpen: onConfirmOpen,
         onOpenChange: onConfirmOpenChange,
+        onClose: onConfirmClose,
     } = useDisclosure();
+    useBackToClose(isConfirmOpen, onConfirmClose);
     const [confirmAction, setConfirmAction] = useState<() => Promise<void> | void>(() => { });
     const [confirmTitle, setConfirmTitle] = useState("");
     const [confirmDescription, setConfirmDescription] = useState("");
+    const latestDelete = useRef(0);
+    /** Asks before a delete and names the bundles guests lose with it. */
+    const confirmMenuDelete = async (
+        title: string,
+        description: string,
+        dishes: MenuItem[],
+        action: () => Promise<void> | void,
+    ) => {
+        const asked = ++latestDelete.current;
+        // The question must not wait on a slow or failed read.
+        const bundles = dishes.length
+            ? await Promise.race([
+                  businessApi.getBundles(businessId).catch(() => null),
+                  new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+              ])
+            : null;
+        // An older question must not replace the one on screen.
+        if (asked !== latestDelete.current) return;
+        const affected = activeBundlesWith(bundles ?? [], dishes);
+        setConfirmTitle(title);
+        setConfirmDescription(
+            affected.length === 0
+                ? description
+                : `${description} ${tString("deleteAffectsBundles", { names: affected.join(", ") })}`,
+        );
+        setConfirmAction(() => action);
+        onConfirmOpen();
+    };
     const [newAllergen, setNewAllergen] = useState("");
     const [newDietaryTag, setNewDietaryTag] = useState("");
     const [newOptionName, setNewOptionName] = useState("");
@@ -571,17 +609,14 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
 
     const onAddCategorySubmit = async () => {
         const success = await handleAddCategory(categoryName, categoryDescription);
-        if (success) {
-            resetCategoryForm();
-            onAddCategoryOpenChange();
-        }
+        if (success) closeSavedForm("add-category");
     };
 
     const onUpdateCategorySubmit = async () => {
         const success = await handleUpdateCategory(categoryName, categoryDescription);
         if (success) {
             resetCategoryForm();
-            onEditCategoryOpenChange();
+            onEditCategoryClose();
         }
     };
 
@@ -589,10 +624,23 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         if (guardTranslatedEdit()) return;
         setSelectedCategoryIndex(categoryIndex);
         resetItemForm();
+        setLastAdded(null);
         onAddItemOpen();
     };
 
-    const onEditItemClick = (categoryIndex: number, itemIndex: number) => {
+    // The first category is only useful with a dish in it, so its form opens
+    // next. It waits for the category to be in the menu it is looked up in.
+    const [openFirstDish, setOpenFirstDish] = useState(false);
+    useEffect(() => {
+        if (!openFirstDish || menu.length === 0) return;
+        setOpenFirstDish(false);
+        if (menu.length === 1 && !menu[0].items?.length) onAddItemClick(0);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [openFirstDish, menu]);
+
+    // "Add photo" on a card opens the dialog where the photo is added.
+    const [editAtPhotos, setEditAtPhotos] = useState(false);
+    const onEditItemClick = (categoryIndex: number, itemIndex: number, atPhotos = false) => {
         if (guardTranslatedEdit()) return;
         const item = menu[categoryIndex]?.items?.[itemIndex];
         if (!item) return;
@@ -600,6 +648,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         setSelectedCategoryIndex(categoryIndex);
         setSelectedItemIndex(itemIndex);
         populateItemForm(item);
+        setEditAtPhotos(atPhotos);
         onEditItemOpen();
     };
 
@@ -630,7 +679,8 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         return typed && [...itemOptions, typed];
     };
 
-    const onAddItemSubmit = async () => {
+    const onAddItemSubmit = async (addAnother = false) => {
+        keepAddingRef.current = addAnother;
         // Keep the singular `image` in sync with the first entry of `images`
         // so consumers that only read one or the other still see the upload.
         // Derive solely from itemImages[0] (no `|| itemImage` fallback): when the
@@ -659,10 +709,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
             currency: defaultCurrency,
         };
         const success = await handleAddItem(newItem);
-        if (success) {
-            resetItemForm();
-            onAddItemOpenChange();
-        }
+        if (success) closeSavedForm("add-item");
     };
 
     const onUpdateItemSubmit = async () => {
@@ -693,23 +740,29 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         const success = await handleUpdateItem(updatedItem);
         if (success) {
             resetItemForm();
-            onEditItemOpenChange();
+            onEditItemClose();
         }
     };
 
     const closeSavedForm = (kind: ManualMenuMutationKind) => {
         if (kind === "add-category") {
             resetCategoryForm();
-            onAddCategoryOpenChange();
+            onAddCategoryClose();
+            if (menu.length === 0 && canEditItems) setOpenFirstDish(true);
         } else if (kind === "update-category") {
             resetCategoryForm();
-            onEditCategoryOpenChange();
+            onEditCategoryClose();
         } else if (kind === "add-item") {
+            const name = itemName.trim();
             resetItemForm();
-            onAddItemOpenChange();
+            if (keepAddingRef.current) {
+                setLastAdded((previous) => ({ name, count: (previous?.count ?? 0) + 1 }));
+            } else {
+                onAddItemClose();
+            }
         } else {
             resetItemForm();
-            onEditItemOpenChange();
+            onEditItemClose();
         }
     };
 
@@ -718,7 +771,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         if (kind) closeSavedForm(kind);
     };
 
-    const openAIFeature = (feature: "pdf" | "wizard") => {
+    const openAIFeature = (feature: "pdf" | "wizard" | "paste") => {
         setAiInitialTab(feature);
         setAiOnboardingOpen(true);
     };
@@ -828,6 +881,25 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         );
     }, [businessLanguages, selectedLanguages, defaultLanguage]);
 
+    // Known to be empty: not loading, not a failed load. A search or filter that
+    // finds nothing does not count, because this is the unfiltered menu.
+    const isMenuEmpty =
+        languagesLoaded && !isMenuLoading && !loadFailed && menu.length === 0;
+    const dishCount = useMemo(
+        () => menu.reduce((sum, category) => sum + (category.items?.length ?? 0), 0),
+        [menu],
+    );
+    const setupStatus = useSetupStatus(businessId);
+    const isFirstVisit = menuSearchParams?.get("onboarding") === "first-value";
+    const isSettingUp =
+        isFirstVisit ||
+        (setupStatus !== null &&
+            // Missing means unknown, which is not the same as no order yet.
+            (!setupStatus.required_done || setupStatus.has_first_order === false));
+
+    // Its button leads to the tables, so nothing else on the page is solid.
+    const hasNextStep = isSettingUp && dishCount > 0 && can("tables:read");
+
     // Item Option Handlers
     const addOption = () => {
         // The modal now gates the Add button on a finite, non-negative parse and
@@ -914,7 +986,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                                 handleLanguageUpdate={handleLanguageUpdate}
                             />
                         ) : null}
-                        {selectedTab === "menu" ? (
+                        {selectedTab === "menu" && !isMenuEmpty ? (
                             <PrintMenuButton
                                 tString={tString}
                                 isDisabled={
@@ -926,14 +998,17 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                                 onPress={() => setIsPrintStudioOpen(true)}
                             />
                         ) : null}
-                        {selectedTab === "menu" ? (
+                        {/* An empty menu offers the same choices as cards. */}
+                        {selectedTab === "menu" && !isMenuEmpty ? (
                             <AddSourceMenu
                                 tString={tString}
                                 onAddCategory={onAddCategoryClick}
                                 onAIWizard={() => openAIFeature("wizard")}
                                 onPDFImport={() => openAIFeature("pdf")}
+                                onPasteList={() => openAIFeature("paste")}
                                 canAddCategory={canEditCategories}
                                 canImport={canWriteMenu}
+                                isPrimary={dishCount > 0 && !hasNextStep}
                             />
                         ) : null}
                     </>
@@ -949,7 +1024,19 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                     <MenuLoadingSkeleton />
                 ) : null
             }
-            tabs={{
+            banner={
+                isSettingUp && selectedTab === "menu" && (isMenuEmpty || dishCount > 0) ? (
+                    <MenuNextStep
+                        tString={tString}
+                        businessId={businessId}
+                        businessName={isFirstVisit ? business?.name : undefined}
+                        dishCount={dishCount}
+                        canReadTables={can("tables:read")}
+                    />
+                ) : undefined
+            }
+            // Offers, bundles and engineering all need dishes first.
+            tabs={isMenuEmpty && selectedTab === "menu" ? undefined : {
                 items: [
                     { key: "menu", label: tString("tabs.menu"), icon: Utensils },
                     { key: "offers", label: tString("tabs.offers"), icon: Tag },
@@ -966,6 +1053,8 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
             {/* Menu-item search + availability filter + grid/list toggle only
                 apply to the Menu tab. Rendering it on Offers/Bundles/Engineering
                 showed controls that do nothing there (F14). */}
+            {isMenuEmpty ? null : (
+            <>
             {selectedTab === "menu" && (
                 <MenuPageHeader
                     tString={tString}
@@ -977,6 +1066,8 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                     setViewMode={persistViewMode}
                     searchResultsCount={searchResultsCount}
                 />
+            )}
+            </>
             )}
 
             {selectedTab === "menu" ? (
@@ -1045,18 +1136,30 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                             handleEditCategory={onEditCategoryClick}
                             handleDeleteCategory={(index) => {
                                 if (guardTranslatedEdit()) return;
-                                setConfirmTitle(tString("categories.deleteCategory"));
-                                setConfirmDescription(tString("categories.confirmDelete"));
-                                setConfirmAction(() => () => handleDeleteCategory(index));
-                                onConfirmOpen();
+                                const category = menu[index];
+                                const dishes = category?.items?.length ?? 0;
+                                void confirmMenuDelete(
+                                    tString("categories.deleteCategory"),
+                                    tString(
+                                        dishes === 0
+                                            ? "categories.confirmDeleteEmpty"
+                                            : countKey("categories.confirmDelete", dishes),
+                                        { name: category?.name ?? "", count: dishes },
+                                    ),
+                                    category?.items ?? [],
+                                    () => handleDeleteCategory(index),
+                                );
                             }}
                             handleEditItem={onEditItemClick}
                             handleDeleteItem={(catIndex, itemIndex) => {
                                 if (guardTranslatedEdit()) return;
-                                setConfirmTitle(tString("items.deleteItem"));
-                                setConfirmDescription(tString("items.confirmDelete") || "Are you sure you want to delete this item?");
-                                setConfirmAction(() => () => handleDeleteItem(catIndex, itemIndex));
-                                onConfirmOpen();
+                                const dish = menu[catIndex]?.items?.[itemIndex];
+                                void confirmMenuDelete(
+                                    tString("items.deleteItem"),
+                                    tString("items.confirmDelete", { name: dish?.name ?? "" }),
+                                    dish ? [dish] : [],
+                                    () => handleDeleteItem(catIndex, itemIndex),
+                                );
                             }}
                             handleToggleEightySix={(catIndex, itemIndex) => {
                                 if (guardTranslatedEdit()) return;
@@ -1139,6 +1242,8 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                     setAiOnboardingOpen(false);
                 }}
                 initialTab={aiInitialTab}
+                venueName={business?.name}
+                currentCategories={menu}
             />
 
             {sanitizationReview ? (
@@ -1175,7 +1280,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
 
             <AddCategoryModal
                 isOpen={isAddCategoryOpen}
-                onOpenChange={onAddCategoryOpenChange}
+                onOpenChange={onAddCategoryClose}
                 categoryName={categoryName}
                 setCategoryName={setCategoryName}
                 categoryDescription={categoryDescription}
@@ -1183,12 +1288,13 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 onAddCategory={onAddCategorySubmit}
                 isSaving={isSavingCategory}
                 onResetForm={resetCategoryForm}
+                otherCategories={menu}
                 tString={tString}
             />
 
             <EditCategoryModal
                 isOpen={isEditCategoryOpen}
-                onOpenChange={onEditCategoryOpenChange}
+                onOpenChange={onEditCategoryClose}
                 categoryName={categoryName}
                 setCategoryName={setCategoryName}
                 categoryDescription={categoryDescription}
@@ -1196,6 +1302,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 onUpdateCategory={onUpdateCategorySubmit}
                 isSaving={isSavingCategory}
                 onResetForm={resetCategoryForm}
+                otherCategories={menu.filter((_, index) => index !== selectedCategoryIndex)}
                 tString={tString}
             />
 
@@ -1203,7 +1310,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 // L3-3: suspend (close) the form modal while sanitization review
                 // is up so Esc cannot dismiss the form under the alertdialog.
                 isOpen={isAddItemOpen && !sanitizationReview}
-                onOpenChange={onAddItemOpenChange}
+                onOpenChange={onAddItemClose}
                 selectedCategoryIndex={selectedCategoryIndex}
                 menu={menu}
                 businessId={businessId}
@@ -1237,7 +1344,8 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 setNewDietaryTag={setNewDietaryTag}
                 onAddDietaryTag={toggleDietaryTag}
                 onRemoveDietaryTag={removeDietaryTag}
-                onAddItem={onAddItemSubmit}
+                onAddItem={(addAnother) => void onAddItemSubmit(addAnother)}
+                lastAdded={lastAdded}
                 onResetForm={resetItemForm}
                 tString={tString}
                 onGenerateBreakdown={canWriteMenu ? forCurrentItem(handleGenerateBreakdown) : undefined}
@@ -1254,6 +1362,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
 
             <EditItemModal
                 isOpen={isEditItemOpen}
+                openAtPhotos={editAtPhotos}
                 onOpenChange={onEditItemClose}
                 selectedCategoryIndex={selectedCategoryIndex}
                 menu={menu}
@@ -1266,6 +1375,7 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                 itemPrice={itemPrice}
                 setItemPrice={setItemPrice}
                 savedPrice={editingItem?.price}
+                savedName={editingItem?.name}
                 itemCogs={itemCogs}
                 setItemCogs={setItemCogs}
                 itemImages={itemImages}

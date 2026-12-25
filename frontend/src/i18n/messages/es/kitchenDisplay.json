@@ -1,38 +1,49 @@
 {
-    "title": "Sistema de Pantalla de Cocina",
+    "title": "Pantalla de cocina",
     "exitDisplayAria": "Salir de la pantalla de cocina",
     "muteChimeAria": "Silenciar el aviso de pedidos nuevos",
     "enableChimeAria": "Activar el aviso de pedidos nuevos",
     "exitFullscreenAria": "Salir de pantalla completa",
     "enterFullscreenAria": "Entrar en pantalla completa",
-    "launch": "Iniciar Modo KDS",
-    "exit": "Salir de Modo KDS",
+    "launch": "Pantalla de cocina",
+    "exit": "Salir de la pantalla de cocina",
     "liveUpdates": "Actualizaciones en vivo",
     "lastUpdated": "Última actualización: {time}",
     "billPrefix": "Cuenta n.º {billId}",
-    "enterFullscreen": "Pantalla Completa",
-    "exitFullscreen": "Salir de Pantalla Completa",
-    "enableSound": "Activar Sonido",
-    "disableSound": "Desactivar Sonido",
+    "enterFullscreen": "Pantalla completa",
+    "exitFullscreen": "Salir de pantalla completa",
+    "enableSound": "Activar sonido",
+    "disableSound": "Desactivar sonido",
     "noOrders": "No hay pedidos activos",
     "columns": {
-        "approved": "Por Preparar",
+        "approved": "Por preparar",
         "in_kitchen": "Cocinando",
-        "ready": "Listo para Servir"
+        "ready": "Listo para servir"
     },
     "location": {
         "table": "Mesa",
-        "counter": "Barra",
+        "counter": "Mostrador",
         "delivery": "Delivery"
     },
     "notes": {
         "additionalItems": "Artículos adicionales",
+        "notChosen": "Sin elegir: {options}",
         "initialOrder": "Pedido inicial"
     },
     "actions": {
         "start": "Empezar",
         "ready": "Listo",
-        "serve": "Servir"
+        "serve": "Servir",
+        "problem": "Problema con este pedido"
+    },
+    "served": {
+        "label": "Servido",
+        "undo": "Deshacer"
+    },
+    "waiting": {
+        "orders_one": "{count} pedido espera aprobación",
+        "orders_other": "{count} pedidos esperan aprobación",
+        "approve": "Aprobar"
     },
     "errors": {
         "updateFailed": "No se pudo actualizar el pedido: {message}",

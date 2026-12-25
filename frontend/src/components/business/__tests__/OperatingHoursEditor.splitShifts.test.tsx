@@ -79,3 +79,53 @@ describe("OperatingHoursEditor — split shifts", () => {
     expect(monday.map((h) => h.open_time).sort()).toEqual(["11:00", "19:00"]);
   });
 });
+
+describe("OperatingHoursEditor — short by default", () => {
+  const day = (kitchen?: string) =>
+    Array.from({ length: 7 }, (_, day_of_week) => ({
+      day_of_week,
+      open_time: "11:00",
+      close_time: "22:00",
+      is_closed: false,
+      ...(kitchen && day_of_week === 1 ? { kitchen_close_time: kitchen } : {}),
+    }));
+  const editor = (hours: unknown[]) => {
+    const onHoursChange = jest.fn();
+    render(
+      <OperatingHoursEditor
+        businessId={1}
+        hours={hours as any}
+        onHoursChange={onHoursChange}
+      />,
+    );
+    return onHoursChange;
+  };
+
+  it("offers the presets before the seven days", () => {
+    const onHoursChange = editor([]);
+    const preset = screen.getByRole("button", { name: /11.*10/ });
+    expect(
+      preset.compareDocumentPosition(screen.getByText("Day 1")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    fireEvent.click(preset);
+    const saved = onHoursChange.mock.calls.at(-1)[0];
+    expect(saved).toHaveLength(7);
+    expect(saved[0]).toMatchObject({ open_time: "11:00", close_time: "22:00" });
+    expect(saved[0].kitchen_close_time ?? "").toBe("");
+  });
+
+  it("keeps the kitchen time behind one link", () => {
+    editor(day());
+    expect(screen.queryByLabelText(/kitchen closes/i)).toBeNull();
+    const link = screen.getByRole("button", { name: "Kitchen closes earlier" });
+    expect(link).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(link);
+    expect(screen.getAllByLabelText(/kitchen closes/i).length).toBeGreaterThan(0);
+  });
+
+  it("never hides a kitchen time that is set", () => {
+    editor(day("21:00"));
+    expect(screen.getByDisplayValue("21:00")).toBeInTheDocument();
+  });
+});

@@ -11,6 +11,9 @@ import { useUrlState } from "@/hooks/useUrlState";
 import { useAuth } from "@/providers/HybridAuthProvider";
 import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
 import { getDeliveryCapabilities } from "@/utils/staffAuth";
+import { hasPerm } from "@/constants/permissions";
+import { getBusinessPageEditorPath } from "@/utils/businessUrl";
+import { getBusinessOperatingHours } from "@/api/business";
 import { DeliverySkeleton } from "./DeliverySkeleton";
 import DashboardLockedTabView from "@/components/business/DashboardLockedTabView";
 import DeliverySettings from "@/components/business/DeliverySettings";
@@ -133,6 +136,30 @@ export default function DeliveryAdmin({
     setUrlSub(next);
   };
 
+  // Delivery that follows the opening hours is closed to guests while no day
+  // is open. A failed read says nothing about the hours, so it shows no hint.
+  const [openingHoursMissing, setOpeningHoursMissing] = React.useState(false);
+  const checkHours =
+    activeTab === "configuration" &&
+    !accessLoading &&
+    hasAccess &&
+    (!isStaffUser || hasPerm(permissions, "settings:read"));
+  React.useEffect(() => {
+    if (!checkHours) return;
+    let cancelled = false;
+    getBusinessOperatingHours(businessId)
+      .then((hours) => {
+        if (cancelled) return;
+        setOpeningHoursMissing(!(hours ?? []).some((row) => !row.is_closed));
+      })
+      .catch(() => {
+        if (!cancelled) setOpeningHoursMissing(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [businessId, checkHours]);
+
   const tString = useCallback(
     (key: string): string => {
       const result = getTranslation(`deliverySettings.${key}`, locale);
@@ -217,6 +244,12 @@ export default function DeliveryAdmin({
             hideHeader
             onDeliveryStatusChange={setDeliveryEnabled}
             canEdit={canEditSettings}
+            openingHoursMissing={openingHoursMissing}
+            openingHoursHref={
+              !isStaffUser || hasPerm(permissions, "settings:write")
+                ? getBusinessPageEditorPath({ id: businessId }, "operations")
+                : undefined
+            }
           />
         )}
         {activeTab === "dispatch" && (

@@ -1,5 +1,6 @@
 import type { DeliveryCheckoutItemInput } from "@/api/delivery";
 import { asDollars } from "@/types/money";
+import { bundleChoicesPayload, type BundleChoice } from "@/lib/bundleChoices";
 
 export interface CartItem {
   /** Unique key for the cart line (item id + selected options hash) */
@@ -11,6 +12,8 @@ export interface CartItem {
   item_type?: string;
   bundle_id?: number;
   options: Array<{ name: string; price_change: number }>;
+  /** Options per dish of a bundle. `unit_price` includes what they cost. */
+  choices?: BundleChoice[];
   special_requests?: string;
 }
 
@@ -31,5 +34,7 @@ export function cartToCheckoutItems(
     special_requests: item.special_requests,
     item_type: item.item_type,
     bundle_id: item.bundle_id,
+    bundle_choices:
+      item.item_type === "bundle" ? bundleChoicesPayload(item.choices) : undefined,
   }));
 }

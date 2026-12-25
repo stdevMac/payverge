@@ -20,6 +20,16 @@ let mockStaff = { isStaff: false, permissions: [] as string[] };
 jest.mock("@/contexts/StaffPermissionsContext", () => ({
   useStaffPermissionsContext: () => mockStaff,
 }));
+let mockSSE: {
+  enabled: boolean;
+  onEvent: (event: { type: string; data: object }) => void;
+} | null = null;
+jest.mock("@/hooks/useSSEEvents", () => ({
+  useSSEEvents: (options: typeof mockSSE) => {
+    mockSSE = options;
+    return {};
+  },
+}));
 jest.mock("react-hot-toast", () => ({
   __esModule: true,
   default: { success: jest.fn(), error: jest.fn() },
@@ -48,13 +58,18 @@ jest.mock("../BillCreator", () => ({
     isOpen,
     onClose,
     onViewBill,
+    addToBill,
+    initialTableId,
   }: {
+    addToBill?: { id: number; label: string; tableId?: number } | null;
+    initialTableId?: number;
     isOpen: boolean;
     onClose: () => void;
     onViewBill?: (id: number) => void;
   }) =>
     isOpen ? (
       <div data-testid="bill-creator">
+        {`target:${JSON.stringify(addToBill ?? null)} table:${initialTableId}`}
         <button onClick={onClose}>creator close</button>
         <button
           onClick={() => {
@@ -81,11 +96,14 @@ jest.mock("../BillsTable", () => ({
   BillsTable: ({
     onViewBill,
     onCloseBill,
+    onRecordPayment,
   }: {
     onViewBill: (id: number) => void;
     onCloseBill: (id: number) => void;
+    onRecordPayment: (id: number) => void;
   }) => (
     <>
+      <button onClick={() => onRecordPayment(7)}>record</button>
       <button onClick={() => onViewBill(7)}>view</button>
       <button onClick={() => onCloseBill(7)}>close</button>
     </>
@@ -97,7 +115,11 @@ jest.mock("../BillDetailsModal", () => ({
     bill,
     onBillUpdated,
     onClose,
+    onAddDishes,
+    autoOpenRecordPayment,
   }: {
+    onAddDishes?: (bill: unknown) => void;
+    autoOpenRecordPayment?: boolean;
     isOpen: boolean;
     bill: { bill: { total_amount: number } } | null;
     onBillUpdated: () => void;
@@ -106,7 +128,11 @@ jest.mock("../BillDetailsModal", () => ({
     isOpen ? (
       <div data-testid="details">
         total:{bill?.bill.total_amount}
+        {autoOpenRecordPayment ? <span>payment form</span> : null}
         <button onClick={onBillUpdated}>edited</button>
+        {onAddDishes ? (
+          <button onClick={() => onAddDishes(bill?.bill)}>add dishes</button>
+        ) : null}
         <button
           onClick={() => {
             onBillUpdated();
@@ -182,6 +208,50 @@ it("still refreshes an open bill after an edit", async () => {
   mockGetBill.mockResolvedValue({ bill: bill({ total_amount: 25 }), items: [] });
   fireEvent.click(screen.getByText("edited"));
   expect(await screen.findByText(/total:25/)).toBeInTheDocument();
+});
+
+it("shows what a refund elsewhere changed on an open paid bill", async () => {
+  mockGetBill.mockResolvedValue({
+    bill: bill({ status: "paid", total_amount: 10 }),
+    items: [],
+  });
+  renderManager();
+  expect(mockSSE?.enabled).toBe(false);
+  fireEvent.click(await screen.findByText("view"));
+  await screen.findByText(/total:10/);
+  expect(mockSSE?.enabled).toBe(true);
+
+  mockGetBill.mockClear();
+  mockGetBill.mockResolvedValue({
+    bill: bill({ status: "paid", total_amount: 6 }),
+    items: [],
+  });
+  act(() => mockSSE?.onEvent({ type: "bill.updated", data: { bill_id: 8 } }));
+  expect(mockGetBill).not.toHaveBeenCalled();
+  act(() => mockSSE?.onEvent({ type: "bill.updated", data: { bill_id: 7 } }));
+  expect(await screen.findByText(/total:6/)).toBeInTheDocument();
+  expect(mockGetBill).toHaveBeenCalledTimes(1);
+});
+
+it("leaves an open bill in the live list to that list", async () => {
+  renderManager({ globalBills: [bill()] });
+  fireEvent.click(await screen.findByText("view"));
+  await screen.findByTestId("details");
+  expect(mockSSE?.enabled).toBe(false);
+});
+
+it("opens the payment form only for the press that asked for it", async () => {
+  renderManager();
+  mockGetBill.mockRejectedValueOnce(new Error("offline"));
+  const consoleError = jest.spyOn(console, "error").mockImplementation();
+  fireEvent.click(await screen.findByText("record"));
+  await waitFor(() => expect(toast.error).toHaveBeenCalled());
+  consoleError.mockRestore();
+  fireEvent.click(screen.getByText("view"));
+  await screen.findByTestId("details");
+  expect(screen.queryByText("payment form")).toBeNull();
+  fireEvent.click(screen.getByText("record"));
+  expect(await screen.findByText("payment form")).toBeInTheDocument();
 });
 
 it("creates a bill from the full-screen display", async () => {
@@ -281,5 +351,36 @@ describe("table link", () => {
       "/business/1/dashboard?tab=bills&billId=7",
       { scroll: false },
     );
+  });
+});
+
+describe("adding dishes to an open bill", () => {
+  it("opens the order form on that bill, not on a table link", async () => {
+    mockGetBill.mockResolvedValue({
+      bill: bill({ status: "partial", table_name: "Mesa 7" }),
+      items: [],
+    });
+    renderManager();
+    fireEvent.click(await screen.findByText("view"));
+    fireEvent.click(await screen.findByText("add dishes"));
+    const form = await screen.findByTestId("bill-creator");
+    expect(form).toHaveTextContent(/"id":7/);
+    expect(form).toHaveTextContent(/Mesa 7/);
+    expect(form).toHaveTextContent(/table:undefined/);
+    expect(screen.queryByTestId("details")).toBeNull();
+    // The next new bill must not go to that bill.
+    fireEvent.click(screen.getByText("creator close"));
+    fireEvent.click(await screen.findByText("billManager.buttons.createBill"));
+    expect(await screen.findByTestId("bill-creator")).toHaveTextContent(
+      /target:null/,
+    );
+  });
+
+  it("is not offered to staff who may not start orders", async () => {
+    mockStaff = { isStaff: true, permissions: ["bills:read"] };
+    renderManager();
+    fireEvent.click(await screen.findByText("view"));
+    await screen.findByTestId("details");
+    expect(screen.queryByText("add dishes")).toBeNull();
   });
 });

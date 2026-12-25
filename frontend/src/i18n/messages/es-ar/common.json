@@ -1,4 +1,10 @@
 {
+  "storedText": {
+    "invoiceToCredit": "La factura {a} se autorizó antes de reembolsar la cuenta por completo. Revisala y emití una nota de crédito",
+    "invoiceUnconfirmed": "La cuenta se reembolsó por completo, pero el organismo fiscal no confirmó la factura {a}. Revisala a mano",
+    "invoiceOldSetup": "La factura {a} puede existir con la identificación fiscal {b}, de antes de cambiar la configuración. Buscala allá, o volvé a la configuración anterior e intentá de nuevo",
+    "creditOldSetup": "La factura se emitió con la identificación fiscal {a}, que no es la configuración actual. Emití la nota de crédito a mano, o volvé a la configuración anterior e intentá de nuevo"
+  },
   "maintenance": {
     "visitWebsite": "Visitá nuestro sitio web",
     "checkDocs": "Consultá nuestra documentación",

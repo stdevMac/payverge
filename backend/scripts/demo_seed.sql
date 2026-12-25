@@ -285,12 +285,12 @@ BEGIN
 
     INSERT INTO supported_languages (code, name, native_name, is_active, created_at, updated_at) VALUES
         ('en', 'English', 'English', true, now(), now()),
-        ('es', 'Spanish', 'Espanol', true, now(), now()),
-        ('pt', 'Portuguese', 'Portugues', true, now(), now()),
-        ('ar', 'Arabic', 'Arabic', true, now(), now()),
-        ('fr', 'French', 'Francais', true, now(), now()),
+        ('es', 'Spanish', 'Español', true, now(), now()),
+        ('pt', 'Portuguese', 'Português', true, now(), now()),
+        ('ar', 'Arabic', 'العربية', true, now(), now()),
+        ('fr', 'French', 'Français', true, now(), now()),
         ('de', 'German', 'Deutsch', true, now(), now()),
-        ('zh', 'Chinese', 'Chinese', true, now(), now())
+        ('zh', 'Chinese', '中文', true, now(), now())
     ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, native_name = EXCLUDED.native_name, is_active = true, updated_at = now();
 
     INSERT INTO exchange_rates (from_currency, to_currency, rate, source, fetched_at, created_at, updated_at) VALUES

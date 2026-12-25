@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/events"
 	"github.com/stdevmac/payverge/backend/internal/middleware"
 	"github.com/stdevmac/payverge/backend/internal/server"
 	"github.com/stdevmac/payverge/backend/internal/session"
@@ -309,8 +310,16 @@ func TestManagerWithDelegatedRefundCanVoidAndRefund(t *testing.T) {
 
 			// A repeated request replays the first answer instead of acting twice.
 			key["X-Manager-Pin"] = pin
+			split, _, stop := events.GetHub().SubscribeWithReplayTopic(f.business.ID, 0, "bill.split.updated")
+			defer stop()
 			first := f.post(t, tc.bill.ID, tc.action, token, tc.body, key)
 			require.Equal(t, http.StatusOK, first.Code, first.Body.String())
+			// Guests splitting this bill see at once what is left to pay.
+			select {
+			case <-split:
+			case <-time.After(time.Second):
+				t.Error("the split was not announced")
+			}
 			again := f.post(t, tc.bill.ID, tc.action, token, tc.body, key)
 			require.Equal(t, http.StatusOK, again.Code, again.Body.String())
 			require.JSONEq(t, first.Body.String(), again.Body.String())

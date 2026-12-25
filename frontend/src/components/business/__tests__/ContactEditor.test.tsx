@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import ContactEditor from "@/components/business/ContactEditor";
 
 // A passthrough t that returns the key's leaf so labels are findable by text.
@@ -31,6 +32,48 @@ const baseProps = {
   onSocialChange: jest.fn(),
   t,
 };
+
+jest.mock("@/i18n/SimpleTranslationProvider", () => ({
+  useSimpleLocale: () => ({ locale: "en" }),
+}));
+
+const withCountry = (country: string) => (
+  <ContactEditor
+    {...baseProps}
+    address={{ ...baseProps.address, country }}
+  />
+);
+
+describe("ContactEditor country", () => {
+  beforeEach(() => jest.clearAllMocks());
+  const field = () => screen.getByRole("combobox", { name: /country/i });
+
+  it.each([
+    ["AR", "Argentina"],
+    ["Argentina", "Argentina"],
+    ["españa", "Spain"],
+    ["Narnia", "Narnia"],
+  ])("shows a saved %s as %s and leaves it alone", (saved, shown) => {
+    render(withCountry(saved));
+    expect(field()).toHaveValue(shown);
+    expect(baseProps.onAddressChange).not.toHaveBeenCalled();
+  });
+
+  it("stores the picked country's code", async () => {
+    render(withCountry("Narnia"));
+    const input = field();
+    await userEvent.clear(input);
+    await userEvent.type(input, "Urug");
+    await userEvent.click(await screen.findByRole("option", { name: "Uruguay" }));
+    expect(baseProps.onAddressChange).toHaveBeenLastCalledWith("country", "UY");
+  });
+
+  it("follows a venue that loads late", () => {
+    const { rerender } = render(withCountry(""));
+    rerender(withCountry("UY"));
+    expect(field()).toHaveValue("Uruguay");
+  });
+});
 
 describe("ContactEditor", () => {
   beforeEach(() => jest.clearAllMocks());

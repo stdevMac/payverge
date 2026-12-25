@@ -16,7 +16,7 @@ import { Business, getMyBusinesses } from "@/api/business";
 
 import { analyticsApi, DashboardSummary } from "@/api/analytics";
 import { BusinessOverviewList } from "@/components/dashboard/BusinessOverviewList";
-import { LayoutDashboard, AlertCircle } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import Link from "next/link";
 import { Button, Card, CardBody } from "@nextui-org/react";
 import {
@@ -29,6 +29,7 @@ import {
   getBusinessDashboardPath,
   getOperatorDashboardPath,
 } from "@/utils/businessUrl";
+import { btnPrimaryNextUI } from "@/components/ui/buttonStyles";
 import { rememberOpenVenue } from "@/utils/openVenueMemory";
 import { errMessage, getApiErrorStatus } from "@/utils/apiError";
 import {
@@ -40,8 +41,6 @@ import { resolvePostLoginRedirect } from "@/utils/safeRedirect";
 import { RouteLoadingFallback } from "@/components/ui/AsyncState";
 import { useInstance } from "@/hooks/useInstance";
 import { isPublicDemo } from "@/lib/instance/instanceInfo";
-import { useCookieConsent } from "@/contexts/CookieConsentContext";
-import { readConsent } from "@/lib/analytics/consentGate";
 
 const GOOGLE_ERROR_KEYS: Record<string, string> = {
   cancelled: "cancelled",
@@ -73,19 +72,13 @@ function DashboardInner() {
   // Self-hosted instances without Google sign-in must not offer it from the
   // sign-in gate.
   const { isOff: instanceOff, instance } = useInstance();
-  // "Sign Up" only where this instance takes new accounts.
-  const signUpOpen = instance?.registration_mode === "open";
 
-  // Dashboard state. Invite links (`/?invite_code=…`, redirected here when no
-  // venue is published yet) and `?auth=signin|signup` open the auth dialog
-  // straight away, on the sign-up tab for an invite.
+  // Invite links (`/?invite_code=…`, redirected here when no venue is
+  // published yet) and `?auth=signup` start the form on its sign-up side.
   const linkedInvite = searchParams?.get("invite_code") || "";
   const authParam = searchParams?.get("auth");
   const authModalTab: "signin" | "signup" =
     linkedInvite || authParam === "signup" ? "signup" : "signin";
-  const [showAuthModal, setShowAuthModal] = useState(
-    Boolean(linkedInvite) || authParam === "signin" || authParam === "signup",
-  );
   // The Google callback sends every failure here as `?auth_error=<code>`.
   const [googleError, setGoogleError] = useState(
     () => searchParams?.get("auth_error") || "",
@@ -95,27 +88,8 @@ function DashboardInner() {
     if (!url.searchParams.has("auth_error")) return;
     url.searchParams.delete("auth_error");
     window.history.replaceState(null, "", `${url.pathname}${url.search}`);
-    setShowAuthModal(true);
   }, []);
-  // On the public demo (DEMO_MODE) the dialog opens straight away, once: its
-  // one-click owner/staff buttons are the way in. The instance can arrive
-  // after the first render, so this follows it rather than the initial state.
   const publicDemo = isPublicDemo(instance);
-  const [demoDialogOpened, setDemoDialogOpened] = useState(false);
-  // The cookie banner is outside the modal, so an open dialog would make it
-  // unreachable (the modal hides and blocks everything outside it). The
-  // dialog waits until the visitor has answered the banner. Before the
-  // provider has read storage, read it directly so the dialog cannot win the
-  // race on a cached instance.
-  const { consent: cookieConsent, ready: cookieReady } = useCookieConsent();
-  const cookieDecisionPending = cookieReady
-    ? cookieConsent === null
-    : readConsent() === null;
-  useEffect(() => {
-    if (!publicDemo || demoDialogOpened || cookieDecisionPending) return;
-    setDemoDialogOpened(true);
-    setShowAuthModal(true);
-  }, [publicDemo, demoDialogOpened, cookieDecisionPending]);
 
   // OAuth token handling is centralized in HybridAuthProvider
 
@@ -286,6 +260,13 @@ function DashboardInner() {
         router.replace(getBusinessDashboardPath(data[0]));
         return;
       }
+      // Nothing to choose from yet: a new owner goes straight to the form.
+      // `?venues=all` is the form's way back to this page.
+      if (data.length === 0 && !showAllVenues && !isStaffUser) {
+        setRedirectingToVenue(true);
+        router.replace("/business/register");
+        return;
+      }
       setBusinesses(data);
       setLoadedOk(true);
 
@@ -311,7 +292,7 @@ function DashboardInner() {
     } finally {
       if (!stale()) setLoading(false);
     }
-  }, [loadStatsForBusinesses, router, showAllVenues]);
+  }, [loadStatsForBusinesses, router, showAllVenues, isStaffUser]);
 
   // The signed-in principal this page loaded for. The orchestration below
   // latches on `authChecked`, so without this a principal switch (sign out,
@@ -436,9 +417,9 @@ function DashboardInner() {
   // first paint after init is the sign-in UI, not a businesses spinner.
   const hasAuthSurface = isOAuthUser || isStaffUser || isWeb3User;
 
-  // `?auth=signin|signup` only asks for the dialog. Once a session exists it
-  // has done its job; leaving it in the URL would reopen the dialog on reload
-  // or share a sign-in link instead of the dashboard.
+  // `?auth=signin|signup` only asks for the form. Once a session exists it has
+  // done its job; leaving it in the URL would share a sign-in link instead of
+  // the dashboard.
   // A staff-only session is leaving for its venue (the orchestration effect
   // above), which drops the query anyway; a replace to /dashboard here would
   // race that redirect and could win, leaving the venue spinner up for good.
@@ -450,7 +431,6 @@ function DashboardInner() {
     const next = new URLSearchParams(searchParams?.toString() ?? "");
     next.delete("auth");
     const query = next.toString();
-    setShowAuthModal(false);
     router.replace(query ? `/dashboard?${query}` : "/dashboard");
   }, [
     authParam,
@@ -467,12 +447,11 @@ function DashboardInner() {
       ) as string)
     : "";
   // Already signed in (Google was started again from another tab): there is no
-  // sign-in dialog to carry the message.
+  // sign-in form to carry the message.
   useEffect(() => {
     if (!googleErrorText || !isInitialized || !hasAuthSurface) return;
     toast.error(googleErrorText);
     setGoogleError("");
-    setShowAuthModal(false);
   }, [googleErrorText, isInitialized, hasAuthSurface]);
   const showSignIn =
     authError || needsSignIn || (isInitialized && !hasAuthSurface);
@@ -553,28 +532,13 @@ function DashboardInner() {
           ></div>
         </div>
 
-        <div className="relative z-10 grid min-h-screen grid-cols-1 md:grid-cols-2 max-w-7xl mx-auto">
-          <div className="flex items-center justify-center px-6 py-16">
-            <div className="text-center max-w-md mx-auto">
-              <div className="w-16 h-16 bg-ink-50 rounded-2xl flex items-center justify-center mx-auto mb-6 border border-ink-100">
-                <svg
-                  className="w-8 h-8 text-brand"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
-                  />
-                </svg>
-              </div>
-              <h1 className="font-title text-4xl md:text-5xl text-ink-900 mb-4">
+        <div className="relative z-10 grid min-h-screen grid-cols-1 md:grid-cols-2">
+          <div className="flex items-center justify-center px-4 pb-10 pt-20 sm:px-6 md:pb-16 md:pt-24">
+            <div className="w-full max-w-md mx-auto text-center">
+              <h1 className="font-title text-3xl md:text-5xl text-ink-900 mb-3 md:mb-4">
                 {tString("authentication.title")}
               </h1>
-              <p className="text-ink-600 tracking-wide mb-8">
+              <p className="text-ink-600 tracking-wide mb-6">
                 {tString(
                   instanceOff("google_oauth")
                     ? "authentication.subtitleEmail"
@@ -598,42 +562,24 @@ function DashboardInner() {
                   </button>
                 </div>
               ) : (
-                <div className="space-y-4">
-                  <div className="flex justify-center">
-                    <Button
-                      onClick={() => setShowAuthModal(true)}
-                      className="bg-brand text-white px-6 py-3 rounded-full hover:bg-brand-dark font-semibold"
-                    >
-                      {tString(
-                        signUpOpen
-                          ? "authentication.signInSignUp"
-                          : "authentication.signInOnly",
-                      )}
-                    </Button>
-                  </div>
-                  <AuthModal
-                    isOpen={showAuthModal}
-                    onClose={() => {
-                      setShowAuthModal(false);
-                      setGoogleError("");
-                    }}
-                    defaultTab={authModalTab}
-                    initialError={googleErrorText}
-                    redirectUrl={searchParams?.get("redirect") ?? undefined}
-                    onSuccess={() => {
-                      setShowAuthModal(false);
-                      setGoogleError("");
-                      const dest = resolvePostLoginRedirect(
-                        searchParams?.get("redirect") ?? null,
-                      );
-                      if (dest) {
-                        window.location.assign(dest);
-                      } else {
-                        window.location.reload();
-                      }
-                    }}
-                  />
-                </div>
+                <AuthModal
+                  inline
+                  isOpen
+                  onClose={() => setGoogleError("")}
+                  defaultTab={authModalTab}
+                  initialError={googleErrorText}
+                  redirectUrl={searchParams?.get("redirect") ?? undefined}
+                  onSuccess={() => {
+                    const dest = resolvePostLoginRedirect(
+                      searchParams?.get("redirect") ?? null,
+                    );
+                    if (dest) {
+                      window.location.assign(dest);
+                    } else {
+                      window.location.reload();
+                    }
+                  }}
+                />
               )}
 
               <div className="mt-6">
@@ -646,6 +592,8 @@ function DashboardInner() {
       </div>
     );
   }
+
+  const noVenues = loadedOk && businesses.length === 0;
 
   return (
     <div className="min-h-screen bg-warm-50 relative overflow-hidden font-sans">
@@ -663,28 +611,30 @@ function DashboardInner() {
         </div>
       )}
 
-      <div className="relative z-10 max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-16">
+      <div className="relative z-10 max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 pb-12 pt-20 lg:pb-16 lg:pt-24">
         {/* Header Section — flattened to the shared PageHeader idiom (L17):
             serif font-title, left-aligned, quiet subtitle. The twin ~500px blur
             orbs and the pulse-dot marketing hero read as an over-designed
             landing page, not an operator surface (don't-overdesign-dashboards).
             The badge keeps a quiet glass chrome (bg-white/70 backdrop-blur-md
             replaces the undefined `transparent-glass` class) with no pulse. */}
-        <header className="mb-14">
-          <div className="flex flex-col gap-3">
-            <span className="inline-flex w-fit items-center gap-2 px-3 py-1 bg-white/70 backdrop-blur-md border border-warm-200 rounded-full shadow-sm">
-              <span className="text-xs font-semibold text-ink-600 uppercase tracking-widest">
-                {tString("badge")}
+        {!noVenues && (
+          <header className="mb-14">
+            <div className="flex flex-col gap-3">
+              <span className="inline-flex w-fit items-center gap-2 px-3 py-1 bg-white/70 backdrop-blur-md border border-warm-200 rounded-full shadow-sm">
+                <span className="text-xs font-semibold text-ink-600 uppercase tracking-widest">
+                  {tString("badge")}
+                </span>
               </span>
-            </span>
-            <h1 className="font-title text-2xl tracking-tight text-ink-900 sm:text-3xl">
-              {tString("title")}
-            </h1>
-            <p className="max-w-2xl text-sm leading-6 text-ink-500">
-              {tString("subtitle")}
-            </p>
-          </div>
-        </header>
+              <h1 className="font-title text-2xl tracking-tight text-ink-900 sm:text-3xl">
+                {tString("title")}
+              </h1>
+              <p className="max-w-2xl text-sm leading-6 text-ink-500">
+                {tString("subtitle")}
+              </p>
+            </div>
+          </header>
+        )}
 
         {/* Error Alert */}
         {error && (
@@ -713,22 +663,21 @@ function DashboardInner() {
 
         {/* Businesses Section */}
         <section>
-          {loadedOk && businesses.length === 0 ? (
-            <Card className="border border-ink-300 shadow-sm p-12 lg:p-24 text-center">
-              <CardBody className="flex flex-col items-center">
-                <div className="w-20 h-20 bg-ink-50 rounded-3xl flex items-center justify-center mb-8 border border-ink-100 text-ink-400">
-                  <LayoutDashboard className="w-10 h-10" />
-                </div>
-                <h3 className="text-2xl font-bold text-ink-900 tracking-tight mb-4">
+          {noVenues ? (
+            <Card className="mx-auto max-w-2xl border border-warm-200 p-4 shadow-sm sm:p-10">
+              <CardBody className="flex flex-col items-center text-center">
+                <h1 className="mb-3 font-title text-3xl text-ink-900 [text-wrap:balance]">
                   {tString("businesses.noneTitle")}
-                </h3>
-                <p className="text-ink-700 max-w-md mx-auto mb-10 text-lg leading-relaxed">
+                </h1>
+                <p className="mx-auto mb-8 max-w-md text-base leading-relaxed text-ink-700">
                   {tString("businesses.noneDescription")}
                 </p>
                 <Button
                   as={Link}
                   href="/business/register"
-                  className="bg-ink-900 text-white font-semibold px-10 py-7 rounded-2xl shadow-lg hover:shadow-xl hover:bg-ink-800 transition-all duration-300 text-lg"
+                  radius="full"
+                  size="lg"
+                  className={btnPrimaryNextUI}
                 >
                   {tString("businesses.createFirst")}
                 </Button>

@@ -11,7 +11,7 @@ instance. It lets an AI agent (Claude Code, Claude Desktop, Codex, Cursor, or an
 
 Every tool calls an HTTP endpoint the backend already serves. Nothing here needs a backend change, a
 database connection or shell access to the server. The server speaks JSON-RPC over stdio (MCP protocol
-`2025-11-25`) and runs on Node 20.18 or newer, with no `npm install`.
+`2025-11-25`) and runs on Node 22 or newer, with no `npm install`.
 
 For how this fits with the in-app AI and the coding-agent skills, see
 [docs/agents/README.md](../../docs/agents/README.md).
@@ -77,7 +77,7 @@ Set `PAYVERGE_OWNER_EMAIL` and `PAYVERGE_OWNER_PASSWORD`; set both or neither. T
 - **No secrets in output.** Neither the password nor the token appears in any output or error. The email
   is shown redacted (`o***@example.com`).
 
-The account must be the business owner. Staff accounts sign in with an emailed one-time code, which an
+The account must be the business owner. Staff accounts sign in with an emailed one-time code or a sign-in link, which an
 unattended process cannot complete.
 
 ### Session token (`PAYVERGE_OWNER_TOKEN`)

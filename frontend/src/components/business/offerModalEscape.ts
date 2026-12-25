@@ -142,7 +142,6 @@ export function bindOfferModalEscape(
   close: () => void,
   getOfferRoot: () => Element | null,
 ): () => void {
-  let closed = false;
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
     const offer = resolveOfferModalRoot(getOfferRoot());
@@ -163,8 +162,7 @@ export function bindOfferModalEscape(
     if (!shouldCloseOfferModalOnEscape(event, offer)) return;
     event.preventDefault();
     event.stopPropagation();
-    if (closed) return;
-    closed = true;
+    // Every time: the form may stay open to ask about unsaved text.
     close();
   };
   // Window capture runs before document / React-aria overlay listeners.

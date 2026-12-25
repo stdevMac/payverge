@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/providers/HybridAuthProvider";
 import { useUserStore } from "@/store/useUserStore";
 import { AccountPrivacyPanel } from "@/components/account/AccountPrivacyPanel";
+import { ChangePasswordCard } from "@/components/account/ChangePasswordCard";
 import type { AccountPrivacyCopy } from "@/components/account/AccountPrivacyPanel";
 import { AccountNotificationsSection } from "@/components/account/AccountNotificationsSection";
 import type { AccountNotificationsCopy } from "@/components/account/AccountNotificationsSection";
@@ -197,7 +198,7 @@ function AccountPageInner() {
 
   return (
     <div className="min-h-screen bg-white font-sans">
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-16">
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 pb-12 pt-24 lg:pb-16">
         <div className="mb-10">
           <Link
             href="/dashboard"
@@ -290,10 +291,15 @@ function AccountPageInner() {
         )}
 
         {activeTab === "privacy" && (
-          <AccountPrivacyPanel
-            accountIdentifier={accountIdentifier}
-            copy={privacyCopy}
-          />
+          <>
+            {isStaffUser ? null : (
+              <ChangePasswordCard email={email ?? ""} t={t} />
+            )}
+            <AccountPrivacyPanel
+              accountIdentifier={accountIdentifier}
+              copy={privacyCopy}
+            />
+          </>
         )}
       </div>
     </div>

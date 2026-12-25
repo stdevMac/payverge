@@ -1,5 +1,6 @@
 "use client";
 
+import { getSiteUrl } from "@/config/publicConfig";
 import React from "react";
 import {
   useSimpleLocale,
@@ -14,7 +15,13 @@ import { useInstance } from "@/hooks/useInstance";
 import { instanceOffFeatureForTab } from "@/lib/instance/featureGates";
 import { useLocalStorageState } from "@/hooks/useLocalStorageState";
 import { runWithFeedback } from "@/lib/runWithFeedback";
+import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
+import { hasPerm } from "@/constants/permissions";
+import { requestHelpHref } from "@/lib/requestHelp";
 import CommandPalette from "./CommandPalette";
+import { allowedTasks } from "./taskCommands";
+import SignOutNow from "./SignOutNow";
+import { afterBackToClose, isDialogOpen } from "../modals/useBackToClose";
 import {
   buildNavCommands,
   buildRecordCommands,
@@ -26,8 +33,8 @@ import {
 /**
  * Canonical, ordered tab registry for the palette. Mirrors the sidebar's
  * reading order (Today → primary → setup). `labelKey` maps a `TabKey` to its
- * camelCase `businessDashboard.tabs.*` translation key; `keywords` are English
- * aliases so search works regardless of the operator's locale.
+ * camelCase `businessDashboard.tabs.*` translation key; `keywords` hold the
+ * English and Spanish words people type, whatever the dashboard language.
  */
 const TAB_REGISTRY: Array<{
   key: string;
@@ -36,31 +43,31 @@ const TAB_REGISTRY: Array<{
   keywords: string[];
 }> = [
   { key: "overview", labelKey: "overview", iconKey: "Home", keywords: ["home", "dashboard", "stats"] },
-  { key: "bills", labelKey: "bills", iconKey: "Receipt", keywords: ["checks", "tabs", "orders", "payments"] },
+  { key: "bills", labelKey: "bills", iconKey: "Receipt", keywords: ["checks", "tabs", "orders", "payments", "pedidos", "cuentas", "pagos"] },
   { key: "cash-register", labelKey: "cashRegister", iconKey: "Banknote", keywords: ["cash", "caja", "register", "drawer", "reconciliation"] },
-  { key: "printers", labelKey: "printers", iconKey: "Printer", keywords: ["print", "receipt", "thermal", "station"] },
+  { key: "printers", labelKey: "printers", iconKey: "Printer", keywords: ["print", "receipt", "thermal", "station", "impresora", "imprimir"] },
   { key: "kitchen", labelKey: "kitchen", iconKey: "ChefHat", keywords: ["kds", "cook", "tickets"] },
-  { key: "reservations", labelKey: "reservations", iconKey: "Calendar", keywords: ["bookings", "guests"] },
-  { key: "menu", labelKey: "menu", iconKey: "Utensils", keywords: ["items", "dishes", "food", "products"] },
-  { key: "tables", labelKey: "tables", iconKey: "QrCode", keywords: ["qr", "seating", "floor"] },
+  { key: "reservations", labelKey: "reservations", iconKey: "Calendar", keywords: ["bookings", "guests", "reservas"] },
+  { key: "menu", labelKey: "menu", iconKey: "Utensils", keywords: ["items", "dishes", "food", "products", "photo", "picture", "foto", "fotos", "platos", "productos"] },
+  { key: "tables", labelKey: "tables", iconKey: "QrCode", keywords: ["qr", "seating", "floor", "mesas"] },
   { key: "ai-waiter", labelKey: "aiWaiter", iconKey: "Bot", keywords: ["assistant", "chatbot", "ai"] },
   { key: "director-console", labelKey: "directorConsole", iconKey: "BarChart3", keywords: ["ai", "director", "advisor", "insights"] },
-  { key: "marketing", labelKey: "marketing", iconKey: "Megaphone", keywords: ["marketing", "posts", "campaigns", "social", "promotions"] },
-  { key: "analytics", labelKey: "analytics", iconKey: "TrendingUp", keywords: ["reports", "revenue", "sales", "insights"] },
-  { key: "crm", labelKey: "crm", iconKey: "UserCircle", keywords: ["customers", "contacts", "loyalty"] },
-  { key: "delivery", labelKey: "delivery", iconKey: "Truck", keywords: ["shipping", "drivers"] },
+  { key: "marketing", labelKey: "marketing", iconKey: "Megaphone", keywords: ["marketing", "posts", "campaigns", "social", "promotions", "promociones"] },
+  { key: "analytics", labelKey: "analytics", iconKey: "TrendingUp", keywords: ["reports", "revenue", "sales", "insights", "tips", "propina", "propinas", "reportes", "informes", "ventas"] },
+  { key: "crm", labelKey: "crm", iconKey: "UserCircle", keywords: ["customers", "contacts", "loyalty", "clientes"] },
+  { key: "delivery", labelKey: "delivery", iconKey: "Truck", keywords: ["shipping", "drivers", "domicilio", "envios", "reparto", "repartidor"] },
   { key: "counter", labelKey: "counter", iconKey: "Coffee", keywords: ["setup", "takeaway", "naming", "prefix"] },
-  { key: "inventory", labelKey: "inventory", iconKey: "Boxes", keywords: ["stock", "supplies"] },
+  { key: "inventory", labelKey: "inventory", iconKey: "Boxes", keywords: ["stock", "supplies", "existencias"] },
   // TabKey is `staff` (matches RBAC staff:* and ?tab=staff). Label is localized
   // as "Staff" so URL / TabKey / i18n key agree (Task 35). "team" stays a keyword.
-  { key: "staff", labelKey: "staff", iconKey: "Users", keywords: ["team", "employees", "roles", "permissions", "staff"] },
-  { key: "schedule", labelKey: "schedule", iconKey: "CalendarClock", keywords: ["shifts", "roster", "rota", "scheduling", "team"] },
-  { key: "business-page", labelKey: "businessPage", iconKey: "Globe", keywords: ["storefront", "website", "public", "page"] },
+  { key: "staff", labelKey: "staff", iconKey: "Users", keywords: ["team", "employees", "roles", "permissions", "staff", "equipo", "empleados", "personal"] },
+  { key: "schedule", labelKey: "schedule", iconKey: "CalendarClock", keywords: ["shifts", "roster", "rota", "scheduling", "team", "turnos"] },
+  { key: "business-page", labelKey: "businessPage", iconKey: "Globe", keywords: ["storefront", "website", "public", "page", "wifi", "wi-fi", "photo", "foto", "banner"] },
   { key: "accounting", labelKey: "accounting", iconKey: "FileText", keywords: ["finance", "ledger", "payroll", "books"] },
   // Task 32: fiscal restored as its own Setup row (was orphaned from sidebar).
-  { key: "fiscal", labelKey: "fiscal", iconKey: "Receipt", keywords: ["fiscal", "tax", "afip", "invoice", "receipts", "invoices"] },
+  { key: "fiscal", labelKey: "fiscal", iconKey: "Receipt", keywords: ["fiscal", "tax", "afip", "invoice", "receipts", "invoices", "factura", "facturas"] },
   { key: "plugins", labelKey: "plugins", iconKey: "CreditCard", keywords: ["integrations", "payments", "stripe", "apps"] },
-  { key: "settings", labelKey: "settings", iconKey: "Settings", keywords: ["config", "preferences", "options"] },
+  { key: "settings", labelKey: "settings", iconKey: "Settings", keywords: ["config", "preferences", "options", "configuracion"] },
 ];
 
 /**
@@ -353,7 +360,8 @@ export function CommandPaletteProvider({
             defs.push({
               id: `table:${table.id ?? table.table_code ?? name}`,
               tabKey: "tables",
-              navSpec: `tables?tableSearch=${encodeURIComponent(table.table_code || name)}`,
+              // Spaces has no search field, so the list must be the view shown.
+              navSpec: `tables?tablesView=live&tableSearch=${encodeURIComponent(table.table_code || name)}`,
               label: table.name
                 ? `${table.name}${table.table_code ? ` (${table.table_code})` : ""}`
                 : String(table.table_code),
@@ -392,6 +400,40 @@ export function CommandPaletteProvider({
     [recordDefs, allowedTabs, isStaffUser, accessLoading, isSuspended],
   );
 
+  const { permissions } = useStaffPermissionsContext();
+  const taskCommands = React.useMemo<Command[]>(() => {
+    const describe = (id: string) => ({
+      label: t(`commandPalette.tasks.${id}.label`),
+      description: t(`commandPalette.tasks.${id}.description`),
+    });
+    const tasks = allowedTasks(isStaffUser, (p) => hasPerm(permissions, p));
+    const inTabs = buildRecordCommands(
+      tasks.flatMap(({ id, tabKey, navSpec, iconKey, keywords }) =>
+        tabKey && navSpec
+          ? [{ id: `task:${id}`, tabKey, navSpec, iconKey, keywords, ...describe(id) }]
+          : [],
+      ),
+      {
+        allowedTabs,
+        isStaffUser,
+        access: { loading: accessLoading, isSuspended },
+      },
+    );
+    const elsewhere = tasks
+      .filter((task) => !task.tabKey)
+      .map<Command>(({ id, iconKey, keywords }) => ({
+        id: `task:${id}`,
+        group: "actions",
+        kind: "action",
+        iconKey,
+        keywords,
+        locked: false,
+        actionKey: id,
+        ...describe(id),
+      }));
+    return [...inTabs, ...elsewhere];
+  }, [t, permissions, allowedTabs, isStaffUser, accessLoading, isSuspended]);
+
   // `useLocalStorageState`'s setter takes a concrete value (not a functional
   // updater — it JSON-stringifies the argument), so derive the next list from
   // the current `recentKeys` snapshot.
@@ -406,14 +448,31 @@ export function CommandPaletteProvider({
     [recentKeys, setRecentKeys],
   );
 
+  const [signOutRun, setSignOutRun] = React.useState(0);
+
+  // Closing the search steps back off its history entry, which would undo a
+  // page opened at the same moment: close first, then go.
+  const goingTo = React.useRef<(() => void) | null>(null);
+  const closeAndGo = React.useCallback((go: () => void) => {
+    goingTo.current = go;
+    setOpen(false);
+  }, []);
+  React.useEffect(() => {
+    const go = goingTo.current;
+    if (open || !go) return;
+    goingTo.current = null;
+    // Over another dialog nothing steps back, and that dialog may stay open.
+    if (isDialogOpen()) go();
+    else afterBackToClose(go);
+  }, [open]);
+
   const runCommand = React.useCallback(
     (command: Command) => {
       if ((command.kind === "nav" || command.kind === "record") && (command.navSpec || command.tabKey)) {
         const spec = command.navSpec || command.tabKey!;
-        setActiveTab(spec);
         setSidebarOpen(false);
         if (command.tabKey) recordRecent(command.tabKey);
-        setOpen(false);
+        closeAndGo(() => setActiveTab(spec));
         return;
       }
 
@@ -425,7 +484,7 @@ export function CommandPaletteProvider({
           break;
         case "copy-link":
           if (business?.custom_url && typeof navigator !== "undefined" && navigator.clipboard) {
-            const url = `${window.location.origin}/b/${business.custom_url}`;
+            const url = `${getSiteUrl()}/b/${business.custom_url}`;
             void runWithFeedback(
               () => navigator.clipboard.writeText(url),
               {
@@ -436,12 +495,22 @@ export function CommandPaletteProvider({
           }
           break;
         case "tour":
-          onStartTutorial?.();
+          closeAndGo(() => onStartTutorial?.());
+          return;
+        case "password":
+          // A full page load, so the browser asks about unsaved changes.
+          closeAndGo(() => window.open("/account?tab=privacy", "_self"));
+          return;
+        case "signOut":
+          closeAndGo(() => setSignOutRun((n) => n + 1));
+          return;
+        case "help":
+          window.open(requestHelpHref(), "_blank", "noopener,noreferrer");
           break;
       }
       setOpen(false);
     },
-    [business?.custom_url, setActiveTab, setSidebarOpen, recordRecent, onStartTutorial, t],
+    [business?.custom_url, setActiveTab, setSidebarOpen, recordRecent, onStartTutorial, closeAndGo, t],
   );
 
   const ctx = React.useMemo<CommandPaletteContextValue>(
@@ -458,11 +527,15 @@ export function CommandPaletteProvider({
         navCommands={navCommands}
         actionCommands={actionCommands}
         recordCommands={recordCommands}
+        taskCommands={taskCommands}
         recordsLoading={recordsLoading}
         recentTabKeys={recentKeys}
         onRun={runCommand}
         t={t}
       />
+      {signOutRun > 0 ? (
+        <SignOutNow key={signOutRun} isStaffUser={isStaffUser} />
+      ) : null}
     </CommandPaletteContext.Provider>
   );
 }

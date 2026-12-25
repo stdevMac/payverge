@@ -14,8 +14,11 @@ for these endpoints.
 | `POST` | `/api/v1/guest/table/{code}/order` | Creates the order. Requires `X-Request-Id`. |
 | `POST` | `/api/v1/guest/table/{code}/orders/{orderId}/cancel` | Cancels a guest order while it is still pending. |
 
-All three share a per-IP limit of 120 requests per minute. Operators can change
-it with `GUEST_ORDER_RATE_LIMIT_REQUESTS_PER_MINUTE`.
+Orders and cancellations share a limit of 240 requests per minute per client IP,
+together with waiter calls and payments; one table may use half of it. Operators
+can change it with `GUEST_ORDER_RATE_LIMIT_REQUESTS_PER_MINUTE`. Quotes have
+their own limits: 300 per minute per client IP and 120 per table. A refused
+request gets a `429` with `retry_after` in seconds.
 
 ## Create an order
 
@@ -39,6 +42,11 @@ X-Request-Id: 3f1c9a4e-7b2d-4c8e-9f10-2a6b5d4e3c21
   table. If you send it, the bill must be open and belong to this table.
 - `items[].price` is informational. The server re-prices every line from the
   menu.
+- `expected_total` is optional: the quoted total the guest agreed to, in the
+  same unit as `quote.total`. If the order costs more now, nothing is created
+  and the answer is `409 price_changed`. A cheaper order goes through.
+- A dish with required options needs all of them in `items[].options`. Staff
+  orders are not held to this.
 - `notes` and each `special_requests` can be at most 500 characters.
 
 ### X-Request-Id is the idempotency key
@@ -98,12 +106,14 @@ also carry an English `message` for API clients.
 | 400 | `text_too_long` | `notes` or `special_requests` is over 500 characters. |
 | 400 | `VALIDATION_INVALID_INPUT` | The body is malformed or an item is invalid. |
 | 403 | `business_unavailable` | A server administrator suspended or closed the venue. |
+| 400 | `option_required` | An option that the menu marks as required was not chosen. Sent `options` count only with the menu's `id` and `name`. The delivery quote and order check the same. |
 | 404 | (none) | Unknown table code. |
 | 409 | `ordering_disabled` | The venue has turned off guest ordering. |
 | 409 | `business_closed` | The venue is closed now by its opening hours or a special date. A service that runs past midnight takes orders until it ends, also on a date marked closed. |
 | 409 | `bill_not_open` | `bill_id` refers to a paid, closed or voided bill. Open and partly paid bills take orders. |
 | 409 | `bill_payment_in_progress` | Guests are paying everything still owed at this moment: split shares held and payments started in the last 5 minutes cover the balance. Retry with the same `X-Request-Id` in a few minutes. |
 | 409 | `item_not_orderable` | One or more items are sold out, hidden, or ordered in a larger quantity than the stock covers (reason `insufficient_stock`, only when the inventory setting `availability_sync_mode` is `hard_block`; the default is `warn`). `details.items` lists them. |
+| 409 | `price_changed` | The order costs more than `expected_total`. `quote` holds the new prices. Show them, and send the order again when the guest agrees. |
 | 409 | `idempotency_conflict` | The `X-Request-Id` was already used at another table of the same venue. |
 | 429 | (none) | Rate limited. |
 
@@ -126,6 +136,36 @@ The two `X-Request-Id` errors look like this:
 ```
 
 Both are checked before any order is written, so retrying them is safe.
+
+## Following an order
+
+`GET /api/v1/guest/bill/{token}/orders` lists the orders of a bill. An order that
+ended early has the status `cancelled`:
+
+- `cancelled_by_guest: true` means that a guest at the table cancelled it.
+- `cancel_reason: "bill_closed"` means that it only ended together with its bill.
+- Otherwise the restaurant turned it down, and `cancel_reason` holds its words. With
+  `approved_at` set, it had accepted the order before.
+
+## Asking for the bill
+
+"Ask for the bill" on the bill page is a service call with the reason `check`
+(`POST /api/v1/guest/table/{code}/service-call`) and nothing else. It never reserves
+the balance, so the table can still order, split or pay. Staff who may read bills see
+what the table owes with the call: `GET /api/v1/inside/businesses/{id}/alerts` answers
+with the current `amount_due` of such a call. After a call was handled, the table waits
+2 minutes for the next one, but it can ask for the bill at once when the last call was
+for something else. A table has one open call: a later one, for water for example,
+replaces it, and the page then offers to ask again. `GET` and `POST` answer with
+`asked_at`, the time the table asked. The page shows it, also after a reload. A paid
+bill ends the call.
+
+## Menu language
+
+`GET /api/v1/guest/table/{code}/menu?language=ja` and the storefront menu return
+names and descriptions in the requested language. A text without a translation
+comes back in English when the venue has an English translation, and as the
+restaurant wrote it otherwise.
 
 ## Delivery quote
 

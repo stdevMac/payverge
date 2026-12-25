@@ -12,6 +12,8 @@ export async function generateMetadata(): Promise<Metadata> {
   const auth = messages.customerAuth as { reset?: { title?: string } };
   return {
     title: auth?.reset?.title || "Choose a new password",
+    // A guest who installs this page must not get the operator app.
+    manifest: null,
     robots: { index: false, follow: false },
   };
 }

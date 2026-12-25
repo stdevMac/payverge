@@ -57,7 +57,6 @@ jest.mock("@/i18n/GuestTranslationProvider", () => {
       "table.currentBill": "Current bill",
       "table.noBill": "No open bill",
       "table.noBillDescription": "Start ordering when ready",
-      "table.scanQR": "Scan another table",
       "table.promotions.title": "Active offers",
       "table.promotions.subtitle": "View today's specials",
       "bill.billStatus.open": "Open",
@@ -178,7 +177,9 @@ function buildTableResponse(overrides: {
       hours: overrides.hours,
     },
     menu: { categories: "[]" },
-    categories: [],
+    categories: [
+      { name: "Mains", items: [{ id: "soup", name: "Soup", price: 9 }] },
+    ],
     offers: [],
     bundles: [],
   };
@@ -246,19 +247,16 @@ describe("/t/{code} landing header", () => {
   });
 
   it("renders an Open until pill when hours include the current weekday and now is between open and close", async () => {
-    // Use a wide-open window that covers any clock time.
-    const today = new Date().getDay();
+    // Open on every day: the weekday where the venue is can differ from ours.
     mockedGetTable.mockResolvedValue(
       buildTableResponse({
         crmEnabled: true,
-        hours: [
-          {
-            day_of_week: today,
-            open_time: "00:00",
-            close_time: "23:59",
-            is_closed: false,
-          },
-        ],
+        hours: [0, 1, 2, 3, 4, 5, 6].map((day) => ({
+          day_of_week: day,
+          open_time: "00:00",
+          close_time: "23:59",
+          is_closed: false,
+        })),
       }),
     );
 

@@ -207,10 +207,14 @@ const {
   RateLimitCooldownError,
 } = require("../../../../api/bills");
 const { SplittingAPI } = require("../../../../api/splitting");
+const { clearGuestReadMemory } = require("@/lib/guest/guestReadMemory");
+
+beforeEach(() => clearGuestReadMemory());
 
 describe("GuestBillPage", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    localStorage.clear();
     window.history.replaceState(
       {},
       "",
@@ -240,7 +244,9 @@ describe("GuestBillPage", () => {
 
     await waitFor(() => {
       expect(getTableByCode).toHaveBeenCalledWith("T1", "en");
-      expect(getBusinessByTableCode).toHaveBeenCalledWith("T1");
+      expect(getBusinessByTableCode).toHaveBeenCalledWith("T1", {
+        recent: true,
+      });
       expect(getOpenBillByTableCode).toHaveBeenCalledWith("T1");
       expect(screen.getByTestId("payment-status-checker")).toHaveTextContent("pay_123");
     });
@@ -268,7 +274,9 @@ describe("GuestBillPage", () => {
 
     await waitFor(() => {
       expect(getTableByCode).toHaveBeenCalledWith("T1", "en");
-      expect(getBusinessByTableCode).toHaveBeenCalledWith("T1");
+      expect(getBusinessByTableCode).toHaveBeenCalledWith("T1", {
+        recent: true,
+      });
       expect(getOpenBillByTableCode).toHaveBeenCalledWith("T1");
     });
 
@@ -480,7 +488,9 @@ describe("GuestBillPage", () => {
     (getBillByNumber as jest.Mock).mockRejectedValue(new Error("offline"));
 
     render(<GuestBillPage />);
-    fireEvent.click(await screen.findByText("confirm full bill"));
+    // The page swaps its view once loading ends: press the button that stays.
+    await screen.findByTestId("bill-load-failed");
+    fireEvent.click(screen.getByText("confirm full bill"));
 
     await waitFor(() => expect(success).toHaveBeenCalledTimes(1));
     expect(success.mock.calls[0][0]).toContain("payment.paymentSuccess");
@@ -493,6 +503,7 @@ describe("GuestBillPage", () => {
 describe("GuestBillPage transient table load", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    localStorage.clear();
     window.history.replaceState({}, "", "/t/T1/bill");
     (getBusinessByTableCode as jest.Mock).mockResolvedValue({
       business: { id: 42, name: "Cafe" },
@@ -586,6 +597,7 @@ describe("GuestBillPage transient table load", () => {
 describe("GuestBillPage 429 cooldown (REV-4)", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    localStorage.clear();
     window.history.replaceState({}, "", "/t/T1/bill");
     (getBusinessByTableCode as jest.Mock).mockResolvedValue({
       business: {
@@ -825,6 +837,24 @@ describe("GuestBillPage when the bill lookup fails", () => {
       expect(screen.queryByTestId("bill-load-failed")).toBeNull();
     });
 
+    it.each(["open", "partial"])(
+      "says the bill was moved while it is still %s elsewhere",
+      async (status) => {
+        await renderWithFailedRefresh();
+        (getBillByNumber as jest.Mock).mockResolvedValue({
+          bill: { ...bill, status },
+          items: [],
+        });
+        act(() => mockActiveBillChange?.(false));
+
+        expect(await screen.findByText("bill.movedTitle")).toBeInTheDocument();
+        expect(screen.getByText("bill.movedDescription")).toBeInTheDocument();
+        expect(screen.queryByText("bill.noActiveBill")).toBeNull();
+        // New dishes would go to the old table.
+        expect(screen.queryByText("bill.browseMenu")).toBeNull();
+      },
+    );
+
     it("shows the receipt, then returns to the table, once staff settle it", async () => {
       await renderWithFailedRefresh();
       (getBillByNumber as jest.Mock).mockResolvedValue({
@@ -837,6 +867,49 @@ describe("GuestBillPage when the bill lookup fails", () => {
       expect(mockPush).toHaveBeenCalledWith("/t/T1");
       expect(screen.queryByTestId("bill-load-failed")).toBeNull();
     });
+  });
+
+  it("lists offers and the dishes of a bundle as such once the bill is paid", async () => {
+    window.history.replaceState({}, "", "/t/T1/bill");
+    (getOpenBillByTableCode as jest.Mock).mockResolvedValue({
+      bill: {
+        bill_number: "B42-opaque",
+        public_token: "B42-opaque",
+        status: "open",
+        total_amount: 50,
+        paid_amount: 0,
+      },
+      items: [],
+    });
+    render(<GuestBillPage />);
+    await waitFor(() => expect(mockActiveBillChange).toBeDefined());
+    const line = (extra: object) => ({
+      id: String(Math.random()),
+      quantity: 1,
+      price: 0,
+      subtotal: 0,
+      options: [],
+      ...extra,
+    });
+    (getOpenBillByTableCode as jest.Mock).mockResolvedValue({ bill: null });
+    (getBillByNumber as jest.Mock).mockResolvedValue({
+      bill: {
+        bill_number: "B42-opaque",
+        status: "paid",
+        total_amount: 50,
+        paid_amount: 50,
+      },
+      items: [
+        line({ name: "Lunch", item_type: "bundle", bundle_id: 1, bundle_occurrence_id: "o", subtotal: 55 }),
+        line({ name: "Cake", item_type: "bundle_item", parent_bundle_id: 1, bundle_occurrence_id: "o" }),
+        line({ name: "Ten off", item_type: "discount", subtotal: -5 }),
+      ],
+    });
+    await act(async () => {});
+    act(() => mockActiveBillChange?.(false));
+
+    expect(await screen.findByText("bill.includedInBundle")).toBeInTheDocument();
+    expect(screen.queryByText(/1\s*×\s*Ten off/)).not.toBeInTheDocument();
   });
 
   it.each([

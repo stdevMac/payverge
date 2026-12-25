@@ -9,7 +9,7 @@ all durable state.
 flowchart LR
   B[Browser: guest phone, staff tablet, owner laptop]
   E[Reverse proxy, optional: TLS, one public origin]
-  F[frontend: Next.js 15 on :3000]
+  F[frontend: Next.js 16 on :3000]
   A[backend: Go + Gin on :8080]
   D[(Postgres 18)]
   S[(storage: local volume or S3)]
@@ -28,7 +28,7 @@ flowchart LR
 | Piece | Where | What it does |
 |---|---|---|
 | Backend | [backend/](../../backend/) | REST API under `/api/v1`, server-sent events, webhooks, background jobs, schema migrations. Entry point: [cmd/app/main.go](../../backend/cmd/app/main.go). |
-| Frontend | [frontend/](../../frontend/) | Next.js 15 App Router. Guest pages (menu, ordering, bill splitting), the operator dashboard and the platform admin. |
+| Frontend | [frontend/](../../frontend/) | Next.js 16 App Router. Guest pages (menu, ordering, bill splitting), the operator dashboard and the platform admin. |
 | Database | Postgres 18 | Every business record, the AI spend ledger, sessions, webhook idempotency rows, runtime switches. |
 | Storage | Local directory or an S3-compatible bucket | Menu photos and logos (public); contracts, fiscal PDFs and attachments (protected). See [self-hosting/storage.md](../self-hosting/storage.md). |
 | Reverse proxy | Your choice | Terminates TLS and publishes one origin. The self-hosting stack in [deploy/](../../deploy/README.md) runs Caddy with automatic HTTPS. |

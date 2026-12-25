@@ -1,5 +1,5 @@
 {
-  "title": "Configuración del Negocio",
+  "title": "Configuración",
   "description": "Gestiona el perfil de tu negocio, personaliza tu marca y configura los ajustes de pago.",
   "shell": {
     "badge": "Comando de configuración",
@@ -17,7 +17,7 @@
     "ariaLabel": "Pestañas de configuración del negocio",
     "profile": "Perfil y Contacto",
     "design": "Diseño y Marca",
-    "businessPage": "Página del Negocio",
+    "businessPage": "Página del local",
     "payments": "Pagos e Impuestos",
     "localization": "Monedas e Idiomas",
     "delivery": "Configuración de Entrega"
@@ -37,6 +37,8 @@
     "fixValidationErrors": "Corrige los campos resaltados antes de guardar.",
     "loadProfileError": "No se pudo cargar el perfil del negocio",
     "error": "Error",
+    "sectionsNotSavedTitle": "No se guardó todo",
+    "sectionsNotSaved": "Sin guardar: {sections}. El motivo aparece en la sección.",
     "someFieldsNotSavedTitle": "Algunos campos no se guardaron",
     "someFieldsNotSavedDescription": "Los campos exclusivos del dueño (billeteras de cobro, configuración de IA) se ignoraron. Pídele al dueño del negocio que los cambie.",
     "success": "Éxito"
@@ -49,8 +51,8 @@
     "basicInfo": "Información básica",
     "basicInfoDescription": "Nombre y tipo de tu perfil de negocio",
     "contactReadOnlyTitle": "Datos de contacto",
-    "contactReadOnlyDescription": "Teléfono, sitio web y dirección se editan en Página del negocio → Contacto, para que Ajustes y la página pública no se pisen entre sí.",
-    "editContactOnBusinessPage": "Editar en Página del negocio",
+    "contactReadOnlyDescription": "El teléfono, el sitio web y la dirección se editan en Página del local → Contacto. El horario de apertura está en Página del local → Horarios y Servicios.",
+    "editContactOnBusinessPage": "Editar en Página del local",
     "contactEmpty": "Sin definir",
     "guestOrderingTitle": "Pedidos de clientes",
     "guestOrderingDescription": "Desactiva los pedidos de los clientes y deja de enviar cuentas a la pantalla de cocina. Confirma antes de cambiarlo: es un interruptor de servicio, no un campo de perfil.",
@@ -85,9 +87,10 @@
     "postalCode": "Código Postal",
     "postalPlaceholder": "Código postal",
     "country": "País",
-    "countryPlaceholder": "Nombre del país",
+    "countryPlaceholder": "Elige un país",
     "businessType": "Tipo de negocio",
-    "businessTypePlaceholder": "Selecciona un tipo"
+    "businessTypePlaceholder": "Selecciona un tipo",
+    "closeRestaurantHint": "Para cerrar este restaurante, pídeselo a quien administra este sitio."
   },
   "customUrlInput": {
     "defaultPlaceholder": "mi-restaurante",
@@ -118,7 +121,7 @@
       "message": "La página de tu negocio estará disponible en:"
     },
     "qrModal": {
-      "title": "Código QR para la Página de tu Negocio",
+      "title": "Código QR de tu página pública",
       "description": "Escanea este código QR para visitar la página de tu negocio",
       "close": "Cerrar",
       "download": "Descargar PNG"
@@ -133,8 +136,7 @@
     "opens": "Abre",
     "closes": "Cierra",
     "kitchenCloses": "Cierre de cocina",
-    "kitchenClosesHint": "Última reserva / último pedido de cocina. Déjalo vacío si la cocina cierra con la puerta.",
-    "honestyNote": "OPEN NOW y las reservas usan el cierre de cocina cuando está definido. La barra/puerta puede cerrar más tarde.",
+    "kitchenClosesHint": "Los clientes ven «Abierto ahora» y pueden reservar hasta el cierre de la cocina. Déjalo vacío si la cocina cierra con el local.",
     "nextDay": "día siguiente",
     "nextDayHint": "Cierra después de medianoche",
     "closedAllDay": "Cerrado todo el día",
@@ -152,7 +154,7 @@
     "lunchDinner": "Comida + cena",
     "twentyFourSeven": "24/7",
     "exceptionsTitle": "Festivos y cierres",
-    "exceptionsHelp": "Los cierres puntuales anulan la grilla semanal. Las reservas, los pedidos de los clientes, OPEN NOW y el delivery con el horario del negocio respetan estas fechas.",
+    "exceptionsHelp": "Las fechas cerradas reemplazan el horario semanal. Las reservas, los pedidos de los clientes, «Abierto ahora» y el delivery las respetan.",
     "addException": "Añadir fecha cerrada",
     "exceptionDate": "Fecha",
     "exceptionDateRepeated": "Esta fecha ya está en la lista.",
@@ -169,7 +171,8 @@
       "friday": "Viernes",
       "saturday": "Sábado",
       "unknown": "Desconocido"
-    }
+    },
+    "kitchenClosesEarlier": "La cocina cierra antes"
   },
   "specialFeaturesEditor": {
     "title": "Características Especiales y Comodidades",
@@ -274,9 +277,9 @@
     "contactTitle": "Datos de contacto",
     "contactDescription": "Teléfono, sitio web, dirección y redes sociales que se muestran en tu página pública.",
     "showOnPublicPageHint": "Tus cambios siempre se guardan; este interruptor solo controla si la sección aparece en tu página pública.",
-    "title": "Página de Negocio",
-    "enableTitle": "Habilitar Página de Negocio",
-    "enableDescription": "Crea una página pública para tu negocio en /b/tu-slug",
+    "title": "Página del local",
+    "enableTitle": "Publicar tu página",
+    "enableDescription": "Tu página web pública, donde la gente encuentra tu menú, horarios y contacto.",
     "needsUrlDescription": "Publicada, pero los clientes no pueden verla hasta que guardes una URL personalizada.",
     "publishedDescriptionWithUrl": "Tu página pública está en vivo en /b/{slug}. Gestiona el contenido, horarios y reseñas que ven los clientes.",
     "customUrlLabel": "Slug de URL Personalizada",
@@ -311,10 +314,10 @@
     "reviewProviders": {
       "google": "Google",
       "trustpilot": "Trustpilot",
-      "trustpilotConnected": "Conectado a través del plugin de Trustpilot.",
-      "trustpilotEnabled": "El plugin de Trustpilot está habilitado para este negocio.",
+      "trustpilotConnected": "Conectado a Trustpilot.",
+      "trustpilotEnabled": "Trustpilot está activado para este negocio.",
       "viewTrustpilot": "Ver perfil de Trustpilot",
-      "configureInPlugins": "Termina la configuración en Plugins → Trustpilot."
+      "configureInPlugins": "Termina la configuración en Pagos y apps → Trustpilot."
     },
     "googleReviewsTitle": "Integración de Google Reviews",
     "googleReviewsDescription": "Sincronizar y mostrar automáticamente Google Reviews (Próximamente)",
@@ -353,29 +356,29 @@
     "showAboutStory": "Mostrar historia",
     "aboutStoryLabel": "Historia",
     "activationCard": {
-      "title": "Página Comercial Premium",
-      "description": "Establece tu presencia digital con una página comercial profesional. Muestra tu galería, horarios y características para atraer más clientes.",
+      "title": "Tu página web pública está oculta",
+      "description": "Publícala para que la gente encuentre tu menú, horarios y fotos en internet. Los códigos QR de las mesas funcionan igual.",
       "features": {
         "showcase": {
-          "title": "Escaparate Visual",
-          "description": "Galería, banner e identidad de marca"
+          "title": "Tu imagen",
+          "description": "Fotos, portada y colores"
         },
         "seo": {
-          "title": "Optimizado para Búsqueda",
-          "description": "URL personalizada e integración con Google"
+          "title": "Fácil de encontrar",
+          "description": "Tu propio enlace para compartir donde quieras"
         }
       },
       "buttons": {
-        "activate": "Activar Página Comercial"
+        "activate": "Publicar página"
       },
-      "footnote": "Puedes desactivar tu página comercial cuando quieras desde ajustes."
+      "footnote": "Puedes ocultarla cuando quieras."
     },
     "dangerZone": {
-      "title": "Despublicar esta página",
-      "description": "Saca la página pública del aire. Los códigos QR de las mesas que la abren dejarán de funcionar hasta que la vuelvas a publicar."
+      "title": "Desactivar tu página pública",
+      "description": "Oculta tu página web pública. Los códigos QR de las mesas siguen funcionando."
     },
     "button": {
-      "disable": "Deshabilitar Página",
+      "disable": "Desactivar página",
       "preview": "Vista previa",
       "save": "Guardar Cambios",
       "setUrl": "Configura la URL de tu página",
@@ -384,22 +387,19 @@
       "previewDraftTooltip": "Esta página sigue en borrador. Publícala para abrir la URL pública, o abre la pestaña de diseño para una vista previa en vivo."
     },
     "disableModal": {
-      "title": "¿Deshabilitar Página Comercial?",
-      "description": "Tu página comercial dejará de ser accesible públicamente. Los clientes no podrán ver tus horarios, galería o especiales.",
-      "qrConsequence": "Los códigos QR de las mesas que abren esta página dejarán de funcionar para los clientes hasta que la publiques de nuevo.",
-      "typeConfirmLabel": "Escribe DISABLE para confirmar",
-      "confirmation": "¿Estás seguro de que deseas deshabilitarla?",
+      "title": "¿Desactivar tu página pública?",
+      "description": "Nadie podrá abrir tu página web pública ni pedir delivery desde ella. Los códigos QR de las mesas siguen funcionando y puedes volver a publicarla cuando quieras.",
       "buttons": {
         "cancel": "Cancelar",
-        "confirm": "Deshabilitar Página"
+        "confirm": "Desactivar página"
       }
     },
     "enableModal": {
-      "title": "¿Habilitar Página Comercial?",
-      "description": "Esto promocionará tu página al público. Puedes personalizar el contenido antes de compartir la URL.",
+      "title": "¿Publicar tu página?",
+      "description": "Cualquiera que tenga el enlace podrá abrirla. Puedes seguir editando después de publicarla.",
       "buttons": {
         "cancel": "Cancelar",
-        "confirm": "Activar Página"
+        "confirm": "Publicar página"
       }
     },
     "toasts": {
@@ -426,8 +426,8 @@
       },
       "publishSuccess": {
         "title": "Éxito",
-        "enabled": "Página de negocio publicada",
-        "disabled": "Página de negocio deshabilitada"
+        "enabled": "Tu página está publicada",
+        "disabled": "Tu página está oculta"
       },
       "statusError": {
         "title": "Error",
@@ -435,13 +435,15 @@
       },
       "loadFailedSaveBlocked": "Los datos de la página no se cargaron, así que guardar está deshabilitado para proteger tu contenido. Reintenta la carga primero."
     },
-    "retryLoad": "Reintentar la carga"
+    "retryLoad": "Reintentar la carga",
+    "hoursHidden": "Los clientes no ven tu horario.",
+    "hoursHiddenAction": "Mostrarlo"
   },
   "payment": {
     "cryptoAddressesTitle": "Billeteras cripto opcionales",
     "feesAndTaxesTitle": "Tarifas e impuestos",
     "feesAndTaxesDescription": "Cómo se aplican las tarifas e impuestos a cada pedido",
-    "checkoutRailsNotice": "Los cobros con tarjeta y checkout (como Mercado Pago) se configuran en Plugins. Esta página es solo para tarifas, impuestos y billeteras cripto opcionales.",
+    "checkoutRailsNotice": "Los pagos con tarjeta se configuran en Pagos y apps. Esta página es para tarifas, impuestos y billeteras cripto opcionales.",
     "settlementAddressLabel": "Billetera de liquidación de ventas",
     "settlementAddressPlaceholder": "0x1234...abcd",
     "settlementAddressDescription": "Billetera opcional donde se liquidan las ventas cripto. No es necesaria para Mercado Pago u otros cobros con tarjeta.",
@@ -461,7 +463,7 @@
     "tippingAddressPlaceholder": "0x5678...efgh",
     "tippingAddressDescription": "Billetera separada para propinas, aparte de los ingresos por ventas.",
     "copyTippingAddress": "Copiar dirección de propinas",
-    "payoutNotice": "Solo hace falta si aceptás cripto. La billetera de propinas debe ser distinta a la de ventas.",
+    "payoutNotice": "Solo hace falta si aceptas cripto. La billetera de propinas debe ser distinta a la de ventas.",
     "walletAutofillTitle": "Autocompletado de Billetera",
     "noWalletConnected": "No hay billetera conectada",
     "connectWallet": "Conectar Billetera",
@@ -486,30 +488,24 @@
     "serviceFeeRateLabel": "Tarifa de servicio (%)",
     "serviceFeeRatePlaceholder": "0.00",
     "serviceFeeRateDescription": "Se aplica sobre el subtotal",
-    "taxRateLabel": "Tasa de Impuesto (%)",
+    "taxRateLabel": "Tasa de impuesto (%)",
     "taxRatePlaceholder": "0.00",
     "taxRateDescription": "Tasa de impuesto local en porcentaje",
     "percentagePlaceholder": "0.00",
-    "taxInclusiveTitle": "Precios Inclusivos de Impuesto",
-    "taxInclusiveDescription": "Incluir impuesto en los precios mostrados",
-    "serviceFeeInclusiveTitle": "Tarifa de Servicio Inclusiva",
-    "serviceFeeInclusiveDescription": "Incluir tarifa de servicio en los precios mostrados",
-    "feeSummaryTitle": "Resumen de Tarifas",
-    "serviceFeeRate": "Tasa de Tarifa de Servicio",
-    "taxRate": "Tasa de Impuesto",
-    "taxInclusive": "Impuesto Inclusivo",
-    "serviceInclusive": "Servicio Inclusivo",
+    "taxInclusiveTitle": "Los precios incluyen impuestos",
+    "serviceFeeInclusiveTitle": "Los precios incluyen la tarifa de servicio",
     "sampleCheckTitle": "Vista previa de cuenta de ejemplo",
     "sampleCheckDescription": "Vista en vivo para un subtotal de {{amount}} con las tasas de arriba — lo que cobraría una cuenta nueva después de guardar.",
     "sampleCheckSubtotal": "Subtotal",
     "sampleCheckTax": "Impuesto",
     "sampleCheckServiceFee": "Tarifa de servicio",
     "sampleCheckTotal": "Total del cliente",
-    "sampleCheckInclusiveNote": "Los interruptores inclusivos cambian cómo se etiquetan los precios del menú. La cuenta sigue aplicando impuesto y servicio al subtotal, como se muestra arriba.",
     "effectiveDateLabel": "Fecha de vigencia",
     "effectiveDateValue": "Al guardar · {{date}}",
     "effectiveDateDescription": "Estas tasas aplican a cuentas nuevas en cuanto guardes. Todavía no se puede programar un cambio futuro.",
-    "effectiveDateOpenBillsNote": "Las cuentas abiertas en el piso conservan sus totales actuales; solo las nuevas usan las tasas guardadas."
+    "effectiveDateOpenBillsNote": "Las cuentas abiertas en el piso conservan sus totales actuales; solo las nuevas usan las tasas guardadas.",
+    "taxInclusiveNote": "Este interruptor todavía no cambia la cuenta: el impuesto se sigue sumando. Si tus precios ya lo incluyen, pon la tasa en 0.",
+    "serviceFeeInclusiveNote": "Este interruptor todavía no cambia la cuenta: la tarifa de servicio se sigue sumando. Si tus precios ya la incluyen, pon la tarifa en 0."
   },
   "design": {
     "title": "Diseño y Marca",
@@ -557,6 +553,7 @@
     "operationalTypes": {
       "order_new": "Nuevos pedidos",
       "kitchen_order_ready": "Tickets de cocina",
+      "order_ready_to_serve": "Comida lista para servir",
       "reservation_new": "Nuevas reservas",
       "reservation_approval": "Aprobación de reserva pendiente",
       "delivery_new": "Pedidos de entrega",
@@ -575,6 +572,7 @@
     "operationalTypeDescriptions": {
       "order_new": "Avisa al equipo de cuentas cuando un cliente o empleado crea un pedido.",
       "kitchen_order_ready": "Avisa a cocina cuando un pedido aprobado está listo para preparar.",
+      "order_ready_to_serve": "Avisa a quien tomó el pedido que la comida está lista, en sus notificaciones y en los teléfonos que las permiten. Los pedidos de los clientes se avisan a los camareros.",
       "reservation_new": "Avisa a anfitriones cuando se confirma una reserva o se crea una solicitud de lista de espera.",
       "reservation_approval": "Avisa a anfitriones cuando una solicitud de reserva espera aprobación manual. Se repite hasta atenderse.",
       "delivery_new": "Avisa al equipo de despacho cuando se crea un pedido de entrega.",
@@ -588,6 +586,8 @@
     "claimedBy": "Reclamado por {{name}}",
     "enableAlertSound": "Activar sonido de alerta",
     "alertSoundReady": "Sonido de alerta listo",
+    "turnOnDeviceSound": "Activar el sonido en este dispositivo",
+    "turnOffDeviceSound": "Apagar el sonido en este dispositivo",
     "volume": "Volumen",
     "telegramSection": "Notificaciones de Telegram",
     "telegramDescription": "Eventos que envían un mensaje de Telegram a tu chat conectado",

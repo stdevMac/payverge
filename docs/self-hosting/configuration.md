@@ -99,7 +99,7 @@ work. [reverse-proxies.md](reverse-proxies.md) walks through each setup.
 | `FRONTEND_TRUSTED_PROXIES` | empty (trust no one); compose: `EDGE_SUBNET` (`172.30.0.0/24`) | | yes (frontend) | CIDRs whose `X-Forwarded-For` the frontend's same-origin proxy keeps. See [frontend-config.md](frontend-config.md#client-ip-trust). |
 | `HSTS_POLICY` | `max-age=31536000`; the installer writes `max-age=0` for `localhost`, an IP or a `.local`/`.internal`/`.home.arpa` name | | yes (Caddy) | `Strict-Transport-Security` that Caddy sends for `DOMAIN`. |
 | `FORCE_HSTS` | `false` | | yes | `true` makes the backend send HSTS itself; only matters when the backend is reached without Caddy. |
-| `ACME_EMAIL` | none | | yes (Caddy) | Let's Encrypt account email for expiry notices. Must be a real, deliverable address; Let's Encrypt rejects placeholder domains such as `example.com`. |
+| `ACME_EMAIL` | none | | yes (Caddy) | Let's Encrypt account email (optional). Caddy renews certificates on its own. Must be a real, deliverable address; Let's Encrypt rejects placeholder domains such as `example.com`. |
 | `HTTP_PORT` | `80` | | yes (Caddy) | Host port (or `127.0.0.1:port`) Caddy publishes for HTTP. |
 | `HTTPS_PORT` | `443` | | yes (Caddy) | Host port Caddy publishes for HTTPS. |
 | `EDGE_SUBNET` | `172.30.0.0/24` | | yes (compose) | Subnet of the deploy stack's edge network; the default for `TRUSTED_PROXIES` and `FRONTEND_TRUSTED_PROXIES`. |
@@ -174,7 +174,7 @@ its recipient, links or codes.
 | Variable | Default | Req. | Compose | Effect |
 |---|---|---|---|---|
 | `EMAIL_PROVIDER` | `log` (unset) | | yes | `smtp`, `resend`, `postmark` or `log`. |
-| `EMAIL_LOG_CONTENT` | `false` | | yes | With the `log` provider, also log recipients, subject, a body preview and links (including password-reset and verification links). |
+| `EMAIL_LOG_CONTENT` | `false` | | yes | With the `log` provider, also log recipients, subject, a body preview and links (including password-reset and verification links). It does not bring back staff sign-in by code; see [email.md](email.md#staff-sign-in-without-email). |
 | `EMAIL_PROVIDER_LOG_ALLOW_PRODUCTION` | `false` | | yes | `true` accepts `EMAIL_LOG_CONTENT=true` in production; without it the production preflight refuses to start. |
 | `SMTP_HOST` | none | smtp | yes | SMTP server. |
 | `SMTP_PORT` | `587` | | yes | SMTP port. |
@@ -286,11 +286,11 @@ Full guide: [ai.md](ai.md). Off until a model endpoint is configured.
 | `OPENROUTER_API_KEY` | none | | yes | OpenRouter key. Turns the AI features on. |
 | `LLM_BASE_URL` | OpenRouter | | yes | Any OpenAI-compatible endpoint (Ollama, vLLM, LiteLLM). |
 | `LLM_API_KEY` | `OPENROUTER_API_KEY` | | yes | Key for `LLM_BASE_URL`. |
-| `OPENROUTER_MODEL_CHAT` | `google/gemini-2.5-flash` | | yes | AI waiter model. |
-| `OPENROUTER_MODEL_MENU` | `google/gemini-2.5-flash` | | yes | Menu import model. |
+| `OPENROUTER_MODEL_CHAT` | `google/gemini-3.5-flash-lite` | | yes | AI waiter model. |
+| `OPENROUTER_MODEL_MENU` | `google/gemini-3.5-flash-lite` | | yes | Menu import model. |
 | `OPENROUTER_MODEL_IMAGE` | `google/gemini-2.5-flash-image` | | yes | Image model. |
-| `OPENROUTER_MODEL_DIRECTOR` | `google/gemini-2.5-flash` | | yes | Director console model. |
-| `OPENROUTER_MODEL_GUARDRAIL` | `google/gemini-2.5-flash-lite` | | yes | Prompt-injection screen model. |
+| `OPENROUTER_MODEL_DIRECTOR` | `google/gemini-3.5-flash-lite` | | yes | Director console model. |
+| `OPENROUTER_MODEL_GUARDRAIL` | `google/gemini-3.1-flash-lite` | | yes | Prompt-injection screen model. |
 | `OPENROUTER_CHAT_FALLBACKS` | none | | yes | Comma-separated fallback models for chat. |
 | `OPENROUTER_MENU_FALLBACKS` | none | | yes | Same, menu. |
 | `OPENROUTER_IMAGE_FALLBACKS` | none | | yes | Same, image. |
@@ -355,15 +355,15 @@ busy service, raise `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE`.
 
 | Variable | Default | Req. | Compose | Effect |
 |---|---|---|---|---|
-| `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` | `1200` | | yes | All API requests. |
+| `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` | `2400` | | yes | All API requests. |
 | `AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE` | `10` | | yes | Login, registration, password reset and email verification. Session renewal has its own limit of 60 with a burst of 20, or these values when higher. |
 | `AUTH_RATE_LIMIT_BURST` | `3` | | yes | Burst for the above. |
 | `STAFF_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE` | `30` | | yes | Staff invitations, login codes and sign-in links. |
 | `STAFF_AUTH_RATE_LIMIT_BURST` | `10` | | yes | Burst for the above. |
 | `PUBLIC_FORM_RATE_LIMIT_REQUESTS_PER_MINUTE` | `5` | | no | Public forms (contact, reservations). |
 | `PUBLIC_FORM_RATE_LIMIT_BURST` | `2` | | no | Burst for the above. |
-| `GUEST_ORDER_RATE_LIMIT_REQUESTS_PER_MINUTE` | `120` | | no | Guest order writes. |
-| `GUEST_TABLE_READ_RATE_LIMIT_REQUESTS_PER_MINUTE` | `240` | | no | Guest table reads. |
+| `GUEST_ORDER_RATE_LIMIT_REQUESTS_PER_MINUTE` | `240` | | yes | Guest orders, waiter calls and payments from one IP, all tables together. One table may use half of it. Price quotes in the cart have fixed limits of their own: 300 per IP and 120 per table. |
+| `GUEST_TABLE_READ_RATE_LIMIT_REQUESTS_PER_MINUTE` | `900` | | no | Guest reads per table and client IP. The default covers twelve busy phones at one table. All tables together may use half of `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` from one IP, so raise that one for a large room. Reads of table codes that do not exist are limited to 30 per IP. |
 | `SSE_MAX_SUBSCRIBERS_PER_BUSINESS` | `200` | | no | Staff live-event connections per restaurant. |
 | `SSE_MAX_SUBSCRIBERS_PER_IP` | `30` | | no | Staff live-event connections per IP. |
 | `SSE_MAX_GUEST_SUBSCRIBERS_PER_BUSINESS` | `150` | | no | Guest live-event connections per restaurant. |
@@ -467,7 +467,6 @@ Build-time only (read by `next build` when you build the image yourself, see
 | `NEXT_PUBLIC_BUILD_TIMESTAMP` | `unknown` | Build time in the build info. |
 | `NEXT_OUTPUT_STANDALONE` | off (on in CI) | `1` emits the standalone server the Docker image uses. |
 | `NEXT_STRICT_BUILD` | strict | `0` relaxes type and lint errors (local work only). |
-| `NEXT_OPTIMIZE_CSS` | off | `1` enables Next's CSS optimizer. |
 | `NEXT_PROD_SOURCEMAPS` | off | `1` emits browser source maps. |
 | `SENTRY_BUILD_PLUGIN` | off | `1` runs the Sentry webpack plugin. |
 | `SENTRY_ORG` | none | Sentry org for source-map upload. |
@@ -557,6 +556,6 @@ inventory test can tell them apart from a forgotten setting.
 | `EMAIL_HEALTHCHECK_TO` | `backend/cmd/email-smoke` | Recipient of the email smoke test. |
 | `EMAIL_TEMPLATES_DIR` | `backend/cmd/email-synthetic` | Template directory for the email tools. |
 
-Test-only names (`TEST_*`, `TESTPERF_DATABASE_URL`, `GO_ENV`, `GIN_MODE`) and
-names Next.js sets itself (`NEXT_RUNTIME`) are excluded by the commented
-allow-list in `scripts/docs/env-inventory.test.mjs`.
+Test-only names (`TEST_*`, `TESTPERF_DATABASE_URL`) and names Next.js sets
+itself (`NEXT_RUNTIME`) are excluded by the commented allow-list in
+`scripts/docs/env-inventory.test.mjs`.

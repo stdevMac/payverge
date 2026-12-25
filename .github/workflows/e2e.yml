@@ -1,9 +1,13 @@
 # End-to-end journeys against the full docker compose stack (Postgres,
-# backend, frontend), in Chromium.
+# backend, frontend), in Chromium, and a small set of whole visits in WebKit
+# (Safari on a Mac and on an iPhone) and Firefox.
 #
 # Runs nightly, on demand, and on pull requests that carry the `e2e` label.
 # It is not part of `ci-ok`: a compose build plus the journeys takes most of
 # half an hour, which is too slow for every push.
+#
+# The guest menu tap runs on two phone profiles as well: Chromium as Android
+# and WebKit as iPhone.
 #
 # Boot strategy: .github/e2e/ci.env.fixture is a committed, non-secret, CI-only env
 # file with ENV=production, so the backend runs its production preflight
@@ -98,11 +102,11 @@ jobs:
               -v ON_ERROR_STOP=1 -f - < backend/scripts/verify_demo_seed.sql
           done
 
-      - name: Install frontend dependencies and Chromium
+      - name: Install frontend dependencies and browsers
         working-directory: frontend
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium webkit
 
       - name: Run journey specs
         working-directory: frontend
@@ -124,7 +128,8 @@ jobs:
           PLAYWRIGHT_API_BASE: http://localhost:8080/api/v1
         run: |
           npx playwright test \
-            guest-dinein-journey delivery-operator-journey \
+            guest-dinein-journey table-service-journey guest-language \
+            dashboard-menu-walk delivery-operator-journey \
             reservation-public-journey staff-shift-journey \
             owner-onboarding-journey staff-roles spaces-tables \
             delivery-guest-happy-path delivery-locale-checkout \
@@ -132,6 +137,9 @@ jobs:
             printer-flow recent-alerts-pointer \
             --project=chromium
           npx playwright test assistant-v2 --project=chromium
+          # Needs a phone user agent and touch, which desktop Chromium lacks.
+          npx playwright test guest-phone-tap \
+            --project=android-chrome --project=iphone-webkit
 
       - name: Run release specs
         working-directory: frontend
@@ -180,6 +188,127 @@ jobs:
         if: always()
         run: docker compose --env-file .env down -v || docker compose down -v
 
+  browsers:
+    # The visits that must work in every supported browser: a guest orders, asks
+    # for the bill and sees it paid, the cook and the waiter do their part, an
+    # operator signs in and opens every section, a delivery is ordered, and the
+    # menu turns Arabic. Everything else stays in Chromium, above.
+    name: Playwright visits (WebKit and Firefox)
+    if: >-
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'e2e') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'e2e'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Boot the stack behind HTTPS
+        run: |
+          # Production cookies are Secure. Chromium and Firefox take them from
+          # http://localhost, Safari does not, so this stack gets the real edge:
+          # one https origin, served by the Caddy image and config of deploy/.
+          cp .github/e2e/ci.env.fixture .env
+          sed -i \
+            -e 's#^PUBLIC_URL=.*#PUBLIC_URL=https://localhost#' \
+            -e 's#^APP_BASE_URL=.*#APP_BASE_URL=https://localhost#' \
+            -e 's#^NEXT_PUBLIC_PUBLIC_URL=.*#NEXT_PUBLIC_PUBLIC_URL=https://localhost#' \
+            -e 's#^ALLOWED_ORIGINS=.*#ALLOWED_ORIGINS=https://localhost#' \
+            -e 's#^NEXT_PUBLIC_API_URL=.*#NEXT_PUBLIC_API_URL=#' \
+            -e 's#^COOKIE_DOMAIN=.*#COOKIE_DOMAIN=#' \
+            .env
+          bash scripts/ci/rotate-ci-secrets.sh .env
+          docker compose --env-file .env config >/dev/null
+          node scripts/ci/stub-base-rpc.mjs >"$RUNNER_TEMP/stub-base-rpc.log" 2>&1 &
+          curl -fsS --retry 10 --retry-delay 1 --retry-connrefused \
+            -d '{"jsonrpc":"2.0","id":1,"method":"eth_chainId"}' \
+            http://localhost:8545
+          if ! docker compose --env-file .env up -d --build; then
+            echo "::error::docker compose up failed; compose ps and service logs follow."
+            docker compose --env-file .env ps --all || true
+            docker compose --env-file .env logs --no-color --tail=200 || true
+            exit 1
+          fi
+          bash scripts/ci/wait-for-stack.sh
+          caddy_image="$(sed -n 's/^ *image: \(caddy:[^ ]*\)$/\1/p' deploy/docker-compose.yml)"
+          docker run -d --name e2e-edge --network payverge-dev_server \
+            -p 443:443 -e DOMAIN=localhost -e CADDY_HSTS=max-age=0 \
+            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -v "$PWD/deploy/payverge.caddy:/etc/caddy/payverge.caddy:ro" \
+            "$caddy_image"
+          for path in /dashboard /api/v1/health/ready; do
+            curl -kfsS -o /dev/null --retry 20 --retry-delay 1 --retry-all-errors \
+              "https://localhost$path"
+          done
+
+      - name: Apply and verify the demo seed
+        run: |
+          for file in demo_seed verify_demo_seed; do
+            docker compose exec -T postgres psql -U payverge -d payverge \
+              -v ON_ERROR_STOP=1 -f - < "backend/scripts/$file.sql"
+          done
+
+      - name: Install frontend dependencies and browsers
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps webkit firefox
+
+      - name: Run the visits in every browser
+        working-directory: frontend
+        env:
+          PLAYWRIGHT_RUN_JOURNEYS_E2E: "1"
+          PLAYWRIGHT_RUN_DELIVERY_E2E: "1"
+          PLAYWRIGHT_BASE_URL: https://localhost
+          # Set-up calls of the helpers go to the backend directly.
+          PLAYWRIGHT_API_BASE: http://localhost:8080/api/v1
+        run: |
+          npx playwright test \
+            table-service-journey dashboard-menu-walk \
+            delivery-guest-happy-path guest-language \
+            --project=webkit --project=iphone-webkit --project=firefox
+
+      - name: Collect compose diagnostics
+        if: always()
+        run: |
+          out="$RUNNER_TEMP/e2e-browsers-logs"
+          mkdir -p "$out"
+          docker compose --env-file .env ps >"$out/ps.txt" 2>&1 || true
+          docker compose --env-file .env logs --tail=500 >"$out/all.txt" 2>&1 || true
+          docker logs --tail=300 e2e-edge >"$out/edge.txt" 2>&1 || true
+
+      - name: Upload compose diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-browsers-compose-logs
+          path: ${{ runner.temp }}/e2e-browsers-logs/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Upload Playwright diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-browsers-traces
+          path: frontend/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Tear down
+        if: always()
+        run: |
+          docker rm -f e2e-edge || true
+          docker compose --env-file .env down -v || docker compose down -v
+
   jest-open-handles:
     # --detectOpenHandles forces --runInBand and is about 30% slower than the
     # sharded unit run in ci.yml, so it runs nightly instead of per push.
@@ -211,7 +340,7 @@ jobs:
     # tracking issue and the next green one closes it.
     name: Report scheduled run
     if: ${{ !cancelled() && github.event_name == 'schedule' }}
-    needs: [journeys, jest-open-handles]
+    needs: [journeys, browsers, jest-open-handles]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

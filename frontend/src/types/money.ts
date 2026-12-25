@@ -20,6 +20,8 @@
  *   const good = (tip + (100 as Dollars)) as Dollars; // ✓ same brand
  */
 
+import { moneyLocale } from "@/utils/intlLocale";
+
 declare const DOLLARS_BRAND: unique symbol;
 declare const CENTS_BRAND: unique symbol;
 
@@ -77,7 +79,7 @@ export function formatDollars(
 ): string {
   const locale = opts?.locale ?? "en-US";
   const currency = opts?.currency ?? "USD";
-  return new Intl.NumberFormat(locale, {
+  return new Intl.NumberFormat(moneyLocale(locale, currency), {
     style: "currency",
     currency,
   }).format(d as number);

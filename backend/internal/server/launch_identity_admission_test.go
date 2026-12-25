@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -11,7 +10,6 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/structs"
 
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 )
 
 func setupLaunchIdentityAdmissionTest(t *testing.T) (*runtimecontrol.Service, string) {
@@ -24,21 +22,7 @@ func setupLaunchIdentityAdmissionTest(t *testing.T) (*runtimecontrol.Service, st
 		&runtimecontrol.AuditEvent{},
 	))
 	service := runtimecontrol.New(db)
-	SetLaunchIdentityAdmission(func(ctx context.Context, identity, code string, create func(*gorm.DB) error) error {
-		err := service.RegisterWithInvite(ctx, identity, code, create)
-		switch {
-		case errors.Is(err, runtimecontrol.ErrInviteRequired):
-			return ErrLaunchInviteRequired
-		case errors.Is(err, runtimecontrol.ErrInviteExpired):
-			return ErrLaunchInviteExpired
-		case errors.Is(err, runtimecontrol.ErrCohortFull):
-			return ErrLaunchCohortFull
-		case errors.Is(err, runtimecontrol.ErrInviteAlreadyClaimed):
-			return ErrLaunchInviteAlreadyClaimed
-		default:
-			return err
-		}
-	})
+	SetLaunchIdentityAdmission(service.RegisterWithInvite)
 	t.Cleanup(func() { SetLaunchIdentityAdmission(nil) })
 	_, code, err := service.CreateInviteBatch(context.Background(), runtimecontrol.CreateInviteBatchInput{
 		Name: "identity-admission", CohortCap: 4, Owner: "release-owner",

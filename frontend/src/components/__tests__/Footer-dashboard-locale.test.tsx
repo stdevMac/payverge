@@ -2,7 +2,7 @@
 /**
  * #808 — the footer "Dashboard" entry. /dashboard has no locale-prefixed
  * variant; Spanish visitors keep their language through the operator locale
- * cookie the prefixed page set (middleware persistPathLocaleCookie), so every
+ * cookie the prefixed page set (proxy.ts persistPathLocaleCookie), so every
  * locale links the same /dashboard instead of the instance root, which now
  * serves the venue.
  */

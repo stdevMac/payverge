@@ -21,6 +21,8 @@ export async function generateMetadata(): Promise<Metadata> {
     "Scan table code";
   return {
     title: `${heading} — Payverge`,
+    // A guest who installs this page must not get the operator app.
+    manifest: null,
     robots: { index: false, follow: true },
   };
 }

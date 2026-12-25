@@ -108,3 +108,23 @@ describe("CategoryTabs scroll behavior", () => {
     expect(window.location.hash).toBe("");
   });
 });
+
+it("follows the reader's category without moving the page", () => {
+  const scrollIntoView = jest.fn();
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    value: scrollIntoView,
+    configurable: true,
+  });
+  const categories = [
+    { slug: "starters", name: "Starters" },
+    { slug: "mains", name: "Mains" },
+  ];
+  const { rerender } = render(<CategoryTabs categories={categories} activeIndex={0} />);
+  const pill = screen.getByRole("button", { name: "Mains" });
+  const rail = pill.parentElement as HTMLElement;
+  rail.getBoundingClientRect = () => ({ left: 0, right: 300, width: 300 }) as DOMRect;
+  pill.getBoundingClientRect = () => ({ left: 280, right: 380, width: 100 }) as DOMRect;
+  rerender(<CategoryTabs categories={categories} activeIndex={1} />);
+  expect(rail.scrollLeft).toBe(80);
+  expect(scrollIntoView).not.toHaveBeenCalled();
+});

@@ -96,7 +96,7 @@ export function MenuPageHeader({
                     className="w-40 sm:w-44"
                     classNames={{
                         trigger:
-                            "h-10 min-h-10 bg-white border-warm-200 data-[hover=true]:border-brand/40",
+                            "h-11 min-h-11 bg-white border-warm-200 data-[hover=true]:border-brand/40",
                     }}
                 >
                     <SelectItem key="all" value="all">
@@ -114,6 +114,7 @@ export function MenuPageHeader({
                     value={viewMode}
                     onChange={setViewMode}
                     labels={{
+                        group: tString("viewMode.label"),
                         grid: tString("viewMode.grid"),
                         list: tString("viewMode.list"),
                     }}

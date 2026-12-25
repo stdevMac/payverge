@@ -12,6 +12,8 @@ import { render, screen, fireEvent, waitFor, within } from "@testing-library/rea
 import GuestReservationForm from "../GuestReservationForm";
 import { guestReservationAPI } from "@/api/reservations";
 import { downloadReservationIcs } from "../guestReservationCalendar";
+import { businessDateKey } from "@/utils/businessTime";
+import { addLocalDays } from "@/utils/zonedDateTime";
 
 jest.mock("../guestReservationCalendar", () => {
   const actual = jest.requireActual("../guestReservationCalendar");
@@ -146,6 +148,7 @@ function primeApi() {
 async function fillAndSubmit(
   onViewMenu?: () => void,
   status: "pending" | "confirmed" | "waitlist" = "pending",
+  timezone?: string,
 ) {
   (guestReservationAPI.createReservation as jest.Mock).mockResolvedValue({
     id: 42,
@@ -157,6 +160,7 @@ async function fillAndSubmit(
       customUrl="test"
       businessName="Test Bistro"
       onViewMenu={onViewMenu}
+      timezone={timezone}
     />,
   );
 
@@ -250,6 +254,37 @@ describe("GuestReservationForm confirmation modal (F13/F14/F15)", () => {
     expect(screen.queryByText("Add to calendar")).not.toBeInTheDocument();
   }, TEST_TIMEOUT);
 
+  it("gives the real date of a time after midnight", async () => {
+    // The server lists 00:30 under the evening its service began.
+    const zone = "America/Argentina/Buenos_Aires";
+    const today = businessDateKey(new Date(), zone);
+    const time = `${addLocalDays(today, 1)}T00:30:00-03:00`;
+    (guestReservationAPI.getAvailability as jest.Mock).mockResolvedValue({
+      available_slots: [
+        { time, available_tables: 3, reason_code: "available", recommended: false },
+      ],
+      waitlist_available: false,
+      next_available_slot: null,
+    });
+    await fillAndSubmit(undefined, "confirmed", zone);
+    await screen.findByText("XL_details", undefined, WAIT);
+    const label = (weekday: "long" | "short") =>
+      new Date(time).toLocaleDateString([], {
+        weekday,
+        month: "short",
+        day: "numeric",
+        timeZone: zone,
+      });
+    // The final review and the confirmation, and in short on the time itself.
+    expect(
+      screen.getAllByText((_text, node) =>
+        node?.tagName === "P" && Boolean(node.textContent?.includes(label("long"))),
+      ),
+    ).toHaveLength(2);
+    expect(screen.getByText(label("short"))).toBeInTheDocument();
+    expect(screen.getByText("Late")).toBeInTheDocument();
+  }, TEST_TIMEOUT);
+
   it("uses the confirmed heading when the reservation is confirmed (#486)", async () => {
     await fillAndSubmit(undefined, "confirmed");
     expect(
@@ -324,6 +359,18 @@ describe("GuestReservationForm confirmation modal (F13/F14/F15)", () => {
       ).toBeDisabled();
     }, WAIT);
     expect(guestReservationAPI.createReservation).toHaveBeenCalledTimes(1);
+    // What was booked stays on the page, and the guest is taken to it.
+    const booked = screen.getByTestId("booked-reservation");
+    expect(booked).toHaveTextContent("XL_confirmedTitle");
+    expect(booked).toHaveTextContent(
+      new Date(slotTime).toLocaleDateString([], {
+        weekday: "long",
+        month: "short",
+        day: "numeric",
+      }),
+    );
+    expect(booked).toHaveTextContent("ABC123");
+    await waitFor(() => expect(booked).toHaveFocus(), WAIT);
   }, TEST_TIMEOUT);
 
   it("Check Out Menu invokes onViewMenu", async () => {

@@ -100,6 +100,15 @@ it("shows the generic update-failed toast on a 500", async () => {
   );
 });
 
+// Safari on an iPhone leaves requestFullscreen out.
+it("offers no full screen where the browser has none", () => {
+  Reflect.deleteProperty(HTMLElement.prototype, "requestFullscreen");
+  renderKds(jest.fn());
+  expect(
+    screen.queryByLabelText("kitchenDisplay.enterFullscreenAria"),
+  ).toBeNull();
+});
+
 // In element full screen only that element is painted, and the toasts above
 // are rendered outside the display.
 it("puts the whole page in full screen, and leaves it when the display closes", () => {

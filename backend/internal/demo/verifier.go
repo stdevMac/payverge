@@ -365,8 +365,15 @@ func (s *Service) deleteOwnedDemoData(ctx context.Context, tx *gorm.DB, adminUse
 	if err := tx.WithContext(ctx).Model(&database.CustomerBusiness{}).Where("business_id IN ?", businessIDs).Pluck("id", &customerBusinessIDs).Error; err != nil {
 		return err
 	}
+	// Only the seeder's own guests. A person who signed up at a demo storefront
+	// has one account for every restaurant here, so it and its preferences stay.
+	elsewhere := tx.WithContext(ctx).Model(&database.CustomerBusiness{}).Select("customer_id").Where("business_id NOT IN ?", businessIDs)
 	var customerIDs []uint
-	if err := tx.WithContext(ctx).Model(&database.CustomerBusiness{}).Where("business_id IN ?", businessIDs).Pluck("customer_id", &customerIDs).Error; err != nil {
+	if err := tx.WithContext(ctx).Model(&database.CustomerBusiness{}).
+		Joins("JOIN customers ON customers.id = customer_businesses.customer_id").
+		Where("customer_businesses.business_id IN ? AND customers.email LIKE ?", businessIDs, fmt.Sprintf("demo+admin%d-%%", adminUserID)).
+		Where("customer_businesses.customer_id NOT IN (?)", elsewhere).
+		Pluck("customer_businesses.customer_id", &customerIDs).Error; err != nil {
 		return err
 	}
 	var loyaltyProgramIDs []uint
@@ -438,9 +445,7 @@ func (s *Service) deleteOwnedDemoData(ctx context.Context, tx *gorm.DB, adminUse
 		}
 	}
 	if len(customerIDs) > 0 {
-		if err := tx.WithContext(ctx).
-			Where("id IN ? AND email LIKE ?", customerIDs, fmt.Sprintf("demo+admin%d-%%", adminUserID)).
-			Delete(&database.Customer{}).Error; err != nil {
+		if err := tx.WithContext(ctx).Where("id IN ?", customerIDs).Delete(&database.Customer{}).Error; err != nil {
 			return err
 		}
 	}

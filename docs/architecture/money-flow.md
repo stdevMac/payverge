@@ -79,6 +79,33 @@ and held split shares already cover its old total, so confirming them still
 settles it. Paying a split share never rounds the bill, and paid, closed and
 voided bills are never changed.
 
+**Taking a dish off a bill.** Owners, managers and staff who hold the refund
+permission (`bills:refund`) may remove a dish, lower its quantity or cancel an
+order. Other staff may do so only while the kitchen has not accepted the order
+and nothing is paid on the bill. Declining an order that
+waits for approval and is not on the bill yet lowers nothing, so they may do that
+on a partly paid bill too. Someone who only cooks (`orders:kitchen`, but no
+permission to take payments or change bills) may also cancel an accepted order while nothing is
+paid, because the kitchen is where a dish turns out to be missing. In every
+other case the server answers `403` with the code `manager_required` and the
+dashboard says "Ask a manager to remove this". The staff member's own PIN
+does not change this. Adding dishes is not limited.
+`BillReductionLimitFor`
+([bill_reduction_limit.go](../../backend/internal/server/bill_reduction_limit.go))
+decides who is limited; the check itself runs with the bill locked
+([database/bill_reduction_limit.go](../../backend/internal/database/bill_reduction_limit.go)),
+so a payment or an approval that arrives at the same moment is seen. It covers
+the item, order and delivery routes, and a refused attempt stays in the audit
+log.
+
+**Shares guests hold.** Staff cannot take money that guests are holding for
+themselves by accident: the payment window names those shares and asks before it
+frees them (`release_held_shares`). While one of them is being paid online the
+server refuses with `online_checkout_in_progress`. Staff can also take the
+payment of one held share: `split_share_id` names it, and the payment settles
+that share, so its guest is not asked again. A share has one waiting counter
+request; asking again renews it.
+
 ## Splitting
 
 [splitting/service.go](../../backend/internal/splitting/service.go)
@@ -199,7 +226,9 @@ that holds the split share), and staff confirm it.
 `CreateConfirmedAlternativePayment` settles it through the same locked
 transaction and fiscal hook as a provider payment. A client-supplied
 idempotency key, stored as a hash with a unique index per bill, makes a
-double-tapped "confirm" button safe.
+double-tapped "confirm" button safe. The same transaction writes a
+`payment.recorded` event to the bill's history, so the bill shows who took the
+payment.
 
 ## Crypto (USDC on Base)
 

@@ -12,6 +12,7 @@
 
 import React from "react";
 import { Sparkline } from "@/components/dashboard/charts/Sparkline";
+import { moneyLocale } from "@/utils/intlLocale";
 import { isAllZeroSeries as chartIsAllZero } from "@/components/dashboard/charts/chartEmpty";
 
 export type MetricState = "ok" | "empty" | "insufficient" | "implausible";
@@ -117,7 +118,7 @@ function formatValue(
     case "money":
     default: {
       try {
-        return new Intl.NumberFormat(locale ?? "en", {
+        return new Intl.NumberFormat(moneyLocale(locale ?? "en", currency ?? "USD"), {
           style: "currency",
           currency: currency ?? "USD",
         }).format(value);
@@ -195,7 +196,7 @@ export function Metric(props: MetricProps) {
         data-testid={dataTestId}
         data-tone={tone}
         data-state={state}
-        className={`${label ? "mt-1" : ""} ${sizeClass} ${toneClass}`.trim()}
+        className={`break-words ${label ? "mt-1" : ""} ${sizeClass} ${toneClass}`}
       >
         {display}
       </p>

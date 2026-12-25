@@ -22,7 +22,8 @@ import {
 } from "../../api/bills";
 import { getBusiness } from "../../api/business";
 import { formatCurrency as formatCurrencyIntl } from "../../api/currency";
-import { BillCreator } from "./BillCreator";
+import { BillCreator, type OpenBillTarget } from "./BillCreator";
+import { getBillLocationLabel } from "@/lib/tableLabel";
 import { Order } from "../../api/orders";
 
 import {
@@ -30,6 +31,7 @@ import {
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
+import { useSSEEvents, type SSEEvent } from "@/hooks/useSSEEvents";
 import DashboardLockedTabView from "./DashboardLockedTabView";
 
 import { useOptionalOperationalAlerts } from "./operational-alerts/useOperationalAlerts";
@@ -37,8 +39,9 @@ import { useOptionalOperationalAlerts } from "./operational-alerts/useOperationa
 // Import the new smaller components
 import { BillsSkeleton } from "./BillsSkeleton";
 import { BillsTable } from "./BillsTable";
-import { BillFilters } from "./BillFilters";
+import { BillFilters, type BillHistoryStatus } from "./BillFilters";
 import { PendingOrdersSection } from "./PendingOrdersSection";
+import { waitsForGuestPayment } from "./deliveryPaymentState";
 import dynamic from "next/dynamic";
 const BillDetailsModal = dynamic(
   () => import("./BillDetailsModal").then((mod) => mod.BillDetailsModal),
@@ -55,6 +58,9 @@ const BillDetailsModal = dynamic(
 // SSE-relevant change while open. "Show older" re-fetches the full history.
 const DEFAULT_BILL_HISTORY_LIMIT = 50;
 import { KitchenOrdersToggle } from "./KitchenOrdersToggle";
+import { afterBackToClose, useBackToClose } from "./modals/useBackToClose";
+import { forgetOwnAction, noteOwnAction } from "@/lib/ownActions";
+import { managerRequiredOr, translatedErrorOr } from "@/utils/localizedError";
 import CloseBillModal from "./modals/CloseBillModal";
 import BillDisplayMode from "./BillDisplayMode";
 import SegmentedTabs from "./shared/SegmentedTabs";
@@ -62,8 +68,11 @@ import DashboardTabShell from "./shared/DashboardTabShell";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { DashboardTabTransition, PremiumPanel } from "./premium";
 import { useBillCapabilities } from "@/hooks/useBillCapabilities";
+import { useOrderCancelGate } from "@/hooks/useOrderCancelGate";
+import { PaidCancelNotice, useRefundDueToast } from "./cancelRefund";
 import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
 import { hasPerm } from "@/constants/permissions";
+import { businessDateKey } from "@/utils/businessTime";
 import { isForeignBill } from "@/utils/isForeignBill";
 import { waitingOrderIdsOf } from "@/utils/waitingOrderIds";
 import { resolveBillsListHonesty } from "./billsListHonesty";
@@ -92,7 +101,7 @@ interface BillManagerProps {
     newStatus: string,
     approvedBy?: string,
     reason?: string,
-  ) => Promise<void>;
+  ) => Promise<Order | void>;
 }
 
 export const BillManager: React.FC<BillManagerProps> = ({
@@ -125,7 +134,14 @@ export const BillManager: React.FC<BillManagerProps> = ({
   // staff taps "Start new order" on a table in LiveTableGrid).
   const searchParams = useSearchParams();
   const router = useRouter();
-  const deepLinkTableIdRaw = searchParams?.get("tableId") ?? null;
+  // Shown before its own address has arrived, and for a moment after Back.
+  // Until then the address is another section's: `tableId` there opens a table.
+  const sectionInAddress = searchParams?.get("tab") ?? null;
+  const isOtherSectionAddress =
+    sectionInAddress !== null && sectionInAddress !== "bills";
+  const deepLinkTableIdRaw = isOtherSectionAddress
+    ? null
+    : (searchParams?.get("tableId") ?? null);
   const deepLinkTableId =
     deepLinkTableIdRaw !== null && !Number.isNaN(Number(deepLinkTableIdRaw))
       ? Number(deepLinkTableIdRaw)
@@ -153,10 +169,11 @@ export const BillManager: React.FC<BillManagerProps> = ({
   const initialBillFrom = searchParams?.get("billFrom") ?? "";
   const initialBillTo = searchParams?.get("billTo") ?? "";
   const initialHistoryStatusRaw = searchParams?.get("billStatus");
-  const initialHistoryStatus: "all" | "paid" | "closed" | "voided" =
+  const initialHistoryStatus: BillHistoryStatus =
     initialHistoryStatusRaw === "paid" ||
     initialHistoryStatusRaw === "closed" ||
-    initialHistoryStatusRaw === "voided"
+    initialHistoryStatusRaw === "voided" ||
+    initialHistoryStatusRaw === "refunded"
       ? initialHistoryStatusRaw
       : "all";
   const initialBillCustomerRaw = Number(
@@ -200,6 +217,8 @@ export const BillManager: React.FC<BillManagerProps> = ({
     useState<BillWithItemsResponse | null>(null);
   const [showBillDetails, setShowBillDetails] = useState(false);
   const [showBillCreator, setShowBillCreator] = useState(false);
+  // The open bill the order form adds to; null starts a new bill.
+  const [addToBill, setAddToBill] = useState<OpenBillTarget | null>(null);
   // Wave 4: BillCreator "Record payment" opens details with the record modal pre-opened.
   const [recordPaymentBillId, setRecordPaymentBillId] = useState<number | null>(
     null,
@@ -317,7 +336,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
     initialBillTab === "history" ? initialBillSearch : "",
   );
   const [historyStatusFilter, setHistoryStatusFilter] = useState<
-    "all" | "paid" | "closed" | "voided"
+    BillHistoryStatus
   >(initialBillTab === "history" ? initialHistoryStatus : "all");
   const [historyDateFrom, setHistoryDateFrom] = useState<string>(
     initialBillTab === "history" ? initialBillFrom : "",
@@ -514,56 +533,63 @@ export const BillManager: React.FC<BillManagerProps> = ({
     activeTab === "active" ? activeDateFrom : historyDateFrom;
   const currentTabTo = activeTab === "active" ? activeDateTo : historyDateTo;
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const url = new URL(window.location.href);
-    const params = url.searchParams;
+    if (typeof window === "undefined" || isOtherSectionAddress) return;
+    let cancelled = false;
+    afterBackToClose(() => {
+      if (cancelled) return;
+      const url = new URL(window.location.href);
+      const params = url.searchParams;
 
-    // This effect reads the LIVE window.location, which router.push has already
-    // updated — so during the stale commit described above it can see deep-link
-    // params this component has not adopted yet. Deleting one here would erase
-    // the operator's link before it ever took effect (and leave no trace in the
-    // address bar that it carried anything), so only clear a value we have
-    // actually consumed.
-    if (activeTab === "history") {
-      params.set("billTab", "history");
-    } else if ((params.get("billTab") ?? "") === lastUrlBillTab) {
-      params.delete("billTab");
-    }
-    if (billPage > 1) {
-      params.set("billPage", String(billPage));
-    } else {
-      params.delete("billPage");
-    }
-    if (debouncedSearchQuery.trim()) {
-      params.set("billSearch", debouncedSearchQuery.trim());
-    } else {
-      params.delete("billSearch");
-    }
-    if (currentTabFrom) {
-      params.set("billFrom", currentTabFrom);
-    } else {
-      params.delete("billFrom");
-    }
-    if (currentTabTo) {
-      params.set("billTo", currentTabTo);
-    } else {
-      params.delete("billTo");
-    }
-    if (activeTab === "history" && historyStatusFilter !== "all") {
-      params.set("billStatus", historyStatusFilter);
-    } else {
-      params.delete("billStatus");
-    }
-    if (customerFilter) {
-      params.set("billCustomer", String(customerFilter));
-    } else if ((params.get("billCustomer") ?? "") === lastUrlBillCustomer) {
-      params.delete("billCustomer");
-    }
+      // This effect reads the LIVE window.location, which router.push has already
+      // updated — so during the stale commit described above it can see deep-link
+      // params this component has not adopted yet. Deleting one here would erase
+      // the operator's link before it ever took effect (and leave no trace in the
+      // address bar that it carried anything), so only clear a value we have
+      // actually consumed.
+      if (activeTab === "history") {
+        params.set("billTab", "history");
+      } else if ((params.get("billTab") ?? "") === lastUrlBillTab) {
+        params.delete("billTab");
+      }
+      if (billPage > 1) {
+        params.set("billPage", String(billPage));
+      } else {
+        params.delete("billPage");
+      }
+      if (debouncedSearchQuery.trim()) {
+        params.set("billSearch", debouncedSearchQuery.trim());
+      } else {
+        params.delete("billSearch");
+      }
+      if (currentTabFrom) {
+        params.set("billFrom", currentTabFrom);
+      } else {
+        params.delete("billFrom");
+      }
+      if (currentTabTo) {
+        params.set("billTo", currentTabTo);
+      } else {
+        params.delete("billTo");
+      }
+      if (activeTab === "history" && historyStatusFilter !== "all") {
+        params.set("billStatus", historyStatusFilter);
+      } else {
+        params.delete("billStatus");
+      }
+      if (customerFilter) {
+        params.set("billCustomer", String(customerFilter));
+      } else if ((params.get("billCustomer") ?? "") === lastUrlBillCustomer) {
+        params.delete("billCustomer");
+      }
 
-    const nextUrl = url.pathname + (params.toString() ? `?${params}` : "");
-    if (nextUrl !== window.location.pathname + window.location.search) {
-      router.replace(nextUrl, { scroll: false });
-    }
+      const nextUrl = url.pathname + (params.toString() ? `?${params}` : "");
+      if (nextUrl !== window.location.pathname + window.location.search) {
+        router.replace(nextUrl, { scroll: false });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [
     activeTab,
     billPage,
@@ -574,6 +600,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
     customerFilter,
     lastUrlBillTab,
     lastUrlBillCustomer,
+    isOtherSectionAddress,
     router,
   ]);
 
@@ -688,46 +715,61 @@ export const BillManager: React.FC<BillManagerProps> = ({
     };
   }, [globalBills, viewMode, loadRecentCompleted]);
 
+  // The bill whose id belongs in the address, for the writes that wait.
+  const addressBillIdRef = useRef<number | null>(null);
+
   // Strip one deep-link param from the URL while preserving every other query
-  // param (tab, billPage, filters, …).
+  // param (tab, billPage, filters, …). Runs after a closing dialog has left
+  // the browser history, which would bring the old address back.
   const clearSearchParam = React.useCallback(
     (name: string) => {
       if (typeof window === "undefined") return;
-      const url = new URL(window.location.href);
-      if (!url.searchParams.has(name)) return;
-      url.searchParams.delete(name);
-      const nextUrl =
-        url.pathname +
-        (url.searchParams.toString() ? `?${url.searchParams}` : "");
-      router.replace(nextUrl, { scroll: false });
+      afterBackToClose(() => {
+        const url = new URL(window.location.href);
+        if (!url.searchParams.has(name)) return;
+        url.searchParams.delete(name);
+        const nextUrl =
+          url.pathname +
+          (url.searchParams.toString() ? `?${url.searchParams}` : "");
+        router.replace(nextUrl, { scroll: false });
+      });
     },
     [router],
   );
   // Also used when a deep-link points at a bill that does not belong to the
   // business shell currently being viewed (L9-1).
-  const clearBillIdSearchParam = React.useCallback(
-    () => clearSearchParam("billId"),
-    [clearSearchParam],
-  );
+  const clearBillIdSearchParam = React.useCallback(() => {
+    addressBillIdRef.current = null;
+    // Waits like clearSearchParam, and another bill may be opened meanwhile.
+    afterBackToClose(() => {
+      if (addressBillIdRef.current === null) clearSearchParam("billId");
+    });
+  }, [clearSearchParam]);
 
   // L9-3: write ?billId= so the open detail is addressable / refreshable.
   const writeBillIdSearchParam = React.useCallback(
     (billId: number) => {
       if (typeof window === "undefined") return;
-      const url = new URL(window.location.href);
-      if (
-        url.searchParams.get("billId") === String(billId) &&
-        !url.searchParams.has("tableId")
-      ) {
-        return;
-      }
-      url.searchParams.set("billId", String(billId));
-      // "View bill" closes the new-bill form at the same moment, and the
-      // address may not have caught up with that yet.
-      url.searchParams.delete("tableId");
-      const nextUrl =
-        url.pathname + (url.searchParams.toString() ? `?${url.searchParams}` : "");
-      router.replace(nextUrl, { scroll: false });
+      addressBillIdRef.current = billId;
+      // "View bill" closes the order form at the same moment. Written before
+      // the form has left the history, the step back would undo it.
+      afterBackToClose(() => {
+        if (addressBillIdRef.current !== billId) return;
+        const url = new URL(window.location.href);
+        if (
+          url.searchParams.get("billId") === String(billId) &&
+          !url.searchParams.has("tableId")
+        ) {
+          return;
+        }
+        url.searchParams.set("billId", String(billId));
+        // The address may not have caught up with the closed form yet.
+        url.searchParams.delete("tableId");
+        const nextUrl =
+          url.pathname +
+          (url.searchParams.toString() ? `?${url.searchParams}` : "");
+        router.replace(nextUrl, { scroll: false });
+      });
     },
     [router],
   );
@@ -868,7 +910,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
     if (!showBillDetails || !selectedBill) return;
     const openId = selectedBill.bill.id;
     const liveRow = globalBills?.find((b) => b.id === openId);
-    if (!liveRow) return; // bill left the active set (closed/paid) — leave as-is
+    if (!liveRow) return; // bill left the active set: see the events below
     const current = selectedBill.bill;
     const changed =
       liveRow.updated_at !== current.updated_at ||
@@ -887,6 +929,59 @@ export const BillManager: React.FC<BillManagerProps> = ({
       }
     })();
   }, [globalBills, showBillDetails, selectedBill, refreshOpenBill]);
+
+  // A paid or closed bill is not in globalBills any more, but a refund or a
+  // cancelled order still changes what has to go back to the guest.
+  const settledOpenBillId =
+    showBillDetails &&
+    selectedBill &&
+    !globalBills?.some((bill) => bill.id === selectedBill.bill.id)
+      ? selectedBill.bill.id
+      : null;
+  useSSEEvents({
+    businessId,
+    enabled: settledOpenBillId !== null,
+    onEvent: (event: SSEEvent) => {
+      if (
+        settledOpenBillId !== null &&
+        (event.type === "bill.updated" || event.type === "payment.received") &&
+        Number(event.data.bill_id) === settledOpenBillId
+      ) {
+        void refreshOpenBill(settledOpenBillId);
+      }
+    },
+    onReconnect: () => {
+      if (settledOpenBillId !== null) void refreshOpenBill(settledOpenBillId);
+    },
+  });
+
+  const handleRecordPayment = (billId: number) => {
+    setRecordPaymentBillId(billId);
+    void handleViewBill(billId);
+  };
+
+  // A payment request whose bill failed to load must not open the form here.
+  const handlePlainView = (billId: number) => {
+    setRecordPaymentBillId(null);
+    void handleViewBill(billId);
+  };
+
+  // Another round for an open bill: the order form, set to that bill.
+  const handleAddDishes = (bill: Bill) => {
+    setShowBillDetails(false);
+    setRecordPaymentBillId(null);
+    clearBillIdSearchParam();
+    setAddToBill({
+      id: bill.id,
+      label: getBillLocationLabel(bill, {
+        table: tString("table"),
+        counter: tString("counter"),
+        delivery: tString("delivery"),
+      }),
+      tableId: bill.table_id || undefined,
+    });
+    setShowBillCreator(true);
+  };
 
   // Opens confirmation modal instead of closing directly
   const handleCloseBill = (billId: number) => {
@@ -913,19 +1008,44 @@ export const BillManager: React.FC<BillManagerProps> = ({
       "bill_order_approve",
     );
     setActionLoading(orderId);
+    noteOwnAction("approval", orderId);
     try {
       await onOrderStatusChange(orderId, "approved", "staff");
     } catch (error) {
+      forgetOwnAction("approval", orderId);
       console.error("Error approving order:", error);
       // The parent optimistically flips the status then rolls back + re-throws
       // "so callers can show UI feedback" — honor that contract with a toast.
-      toast.error(tString("messages.approveOrderError"));
+      toast.error(
+        translatedErrorOr(
+          error,
+          currentLocale,
+          tString("messages.approveOrderError"),
+        ),
+      );
     } finally {
       setActionLoading(null);
     }
   };
 
+  const { needsManager, mayCancel } = useOrderCancelGate();
+  const showRefundDue = useRefundDueToast();
+  /** The bill lists hear about payments before the orders do. */
+  const paidOnBillOf = (order: Order): number =>
+    (
+      globalBills?.find((bill) => bill.id === order.bill_id) ??
+      bills.find((bill) => bill.id === order.bill_id) ??
+      order.bill
+    )?.paid_amount ?? 0;
+
   const handleRejectOrder = async (orderId: number) => {
+    const order = Object.values(orders)
+      .flat()
+      .find((candidate) => candidate.id === orderId);
+    if (order && !(await mayCancel(order, paidOnBillOf(order)))) {
+      toast.error(tString("pendingOrders.askManagerToCancel"));
+      return;
+    }
     void operationalAlerts?.claimByResource(
       "order",
       orderId,
@@ -946,7 +1066,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
     setCancelOrderConfirm(null);
     setActionLoading(orderId);
     try {
-      await onOrderStatusChange(
+      const cancelled = await onOrderStatusChange(
         orderId,
         "cancelled",
         "staff",
@@ -958,9 +1078,23 @@ export const BillManager: React.FC<BillManagerProps> = ({
           matchingOrder?.order_number || String(orderId),
         ),
       );
+      if (cancelled) {
+        showRefundDue(
+          cancelled.refund_due,
+          matchingOrder?.currency,
+          matchingOrder?.bill_id,
+        );
+      }
+      void loadBills();
     } catch (error) {
       console.error("Error rejecting order:", error);
-      toast.error(tString("messages.orderCancelledError"));
+      toast.error(
+        managerRequiredOr(
+          error,
+          currentLocale,
+          tString("messages.orderCancelledError"),
+        ),
+      );
     } finally {
       setActionLoading(null);
       setCancelOrderReason("");
@@ -1020,7 +1154,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
   };
 
   const handleHistoryStatusFilterChange = (
-    value: "all" | "paid" | "closed" | "voided",
+    value: BillHistoryStatus,
   ) => {
     setHistoryStatusFilter(value);
     setBillPage(1);
@@ -1034,6 +1168,12 @@ export const BillManager: React.FC<BillManagerProps> = ({
     setHistoryStatusFilter("voided");
     setBillPage(1);
   }, []);
+
+  const closeCancelOrder = () => {
+    setCancelOrderConfirm(null);
+    setCancelOrderReason("");
+  };
+  useBackToClose(cancelOrderConfirm !== null, closeCancelOrder);
 
   const cancelOrderCandidate = React.useMemo(
     () =>
@@ -1122,12 +1262,16 @@ export const BillManager: React.FC<BillManagerProps> = ({
         new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
     );
   }, [activeListFiltersApplied, activeGlobalBills, activeBills]);
+  const showsAllActive =
+    activeTab === "active" &&
+    !activeListFiltersApplied &&
+    activeGlobalBills.length > 0;
+  // The sum covers the loaded rows; the count next to it covers every page.
+  const isPartialSum =
+    (showsAllActive ? activeGlobalBills : visibleBills).length <
+    headerResultCount;
   const visibleBillValue = React.useMemo(() => {
-    if (
-      activeTab === "active" &&
-      !activeListFiltersApplied &&
-      activeGlobalBills.length > 0
-    ) {
+    if (showsAllActive) {
       return activeGlobalBills.reduce(
         (sum, bill) => sum + (bill.total_amount || 0),
         0,
@@ -1137,7 +1281,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
       (sum, bill) => sum + (bill.total_amount || 0),
       0,
     );
-  }, [activeTab, activeListFiltersApplied, activeGlobalBills, visibleBills]);
+  }, [showsAllActive, activeGlobalBills, visibleBills]);
   const formattedVisibleValue = formatCurrencyIntl(
     visibleBillValue,
     billsCurrency,
@@ -1179,6 +1323,11 @@ export const BillManager: React.FC<BillManagerProps> = ({
           .flat()
           .filter((order) => order.status === "pending").length;
 
+  const guestPaymentOrderCount = Object.values(orders)
+    .flat()
+    .filter(waitsForGuestPayment).length;
+  const staffOrderCount = pendingOrderCount - guestPaymentOrderCount;
+
   // #793: the Cuentas rail badge counts pending approvals, so landing here
   // with a non-empty queue must surface the approval list. The decision is
   // taken exactly once, on ARRIVAL — the first render after the skeleton
@@ -1195,13 +1344,13 @@ export const BillManager: React.FC<BillManagerProps> = ({
     // Latch on the arrival render regardless of whether a scroll happens —
     // only a landing with pending tickets may move the viewport.
     approvalSurfacedRef.current = true;
-    if (pendingOrderCount === 0) return;
+    if (staffOrderCount <= 0) return;
     const el = pendingOrdersAnchorRef.current;
     // jsdom and some embedded webviews lack Element.scrollIntoView.
     if (el && typeof el.scrollIntoView === "function") {
       el.scrollIntoView({ block: "start", behavior: "smooth" });
     }
-  }, [billsFeedsSettled, pendingOrderCount]);
+  }, [billsFeedsSettled, staffOrderCount]);
 
   const displayBills = React.useMemo(() => {
     const sourceBills =
@@ -1290,6 +1439,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
         businessTimezone={businessTimezone}
         country={businessCountry}
         onBillVoided={handleBillVoided}
+        onAddDishes={canCreateBill ? handleAddDishes : undefined}
         onLoadFullHistory={handleLoadFullBillHistory}
         autoOpenRecordPayment={
           selectedBill != null &&
@@ -1301,6 +1451,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
         isOpen={showBillCreator}
         onClose={() => {
           setShowBillCreator(false);
+          setAddToBill(null);
           // Left behind, a reload would open the form on this table again.
           clearSearchParam("tableId");
         }}
@@ -1309,13 +1460,11 @@ export const BillManager: React.FC<BillManagerProps> = ({
           clearSearchParam("tableId");
           void loadBills();
         }}
-        initialTableId={deepLinkTableId}
+        initialTableId={addToBill ? undefined : deepLinkTableId}
+        addToBill={addToBill}
         currency={billsCurrency}
         onViewBill={handleViewBill}
-        onRecordPayment={(billId) => {
-          setRecordPaymentBillId(billId);
-          void handleViewBill(billId);
-        }}
+        onRecordPayment={handleRecordPayment}
       />
 
       <CloseBillModal
@@ -1339,6 +1488,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
           onCreateBill={
             canCreateBill ? () => setShowBillCreator(true) : undefined
           }
+          onAddDishes={canCreateBill ? handleAddDishes : undefined}
           onBillUpdated={loadBills}
           businessId={businessId}
           tString={tString}
@@ -1365,7 +1515,9 @@ export const BillManager: React.FC<BillManagerProps> = ({
           ? [
               { label: tString("header.results"), value: headerResultCount },
               {
-                label: tString("header.visibleValue"),
+                label: tString(
+                  isPartialSum ? "header.pageTotal" : "header.visibleValue",
+                ),
                 value: formattedVisibleValue,
               },
               {
@@ -1462,10 +1614,14 @@ export const BillManager: React.FC<BillManagerProps> = ({
           pendingOrderCount > 0 ? (
             <PendingOrdersSection
               compact
+              waitingFor="staff"
               orders={orders}
               actionLoading={actionLoading}
               onApproveOrder={handleApproveOrder}
               onRejectOrder={handleRejectOrder}
+              needsManagerToCancel={(order) =>
+                needsManager(order, paidOnBillOf(order))
+              }
               tString={tString}
               isPollingActive={true}
               businessTimezone={businessTimezone}
@@ -1474,10 +1630,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
 
           <Modal
             isOpen={cancelOrderConfirm !== null}
-            onOpenChange={() => {
-              setCancelOrderConfirm(null);
-              setCancelOrderReason("");
-            }}
+            onOpenChange={closeCancelOrder}
             size="md"
           >
             <ModalContent>
@@ -1493,6 +1646,12 @@ export const BillManager: React.FC<BillManagerProps> = ({
                         cancelOrderCandidate?.order_number || "",
                       )}
                     </p>
+                    {cancelOrderCandidate ? (
+                      <PaidCancelNotice
+                        paid={paidOnBillOf(cancelOrderCandidate)}
+                        currency={cancelOrderCandidate.currency}
+                      />
+                    ) : null}
                     <Textarea
                       label={tString("confirmation.cancelOrderReasonLabel")}
                       placeholder={tString(
@@ -1596,8 +1755,9 @@ export const BillManager: React.FC<BillManagerProps> = ({
                     isActive={true}
                     actionLoading={actionLoading}
                     loading={listFetching}
-                    onViewBill={handleViewBill}
+                    onViewBill={handlePlainView}
                     onCloseBill={handleCloseBill}
+                    onRecordPayment={handleRecordPayment}
                     onCreateBill={
                       canCreateBill ? () => setShowBillCreator(true) : undefined
                     }
@@ -1655,14 +1815,17 @@ export const BillManager: React.FC<BillManagerProps> = ({
                     onReset={resetHistoryFilters}
                     tString={tString}
                     showStatusFilter={true}
+                    collapseIdleDates
+                    today={businessDateKey(Date.now(), businessTimezone)}
                   />
                   <BillsTable
                     bills={historyBills}
                     isActive={false}
                     actionLoading={actionLoading}
                     loading={listFetching}
-                    onViewBill={handleViewBill}
+                    onViewBill={handlePlainView}
                     onCloseBill={handleCloseBill}
+                    onRecordPayment={handleRecordPayment}
                     onCreateBill={
                       canCreateBill ? () => setShowBillCreator(true) : undefined
                     }
@@ -1695,6 +1858,23 @@ export const BillManager: React.FC<BillManagerProps> = ({
             </div>
           </PremiumPanel>
           </DashboardTabTransition>
+
+          {/* Nothing to do here until the guest pays: below the open bills. */}
+          {guestPaymentOrderCount > 0 ? (
+            <PendingOrdersSection
+              compact
+              waitingFor="guest"
+              orders={orders}
+              actionLoading={actionLoading}
+              onApproveOrder={handleApproveOrder}
+              onRejectOrder={handleRejectOrder}
+              needsManagerToCancel={(order) =>
+                needsManager(order, paidOnBillOf(order))
+              }
+              tString={tString}
+              businessTimezone={businessTimezone}
+            />
+          ) : null}
         </>
       )}
 

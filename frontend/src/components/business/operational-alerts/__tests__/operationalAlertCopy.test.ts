@@ -163,6 +163,23 @@ describe("operationalAlertCopy — crypto payment review reasons", () => {
     },
   );
 
+  // The guest already has the money back: asking for a manual refund would pay
+  // it twice.
+  it("says whether an online payment that came too late was refunded", () => {
+    const refunded = localizeAlert(review("late_payment_refunded"), "en");
+    expect(refunded.body).toContain("refunded automatically, so do not refund");
+    const failed = localizeAlert(review("late_payment_refund_failed"), "en");
+    expect(failed.body).toContain("automatic refund failed");
+    for (const locale of ["es", "es-AR"] as const) {
+      expect(
+        localizeAlert(review("late_payment_refunded"), locale).body,
+      ).toContain("no hace falta reembolsar otra vez");
+      expect(
+        localizeAlert(review("late_payment_refund_failed"), locale).body,
+      ).toContain("falló");
+    }
+  });
+
   it("es-AR crypto review bodies use voseo", () => {
     expect(localizeAlert(review("tx_hash_conflict"), "es-AR").body).toContain(
       "Verificá",
@@ -418,5 +435,29 @@ describe("operationalAlertCopy — alerts without a setting of their own", () =>
       ).body;
     expect(reorg("payment")).toContain("Un pago cripto");
     expect(reorg("refund")).toContain("Un reembolso cripto");
+  });
+});
+
+describe("order_new names the table", () => {
+  const at = (metadata: Record<string, unknown>, locale: "en" | "es" | "es-AR") =>
+    localizeAlert(
+      {
+        alert_type: "order_new",
+        title: "New order #7",
+        body: "Order #7 needs review",
+        metadata,
+      } as unknown as Parameters<typeof localizeAlert>[0],
+      locale,
+    ).title;
+
+  it("localizes a seeded name and keeps a custom one", () => {
+    expect(at({ order_number: "7", table_name: "Table 1" }, "en")).toBe("New order, Table 1");
+    expect(at({ order_number: "7", table_name: "Table 1" }, "es")).toBe("Nuevo pedido, Mesa 1");
+    expect(at({ order_number: "7", table_name: "Patio" }, "es-AR")).toBe("Nuevo pedido, Patio");
+  });
+
+  it("falls back to the order number without a table", () => {
+    expect(at({ order_number: "7" }, "en")).toBe("New order #7");
+    expect(at({ order_number: "7" }, "es")).toBe("Nuevo pedido #7");
   });
 });

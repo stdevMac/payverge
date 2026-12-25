@@ -77,6 +77,25 @@ function renderView() {
 beforeEach(() => jest.clearAllMocks());
 
 describe("TimeOffRequests", () => {
+  it("shows a manager only their own requests", async () => {
+    const request = (id: number, staff_id: number, reason: string) => ({
+      id,
+      business_id: 42,
+      staff_id,
+      starts_at: "2026-07-01T13:00:00Z",
+      ends_at: "2026-07-02T13:00:00Z",
+      reason,
+      status: "pending",
+    });
+    mocked.listTimeOff.mockResolvedValue([
+      request(1, 7, "Mine"),
+      request(2, 8, "Of a colleague"),
+    ]);
+    renderView();
+    expect(await screen.findByText(/Mine/)).toBeInTheDocument();
+    expect(screen.queryByText(/Of a colleague/)).toBeNull();
+  });
+
   it("renders the staff member's own requests with status chips (no dollars)", async () => {
     mocked.listTimeOff.mockResolvedValue([
       {

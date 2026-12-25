@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 
 const mockLocale = { current: "es-AR" };
 
+jest.mock("@/hooks/useSSEEvents", () => ({ useSSEEvents: jest.fn() }));
 jest.mock("react-hot-toast", () => ({
   __esModule: true,
   default: { success: jest.fn(), error: jest.fn() },

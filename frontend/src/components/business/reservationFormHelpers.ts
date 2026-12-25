@@ -68,6 +68,10 @@ type OperatingHoursRow = {
   is_closed?: boolean;
 };
 
+type SpecialDateRow = Omit<OperatingHoursRow, "day_of_week"> & {
+  exception_date: string;
+};
+
 /**
  * Build the per-day operating-window resolver the create-form slot picker needs
  * (R2-11 / L1-17).
@@ -80,13 +84,18 @@ type OperatingHoursRow = {
  * gets per-day hours right for free. A day with lunch and dinner has one row per
  * window, so all of them are returned.
  *
+ * A special date replaces the weekly hours of its own date.
+ *
  * Returns `null` when nothing in the schedule is bookable, so callers skip the
  * clamp entirely instead of walking the whole horizon of closed days.
  */
 export function operatingWindowResolver(
   hours: ReadonlyArray<OperatingHoursRow>,
+  specialDates: ReadonlyArray<SpecialDateRow> = [],
 ): ((localDate: string) => OperatingDayWindow[] | null) | null {
-  const windowFor = (row: OperatingHoursRow): OperatingDayWindow | null => {
+  const windowFor = (
+    row: Omit<OperatingHoursRow, "day_of_week">,
+  ): OperatingDayWindow | null => {
     if (row.is_closed) return null;
     const open = (row.open_time ?? "").slice(0, 5);
     const close = (row.close_time ?? "").slice(0, 5);
@@ -94,7 +103,7 @@ export function operatingWindowResolver(
     return { openHHMM: open, closeHHMM: close };
   };
 
-  if (!hours.some((row) => windowFor(row))) {
+  if (![...hours, ...specialDates].some((row) => windowFor(row))) {
     return null;
   }
 
@@ -102,6 +111,13 @@ export function operatingWindowResolver(
     // Noon keeps the weekday stable regardless of the device's UTC offset.
     const day = new Date(`${localDate}T12:00:00`);
     if (Number.isNaN(day.getTime())) return null;
+    const special = specialDates.find(
+      (row) => row.exception_date === localDate,
+    );
+    if (special) {
+      const window = windowFor(special);
+      return window ? [window] : null;
+    }
     const windows = hours
       .filter((row) => row.day_of_week === day.getDay())
       .map(windowFor)
@@ -300,6 +316,18 @@ export function nextUpcomingArrival<
   graceMinutes?: number | null,
   options?: NextUpcomingArrivalOptions<T>,
 ): T | undefined {
+  return upcomingArrivals(reservations, now, graceMinutes, options)[0];
+}
+
+/** Every arrival {@link nextUpcomingArrival} would consider, earliest first. */
+export function upcomingArrivals<
+  T extends { reservation_time: string; status: string; id?: number },
+>(
+  reservations: T[],
+  now: Date,
+  graceMinutes?: number | null,
+  options?: NextUpcomingArrivalOptions<T>,
+): T[] {
   const zone = options?.businessTimeZone;
   return reservations
     .filter(
@@ -311,7 +339,7 @@ export function nextUpcomingArrival<
       (left, right) =>
         reservationInstant(left.reservation_time, zone).getTime() -
         reservationInstant(right.reservation_time, zone).getTime(),
-    )[0];
+    );
 }
 
 /** Party-size sum for pending/confirmed/waitlist rows on the venue day. */

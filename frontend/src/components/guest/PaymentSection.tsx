@@ -84,11 +84,18 @@ interface PaymentSectionProps {
     paymentMethod: string;
     transactionId?: string;
   }) => void;
-  onCashierPayment: (paymentDetails?: {
+  onCashierPayment?: (paymentDetails?: {
     totalPaid: number;
     tipAmount: number;
     paymentMethod: string;
   }) => void | Promise<void>;
+  /** The guest's way to pay the staff for the whole bill. It takes the place of
+   *  the cashier option; `primary` when nothing can be paid from the phone. */
+  askForBill?: (primary: boolean) => React.ReactNode;
+  /** Said instead of the general text when the phone offers no way to pay. */
+  noTenderMessage?: React.ReactNode;
+  /** Reports whether the phone offers a way to pay, once that is known. */
+  onNoTenderChange?: (noTender: boolean) => void;
   /** Shows loading on the pay button while a cashier request is in flight. */
   cashierPaymentLoading?: boolean;
   /** Reports checkout-in-progress so the parent can poll faster. */
@@ -147,6 +154,9 @@ export default function PaymentSection({
   tipBaseAmount,
   onPaymentComplete,
   onCashierPayment,
+  askForBill,
+  noTenderMessage,
+  onNoTenderChange,
   cashierPaymentLoading = false,
   onPaymentBusyChange,
   hideCashier = false,
@@ -379,7 +389,7 @@ export default function PaymentSection({
 
   const handlePayment = async () => {
     if (selectedMethod === "cashier") {
-      await onCashierPayment({
+      await onCashierPayment?.({
         totalPaid: totalAmount,
         tipAmount: effectiveTip,
         paymentMethod: "cashier",
@@ -540,7 +550,7 @@ export default function PaymentSection({
   // is omitted here — it has its own full-width brand treatment above.
   const paymentMethods: PaymentMethodOption[] = [
     ...peerCardPlugins.map(toPluginMethod),
-    ...(!hideCashier && counterSettlementReady === true
+    ...(!hideCashier && !askForBill && counterSettlementReady === true
       ? [
           {
             id: "cashier",
@@ -567,9 +577,9 @@ export default function PaymentSection({
     ...(mercadoPagoPlugin ? [PLUGIN.mercadopago] : []),
     ...paymentMethods.map((m) => m.id),
   ].join("|");
-  // The guest was told to ask staff to open the register: pick it up once they
-  // have. usePolling also checks when the page is shown again. Failures are
-  // silent and leave the message in place.
+  // No way to pay from the phone yet: offer it here as soon as there is one.
+  // usePolling also checks when the page is shown again. Failures are silent
+  // and leave the message in place.
   const noTender =
     pluginsReady &&
     !pluginsLoadError &&
@@ -581,6 +591,9 @@ export default function PaymentSection({
     immediate: false,
     interval: 20_000,
   });
+  useEffect(() => {
+    if (pluginsReady) onNoTenderChange?.(noTender);
+  }, [pluginsReady, noTender, onNoTenderChange]);
   // Auto-select the first available method so the primary CTA is never a
   // dead "Select Payment Method" when methods are already visible above.
   // Wait for pluginsReady so cashier is not locked in before card rails load.
@@ -630,9 +643,15 @@ export default function PaymentSection({
     setTipAmount(toChargeableTip(Math.max(0, parseTip(value) ?? 0)));
   };
 
+  if (noTender && askForBill) {
+    return <>{askForBill(true)}</>;
+  }
+
   return (
     <>
-      <div className="space-y-5 rounded-2xl border border-warm-200 bg-white p-5 sm:p-6">
+      {/* Padding that does not grow with large text: it would leave a phone no
+          room for the amounts. */}
+      <div className="space-y-5 rounded-2xl border border-warm-200 bg-white p-[min(1rem,5vw)] min-[400px]:p-[min(1.25rem,5vw)] sm:p-6">
         {/* Payment Methods */}
         <div>
           <h3 className="mb-3 text-label uppercase text-ink-500" id="guest-payment-methods-label">
@@ -711,21 +730,23 @@ export default function PaymentSection({
               transient API blip doesn't silently masquerade as "cash only". */}
           {noTender ? (
             <div
-              className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-950"
+              className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warm-200 bg-warm-50 px-4 py-3 text-sm text-ink-800"
               data-testid="guest-no-tender"
             >
-              <span role="status">{t("payment.noTenderAvailable")}</span>
+              <span role="status">
+                {noTenderMessage ?? t("payment.noTenderAvailable")}
+              </span>
               <button
                 type="button"
                 onClick={() => void loadPlugins({ autoRetry: false })}
-                className="flex-shrink-0 rounded-lg border border-amber-700 px-3 py-1.5 text-xs font-semibold text-amber-950 transition-colors hover:border-amber-950 active:translate-y-px"
+                className="min-h-11 min-w-0 rounded-lg px-2 text-start text-xs font-semibold text-brand transition-colors hover:text-brand-dark"
               >
-                {t("bill.retry")}
+                {t("paymentStatus.refreshStatus")}
               </button>
             </div>
           ) : null}
           {pluginsLoadError && (
-            <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-warm-200 bg-warm-50 px-3 py-2.5 text-xs text-ink-600">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warm-200 bg-warm-50 px-3 py-2.5 text-xs text-ink-600">
               <span role="alert">{t("payment.methodsLoadError")}</span>
               <button
                 type="button"
@@ -743,7 +764,9 @@ export default function PaymentSection({
         </div>
 
         {/* Tip Selection */}
-        {!hideTip && (selectedMethod !== "cashier" || !!splitShareId) && (
+        {!hideTip &&
+          !noTender &&
+          (selectedMethod !== "cashier" || !!splitShareId) && (
           <div>
             <h4 className="mb-3 text-label uppercase text-ink-500" id="guest-tip-label">
               {t("bill.addTip")}
@@ -752,7 +775,9 @@ export default function PaymentSection({
             <div
               role="radiogroup"
               aria-labelledby="guest-tip-label"
-              className="grid grid-cols-3 gap-2 sm:grid-cols-5"
+              // Three beside each other, or fewer when the amounts are long: no
+              // button gets narrower than its amount.
+              className="flex flex-wrap gap-2"
             >
               {/* No tip — leftmost slot */}
               <button
@@ -763,7 +788,7 @@ export default function PaymentSection({
                   setTipAmount(0);
                   setCustomTipInput("");
                 }}
-                className={`flex h-14 flex-col items-center justify-center rounded-xl border text-xs font-semibold transition-colors active:translate-y-px ${
+                className={`flex min-h-14 flex-[1_1_30%] flex-col items-center justify-center rounded-xl border px-2 py-1 text-xs font-semibold transition-colors active:translate-y-px sm:flex-1 ${
                   tipAmount === 0
                     ? "border-ink-900 bg-ink-900 text-white"
                     : "border-warm-200 bg-white text-ink-700 hover:border-ink-300"
@@ -784,7 +809,7 @@ export default function PaymentSection({
                     role="radio"
                     aria-checked={active}
                     onClick={() => handleTipPreset(preset.value)}
-                    className={`flex h-14 flex-col items-center justify-center rounded-xl border transition-colors active:translate-y-px ${
+                    className={`flex min-h-14 flex-[1_1_30%] flex-col items-center justify-center whitespace-nowrap rounded-xl border px-2 py-1 transition-colors active:translate-y-px sm:flex-1 ${
                       active
                         ? "border-brand bg-brand text-white"
                         : "border-warm-200 bg-white text-ink-700 hover:border-ink-300"
@@ -811,22 +836,25 @@ export default function PaymentSection({
             </div>
 
             {/* Custom Tip Input */}
-            <div className="mt-3 flex items-center gap-2">
+            <div className="mt-3">
+              {/* Above the field: a label that floats over it covers the tip
+                  buttons once it wraps in large text. */}
+              <p id="guest-custom-tip-label" className="mb-1.5 text-xs text-ink-600">
+                {/* In dual-currency venues the guest sees display-currency
+                    amounts everywhere, but the tip they type is charged in the
+                    business's charge currency. Name the charge currency in the
+                    label so "10" is unambiguously 10 of the charge currency,
+                    not the display currency. The startContent symbol alone is
+                    ambiguous when both currencies share a symbol (e.g. USD/MXN
+                    both "$"). */}
+                {defaultCurrency !== displayCurrency
+                  ? t("bill.customTipCurrencyLabel", {
+                      currency: defaultCurrency,
+                    })
+                  : t("bill.customTipLabel")}
+              </p>
               <AccessibleInput
-                label={
-                  // In dual-currency venues the guest sees display-currency
-                  // amounts everywhere, but the tip they type is charged in the
-                  // business's charge currency. Name the charge currency in the
-                  // label so "10" is unambiguously 10 of the charge currency,
-                  // not the display currency. The startContent symbol alone is
-                  // ambiguous when both currencies share a symbol (e.g. USD/MXN
-                  // both "$").
-                  defaultCurrency !== displayCurrency
-                    ? t("bill.customTipCurrencyLabel", {
-                        currency: defaultCurrency,
-                      })
-                    : t("bill.customTipLabel")
-                }
+                aria-labelledby="guest-custom-tip-label"
                 placeholder={t("bill.customTipPlaceholder")}
                 value={customTipInput}
                 inputMode={wholeUnits ? "numeric" : "decimal"}
@@ -842,28 +870,29 @@ export default function PaymentSection({
                 }
                 classNames={{
                   inputWrapper:
-                    "bg-warm-50 border border-warm-200 data-[hover=true]:border-ink-300",
+                    "h-auto min-h-11 bg-warm-50 border border-warm-200 data-[hover=true]:border-ink-300",
                   input: "font-mono tabular-nums",
                 }}
-                className="flex-1"
                 size="sm"
               />
             </div>
           </div>
         )}
 
-        {/* Payment Summary — cashier full-bill with no tip already has the
-            amount in the bill hero + CTA; the Amount/Total twin is pure noise. */}
+        {/* Payment Summary — a full bill with no tip already has the amount in
+            the bill hero and on the button; the Amount/Total twin is noise. So
+            is a total next to "tell your server" for a share. */}
         {!(
-          selectedMethod === "cashier" &&
+          (selectedMethod === "cashier" || !!askForBill) &&
           !splitShareId &&
           effectiveTip === 0
-        ) && (
+        ) &&
+          !(noTender && noTenderMessage) && (
           <dl
             data-testid="payment-amount-summary"
-            className="space-y-2 rounded-xl border border-warm-200 bg-warm-50 p-4 text-sm"
+            className="space-y-2 rounded-xl border border-warm-200 bg-warm-50 p-[min(1rem,5vw)] text-sm"
           >
-            <div className="flex justify-between">
+            <div className="flex flex-wrap justify-between gap-x-3">
               {/* `amount` is the tax-inclusive balance being paid (a split share
                   or the remaining bill), NOT a pre-tax subtotal — labeling it
                   "Subtotal" contradicted the real Subtotal shown on the bill. */}
@@ -878,7 +907,7 @@ export default function PaymentSection({
               </dd>
             </div>
             {effectiveTip > 0 && (
-              <div className="flex justify-between">
+              <div className="flex flex-wrap justify-between gap-x-3">
                 <dt className="text-ink-600">{t("bill.tip")}</dt>
                 <dd className="font-mono tabular-nums text-ink-900">
                   <CurrencyPrice
@@ -890,7 +919,7 @@ export default function PaymentSection({
                 </dd>
               </div>
             )}
-            <div className="flex items-center justify-between border-t border-warm-200 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 border-t border-warm-200 pt-2">
               <dt className="text-base font-semibold text-ink-900">
                 {t("common.total")}
               </dt>
@@ -923,8 +952,8 @@ export default function PaymentSection({
           isLoading={isProcessingPlugin || cashierPaymentLoading}
           className={
             isMercadoPagoSelected
-              ? "h-12 w-full rounded-xl font-semibold text-white shadow-sm transition-colors active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 sm:h-14"
-              : "h-12 w-full rounded-xl bg-brand font-semibold text-white shadow-sm transition-colors hover:bg-brand-dark active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 sm:h-14"
+              ? "h-auto min-h-12 w-full min-w-0 whitespace-normal rounded-xl px-[min(1.5rem,7vw)] py-2 [overflow-wrap:anywhere] font-semibold text-white shadow-sm transition-colors active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-14 [&_svg]:shrink-0"
+              : "h-auto min-h-12 w-full min-w-0 whitespace-normal rounded-xl bg-brand px-[min(1.5rem,7vw)] py-2 [overflow-wrap:anywhere] font-semibold text-white shadow-sm transition-colors hover:bg-brand-dark active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-14 [&_svg]:shrink-0"
           }
           style={
             // eslint-disable-next-line no-restricted-syntax -- Mercado Pago official brand blue
@@ -943,7 +972,7 @@ export default function PaymentSection({
           ) : selectedMethod === "cashier" ? (
             t("bill.payWithCashier")
           ) : isMercadoPagoSelected ? (
-            <span className="inline-flex items-center gap-2">
+            <span className="inline-flex flex-wrap items-center justify-center gap-x-2">
               {t("payment.payWithMercadoPago")}
               <span className="font-mono tabular-nums">·</span>
               <CurrencyPrice
@@ -954,7 +983,7 @@ export default function PaymentSection({
               />
             </span>
           ) : (
-            <span className="inline-flex items-center gap-2">
+            <span className="inline-flex flex-wrap items-center justify-center gap-x-2">
               {t("bill.payNow")}
               <span className="font-mono tabular-nums">·</span>
               <CurrencyPrice
@@ -967,6 +996,7 @@ export default function PaymentSection({
           )}
         </Button>
         )}
+        {askForBill?.(false)}
       </div>
 
       {isUSDCPaymentOpen && (

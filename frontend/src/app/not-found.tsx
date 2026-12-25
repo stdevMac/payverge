@@ -21,7 +21,7 @@ import {
 // card were not, so a Spanish 404 rendered "Página no encontrada" under an
 // English browser-tab title, and — because the route declared no
 // openGraph/twitter of its own — shared the root layout's English homepage
-// product card for a dead URL. Read the locale middleware already resolved and
+// product card for a dead URL. Read the locale proxy.ts already resolved and
 // own both.
 //
 // (The English tab title is deliberately not quoted here: the hardcoded-string

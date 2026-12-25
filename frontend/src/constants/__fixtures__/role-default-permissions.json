@@ -32,6 +32,7 @@
   "kitchen": [
     "business:read",
     "menu:read",
+    "menu:availability",
     "orders:read",
     "orders:write",
     "orders:status",
@@ -75,6 +76,7 @@
     "menu:translate",
     "menu:categories",
     "menu:items",
+    "menu:availability",
     "tables:read",
     "tables:write",
     "tables:create",

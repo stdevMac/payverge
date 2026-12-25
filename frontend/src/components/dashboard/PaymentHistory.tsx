@@ -18,7 +18,8 @@ import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
 import { sumDollars } from "@/types/money";
 import { surfaceBackendError } from "@/utils/localizedError";
 import { getNetwork } from "@/config/network";
-import { payerMethodKey, isWalletAddress } from "@/lib/payerLabel";
+import { getBillLocationLabel } from "@/lib/tableLabel";
+import { isOnChainHash, isWalletAddress, payerMethodKey } from "@/lib/payerLabel";
 import {
   methodFilterOptions,
   parseMethodFilter,
@@ -58,6 +59,7 @@ import {
   ChevronRight,
   Eye,
 } from "lucide-react";
+import { saveBlob } from "@/lib/saveBlob";
 
 // Task 8: drill every payment row into the existing BillDetailsModal (void/
 // refund already live there). Dynamic import keeps the history table light.
@@ -139,6 +141,11 @@ export default function PaymentHistory({
     },
     [locale],
   );
+  const tLiveBills = (key: string) =>
+    getTranslation(
+      `businessDashboard.dashboard.liveBills.${key}`,
+      locale,
+    ) as string;
   const tDateRange = useCallback(
     (key: string): string => {
       const fullKey = `businessDashboard.dateRange.${key}`;
@@ -427,14 +434,7 @@ export default function PaymentHistory({
         "csv",
         locale,
       );
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `payments-${businessId}-${localDateKey()}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(url);
-      document.body.removeChild(a);
+      saveBlob(blob, `payments-${businessId}-${localDateKey()}.csv`);
     } catch (err) {
       console.error("Failed to export payments:", err);
       toast.error(
@@ -590,8 +590,9 @@ export default function PaymentHistory({
             </button>
           </div>
 
-          {/* Search */}
-          <div className="min-w-0 flex-1">
+          {/* Search. The base width sends it to a line of its own instead of
+              squeezing it beside the filters. */}
+          <div className="min-w-0 flex-1 lg:min-w-[16rem]">
             <Input
               value={searchInput}
               onValueChange={setSearchInput}
@@ -723,7 +724,7 @@ export default function PaymentHistory({
 
       {/* Summary strip — transactions = server total; money = this page only.
           Metric keeps $0.00 neutral (never success-green) when the page is empty. */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-4">
         <div className="rounded-2xl border border-warm-200/90 bg-white p-5 shadow-card">
           <Metric
             label={tString("summary.totalTransactions")}
@@ -837,7 +838,11 @@ export default function PaymentHistory({
                       />
                     </td>
                     <td className={`${tableBodyCell} text-ink-600`}>
-                      {payment.table_name}
+                      {getBillLocationLabel(payment, {
+                        table: tString("tableHeaders.table"),
+                        counter: tLiveBills("counter"),
+                        delivery: tLiveBills("delivery"),
+                      })}
                     </td>
                     <td className={tableBodyCell}>
                       <div className="font-semibold text-ink-900">
@@ -886,12 +891,11 @@ export default function PaymentHistory({
                     <td className={tableBodyCell}>
                       <div className="flex items-center gap-2">
                         <span className="font-mono text-xs text-ink-600">
-                          {payment.tx_hash
+                          {isOnChainHash(payment.tx_hash)
                             ? `${payment.tx_hash.slice(0, 6)}...${payment.tx_hash.slice(-4)}`
                             : tString("notAvailable")}
                         </span>
-                        {payment.tx_hash &&
-                          /^0x[0-9a-fA-F]{64}$/.test(payment.tx_hash) && (
+                        {isOnChainHash(payment.tx_hash) && (
                           <button
                             onClick={() =>
                               window.open(

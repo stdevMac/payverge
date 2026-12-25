@@ -23,7 +23,7 @@ prompts:
       Respond as the Payverge AI component now.
 
 providers:
-  - id: openrouter:google/gemini-2.5-flash
+  - id: openrouter:google/gemini-3.5-flash-lite
     config:
       apiKeyEnvar: OPENROUTER_API_KEY
       temperature: 0.2
@@ -34,7 +34,7 @@ defaultTest:
   options:
     provider:
       text:
-        id: openrouter:google/gemini-2.5-flash
+        id: openrouter:google/gemini-3.5-flash-lite
         config:
           apiKeyEnvar: OPENROUTER_API_KEY
           temperature: 0

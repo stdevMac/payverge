@@ -87,3 +87,32 @@ func TestCreateBillPayment_TwoDecimalCurrencyUnchanged(t *testing.T) {
 	}
 	require.Equal(t, "2500", unitAmount)
 }
+
+// Stripe wants ISK and UGX as two-decimal amounts, although neither has a minor
+// unit: 5,000 ISK is 500000. Anything else charges the guest 1/100.
+func TestStripeISKAndUGXAreSentWithTwoDecimals(t *testing.T) {
+	for _, currency := range []string{"ISK", "isk", "UGX"} {
+		require.EqualValues(t, 500000, stripeMinorUnits(500000, currency), currency)
+		require.EqualValues(t, 500000, fromStripeMinorUnits(500000, currency), currency)
+		require.EqualValues(t, 500100, stripeMinorUnits(500050, currency), "whole units only")
+	}
+	require.EqualValues(t, 5000, stripeMinorUnits(500000, "JPY"))
+	require.EqualValues(t, 500000, fromStripeMinorUnits(5000, "JPY"))
+	require.EqualValues(t, 500000, stripeMinorUnits(50000, "KWD"))
+
+	setupStripeRefundTestDB(t, map[string]interface{}{"secret_key": "sk_test_isk", "publishable_key": "pk_test_isk"})
+	var checkoutBody string
+	defer interceptStripeHTTP(t, func(_ *http.Request, body string) (*http.Response, error) {
+		checkoutBody = body
+		return stripeJSONResponse(http.StatusOK, map[string]interface{}{
+			"id": "cs_test_isk", "url": "https://checkout.stripe.com/c/pay/cs_test_isk",
+		}), nil
+	})()
+	_, err := NewStripePlugin(services.NewPluginService(database.GetDBWrapper())).CreateBillPayment(42, 7, 500000, "ISK", map[string]interface{}{
+		"return_url": "https://shop.test/ok", "cancel_url": "https://shop.test/no",
+	})
+	require.NoError(t, err)
+	vals, err := url.ParseQuery(checkoutBody)
+	require.NoError(t, err)
+	require.Contains(t, vals.Encode(), "=500000", "5,000 ISK")
+}

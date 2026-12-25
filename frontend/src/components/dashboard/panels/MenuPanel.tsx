@@ -298,7 +298,7 @@ export default function MenuPanel({
       ) : (
         <>
           {/* Summary metric stats */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-4">
             <MetricStat
               label={tString("totalItems")}
               value={itemCount}
@@ -426,7 +426,7 @@ export default function MenuPanel({
                       </div>
 
                       {/* Per-item Sold / Revenue / Avg / Bills grid */}
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 break-words text-sm">
                         <div>
                           <p className="text-ink-600 text-xs uppercase tracking-wide">
                             {tString("metrics.sold")}

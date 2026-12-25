@@ -568,9 +568,21 @@ func (h *AnalyticsHandler) GetLiveBills(c *gin.Context) {
 		}
 	}
 
+	var counterIDs []uint
+	for _, bill := range bills {
+		if bill.TableID == 0 && bill.CounterID != nil {
+			counterIDs = append(counterIDs, *bill.CounterID)
+		}
+	}
+	counterNames := database.CounterNames(database.GetDB(), counterIDs)
+
 	var liveBills []gin.H
 	for _, bill := range bills {
 		table := tableByID[bill.TableID]
+		counterName := ""
+		if bill.TableID == 0 && bill.CounterID != nil {
+			counterName = counterNames[*bill.CounterID]
+		}
 
 		// Calculate remaining amount
 		remainingAmount := bill.TotalAmount - bill.PaidAmount
@@ -582,6 +594,7 @@ func (h *AnalyticsHandler) GetLiveBills(c *gin.Context) {
 			// dashboard tell counter bills from delivery bills when labeling.
 			"table_id":         bill.TableID,
 			"counter_id":       bill.CounterID,
+			"counter_name":     counterName,
 			"table_name":       table.Name,
 			"table_code":       table.TableCode,
 			"total_amount":     float64(bill.TotalAmount) / 100.0,

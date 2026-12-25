@@ -46,13 +46,15 @@ jest.mock("../operational-alerts/useOperationalAlerts", () => ({
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   useSimpleLocale: () => ({ locale: "en" }),
-  getTranslation: (key: string) => {
+  getTranslation: (key: string, _locale: string, params?: { amount?: string }) => {
     const map: Record<string, string> = {
       "businessDashboard.dashboard.tableManager.serviceCalls.title":
         "Open service calls",
       "businessDashboard.dashboard.tableManager.serviceCalls.acknowledge":
         "Acknowledge",
       "businessDashboard.dashboard.tableManager.serviceCalls.assign": "Assign",
+      "businessDashboard.dashboard.tableManager.serviceCalls.toPay":
+        "{amount} to pay",
       "businessDashboard.dashboard.tableManager.serviceCalls.assignTo":
         "Assign to server",
       "businessDashboard.dashboard.tableManager.serviceCalls.assignMe":
@@ -70,7 +72,7 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
       "businessDashboard.dashboard.tableManager.serviceCalls.status.claimed":
         "Claimed",
     };
-    return map[key] || key;
+    return (map[key] || key).replace("{amount}", params?.amount ?? "{amount}");
   },
 }));
 
@@ -131,6 +133,40 @@ describe("ServiceCallsQueue (PV-LIVE-20260720-009)", () => {
     expect(screen.getByText(/Check, please/)).toBeInTheDocument();
     expect(screen.getByText("Acknowledge")).toBeInTheDocument();
     expect(screen.getByText("Mark handled")).toBeInTheDocument();
+  });
+
+  it("gives the table and the request the whole row on a phone", async () => {
+    mockState.alerts = [makeAlert({ id: 11 })];
+    render(<ServiceCallsQueue businessId={1} />);
+    await screen.findByTestId("service-call-assign-11");
+    const text = screen.getByText(/Table 2/);
+    // jsdom has no layout: without the full basis the select and the button
+    // leave 65 px for the text at 390 px, and it is cut off.
+    expect(text.parentElement).toHaveClass("basis-full", "sm:basis-0");
+    expect(text).not.toHaveClass("truncate");
+  });
+
+  it("shows what the table owes on a call for the bill, and on no other", async () => {
+    mockState.alerts = [
+      makeAlert({
+        id: 31,
+        metadata: { table_name: "Table 5", reason: "check" },
+        amount_due: 42.5,
+      }),
+      // Asked for water after the bill: the old amount is not part of it.
+      makeAlert({ id: 32, amount_due: 42.5 }),
+      makeAlert({
+        id: 33,
+        metadata: { table_name: "Table 6", reason: "check" },
+      }),
+    ];
+    render(<ServiceCallsQueue businessId={1} currency="USD" />);
+    await screen.findByTestId("service-call-assign-31");
+    expect(screen.getByTestId("service-call-amount-31")).toHaveTextContent(
+      "$42.50 to pay",
+    );
+    expect(screen.queryByTestId("service-call-amount-32")).toBeNull();
+    expect(screen.queryByTestId("service-call-amount-33")).toBeNull();
   });
 
   it("claims an open call and resolves a claimed call", async () => {

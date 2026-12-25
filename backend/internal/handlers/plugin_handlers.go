@@ -33,6 +33,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/plugins"
 	mercadopago "github.com/stdevmac/payverge/backend/internal/plugins/mercadopago"
 	"github.com/stdevmac/payverge/backend/internal/plugins/paypal"
+	stripeplugin "github.com/stdevmac/payverge/backend/internal/plugins/stripe"
 	"github.com/stdevmac/payverge/backend/internal/security"
 	"github.com/stdevmac/payverge/backend/internal/server"
 	"github.com/stdevmac/payverge/backend/internal/services"
@@ -953,7 +954,20 @@ func (ph *PluginHandlers) GetBusinessPlugins(c *gin.Context) {
 		"plugins":               plugins,
 		"enabled_payment_count": enabledPaymentCount,
 		"payments_ready":        enabledPaymentCount > 0,
+		"connect_available":     connectAvailability(),
 	})
+}
+
+// connectAvailability tells the dashboard which one-click connect flows this
+// server can run. It carries booleans only: the platform credentials behind
+// them must never reach a client.
+func connectAvailability() gin.H {
+	_, stripeErr := stripeplugin.NewOAuthClientFromEnv()
+	_, mercadoPagoErr := mercadopago.NewOAuthClientFromEnv()
+	return gin.H{
+		"stripe":      stripeErr == nil,
+		"mercadopago": mercadoPagoErr == nil,
+	}
 }
 
 // EnableBusinessPlugin enables a plugin for a business
@@ -1209,7 +1223,8 @@ func (ph *PluginHandlers) GetBusinessPluginConfig(c *gin.Context) {
 	}
 	if err != nil {
 		if errors.Is(err, database.ErrBusinessPluginNotEnabled) {
-			server.RespondWithError(c, http.StatusNotFound, server.ErrCodeBusinessNotFound, "Plugin not enabled for this business")
+			// Not set up yet is a normal state: the form opens empty.
+			c.JSON(http.StatusOK, gin.H{"config": gin.H{}})
 			return
 		}
 		log.Printf("Failed to get plugin config for business %d, plugin %s: %v", businessID, plugin.Name, err)
@@ -3659,6 +3674,7 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 			}
 			log.Printf("Partial refund applied for %s payment %s on bill %d: refunded %d cents",
 				pluginName, response.PaymentID, reversalBillID, refundedCents)
+			publishProviderAdjustment(reversalBillID)
 			if bill, _, billErr := database.GetBillByIDLean(reversalBillID); billErr == nil && bill != nil {
 				createPaymentRefundReviewOperationalAlert(context.Background(), bill, txHash, map[string]any{
 					"provider_payment_id": response.PaymentID,
@@ -3681,6 +3697,7 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 				server.RespondWithError(c, http.StatusInternalServerError, "", "Webhook processing failed")
 				return
 			}
+			publishProviderAdjustment(reversalBillID)
 			if interruptedRefund {
 				ph.alertPluginProviderAdjustment(reversalBillID, txHash, response, map[string]any{
 					"reconciliation_note": "a refund started by staff was interrupted; the provider's notice was applied to the ledger; review fiscal credit note if required",
@@ -3822,6 +3839,19 @@ func (ph *PluginHandlers) handlePaymentWebhook(c *gin.Context, pluginName string
 	c.JSON(http.StatusOK, gin.H{"message": "Webhook processed successfully"})
 }
 
+// publishProviderAdjustment announces money that a provider took back or
+// returned, like a refund by staff: open bills and guests' split panels show what
+// is left to pay without a reload.
+func publishProviderAdjustment(billID uint) {
+	bill, _, err := database.GetBillByIDLean(billID)
+	if err != nil || bill == nil {
+		log.Printf("Failed to announce the provider adjustment of bill %d: %v", billID, err)
+		return
+	}
+	publishBillUpdatedSSE(bill)
+	publishGuestSplitStateForBill(bill)
+}
+
 // applyPluginCumulativeRefund reverses the delta between the provider's
 // cumulative refunded total and what the payment already absorbed. It responds
 // 500 and returns false when the ledger write fails so the provider retries.
@@ -3836,6 +3866,7 @@ func (ph *PluginHandlers) applyPluginCumulativeRefund(c *gin.Context, pluginName
 	if applied > 0 {
 		log.Printf("Refund applied for %s payment %s on bill %d: %d cents (provider cumulative %d)",
 			pluginName, response.PaymentID, billID, applied, cumulative)
+		publishProviderAdjustment(billID)
 		ph.alertPluginProviderAdjustment(billID, txHash, response, map[string]any{
 			"refunded_cents":            applied,
 			"provider_cumulative_cents": cumulative,
@@ -3857,6 +3888,7 @@ func (ph *PluginHandlers) applyPluginDispute(c *gin.Context, pluginName string, 
 		return 0, false
 	}
 	if change != 0 {
+		publishProviderAdjustment(billID)
 		ph.alertPluginProviderAdjustment(billID, txHash, response, map[string]any{
 			"disputed_cents":      *response.DisputedCents,
 			"ledger_change_cents": change,

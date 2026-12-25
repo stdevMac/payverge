@@ -6,7 +6,6 @@ import { DriverAssignment } from "./DriverAssignment";
 import { ClaimControls, type ClaimableOrder } from "./ClaimControls";
 import { formatCurrency } from "@/api/currency";
 import { btnPrimaryNextUI } from "@/components/ui/buttonStyles";
-import OperationalAlertClaimStatus from "../../operational-alerts/OperationalAlertClaimStatus";
 import { formatBusinessTime } from "@/utils/businessTime";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 
@@ -79,6 +78,11 @@ function cutoffState(
   return "none";
 }
 
+/** The food left the kitchen, so the delivery can fail on the way. */
+export function canFailDelivery(status: string): boolean {
+  return ["picked_up", "in_transit", "nearby"].includes(status);
+}
+
 /** Title-case fallback for a status with no translation (e.g. "picked_up" -> "Picked up"). */
 function humanizeStatus(status: string): string {
   if (!status) return "";
@@ -96,6 +100,10 @@ interface OrderRowProps {
   onAdvance: (orderId: number, nextStatus: DeliveryStatus) => Promise<void>;
   onAssignDriver: (orderId: number, driverId: number) => Promise<void>;
   onCancel: (order: DeliveryOrder) => void;
+  /** Marks an order that left the kitchen as failed. */
+  onFail?: (order: DeliveryOrder) => void;
+  /** False when the server would refuse this person's cancellation. */
+  canCancel?: boolean;
   /** Open the order detail drawer (click on identity block). */
   onOpenDetail?: (order: DeliveryOrder) => void;
   /** Claim / release / steal handlers for the multi-operator lock. */
@@ -125,6 +133,8 @@ export function OrderRow({
   onAdvance,
   onAssignDriver,
   onCancel,
+  onFail,
+  canCancel = true,
   onOpenDetail,
   onClaim,
   onRelease,
@@ -235,10 +245,6 @@ export function OrderRow({
               {order.zone.name}
             </Chip>
           )}
-          <OperationalAlertClaimStatus
-            resourceType="delivery"
-            resourceId={order.id}
-          />
         </div>
         <p className="text-sm text-ink-700 font-medium truncate">
           {order.customer_name}
@@ -313,7 +319,23 @@ export function OrderRow({
             tString={tString}
           />
         )}
-        {canChange && (
+        {canChange && !canCancel && (
+          <p className="text-right text-xs text-ink-500">
+            {tString("dispatch.cancel.askManager")}
+          </p>
+        )}
+        {canChange && canCancel && onFail && canFailDelivery(order.status) && (
+          <Button
+            size="sm"
+            color="danger"
+            variant="light"
+            data-testid="dispatch-fail-btn"
+            onPress={() => onFail(order)}
+          >
+            {tString("dispatch.actions.markFailed")}
+          </Button>
+        )}
+        {canChange && canCancel && (
           <Button
             size="sm"
             color="danger"

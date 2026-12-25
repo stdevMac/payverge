@@ -309,6 +309,38 @@ describe("GuestDeliveryOrder", () => {
     expect(countryInput.value).toBe("France");
   });
 
+  it("shows the venue country by name and sends its code", async () => {
+    (guestDeliveryApi.quote as jest.Mock).mockResolvedValue(makeQuoteResponse());
+    render(<GuestDeliveryOrder {...defaultProps} defaultCountry="AR" />);
+    expect(
+      (
+        screen.getByLabelText(
+          /^Country$|guestDelivery\.country/i,
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("Argentina");
+    fireEvent.change(
+      screen.getByLabelText(/Street address|guestDelivery\.streetAddress/i),
+      { target: { value: "Thames 1" } },
+    );
+    fireEvent.change(screen.getByLabelText(/^City$|guestDelivery\.city/i), {
+      target: { value: "Buenos Aires" },
+    });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByText(
+          /^(Check address|businessPage\.guestDelivery\.checkAddress)$/i,
+        ),
+      );
+    });
+    expect(guestDeliveryApi.quote).toHaveBeenLastCalledWith(
+      42,
+      expect.objectContaining({
+        delivery_address: expect.objectContaining({ country: "AR" }),
+      }),
+    );
+  });
+
   it("leaves the country field blank when defaultCountry is unknown (F25)", () => {
     render(<GuestDeliveryOrder {...defaultProps} />);
     const countryInput = screen.getByLabelText(
@@ -539,6 +571,23 @@ describe("GuestDeliveryOrder", () => {
     ).toBeDisabled();
   });
 
+  it("does not ask for another address when the restaurant is closed", async () => {
+    (guestDeliveryApi.quote as jest.Mock).mockResolvedValue(
+      makeQuoteResponse({ eligible: false, reason_code: "business_closed" }),
+    );
+    render(<GuestDeliveryOrder {...defaultProps} />);
+    fillAddress();
+    await act(async () => {
+      fireEvent.click(
+        screen.getByText(/^(Check address|businessPage\.guestDelivery\.checkAddress)$/i),
+      );
+    });
+    expect(
+      await screen.findByText(/^businessPage\.deliveryQuote\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("continue-disabled-help")).not.toBeInTheDocument();
+  });
+
   it("gives the contactless and leave-at-door switches accessible names (DLV-GUEST-7)", () => {
     render(<GuestDeliveryOrder {...defaultProps} />);
     expect(
@@ -613,7 +662,7 @@ describe("GuestDeliveryOrder", () => {
     ).toBe("00000");
     expect(
       (screen.getByLabelText(/^Country$|guestDelivery\.country/i) as HTMLInputElement).value,
-    ).toBe("AE");
+    ).toBe("United Arab Emirates");
     expect(
       (screen.getByLabelText(/instructionsLabel|Delivery instructions/i) as HTMLTextAreaElement)
         .value,
@@ -773,4 +822,36 @@ describe("GuestDeliveryOrder localized address validation", () => {
       expect(guestDeliveryApi.quote).not.toHaveBeenCalled();
     },
   );
+});
+
+it("takes the guest to the answer about the address", async () => {
+  mockT.mockImplementation((key: string) => key);
+  translationState.currentLanguage = "en";
+  const show = jest.fn();
+  HTMLElement.prototype.scrollIntoView = show;
+  render(
+    <GuestDeliveryOrder
+      {...defaultProps}
+      initialContext={
+        { delivery_address: { street: "Main 1", city: "Berlin", country: "DE" } } as never
+      }
+    />,
+  );
+  const check = () =>
+    fireEvent.click(
+      screen.getByRole("button", { name: "businessPage.guestDelivery.checkAddress" }),
+    );
+  (guestDeliveryApi.quote as jest.Mock).mockRejectedValueOnce(new Error("down"));
+  check();
+  await waitFor(() => expect(screen.getByTestId("delivery-form-error")).toHaveFocus());
+
+  (guestDeliveryApi.quote as jest.Mock).mockResolvedValueOnce({
+    reason_code: "zone_unavailable",
+    minimum_order_amount: 0,
+    order_subtotal: 0,
+    external_partner_links: [],
+  });
+  check();
+  await waitFor(() => expect(screen.getByTestId("delivery-quote-result")).toHaveFocus());
+  expect(show).toHaveBeenCalledTimes(2);
 });

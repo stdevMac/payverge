@@ -1,3 +1,4 @@
+import { numberForInput } from "@/lib/amountForInput";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 
 /**
@@ -30,9 +31,13 @@ export const ambiguousCostChoices = (
 };
 
 /** A stored 1.125 shows as "1.1250", so it is not taken for 1,125 on save. */
-export const inventoryCostText = (cost: number): string => {
-  const text = String(cost);
-  return /^\d+\.\d{3}$/.test(text) ? `${text}0` : text;
+export const inventoryCostText = (
+  cost: number,
+  locale = "en",
+  currency = "",
+): string => {
+  const text = numberForInput(cost, locale, currency);
+  return /^\d+[.,]\d{3}$/.test(text) ? `${text}0` : text;
 };
 
 export const parseInventoryDecimal = (raw: string): number | null =>

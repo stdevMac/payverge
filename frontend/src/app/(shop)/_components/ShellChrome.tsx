@@ -22,8 +22,15 @@ function isAuthenticatedChromeRoute(pathname: string | null): boolean {
     pathname === "/account" ||
     pathname === "/staff/home" ||
     pathname.startsWith("/account/") ||
-    /^\/business\/[^/]+\/dashboard(\/|$)/.test(pathname)
+    hasOwnPhoneHeader(pathname)
   );
+}
+
+// On a phone the venue dashboard has its own header (menu button, venue name,
+// alerts), so a second bar above it would only repeat the menu icon. Account and
+// log out live in that menu.
+function hasOwnPhoneHeader(pathname: string | null): boolean {
+  return /^\/business\/[^/]+\/dashboard(\/|$)/.test(pathname ?? "");
 }
 
 export default function ShellChrome({
@@ -41,7 +48,11 @@ export default function ShellChrome({
 
   return (
     <>
-      <TopMenuLazy />
+      <div
+        className={hasOwnPhoneHeader(pathname) ? "max-lg:hidden" : "contents"}
+      >
+        <TopMenuLazy />
+      </div>
       <div className="flex-1">{children}</div>
       {showFooter && <Footer />}
     </>

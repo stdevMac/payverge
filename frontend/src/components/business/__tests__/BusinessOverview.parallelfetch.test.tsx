@@ -3,8 +3,7 @@ import React from "react";
 import { act, render, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-// BusinessOverview now reads the menu-item count via a React Query, so it needs
-// a QueryClientProvider. Retries off + gcTime 0 keeps the test deterministic.
+// Parts of the overview use React Query, so it needs a QueryClientProvider. Retries off + gcTime 0 keeps the test deterministic.
 const renderWithQuery = (ui: React.ReactElement) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
@@ -89,7 +88,7 @@ function createDeferredBarrier() {
   };
 }
 
-it("dispatches menu, inventory, and plugin fetches concurrently", async () => {
+it("dispatches inventory and plugin fetches concurrently, and never downloads the menu", async () => {
   const barrier = createDeferredBarrier();
   (useBusinessAccess as jest.Mock).mockReturnValue({
     access: null, loading: false, hasAccess: true, isSuspended: false, aiConfigured: false,
@@ -98,9 +97,6 @@ it("dispatches menu, inventory, and plugin fetches concurrently", async () => {
   (businessApi.getBusinessTables as jest.Mock).mockResolvedValue({ tables: [] });
   (getDirectorProactiveInsights as jest.Mock).mockResolvedValue({ insights: [] });
 
-  (getMenu as jest.Mock).mockImplementation(
-    barrier.defer("menu", { parsed_categories: [] }),
-  );
   (inventoryApi.getSummary as jest.Mock).mockImplementation(
     barrier.defer("inventory", {
       out_of_stock_items: 0,
@@ -119,13 +115,11 @@ it("dispatches menu, inventory, and plugin fetches concurrently", async () => {
     renderWithQuery(<BusinessOverview business={fakeBusiness} />);
 
     await waitFor(() => {
-      expect(getMenu).toHaveBeenCalled();
       expect(inventoryApi.getSummary).toHaveBeenCalled();
       expect(pluginAPI.protected.getAllPlugins).toHaveBeenCalled();
       expect(pluginAPI.business.getBusinessPlugins).toHaveBeenCalled();
       expect(barrier.invocations).toEqual(
         expect.arrayContaining([
-          "menu",
           "inventory",
           "platform plugins",
           "business plugins",
@@ -133,6 +127,8 @@ it("dispatches menu, inventory, and plugin fetches concurrently", async () => {
       );
     });
 
+    // Whether the menu is empty comes from the setup status.
+    expect(getMenu).not.toHaveBeenCalled();
     // No deferred response can resolve before this point, so every invocation
     // above necessarily happened before the barrier was released.
   } finally {

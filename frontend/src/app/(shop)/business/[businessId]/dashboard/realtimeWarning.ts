@@ -22,6 +22,9 @@ export function realtimeWarning(stream: {
         return "realtimeBlocked";
       case "access_denied":
         return "realtimeAccessDenied";
+      case "session_revoked":
+        // The sign-in dialog says it (see useSSEEvents).
+        return null;
       default:
         return "realtimeBlockedGeneric";
     }

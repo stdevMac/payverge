@@ -1,4 +1,11 @@
-import React, { useState, useEffect, useCallback, useMemo, useId } from "react";
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useId,
+  useRef,
+} from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import {
@@ -25,7 +32,8 @@ import { parseIntegerInput } from "./reservationSettingsParsers";
 import { reservationErrorMessage } from "./reservationFormHelpers";
 import { PremiumPanel } from "./premium";
 import SaveBar from "./SaveBar";
-import { keepNewerEdits } from "@/hooks/useDirtyForm";
+import { changedFields, keepNewerEdits } from "@/hooks/useDirtyForm";
+import { useInstance } from "@/hooks/useInstance";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 
 interface ReservationSettingsProps {
@@ -34,6 +42,8 @@ interface ReservationSettingsProps {
   openingHoursMissing?: boolean;
   /** Set when this user may edit the opening hours. */
   openingHoursHref?: string;
+  /** Told the on/off state the server answers a save with. */
+  onStatusChange?: (enabled: boolean) => void;
 }
 
 const reservationSettingsSectionTitleClass =
@@ -61,8 +71,10 @@ export default function ReservationSettings({
   businessId,
   openingHoursMissing = false,
   openingHoursHref,
+  onStatusChange,
 }: ReservationSettingsProps) {
   const { locale } = useSimpleLocale();
+  const emailOff = useInstance().isOff("email");
   const [currentLocale, setCurrentLocale] = useState(locale);
   const [settings, setSettings] = useState<ReservationSettingsType | null>(
     null,
@@ -74,6 +86,8 @@ export default function ReservationSettings({
   // Serialized baseline of the last loaded/saved settings; drives the dirty
   // flag so the Save bar mirrors DeliverySettings (audit L6 #19).
   const [baseline, setBaseline] = useState<string | null>(null);
+  // Fields of a failed save, sent again with the next one.
+  const resendRef = useRef<string[]>([]);
   const settingsA11yId = useId();
 
   const hasChanges = useMemo(() => {
@@ -129,6 +143,7 @@ export default function ReservationSettings({
       };
       setSettings(normalized);
       setBaseline(JSON.stringify(normalized));
+      resendRef.current = [];
     } catch (error) {
       console.error("[ReservationSettings] Failed to load settings:", error);
       // Surface a retryable error instead of an indefinite "Loading…" spinner.
@@ -143,7 +158,7 @@ export default function ReservationSettings({
   }, [loadSettings]);
 
   const handleSave = async () => {
-    if (!settings) return;
+    if (!settings || baseline === null) return;
 
     // Reject contradictory cross-field bounds before hitting the server so the
     // operator gets a precise, local message instead of a generic 400.
@@ -165,8 +180,16 @@ export default function ReservationSettings({
     setShowLinkErrors(false);
 
     setSaving(true);
+    // Never the whole form: another window may have changed the rest, or
+    // switched reservations off.
+    const changed = changedFields(
+      settings,
+      JSON.parse(baseline) as ReservationSettingsType,
+      resendRef.current,
+    );
     try {
-      const savedSettings = await reservationAPI.updateSettings(businessId, settings);
+      const savedSettings = await reservationAPI.updateSettings(businessId, changed);
+      resendRef.current = [];
       const normalized = {
         ...savedSettings,
         external_partner_links: savedSettings.external_partner_links || [],
@@ -176,8 +199,11 @@ export default function ReservationSettings({
       );
       setBaseline(JSON.stringify(normalized));
       toast.success(t("saveSuccess"));
+      // Reservations may have been switched on or off elsewhere meanwhile.
+      onStatusChange?.(savedSettings.enabled);
     } catch (error) {
       console.error("Failed to save settings:", error);
+      resendRef.current = Object.keys(changed);
       // Preserve the backend's reason (e.g. a validation detail) rather than a
       // generic "couldn't save" that hides why.
       toast.error(reservationErrorMessage(error, t("saveError")));
@@ -586,6 +612,11 @@ export default function ReservationSettings({
           <h4 className={reservationSettingsSectionTitleClass}>
             {t("notifications")}
           </h4>
+          {emailOff ? (
+            <p className={reservationSettingsOptionCopyClass}>
+              {t("emailOff")}
+            </p>
+          ) : (
           <div className="space-y-4">
             <div className={reservationSettingsSwitchRowClass}>
               <div>
@@ -660,6 +691,7 @@ export default function ReservationSettings({
               />
             )}
           </div>
+          )}
         </div>
 
         <PremiumPanel tone="accent" className="p-4 sm:p-5" withTexture={false}>

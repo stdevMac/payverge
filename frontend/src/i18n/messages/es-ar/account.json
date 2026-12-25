@@ -14,6 +14,17 @@
     "emptyDescription": "Cuando crees un negocio, vas a poder administrar sus alertas por negocio desde acá.",
     "errorMessage": "No pudimos cargar tus negocios. Actualizá la página o volvé a intentarlo en un momento."
   },
+  "password": {
+    "description": "Usá al menos 8 caracteres. Se cerrará la sesión en todos los demás dispositivos.",
+    "requirement": "Usá al menos 8 caracteres",
+    "currentRequired": "Escribí tu contraseña actual.",
+    "weak": "Usá al menos 8 caracteres.",
+    "tooLong": "Esa contraseña es demasiado larga. Usá una más corta.",
+    "signOutPartial": "Tu contraseña cambió, pero no pudimos cerrar la sesión en tus otros dispositivos. Cerrala ahí a mano.",
+    "tooMany": "Demasiados intentos. Esperá unos minutos e intentá de nuevo.",
+    "failed": "Tu contraseña no cambió. Intentá de nuevo.",
+    "unknown": "Se perdió la conexión y no sabemos si tu contraseña cambió. Intentá de nuevo. Si no acepta la actual, la nueva ya funciona."
+  },
   "privacy": {
     "deleteDescription": "Desactiva tu cuenta ahora y borra tus datos personales automáticamente a los 30 días. Los negocios de tu propiedad no se cierran, y puede ser necesario conservar algunos registros tributarios, fiscales, de facturación, fraude, seguridad o legales.",
     "sectionDescription": "Descargá una copia de los datos de tu cuenta Payverge o solicitá su eliminación.",

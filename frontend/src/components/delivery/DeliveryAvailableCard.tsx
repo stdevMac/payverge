@@ -9,7 +9,8 @@ import GuestDeliveryOrder, {
 } from "./GuestDeliveryOrder";
 import { DeliveryQuoteDto, DeliverySettingsDto } from "@/api/delivery";
 import { formatGuestCurrency } from "@/utils/guestCurrencyFormatter";
-import { instantToWallTime } from "@/utils/zonedDateTime";
+import { addLocalDays, instantToWallTime } from "@/utils/zonedDateTime";
+import { localDateTimeInputValue } from "@/lib/localDate";
 import { GuestTranslationContext } from "@/i18n/GuestTranslationProvider";
 
 const ADDRESS_QUOTE_REASONS = new Set(["quote_available", "below_minimum"]);
@@ -18,21 +19,17 @@ function isAddressSpecificQuote(quote?: DeliveryQuoteDto | null): boolean {
   return Boolean(quote && ADDRESS_QUOTE_REASONS.has(quote.reason_code));
 }
 
-/** Minutes since midnight at the venue; the device clock without a usable zone. */
-function minutesNow(timezone?: string): number {
+/** Date and minutes since midnight at the venue; the device clock without a usable zone. */
+function venueNow(timezone?: string): { date: string; minutes: number } {
   const now = new Date();
+  let wall = localDateTimeInputValue(now);
   try {
-    if (timezone) {
-      const [hours, minutes] = instantToWallTime(now, timezone)
-        .slice(-5)
-        .split(":")
-        .map(Number);
-      return hours * 60 + minutes;
-    }
+    if (timezone) wall = instantToWallTime(now, timezone);
   } catch {
     // An unknown zone name must not take the page down.
   }
-  return now.getHours() * 60 + now.getMinutes();
+  const [hours, minutes] = wall.slice(-5).split(":").map(Number);
+  return { date: wall.slice(0, 10), minutes: hours * 60 + minutes };
 }
 
 interface DesignSettings {
@@ -65,6 +62,8 @@ interface DeliveryAvailableCardProps {
    * Omitted means "unknown", so we do not invent a closed state.
    */
   isBusinessOpen?: boolean;
+  /** The venue's special dates: one marked closed also closes delivery. */
+  operatingExceptions?: { exception_date: string; is_closed: boolean }[];
   /**
    * Saved fulfillment context. Used to prefill the editor and to distinguish
    * starting estimates from an address-specific live quote.
@@ -95,6 +94,7 @@ export default function DeliveryAvailableCard({
   defaultCountry = "",
   timezone,
   isBusinessOpen,
+  operatingExceptions,
   fulfillmentContext = null,
   openAddressEditorToken = 0,
 }: DeliveryAvailableCardProps) {
@@ -155,14 +155,28 @@ export default function DeliveryAvailableCard({
     const endMin = toMinutes(end);
     if (startMin === null || endMin === null || startMin === endMin)
       return null;
-    const nowMin = minutesNow(timezone);
+    const { date, minutes: nowMin } = venueNow(timezone);
     // Overnight windows (e.g. 18:00–02:00) wrap past midnight.
     const withinWindow =
       startMin < endMin
         ? nowMin >= startMin && nowMin < endMin
         : nowMin >= startMin || nowMin < endMin;
-    return { start, end, withinWindow };
-  }, [deliverySettings, timezone]);
+    // Hours that run past midnight belong to the date they began on.
+    const serviceDate =
+      endMin < startMin && nowMin < endMin ? addLocalDays(date, -1) : date;
+    const closedDate = (operatingExceptions ?? []).some(
+      (row) => row.exception_date === serviceDate && row.is_closed,
+    );
+    return { start, end, withinWindow: withinWindow && !closedDate };
+  }, [deliverySettings, timezone, operatingExceptions]);
+
+  /** A date the venue marked as closed: no hours apply and nothing opens today. */
+  const closedToday = useMemo(() => {
+    const { date } = venueNow(timezone);
+    return (operatingExceptions ?? []).some(
+      (row) => row.exception_date === date && row.is_closed,
+    );
+  }, [timezone, operatingExceptions]);
 
   // Accepting orders right now? Prefer custom delivery window; otherwise use
   // business open status when hours match the restaurant schedule.
@@ -259,8 +273,8 @@ export default function DeliveryAvailableCard({
                   {acceptingOrders
                     ? t("businessPage.delivery.availableSubtitle") ||
                       "Enter your address to see delivery fees and timing for your area."
-                    : t("menu.businessClosedDescription") ||
-                      "You can still check fees and browse the menu — ordering resumes when we open."}
+                    : t("businessPage.delivery.closedSubtitle") ||
+                      "You can still look at the menu and check your address."}
                 </p>
               </div>
             </div>
@@ -319,7 +333,7 @@ export default function DeliveryAvailableCard({
                       "Typical starting time. We'll confirm timing for your address."}
                   </p>
                 ) : null}
-                {deliveryHours ? (
+                {deliveryHours && (acceptingOrders || !closedToday) ? (
                   <p
                     className="text-xs text-gray-600"
                     data-testid="delivery-hours"
@@ -416,7 +430,10 @@ export default function DeliveryAvailableCard({
               className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3"
               data-testid="outside-hours-notice"
             >
-              {deliveryHours
+              {closedToday
+                ? t("businessPage.delivery.closedToday") ||
+                  "Delivery is closed today."
+                : deliveryHours
                 ? t("businessPage.delivery.outsideHoursNotice", {
                     time: deliveryHours.start,
                   }) ||

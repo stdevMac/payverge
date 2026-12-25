@@ -2,10 +2,11 @@
 
 Guests pay a bill by card through Stripe, PayPal or MercadoPago, or in USDC on
 Base. Each restaurant connects its own provider account in the dashboard
-(**Settings → Payments**); the money goes straight to that account, and
-Payverge takes no fee. As the operator of the instance you only provide the
-platform pieces: webhook secrets, the OAuth apps behind the "Connect" buttons,
-and an RPC for USDC.
+(**Payments & apps**); the money goes straight to that account, and Payverge
+takes no fee. The wallet that receives USDC is set in
+**Settings → Payments & Taxes**. As the operator of the instance you only
+provide the platform pieces: webhook secrets, the OAuth apps behind the
+"Connect" buttons, and an RPC for USDC.
 
 Nothing here is required. With no provider configured, guests can still ask
 for the bill and pay at the table, and restaurants can record cash and card
@@ -74,6 +75,8 @@ uses) Stripe and PayPal stay switched off until you set their switch to
 PAYMENT_PROVIDER_STRIPE_ENABLED=true
 PAYMENT_PROVIDER_PAYPAL_ENABLED=true
 ```
+
+Then run `docker compose up -d` and `bash install.sh --check`.
 
 Turn a provider on only after you have tested it end to end in that
 provider's own sandbox (Stripe test mode, PayPal sandbox) with your own test
@@ -259,6 +262,17 @@ captured only while the bill can still take it. A captured payment that cannot
 be applied (closed bill, wrong amount or currency) is refunded at the provider
 and raises a payment-review alert, as with webhooks. Checkouts still unpaid
 after 30 days are marked expired.
+
+### Which day a refund counts on
+
+- A refund made in Payverge, from the bill, is booked on the day of the
+  refund. The day of the sale does not change.
+- A refund made in the provider's dashboard corrects the original payment, so
+  it lowers the revenue of the day of the sale. A report or export you already
+  made for that day no longer matches.
+
+Refund from the bill in Payverge if a day that is already closed in your books
+must stay as it is.
 
 ### Refunds and disputes that arrive before the payment
 

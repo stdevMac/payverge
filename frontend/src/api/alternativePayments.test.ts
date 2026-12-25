@@ -12,6 +12,7 @@ import {
   amountMicroToDollars,
   dollarsToAmountMicro,
 } from "@/types/alternativePayments";
+import { isOwnAction } from "@/lib/ownActions";
 
 jest.mock("@/api/tools/instance", () => ({
   axiosInstance: {
@@ -27,6 +28,28 @@ jest.mock("@/utils/errorLogger", () => ({
 describe("alternativePaymentsAPI", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it("notes the payment as its own under the key the server repeats", async () => {
+    let ownBeforeTheAnswer = false;
+    (axiosInstance.post as jest.Mock).mockImplementation(
+      (_url, _body, config) => {
+        ownBeforeTheAnswer = isOwnAction(
+          "payment",
+          config.headers["Idempotency-Key"],
+        );
+        return Promise.resolve({ data: {} });
+      },
+    );
+    await markAlternativePayment({
+      billId: "9",
+      amount: asMoneyString("12.50"),
+      paymentMethod: PaymentMethod.CASH,
+      businessConfirmation: true,
+    });
+    expect(ownBeforeTheAnswer).toBe(true);
+    // Another person's payment on the same bill is still announced.
+    expect(isOwnAction("payment", 9)).toBe(false);
   });
 
   it("maps pending payments from backend contract into frontend payment types", async () => {

@@ -516,8 +516,18 @@ func stampMenuCurrency(categories []database.MenuCategory, currency string) {
 	}
 }
 
+// ErrCodeMenuAlreadyImported: the import key was used for this venue with other
+// dishes, so this review is on the menu already and nothing was added.
+const ErrCodeMenuAlreadyImported = "menu_already_imported"
+
 // ImportExtractedMenu imports an extracted menu to the database
 // POST /api/business/:id/ai/import-extracted-menu
+//
+// Importing adds to the menu, so a client that lost the answer repeats the
+// request with the same Idempotency-Key and gets the first result back. The
+// Idempotency middleware is not used here: it would also remember the "review
+// these changes first" answer, and it records the outcome after the menu is
+// saved, not together with it.
 func ImportExtractedMenu(c *gin.Context) {
 	business, ok := getAIMenuRouteBusiness(c)
 	if !ok {
@@ -527,6 +537,18 @@ func ImportExtractedMenu(c *gin.Context) {
 	var req ImportMenuRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		RespondBindError(c, err)
+		return
+	}
+
+	importKey := strings.TrimSpace(c.GetHeader(requestmiddleware.IdempotencyHeaderName))
+	if len(importKey) > database.MaxMenuImportKeyLen {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Idempotency-Key too long"})
+		return
+	}
+	// Taken before the categories are cleaned and given ids.
+	contentHash, err := database.MenuImportContentHash(req.Categories)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to import menu"})
 		return
 	}
 
@@ -547,7 +569,14 @@ func ImportExtractedMenu(c *gin.Context) {
 		return
 	}
 	stampMenuCurrency(sanitized, business.DefaultCurrency)
-	newVersion, err := database.AppendMenuCategories(business.ID, sanitized)
+	newVersion, replayed, err := database.ImportMenuCategoriesOnce(business.ID, sanitized, importKey, contentHash)
+	if errors.Is(err, database.ErrMenuAlreadyImported) {
+		c.JSON(http.StatusConflict, gin.H{
+			"code":  ErrCodeMenuAlreadyImported,
+			"error": "This menu was already imported",
+		})
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to import menu"})
 		return
@@ -555,8 +584,10 @@ func ImportExtractedMenu(c *gin.Context) {
 
 	services.InvalidatePricingCache(business.ID)
 
-	importedBusinessID := business.ID
-	logger.SafeGo(func() { seedImportedMenuTranslations(importedBusinessID) })
+	if !replayed {
+		importedBusinessID := business.ID
+		logger.SafeGo(func() { seedImportedMenuTranslations(importedBusinessID) })
+	}
 
 	// Surface sanitize counts so review-before-publish can see silent drops
 	// (unknown allergen IDs, bad prices). Near-canonical IDs are rewritten

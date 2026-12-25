@@ -6,7 +6,7 @@
  * in-place approve action that reuses the shared status-change callback.
  */
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
@@ -39,7 +39,7 @@ jest.mock("@/api/orders", () => ({
     }),
   ),
   updateOrderStatus: jest.fn(),
-  cancelOrder: jest.fn(),
+  cancelOrder: jest.fn().mockResolvedValue({}),
   getOrderStatusText: jest.fn((status: string) => status),
   parseOrderItems: (items: string) => JSON.parse(items || "[]"),
 }));
@@ -59,7 +59,7 @@ jest.mock("@/providers/HybridAuthProvider", () => ({
 }));
 
 import Kitchen from "@/components/business/Kitchen";
-import type { Order } from "@/api/orders";
+import { cancelOrder, type Order } from "@/api/orders";
 
 const pendingOrder: Order = {
   id: 7,
@@ -132,6 +132,51 @@ it("separates order number from items count in the needs-approval title", async 
   expect(text).toContain("·");
 });
 
+it("says which table ordered what, with options, prices and requests", async () => {
+  renderKitchen(jest.fn(), [
+    {
+      ...pendingOrder,
+      notes: "Table 1 - Initial Order",
+      bill: { id: 10, table_id: 36, table: { name: "Table 1" } },
+      items: JSON.stringify([
+        {
+          id: "i1",
+          menu_item_name: "Burger",
+          quantity: 2,
+          price: 12,
+          options: [
+            { id: "o1", name: "Bacon", price_change: 2, is_required: false },
+            { id: "o2", name: "Rare", price_change: 0, is_required: true },
+          ],
+          special_requests: "no onions",
+          subtotal: 28,
+        },
+      ]),
+    } as unknown as Order,
+  ]);
+  const banner = await screen.findByTestId("needs-approval-banner");
+  const title = within(banner).getByTestId("needs-approval-title-7");
+  // The label is the mocked translation key; the seed name is localized to it.
+  expect(title).toHaveTextContent("billManager.table 1");
+  expect(title).not.toHaveTextContent("K-7");
+  expect(within(banner).getByText("#K-7")).toBeInTheDocument();
+  expect(banner).toHaveTextContent("2×Burger+ Bacon (+$2.00)+ Rare\"no onions\"");
+  expect(banner).not.toHaveTextContent(/Initial Order|initialOrder/);
+});
+
+it("keeps a note the guest typed", async () => {
+  renderKitchen(jest.fn(), [
+    {
+      ...pendingOrder,
+      notes: "Birthday, please bring a candle",
+      bill: { id: 10, table_id: 36, table: { name: "Table 1" } },
+    } as unknown as Order,
+  ]);
+  expect(
+    await screen.findByText("Birthday, please bring a candle"),
+  ).toBeInTheDocument();
+});
+
 it("approves a pending order via the shared status-change callback", async () => {
   const onOrderStatusChange = jest.fn().mockResolvedValue(undefined);
   renderKitchen(onOrderStatusChange);
@@ -185,3 +230,59 @@ it.each([
     expect(screen.getAllByRole("button", { name: APPROVE_BTN })).toHaveLength(2);
   },
 );
+
+it("can cancel an order that waits for approval", async () => {
+  renderKitchen();
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "businessDashboard.dashboard.kitchenManager.cancelOrder",
+    }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  // One tap says why; typing is only for "other".
+  expect(within(dialog).queryByRole("textbox")).toBeNull();
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: /cancelReasons.soldOut/ }),
+  );
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: /cancelConfirm/ }),
+  );
+  await waitFor(() =>
+    expect(cancelOrder).toHaveBeenCalledWith(
+      1,
+      7,
+      "businessDashboard.dashboard.kitchenManager.cancelReasons.soldOut",
+    ),
+  );
+  // Nobody can approve it after that, also before the next refresh.
+  await waitFor(() =>
+    expect(screen.queryByTestId("needs-approval-banner")).toBeNull(),
+  );
+});
+
+it("shows every dish and the whole note on a board ticket", async () => {
+  const names = ["Soup", "Steak", "Pasta", "Salad", "Flan"];
+  const note = `No nuts anywhere, ${"please ".repeat(12)}thank you`;
+  renderKitchen(jest.fn(), [
+    {
+      ...pendingOrder,
+      status: "approved",
+      notes: note,
+      items: JSON.stringify(
+        names.map((name, i) => ({
+          id: `i${i}`,
+          menu_item_name: name,
+          quantity: 1,
+          price: 1,
+          options: [],
+          special_requests: "",
+          subtotal: 1,
+        })),
+      ),
+    } as Order,
+  ]);
+  for (const name of names) {
+    expect(await screen.findByText(name)).toBeInTheDocument();
+  }
+  expect(screen.getByText(note)).toBeInTheDocument();
+});

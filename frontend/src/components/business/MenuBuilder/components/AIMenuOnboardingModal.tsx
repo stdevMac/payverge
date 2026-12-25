@@ -1,16 +1,16 @@
 import React, { useEffect, useState } from "react";
 import {
-    Button,
     Modal,
     ModalBody,
     ModalContent,
-    ModalFooter,
     ModalHeader,
 } from "@nextui-org/react";
 import AIMenuOnboarding from "../AIMenuOnboarding";
 import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
 import { useDialogInitialFocus } from "@/hooks/useDialogInitialFocus";
 import { useModalOpenKey } from "@/hooks/useModalOpenKey";
+import ConfirmationModal from "../../modals/ConfirmationModal";
+import { useBackToClose } from "../../modals/useBackToClose";
 
 interface AIMenuOnboardingModalProps {
     tString: (key: string) => string;
@@ -19,7 +19,10 @@ interface AIMenuOnboardingModalProps {
     businessId: number;
     currency: string;
     onImportComplete: () => void;
-    initialTab: "pdf" | "wizard";
+    initialTab: "pdf" | "wizard" | "paste";
+    venueName?: string;
+    /** What the menu holds already; an import is added to it. */
+    currentCategories?: { name: string }[];
 }
 
 export function AIMenuOnboardingModal({
@@ -30,6 +33,8 @@ export function AIMenuOnboardingModal({
     currency,
     onImportComplete,
     initialTab,
+    venueName,
+    currentCategories,
 }: AIMenuOnboardingModalProps) {
     // L3-3: while sanitization review is up, Esc must not close this modal.
     const [allowDismiss, setAllowDismiss] = useState(true);
@@ -48,14 +53,20 @@ export function AIMenuOnboardingModal({
     // On phones the banner covers the wizard's bottom buttons.
     useSuppressCookieBanner(isOpen);
 
+    const requestClose = () =>
+        hasUnsavedWork ? setConfirmingDiscard(true) : onClose();
+    useBackToClose(isOpen, () => {
+        // Back on the question means "keep working".
+        if (confirmingDiscard) setConfirmingDiscard(false);
+        else if (allowDismiss) requestClose();
+    });
+
     return (
         <>
         <Modal
             ref={dialogRef}
             isOpen={isOpen}
-            onClose={() =>
-                hasUnsavedWork ? setConfirmingDiscard(true) : onClose()
-            }
+            onClose={requestClose}
             size="4xl"
             scrollBehavior="inside"
             backdrop="blur"
@@ -85,6 +96,8 @@ export function AIMenuOnboardingModal({
                             onClose();
                         }}
                         initialTab={initialTab}
+                        venueName={venueName}
+                        currentCategories={currentCategories}
                         onBlockingOverlayChange={(blocking) =>
                             setAllowDismiss(!blocking)
                         }
@@ -93,35 +106,16 @@ export function AIMenuOnboardingModal({
                 </ModalBody>
             </ModalContent>
         </Modal>
-        <Modal
+        <ConfirmationModal
             isOpen={isOpen && hasUnsavedWork && confirmingDiscard}
-            onClose={() => setConfirmingDiscard(false)}
-            size="sm"
-        >
-            <ModalContent>
-                <ModalHeader>{tString("aiOnboarding.discardTitle")}</ModalHeader>
-                <ModalBody className="text-sm text-ink-600">
-                    {tString("aiOnboarding.discardBody")}
-                </ModalBody>
-                <ModalFooter>
-                    <Button
-                        variant="flat"
-                        onPress={() => setConfirmingDiscard(false)}
-                    >
-                        {tString("aiOnboarding.discardKeep")}
-                    </Button>
-                    <Button
-                        color="danger"
-                        onPress={() => {
-                            setConfirmingDiscard(false);
-                            onClose();
-                        }}
-                    >
-                        {tString("aiOnboarding.discardConfirm")}
-                    </Button>
-                </ModalFooter>
-            </ModalContent>
-        </Modal>
+            onOpenChange={() => setConfirmingDiscard(false)}
+            onConfirm={onClose}
+            title={tString("aiOnboarding.discardTitle")}
+            description={tString("aiOnboarding.discardBody")}
+            confirmLabel={tString("aiOnboarding.discardConfirm")}
+            cancelLabel={tString("aiOnboarding.discardKeep")}
+            isDanger
+        />
         </>
     );
 }

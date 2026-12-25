@@ -3,7 +3,10 @@
 // (see internal/llm/openrouter); others can be added behind the same Provider.
 package llm
 
-import "context"
+import (
+	"context"
+	"encoding/json"
+)
 
 // Role identifies the author of a Message.
 type Role string
@@ -55,6 +58,10 @@ type Message struct {
 	ToolCalls  []ToolCall   // assistant tool-call requests
 	ToolCallID string       // Role==RoleTool: the call this answers
 	ToolName   string       // Role==RoleTool: the tool name
+	// ReasoningDetails: on an assistant turn with ToolCalls, the value of the
+	// same name in the Response that asked for them, unchanged. Gemini 3 and
+	// later refuse the next request of a tool loop without it.
+	ReasoningDetails json.RawMessage
 }
 
 // JSONSchema is a provider-neutral JSON-Schema subset. Field tags let it
@@ -135,6 +142,7 @@ type Usage struct {
 type Response struct {
 	Text              string
 	ToolCalls         []ToolCall
+	ReasoningDetails  json.RawMessage // opaque; see Message.ReasoningDetails
 	Images            []ImageOutput
 	Model             string // model actually used (reflects any fallback)
 	Usage             Usage

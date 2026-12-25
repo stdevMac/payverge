@@ -2,31 +2,59 @@
   "labels": {
     "loading": "Verifying",
     "success": "Success",
-    "error": "Error"
+    "error": "Email confirmation",
+    "inbox": "One more step"
   },
   "headings": {
     "loading": "Verifying your email",
     "success": "Email verified",
-    "error": "Verification failed"
+    "error": "This link didn't work",
+    "unreachable": "We couldn't check this link",
+    "inbox": "Check your inbox",
+    "tooManyTries": "Wait a moment"
   },
   "messages": {
     "verifying": "Verifying your email...",
-    "missingToken": "Missing verification token.",
-    "successDefault": "Email verified successfully. You can sign in now.",
-    "failed": "Failed to verify email.",
-    "alreadyVerified": "This email is already verified. You can sign in."
+    "successDefault": "Your email is confirmed and you're signed in.",
+    "failed": "This link has expired or was already replaced by a newer one. We can send you another.",
+    "unreachable": "We couldn't reach the server to check this link. Your link may still work.",
+    "alreadyVerified": "This email is already verified. You can sign in.",
+    "inbox": "We sent you a link to confirm your email. Open it to finish creating your account.",
+    "inboxSentTo": "We sent a link to {{email}}. Open it to finish creating your account.",
+    "inboxCorrected": "We sent a link to {{email}}. Open it to finish creating your account. If that address already has an account, no link arrives: sign in instead.",
+    "tooManyTries": "Too many tries in a short time. Your link may still work. Wait a moment and try again."
   },
   "actions": {
-    "returnHome": "Return home",
     "contactSupport": "Contact support",
-    "continueToDashboard": "Continue to dashboard"
+    "tryAgain": "Try again",
+    "continueToDashboard": "Continue to dashboard",
+    "setUpRestaurant": "Set up your restaurant",
+    "goToSignIn": "Go to sign in",
+    "wrongAddress": "Wrong address? Correct it"
   },
   "resend": {
     "sent": "If your account is unverified, a fresh link is on its way.",
     "error": "We couldn't request a new link. Wait a moment and try again.",
-    "prompt": "Didn't get the email?",
     "emailLabel": "Email address",
     "emailPlaceholder": "you@example.com",
-    "submit": "Resend verification email"
+    "submit": "Resend verification email",
+    "nothingYetWait": "Nothing yet? Check your spam folder or send it again in {{seconds}} s.",
+    "nothingYet": "Nothing yet? Check your spam folder or send it again.",
+    "sendAgain": "Send it again"
+  },
+  "correct": {
+    "emailLabel": "Correct email address",
+    "passwordLabel": "Your password",
+    "passwordHint": "The one you chose at sign-up",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "submit": "Send the link here",
+    "cancel": "Go back",
+    "emailInvalid": "Enter a valid email, like you@example.com.",
+    "passwordRequired": "Enter your password.",
+    "wrongPassword": "This password doesn't match your account.",
+    "tooManyTries": "Too many tries. Wait a while and try again.",
+    "notNeeded": "This account is already confirmed. You can sign in.",
+    "failed": "We couldn't send the link. Check your connection and try again."
   }
 }

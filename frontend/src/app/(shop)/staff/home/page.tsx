@@ -1,5 +1,5 @@
 import { Metadata } from "next";
-import StaffHomeClient from "./StaffHomeClient";
+import StaffHomeLoader from "./StaffHomeLoader";
 
 export const metadata: Metadata = {
   title: "Staff — Payverge",
@@ -7,5 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function StaffHomePage() {
-  return <StaffHomeClient />;
+  return <StaffHomeLoader />;
 }

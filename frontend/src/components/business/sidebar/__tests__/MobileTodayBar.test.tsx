@@ -12,12 +12,14 @@ import { prefetchTab } from "../../tabs/tabRegistry";
 import type { AccessState } from "../../commandPalette/tabAccess";
 
 jest.mock("../../tabs/tabRegistry", () => {
-  const { Home, ChefHat, Calendar } = jest.requireActual("lucide-react");
+  const { Home, ChefHat, Calendar, Utensils, Users } = jest.requireActual("lucide-react");
   return {
     TAB_REGISTRY: {
       overview: { icon: Home },
       kitchen: { icon: ChefHat },
       reservations: { icon: Calendar },
+      menu: { icon: Utensils },
+      tables: { icon: Users },
     },
     prefetchTab: jest.fn(() => Promise.resolve()),
   };
@@ -31,7 +33,10 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
       "tabs.overview": "Overview",
       "tabs.kitchen": "Kitchen",
       "tabs.reservations": "Reservations",
+      "tabs.menu": "Menu",
+      "tabs.tables": "Tables",
       "mobileNav.label": "Today",
+      "mobileNav.more": "More",
       "locked.short": "Locked",
     };
     return labels[leaf] ?? key;
@@ -126,6 +131,30 @@ describe("MobileTodayBar — rails", () => {
     renderBar();
     fireEvent.touchStart(screen.getByRole("button", { name: /Kitchen/ }));
     expect(prefetchTab).toHaveBeenCalledWith("kitchen");
+  });
+});
+
+describe("MobileTodayBar — setup and More", () => {
+  const names = () =>
+    screen.getAllByRole("button").map((button) => button.textContent);
+
+  it("offers menu and tables while the venue is being set up", () => {
+    renderBar({ setupInProgress: true, onOpenMore: jest.fn() });
+    expect(names()).toEqual(["Overview", "Menu", "Tables", "More"]);
+  });
+
+  it("offers the service rails afterwards", () => {
+    renderBar({ onOpenMore: jest.fn() });
+    expect(names()).toEqual(["Overview", "Kitchen", "Reservations", "More"]);
+  });
+
+  it("More opens the full navigation, also when no rail is allowed", () => {
+    const onOpenMore = jest.fn();
+    renderBar({ allowedTabs: ["schedule"], onOpenMore });
+    const more = screen.getByRole("button", { name: "More" });
+    expect(more).toHaveAttribute("aria-haspopup", "dialog");
+    fireEvent.click(more);
+    expect(onOpenMore).toHaveBeenCalledTimes(1);
   });
 });
 

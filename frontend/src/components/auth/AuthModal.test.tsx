@@ -48,7 +48,7 @@ jest.mock("@nextui-org/react", () => {
   const Pass = ({ children }: { children?: React.ReactNode }) =>
     React.createElement("div", null, children);
   const Input = React.forwardRef(
-    ({ placeholder, label, type = "text", value, onChange, endContent, autoComplete, required, description }: any, ref: any) =>
+    ({ placeholder, label, type = "text", value, onChange, endContent, autoComplete, required, description, errorMessage }: any, ref: any) =>
       React.createElement(
         "span",
         null,
@@ -63,6 +63,7 @@ jest.mock("@nextui-org/react", () => {
           required,
         }),
         description ? React.createElement("small", null, description) : null,
+        errorMessage ? React.createElement("small", { role: "alert" }, errorMessage) : null,
         endContent ?? null,
       ),
   );
@@ -291,7 +292,9 @@ describe("AuthModal silent-failure guard", () => {
     const resendBtn = await screen.findByRole("button", {
       name: "resendVerification",
     });
-    expect(screen.getByText("Email not verified. Check your inbox.")).toBeInTheDocument();
+    // Our words, not the server's English.
+    expect(screen.getByText("emailNotVerified")).toBeInTheDocument();
+    expect(screen.queryByText("Email not verified. Check your inbox.")).toBeNull();
     expect(screen.queryByText("genericAuthError")).not.toBeInTheDocument();
 
     fireEvent.click(resendBtn);
@@ -300,6 +303,47 @@ describe("AuthModal silent-failure guard", () => {
         "diner@example.com",
       ),
     );
+  });
+
+  it.each([
+    ["invite_required", "inviteErrors.required"],
+    ["invite_expired", "inviteErrors.expired"],
+    ["invite_already_claimed", "inviteErrors.alreadyClaimed"],
+    ["invite_full", "inviteErrors.full"],
+  ])("explains a refused invite (%s) on the invite field", async (reason, key) => {
+    (authAPI.register as jest.Mock).mockRejectedValue({
+      response: {
+        status: 403,
+        data: { error: "refused", code: "FORBIDDEN", params: { reason } },
+      },
+    });
+    render(<AuthModal isOpen onClose={jest.fn()} defaultTab="signup" />);
+    fireEvent.submit(fillSignup());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(key);
+    const field = screen.getByPlaceholderText("enterInviteCode");
+    await waitFor(() => expect(field).toHaveFocus());
+
+    fireEvent.change(field, { target: { value: "another" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("puts the email form before the other ways to sign in", () => {
+    render(<AuthModal isOpen onClose={jest.fn()} defaultTab="signin" />);
+    const form = screen.getByPlaceholderText("enterEmail").closest("form")!;
+    const google = screen.getByRole("button", { name: "continueWithGoogle" });
+    expect(
+      form.compareDocumentPosition(google) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("opens straight on the invite field for someone who has a code", async () => {
+    mockRegistrationMode("invite");
+    render(<AuthModal isOpen revealInvite onClose={jest.fn()} defaultTab="signup" />);
+    await waitFor(() =>
+      expect(screen.getByPlaceholderText("enterInviteCode")).toBeRequired(),
+    );
+    expect(screen.queryByText("inviteOnlyBody")).toBeNull();
   });
 
   it("announces the live signup requirement and focuses a short password", async () => {
@@ -341,8 +385,9 @@ describe("AuthModal silent-failure guard", () => {
 
     render(<AuthModal isOpen onClose={jest.fn()} defaultTab="signup" />);
 
-    const inviteInput = await screen.findByPlaceholderText("enterInviteCode");
-    expect(inviteInput).toHaveValue("cohort-ALPHA");
+    // Nothing to type: the code came with the link.
+    expect(await screen.findByText("inviteAdded")).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("enterInviteCode")).toBeNull();
     fireEvent.change(screen.getByPlaceholderText("enterName"), {
       target: { value: "Alex Owner" },
     });
@@ -421,6 +466,7 @@ describe("AuthModal REGISTRATION_MODE", () => {
     mockRegistrationMode("invite");
     window.history.replaceState({}, "", "/?invite_code=cohort-ALPHA");
     render(<AuthModal isOpen onClose={jest.fn()} defaultTab="signup" />);
+    fireEvent.click(await screen.findByRole("button", { name: "inviteChangeAria" }));
     expect(await screen.findByText("inviteCodeHint")).toBeInTheDocument();
     expect(mockInstanceGet).toHaveBeenCalledWith(
       "/platform/registration-mode",
@@ -428,11 +474,13 @@ describe("AuthModal REGISTRATION_MODE", () => {
     );
   });
 
-  it("invite: an invite link opens the form; the code is required and explained", async () => {
+  it("invite: an invite link opens the form; the code can still be changed", async () => {
     mockRegistrationMode("invite");
     window.history.replaceState({}, "", "/?invite_code=cohort-ALPHA");
     render(<AuthModal isOpen onClose={jest.fn()} defaultTab="signup" />);
 
+    fireEvent.click(await screen.findByRole("button", { name: "inviteChangeAria" }));
+    expect(screen.getByPlaceholderText("enterInviteCode")).toHaveFocus();
     await waitFor(() =>
       expect(screen.getByPlaceholderText("enterInviteCode")).toBeRequired(),
     );
@@ -524,6 +572,45 @@ describe("AuthModal REGISTRATION_MODE", () => {
     expect(screen.queryByText("googleExistingAccountsOnly")).not.toBeInTheDocument();
   });
 
+  it("a link with an empty code does not claim that the invitation is accepted", async () => {
+    mockRegistrationMode("invite");
+    window.history.replaceState({}, "", "/?invite_code=%20");
+    render(<AuthModal isOpen onClose={jest.fn()} defaultTab="signup" revealInvite />);
+    expect(await screen.findByPlaceholderText("enterInviteCode")).toHaveValue("");
+    expect(screen.queryByText("inviteAdded")).toBeNull();
+  });
+
+  it("a refused code from a link brings the field back with the reason", async () => {
+    mockRegistrationMode("invite");
+    (authAPI.register as jest.Mock).mockRejectedValue({
+      response: {
+        status: 403,
+        data: { code: "FORBIDDEN", params: { reason: "invite_full" } },
+      },
+    });
+    window.history.replaceState({}, "", "/?invite_code=cohort-ALPHA");
+    render(<AuthModal isOpen onClose={jest.fn()} defaultTab="signup" />);
+    expect(await screen.findByText("inviteAdded")).toBeInTheDocument();
+    fireEvent.submit(fillSignup());
+
+    const field = await screen.findByPlaceholderText("enterInviteCode");
+    expect(field).toHaveValue("cohort-ALPHA");
+    expect(field).toHaveFocus();
+    expect(screen.queryByText("inviteAdded")).toBeNull();
+    expect(screen.getByText("inviteErrors.full")).toBeInTheDocument();
+  });
+
+  it("inline: shows the form in the page, with nothing to close", async () => {
+    mockRegistrationMode("open");
+    render(<AuthModal inline isOpen onClose={jest.fn()} defaultTab="signin" />);
+    expect(await screen.findByPlaceholderText("enterPassword")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "signIn" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^close/ })).toBeNull();
+    // The mode is known: sign-up is one press away.
+    expect(screen.getByRole("button", { name: "signUp" })).toBeInTheDocument();
+  });
+
   it("a registration_closed refusal switches the open form to the notice", async () => {
     mockRegistrationMode("invite");
     (authAPI.register as jest.Mock).mockRejectedValue({
@@ -538,10 +625,7 @@ describe("AuthModal REGISTRATION_MODE", () => {
     });
     window.history.replaceState({}, "", "/?invite_code=cohort-ALPHA");
     render(<AuthModal isOpen onClose={jest.fn()} defaultTab="signup" />);
-    expect(await screen.findByText("inviteCodeHint")).toBeInTheDocument();
-    fireEvent.change(screen.getByPlaceholderText("enterInviteCode"), {
-      target: { value: "cohort-ALPHA" },
-    });
+    expect(await screen.findByText("inviteAdded")).toBeInTheDocument();
     fireEvent.submit(fillSignup());
 
     expect(await screen.findByText("registrationClosedBody")).toBeInTheDocument();

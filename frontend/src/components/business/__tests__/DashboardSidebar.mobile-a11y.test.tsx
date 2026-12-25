@@ -86,6 +86,18 @@ describe("DashboardSidebar — mobile drawer a11y (#435)", () => {
     expect(open).not.toHaveAttribute("aria-hidden", "true");
   });
 
+  it("shows account and log out in the drawer only", () => {
+    const slot = <a href="/account">Account</a>;
+    const { rerender } = render(
+      <DashboardSidebar {...baseProps} sidebarOpen accountSlot={slot} />,
+    );
+    expect(screen.getByRole("link", { name: "Account" })).toBeInTheDocument();
+    rerender(
+      <DashboardSidebar {...baseProps} sidebarOpen={false} accountSlot={slot} />,
+    );
+    expect(screen.queryByText("Account")).toBeNull();
+  });
+
   it("leaves focus and dialog semantics to the guided tour while it runs", () => {
     jest.useFakeTimers();
     const setSidebarOpen = jest.fn();

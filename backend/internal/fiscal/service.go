@@ -911,6 +911,8 @@ func (s *Service) IssueCreditNoteDeferred(ctx context.Context, businessID, billI
 // non-authorized receipt returns ErrReceiptNotDeliverable; a missing receipt
 // returns gorm.ErrRecordNotFound.
 func (s *Service) ResendReceipt(ctx context.Context, businessID, receiptID uint, actor string) error {
+	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
+	defer cancel()
 	var receipt database.FiscalReceipt
 	if err := s.db.WithContext(ctx).
 		Where("id = ? AND business_id = ?", receiptID, businessID).

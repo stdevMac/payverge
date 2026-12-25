@@ -25,7 +25,7 @@ describe("dashboard Cuentas badge is the approval queue (#793)", () => {
 
 describe("dashboard kitchen board", () => {
   it("is told when the live orders could not be loaded", () => {
-    expect(SOURCE).toMatch(/setGlobalOrdersFailed\(!feed\.liveLoaded\)/);
+    expect(SOURCE).toMatch(/setGlobalOrdersFailed\(false\);\s*\} else if \(!isOutdatedFailure/);
     expect(SOURCE).toMatch(/globalOrdersFailed=\{globalOrdersFailed\}/);
   });
 });

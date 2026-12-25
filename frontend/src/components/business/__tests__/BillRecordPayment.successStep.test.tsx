@@ -2,6 +2,7 @@
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
+jest.mock("@/hooks/useSSEEvents", () => ({ useSSEEvents: jest.fn() }));
 jest.mock("react-hot-toast", () => ({
   __esModule: true,
   default: { success: jest.fn(), error: jest.fn() },
@@ -144,7 +145,7 @@ it("does not overwrite a typed amount when the balance changes", async () => {
   fireEvent.click(
     screen.getByRole("button", { name: "recordPayment.actions.record" }),
   );
-  const amount = screen.getByLabelText("recordPayment.modal.amount");
+  const amount = screen.getByLabelText("recordPayment.modal.cashReceived");
   fireEvent.change(amount, { target: { value: "7.50" } });
   view.rerender(element(15));
   await waitFor(() => expect(amount).toHaveValue("7.50"));

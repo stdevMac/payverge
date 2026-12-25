@@ -9,6 +9,7 @@ import {
 } from "@/api/adminSystem";
 import Link from "next/link";
 import { useAdminPolling } from "@/components/admin/primitives";
+import { PROJECT_REPO_URL } from "@/config/brand";
 
 function statusColor(
   status: string,
@@ -95,6 +96,17 @@ export function SystemHealthPanel() {
           <span className="text-xs text-default-400 hidden sm:inline">
             Uptime {health.uptime}
           </span>
+          {health.version ? (
+            <a
+              href={`${PROJECT_REPO_URL}/releases`}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="See all releases"
+              className="text-xs text-brand underline"
+            >
+              Version {health.version}
+            </a>
+          ) : null}
           <Button
             isIconOnly
             size="sm"

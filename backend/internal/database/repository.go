@@ -37,7 +37,7 @@ func (r *Repository[T]) GetByID(id uint) (*T, error) {
 	var entity T
 	if err := r.db.First(&entity, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, fmt.Errorf("record not found")
+			return nil, gorm.ErrRecordNotFound
 		}
 		return nil, fmt.Errorf("failed to get record: %w", err)
 	}

@@ -15,6 +15,7 @@ const COPY = {
     heading: "Choose a location",
     lede: "Menus, ordering, reservations and payments for each of our venues.",
     open: "Open",
+    owner: "Owner sign-in",
     staff: "Staff sign-in",
   },
   // Neutral Spanish (tú); the Rioplatense voseo lives in es-AR only.
@@ -23,6 +24,7 @@ const COPY = {
     heading: "Elige un local",
     lede: "Menú, pedidos, reservas y pagos de cada uno de nuestros locales.",
     open: "Abrir",
+    owner: "Acceso de propietarios",
     staff: "Acceso del equipo",
   },
   "es-AR": {
@@ -30,6 +32,7 @@ const COPY = {
     heading: "Elegí un local",
     lede: "Menú, pedidos, reservas y pagos de cada uno de nuestros locales.",
     open: "Abrir",
+    owner: "Acceso de dueños",
     staff: "Acceso del equipo",
   },
 } as const;
@@ -104,7 +107,7 @@ export default function VenueDirectory({
                   </span>
                 )}
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-lg font-semibold">
+                  <span className="line-clamp-2 text-lg font-semibold leading-snug [overflow-wrap:anywhere]">
                     {venue.name}
                   </span>
                   {venue.city ? (
@@ -124,10 +127,19 @@ export default function VenueDirectory({
           ))}
         </ul>
 
-        <footer className="mt-16 border-t border-black/5 pt-6 text-sm text-warm-600">
-          <Link href="/dashboard" className="hover:text-ink-950 underline-offset-4 hover:underline">
-            {copy.staff}
-          </Link>
+        <footer className="mt-16 flex flex-wrap gap-x-6 border-t border-black/5 pt-4 text-sm text-warm-600">
+          {[
+            { href: "/dashboard", label: copy.owner },
+            { href: "/staff/login", label: copy.staff },
+          ].map(({ href, label }) => (
+            <Link
+              key={href}
+              href={href}
+              className="inline-flex min-h-11 items-center underline-offset-4 hover:text-ink-950 hover:underline"
+            >
+              {label}
+            </Link>
+          ))}
         </footer>
       </div>
     </main>

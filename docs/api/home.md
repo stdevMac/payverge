@@ -38,7 +38,7 @@ venue goes straight to that venue's dashboard, whatever `PRIMARY_VENUE` names.
 The same holds for a `--demo` instance.
 
 Links that carry `invite_code` or `invite` on `/` are always redirected to
-`/dashboard` by the frontend middleware, whatever `/` serves.
+`/dashboard` by the frontend's `src/proxy.ts`, whatever `/` serves.
 
 ## Response
 

@@ -16,10 +16,9 @@ import {
   Copy,
   Download,
   ExternalLink,
-  Minus,
-  Plus,
   Settings2,
-  Trash2,
+  Printer,
+  Share2,
   Users,
 } from "lucide-react";
 import QRCodeWithText from "../QRCodeWithText";
@@ -31,13 +30,24 @@ import {
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
 import { StatusChip } from "@/components/ui/StatusChip";
+import {
+  btnPrimaryNextUI,
+  btnSecondaryNextUI,
+} from "@/components/ui/buttonStyles";
+import { useBackToClose } from "../modals/useBackToClose";
 import ConfirmationModal from "../modals/ConfirmationModal";
 import { TableRowData } from "./TableRow";
+import { downloadTableQR } from "./qrDownload";
+import toast from "react-hot-toast";
 import { markQRPreviewed } from "@/api/onboarding";
 import { formatPreparedUnits } from "@/utils/formatPreparedUnits";
 // L3-25: single source for the name cap — the same constant backs the BE
 // binding tag, so the input must not carry its own literal.
-import { TABLE_NAME_MAX_LENGTH } from "../tableNameLimits";
+import { MAX_TABLE_SEATS, TABLE_NAME_MAX_LENGTH } from "../tableNameLimits";
+import { useSiteUrl } from "@/hooks/useSiteUrl";
+import DuplicateNameHint from "./DuplicateNameHint";
+import NumberStepper from "./NumberStepper";
+import { unreachableHost } from "./guestAddress";
 
 interface TableDetailModalProps {
   table: TableRowData;
@@ -50,7 +60,9 @@ interface TableDetailModalProps {
   qrDefaults?: SavedQrStyle;
   // Currency code (USD / AED / EUR …) for the "Active bill" line.
   currency?: string;
-  onDelete?: () => void;
+  /** Prints this table's code alone. */
+  onPrintQR?: () => void;
+  isPrintingQR?: boolean;
   // Callbacks may return a promise; the modal awaits it to show a saving
   // indicator and, on rejection, resync its local draft to server truth.
   onToggleActive?: () => void | Promise<void>;
@@ -59,6 +71,8 @@ interface TableDetailModalProps {
   // commits the input on blur. Omitted = capacity is read-only.
   onCapacityChange?: (capacity: number) => void | Promise<void>;
   onCustomizeQR?: (tableId: number) => void;
+  /** Names of the venue's other tables, to warn about a repeated one. */
+  otherNames?: readonly string[];
 }
 
 export default function TableDetailModal({
@@ -69,20 +83,27 @@ export default function TableDetailModal({
   businessName = "",
   qrDefaults,
   currency = "USD",
-  onDelete,
+  onPrintQR,
+  isPrintingQR = false,
   onToggleActive,
   onRename,
   onCapacityChange,
   onCustomizeQR,
+  otherNames = [],
 }: TableDetailModalProps) {
   const { locale } = useSimpleLocale();
-  const tString = useCallback(
-    (key: string): string => {
-      const fullKey = `businessDashboard.dashboard.tableManager.detailModal.${key}`;
-      const result = getTranslation(fullKey, locale);
+  // Keys shared with the rest of the Tables tab.
+  const tTables = useCallback(
+    (key: string, params?: Record<string, string | number>): string => {
+      const fullKey = `businessDashboard.dashboard.tableManager.${key}`;
+      const result = getTranslation(fullKey, locale, params);
       return typeof result === "string" && result.length > 0 ? result : key;
     },
     [locale],
+  );
+  const tString = useCallback(
+    (key: string): string => tTables(`detailModal.${key}`),
+    [tTables],
   );
   // L3-29 / Root D: same branding key as QRCustomizationModal (required prop).
   const poweredByText = (() => {
@@ -94,7 +115,9 @@ export default function TableDetailModal({
       ? result
       : "Powered by Payverge";
   })();
-  const url = `${typeof window !== "undefined" ? window.location.origin : ""}/t/${table.table_code}`;
+  const siteUrl = useSiteUrl();
+  const url = `${siteUrl}/t/${table.table_code}`;
+  const privateHost = unreachableHost(siteUrl);
   const [copied, setCopied] = useState(false);
   const [nameDraft, setNameDraft] = useState(table.name);
   const [capacityDraft, setCapacityDraft] = useState<number>(
@@ -103,9 +126,10 @@ export default function TableDetailModal({
   // Tracks an in-flight rename/capacity/activation write so we can show a
   // brief saving indicator and resync drafts to server truth on failure.
   const [saving, setSaving] = useState(false);
+  const [nameSaved, setNameSaved] = useState(false);
   // L3-25 residual: whitespace-only / empty rename needs visible feedback.
   const [renameError, setRenameError] = useState<string | null>(null);
-  const canvasWrapRef = useRef<HTMLDivElement>(null);
+  const [downloading, setDownloading] = useState(false);
   const recordedPreviewRef = useRef<string | null>(null);
 
   const handleQRRendered = useCallback(() => {
@@ -132,19 +156,37 @@ export default function TableDetailModal({
     }
   }, [url]);
 
-  const handleDownload = useCallback(() => {
-    const canvas = canvasWrapRef.current?.querySelector("canvas");
-    if (!canvas) return;
-    const link = document.createElement("a");
-    link.download = `${table.table_code || "table"}-qr.png`;
-    link.href = canvas.toDataURL("image/png");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  }, [table.table_code]);
+  // On a phone the link usually goes on by chat, so sharing comes first.
+  const canShare =
+    typeof navigator !== "undefined" && typeof navigator.share === "function";
+  const handleShare = useCallback(async () => {
+    try {
+      await navigator.share({ url });
+    } catch {
+      // Closing the share sheet is not a failure.
+    }
+  }, [url]);
 
-  const handleRenameCommit = useCallback(async () => {
-    const next = nameDraft.trim();
+  const handleDownload = async () => {
+    if (downloading) return;
+    setDownloading(true);
+    try {
+      await downloadTableQR(table.table_code, {
+        style: qrStyle,
+        businessName,
+        tableName: table.name,
+        poweredByText,
+      });
+    } catch (err) {
+      console.error("QR download failed", err);
+      toast.error(tTables("qrDownloadError"));
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const handleRenameCommit = useCallback(async (draft: string) => {
+    const next = draft.trim();
     // L3-25 residual: whitespace-only or no-op renames must not leave the
     // draft showing text the server never accepted. Resync + surface why.
     if (!next) {
@@ -154,7 +196,7 @@ export default function TableDetailModal({
     }
     if (next === table.name) {
       // Collapse pure whitespace / no-op edits back to server truth.
-      if (nameDraft !== table.name) setNameDraft(table.name);
+      setNameDraft(table.name);
       setRenameError(null);
       return;
     }
@@ -163,6 +205,7 @@ export default function TableDetailModal({
     setRenameError(null);
     try {
       await onRename(next);
+      setNameSaved(true);
     } catch {
       // Parent already toasted; resync the draft to server truth so the
       // field doesn't keep showing the failed edit.
@@ -170,27 +213,49 @@ export default function TableDetailModal({
     } finally {
       setSaving(false);
     }
-  }, [nameDraft, table.name, onRename, tString]);
+  }, [table.name, onRename, tString]);
+
+  // Seat saves go one after another, so the last number chosen is the one that
+  // stays. A number chosen while a save runs waits, replacing any other waiting.
+  const waitingSeats = useRef<{
+    value: number;
+    save: NonNullable<typeof onCapacityChange>;
+  } | null>(null);
+  const savingSeats = useRef(false);
 
   const commitCapacity = useCallback(
     async (next: number) => {
       if (!Number.isFinite(next)) return;
-      const bounded = Math.max(1, Math.min(99, Math.trunc(next)));
+      const bounded = Math.max(1, Math.min(MAX_TABLE_SEATS, Math.trunc(next)));
       setCapacityDraft(bounded);
-      if (bounded === table.capacity || !onCapacityChange) return;
+      if (!onCapacityChange) return;
+      if (!savingSeats.current && bounded === table.capacity) return;
+      waitingSeats.current = { value: bounded, save: onCapacityChange };
+      if (savingSeats.current) return;
+
+      savingSeats.current = true;
       setSaving(true);
-      try {
-        await onCapacityChange(bounded);
-      } catch {
-        // Resync the stepper to the last-persisted value on failure.
-        setCapacityDraft(
-          Number.isFinite(table.capacity) && table.capacity > 0
-            ? table.capacity
-            : 4,
-        );
-      } finally {
-        setSaving(false);
+      let stored = table.capacity;
+      while (waitingSeats.current) {
+        const { value, save }: { value: number; save: typeof onCapacityChange } =
+          waitingSeats.current;
+        waitingSeats.current = null;
+        if (value === stored) continue;
+        try {
+          await save(value);
+          stored = value;
+        } catch {
+          // The parent already said so. Show what is stored, unless a newer
+          // number is about to be saved.
+          if (!waitingSeats.current) {
+            setCapacityDraft(
+              Number.isFinite(stored) && stored > 0 ? stored : 4,
+            );
+          }
+        }
       }
+      savingSeats.current = false;
+      setSaving(false);
     },
     [table.capacity, onCapacityChange],
   );
@@ -202,7 +267,12 @@ export default function TableDetailModal({
     isOpen: isDeactivateOpen,
     onOpen: onDeactivateOpen,
     onOpenChange: onDeactivateOpenChange,
+    onClose: onDeactivateClose,
   } = useDisclosure();
+
+  // The Back button closes the question first, then the table.
+  useBackToClose(open, onClose);
+  useBackToClose(isDeactivateOpen, onDeactivateClose);
 
   const runToggleActive = useCallback(async () => {
     if (!onToggleActive) return;
@@ -237,7 +307,7 @@ export default function TableDetailModal({
       <ModalContent>
         {(close) => (
           <>
-            <ModalHeader className="flex flex-col gap-1 pb-3">
+            <ModalHeader className="flex flex-col gap-1 pb-3 pe-12">
               <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-ink-500 font-mono">
                 {table.table_code}
               </p>
@@ -245,18 +315,30 @@ export default function TableDetailModal({
                 <h2 className="font-title text-2xl text-ink-950">
                   {table.name}
                 </h2>
-                <StatusChip
-                  kind="table"
-                  status={table.status}
-                  labelOverride={tString(`status.${table.status}`)}
-                />
+                {table.is_active ? (
+                  <StatusChip
+                    kind="table"
+                    status={table.status}
+                    labelOverride={tString(`status.${table.status}`)}
+                  />
+                ) : (
+                  <StatusChip
+                    tone="neutral"
+                    label={tTables("tableStatus.inactive")}
+                  />
+                )}
               </div>
             </ModalHeader>
 
             <ModalBody className="gap-5">
+              {privateHost ? (
+                <p className="text-sm text-amber-800">
+                  {tTables("printAll.privateBody", { host: privateHost })}
+                </p>
+              ) : null}
+
               {/* QR preview */}
               <div
-                ref={canvasWrapRef}
                 className="rounded-2xl border border-warm-100 bg-warm-50 p-4 flex items-center justify-center"
               >
                 <QRCodeWithText
@@ -274,7 +356,7 @@ export default function TableDetailModal({
               {/* URL row + Copy */}
               <div className="flex items-center gap-2 rounded-xl border border-warm-100 bg-white px-3 py-2">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-500 shrink-0">
-                  URL
+                  {tString("addressLabel")}
                 </p>
                 <p className="text-sm text-ink-800 font-mono truncate flex-1">
                   {url}
@@ -283,7 +365,7 @@ export default function TableDetailModal({
                   type="button"
                   onClick={handleCopy}
                   aria-label={tString("copyTableUrl")}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand hover:text-brand-dark transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded px-2 py-1"
+                  className="inline-flex items-center gap-1.5 text-xs min-h-11 font-semibold text-brand hover:text-brand-dark transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded px-2 py-1"
                 >
                   {copied ? (
                     <Check className="w-3.5 h-3.5" />
@@ -296,13 +378,17 @@ export default function TableDetailModal({
 
               {/* QR actions */}
               <div className="flex flex-wrap gap-2">
-                <Button
-                  className="bg-brand text-white hover:bg-brand-dark"
-                  startContent={<Download className="w-4 h-4" />}
-                  onPress={handleDownload}
-                >
-                  {tString("downloadPng")}
-                </Button>
+                {canShare && (
+                  <Button
+                    startContent={
+                      <Share2 className="w-4 h-4" aria-hidden="true" />
+                    }
+                    onPress={() => void handleShare()}
+                    className={`min-h-11 ${btnPrimaryNextUI}`}
+                  >
+                    {tString("share")}
+                  </Button>
+                )}
                 {onCustomizeQR && (
                   <Button
                     variant="bordered"
@@ -312,6 +398,18 @@ export default function TableDetailModal({
                     {tString("customize")}
                   </Button>
                 )}
+                {onPrintQR && table.is_active && (
+                  <Button
+                    variant="bordered"
+                    className="min-h-11"
+                    startContent={<Printer className="w-4 h-4" aria-hidden />}
+                    isLoading={isPrintingQR}
+                    onPress={onPrintQR}
+                  >
+                    {tString("printCode")}
+                  </Button>
+                )}
+                {table.is_active ? (
                 <Button
                   as="a"
                   href={`/t/${table.table_code}`}
@@ -322,7 +420,13 @@ export default function TableDetailModal({
                 >
                   {tString("openPreview")}
                 </Button>
+                ) : null}
               </div>
+              {table.is_active ? (
+                <p className="-mt-2 text-xs text-ink-500">
+                  {tTables("guestLiveNotice")}
+                </p>
+              ) : null}
 
               {/* Quick details */}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 rounded-xl border border-warm-100 bg-warm-50/60 p-3">
@@ -377,8 +481,8 @@ export default function TableDetailModal({
                 </div>
               </div>
 
-              {/* Edit details: rename + seats stepper. Both commit on
-                  blur (or stepper click) so there's no separate Save
+              {/* Edit details: rename + seats stepper. Both commit on Enter
+                  or blur (or stepper click) so there's no separate Save
                   button to mind. */}
               {(onRename || onCapacityChange) && (
                 <div className="rounded-xl border border-warm-100 bg-white px-3 py-3 space-y-4">
@@ -390,9 +494,14 @@ export default function TableDetailModal({
                       value={nameDraft}
                       onValueChange={(v) => {
                         setNameDraft(v);
+                        setNameSaved(false);
                         if (renameError) setRenameError(null);
                       }}
-                      onBlur={handleRenameCommit}
+                      onBlur={() => void handleRenameCommit(nameDraft)}
+                      // Leaving the field is what saves, so Enter leaves it.
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") e.currentTarget.blur();
+                      }}
                       maxLength={TABLE_NAME_MAX_LENGTH}
                       isInvalid={Boolean(renameError)}
                       errorMessage={renameError ?? undefined}
@@ -402,9 +511,22 @@ export default function TableDetailModal({
                       description={
                         saving
                           ? tString("saving")
-                          : `${nameDraft.length}/${TABLE_NAME_MAX_LENGTH} · ${tString("blurToCommit")}`
+                          : nameSaved
+                            ? tString("saved")
+                            : `${nameDraft.length}/${TABLE_NAME_MAX_LENGTH} · ${tString("blurToCommit")}`
                       }
                       data-testid="rename-table-name"
+                    />
+                  )}
+                  {onRename && (
+                    <DuplicateNameHint
+                      name={nameDraft}
+                      otherNames={otherNames}
+                      onUse={(name) => {
+                        setNameDraft(name);
+                        void handleRenameCommit(name);
+                      }}
+                      t={tTables}
                     />
                   )}
                   {onCapacityChange && (
@@ -415,41 +537,18 @@ export default function TableDetailModal({
                       >
                         {tString("seats")}
                       </label>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => commitCapacity(capacityDraft - 1)}
-                          disabled={capacityDraft <= 1}
-                          aria-label={tString("decreaseSeats")}
-                          className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-warm-200 text-ink-700 hover:bg-warm-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                        >
-                          <Minus className="w-4 h-4" />
-                        </button>
-                        <input
+                      <div className="flex flex-wrap items-center gap-2">
+                        <NumberStepper
                           id="table-seats"
-                          type="number"
-                          min={1}
-                          max={99}
                           value={capacityDraft}
-                          onChange={(e) =>
-                            setCapacityDraft(parseInt(e.target.value, 10) || 1)
-                          }
-                          onBlur={(e) =>
-                            commitCapacity(parseInt(e.target.value, 10) || 1)
-                          }
-                          aria-label={tString("seatsAtTable")}
-                          className="w-16 text-center font-medium text-ink-900 tabular-nums border border-warm-200 rounded-lg py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                          onChange={setCapacityDraft}
+                          onCommit={(n) => void commitCapacity(n)}
+                          max={MAX_TABLE_SEATS}
+                          label={tString("seatsAtTable")}
+                          decreaseLabel={tString("decreaseSeats")}
+                          increaseLabel={tString("increaseSeats")}
                         />
-                        <button
-                          type="button"
-                          onClick={() => commitCapacity(capacityDraft + 1)}
-                          disabled={capacityDraft >= 99}
-                          aria-label={tString("increaseSeats")}
-                          className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-warm-200 text-ink-700 hover:bg-warm-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                        >
-                          <Plus className="w-4 h-4" />
-                        </button>
-                        <p className="text-xs text-ink-500 ml-2">
+                        <p className="text-xs text-ink-500">
                           {tString("seatsHelp")}
                         </p>
                       </div>
@@ -457,14 +556,14 @@ export default function TableDetailModal({
                   )}
                 </div>
               )}
-            </ModalBody>
 
-            <ModalFooter className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                {onToggleActive && (
+              {/* Out of the footer: next to the main actions these are one slip
+                  away, and on a phone they hid the download. */}
+              {onToggleActive && (
+                <div className="flex flex-wrap items-center gap-2 border-t border-warm-100 pt-3">
                   <Button
-                    size="sm"
                     variant="light"
+                    className="min-h-11"
                     isLoading={saving}
                     onPress={handleToggleActiveClick}
                   >
@@ -472,21 +571,27 @@ export default function TableDetailModal({
                       ? tString("deactivateTable")
                       : tString("activateTable")}
                   </Button>
-                )}
-                {onDelete && (
-                  <Button
-                    size="sm"
-                    variant="light"
-                    color="danger"
-                    startContent={<Trash2 className="w-4 h-4" />}
-                    onPress={onDelete}
-                  >
-                    {tString("deleteTable")}
-                  </Button>
-                )}
-              </div>
-              <Button variant="bordered" onPress={close}>
+                </div>
+              )}
+            </ModalBody>
+
+            <ModalFooter className="flex flex-wrap items-center justify-end gap-3">
+              <Button
+                variant="bordered"
+                radius="full"
+                className={`min-h-11 ${btnSecondaryNextUI}`}
+                onPress={close}
+              >
                 {tString("close")}
+              </Button>
+              <Button
+                radius="full"
+                className={`min-h-11 ${btnPrimaryNextUI}`}
+                startContent={<Download className="w-4 h-4" />}
+                isLoading={downloading}
+                onPress={() => void handleDownload()}
+              >
+                {tString("downloadPng")}
               </Button>
             </ModalFooter>
           </>

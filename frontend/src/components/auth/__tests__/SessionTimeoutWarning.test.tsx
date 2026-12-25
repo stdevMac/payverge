@@ -14,7 +14,7 @@ describe("SessionTimeoutWarning", () => {
 
   it("renders expired modal when isExpired is true", () => {
     render(<SessionTimeoutWarning isExpired={true} onLogin={jest.fn()} />);
-    expect(screen.getByText(/session expired/i)).toBeTruthy();
+    expect(screen.getByText(/session ended/i)).toBeTruthy();
     expect(screen.getByRole("button", { name: /log in again/i })).toBeTruthy();
   });
 
@@ -38,7 +38,7 @@ describe("SessionTimeoutWarning", () => {
     );
 
     const dialog = screen.getByRole("alertdialog", {
-      name: /session expired/i,
+      name: /session ended/i,
     });
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(dialog).toHaveAccessibleDescription();

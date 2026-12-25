@@ -96,12 +96,15 @@ export function dinerProtocolChrome(
   response: AssistantResponse,
 ): AssistantResponse {
   const names = new Set(response.entities.map((entity) => entity.display_name));
+  const content = stripDuplicatedDishList(response.answer.content, names);
   return {
     ...response,
-    answer: {
-      ...response.answer,
-      content: stripDuplicatedDishList(response.answer.content, names),
-    },
+    answer: { ...response.answer, content },
+    // The server writes the allergen caution in the answer and again as a
+    // notice. The diner needs to read it once.
+    notices: response.notices.filter(
+      ({ message }) => !content.includes(message.trim()),
+    ),
     actions: [],
     sources: [],
     sections: response.sections.map((section) => ({

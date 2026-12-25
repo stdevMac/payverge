@@ -4,7 +4,7 @@ import { useState } from "react";
 import { DecimalInput } from "@/components/ui/DecimalInput";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import type { LaborPreview } from "@/api/schedule";
-import { intlLocaleFor } from "@/utils/intlLocale";
+import { intlLocaleFor, moneyLocale } from "@/utils/intlLocale";
 import { WarningChips, type WarningLabels } from "./WarningChips";
 
 export interface LaborPreviewLabels {
@@ -49,7 +49,7 @@ export interface LaborPreviewFooterProps {
 /** Currency symbol for the input adornment, derived per locale (no literal $). */
 function currencySymbol(currency: string, locale: string): string {
   try {
-    const parts = new Intl.NumberFormat(intlLocaleFor(locale), {
+    const parts = new Intl.NumberFormat(moneyLocale(intlLocaleFor(locale), currency), {
       style: "currency",
       currency: (currency || "USD").toUpperCase(),
     }).formatToParts(0);
@@ -93,10 +93,14 @@ export function LaborPreviewFooter({
   const pct =
     !hasTarget || preview.labor_cost_pct == null
       ? "—"
-      : `${(preview.labor_cost_pct * 100).toFixed(1)}%`;
+      : new Intl.NumberFormat(intlLocaleFor(locale), {
+          style: "percent",
+          minimumFractionDigits: 1,
+          maximumFractionDigits: 1,
+        }).format(preview.labor_cost_pct);
 
   const fmtMoney = (value: number): string =>
-    new Intl.NumberFormat(intlLocaleFor(locale), {
+    new Intl.NumberFormat(moneyLocale(intlLocaleFor(locale), currency), {
       style: "currency",
       currency: (currency || "USD").toUpperCase(),
     }).format(value);
@@ -112,7 +116,10 @@ export function LaborPreviewFooter({
         <div>
           <p className="text-xs font-medium text-ink-500">{labels.scheduledHours}</p>
           <p className="text-xl font-semibold tabular-nums text-ink-950">
-            {preview.total_hours.toFixed(1)}
+            {new Intl.NumberFormat(intlLocaleFor(locale), {
+              minimumFractionDigits: 1,
+              maximumFractionDigits: 1,
+            }).format(preview.total_hours)}
           </p>
         </div>
 

@@ -2,6 +2,7 @@ package services
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -37,6 +38,8 @@ const (
 	PushKeyAnnouncement      PushKey = "announcement"
 	// Explicit claim steal (AI waiter conversation or delivery dispatch).
 	PushKeyClaimStolen PushKey = "claim_stolen"
+	// Food waits at the pass, for whoever took the order.
+	PushKeyOrderReady PushKey = "order_ready"
 )
 
 // PushArgs carries the dynamic values interpolated into a localized push
@@ -45,7 +48,7 @@ const (
 // money ever crosses this struct for staff notifications. ShiftStartsAt is the
 // exception: it is never shown, it only expires an undelivered shift_reminder.
 type PushArgs struct {
-	OrderNumber  string // new_order / new_delivery_order body
+	OrderNumber  string // new_order / new_delivery_order body; order_ready without a table
 	CustomerName string // new_reservation body
 	ShiftDate    string // shift_* / hours_rejected body — ISO date (YYYY-MM-DD)
 	ShiftHours   string // shift_changed body — venue-local HH:MM-HH:MM
@@ -53,6 +56,8 @@ type PushArgs struct {
 	Title        string // announcement body — the announcement title
 	StealerName  string // claim_stolen body — who took the claim
 	Resource     string // claim_stolen body — what was taken (chat / delivery #)
+	TableName    string // order_ready body — where the food goes
+	Dishes       string // order_ready body — "2x Fries, 1x Soup"
 
 	ShiftStartsAt time.Time // shift_reminder delivery deadline
 }
@@ -130,9 +135,28 @@ var pushMessagesByLocale = map[telegramLocale]map[PushKey]pushMessage{
 				return fmt.Sprintf("%s took over your %s", a.StealerName, a.Resource)
 			},
 		},
+		PushKeyOrderReady: {
+			title: "Food is ready",
+			body:  func(a PushArgs) string { return readyFoodBody(a, "Table", "Order #") },
+		},
 	},
 	telegramLocaleES:   spanishPushMessages(false),
 	telegramLocaleESAR: spanishPushMessages(true),
+}
+
+// readyFoodBody is "Table 5: 2x Fries, 1x Soup". A table named only by a number
+// gets the word in front.
+func readyFoodBody(a PushArgs, table, order string) string {
+	place := a.TableName
+	if place == "" {
+		place = order + a.OrderNumber
+	} else if strings.Trim(place, "0123456789") == "" {
+		place = table + " " + place
+	}
+	if a.Dishes == "" {
+		return place
+	}
+	return place + ": " + a.Dishes
 }
 
 // spanishPushMessages builds the Spanish push table. Rioplatense (es-AR) differs
@@ -205,6 +229,10 @@ func spanishPushMessages(rioplatense bool) map[PushKey]pushMessage {
 			body: func(a PushArgs) string {
 				return fmt.Sprintf("%s tomó tu %s", a.StealerName, a.Resource)
 			},
+		},
+		PushKeyOrderReady: {
+			title: "Comida lista",
+			body:  func(a PushArgs) string { return readyFoodBody(a, "Mesa", "Pedido N.º ") },
 		},
 	}
 }

@@ -40,6 +40,13 @@ type CreateTableRequest struct {
 	Capacity int    `json:"capacity"`
 }
 
+// CreateTablesBulkRequest creates one table per name. The client sends the
+// names because it knows the operator's language ("Table 1", "Mesa 1").
+type CreateTablesBulkRequest struct {
+	Names    []string `json:"names" binding:"required,min=1,max=100,dive,max=64"`
+	Capacity int      `json:"capacity" binding:"min=0,max=99"`
+}
+
 // Table update request
 type UpdateTableRequest struct {
 	Name               string `json:"name" binding:"omitempty,max=64"`
@@ -151,6 +158,31 @@ func GetTable(c *gin.Context) {
 	c.JSON(http.StatusOK, table)
 }
 
+// refuseTableInUse answers 409 while guests of the table still have something to
+// pay or to eat: once the table is off, their page says that it does not exist.
+func refuseTableInUse(c *gin.Context, tableID uint) bool {
+	service, err := database.GetTableLiveService(tableID)
+	switch {
+	case err != nil:
+		log.Printf("table %d: %v", tableID, err)
+		RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not check the table")
+	case service.OpenBill:
+		c.JSON(http.StatusConflict, gin.H{
+			"error":         "Close the open bill of this table first",
+			"code":          "table_open_bill",
+			"unpaid_amount": float64(service.UnpaidCents) / 100,
+		})
+	case service.Orders > 0:
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "This table still has orders in the kitchen",
+			"code":  "table_open_orders",
+		})
+	default:
+		return false
+	}
+	return true
+}
+
 // UpdateTable updates an existing table
 func UpdateTable(c *gin.Context) {
 	tableIDStr := c.Param("tableId")
@@ -200,6 +232,7 @@ func UpdateTable(c *gin.Context) {
 	}
 
 	// Update table fields
+	before := *table
 	oldName, wasActive, seatsChanged := table.Name, table.IsActive, false
 	if name := strings.TrimSpace(req.Name); name != "" {
 		table.Name = name
@@ -212,6 +245,9 @@ func UpdateTable(c *gin.Context) {
 	// from UpdateTableDetails).
 	if req.IsActive != nil {
 		table.IsActive = *req.IsActive
+	}
+	if wasActive && !table.IsActive && refuseTableInUse(c, table.ID) {
+		return
 	}
 
 	// Update QR customization fields - always update these when provided in request
@@ -245,7 +281,7 @@ func UpdateTable(c *gin.Context) {
 
 	table.UpdatedAt = time.Now()
 
-	if err := database.UpdateTableAndLayout(table, table.Name != oldName, seatsChanged, table.IsActive && !wasActive); err != nil {
+	if err := database.UpdateTableAndLayout(&before, table, table.Name != oldName, seatsChanged, table.IsActive && !wasActive); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update table"})
 		return
 	}
@@ -339,6 +375,62 @@ func CreateTableWithQR(c *gin.Context) {
 	}{Table: table, QRURL: fmt.Sprintf("/t/%s", table.TableCode)})
 }
 
+// CreateTablesBulk creates several tables at once. It answers 201 with the new
+// tables, or 200 when every name was already in use and nothing was added.
+func CreateTablesBulk(c *gin.Context) {
+	business, ok := getTableRouteBusiness(c)
+	if !ok {
+		return
+	}
+	if !checkTableBusinessOwnership(c, business) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Not authorized to modify this business"})
+		return
+	}
+
+	var req CreateTablesBulkRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		RespondBindError(c, err)
+		return
+	}
+	for _, name := range req.Names {
+		if strings.TrimSpace(name) == "" {
+			RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "The table name cannot be empty")
+			return
+		}
+	}
+	capacity := req.Capacity
+	if capacity == 0 {
+		capacity = 4
+	}
+
+	created, skipped, err := database.CreateTablesBulk(business.ID, req.Names, capacity)
+	if err != nil {
+		log.Printf("bulk table create failed for business %d: %v", business.ID, err)
+		RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not create tables")
+		return
+	}
+
+	if created == nil {
+		created = []database.Table{}
+	}
+	if skipped == nil {
+		skipped = []string{}
+	}
+
+	status := http.StatusOK
+	if len(created) > 0 {
+		status = http.StatusCreated
+		businessID := business.ID
+		runStampOnboardingAsync(func() {
+			if _, err := services.StampOnboardingCompletedIfReady(businessID); err != nil {
+				log.Printf("onboarding stamp after bulk table create failed for business %d: %v", businessID, err)
+			}
+		})
+		invalidateReservationAvailability(business.ID)
+	}
+	c.JSON(status, gin.H{"created": created, "skipped": skipped})
+}
+
 // UpdateTableDetails updates table information
 func UpdateTableDetails(c *gin.Context) {
 	tableID, err := strconv.ParseUint(c.Param("id"), 10, 32)
@@ -381,6 +473,7 @@ func UpdateTableDetails(c *gin.Context) {
 	}
 
 	// Update only the fields explicitly present in the request.
+	before := *table
 	oldName, wasActive, seatsChanged := table.Name, table.IsActive, false
 	if req.Name != nil {
 		name := strings.TrimSpace(*req.Name)
@@ -400,9 +493,12 @@ func UpdateTableDetails(c *gin.Context) {
 	if req.IsActive != nil {
 		table.IsActive = *req.IsActive
 	}
+	if wasActive && !table.IsActive && refuseTableInUse(c, table.ID) {
+		return
+	}
 	table.UpdatedAt = time.Now()
 
-	if err := database.UpdateTableAndLayout(table, table.Name != oldName, seatsChanged, table.IsActive && !wasActive); err != nil {
+	if err := database.UpdateTableAndLayout(&before, table, table.Name != oldName, seatsChanged, table.IsActive && !wasActive); err != nil {
 		RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not update table")
 		return
 	}
@@ -442,6 +538,10 @@ func DeleteTableSoft(c *gin.Context) {
 	// Use helper function to check ownership (supports both Web3 and OAuth)
 	if !checkTableBusinessOwnership(c, business) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Not authorized to delete this table"})
+		return
+	}
+
+	if table.IsActive && refuseTableInUse(c, table.ID) {
 		return
 	}
 

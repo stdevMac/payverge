@@ -3,7 +3,7 @@
 // celebration hand-off flag, and the "no orders yet" activation banner.
 
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 jest.mock("@/providers/HybridAuthProvider", () => ({
   useAuth: () => ({ isStaffUser: false }),
@@ -38,8 +38,10 @@ jest.mock("@/api/onboarding", () => ({
       required_done: true,
       all_done: false,
       has_first_paid_bill: false,
+      has_first_order: false,
     }),
   ),
+  markQRPreviewed: jest.fn(() => Promise.resolve()),
 }));
 
 jest.mock("@/api/business", () => {
@@ -77,7 +79,6 @@ jest.mock("@/api/business", () => {
       ),
       createTableWithQR: jest.fn(),
       updateTableDetails: jest.fn(),
-      deleteTable: jest.fn(),
       updateBusinessTable: jest.fn(),
       updateBusiness: jest.fn(),
     },
@@ -92,6 +93,8 @@ jest.mock("../tables/TableDetailModal", () => ({
   default: () => null,
 }));
 
+import { getSetupStatus, markQRPreviewed } from "@/api/onboarding";
+import { businessApi, getBusiness } from "@/api/business";
 import TableManager from "../TableManager";
 
 describe("TableManager — print-all + no-orders banner", () => {
@@ -103,8 +106,10 @@ describe("TableManager — print-all + no-orders banner", () => {
   it("renders the Print-all button and triggers the sheet", async () => {
     render(<TableManager businessId={1} />);
     const btn = await screen.findByRole("button", {
-      name: /tableManager\.printAll\.button/,
+      name: /noOrdersBanner\.printCta/,
     });
+    // One print button at a time: the header one waits for the first order.
+    expect(screen.queryByRole("button", { name: /printAll\.button/ })).toBeNull();
     fireEvent.click(btn);
     await waitFor(() => expect(mockPrintAll).toHaveBeenCalledTimes(1));
   });
@@ -137,11 +142,128 @@ describe("TableManager — print-all + no-orders banner", () => {
     await waitFor(() => expect(mockPrintAll).toHaveBeenCalled());
   });
 
+  it("makes printing the one solid button until the first order", async () => {
+    render(<TableManager businessId={1} />);
+    expect(
+      await screen.findByRole("button", { name: /noOrdersBanner\.printCta/ }),
+    ).toHaveClass("bg-brand");
+    expect(
+      screen.getByRole("button", { name: /tableManager\.createTable/ }),
+    ).not.toHaveClass("bg-brand");
+  });
+
   it("consumes the celebration one-shot flag and auto-opens the print sheet once", async () => {
     window.sessionStorage.setItem("payverge_print_qr_on_open_1", "1");
     render(<TableManager businessId={1} />);
     await screen.findByText("Main Room 1");
     await waitFor(() => expect(mockPrintAll).toHaveBeenCalledTimes(1));
     expect(window.sessionStorage.getItem("payverge_print_qr_on_open_1")).toBeNull();
+  });
+
+  it.each(["loads", "fails to load"])(
+    "auto-prints only once the venue's QR style %s",
+    async (outcome) => {
+      let settle!: () => void;
+      (getBusiness as jest.Mock).mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            settle = () =>
+              outcome === "loads"
+                ? resolve({ id: 1, default_currency: "USD", name: "Biz" })
+                : reject(new Error("down"));
+          }),
+      );
+      window.sessionStorage.setItem("payverge_print_qr_on_open_1", "1");
+      render(<TableManager businessId={1} />);
+      await screen.findByText("Main Room 1");
+      expect(mockPrintAll).not.toHaveBeenCalled();
+      await act(async () => settle());
+      await waitFor(() => expect(mockPrintAll).toHaveBeenCalledTimes(1));
+    },
+  );
+
+  it("records the printed sheet for the setup guide", async () => {
+    render(<TableManager businessId={1} />);
+    await screen.findByText("Main Room 1");
+    mockSheetArgs.mock.calls.at(-1)[0].onPrinted();
+    expect(markQRPreviewed).toHaveBeenCalledWith(1, 37);
+  });
+
+  it("warns before printing codes that phones cannot open", async () => {
+    const env = window as { __PAYVERGE_ENV__?: unknown };
+    env.__PAYVERGE_ENV__ = { PUBLIC_URL: "http://192.168.1.20:8080" };
+    try {
+      render(<TableManager businessId={1} />);
+      fireEvent.click(
+        await screen.findByRole("button", { name: /noOrdersBanner\.printCta/ }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText(/privateBody/)).toBeInTheDocument();
+      expect(mockPrintAll).not.toHaveBeenCalled();
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: /privateConfirm/ }),
+      );
+      await waitFor(() => expect(mockPrintAll).toHaveBeenCalledTimes(1));
+    } finally {
+      delete env.__PAYVERGE_ENV__;
+    }
+  });
+
+  const firstService = (fields: object) =>
+    (getSetupStatus as jest.Mock).mockResolvedValueOnce({
+      has_first_paid_bill: false,
+      ...fields,
+    });
+
+  it("asks for the payment once the first order is in", async () => {
+    firstService({ has_first_order: true });
+    render(<TableManager businessId={1} />);
+    expect(await screen.findByText(/firstOrderBanner\.title/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /firstOrderBanner\.cta/ }),
+    ).toHaveAttribute("href", "?tab=bills");
+    expect(screen.queryByText(/noOrdersBanner/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /printAll\.button/ }));
+    await waitFor(() => expect(mockPrintAll).toHaveBeenCalledTimes(1));
+  });
+
+  it("prints the cards in the venue's menu language", async () => {
+    (getBusiness as jest.Mock).mockResolvedValueOnce({
+      id: 1,
+      default_currency: "BRL",
+      name: "Biz",
+      default_language: "pt",
+    });
+    render(<TableManager businessId={1} />);
+    await screen.findByText("Main Room 1");
+    await waitFor(() =>
+      expect(mockSheetArgs.mock.calls.at(-1)![0].strings.scanCaption).toBe(
+        "Escaneie para ver o cardápio e pedir",
+      ),
+    );
+  });
+
+  it("shows no banner when the server does not know about orders", async () => {
+    firstService({});
+    render(<TableManager businessId={1} />);
+    await screen.findByText("Main Room 1");
+    await waitFor(() => expect(getSetupStatus).toHaveBeenCalled());
+    expect(screen.queryByText(/noOrdersBanner|firstOrderBanner/)).toBeNull();
+  });
+
+  it("reads the status again when a table gets a bill", async () => {
+    const { tables } = await businessApi.getTablesWithStatus(1);
+    render(<TableManager businessId={1} />);
+    await screen.findByText(/noOrdersBanner\.title/);
+    firstService({ has_first_order: true });
+    (businessApi.getTablesWithStatus as jest.Mock).mockResolvedValueOnce({
+      tables: [
+        { ...tables[0], status: "occupied", active_bills: [{ id: 5, total_amount: 9 }] },
+      ],
+    });
+    fireEvent.click(screen.getByRole("button", { name: /refreshAria/ }));
+    expect(
+      await screen.findByRole("link", { name: /firstOrderBanner\.cta/ }),
+    ).toHaveAttribute("href", "?tab=bills&billId=5");
   });
 });

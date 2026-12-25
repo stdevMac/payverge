@@ -657,7 +657,7 @@ func TestExportPaymentHistory_ReturnsPaymentCSV(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, "text/csv", w.Header().Get("Content-Type"))
 	assert.Contains(t, w.Header().Get("Content-Disposition"), "payment_history_custom.csv")
-	assert.Contains(t, w.Body.String(), "Date,Bill Number,Table,Amount,Tip Amount,Currency,Status,Payer Address,Transaction Hash")
+	assert.Contains(t, w.Body.String(), "Date,Bill Number,Table,Amount,Tip Amount,Currency,Status,Payer Address,Transaction Hash,Method,Bill On Screen")
 	assert.Contains(t, w.Body.String(), "EXPORT-001")
 	assert.NotContains(t, w.Body.String(), "Total Amount,Tip Amount,Status,Items")
 }

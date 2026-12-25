@@ -1,7 +1,8 @@
 import { axiosInstance } from "@/api/tools/instance";
 import { logError } from "@/utils/errorLogger";
-import { getApiErrorStatus } from "@/utils/apiError";
+import { isDefiniteRefusal } from "@/utils/apiError";
 import { sanitizeError } from "@/utils/errorMessages";
+import { noteOwnAction } from "@/lib/ownActions";
 import { randomUUID } from "@/lib/randomUUID";
 import {
   AlternativePaymentRequest,
@@ -89,18 +90,6 @@ function randomGuestAlternativePaymentKey(): string {
 // the same amount mints a fresh key and is credited.
 const operatorAlternativePaymentAttempts = new Map<string, string>();
 
-// True when the server answered and recorded nothing. Timeouts, 425 (still in
-// progress), 429 and 5xx leave the outcome open, so those keep the key.
-function isDefiniteRefusal(error: unknown): boolean {
-  const status = getApiErrorStatus(error);
-  return (
-    status !== undefined &&
-    status >= 400 &&
-    status < 500 &&
-    ![408, 425, 429].includes(status)
-  );
-}
-
 function operatorAlternativePaymentFingerprint(
   request: AlternativePaymentRequest,
 ): string {
@@ -113,6 +102,8 @@ function operatorAlternativePaymentFingerprint(
     request.paymentMethod,
     request.requestId ?? "",
     request.businessConfirmation,
+    ...(request.releaseHeldShares ? ["release-held-shares"] : []),
+    ...(request.splitShareId ? [`share-${request.splitShareId}`] : []),
   ]);
 }
 
@@ -229,6 +220,10 @@ export async function markAlternativePayment(
     operatorAlternativePaymentAttempts.set(attemptFingerprint, attemptKey);
     headers["Idempotency-Key"] = attemptKey;
   }
+  // The announcement of this payment repeats the key, so this device knows it
+  // is its own. It can arrive before the answer, or long after a slow one.
+  const clientKey = headers["Idempotency-Key"];
+  noteOwnAction("payment", clientKey);
   try {
     const response = await axiosInstance.post(
       `/inside/bills/${request.billId}/alternative-payment`,
@@ -248,10 +243,15 @@ export async function markAlternativePayment(
         ...(request.requestId
           ? { request_id: Number.parseInt(request.requestId, 10) }
           : {}),
+        ...(request.releaseHeldShares ? { release_held_shares: true } : {}),
+        ...(request.splitShareId
+          ? { split_share_id: request.splitShareId }
+          : {}),
       },
       { headers },
     );
 
+    noteOwnAction("payment", clientKey);
     // A received success closes this attempt; a lost/failed response keeps
     // the key so the next submit replays safely.
     if (attemptFingerprint) {

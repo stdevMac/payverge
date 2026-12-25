@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -30,6 +31,9 @@ type GuestCheckoutInput struct {
 	// CRMCustomerID is the signed-in rewards member placing the order, or 0.
 	// They are linked to the bill unless someone else at the table already is.
 	CRMCustomerID uint
+	// ExpectedTotalCents is the total the guest was shown, or nil when the
+	// client did not send one. A dearer order is refused, never billed unseen.
+	ExpectedTotalCents *int64
 }
 
 type GuestCheckoutResult struct {
@@ -37,6 +41,8 @@ type GuestCheckoutResult struct {
 	Order  database.Order
 	Quote  Quote
 	Replay bool
+	// TableName is the table's name read under the checkout lock.
+	TableName string
 }
 
 // OrderQuoteProjection is the authoritative, read-only pricing and
@@ -56,6 +62,14 @@ type ItemNotOrderableDetail struct {
 	MenuItemID string            `json:"menu_item_id"`
 	Reason     OrderabilityState `json:"reason"`
 }
+
+// OrderPriceChangedError means the order costs more than the total the guest was
+// shown. Nothing was created; Quote holds the prices to show instead.
+type OrderPriceChangedError struct {
+	Quote Quote
+}
+
+func (e *OrderPriceChangedError) Error() string { return "the order total is higher than shown" }
 
 const GuestCheckoutReplayConflictCode = "idempotency_conflict"
 
@@ -83,6 +97,16 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 	if s == nil || s.db == nil {
 		return GuestCheckoutResult{}, gorm.ErrInvalidDB
 	}
+	// Nothing is stored yet, so a phone that is gone already costs nothing.
+	if err := ctx.Err(); err != nil {
+		return GuestCheckoutResult{}, err
+	}
+	// From here on a phone that loses its connection must not stop the order half
+	// way. When the context ends during COMMIT the database may still keep the
+	// order while Commit reports an error, so the caller would tell the kitchen
+	// nothing, and the phone's second try is only a replay.
+	ctx, cancel := database.Detached(ctx, database.DetachedTxLimit)
+	defer cancel()
 	input.TableCode = strings.TrimSpace(input.TableCode)
 	input.ClientRequestID = strings.TrimSpace(input.ClientRequestID)
 	if input.TableCode == "" {
@@ -171,8 +195,8 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 		}
 		// Reject direct physical lines through the authoritative projection before
 		// the pricing parser's legacy availability guard can collapse the reason to
-		// item_unavailable. Bundle parents are checked after expansion below.
-		if blocked := blockedPromotionInputs(input.Items, categories, projection); len(blocked) > 0 {
+		// item_unavailable.
+		if blocked := blockedPromotionInputs(input.Items, categories, bundles, projection); len(blocked) > 0 {
 			return &ItemNotOrderableError{Items: blocked}
 		}
 
@@ -181,6 +205,9 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 			return err
 		}
 		if err := requirePricedOrderLines(priced); err != nil {
+			return err
+		}
+		if err := requireChosenOptions(categories, input.Items, priced.Lines); err != nil {
 			return err
 		}
 		// Validate the resolved lines, not just the request lines. Bundle parents
@@ -196,6 +223,9 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 		}
 		quote := quoteFromPromotionResult(priced)
 		applySettlementRates(&quote, business.TaxRate, business.ServiceFeeRate, 0, business.DefaultCurrency)
+		if input.ExpectedTotalCents != nil && quote.FinalTotalCents > *input.ExpectedTotalCents {
+			return &OrderPriceChangedError{Quote: quote}
+		}
 		quoteSnapshot, err := marshalOrderQuoteSnapshot(quote)
 		if err != nil {
 			return err
@@ -273,7 +303,7 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 			}
 		}
 
-		result = GuestCheckoutResult{Bill: bill, Order: order, Quote: quote}
+		result = GuestCheckoutResult{Bill: bill, Order: order, Quote: quote, TableName: table.Name}
 		return nil
 	})
 	if err != nil {
@@ -376,7 +406,69 @@ func unknownGuestCatalogItem(inputs []PromotionInputLine, categories []database.
 	return ""
 }
 
-func blockedPromotionInputs(inputs []PromotionInputLine, categories []database.MenuCategory, projection map[string]Orderability) []ItemNotOrderableDetail {
+// MissingChoicePrefix starts the kitchen note on a bundle dish that was ordered
+// without a required option. The kitchen screen and the ticket translate it.
+const MissingChoicePrefix = "Not chosen: "
+
+// requireChosenOptions refuses a dish whose required options were not chosen.
+// Only guests are checked: staff may enter what was agreed at the table.
+//
+// A page opened before guests could choose inside a bundle sends no
+// BundleChoices and has no way to add them, so its order is taken and the
+// kitchen line says what is missing.
+func requireChosenOptions(categories []database.MenuCategory, inputs []PromotionInputLine, lines []database.OrderItem) error {
+	canChooseInBundle := slices.ContainsFunc(inputs, func(input PromotionInputLine) bool {
+		return input.BundleChoices != nil
+	})
+	required := make(map[string][]database.MenuItemOption)
+	for _, category := range categories {
+		for _, item := range category.Items {
+			for _, option := range item.Options {
+				if option.IsRequired {
+					required[item.ID] = append(required[item.ID], option)
+				}
+			}
+		}
+	}
+	if len(required) == 0 {
+		return nil
+	}
+	bundleName := ""
+	for i, line := range lines {
+		itemType := normalizeItemType(line.ItemType)
+		if itemType == OrderItemTypeBundle {
+			bundleName = line.MenuItemName // its dishes follow it
+		}
+		if itemType != OrderItemTypeMenuItem && itemType != OrderItemTypeBundleItem {
+			continue
+		}
+		var missing []string
+		for _, option := range required[line.MenuItemID] {
+			chosen := slices.ContainsFunc(line.Options, func(candidate database.MenuItemOption) bool {
+				return candidate.ID == option.ID && candidate.Name == option.Name
+			})
+			if chosen {
+				continue
+			}
+			if itemType == OrderItemTypeMenuItem || canChooseInBundle {
+				// The guest removes a line of the cart, which is the bundle.
+				name := line.MenuItemName
+				if itemType == OrderItemTypeBundleItem && bundleName != "" {
+					name = bundleName
+				}
+				return NewOrderValidationError(OrderErrCodeOptionRequired,
+					"'%s' must be chosen for '%s'", option.Name, name)
+			}
+			missing = append(missing, option.Name)
+		}
+		if len(missing) > 0 {
+			lines[i].SpecialRequests = MissingChoicePrefix + strings.Join(missing, ", ")
+		}
+	}
+	return nil
+}
+
+func blockedPromotionInputs(inputs []PromotionInputLine, categories []database.MenuCategory, bundles []database.Bundle, projection map[string]Orderability) []ItemNotOrderableDetail {
 	itemIDByName := make(map[string]string)
 	for _, category := range categories {
 		for _, item := range category.Items {
@@ -386,7 +478,11 @@ func blockedPromotionInputs(inputs []PromotionInputLine, categories []database.M
 	lines := make([]database.OrderItem, 0, len(inputs))
 	for _, input := range inputs {
 		itemType := normalizeItemType(input.ItemType)
-		if itemType == OrderItemTypeDiscount || itemType == OrderItemTypeBundle {
+		if itemType == OrderItemTypeBundle || input.BundleID != nil {
+			lines = append(lines, bundleDishLines(input, bundles, itemIDByName, projection)...)
+			continue
+		}
+		if itemType == OrderItemTypeDiscount {
 			continue
 		}
 		itemID := strings.TrimSpace(input.MenuItemID)
@@ -403,6 +499,31 @@ func blockedPromotionInputs(inputs []PromotionInputLine, categories []database.M
 		lines = append(lines, database.OrderItem{MenuItemID: itemID, ItemType: itemType})
 	}
 	return blockedOrderItems(lines, projection)
+}
+
+// bundleDishLines lists the dishes of a requested bundle that are still on the
+// menu. Pricing reports an unknown bundle or dish itself.
+func bundleDishLines(input PromotionInputLine, bundles []database.Bundle, itemIDByName map[string]string, projection map[string]Orderability) []database.OrderItem {
+	var lines []database.OrderItem
+	for _, bundle := range bundles {
+		if input.BundleID == nil || bundle.ID != *input.BundleID {
+			continue
+		}
+		refs, err := normalizeBundleRefs(bundle.Items)
+		if err != nil {
+			return nil
+		}
+		for _, ref := range refs {
+			itemID := strings.TrimSpace(ref.MenuItemID)
+			if _, ok := projection[itemID]; !ok {
+				itemID = itemIDByName[strings.ToLower(strings.TrimSpace(ref.Name))]
+			}
+			if itemID != "" {
+				lines = append(lines, database.OrderItem{MenuItemID: itemID, ItemType: OrderItemTypeBundleItem})
+			}
+		}
+	}
+	return lines
 }
 
 func loadGuestCheckoutReplayTx(tx *gorm.DB, table *database.Table, clientRequestID string) (GuestCheckoutResult, error) {
@@ -438,7 +559,7 @@ func loadGuestCheckoutReplayTx(tx *gorm.DB, table *database.Table, clientRequest
 		applySettlementRates(&quote, taxRate, serviceFeeRate, 0, currency)
 	}
 	return GuestCheckoutResult{
-		Bill: bill, Order: *order, Quote: quote, Replay: true,
+		Bill: bill, Order: *order, Quote: quote, Replay: true, TableName: table.Name,
 	}, nil
 }
 
@@ -638,9 +759,16 @@ func (s *GuestCheckoutService) quoteForBusiness(ctx context.Context, business *d
 		if err != nil {
 			return err
 		}
-		if orderContext == OrderabilityContextGuest {
-			if unknown := unknownGuestCatalogItem(items, categories, projection); unknown != "" {
-				return NewOrderValidationError(OrderErrCodeItemNotFound, "menu item '%s' not found", unknown)
+		unknown := unknownGuestCatalogItem(items, categories, projection)
+		if unknown != "" && orderContext == OrderabilityContextGuest {
+			return NewOrderValidationError(OrderErrCodeItemNotFound, "menu item '%s' not found", unknown)
+		}
+		// Before pricing, which reports a switched-off dish without its id: the
+		// cart has to say which line to remove, exactly as checkout does. For
+		// staff, pricing still names a dish that is not on the menu.
+		if unknown == "" {
+			if blocked := blockedPromotionInputs(items, categories, bundles, projection); len(blocked) > 0 {
+				return &ItemNotOrderableError{Items: blocked}
 			}
 		}
 		priced, err := ApplyPromotionsToOrderInCurrency(categories, bundles, offers, items, business.DefaultCurrency)
@@ -650,8 +778,10 @@ func (s *GuestCheckoutService) quoteForBusiness(ctx context.Context, business *d
 		if err := requirePricedOrderLines(priced); err != nil {
 			return err
 		}
-		if blocked := blockedPromotionInputs(items, categories, projection); len(blocked) > 0 {
-			return &ItemNotOrderableError{Items: blocked}
+		if orderContext == OrderabilityContextGuest {
+			if err := requireChosenOptions(categories, items, priced.Lines); err != nil {
+				return err
+			}
 		}
 		blocked := blockedOrderItems(priced.Lines, projection)
 		if len(blocked) == 0 {

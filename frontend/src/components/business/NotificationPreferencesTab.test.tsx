@@ -465,6 +465,21 @@ describe("operational alert type rows", () => {
   });
 });
 
+describe("ready food notice", () => {
+  it("has a switch, but no alarm sound or repeat", async () => {
+    render(<NotificationPreferencesTab businessId={42} />);
+    const label =
+      "businessSettings.notifications.operationalTypes.order_ready_to_serve";
+    expect(await screen.findByText(label)).toBeInTheDocument();
+    const names = [...document.querySelectorAll("[aria-label]")]
+      .map((element) => element.getAttribute("aria-label") ?? "")
+      .filter((name) => name.includes(label));
+    expect(names).toEqual([
+      `${label} businessSettings.notifications.operationalEventEnabled`,
+    ]);
+  });
+});
+
 describe("chat sound prefs (per-device)", () => {
   it("renders announcement sound on and message sound off by default", async () => {
     render(<NotificationPreferencesTab businessId={42} />);

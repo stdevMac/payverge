@@ -1,11 +1,13 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/middleware"
 	"github.com/stdevmac/payverge/backend/internal/server"
 
 	"github.com/gin-gonic/gin"
@@ -32,6 +34,9 @@ type guestOrderView struct {
 	UpdatedAt    time.Time            `json:"updated_at"`
 	ApprovedAt   *time.Time           `json:"approved_at"`
 	CancelledAt  *time.Time           `json:"cancelled_at"`
+	// CancelledByGuest is true when somebody at the table took the order back,
+	// false when the restaurant rejected it.
+	CancelledByGuest bool `json:"cancelled_by_guest"`
 }
 
 // guestOrdersResponse is the projection-safe version of OrdersResponse.
@@ -55,6 +60,8 @@ func newGuestOrderView(o database.Order) guestOrderView {
 		UpdatedAt:    o.UpdatedAt,
 		ApprovedAt:   o.ApprovedAt,
 		CancelledAt:  o.CancelledAt,
+
+		CancelledByGuest: o.CancelledBy == database.GuestCancelActor,
 	}
 }
 
@@ -68,7 +75,13 @@ func GetGuestOrdersByBillNumber(c *gin.Context) {
 	}
 
 	billID, err := database.GetGuestBillIDByToken(token)
+	if err != nil && !errors.Is(err, database.ErrGuestBillNotFound) {
+		// A server fault says nothing about the token.
+		server.RespondWithError(c, http.StatusInternalServerError, "", "Failed to retrieve orders")
+		return
+	}
 	if err != nil {
+		middleware.MarkUnknownGuestCode(c)
 		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeBusinessNotFound, "Bill not found")
 		return
 	}

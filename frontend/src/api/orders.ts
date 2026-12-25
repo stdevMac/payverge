@@ -1,3 +1,4 @@
+import { getPublicConfig } from "@/config/publicConfig";
 import { axiosInstance } from "./tools/instance";
 import { validateOrder, validateOrdersResponse } from "./schemas/orders";
 import { fetchAllPages } from "./pagination";
@@ -8,6 +9,7 @@ import type {
 } from "./pagination";
 import { asDollars, wholeCents, type Dollars } from "@/types/money";
 import type { Bill } from "./bills";
+import type { BundleChoicePayload } from "@/lib/bundleChoices";
 import type { Business } from "./business";
 
 // Order money fields are in DOLLARS (MenuItem/Bundle/Offer store float64
@@ -63,11 +65,17 @@ export interface Order {
   created_by?: string | null;
   approved_by?: string | null;
   cancelled_by?: string | null;
+  /** Name of the person in `cancelled_by`; the orders list fills it in. */
+  cancelled_by_name?: string;
   notes?: string | null;
   /** Line array on the wire (#771). Legacy quoted JSON strings still parse. */
   items: string | OrderItem[];
   currency: string;
   cancel_reason?: string | null;
+  /** Answer to a cancellation only: what has to go back to the guests. */
+  refund_due?: Dollars;
+  /** Guest reads only: somebody at the table took the order back. */
+  cancelled_by_guest?: boolean;
   created_at: string;
   updated_at: string;
   approved_at?: string | null;
@@ -111,6 +119,7 @@ export interface CreateOrderRequest {
     bundle_id?: number;
     parent_bundle_id?: number;
     source_offer_id?: number;
+    bundle_choices?: BundleChoicePayload[];
     options?: MenuItemOption[]; // Add-ons/modifiers
     special_requests?: string;
   }[];
@@ -691,11 +700,12 @@ export async function cancelOrder(
   businessId: number | string,
   orderId: number,
   reason: string,
-): Promise<void> {
-  await axiosInstance.patch(
+): Promise<{ refund_due?: Dollars }> {
+  const response = await axiosInstance.patch(
     `/inside/businesses/${businessId}/orders/${orderId}/cancel`,
     { reason },
   );
+  return response.data ?? {};
 }
 
 // Update order status (for staff approval/kitchen updates)
@@ -708,13 +718,31 @@ export const updateOrderStatus = async (
     `/inside/businesses/${businessId}/orders/${orderId}/status`,
     statusData,
   );
-  return response.data.order;
+  const { order, refund_due } = response.data;
+  return refund_due ? { ...order, refund_due } : order;
+};
+
+/** Marks an order as served while the page is being closed or reloaded. */
+export const serveOrderOnExit = (businessId: number, orderId: number): void => {
+  // Not axios: the browser cancels its requests together with the page.
+  void fetch(
+    `${getPublicConfig().apiUrl}/inside/businesses/${businessId}/orders/${orderId}/status`,
+    {
+      method: "PUT",
+      credentials: "include",
+      keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "delivered" }),
+    },
+  ).catch(() => {});
 };
 
 // Guest order creation (public endpoint)
 export const createGuestOrder = async (
   tableCode: string,
-  orderData: OrderDraft,
+  // expected_total: the quoted total the guest agreed to. If the order costs
+  // more by now, the server creates nothing and answers 409 price_changed.
+  orderData: OrderDraft & { expected_total?: Dollars },
   options?: {
     idempotencyKey?: string;
   },
@@ -728,6 +756,9 @@ export const createGuestOrder = async (
             "X-Request-Id": options.idempotencyKey,
           }
         : undefined,
+      // The page says what happened to the order. The general "no connection,
+      // try again" next to it would contradict "ask the staff first".
+      _skipErrorToast: true,
     },
   );
   return {

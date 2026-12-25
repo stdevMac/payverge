@@ -28,6 +28,7 @@ func TestOperatorMutationRoutesDeclareOperationalGate(t *testing.T) {
 		"PUT /api/v1/inside/businesses/:id/alerts/settings",
 		"POST /api/v1/inside/businesses/:id/toggle-kitchen-orders",
 		"POST /api/v1/inside/businesses/:id/tables/qr-branding",
+		"POST /api/v1/inside/businesses/:id/tables/bulk",
 	}
 
 	for _, key := range gated {

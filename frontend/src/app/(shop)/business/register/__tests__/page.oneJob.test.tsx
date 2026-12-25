@@ -2,8 +2,8 @@
 /**
  * Task 21 / findings 26, 27, 63 — the register page has one job.
  *
- * Step 1 must present a single primary CTA and no Back control. There is
- * no plan step: the funnel opens on the venue basics.
+ * It is one form with a single primary CTA: no steps, no Back control and no
+ * plan step.
  */
 import React from "react";
 import { render, screen, act } from "@testing-library/react";
@@ -72,7 +72,7 @@ beforeEach(() => {
   }
 });
 
-describe("business/register — one job (step 1)", () => {
+describe("business/register — one job", () => {
   it("renders exactly one primary CTA on step 1", async () => {
     mockSearchParamsValue = new URLSearchParams("step=business");
     await act(async () => {
@@ -81,7 +81,7 @@ describe("business/register — one job (step 1)", () => {
 
     const primaries = screen.getAllByTestId("register-primary-cta");
     expect(primaries).toHaveLength(1);
-    expect(primaries[0]).toHaveTextContent(/businessRegister\.navigation\.next/i);
+    expect(primaries[0]).toHaveTextContent(/businessRegister\.navigation\.createAccount/i);
   });
 
   it("does not render a Back control on step 1 of the funnel", async () => {
@@ -97,19 +97,16 @@ describe("business/register — one job (step 1)", () => {
     ).toBeNull();
   });
 
-  it("says the venue page goes live on the step that creates the business", async () => {
-    mockSearchParamsValue = new URLSearchParams("step=business");
-    const { unmount } = render(<BusinessRegisterPage />);
-    await act(async () => {});
-    expect(screen.queryByTestId("register-publish-notice")).toBeNull();
-    unmount();
-
-    mockSearchParamsValue = new URLSearchParams("step=auth");
+  it("says the venue page goes live before the button that creates it", async () => {
     render(<BusinessRegisterPage />);
     await act(async () => {});
-    expect(screen.getByTestId("register-publish-notice")).toHaveTextContent(
-      "businessRegister.publishNotice",
-    );
+    const notice = screen.getByTestId("register-publish-notice");
+    expect(notice).toHaveTextContent("businessRegister.publishNotice");
+    expect(
+      notice.compareDocumentPosition(
+        screen.getByTestId("register-primary-cta"),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("opens on the business step for a bare URL and ignores stale ?plan=", async () => {

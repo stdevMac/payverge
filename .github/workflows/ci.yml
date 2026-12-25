@@ -269,7 +269,7 @@ jobs:
         shard: [1, 2]
     services:
       postgres:
-        image: postgres:18@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336 # postgres:18
+        image: postgres:18@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579 # postgres:18
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -319,7 +319,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:18@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336 # postgres:18
+        image: postgres:18@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579 # postgres:18
         env:
           POSTGRES_USER: payverge
           # Throwaway service database; a per-run value keeps the literal out of

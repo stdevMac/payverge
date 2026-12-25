@@ -84,5 +84,7 @@
   "cash_session_required": "現金を受け取る前にレジを開いてから、もう一度お試しください。",
   "payment_request_expired": "この支払いリクエストは期限切れのため、確定できません。",
   "image_dimensions_too_large": "この画像はピクセル数が多すぎます。1辺{max_side}ピクセル以内、{max_megapixels}メガピクセル以内の画像を使用してください。",
-  "STAFF_ROLE_EXCEEDS_ACCESS": "この役割には、あなたが持っていない権限が含まれています。オーナーに依頼してください。"
+  "STAFF_ROLE_EXCEEDS_ACCESS": "この役割には、あなたが持っていない権限が含まれています。オーナーに依頼してください。",
+  "manager_required": "削除は店長に依頼してください",
+  "order_bill_not_open": "この伝票はすでに支払い済みか、締められています。この注文を取り消し、新しい伝票に入力してください。"
 }

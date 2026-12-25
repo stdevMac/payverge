@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -603,10 +604,10 @@ func HandleAIWaiter(c *gin.Context) {
 		claimActive := conv.ClaimedAt != nil &&
 			conv.ClaimedAt.After(time.Now().Add(-aiClaimIdleTTL))
 		if !claimActive {
-			// Detach from the request context: a guest disconnect mid-request
-			// is exactly the case where the operator still needs the signal.
+			// A guest disconnect mid-request is exactly the case where the
+			// operator still needs the signal; the alert service detaches itself.
 			if err := operational_alerts.NewService(database.GetDB()).
-				CreateAITakeoverAlert(context.WithoutCancel(c.Request.Context()), conv.BusinessID, int64(conv.ID)); err != nil {
+				CreateAITakeoverAlert(c.Request.Context(), conv.BusinessID, int64(conv.ID)); err != nil {
 				log.Printf("WARNING: failed to create AI takeover alert for conversation %d: %v", conv.ID, err)
 			}
 		}
@@ -735,7 +736,7 @@ func HandleAIWaiter(c *gin.Context) {
 	if req.Mode == "ordering" && scopeTable != nil {
 		if bill, items, berr := database.GetOpenBillSummaryAndItemsByTableID(scopeTable.ID); berr == nil {
 			currency := resolveBusinessCurrency(business)
-			serverBillContext = buildServerBillContext(bill, items, currency)
+			serverBillContext = buildServerBillContext(bill, items, currency, requestedLanguage)
 			if bill != nil {
 				billMoney = waiterBillMoney{TotalCents: bill.TotalAmount, Currency: currency}
 			}
@@ -790,7 +791,7 @@ func HandleAIWaiter(c *gin.Context) {
 	}
 
 	orderingBrowseOnly := req.Mode == "ordering" && !menuSnapshot.OrderingOpen
-	visitFacts := waiterVisitFactsFromContext(business, resvSettings, serverBillContext)
+	visitFacts := waiterVisitFactsFromContext(business, resvSettings, serverBillContext, requestedLanguage)
 	if lastUserMsg != "" && !needsModel {
 		finalized := finalizeWaiterForHandler(WaiterFinalizeInput{
 			ResponseID:         responseID,
@@ -1217,30 +1218,6 @@ func resolveBusinessCurrency(business *database.Business) string {
 	return database.BusinessBillingCurrency(business)
 }
 
-// aiWaiterCurrencySymbol maps an ISO 4217 code to a display glyph, falling back
-// to the uppercased code plus a space (e.g. "AED 50.00") so the assistant's
-// bill context reads in the business's own currency instead of a hardcoded "$".
-func aiWaiterCurrencySymbol(code string) string {
-	switch strings.ToUpper(strings.TrimSpace(code)) {
-	case "USD":
-		return "$"
-	case "EUR":
-		return "€"
-	case "GBP":
-		return "£"
-	case "JPY", "CNY":
-		return "¥"
-	case "CAD":
-		return "C$"
-	case "AUD":
-		return "A$"
-	case "":
-		return "$"
-	default:
-		return strings.ToUpper(strings.TrimSpace(code)) + " "
-	}
-}
-
 func waiterNeedsModel(locale, userMessage string, snapshot WaiterMenuSnapshot) bool {
 	if services.WaiterJokePrompt(locale, userMessage) {
 		return true
@@ -1261,7 +1238,7 @@ func waiterNeedsModel(locale, userMessage string, snapshot WaiterMenuSnapshot) b
 	return !waiterDiscoveryOrderTurn(locale, userMessage, intent, matched)
 }
 
-func waiterVisitFactsFromContext(business *database.Business, resv *database.ReservationSettings, billSummary string) services.WaiterVisitFacts {
+func waiterVisitFactsFromContext(business *database.Business, resv *database.ReservationSettings, billSummary, locale string) services.WaiterVisitFacts {
 	facts := services.WaiterVisitFacts{
 		HasOpenBill: strings.TrimSpace(billSummary) != "",
 		BillSummary: strings.TrimSpace(billSummary),
@@ -1296,10 +1273,10 @@ func waiterVisitFactsFromContext(business *database.Business, resv *database.Res
 			if delSettings.InHouseDeliveryEnabled {
 				// Cents, formatted once here in the venue's own currency, the
 				// way BillSummary already is.
-				symbol := aiWaiterCurrencySymbol(resolveBusinessCurrency(business))
-				facts.DeliveryFeeLabel = fmt.Sprintf("%s%.2f", symbol, float64(fees.Low)/100.0)
+				currency := resolveBusinessCurrency(business)
+				facts.DeliveryFeeLabel = waiterMoneyLabel(fees.Low, currency, locale)
 				if fees.High > fees.Low {
-					facts.DeliveryFeeLabel += fmt.Sprintf(" – %s%.2f", symbol, float64(fees.High)/100.0)
+					facts.DeliveryFeeLabel += " – " + waiterMoneyLabel(fees.High, currency, locale)
 				}
 			}
 		}
@@ -1330,18 +1307,17 @@ func waiterDeliverySettings(deliveryService *services.DeliveryService, business 
 	return settings, fees, nil
 }
 
-func buildServerBillContext(bill *database.Bill, items []database.BillItem, currency string) string {
+func buildServerBillContext(bill *database.Bill, items []database.BillItem, currency, locale string) string {
 	if bill == nil || len(items) == 0 {
 		return ""
 	}
-	sym := aiWaiterCurrencySymbol(currency)
 	var b strings.Builder
 	for _, it := range items {
-		// BillItem.Subtotal is a float64 already in dollars (no cents conversion).
-		fmt.Fprintf(&b, "- %dx %s (%s%.2f)\n", it.Quantity, it.Name, sym, it.Subtotal)
+		// BillItem.Subtotal is a float64 already in dollars.
+		subtotal := int64(math.Round(it.Subtotal * 100))
+		fmt.Fprintf(&b, "- %dx %s (%s)\n", it.Quantity, it.Name, waiterMoneyLabel(subtotal, currency, locale))
 	}
-	// Bill.TotalAmount is int64 cents; divide to dollars.
-	fmt.Fprintf(&b, "Total: %s%.2f", sym, float64(bill.TotalAmount)/100.0)
+	fmt.Fprintf(&b, "Total: %s", waiterMoneyLabel(bill.TotalAmount, currency, locale))
 	return b.String()
 }
 

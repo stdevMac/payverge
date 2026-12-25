@@ -330,6 +330,17 @@ describe("useSSEEvents", () => {
     jest.useRealTimers();
   });
 
+  it("opens the sign-in when the role was changed or access removed", () => {
+    const expired = jest.fn();
+    window.addEventListener("auth:session-expired", expired);
+    render(<Harness onEvent={jest.fn()} />);
+    act(() => {
+      latest().emit("error", { code: "session_revoked", message: "" });
+    });
+    window.removeEventListener("auth:session-expired", expired);
+    expect(expired).toHaveBeenCalledTimes(1);
+  });
+
   it("preserves access_denied as the blocked reason, not business_suspended", () => {
     render(<StateHarness onEvent={jest.fn()} />);
     act(() => {
@@ -365,6 +376,27 @@ describe("useSSEEvents", () => {
     expect(resumeUrl).toContain("last_event_id=7");
     expect(resumeUrl).toBe(`${firstUrl}?last_event_id=7`);
 
+    jest.useRealTimers();
+  });
+
+  // A server restart: every dashboard reconnects at once, and each one should
+  // load its data again once, not twice.
+  it("reloads once when a reconnect gets sync.reset and then connected", () => {
+    jest.useFakeTimers();
+    const onReconnect = jest.fn();
+    render(<Harness onEvent={jest.fn()} onReconnect={onReconnect} />);
+    act(() => {
+      MockEventSource.instances[0].emit("connected", { business_id: 42 });
+      MockEventSource.instances[0].onerror?.({ data: "" } as MessageEvent);
+      jest.runOnlyPendingTimers();
+    });
+    const next =
+      MockEventSource.instances[MockEventSource.instances.length - 1];
+    act(() => {
+      next.emit("sync.reset", { epoch: "def", reason: "resume_unavailable" });
+      next.emit("connected", { business_id: 42 });
+    });
+    expect(onReconnect).toHaveBeenCalledTimes(1);
     jest.useRealTimers();
   });
 
@@ -523,5 +555,29 @@ describe("useSSEEvents", () => {
       window.dispatchEvent(new Event("focus"));
     });
     expect(MockEventSource.instances).toHaveLength(1);
+  });
+
+  it("replaces a stream that went quiet while the device slept", () => {
+    const now = jest.spyOn(Date, "now").mockReturnValue(1_000_000);
+    const onReconnect = jest.fn();
+    render(<Harness onEvent={jest.fn()} onReconnect={onReconnect} />);
+    const asleep = latest();
+    act(() => asleep.emit("connected", { business_id: 42 }));
+
+    // Pings kept coming: nothing to do.
+    now.mockReturnValue(1_040_000);
+    act(() => asleep.emit("ping", {}));
+    now.mockReturnValue(1_080_000);
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(MockEventSource.instances).toHaveLength(1);
+
+    // The lid was shut. No error came, and the stream still looks open.
+    now.mockReturnValue(1_700_000);
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(asleep.closed).toBe(true);
+    expect(MockEventSource.instances).toHaveLength(2);
+    act(() => latest().emit("connected", { business_id: 42 }));
+    expect(onReconnect).toHaveBeenCalledTimes(1);
+    now.mockRestore();
   });
 });

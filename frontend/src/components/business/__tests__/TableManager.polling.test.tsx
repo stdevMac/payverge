@@ -79,6 +79,13 @@ jest.mock("@/api/business", () => {
   };
 });
 
+let mockEvent: (event: { type: string }) => void = () => undefined;
+jest.mock("@/hooks/useSSEEvents", () => ({
+  useSSEEvents: ({ onEvent }: { onEvent: typeof mockEvent }) => {
+    mockEvent = onEvent;
+  },
+}));
+
 jest.mock("../tables/TableDetailModal", () => ({
   __esModule: true,
   default: () => null,
@@ -144,5 +151,55 @@ describe("TableManager status poll visibility", () => {
         (businessApi.getTablesWithStatus as jest.Mock).mock.calls.length,
       ).toBeGreaterThan(initial),
     );
+  });
+
+  it("loads the floor once, soon after a burst of orders", async () => {
+    render(<TableManager businessId={1} />);
+    await screen.findByText("Main Room 1");
+    const calls = () =>
+      (businessApi.getTablesWithStatus as jest.Mock).mock.calls.length;
+    const initial = calls();
+
+    await act(async () => {
+      for (let i = 0; i < 5; i++) mockEvent({ type: "order.created" });
+      await jest.advanceTimersByTimeAsync(1_500);
+    });
+    expect(calls()).toBe(initial + 1);
+  });
+
+  it("shows a bill that moved to another table, but not in a hidden tab", async () => {
+    render(<TableManager businessId={1} />);
+    await screen.findByText("Main Room 1");
+    const calls = () =>
+      (businessApi.getTablesWithStatus as jest.Mock).mock.calls.length;
+    const initial = calls();
+    const moveBill = () =>
+      act(async () => {
+        mockEvent({ type: "bill.updated" });
+        await jest.advanceTimersByTimeAsync(1_500);
+      });
+
+    await moveBill();
+    expect(calls()).toBe(initial + 1);
+    setDocumentHidden(true);
+    await moveBill();
+    expect(calls()).toBe(initial + 1);
+  });
+
+  it("still follows live events after another venue is opened", async () => {
+    const { rerender } = render(<TableManager businessId={1} />);
+    await screen.findByText("Main Room 1");
+    act(() => mockEvent({ type: "order.created" }));
+    rerender(<TableManager businessId={2} />);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(100);
+    });
+    const load = businessApi.getTablesWithStatus as jest.Mock;
+    const before = load.mock.calls.length;
+    await act(async () => {
+      mockEvent({ type: "order.created" });
+      await jest.advanceTimersByTimeAsync(1_500);
+    });
+    expect(load.mock.calls.length).toBe(before + 1);
   });
 });

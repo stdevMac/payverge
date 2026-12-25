@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 
+import { requestHelpHref } from "@/lib/requestHelp";
 import React from "react";
 import {
   act,
@@ -921,6 +922,15 @@ describe("OpsAssistantWidget", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
+  });
+
+  it("sends a stuck operator to the same help as the sidebar, not to the project's issues", async () => {
+    mockAskOpsAssistant.mockRejectedValueOnce(new Error("ask_failed"));
+    renderWidget();
+    openAndSend("How do I add a menu item?");
+    const link = await screen.findByRole("link", { name: "contactCta" });
+    expect(link).toHaveAttribute("href", requestHelpHref());
+    expect(link.getAttribute("href")).not.toMatch(/\/issues$/);
   });
 
   it("offers a retry that resends the last message after a failure", async () => {

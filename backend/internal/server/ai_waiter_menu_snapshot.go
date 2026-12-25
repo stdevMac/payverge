@@ -627,7 +627,11 @@ func (snapshot WaiterMenuSnapshot) entityHasDietaryTags(key WaiterMenuEntityKey,
 	}
 	present := snapshot.dietaryTagsByKey[key]
 	for _, tag := range required {
-		if _, ok := present[tag]; !ok {
+		if _, ok := present[tag]; ok {
+			continue
+		}
+		// Every vegan dish is vegetarian.
+		if _, vegan := present["vegan"]; tag != "vegetarian" || !vegan {
 			return false
 		}
 	}

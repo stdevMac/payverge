@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
 	"time"
@@ -91,6 +92,25 @@ func TestResetPassword_RecordsSecurityResetReason(t *testing.T) {
 	require.NoError(t, db.First(&persisted, sess.ID).Error)
 	assert.True(t, persisted.Revoked)
 	assert.Equal(t, string(session.RevocationReasonSecurityReset), persisted.RevocationReason)
+}
+
+// The page can only offer a new link when it knows that the link, and not the
+// password, is what failed. The token here was already used once.
+func TestResetPassword_SaysThatTheLinkIsSpent(t *testing.T) {
+	h, _ := newAuthEnvelopeHandler(t)
+
+	w, c := postJSON(t, map[string]string{
+		"token":        "used-reset-token",
+		"new_password": "newpassword123",
+	})
+	h.ResetPassword(c)
+
+	assert.GreaterOrEqual(t, w.Code, http.StatusBadRequest)
+	var body struct {
+		Params map[string]any `json:"params"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	assert.Equal(t, "reset_token_invalid", body.Params["reason"])
 }
 
 func TestResetPassword_RevokesOnlyUserProviderClass(t *testing.T) {

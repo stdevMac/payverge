@@ -73,6 +73,7 @@ interface AuthMethod {
   created_at: string;
   wallet_address?: string;
   email_verified?: boolean;
+  has_password?: boolean;
 }
 
 export interface OAuthURLResponse {
@@ -166,7 +167,9 @@ async function unlinkWallet(): Promise<{ success: boolean; message: string }> {
  * Get all authentication methods for the current user
  */
 async function getAuthMethods(): Promise<{ methods: AuthMethod[] }> {
-  const response = await axiosInstance.get("/auth/methods");
+  const response = await axiosInstance.get("/auth/methods", {
+    _skipErrorToast: true,
+  });
   return response.data;
 }
 
@@ -192,6 +195,22 @@ export async function resetPassword(token: string, newPassword: string): Promise
 }
 
 /**
+ * Change the password of the signed-in account. Every other session ends; this
+ * one stays.
+ */
+async function changePassword(
+  currentPassword: string,
+  newPassword: string,
+): Promise<void> {
+  await axiosInstance.post(
+    "/auth/password/change",
+    { current_password: currentPassword, new_password: newPassword },
+    // The form shows the failure itself.
+    { _skipErrorToast: true },
+  );
+}
+
+/**
  * Verify email with token. `already_verified` marks the idempotent re-click of
  * a consumed link (still a success).
  */
@@ -210,6 +229,23 @@ async function resendVerification(email: string): Promise<{ message: string }> {
   return response.data;
 }
 
+/**
+ * Have the confirmation link of a still unverified account sent to another
+ * address. The answer is the same whether or not that address has an account.
+ */
+async function correctEmail(
+  email: string,
+  password: string,
+  newEmail: string,
+): Promise<void> {
+  await axiosInstance.post(
+    "/auth/email/correct",
+    { email, password, new_email: newEmail },
+    // A 401 here is a wrong password, not an ended session.
+    { _skipErrorToast: true, _skipAuthRefresh: true },
+  );
+}
+
 // Auth API object for easier imports
 export const authAPI = {
   register,
@@ -223,6 +259,8 @@ export const authAPI = {
   getAuthMethods,
   requestPasswordReset,
   resetPassword,
+  changePassword,
   verifyEmail,
   resendVerification,
+  correctEmail,
 };

@@ -14,12 +14,16 @@ import {
   type CookieBannerCopy,
 } from "@/i18n/cookieConsentCopy";
 import { usePathname } from "next/navigation";
-import { isGuestChromePath } from "@/utils/guestChromePath";
+import { isAccountPath, isGuestChromePath } from "@/utils/guestChromePath";
 import { useCookieConsent } from "@/contexts/CookieConsentContext";
 
 // Any deliberate scroll compacts the banner; 24px ignores rubber-banding and
 // the scroll restoration browsers apply on reload.
 const COMPACT_SCROLL_THRESHOLD_PX = 24;
+
+/** Accept and Decline look the same and share one row on guest pages. */
+const SLIM_BUTTON_CLASS =
+  "h-auto min-h-11 min-w-0 flex-1 basis-0 whitespace-normal border-ink-950/40 px-2 py-1.5 font-medium leading-snug text-ink-900 md:min-h-9 md:flex-none md:basis-auto md:px-4";
 
 // Decline-by-default consent banner. Shown only when the visitor has not yet
 // made a choice (consent === null) AND after the client hydration read
@@ -32,7 +36,7 @@ const COMPACT_SCROLL_THRESHOLD_PX = 24;
 export function CookieConsent() {
   const { locale } = useSimpleLocale();
   const pathname = usePathname();
-  const guestChrome = isGuestChromePath(pathname);
+  const startsCompact = isGuestChromePath(pathname) || isAccountPath(pathname);
   const {
     ready,
     consent,
@@ -80,30 +84,34 @@ export function CookieConsent() {
     }
   }, [ready, consent, bannerSuppressed]);
   // Compact shortens the disclosure; it never removes the description or the
-  // privacy-policy link. Guest chrome lands compact; marketing stays expanded
+  // privacy-policy link. Guest and account pages land compact; the rest stays expanded
   // until the visitor scrolls (see the effect below). Customize forces the
   // full copy back open.
   const expanded = !compact || customizing;
+  // Guests meet the banner on a phone at the table: one sentence, the policy
+  // link and two equal buttons, so the menu under it stays usable.
+  const slim = !expanded && isGuestChromePath(pathname);
 
   // #800 (part 2): reserving page-bottom space fixes bottom-of-page CTAs, but
   // the banner is 328px tall at 390x844 — 39% of the viewport — so mid-page
   // money CTAs are still covered wherever the visitor stops scrolling. Measured
   // at 390x844: scrolling a card to the top of the viewport puts its primary
-  // button under the banner. Once the visitor scrolls, clamp the description
-  // to two lines and tighten the policy link (mt-2 -> mt-1). The purpose and
+  // button under the banner. Once the visitor scrolls, shorten the description
+  // to one sentence and tighten the policy link (mt-2 -> mt-1). The purpose and
   // the privacy-policy link stay on screen. Compaction is
   // driven by a real scroll event, never by the initial offset, so a restored
   // scroll position still shows the full banner until the visitor moves.
   useEffect(() => {
     if (!bannerVisible) {
-      setCompact(false);
+      setCompact(startsCompact);
       return;
     }
     // #947 / #863: table home and storefront #menu often never scroll, so
     // compact-on-scroll never fires and the 328px z-[10000] sheet covers
     // Ver Menú / Llamar al mozo and the Pedir FAB. Land compact on guest
-    // chrome; marketing still starts expanded until the visitor scrolls.
-    if (guestChrome) {
+    // chrome and on the short account pages; the rest starts expanded until
+    // the visitor scrolls.
+    if (startsCompact) {
       setCompact(true);
       return;
     }
@@ -115,7 +123,7 @@ export function CookieConsent() {
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
-  }, [bannerVisible, guestChrome]);
+  }, [bannerVisible, startsCompact]);
 
   // Let marketing layouts reserve bottom space while the banner owns the
   // viewport edge (#34/#53) without importing CookieConsent into every page.
@@ -159,32 +167,25 @@ export function CookieConsent() {
     if (!bannerVisible) return;
     const root = dialogRef.current;
     if (!root) return;
-    const autoFocus = !resumingRef.current;
+    // Only for someone who reopened it from the footer: on a page load, Enter
+    // would otherwise accept analytics cookies.
+    const autoFocus = openerRef.current !== null && !resumingRef.current;
     resumingRef.current = false;
-    const focusables = () =>
-      Array.from(
-        root.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      );
-    const focusFirst = () => {
+    const focusBanner = () => {
       if (!autoFocus || !root.isConnected) return;
       if (root.contains(document.activeElement)) return;
-      const firstAction = root.querySelector<HTMLElement>(
-        '[data-testid="cookie-consent-actions"] button',
-      );
-      (firstAction ?? focusables()[0] ?? root).focus();
+      root.focus();
     };
     // Footer reopen races the opener's click-focus. Immediate + rAF +
     // delayed retries so focus lands inside after the pointer cycle.
-    focusFirst();
+    focusBanner();
     const raf = requestAnimationFrame(() => {
-      focusFirst();
-      requestAnimationFrame(focusFirst);
+      focusBanner();
+      requestAnimationFrame(focusBanner);
     });
-    const t0 = window.setTimeout(focusFirst, 0);
-    const t1 = window.setTimeout(focusFirst, 50);
-    const t2 = window.setTimeout(focusFirst, 160);
+    const t0 = window.setTimeout(focusBanner, 0);
+    const t1 = window.setTimeout(focusBanner, 50);
+    const t2 = window.setTimeout(focusBanner, 160);
 
     // The page behind stays usable, so the banner is not modal: Tab moves on
     // into the page, and Escape only answers the banner from inside it.
@@ -203,13 +204,14 @@ export function CookieConsent() {
       window.clearTimeout(t2);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [bannerVisible, customizing, decline, restoreOpener]);
+  }, [bannerVisible, customizing, decline, restoreOpener, openerRef]);
 
   const t = (key: string): string => {
     if (!copy) return key;
     const map: Record<string, string> = {
       "banner.title": copy.title,
       "banner.description": copy.description,
+      "banner.shortDescription": copy.shortDescription,
       "banner.acceptAll": copy.acceptAll,
       "banner.declineAll": copy.declineAll,
       "banner.customize": copy.customize,
@@ -237,14 +239,26 @@ export function CookieConsent() {
       data-cookie-consent=""
       tabIndex={-1}
       aria-label={t("banner.title")}
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-[10000] p-4 pb-[max(1.75rem,calc(env(safe-area-inset-bottom)+0.75rem))] md:p-0 md:pb-0"
+      className={`${
+        // The table pages dock their navigation on top of the banner. See-through
+        // edges would leave a strip of the page showing between the two.
+        /^\/t\//.test(pathname ?? "")
+          ? "pointer-events-auto bg-warm-50"
+          : "pointer-events-none"
+      } outline-none fixed inset-x-0 bottom-0 z-[10000] ${
+        slim
+          ? "p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+          : "p-4 pb-[max(1.75rem,calc(env(safe-area-inset-bottom)+0.75rem))]"
+      } md:p-0 md:pb-0`}
     >
-      {/* Mobile 390: padded sheet with three stacked full-width actions so
-          Accept all is never clipped. Desktop: flush bottom bar — not a
+      {/* Phone: padded sheet with Accept and Decline side by side, which wrap
+          when a language needs more room. Desktop: flush bottom bar — not a
           centered max-w-3xl card sitting on page or hero CTAs. */}
       <div
         data-testid="cookie-consent-card"
-        className={`pointer-events-auto mx-auto flex w-full flex-col rounded-2xl border border-ink-950/10 bg-white p-4 shadow-[0_10px_40px_rgba(28,25,23,0.18)] md:max-w-none md:flex-row md:items-center md:gap-6 md:rounded-none md:border-x-0 md:border-b-0 md:px-6 md:py-3 md:shadow-[0_-8px_24px_rgba(28,25,23,0.10)] ${
+        className={`pointer-events-auto mx-auto flex w-full flex-col rounded-2xl border border-ink-950/10 bg-white ${
+          slim ? "px-3 py-2" : "p-4"
+        } shadow-[0_10px_40px_rgba(28,25,23,0.18)] md:max-w-none md:flex-row md:items-center md:gap-6 md:rounded-none md:border-x-0 md:border-b-0 md:px-6 md:py-3 md:shadow-[0_-8px_24px_rgba(28,25,23,0.10)] ${
           customizing
             ? "max-h-[calc(100dvh-2rem)] md:max-h-[min(50dvh,28rem)] md:items-start"
             : ""
@@ -253,28 +267,40 @@ export function CookieConsent() {
         <div
           className={`min-w-0 flex-1 ${customizing ? "overflow-y-auto" : ""}`}
         >
-          <h2 className="font-serif text-base text-ink-950 md:text-sm">
-            {t("banner.title")}
-          </h2>
-          {/* Always rendered (#800). Compact clamps the description to two
-              lines and tightens the policy link; expanded copy is unchanged.
+          {!slim && (
+            <h2 className="font-serif text-base text-ink-950 md:text-sm">
+              {t("banner.title")}
+            </h2>
+          )}
+          {/* Always rendered (#800). Compact shows one short sentence and
+              tightens the policy link; expanded copy is unchanged.
               Customize re-opens the full description. */}
           <p
             data-testid="cookie-consent-description"
-            className={`mt-1 text-xs leading-snug text-ink-700 md:text-sm md:leading-snug${
-              expanded ? "" : " line-clamp-2"
-            }`}
+            className={`${slim ? "" : "mt-1 "}text-xs leading-snug text-ink-700 md:text-sm md:leading-snug`}
           >
-            {t("banner.description")}
+            {t(expanded ? "banner.description" : "banner.shortDescription")}
           </p>
-          <Link
-            href="/privacy-policy"
+          <div
             className={`${
-              expanded ? "mt-2" : "mt-1"
-            } inline-flex items-center min-h-[24px] py-1 text-xs font-medium text-brand underline-offset-2 hover:underline`}
+              slim ? "" : expanded ? "mt-2" : "mt-1"
+            } flex flex-wrap items-center gap-x-5`}
           >
-            {t("banner.privacyLink")}
-          </Link>
+            <Link
+              href="/privacy-policy"
+              className="inline-flex min-h-11 items-center rounded text-xs font-medium text-brand underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand md:min-h-8"
+            >
+              {t("banner.privacyLink")}
+            </Link>
+            <button
+              type="button"
+              aria-expanded={customizing}
+              onClick={() => setCustomizing((value) => !value)}
+              className="inline-flex min-h-11 items-center rounded text-xs font-medium text-ink-800 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand md:min-h-8"
+            >
+              {t("banner.customize")}
+            </button>
+          </div>
 
           {/* Category explainer stays collapsed until Customize so the
               default 390 sheet fits without scrolling the actions. */}
@@ -339,7 +365,9 @@ export function CookieConsent() {
 
         <div
           data-testid="cookie-consent-actions"
-          className="mt-3 flex w-full shrink-0 flex-col gap-2 md:mt-0 md:w-auto md:flex-row md:items-center md:gap-2"
+          className={`flex w-full shrink-0 gap-2 ${
+            slim ? "" : "mt-1 flex-wrap"
+          } md:mt-0 md:w-auto md:flex-nowrap md:items-center`}
         >
           {customizing ? (
             <Button
@@ -350,12 +378,13 @@ export function CookieConsent() {
                 setCustomizing(false);
                 restoreOpener();
               }}
-              className="h-auto min-h-8 w-full bg-brand font-medium text-white md:w-auto"
+              className="h-auto min-h-11 flex-1 whitespace-normal bg-brand py-1.5 font-medium leading-snug text-white md:min-h-9 md:flex-none"
             >
               {t("banner.savePreferences")}
             </Button>
           ) : (
             <Button
+              variant={slim ? "bordered" : "solid"}
               radius="lg"
               size="sm"
               onPress={() => {
@@ -363,20 +392,15 @@ export function CookieConsent() {
                 accept();
                 restoreOpener();
               }}
-              className="h-auto min-h-8 w-full bg-brand font-medium text-white md:w-auto"
+              className={
+                slim
+                  ? SLIM_BUTTON_CLASS
+                  : "h-auto min-h-11 flex-1 whitespace-normal bg-brand py-1.5 font-medium leading-snug text-white md:min-h-9 md:flex-none"
+              }
             >
               {t("banner.acceptAll")}
             </Button>
           )}
-          <Button
-            variant="light"
-            radius="lg"
-            size="sm"
-            onPress={() => setCustomizing((value) => !value)}
-            className="h-auto min-h-8 w-full font-medium text-ink-800 md:w-auto"
-          >
-            {t("banner.customize")}
-          </Button>
           <Button
             variant="bordered"
             radius="lg"
@@ -386,7 +410,11 @@ export function CookieConsent() {
               decline();
               restoreOpener();
             }}
-            className="h-auto min-h-8 w-full whitespace-normal border-ink-950/15 font-medium leading-snug text-ink-800 md:w-auto"
+            className={
+              slim
+                ? SLIM_BUTTON_CLASS
+                : "h-auto min-h-11 flex-1 whitespace-normal border-ink-950/15 py-1.5 font-medium leading-snug text-ink-800 md:min-h-9 md:flex-none"
+            }
           >
             {t("banner.declineAll")}
           </Button>

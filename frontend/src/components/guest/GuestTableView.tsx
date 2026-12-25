@@ -1,11 +1,10 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Spinner, Image } from "@nextui-org/react";
 import {
   Menu,
   Receipt,
-  QrCode,
   MapPin,
   ChevronRight,
   Sparkles,
@@ -31,11 +30,25 @@ import { useGuestTranslation } from "../../i18n/GuestTranslationProvider";
 import { normalizeGuestLocale } from "@/utils/guestCurrencyFormatter";
 import CRMSignupCard from "./CRMSignupCard";
 import CallWaiterButton from "./CallWaiterButton";
+import GuestBusyScreen from "./GuestBusyScreen";
+import GuestOrderStrip from "./GuestOrderStrip";
+import {
+  useFollowedGuestBill,
+  useGuestOrderStatus,
+} from "./useGuestOrderStatus";
+import { useRateLimitRetry } from "@/hooks/useRateLimitRetry";
+import {
+  isRefusedRead,
+  recallOpenBill,
+  recallTable,
+  rememberOpenBill,
+  rememberTable,
+} from "@/lib/guest/guestReadMemory";
 import CookiePreferencesButton from "./CookiePreferencesButton";
 import OpenClosedPill from "./OpenClosedPill";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { formatEntityName } from "@/lib/tableLabel";
+import { guestTableName } from "@/lib/tableLabel";
 import { randomUUID } from "@/lib/randomUUID";
 import {
   isBusinessClosedFromOrderability,
@@ -191,6 +204,10 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
 
   const businessData = tableData?.business || null;
 
+  const menuHasDishes = Boolean(
+    tableData?.categories?.some((category) => category.items?.length),
+  );
+
   const promotionCatalog = {
     categories: tableData?.categories || [],
     orderability: tableData?.menu?.item_orderability || {},
@@ -223,6 +240,37 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
 
   const totalItemQuantity = countGuestFacingBillItems(currentBill?.items);
 
+  const retryLoadRef = useRef<() => void>(() => {});
+  const { secondsLeft: busySecondsLeft, noteFailure, noteSuccess } =
+    useRateLimitRetry(() => retryLoadRef.current());
+
+  // Dishes come translated with the table, the orders in the menu's language.
+  const dishNames = useMemo(() => {
+    const names = new Map<string, { name: string }>();
+    for (const category of tableData?.categories ?? []) {
+      for (const item of category.items ?? []) {
+        if (item.id) names.set(item.id, { name: item.name });
+      }
+    }
+    return names;
+  }, [tableData?.categories]);
+
+  const loadBill = useCallback(async () => {
+    try {
+      const billResponse = await getOpenBillByTableCode(tableCode);
+      // No-active-bill now resolves to { bill: null } (H3) — coerce to a
+      // falsy currentBill so downstream `!!currentBill` checks stay honest.
+      setCurrentBill(billResponse.bill ? billResponse : null);
+      rememberOpenBill(tableCode, billResponse);
+    } catch (error) {
+      // A failed look says nothing about the bill: keep the one on screen, or
+      // the one this phone just saw on another page.
+      if (!isRefusedRead(error)) return;
+      setCurrentBill((shown) => shown ?? recallOpenBill(tableCode));
+      noteFailure(error);
+    }
+  }, [tableCode, noteFailure]);
+
   const loadTableData = useCallback(
     async (isInitialLoad = false) => {
       if (isInitialLoad) {
@@ -232,33 +280,49 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
       try {
         const tableResponse = await getTableByCode(tableCode, currentLanguage);
         setTableData(tableResponse);
+        rememberTable(tableCode, currentLanguage, tableResponse);
         setLoadFailure(null);
+        noteSuccess();
 
         if (tableResponse?.business?.id) {
           setBusinessId(tableResponse.business.id);
         }
 
-        try {
-          const billResponse = await getOpenBillByTableCode(tableCode);
-          // No-active-bill now resolves to { bill: null } (H3) — coerce to a
-          // falsy currentBill so downstream `!!currentBill` checks stay honest.
-          setCurrentBill(billResponse.bill ? billResponse : null);
-        } catch {
-          setCurrentBill(null);
-        }
+        await loadBill();
       } catch (error) {
         console.error("Error loading table data:", error);
         // Issue 815: remember WHY the load failed so the empty-data render
         // can distinguish a dead QR (404) from throttling/transient outages.
-        setLoadFailure(classifyGuestTableFailure(error));
+        const failure = classifyGuestTableFailure(error);
+        setLoadFailure(failure);
+        if (failure === "rate_limited") {
+          const kept = recallTable(tableCode, currentLanguage);
+          if (kept) {
+            setTableData((shown) => shown ?? kept);
+            if (kept.business?.id) setBusinessId(kept.business.id);
+          }
+          setCurrentBill((shown) => shown ?? recallOpenBill(tableCode));
+        }
+        noteFailure(error);
       } finally {
         if (isInitialLoad) {
           setLoading(false);
         }
       }
     },
-    [tableCode, setBusinessId, currentLanguage],
+    [
+      tableCode,
+      setBusinessId,
+      currentLanguage,
+      loadBill,
+      noteFailure,
+      noteSuccess,
+    ],
   );
+
+  useEffect(() => {
+    setCurrentBill(null);
+  }, [tableCode]);
 
   useEffect(() => {
     if (tableCode) {
@@ -281,16 +345,46 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
       setRetrying(false);
     });
   }, [loadTableData]);
+  retryLoadRef.current = handleTransientRetry;
 
   const silentLoadTableData = useCallback(() => {
     return loadTableData(false);
   }, [loadTableData]);
 
+  // A bill event says nothing about the menu, so only the bill is read again:
+  // every phone at the table does this, on one shared request budget. An event
+  // that opens or closes the bill calls both handlers below.
+  const billReadQueuedRef = useRef(false);
+  const queueBillRead = useCallback(() => {
+    if (billReadQueuedRef.current) return;
+    billReadQueuedRef.current = true;
+    queueMicrotask(() => {
+      billReadQueuedRef.current = false;
+      void loadBill();
+    });
+  }, [loadBill]);
+
+  const [orderRevision, setOrderRevision] = useState(0);
   const { connected: streamConnected } = useGuestBillSync({
     tableCode,
     hasActiveBill: !!currentBill,
-    onActiveBillChange: () => void silentLoadTableData(),
-    onBillEvent: () => void silentLoadTableData(),
+    billToken: currentBill?.bill?.public_token,
+    ready: !loading,
+    onActiveBillChange: queueBillRead,
+    onBillEvent: () => {
+      setOrderRevision((revision) => revision + 1);
+      queueBillRead();
+    },
+  });
+  const followedBillToken = useFollowedGuestBill(
+    tableCode,
+    currentBill?.bill?.public_token,
+    !loading && !!tableData,
+  );
+  const { rows: orderRows, dismiss: dismissOrderRow } = useGuestOrderStatus({
+    billToken: followedBillToken,
+    revision: orderRevision,
+    streamConnected,
   });
 
   usePolling({
@@ -309,7 +403,11 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
   // 30s fallback fires.
   useEffect(() => {
     if (!tableCode) return;
+    // Coming back fires both events below at once.
+    let lastLook = 0;
     const refresh = () => {
+      if (Date.now() - lastLook < 1000) return;
+      lastLook = Date.now();
       void silentLoadTableData();
     };
     const onVisibility = () => {
@@ -333,11 +431,20 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
     );
   }
 
+  if (!tableData && loadFailure === "rate_limited") {
+    return (
+      <GuestBusyScreen
+        secondsLeft={busySecondsLeft ?? 0}
+        onRetry={handleTransientRetry}
+        retrying={retrying}
+      />
+    );
+  }
+
   if (!tableData && loadFailure !== "not_found") {
-    // Issue 815: throttled (429) or transient network/5xx failure. The table
-    // may be perfectly active — never claim the QR is dead here. Polling
-    // keeps retrying every 30s; the button offers a manual retry too.
-    const rateLimited = loadFailure === "rate_limited";
+    // Issue 815: a transient network/5xx failure. The table may be perfectly
+    // active — never claim the QR is dead here. Polling keeps retrying every
+    // 30s; the button offers a manual retry too.
     return (
       <div
         data-testid="table-load-transient"
@@ -345,12 +452,10 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
       >
         <div className="w-full max-w-md text-center">
           <h2 className="font-title text-heading-lg text-ink-950 mb-3">
-            {rateLimited ? t("errors.billBusyTitle") : t("errors.networkError")}
+            {t("errors.networkError")}
           </h2>
           <p className="text-body-sm text-ink-600 mb-6">
-            {rateLimited
-              ? t("errors.billBusy")
-              : t("errors.networkErrorDescription")}
+            {t("errors.networkErrorDescription")}
           </p>
           <div className="flex flex-col gap-2">
             <button
@@ -419,7 +524,7 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand opacity-60" />
                   <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-brand" />
                 </span>
-                {formatEntityName(t("menu.tableLabel"), table.name)}
+                {guestTableName(t("menu.tableLabel"), table.name)}
               </span>
               {/* Always pass business timezone — device TZ (e.g. Asia/Dubai)
                   would show emerald "Open until" while the closed banner
@@ -468,7 +573,7 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
               </div>
             )}
 
-            <h1 className="font-title text-display-lg text-ink-950 sm:text-display-xl">
+            <h1 className="w-full break-words font-title text-display-lg !text-[length:min(2.5rem,12vw)] text-ink-950 sm:!text-[length:3.5rem]">
               {business.name}
             </h1>
 
@@ -498,39 +603,61 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
             <GuestClosedBanner />
           ) : null}
 
-          {/* Promotions sit above the tall service stack so Today's deals
-              never rest under the sticky dock on short phones (issue 83). */}
-          {promotionCount > 0 && !isBusinessClosed && (
-            <Link
-              href={`/t/${tableCode}/menu`}
-              data-testid="landing-promotions-teaser"
-              className="group flex items-center gap-4 rounded-2xl border border-warm-200 bg-white px-5 py-4 transition-colors hover:border-brand/40"
-            >
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand/10 text-brand">
-                <Sparkles className="h-5 w-5" strokeWidth={1.75} />
-              </div>
-              <div className="flex-1">
-                <p className="text-heading-sm text-ink-900">
-                  {t("table.promotions.title")}
-                </p>
-                <p className="text-body-sm text-ink-600">
-                  {t("table.promotions.subtitle")}
-                </p>
-              </div>
-              <ChevronRight
-                className="h-5 w-5 text-ink-400 transition-transform group-hover:translate-x-0.5 group-hover:text-brand rtl:rotate-180 rtl:group-hover:-translate-x-0.5"
-                strokeWidth={1.75}
-              />
-            </Link>
-          )}
+          <GuestOrderStrip
+            rows={orderRows}
+            onDismiss={dismissOrderRow}
+            billHref={currentBill ? `/t/${tableCode}/bill` : undefined}
+            dishNames={dishNames}
+          />
 
           {/* Service actions first (menu/bill) — rewards come after for unsigned-in guests. */}
           <div
             data-testid="landing-service-actions"
             className="flex flex-col gap-3 pt-2"
           >
+            {menuHasDishes ? (
+              <Link
+                prefetch={false}
+                href={`/t/${tableCode}/menu`}
+                data-testid="landing-browse-menu"
+                className="group relative flex flex-wrap items-center gap-4 overflow-hidden rounded-2xl bg-brand px-5 py-7 text-white shadow-sm transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-dark focus-visible:ring-offset-2 active:translate-y-px"
+              >
+                <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-2xl bg-white/15">
+                  <Menu className="h-7 w-7" strokeWidth={1.75} />
+                </div>
+                {/* Too narrow for a word in large text, it goes below the icon. */}
+                <div className="min-w-[min(100%,9ch)] flex-1 basis-0 hyphens-auto break-words">
+                  <p className="font-title text-heading-lg">
+                    {t("table.browseMenu")}
+                  </p>
+                  <p className="text-body-sm text-white">
+                    {isBusinessClosed
+                      ? t("table.browseMenuDescriptionClosed")
+                      : t("table.browseMenuDescription")}
+                  </p>
+                </div>
+                <ChevronRight
+                  className="h-6 w-6 flex-shrink-0 transition-transform group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5"
+                  strokeWidth={1.75}
+                />
+              </Link>
+            ) : (
+              <div
+                data-testid="landing-menu-preparing"
+                className="flex items-center gap-4 rounded-2xl border border-dashed border-warm-200 bg-white px-5 py-5"
+              >
+                <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-warm-100">
+                  <Menu className="h-6 w-6 text-ink-400" strokeWidth={1.75} />
+                </div>
+                <p className="flex-1 text-body-sm text-ink-700">
+                  {t("menu.menuComingSoonDescription")}
+                </p>
+              </div>
+            )}
+
             {currentBill ? (
               <Link
+                prefetch={false}
                 href={`/t/${tableCode}/bill`}
                 data-testid="landing-current-bill"
                 className="group relative flex items-center gap-4 overflow-hidden rounded-2xl border border-brand/30 bg-white px-5 py-5 transition-all hover:border-brand/60 hover:shadow-sm active:translate-y-px"
@@ -538,9 +665,9 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
                 <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand/10 text-brand">
                   <Receipt className="h-6 w-6" strokeWidth={1.75} />
                 </div>
-                <div className="flex-1">
-                  <div className="flex items-center gap-2">
-                    <p className="font-title text-heading-md text-ink-950">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <p className="break-words font-title text-heading-md text-ink-950">
                       {t("table.currentBill")}
                     </p>
                     <span className="rounded-full bg-brand/10 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-brand">
@@ -574,31 +701,7 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
               </Link>
             ) : null}
 
-            <Link
-              href={`/t/${tableCode}/menu`}
-              data-testid="landing-browse-menu"
-              className="group relative flex items-center gap-4 overflow-hidden rounded-2xl border border-warm-200 bg-white px-5 py-5 transition-all hover:border-brand/40 hover:shadow-sm active:translate-y-px"
-            >
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand text-white shadow-sm transition-transform group-hover:scale-[1.04]">
-                <Menu className="h-6 w-6" strokeWidth={1.75} />
-              </div>
-              <div className="flex-1">
-                <p className="font-title text-heading-md text-ink-950">
-                  {t("table.browseMenu")}
-                </p>
-                <p className="text-body-sm text-ink-600">
-                  {isBusinessClosed
-                    ? t("table.browseMenuDescriptionClosed")
-                    : t("table.browseMenuDescription")}
-                </p>
-              </div>
-              <ChevronRight
-                className="h-5 w-5 text-ink-400 transition-transform group-hover:translate-x-0.5 group-hover:text-brand rtl:rotate-180 rtl:group-hover:-translate-x-0.5"
-                strokeWidth={1.75}
-              />
-            </Link>
-
-            {isOrderingEnabled && !currentBill ? (
+            {menuHasDishes && isOrderingEnabled && !currentBill ? (
               <div className="flex items-center gap-4 rounded-2xl border border-dashed border-warm-200 bg-white px-5 py-5 text-ink-500">
                 <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-warm-100">
                   <Receipt
@@ -616,6 +719,33 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
                 </div>
               </div>
             ) : null}
+
+            {/* Above the waiter call, so today's deals do not rest under the
+                sticky dock on short phones (issue 83). */}
+            {promotionCount > 0 && !isBusinessClosed && (
+              <Link
+                prefetch={false}
+                href={`/t/${tableCode}/menu`}
+                data-testid="landing-promotions-teaser"
+                className="group flex items-center gap-4 rounded-2xl border border-warm-200 bg-white px-5 py-4 transition-colors hover:border-brand/40"
+              >
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand/10 text-brand">
+                  <Sparkles className="h-5 w-5" strokeWidth={1.75} />
+                </div>
+                <div className="flex-1">
+                  <p className="text-heading-sm text-ink-900">
+                    {t("table.promotions.title")}
+                  </p>
+                  <p className="text-body-sm text-ink-600">
+                    {t("table.promotions.subtitle")}
+                  </p>
+                </div>
+                <ChevronRight
+                  className="h-5 w-5 text-ink-400 transition-transform group-hover:translate-x-0.5 group-hover:text-brand rtl:rotate-180 rtl:group-hover:-translate-x-0.5"
+                  strokeWidth={1.75}
+                />
+              </Link>
+            )}
 
             {/* Raise a hand — service call with staff acknowledgement loop */}
             <CallWaiterButton
@@ -643,15 +773,6 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
             data-testid="landing-footer-rail"
             className="mt-2 mb-2 flex flex-col items-center gap-3 border-t border-warm-200 pt-6 pb-2 text-center"
           >
-            {/* A full page load, not next/link: only the /scan document is
-                allowed the camera (config/permissionsPolicyHeaders.cjs). */}
-            <a
-              href="/scan"
-              className="inline-flex items-center gap-2 rounded-full border border-warm-200 bg-white px-5 py-2.5 text-sm font-medium text-ink-700 transition-colors hover:border-ink-300 hover:text-ink-900"
-            >
-              <QrCode className="h-4 w-4" strokeWidth={1.75} />
-              {t("table.scanQR")}
-            </a>
             <p className="text-label text-ink-500">
               {t("businessPage.poweredBySecure")}
             </p>
@@ -713,7 +834,6 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
             })) || []
           }
           currency={business.default_currency || "USD"}
-          cartVisible={false}
         />
       )}
 

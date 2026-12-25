@@ -26,6 +26,7 @@ import LoyaltyTab from "./crm/LoyaltyTab";
 import DashboardTabShell from "./shared/DashboardTabShell";
 import { btnPrimaryNextUI, btnSecondaryNextUI } from "@/components/ui/buttonStyles";
 import { DashboardTabTransition, PremiumPanel } from "./premium";
+import { saveBlob } from "@/lib/saveBlob";
 
 /** CRM segment drilldown values accepted by `?focus=` (L5-11 / S-7). */
 export const CRM_FOCUS_VALUES = ["lapsed", "vip", "new", "at-risk"] as const;
@@ -176,14 +177,7 @@ const CRMManager = React.memo(function CRMManager({
     await runWithFeedback(
       async () => {
         const blob = await businessCRMAPI.exportCustomers(businessId, locale);
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `customers_${businessId}_${localDateKey()}.csv`;
-        document.body.appendChild(a);
-        a.click();
-        window.URL.revokeObjectURL(url);
-        document.body.removeChild(a);
+        saveBlob(blob, `customers_${businessId}_${localDateKey()}.csv`);
       },
       {
         success: t("toasts.exportSuccess"),

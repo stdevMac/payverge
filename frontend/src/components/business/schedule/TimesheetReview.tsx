@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Button,
@@ -36,13 +37,13 @@ import { useToast } from "@/contexts/ToastContext";
 import { useStaffRealtime } from "@/hooks/useStaffRealtime";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SkeletonLine } from "@/components/ui/skeletons";
-import { intlLocaleFor } from "@/utils/intlLocale";
+import { intlLocaleFor, moneyLocale } from "@/utils/intlLocale";
 import {
   formatBusinessDateTime,
   resolveBusinessTimeZone,
 } from "@/utils/businessTime";
 import { instantToWallTime, wallTimeToInstant } from "@/utils/zonedDateTime";
-import { rejectionReason } from "@/utils/timeEntryNote";
+import { ACCESS_REMOVED_NOTE, rejectionReason } from "@/utils/timeEntryNote";
 import { getApiErrorCode } from "@/utils/apiError";
 import SegmentedTabs from "../shared/SegmentedTabs";
 
@@ -110,6 +111,7 @@ export default function TimesheetReview({
   const toast = useToast();
   const queryClient = useQueryClient();
   const manualModal = useDisclosure();
+  useBackToClose(manualModal.isOpen, manualModal.onClose);
 
   const t = useCallback(
     (key: string): string => {
@@ -121,7 +123,7 @@ export default function TimesheetReview({
 
   const fmtMoney = useCallback(
     (value: number): string =>
-      new Intl.NumberFormat(intlLocaleFor(locale), {
+      new Intl.NumberFormat(moneyLocale(intlLocaleFor(locale), currency ?? ""), {
         style: "currency",
         currency: (currency || "USD").toUpperCase(),
       }).format(value),
@@ -240,6 +242,7 @@ export default function TimesheetReview({
   // --- Reject (with confirm) ---
   const [pendingReject, setPendingReject] = useState<TimeEntry | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  useBackToClose(pendingReject != null, () => setPendingReject(null));
   const rejectMutation = useMutation({
     mutationFn: (vars: { entryId: number; reason: string }) =>
       timeclockApi.reject(businessId, vars.entryId, vars.reason || undefined),
@@ -252,6 +255,7 @@ export default function TimesheetReview({
 
   // --- Edit (manager correction of a mispunch) ---
   const editModal = useDisclosure();
+  useBackToClose(editModal.isOpen, editModal.onClose);
   const [editEntry, setEditEntry] = useState<TimeEntry | null>(null);
   const emptyEdit = { clockIn: "", clockOut: "", breakMinutes: "0", note: "" };
   const [editForm, setEditForm] = useState(emptyEdit);
@@ -315,12 +319,15 @@ export default function TimesheetReview({
         clockIn: toLocalInput(entry.clock_in_at),
         clockOut: toLocalInput(entry.clock_out_at),
         breakMinutes: String(entry.break_minutes),
-        note: entry.note || "",
+        note:
+          entry.note === ACCESS_REMOVED_NOTE
+            ? t("accessRemovedNote")
+            : entry.note || "",
       });
       setEditError(null);
       editModal.onOpen();
     },
-    [toLocalInput, editModal],
+    [toLocalInput, editModal, t],
   );
 
   const submitEdit = useCallback(() => {
@@ -351,7 +358,12 @@ export default function TimesheetReview({
       clock_in_at: clockIn.toISOString(),
       clock_out_at: clockOut.toISOString(),
       break_minutes: Math.max(0, Number(editForm.breakMinutes) || 0),
-      note: editForm.note.trim() || undefined,
+      // Untouched, the server's own note stays as it is stored.
+      note:
+        (editEntry.note === ACCESS_REMOVED_NOTE &&
+        editForm.note === t("accessRemovedNote")
+          ? ACCESS_REMOVED_NOTE
+          : editForm.note.trim()) || undefined,
     });
   }, [editEntry, editForm, editMutation, fromLocalInput, toLocalInput, t]);
 
@@ -644,6 +656,11 @@ export default function TimesheetReview({
                         {t("workedLabel")} {fmtWorked(entry.worked_minutes)}
                       </span>
                     </p>
+                    {entry.note === ACCESS_REMOVED_NOTE ? (
+                      <p className="mt-0.5 text-xs text-ink-500">
+                        {t("accessRemovedNote")}
+                      </p>
+                    ) : null}
                     {/* Anomaly flag: zero minutes or no matching shift usually
                         means a mispunch — worth a look before approving.
                         Informative only; approval stays one tap. */}

@@ -97,19 +97,19 @@ func englishGuidePresentations() map[string]guidePresentation {
 		"guest-order-experience": presentation("See how guests order", "How do guests order from the diner menu?", "Open Tables"),
 		"ai-waiter-configure":    presentation("Configure AI Waiter", "How do I configure AI Waiter?", "Open AI Waiter"),
 		"ai-waiter-takeover":     presentation("Pause AI or take over a chat", "How do I pause AI Waiter or take over a guest chat?", "Open AI Waiter"),
-		"director-boundary":      presentation("Understand Director Console", "What can Director Console do that Ops cannot?", "Open Director Console"),
+		"director-boundary":      presentation("Understand Director Console", "What can Director Console do that Ops cannot?", "Open AI Insights"),
 		"marketing-create-draft": presentation("Create a marketing draft", "How do I create and review a marketing draft?", "Open Marketing"),
 		"analytics-read":         presentation("Review analytics", "How do I read sales and traffic analytics?", "Open Analytics"),
 		"crm-customer":           presentation("Review a customer profile", "How do I find a customer and manage profile notes?", "Open CRM"),
 		"delivery-configure":     presentation("Configure delivery", "How do I configure delivery zones and fees?", "Open Delivery"),
-		"counter-use":            presentation("Create a counter order", "How do I create a counter order?", "Open Counter"),
+		"counter-use":            presentation("Create a counter order", "How do I create a counter order?", "Open Counters"),
 		"inventory-stock":        presentation("Review inventory", "How do I review stock and unavailable items?", "Open Inventory"),
-		"staff-invite":           presentation("Invite a staff member", "How do I invite staff and assign a role?", "Open Staff"),
+		"staff-invite":           presentation("Invite a staff member", "How do I invite staff and assign a role?", "Open Team"),
 		"schedule-build":         presentation("Build a staff schedule", "How do I build a weekly staff schedule?", "Open Schedule"),
-		"business-page-publish":  presentation("Publish the business page", "How do I review and publish the business page?", "Open Business Page"),
+		"business-page-publish":  presentation("Publish the business page", "How do I review and publish the business page?", "Open Storefront"),
 		"accounting-review":      presentation("Review accounting", "How do I review accounting activity?", "Open Accounting"),
 		"fiscal-setup":           presentation("Configure fiscal receipts", "How do I configure official fiscal receipts?", "Open Fiscal"),
-		"plugins-connect":        presentation("Connect a plugin", "How do I connect and test a plugin?", "Open Plugins"),
+		"plugins-connect":        presentation("Connect payments or an app", "How do I connect a payment provider or an app?", "Open Payments & apps"),
 		"settings-update":        presentation("Update business settings", "How do I update business settings?", "Open Settings"),
 		"support-contact":        presentation("Contact Payverge support", "How do I contact Payverge support?", "Open Overview"),
 	}
@@ -128,19 +128,19 @@ func spanishGuidePresentations() map[string]guidePresentation {
 		"guest-order-experience": presentation("Ver cómo piden los comensales", "¿Cómo piden los comensales desde el menú?", "Abrir Mesas"),
 		"ai-waiter-configure":    presentation("Configurar Camarero IA", "¿Cómo configuro Camarero IA?", "Abrir Camarero IA"),
 		"ai-waiter-takeover":     presentation("Pausar la IA o intervenir un chat", "¿Cómo pauso Camarero IA o intervengo un chat?", "Abrir Camarero IA"),
-		"director-boundary":      presentation("Entender la Consola del Director", "¿Qué puede hacer la Consola del Director que Ops no puede?", "Abrir Consola del Director"),
+		"director-boundary":      presentation("Entender la Consola del Director", "¿Qué puede hacer la Consola del Director que Ops no puede?", "Abrir Insights de IA"),
 		"marketing-create-draft": presentation("Crear un borrador de marketing", "¿Cómo creo y reviso un borrador de marketing?", "Abrir Marketing"),
 		"analytics-read":         presentation("Revisar analíticas", "¿Cómo interpreto las analíticas de ventas y tráfico?", "Abrir Analíticas"),
 		"crm-customer":           presentation("Revisar un perfil de cliente", "¿Cómo encuentro un cliente y gestiono sus notas?", "Abrir CRM"),
 		"delivery-configure":     presentation("Configurar entregas", "¿Cómo configuro las zonas y los cargos de entrega?", "Abrir Entrega"),
 		"counter-use":            presentation("Crear un pedido de mostrador", "¿Cómo creo un pedido de mostrador?", "Abrir Mostradores"),
 		"inventory-stock":        presentation("Revisar el inventario", "¿Cómo reviso las existencias y los productos agotados?", "Abrir Inventario"),
-		"staff-invite":           presentation("Invitar a una persona", "¿Cómo invito al personal y asigno un rol?", "Abrir Personal"),
-		"schedule-build":         presentation("Organizar el horario", "¿Cómo organizo el horario semanal del personal?", "Abrir Horario"),
-		"business-page-publish":  presentation("Publicar la página del negocio", "¿Cómo reviso y publico la página del negocio?", "Abrir Página de Negocio"),
+		"staff-invite":           presentation("Invitar a una persona", "¿Cómo invito al personal y asigno un rol?", "Abrir Equipo"),
+		"schedule-build":         presentation("Organizar el horario", "¿Cómo organizo el horario semanal del personal?", "Abrir Turnos"),
+		"business-page-publish":  presentation("Publicar la página del negocio", "¿Cómo reviso y publico la página del negocio?", "Abrir Página del local"),
 		"accounting-review":      presentation("Revisar la contabilidad", "¿Cómo reviso la actividad contable?", "Abrir Contabilidad"),
 		"fiscal-setup":           presentation("Configurar comprobantes fiscales", "¿Cómo configuro la emisión de comprobantes fiscales?", "Abrir Facturas"),
-		"plugins-connect":        presentation("Conectar un plugin", "¿Cómo conecto y pruebo un plugin?", "Abrir Plugins"),
+		"plugins-connect":        presentation("Conectar pagos o una app", "¿Cómo conecto un proveedor de pagos o una app?", "Abrir Pagos y apps"),
 		"settings-update":        presentation("Actualizar la configuración", "¿Cómo actualizo la configuración del negocio?", "Abrir Configuración"),
 		"support-contact":        presentation("Contactar con soporte", "¿Cómo contacto con el soporte de Payverge?", "Abrir Resumen"),
 	}
@@ -154,13 +154,13 @@ func enGuides() []Guide {
 		case "overview-get-started":
 			out = append(out, withCopy(g,
 				[]string{"get started", "how do i start", "onboarding", "first steps"},
-				"Start from Overview to see setup progress, then open each suggested area to finish configuration.",
-				[]string{"Open Overview", "Review incomplete setup cards", "Open each card and finish the steps", "Return here to confirm progress"}))
+				"Overview lists what is left before you can take orders. Finish each step, then try it with a test order.",
+				[]string{"Open Overview", "Open each step still to do and finish it", "Place a test order and approve it in Kitchen", "Take the payment in Bills"}))
 		case "bills-open-close":
 			out = append(out, withCopy(g,
 				[]string{"close bill", "open bill", "split check", "settle bill"},
 				"Use Bills to review open checks, apply payments, and close tables after service.",
-				[]string{"Open the Bills tab", "Select the open check", "Review items and totals", "Take payment or mark paid", "Close the bill when settled"}))
+				[]string{"Open the Bills tab", "Select the open check", "Review items and totals, or press Add dishes to order more", "Take payment or mark paid", "Close the bill when settled"}))
 		case "cash-register-shift":
 			out = append(out, withCopy(g,
 				[]string{"cash register", "open shift", "close shift", "drawer"},
@@ -169,18 +169,18 @@ func enGuides() []Guide {
 		case "printers-connect":
 			out = append(out, withCopy(g,
 				[]string{"printer", "receipt printer", "thermal", "print bill"},
-				"Connect printers under Settings → Printers, then assign roles for bills and receipts.",
-				[]string{"Open Settings → Printers", "Add a printer with the wizard", "Assign bill or receipt roles", "Run a test print"}))
+				"Add each printer in Printers and say what it prints: bills and receipts, or kitchen tickets. Then turn printing on, on the device the printer is connected to.",
+				[]string{"Open Printers and press Add printer", "Give it a name, choose what it will print and the paper width", "On the device connected to the printer, press Print from this device", "Press Print a test ticket", "Keep the dashboard open and in view on that device"}))
 		case "kitchen-order-flow":
 			out = append(out, withCopy(g,
 				[]string{"kitchen display", "kds", "order ticket", "kitchen flow"},
 				"Kitchen shows live tickets. Guest ordering follows the Kitchen+Orders toggle; staff can still enter orders when guest ordering is off.",
-				[]string{"Open Kitchen", "Confirm Kitchen+Orders are enabled for guests if needed", "Watch new tickets appear", "Mark items in progress or done"}))
+				[]string{"Open Kitchen", "Confirm Kitchen+Orders are enabled for guests if needed", "Watch new tickets appear", "Press Start cooking, then Mark ready"}))
 		case "reservations-manage":
 			out = append(out, withCopy(g,
 				[]string{"reservation", "book table", "waitlist", "booking"},
 				"Reservations lets you enable booking, set party sizes, and manage the waitlist.",
-				[]string{"Open Reservations", "Enable reservations if off", "Set party size limits", "Review upcoming bookings"}))
+				[]string{"Open Reservations", "Enable reservations if off", "Set party size limits in its Settings tab", "Review upcoming bookings"}))
 		case "menu-add-item":
 			out = append(out, withCopy(g,
 				[]string{"add menu items", "add item", "new dish", "how do i add menu", "create menu item", "agrego platos"},
@@ -190,7 +190,7 @@ func enGuides() []Guide {
 			out = append(out, withCopy(g,
 				[]string{"table qr", "create table", "qr code", "table code"},
 				"Create tables and download QR codes so guests can open the digital menu.",
-				[]string{"Open Tables", "Create a table", "Open row actions", "Download the QR code"}))
+				[]string{"Open Tables", "Press Add table", "Press Download QR next to that table; on a phone, press Show QR and then Download PNG", "For the whole room, press Print all QR codes"}))
 		case "guest-order-experience":
 			out = append(out, withCopy(g,
 				[]string{"how guests order", "how do guests order", "guest ordering", "diner menu", "how customers order", "what will diners see", "what diners see", "diner ui", "sage greeting"},
@@ -209,8 +209,8 @@ func enGuides() []Guide {
 		case "director-boundary":
 			out = append(out, withCopy(g,
 				[]string{"director console", "director", "revenue analysis", "propose change"},
-				"Ops Assistant can explain and navigate, but only Director Console (owner only) can propose operational changes for your review. Ops will never run analysis or apply actions for you.",
-				[]string{"Open Director Console if you have access", "Ask for analysis there", "Review any proposals before applying", "Use Ops only for how-to guidance"}))
+				"Ops Assistant can explain and navigate, but only Director Console, in AI Insights (owner only), can propose operational changes for your review. Ops will never run analysis or apply actions for you.",
+				[]string{"Open AI Insights if you have access", "Ask for analysis there", "Review any proposals before applying", "Use Ops only for how-to guidance"}))
 		case "marketing-create-draft":
 			out = append(out, withCopy(g,
 				[]string{"marketing", "social post", "campaign draft", "create draft"},
@@ -234,8 +234,8 @@ func enGuides() []Guide {
 		case "counter-use":
 			out = append(out, withCopy(g,
 				[]string{"counter", "walk-in", "counter order"},
-				"Counter is for walk-in and counter service orders without a table QR.",
-				[]string{"Open Counter", "Start a new counter order", "Add items", "Send to kitchen or close the check"}))
+				"For a walk-in without a table, create a bill in Bills and choose a counter. Counters only sets how many counters you have and their names.",
+				[]string{"Open Counters once to enable counter naming", "Open Bills and press Create bill", "Choose the counter and add the dishes", "Take the payment and close the bill"}))
 		case "inventory-stock":
 			out = append(out, withCopy(g,
 				[]string{"inventory", "stock", "86", "out of stock"},
@@ -244,18 +244,18 @@ func enGuides() []Guide {
 		case "staff-invite":
 			out = append(out, withCopy(g,
 				[]string{"invite staff", "add team member", "roles", "permissions"},
-				"Invite staff and assign roles from the Staff tab. Permissions control what each person can see.",
-				[]string{"Open Staff", "Click invite", "Enter email and role", "Send the invitation"}))
+				"Invite staff and assign roles from the Team tab. Permissions control what each person can see.",
+				[]string{"Open Team", "Press Invite someone", "Enter name, email and role", "Send the invitation, or create a link to share yourself"}))
 		case "schedule-build":
 			out = append(out, withCopy(g,
 				[]string{"schedule", "roster", "shifts", "staff schedule"},
 				"Build weekly schedules and assign shifts under Schedule.",
-				[]string{"Open Schedule", "Select the week", "Add shifts for staff", "Save the schedule"}))
+				[]string{"Open Schedule", "Select the week", "Add shifts for staff", "Press Publish so the team can see them"}))
 		case "business-page-publish":
 			out = append(out, withCopy(g,
 				[]string{"business page", "publish page", "landing page", "public page"},
-				"Edit and publish your public business page from Business Page.",
-				[]string{"Open Business Page", "Update content and design", "Preview changes", "Publish when ready"}))
+				"Edit and publish your public page from Storefront.",
+				[]string{"Open Storefront", "Update content and design", "Press Save Changes", "Press Publish page if it is not public yet"}))
 		case "accounting-review":
 			out = append(out, withCopy(g,
 				[]string{"accounting", "ledger", "payouts", "financial review"},
@@ -268,14 +268,14 @@ func enGuides() []Guide {
 				[]string{"Open Fiscal", "Complete business fiscal profile", "Connect the provider when ready", "Test issuance on a paid bill"}))
 		case "plugins-connect":
 			out = append(out, withCopy(g,
-				[]string{"plugins", "stripe", "paypal", "payment plugin", "integrations"},
-				"Connect payment and integration plugins from the Plugins catalog.",
-				[]string{"Open Plugins", "Choose a plugin", "Enter configuration", "Enable when tests pass"}))
+				[]string{"plugins", "connect and test a plugin", "payments & apps", "payments and apps", "stripe", "paypal", "payment plugin", "integrations"},
+				"Connect card payments, USDC and other apps in Payments & apps.",
+				[]string{"Open Payments & apps", "Choose an app and press Configure", "Enter its details and save", "Turn it on"}))
 		case "settings-update":
 			out = append(out, withCopy(g,
 				[]string{"settings", "business settings", "hours", "address"},
-				"Update business profile, hours, and preferences under Settings.",
-				[]string{"Open Settings", "Edit the section you need", "Save changes"}))
+				"Update the business name, taxes, currency and languages. The address, phone, hours and design are in Storefront.",
+				[]string{"Open Settings", "Edit the section you need", "Save changes", "For the hours or the address, go to Storefront instead"}))
 		case "support-contact":
 			out = append(out, withCopy(g,
 				[]string{"support", "contact support", "connect me with support", "human help", "conectame con soporte", "soporte", "help from payverge"},
@@ -296,13 +296,13 @@ func esGuides() []Guide {
 		case "overview-get-started":
 			out = append(out, withCopy(g,
 				[]string{"primeros pasos", "cómo empezar", "configuración inicial", "progreso de configuración"},
-				"En Resumen puedes ver el avance de la configuración y entrar en cada área sugerida para completar lo pendiente.",
-				[]string{"Abre Resumen", "Revisa las tarjetas de configuración pendientes", "Entra en cada tarjeta y completa sus pasos", "Vuelve a Resumen para confirmar el avance"}))
+				"En Resumen ves lo que falta para recibir pedidos. Completa cada paso y pruébalo con un pedido.",
+				[]string{"Abre Resumen", "Entra en cada paso pendiente y complétalo", "Haz un pedido de prueba y apruébalo en Cocina", "Cóbralo en Cuentas"}))
 		case "bills-open-close":
 			out = append(out, withCopy(g,
 				[]string{"abrir cuenta", "cerrar cuenta", "dividir cuenta", "cobrar mesa"},
 				"En Cuentas puedes revisar consumos abiertos, registrar pagos y cerrar las mesas cuando el total esté saldado.",
-				[]string{"Abre Cuentas", "Selecciona la cuenta abierta", "Revisa los productos y el total", "Registra el pago o márcala como pagada", "Cierra la cuenta cuando esté saldada"}))
+				[]string{"Abre Cuentas", "Selecciona la cuenta abierta", "Revisa los productos y el total, o pulsa Agregar platos para pedir más", "Registra el pago o márcala como pagada", "Cierra la cuenta cuando esté saldada"}))
 		case "cash-register-shift":
 			out = append(out, withCopy(g,
 				[]string{"caja registradora", "abrir turno de caja", "cerrar turno de caja", "movimientos de efectivo"},
@@ -311,28 +311,28 @@ func esGuides() []Guide {
 		case "printers-connect":
 			out = append(out, withCopy(g,
 				[]string{"impresora", "impresora térmica", "imprimir recibo", "conectar impresora"},
-				"Conecta las impresoras desde Configuración → Impresoras y asigna su función para facturas o recibos.",
-				[]string{"Entra en Configuración → Impresoras", "Agrega una impresora con el asistente", "Asigna la función de factura o recibo", "Haz una impresión de prueba"}))
+				"Agrega cada impresora en Impresoras y di qué imprime: cuentas y recibos, o tickets de cocina. Después activa la impresión en el dispositivo al que está conectada.",
+				[]string{"Abre Impresoras y pulsa Agregar impresora", "Ponle un nombre y elige qué va a imprimir y el ancho del papel", "En el dispositivo conectado a la impresora, pulsa Imprimir desde este dispositivo", "Pulsa Imprimir un ticket de prueba", "Deja el panel abierto y a la vista en ese dispositivo"}))
 		case "kitchen-order-flow":
 			out = append(out, withCopy(g,
 				[]string{"pantalla de cocina", "comandas de cocina", "flujo de pedidos", "pedidos en cocina"},
 				"Cocina muestra las comandas en vivo. El interruptor Cocina y Pedidos controla los pedidos de clientes; el personal puede cargar pedidos aunque esté apagado.",
-				[]string{"Abre Cocina", "Confirma que Cocina y Pedidos esté activo si vas a aceptar pedidos de clientes", "Observa la llegada de nuevas comandas", "Marca los productos en preparación o listos"}))
+				[]string{"Abre Cocina", "Confirma que Cocina y Pedidos esté activo si vas a aceptar pedidos de clientes", "Observa la llegada de nuevas comandas", "Pulsa Comenzar a cocinar y después Marcar listo"}))
 		case "reservations-manage":
 			out = append(out, withCopy(g,
 				[]string{"reservas", "reservar mesa", "lista de espera", "gestionar reservas"},
 				"Reservaciones permite habilitar las solicitudes, definir límites de comensales y gestionar la lista de espera.",
-				[]string{"Abre Reservaciones", "Activa las reservas si están deshabilitadas", "Define los límites de comensales", "Revisa las próximas reservas"}))
+				[]string{"Abre Reservaciones", "Activa las reservas si están deshabilitadas", "Define los límites de comensales en su pestaña Configuración", "Revisa las próximas reservas"}))
 		case "menu-add-item":
 			out = append(out, withCopy(g,
 				[]string{"agregar platos", "cómo agrego platos", "nuevo plato", "añadir producto", "agregar producto al menú"},
 				"Agrega platos desde Menú: elige una categoría, crea el producto, define su precio y disponibilidad, y guarda los cambios.",
-				[]string{"Abre Menú", "Elige o crea una categoría", "Pulsa Agregar Elemento", "Completa el nombre, el precio y la disponibilidad", "Guarda el producto"}))
+				[]string{"Abre Menú", "Elige o crea una categoría", "Pulsa Agregar plato", "Completa el nombre, el precio y la disponibilidad", "Guarda el producto"}))
 		case "tables-create-qr":
 			out = append(out, withCopy(g,
 				[]string{"código qr de mesa", "crear mesa", "descargar qr", "menú qr"},
 				"Crea las mesas y descarga sus códigos QR para que los clientes puedan abrir el menú digital.",
-				[]string{"Abre Mesas", "Crea una mesa", "Abre las acciones de esa fila", "Descarga el código QR"}))
+				[]string{"Abre Mesas", "Pulsa Agregar mesa", "Pulsa Descargar QR junto a esa mesa; en el teléfono, pulsa Ver QR y después Descargar PNG", "Para todo el salón, pulsa Imprimir todos los códigos QR"}))
 		case "guest-order-experience":
 			out = append(out, withCopy(g,
 				[]string{"cómo piden los clientes", "cómo piden los comensales", "pedido de los comensales", "menú del comensal", "qué ven los comensales", "qué ven los clientes"},
@@ -351,8 +351,8 @@ func esGuides() []Guide {
 		case "director-boundary":
 			out = append(out, withCopy(g,
 				[]string{"director", "consola del director", "análisis de ingresos", "proponer un cambio"},
-				"El Asistente Ops puede explicar y navegar, pero solo la Consola del Director (solo el propietario) puede proponer cambios operativos para que los revises. Ops nunca ejecuta análisis ni aplica acciones por ti.",
-				[]string{"Abre la Consola del Director si tienes acceso", "Pide el análisis allí", "Revisa cualquier propuesta antes de aplicarla", "Usa Ops solo para obtener guías de uso"}))
+				"El Asistente Ops puede explicar y navegar, pero solo la Consola del Director, en Insights de IA (solo el propietario), puede proponer cambios operativos para que los revises. Ops nunca ejecuta análisis ni aplica acciones por ti.",
+				[]string{"Abre Insights de IA si tienes acceso", "Pide el análisis allí", "Revisa cualquier propuesta antes de aplicarla", "Usa Ops solo para obtener guías de uso"}))
 		case "marketing-create-draft":
 			out = append(out, withCopy(g,
 				[]string{"marketing", "publicación en redes", "borrador de campaña", "crear un borrador"},
@@ -376,8 +376,8 @@ func esGuides() []Guide {
 		case "counter-use":
 			out = append(out, withCopy(g,
 				[]string{"mostrador", "venta sin mesa", "pedido para llevar", "pedido en mostrador"},
-				"Mostradores permite cargar pedidos presenciales sin usar el código QR de una mesa.",
-				[]string{"Abre Mostradores", "Inicia un pedido de mostrador", "Agrega los productos", "Envíalo a cocina o cierra la cuenta"}))
+				"Para un cliente sin mesa, crea una cuenta en Cuentas y elige un mostrador. En Mostradores solo se define cuántos hay y cómo se llaman.",
+				[]string{"Abre Mostradores una vez para habilitar los nombres de mostrador", "Abre Cuentas y pulsa Crear cuenta", "Elige el mostrador y agrega los platos", "Registra el pago y cierra la cuenta"}))
 		case "inventory-stock":
 			out = append(out, withCopy(g,
 				[]string{"inventario", "existencias", "sin stock", "86", "agotado", "producto agotado"},
@@ -386,18 +386,18 @@ func esGuides() []Guide {
 		case "staff-invite":
 			out = append(out, withCopy(g,
 				[]string{"invitar personal", "agregar integrante", "roles del equipo", "permisos del personal"},
-				"Invita al personal y asigna sus roles desde Personal. Los permisos determinan qué puede ver cada integrante.",
-				[]string{"Abre Personal", "Pulsa Invitar", "Completa el correo y el rol", "Envía la invitación"}))
+				"Invita al personal y asigna sus roles desde Equipo. Los permisos determinan qué puede ver cada integrante.",
+				[]string{"Abre Equipo", "Pulsa Invitar a alguien", "Completa el nombre, el correo y el rol", "Envía la invitación, o crea un enlace para compartirlo"}))
 		case "schedule-build":
 			out = append(out, withCopy(g,
 				[]string{"horarios", "turnos del personal", "planificar semana", "cuadrante de turnos"},
-				"Organiza los horarios semanales y asigna los turnos del equipo desde Horario.",
-				[]string{"Abre Horario", "Selecciona la semana", "Agrega los turnos del personal", "Guarda el horario"}))
+				"Organiza los horarios semanales y asigna los turnos del equipo desde Turnos.",
+				[]string{"Abre Turnos", "Selecciona la semana", "Agrega los turnos del personal", "Pulsa Publicar para que el equipo los vea"}))
 		case "business-page-publish":
 			out = append(out, withCopy(g,
 				[]string{"página del negocio", "publicar página", "página pública", "editar sitio del negocio"},
-				"Edita y publica la página pública de tu restaurante desde Página de Negocio.",
-				[]string{"Abre Página de Negocio", "Actualiza el contenido y el diseño", "Previsualiza los cambios", "Publica cuando esté listo"}))
+				"Edita y publica la página pública de tu restaurante desde Página del local.",
+				[]string{"Abre Página del local", "Actualiza el contenido y el diseño", "Pulsa Guardar Cambios", "Pulsa Publicar página si todavía no es pública"}))
 		case "accounting-review":
 			out = append(out, withCopy(g,
 				[]string{"contabilidad", "libro contable", "liquidaciones", "revisión financiera"},
@@ -410,18 +410,18 @@ func esGuides() []Guide {
 				[]string{"Abre Facturas", "Completa el perfil fiscal del negocio", "Conecta el proveedor cuando esté listo", "Prueba la emisión con una cuenta pagada"}))
 		case "plugins-connect":
 			out = append(out, withCopy(g,
-				[]string{"plugins", "stripe", "paypal", "integración de pagos", "conectar integración"},
-				"Conecta proveedores de pago y otras integraciones desde el catálogo de Plugins.",
-				[]string{"Abre Plugins", "Elige un plugin", "Completa su configuración", "Actívalo cuando las pruebas resulten correctas"}))
+				[]string{"plugins", "conecto y pruebo un plugin", "pagos y apps", "stripe", "paypal", "integración de pagos", "conectar integración"},
+				"Conecta pagos con tarjeta, USDC y otras apps en Pagos y apps.",
+				[]string{"Abre Pagos y apps", "Elige una app y pulsa Configurar", "Completa sus datos y guarda", "Actívala"}))
 		case "settings-update":
 			out = append(out, withCopy(g,
 				[]string{"configuración", "datos del negocio", "horarios de atención", "dirección del local"},
-				"Actualiza el perfil del negocio, los horarios y las preferencias desde Configuración.",
-				[]string{"Abre Configuración", "Edita la sección que necesitas", "Guarda los cambios"}))
+				"En Configuración están el nombre del negocio, los impuestos, la moneda y los idiomas. La dirección, el teléfono, los horarios y el diseño están en Página del local.",
+				[]string{"Abre Configuración", "Edita la sección que necesitas", "Guarda los cambios", "Para los horarios o la dirección, abre Página del local"}))
 		case "support-contact":
 			out = append(out, withCopy(g,
 				[]string{"soporte", "contactar soporte", "conéctame con soporte", "ayuda humana", "hablar con alguien"},
-				"Puedo enviar una solicitud de soporte al equipo de Payverge. Escribe qué pasa y pídeme contactar con soporte. Si tu rol no puede enviar solicitudes, pídeselo al dueño o a un encargado. No cambiaré datos del restaurante.",
+				"Puedo enviar una solicitud de soporte al equipo de Payverge. Escribe qué pasa y pídeme contactar con soporte. Si tu rol no puede enviar solicitudes, pídeselo al dueño o a un gerente. No cambiaré datos del restaurante.",
 				[]string{"Escribe qué pasa", "Pídeme contactar con soporte en el mismo mensaje", "Espera el mensaje que confirma que se envió la solicitud"}))
 		}
 	}
@@ -434,27 +434,27 @@ func esARGuides() []Guide {
 	for _, g := range es {
 		switch g.ID {
 		case "overview-get-started":
-			g.Answer = "En Resumen podés ver el avance de la configuración y entrar en cada área sugerida para completar lo pendiente."
-			g.Steps = []string{"Abrí Resumen", "Revisá las tarjetas de configuración pendientes", "Entrá en cada tarjeta y completá sus pasos", "Volvé a Resumen para confirmar el avance"}
+			g.Answer = "En Resumen ves lo que falta para recibir pedidos. Completá cada paso y probalo con un pedido."
+			g.Steps = []string{"Abrí Resumen", "Entrá en cada paso pendiente y completalo", "Hacé un pedido de prueba y aprobalo en Cocina", "Cobralo en Cuentas"}
 		case "bills-open-close":
 			g.Answer = "En Cuentas podés revisar consumos abiertos, registrar pagos y cerrar las mesas cuando el total esté saldado."
-			g.Steps = []string{"Abrí Cuentas", "Seleccioná la cuenta abierta", "Revisá los productos y el total", "Registrá el pago o marcala como pagada", "Cerrá la cuenta cuando esté saldada"}
+			g.Steps = []string{"Abrí Cuentas", "Seleccioná la cuenta abierta", "Revisá los productos y el total, o tocá Agregar platos para pedir más", "Registrá el pago o marcala como pagada", "Cerrá la cuenta cuando esté saldada"}
 		case "cash-register-shift":
 			g.Steps = []string{"Abrí Caja", "Iniciá o seleccioná el turno activo", "Registrá las entradas y salidas de efectivo necesarias", "Cerrá el turno al terminar el día"}
 		case "printers-connect":
-			g.Answer = "Conectá las impresoras desde Configuración → Impresoras y asignales su función para facturas o recibos."
-			g.Steps = []string{"Entrá en Configuración → Impresoras", "Agregá una impresora con el asistente", "Asignale la función de factura o recibo", "Hacé una impresión de prueba"}
+			g.Answer = "Agregá cada impresora en Impresoras y decí qué imprime: cuentas y recibos, o tickets de cocina. Después activá la impresión en el dispositivo al que está conectada."
+			g.Steps = []string{"Abrí Impresoras y tocá Agregar impresora", "Ponele un nombre y elegí qué va a imprimir y el ancho del papel", "En el dispositivo conectado a la impresora, tocá Imprimir desde este dispositivo", "Tocá Imprimir un ticket de prueba", "Dejá el panel abierto y a la vista en ese dispositivo"}
 		case "kitchen-order-flow":
-			g.Steps = []string{"Abrí Cocina", "Confirmá que Cocina y Pedidos esté activo si querés aceptar pedidos de clientes", "Observá la llegada de nuevas comandas", "Marcá los productos en preparación o listos"}
+			g.Steps = []string{"Abrí Cocina", "Confirmá que Cocina y Pedidos esté activo si querés aceptar pedidos de clientes", "Observá la llegada de nuevas comandas", "Tocá Comenzar a cocinar y después Marcar listo"}
 		case "reservations-manage":
-			g.Steps = []string{"Abrí Reservaciones", "Activá las reservas si están deshabilitadas", "Definí los límites de comensales", "Revisá las próximas reservas"}
+			g.Steps = []string{"Abrí Reservaciones", "Activá las reservas si están deshabilitadas", "Definí los límites de comensales en su pestaña Configuración", "Revisá las próximas reservas"}
 		case "menu-add-item":
 			g.Phrases = []string{"agregar platos", "cómo agrego platos", "nuevo plato", "añadir ítem", "agregar item del menú"}
 			g.Answer = "Agregá platos desde Menú: elegí una categoría, creá el producto, definí su precio y disponibilidad, y guardá los cambios."
-			g.Steps = []string{"Abrí Menú", "Elegí o creá una categoría", "Tocá Agregar Elemento", "Completá el nombre, el precio y la disponibilidad", "Guardá el producto"}
+			g.Steps = []string{"Abrí Menú", "Elegí o creá una categoría", "Tocá Agregar plato", "Completá el nombre, el precio y la disponibilidad", "Guardá el producto"}
 		case "tables-create-qr":
 			g.Answer = "Creá las mesas y descargá sus códigos QR para que los clientes puedan abrir el menú digital."
-			g.Steps = []string{"Abrí Mesas", "Creá una mesa", "Abrí las acciones de esa fila", "Descargá el código QR"}
+			g.Steps = []string{"Abrí Mesas", "Tocá Agregar mesa", "Tocá Descargar QR al lado de esa mesa; en el celular, tocá Ver QR y después Descargar PNG", "Para todo el salón, tocá Imprimir todos los códigos QR"}
 		case "guest-order-experience":
 			g.Phrases = []string{"cómo piden los clientes", "cómo piden los comensales", "pedido de los comensales", "menú del comensal", "qué ven los comensales", "qué ven los clientes"}
 			g.Answer = "El comensal escanea el QR de la mesa (o abre tu página). Mozo IA lo saluda en el chat, ve el menú digital, toca platos o habla con el mozo, manda el pedido a cocina y paga la cuenta en esa misma pantalla. Ops no carga ese pedido desde la guía de configuración."
@@ -467,8 +467,8 @@ func esARGuides() []Guide {
 			g.Answer = "Podés frenar la IA de dos formas. Para un solo chat, abrí Mozo IA → Monitor en Vivo, tomá la conversación y tocá Pausar IA (Intervenir); la IA deja de responder ahí y contestás vos. Para frenarla en todo el local, desactivá el servicio en Mozo IA → Resumen y Configuración: los clientes siguen viendo el menú pero no reciben respuestas de IA. Yo solo te indico dónde; nunca lo cambio por vos."
 			g.Steps = []string{"Abrí Mozo IA → Monitor en Vivo", "Abrí la conversación y tomala", "Tocá Pausar IA (Intervenir) y respondé vos", "Tocá Reanudar IA cuando termines", "Para frenar todos los chats, desactivá el servicio en Resumen y Configuración"}
 		case "director-boundary":
-			g.Answer = "El Asistente Ops puede explicar y navegar, pero solo la Consola del Director (solo el propietario) puede proponer cambios operativos para que los revises. Ops nunca ejecuta análisis ni aplica acciones por vos."
-			g.Steps = []string{"Abrí la Consola del Director si tenés acceso", "Pedí el análisis allí", "Revisá cualquier propuesta antes de aplicarla", "Usá Ops solo para obtener guías de uso"}
+			g.Answer = "El Asistente Ops puede explicar y navegar, pero solo la Consola del Director, en Insights de IA (solo el propietario), puede proponer cambios operativos para que los revises. Ops nunca ejecuta análisis ni aplica acciones por vos."
+			g.Steps = []string{"Abrí Insights de IA si tenés acceso", "Pedí el análisis allí", "Revisá cualquier propuesta antes de aplicarla", "Usá Ops solo para obtener guías de uso"}
 		case "marketing-create-draft":
 			g.Answer = "Marketing te ayuda a preparar campañas. Tenés que revisar y publicar desde sus herramientas; esta guía nunca publica por vos."
 			g.Steps = []string{"Abrí Marketing", "Elegí una sugerencia o iniciá un borrador", "Revisá el texto y la imagen", "Publicá desde Marketing solo cuando esté listo"}
@@ -481,32 +481,33 @@ func esARGuides() []Guide {
 			g.Answer = "Configurá en Entrega el reparto propio o de terceros, las zonas de entrega y sus cargos."
 			g.Steps = []string{"Abrí Entrega", "Activá el modo de entrega", "Definí las zonas y los cargos", "Guardá la configuración"}
 		case "counter-use":
-			g.Steps = []string{"Abrí Mostradores", "Iniciá un pedido de mostrador", "Agregá los productos", "Envialo a cocina o cerrá la cuenta"}
+			g.Answer = "Para un cliente sin mesa, creá una cuenta en Cuentas y elegí un mostrador. En Mostradores solo se define cuántos hay y cómo se llaman."
+			g.Steps = []string{"Abrí Mostradores una vez para habilitar los nombres de mostrador", "Abrí Cuentas y tocá Crear cuenta", "Elegí el mostrador y agregá los platos", "Registrá el pago y cerrá la cuenta"}
 		case "inventory-stock":
 			g.Answer = "Inventario controla las existencias y puede ocultar de las recomendaciones de IA los productos agotados (los platos \"86\"). Filtrá por Agotado para ver la lista."
 			g.Steps = []string{"Abrí Inventario", "Filtrá por Agotado para ver los productos 86", "Revisá también los productos con pocas existencias", "Ajustá las cantidades o bloqueá los productos"}
 		case "staff-invite":
-			g.Answer = "Invitá al personal y asignale sus roles desde Personal. Los permisos determinan qué puede ver cada integrante."
-			g.Steps = []string{"Abrí Personal", "Tocá Invitar", "Completá el correo y el rol", "Enviá la invitación"}
+			g.Answer = "Invitá al personal y asignale sus roles desde Equipo. Los permisos determinan qué puede ver cada integrante."
+			g.Steps = []string{"Abrí Equipo", "Tocá Invitar a alguien", "Completá el nombre, el correo y el rol", "Enviá la invitación, o creá un enlace para compartirlo"}
 		case "schedule-build":
-			g.Answer = "Organizá los horarios semanales y asigná los turnos del equipo desde Horario."
-			g.Steps = []string{"Abrí Horario", "Seleccioná la semana", "Agregá los turnos del personal", "Guardá el horario"}
+			g.Answer = "Organizá los horarios semanales y asigná los turnos del equipo desde Turnos."
+			g.Steps = []string{"Abrí Turnos", "Seleccioná la semana", "Agregá los turnos del personal", "Tocá Publicar para que el equipo los vea"}
 		case "business-page-publish":
-			g.Answer = "Editá y publicá la página pública de tu restaurante desde Página de Negocio."
-			g.Steps = []string{"Abrí Página de Negocio", "Actualizá el contenido y el diseño", "Previsualizá los cambios", "Publicá cuando esté listo"}
+			g.Answer = "Editá y publicá la página pública de tu restaurante desde Página del local."
+			g.Steps = []string{"Abrí Página del local", "Actualizá el contenido y el diseño", "Tocá Guardar Cambios", "Tocá Publicar página si todavía no es pública"}
 		case "accounting-review":
 			g.Steps = []string{"Abrí Contabilidad", "Elegí el período", "Revisá los movimientos y los totales"}
 		case "fiscal-setup":
 			g.Steps = []string{"Abrí Facturas", "Completá el perfil fiscal del negocio", "Conectá el proveedor cuando esté listo", "Probá la emisión con una cuenta pagada"}
 		case "plugins-connect":
-			g.Answer = "Conectá proveedores de pago y otras integraciones desde el catálogo de Plugins."
-			g.Steps = []string{"Abrí Plugins", "Elegí un plugin", "Completá su configuración", "Activalo cuando las pruebas resulten correctas"}
+			g.Answer = "Conectá pagos con tarjeta, USDC y otras apps en Pagos y apps."
+			g.Steps = []string{"Abrí Pagos y apps", "Elegí una app y tocá Configurar", "Completá sus datos y guardá", "Activala"}
 		case "settings-update":
-			g.Answer = "Actualizá el perfil del negocio, los horarios y las preferencias desde Configuración."
-			g.Steps = []string{"Abrí Configuración", "Editá la sección que necesitás", "Guardá los cambios"}
+			g.Answer = "En Configuración están el nombre del negocio, los impuestos, la moneda y los idiomas. La dirección, el teléfono, los horarios y el diseño están en Página del local."
+			g.Steps = []string{"Abrí Configuración", "Editá la sección que necesitás", "Guardá los cambios", "Para los horarios o la dirección, abrí Página del local"}
 		case "support-contact":
 			g.Phrases = []string{"soporte", "contactar soporte", "conectame con soporte", "ayuda humana", "hablar con alguien"}
-			g.Answer = "Puedo enviar una solicitud de soporte al equipo de Payverge. Escribí qué pasa y pedime contactar con soporte. Si tu rol no puede enviar solicitudes, pedíselo al dueño o a un encargado. No voy a cambiar datos del restaurante."
+			g.Answer = "Puedo enviar una solicitud de soporte al equipo de Payverge. Escribí qué pasa y pedime contactar con soporte. Si tu rol no puede enviar solicitudes, pedíselo al dueño o a un gerente. No voy a cambiar datos del restaurante."
 			g.Steps = []string{"Escribí qué pasa", "Pedime contactar con soporte en el mismo mensaje", "Esperá el mensaje que confirma que se envió la solicitud"}
 		}
 		out = append(out, g)

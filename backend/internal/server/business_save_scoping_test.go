@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -9,10 +10,9 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/database"
 )
 
-// UpdateBusinessExceptDesign must write every non-design column from the
-// in-memory struct but leave the design_* columns untouched, so a concurrent
-// design-settings save is never clobbered.
-func TestUpdateBusinessExceptDesign_OmitsDesignColumns(t *testing.T) {
+// UpdateBusinessChanges must write what the request changed and leave the other
+// columns untouched, so a concurrent design-settings save is never clobbered.
+func TestUpdateBusinessChanges_LeavesOtherColumns(t *testing.T) {
 	setupStaffHandlerTestDB(t)
 	business := createBusinessHandlerTestBusiness(t, "0xOwnerScopeA", "scope-omit")
 
@@ -22,10 +22,11 @@ func TestUpdateBusinessExceptDesign_OmitsDesignColumns(t *testing.T) {
 
 	loaded, err := database.GetBusinessByID(business.ID)
 	require.NoError(t, err)
+	before := *loaded
+	before.DesignSettings.PrimaryColor, loaded.DesignSettings.PrimaryColor = "#999999", "#999999" // stale, not edited
 	loaded.Description = "NEWDESC"
-	loaded.DesignSettings.PrimaryColor = "#999999" // must NOT be persisted by this helper
 
-	require.NoError(t, database.UpdateBusinessExceptDesign(loaded))
+	require.NoError(t, database.UpdateBusinessChanges(&before, loaded))
 
 	reloaded, err := database.GetBusinessByID(business.ID)
 	require.NoError(t, err)
@@ -56,8 +57,8 @@ func TestUpdateBusinessDesignOnly_WritesOnlyDesignColumns(t *testing.T) {
 	assert.Equal(t, "#123456", reloaded.DesignSettings.PrimaryColor)
 }
 
-// Zero values (false bool, empty string) on selected columns must persist.
-func TestUpdateBusinessExceptDesign_WritesZeroValues(t *testing.T) {
+// Zero values (false bool, empty string) on changed columns must persist.
+func TestUpdateBusinessChanges_WritesZeroValues(t *testing.T) {
 	setupStaffHandlerTestDB(t)
 	business := createBusinessHandlerTestBusiness(t, "0xOwnerScopeC", "scope-zero")
 
@@ -67,10 +68,11 @@ func TestUpdateBusinessExceptDesign_WritesZeroValues(t *testing.T) {
 
 	loaded, err := database.GetBusinessByID(business.ID)
 	require.NoError(t, err)
+	before := *loaded
 	loaded.ShowReviews = false
 	loaded.Description = ""
 
-	require.NoError(t, database.UpdateBusinessExceptDesign(loaded))
+	require.NoError(t, database.UpdateBusinessChanges(&before, loaded))
 
 	reloaded, err := database.GetBusinessByID(business.ID)
 	require.NoError(t, err)
@@ -96,8 +98,9 @@ func TestSaveBatch_DesignAndBusinessEditsDoNotClobber(t *testing.T) {
 	designLeg, err := database.GetBusinessByID(business.ID) // stale Description = "ORIGINAL"
 	require.NoError(t, err)
 
+	before := *bizLeg
 	bizLeg.Description = "EDITED"
-	require.NoError(t, database.UpdateBusinessExceptDesign(bizLeg))
+	require.NoError(t, database.UpdateBusinessChanges(&before, bizLeg))
 
 	designLeg.DesignSettings.PrimaryColor = "#222222"
 	require.NoError(t, database.UpdateBusinessDesignOnly(designLeg))
@@ -108,7 +111,7 @@ func TestSaveBatch_DesignAndBusinessEditsDoNotClobber(t *testing.T) {
 	assert.Equal(t, "#222222", reloaded.DesignSettings.PrimaryColor)
 }
 
-func BenchmarkUpdateBusinessExceptDesign(b *testing.B) {
+func BenchmarkUpdateBusinessChanges(b *testing.B) {
 	gormDB := setupStaffHandlerTestDBForTB(b)
 	// setupStaffHandlerTestDBForTB's *testing.B path does not auto-migrate any
 	// tables (it only registers the DB + RBAC), so create the businesses table
@@ -125,8 +128,9 @@ func BenchmarkUpdateBusinessExceptDesign(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		biz.Description = "desc"
-		if err := database.UpdateBusinessExceptDesign(biz); err != nil {
+		before := *biz
+		biz.Description = fmt.Sprintf("desc %d", i)
+		if err := database.UpdateBusinessChanges(&before, biz); err != nil {
 			b.Fatal(err)
 		}
 	}

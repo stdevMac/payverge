@@ -105,12 +105,40 @@ describe("BillsTable — status rendering + polish", () => {
   });
 
   it("renders the 'Paid' label for a paid bill", () => {
-    renderTable([makeBill({ id: 2, bill_number: "B-0002", status: "paid" })]);
+    renderTable([
+      makeBill({
+        id: 2,
+        bill_number: "B-0002",
+        status: "paid",
+        paid_amount: asDollars(20.5),
+      }),
+    ]);
     const chip = document.querySelector(
       '[data-status-kind="bill"][data-status="paid"]',
     );
     expect(chip).toBeTruthy();
     expect(chip?.textContent).toContain("Paid");
+  });
+
+  it("says Refunded when the whole payment was given back", () => {
+    renderTable([makeBill({ status: "paid" })]);
+    expect(
+      document.querySelector('[data-status-kind="bill"]')?.textContent,
+    ).toContain("billStatuses.refunded");
+  });
+
+  it("leads the phone card with the place, not the number", () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query === "(max-width: 767px)",
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+    })) as never;
+    renderTable([makeBill({ table_name: "Mesa 1" })]);
+    window.matchMedia = original;
+    const text = screen.getByRole("article").textContent ?? "";
+    expect(text.indexOf("Mesa 1")).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf("Mesa 1")).toBeLessThan(text.indexOf("0001"));
   });
 
   it("renders the 'Partial' label for a partial bill", () => {

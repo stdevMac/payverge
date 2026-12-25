@@ -10,6 +10,7 @@ import {
   getAllBillsForStatus,
   getBillByNumber,
   getBusinessBills,
+  getBusinessByTableCode,
   parseBillsResponse,
   getCryptoQuote,
   getOpenBillByTableCode,
@@ -513,12 +514,17 @@ describe("guest service call api", () => {
 
   it("polls status with cache disabled", async () => {
     (axiosInstance.get as jest.Mock).mockResolvedValue({
-      data: { status: "acknowledged", reason: "check" },
+      data: {
+        status: "acknowledged",
+        reason: "check",
+        asked_at: "2026-01-01T21:05:00Z",
+      },
     });
 
     await expect(getServiceCallStatus("T42")).resolves.toEqual({
       status: "acknowledged",
       reason: "check",
+      askedAt: "2026-01-01T21:05:00Z",
     });
     expect(axiosInstance.get).toHaveBeenCalledWith(
       "/guest/table/T42/service-call",
@@ -529,14 +535,25 @@ describe("guest service call api", () => {
     );
   });
 
+  it("shares one answer between two parts of a page, not after a new call", async () => {
+    (axiosInstance.get as jest.Mock).mockResolvedValue({ data: { status: "none" } });
+    (axiosInstance.post as jest.Mock).mockResolvedValue({ data: { status: "open" } });
+    await Promise.all([getServiceCallStatus("T9"), getServiceCallStatus("T9")]);
+    expect(axiosInstance.get).toHaveBeenCalledTimes(1);
+    await createServiceCall("T9", "water");
+    await getServiceCallStatus("T9");
+    expect(axiosInstance.get).toHaveBeenCalledTimes(2);
+  });
+
   it("drops a non-enum reason from the status poll", async () => {
     (axiosInstance.get as jest.Mock).mockResolvedValue({
       data: { status: "open", reason: "<script>" },
     });
 
-    await expect(getServiceCallStatus("T42")).resolves.toEqual({
+    await expect(getServiceCallStatus("T43")).resolves.toEqual({
       status: "open",
       reason: null,
+      askedAt: null,
     });
   });
 });
@@ -553,6 +570,41 @@ describe("getTableByCode language", () => {
     await getTableByCode("T1", "es");
     expect(axiosInstance.get).toHaveBeenCalledWith("/guest/table/T1", {
       params: { language: "es" },
+    });
+  });
+});
+
+describe("getBusinessByTableCode", () => {
+  const get = axiosInstance.get as jest.Mock;
+  beforeEach(() => get.mockReset());
+
+  it("shares a recent answer with a caller that accepts one", async () => {
+    get.mockResolvedValue({ data: { business: { id: 1 } } });
+    const first = await getBusinessByTableCode("SHARE1");
+    expect(await getBusinessByTableCode("SHARE1", { recent: true })).toBe(first);
+    expect(get).toHaveBeenCalledTimes(1);
+    // Everyone else, and every other table, reads anew.
+    await getBusinessByTableCode("SHARE1");
+    await getBusinessByTableCode("SHARE2", { recent: true });
+    expect(get).toHaveBeenCalledTimes(3);
+  });
+
+  it("asks once when the page and its navigation ask at the same moment", async () => {
+    get.mockResolvedValue({ data: { business: { id: 3 } } });
+    const [navigation, page] = await Promise.all([
+      getBusinessByTableCode("SAME1", { recent: true }),
+      getBusinessByTableCode("SAME1"),
+    ]);
+    expect(page).toBe(navigation);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not hand on a failed read", async () => {
+    get.mockRejectedValueOnce(new Error("down"));
+    await expect(getBusinessByTableCode("FAIL1")).rejects.toThrow("down");
+    get.mockResolvedValue({ data: { business: { id: 2 } } });
+    await expect(getBusinessByTableCode("FAIL1", { recent: true })).resolves.toEqual({
+      business: { id: 2 },
     });
   });
 });

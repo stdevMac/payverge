@@ -284,6 +284,7 @@ func (b Bill) MarshalJSON() ([]byte, error) {
 	dst = appendJSONUintField(dst, &first, "business_id", uint64(b.BusinessID))
 	dst = appendJSONUintField(dst, &first, "table_id", uint64(b.TableID))
 	dst = appendJSONUintPtrOrNullField(dst, &first, "counter_id", b.CounterID)
+	dst = appendJSONStringFieldOmitEmpty(dst, &first, "counter_name", b.CounterName)
 	dst = appendJSONStringField(dst, &first, "bill_number", b.BillNumber)
 	dst = appendJSONStringFieldOmitEmpty(dst, &first, "public_token", b.PublicToken)
 	dst = appendJSONStringField(dst, &first, "notes", b.Notes)
@@ -695,6 +696,8 @@ func (do DeliveryOrder) MarshalJSON() ([]byte, error) {
 		DriverTip   float64             `json:"driver_tip"`
 		PlatformFee float64             `json:"platform_fee"`
 		Total       *float64            `json:"total"`
+		AmountDue   *float64            `json:"amount_due,omitempty"`
+		PaidAmount  *float64            `json:"paid_amount,omitempty"`
 		Currency    string              `json:"currency,omitempty"`
 	}{
 		doAlias:     doAlias(do),
@@ -708,6 +711,14 @@ func (do DeliveryOrder) MarshalJSON() ([]byte, error) {
 	if do.DispatchTotalCents != nil {
 		total := centsToDollars(*do.DispatchTotalCents)
 		out.Total = &total
+		if do.DispatchDueCents != nil {
+			due := centsToDollars(*do.DispatchDueCents)
+			out.AmountDue = &due
+		}
+		if do.DispatchPaidCents != nil {
+			paid := centsToDollars(*do.DispatchPaidCents)
+			out.PaidAmount = &paid
+		}
 	} else if do.Bill.ID != 0 {
 		total := centsToDollars(do.Bill.TotalAmount)
 		out.Total = &total

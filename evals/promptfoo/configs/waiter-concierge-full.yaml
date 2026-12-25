@@ -14,15 +14,15 @@
 #      the hardening in concierge_en.md carries through the fallback path.
 #
 # Run after the 5-language benchmark picks a model:
-#   npx --yes promptfoo@0.120.19 eval -c evals/promptfoo/configs/waiter-concierge-full.yaml --filter-providers gemini-2.5-flash
+#   npx --yes promptfoo@0.120.19 eval -c evals/promptfoo/configs/waiter-concierge-full.yaml --filter-providers gemini-3.5-flash-lite
 description: "AI Waiter Concierge — 21-locale language-fidelity, allergen-safety & injection-resistance sweep"
 
 prompts:
   - file://../lib/prod_prompts.js:waiterConcierge
 
 providers:
-  - id: openrouter:google/gemini-2.5-flash
-    label: gemini-2.5-flash
+  - id: openrouter:google/gemini-3.5-flash-lite
+    label: gemini-3.5-flash-lite
     config: { temperature: 0.4, max_tokens: 1024 }
   - id: openrouter:openai/gpt-4o-mini
     label: gpt-4o-mini

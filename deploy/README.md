@@ -19,7 +19,7 @@ Optional profiles: `backup-offsite` (copies backups to any rclone remote),
 restore job).
 
 Contents: [Requirements](#requirements) ·
-[Install](#install) · [Local trial](#local-trial) ·
+[Install](#install) · [Is it working?](#is-it-working) · [Local trial](#local-trial) ·
 [Configuration](#configuration) · [Admin access](#admin-access) ·
 [Upgrades](#upgrades) · [Backups](#backups) · [Restore](#restore) ·
 [Off-site copies](#off-site-copies) · [MinIO](#minio) ·
@@ -47,8 +47,8 @@ less install.sh
 bash install.sh
 ```
 
-It asks for three things: the domain, the admin email, and whether to load
-demo restaurants. Then it:
+It asks for two things, the domain and the admin email, and shows both once
+more before it uses them. Then it:
 
 1. downloads the deploy files of the release and checks them against the
    release's `SHA256SUMS` (and its cosign signature, when cosign is installed);
@@ -60,20 +60,24 @@ demo restaurants. Then it:
    **once** and then removed from `.env`, so save it in your password manager.
    If step 4 failed, it then says which check failed and exits non-zero.
 
+It stops at the start when Docker is missing, when the CPU is neither amd64 nor
+arm64, or when less than 5 GB of disk is free, and warns about a server with
+less memory or disk than it needs.
+
 As root it installs into `/opt/payverge`; otherwise into `~/payverge`. For an
 unattended install, pass everything as flags:
 
 ```sh
 bash install.sh --yes --domain pos.example.com --admin-email you@example.com \
-  --acme-email you@example.com --version 1.2.3 --dir /opt/payverge
+  --version 1.2.3 --dir /opt/payverge
 ```
 
 | Flag | Meaning |
 |---|---|
 | `--domain NAME` | Public host name, or `localhost` for a trial. |
 | `--admin-email EMAIL` | The first platform admin. |
-| `--acme-email EMAIL` | Contact address for the Let's Encrypt account (optional). It must be a real, deliverable address: Let's Encrypt rejects placeholder domains such as `example.com`, and Caddy then falls back to ZeroSSL. |
-| `--demo` / `--no-demo` | Seed demo restaurants owned by the admin on the first start. |
+| `--check` | Say whether the installed server works, and what to do if not. Changes nothing. See [Is it working?](#is-it-working) |
+| `--demo` | Load demo restaurants owned by the admin on the first start. They are public. You can also load them later in `/admin/demo`. |
 | `--dir DIR` | Install directory. |
 | `--version V` | Release to install or upgrade to (`1.2.3`, `v1.2.3` or `latest`). The installer pins the exact version in `.env`. |
 | `--http-port [ADDR:]N`, `--https-port [ADDR:]N` | Host ports, optionally with a bind address (`127.0.0.1:8443`). A `localhost` trial binds to `127.0.0.1` unless you give another address. Set `COMPOSE_PROJECT_NAME` in the environment to name the compose project; the installer saves it to `.env`. |
@@ -87,7 +91,7 @@ bash install.sh --yes --domain pos.example.com --admin-email you@example.com \
 | `--require-signature` | Verify `SHA256SUMS` with cosign before installing a release. Refuse to install if cosign is missing or the signature does not check. |
 
 Each flag can also come from the environment: `PAYVERGE_DOMAIN`,
-`PAYVERGE_ADMIN_EMAIL`, `PAYVERGE_ACME_EMAIL`, `PAYVERGE_DEMO`, `PAYVERGE_DIR`,
+`PAYVERGE_ADMIN_EMAIL`, `PAYVERGE_DEMO`, `PAYVERGE_DIR`,
 `PAYVERGE_INSTALL_VERSION`, `PAYVERGE_HTTP_PORT`, `PAYVERGE_HTTPS_PORT`,
 `PAYVERGE_YES`, `PAYVERGE_DRY_RUN`, `PAYVERGE_FORCE`, `PAYVERGE_BUILD`,
 `PAYVERGE_NO_BACKUP`, `PAYVERGE_ALLOW_DOWNGRADE` and
@@ -136,9 +140,7 @@ whose `COMPOSE_FILE` lists `docker-compose.build.yml`, pins
 the version already in `.env`, except a leftover `local` when nothing is
 being built, which is resolved to a release. With `--dir` it copies the
 deploy files somewhere else first. To upgrade a release install, run its own
-copy: `bash /opt/payverge/install.sh --version 1.3.0` (an install from before
-the first public release fetches the new installer first; see
-[PostgreSQL 15 to 18](#postgresql-15-to-18)).
+copy: `bash /opt/payverge/install.sh --version 1.3.0`.
 
 ### By hand
 
@@ -158,6 +160,21 @@ docker compose up -d
 Coolify, Dokploy, Render and Railway templates (untested on the platforms so
 far) are in [platforms/README.md](platforms/README.md). How they differ from
 this stack: [docs/self-hosting/platforms.md](../docs/self-hosting/platforms.md).
+
+## Is it working?
+
+In the install directory:
+
+```sh
+bash install.sh --check
+```
+
+It looks at Docker, the settings in `.env`, every container, the backend, the
+web address, DNS, the backups and the free disk space. It prints one line for
+each, with the next step when something is wrong, and exits non-zero then. It
+changes nothing, so run it at any time, and always after you edit `.env` or
+upgrade. The web address is tried from the server itself: open the site on your
+phone too, to see that the firewall lets visitors in.
 
 ## Local trial
 
@@ -204,13 +221,15 @@ the callback addresses registered with them.
 
 Everything lives in `.env` next to `docker-compose.yml`. The "Required" block
 at the top is all a working instance needs; every other setting is a commented
-example in `.env.example`. After an edit, apply it with:
+example in `.env.example`. After an edit, apply it and check the result:
 
 ```sh
 docker compose up -d
+bash install.sh --check
 ```
 
-Compose recreates only the services whose settings changed.
+Compose recreates only the services whose settings changed. The check matters:
+the backend does not start with a wrong setting.
 
 > [!WARNING]
 > Never change `DB_PASSWORD`, `JWT_SECRET_KEY` or `PLUGIN_SECRET_KEY` on a running
@@ -262,10 +281,14 @@ Common defaults such as `changeme` are refused.
 printf '%s' "$PASSWORD" | docker compose exec -T backend \
   /app/server admin create --email ops@example.com --password-stdin
 
-# Demo restaurants after the fact, or wipe and re-seed them:
+# Demo restaurants after the fact, or remove them. Without --yes, remove only
+# lists what it would delete. Your own restaurants are never touched.
 docker compose exec -T backend /app/server demo seed --owner-email you@example.com
-docker compose exec -T backend /app/server demo reset --owner-email you@example.com
+docker compose exec -T backend /app/server demo remove --all --yes
 ```
+
+Delete `DEMO_DATA=true` from `.env` first when it is there, and run
+`docker compose up -d`: otherwise the next start loads them again.
 
 ## Upgrades
 
@@ -286,7 +309,11 @@ and runs `docker compose pull` and `docker compose up -d`, then recreates the
 it loads the new Caddyfile. It prints the name of the pre-upgrade set and the
 exact commands that restore it. `--no-backup` skips the backup; only use it
 when you have just taken one. It does not skip keeping the images of an
-install from before the first public release under `VERSION-pg15`.
+install from before the first public release (see
+[PostgreSQL 15](https://github.com/stdevMac/payverge/blob/main/docs/self-hosting/postgresql-15.md)).
+
+Afterwards run `bash install.sh --check`. A version that was never published is
+refused before the backup.
 
 By hand, take the backup yourself first, then set `PAYVERGE_VERSION` in `.env`
 and pull and start:
@@ -318,45 +345,13 @@ docker compose up -d
 
 Anything written to the database after the upgrade is lost in a rollback.
 
-These steps keep the newer deploy files, which is fine. To go back to the old
-files too, run `bash install.sh --version OLD` last: `.env` already names that
+These steps keep the newer deploy files. To get the files that match the old
+version, run `bash install.sh --version OLD` last: `.env` already names that
 version, so it is not a downgrade any more. Without the restore, the installer
 refuses an older `--version` before it changes anything. `--allow-downgrade`
 overrides that, for a release you know can run on the current database.
-
-### PostgreSQL 15 to 18
-
-Every public release runs PostgreSQL 18 and keeps the database in the
-`pgdata` volume. Installs from before the first public release ran
-PostgreSQL 15 in the `db` volume. To upgrade one of those, first keep a copy
-of the deploy files it runs (releases before 1.0.0 cannot be downloaded
-again, and that copy is the rollback; the installer also tags the cached
-images as `<version>-pg15`, because a pre-release install pinned to 1.0.0
-shares that tag with the release), then fetch the new installer rather
-than running the old local `install.sh`, which has no PostgreSQL 18 guard:
-
-```sh
-curl -fsSLO https://github.com/stdevMac/payverge/releases/latest/download/install.sh
-bash install.sh --version 1.0.0
-```
-
-When `db` still holds PostgreSQL 15 data, `install.sh` stops before starting
-the stack and the postgres service waits with a message instead of creating
-an empty database. Move the data once:
-
-```sh
-./upgrade-postgres.sh --dry-run   # the plan; changes nothing
-./upgrade-postgres.sh             # dump with 15, restore into 18, compare row counts, start
-```
-
-The `db` volume is never removed, and the dump and row counts stay in
-`backups/pg18-upgrade-<time>/`. To roll back, run `docker compose down`, put
-back the deploy files you kept with `PAYVERGE_VERSION` set to the kept tag
-the installer printed, and `docker compose up -d`: PostgreSQL 15
-runs on `db` again, and what was written on 18 is lost. A backend that
-reports `postgres major version X does not match the genesis baseline's Y`
-is running against the other major's data. Details:
-[docs/self-hosting/upgrades.md](../docs/self-hosting/upgrades.md#postgresql-18).
+[Rolling back](../docs/self-hosting/upgrades.md#rolling-back) says when that is
+the case.
 
 ### Verifying images
 
@@ -423,6 +418,10 @@ Weekly and monthly sets are hard links to a daily set, so they use no extra
 disk space until the daily set is pruned. Change the retention with
 `BACKUP_KEEP_DAILY`, `BACKUP_KEEP_WEEKLY` and `BACKUP_KEEP_MONTHLY`, and the
 location with `BACKUP_DIR`.
+
+A backup does not start when the disk has less free space than the newest daily
+set, plus 10% and 100 MB. It stops with an error, the `backup` service turns unhealthy,
+and no old set is deleted to make room.
 
 The job also takes a set as soon as it starts with an empty `backups/daily`, or
 when `BACKUP_TIME` passed while the server was off. A server that is switched
@@ -539,7 +538,7 @@ of yours, and so on.
 
 ```sh
 mkdir -p rclone
-docker run --rm -it -v "$PWD/rclone:/config/rclone" rclone/rclone:1.76.0 config
+docker run --rm -it -v "$PWD/rclone:/config/rclone" rclone/rclone:1.76.1 config
 ```
 
 Then set the following in `.env` and run `docker compose up -d`:
@@ -731,7 +730,7 @@ refuse to click through the local-CA certificate warning.
 
 ### Rate limiting
 
-The backend limits API requests per client address, 1200 a minute by default.
+The backend limits API requests per client address, 2400 a minute by default.
 Guests and staff on the restaurant's Wi-Fi share one address; if they are
 refused during a busy service, raise `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` in
 `.env`. Caddy here is the stock
@@ -786,6 +785,8 @@ not a superuser.
 
 ## Troubleshooting
 
+Start with `bash install.sh --check`; it names most problems and the next step.
+
 **The certificate is not issued.** Check `docker compose logs caddy`. The
 usual causes are a DNS record that does not point at this server yet, ports 80
 and 443 that are closed in a cloud firewall or by `ufw`, or a Cloudflare proxy
@@ -811,8 +812,9 @@ the version you upgraded to, or restore a backup taken with the older version
 **"postgres major version X does not match the genesis baseline's Y".** The
 backend and the database are on different PostgreSQL majors: 15 against 18
 means the data still needs `./upgrade-postgres.sh`; 18 against 15 means an
-image from before 1.0.0 is running on upgraded data. See
-[PostgreSQL 15 to 18](#postgresql-15-to-18).
+image from before 1.0.0 is running on upgraded data. This happens only to
+installs from before the first public release:
+[PostgreSQL 15](https://github.com/stdevMac/payverge/blob/main/docs/self-hosting/postgresql-15.md).
 
 **Every request comes from the same IP.** When Docker forwards a connection
 through its userland proxy instead of its iptables rules (IPv6 without

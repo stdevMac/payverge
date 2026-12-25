@@ -88,6 +88,7 @@ jest.mock("@nextui-org/react", () => ({
 
 type CapturedRowProps = {
   onAssignDriver: (orderId: number, driverId: number) => Promise<void>;
+  onAdvance: (orderId: number, next: string) => Promise<void>;
 };
 
 const capturedRowProps: CapturedRowProps[] = [];
@@ -159,4 +160,19 @@ describe("DispatchConsole.handleAssignDriver failure contract (DEL-OP-4)", () =>
     const { onAssignDriver } = capturedRowProps[capturedRowProps.length - 1];
     await expect(onAssignDriver(7, 10)).resolves.toBeUndefined();
   });
+});
+
+it("tells a waiter to ask a manager when the delivery was already accepted", async () => {
+  mockDeliveryApi.updateDeliveryOrderStatus.mockRejectedValue({
+    response: { status: 403, data: { code: "manager_required" } },
+  });
+  render(<DispatchConsole businessId={1} />);
+  await waitFor(() => expect(capturedRowProps.length).toBeGreaterThan(0));
+  await capturedRowProps[capturedRowProps.length - 1].onAdvance(7, "failed");
+  const toast = jest.requireMock("@/contexts/ToastContext") as {
+    __toastFns: { showError: jest.Mock };
+  };
+  expect(toast.__toastFns.showError).toHaveBeenCalledWith(
+    expect.stringContaining("dispatch.toasts.managerNeeded"),
+  );
 });

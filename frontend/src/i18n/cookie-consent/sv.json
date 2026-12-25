@@ -2,6 +2,7 @@
   "banner": {
     "title": "Vi värnar din integritet",
     "description": "Vi använder nödvändiga cookies för att Payverge ska fungera. Med ditt tillstånd vill vi också använda analyscookies för att förstå hur sajten används. Du kan ändra ditt val när som helst via \"Cookieinställningar\" i sidfoten.",
+    "shortDescription": "Vi använder nödvändiga cookies och, om du godkänner det, analyscookies för att se hur webbplatsen används.",
     "acceptAll": "Acceptera alla",
     "declineAll": "Neka icke-nödvändiga",
     "customize": "Anpassa",

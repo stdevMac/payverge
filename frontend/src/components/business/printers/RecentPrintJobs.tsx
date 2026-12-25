@@ -1,5 +1,6 @@
 "use client";
 
+import { storedText } from "@/lib/storedText";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Chip, SelectItem, useDisclosure } from "@nextui-org/react";
 import { LabelledSelect } from "@/components/ui/LabelledSelect";
@@ -618,7 +619,7 @@ export default function RecentPrintJobs({
                         ) : null}
                         {job.last_error ? (
                           <p className="text-sm text-rose-700">
-                            {job.last_error}
+                            {storedText(job.last_error, locale)}
                           </p>
                         ) : null}
                       </div>

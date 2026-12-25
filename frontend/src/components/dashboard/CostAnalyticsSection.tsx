@@ -245,6 +245,11 @@ export default function CostAnalyticsSection({
     void loadLaborCost(laborPeriodRef.current);
   }, [loadFoodCost, loadWasteVariance, loadLaborCost]);
 
+  // Without a single recipe there is no cost to compare, not a cost of 0%. The
+  // sold dishes are listed all the same, with a unit cost of 0.
+  const noFoodCost =
+    foodCost != null && !foodCost.items.some((item) => item.unit_cost > 0);
+
   return (
     <section className="mt-8 space-y-4" data-testid="cost-analytics-section">
       <div className="flex items-end justify-between gap-3">
@@ -256,7 +261,7 @@ export default function CostAnalyticsSection({
       <div className="grid gap-3 lg:grid-cols-2">
         <FoodCostKpiCard
           label={t("foodCost.cardLabel")}
-          value={`${blendedFoodCostPct}%`}
+          value={noFoodCost ? "—" : `${blendedFoodCostPct}%`}
           trend={foodTrend}
           hint={
             coverage.kind === "dish" && dishCoverage
@@ -268,7 +273,11 @@ export default function CostAnalyticsSection({
                 ? tWith("foodCost.coverageHint", { coverage: coveragePctLabel })
                 : t("foodCost.blendedHint")
           }
-          estimatedCogs={fmtMoney(foodCost?.estimated_cogs || 0, currency)}
+          estimatedCogs={
+            noFoodCost
+              ? "—"
+              : fmtMoney(foodCost?.estimated_cogs || 0, currency)
+          }
           totalRevenue={fmtMoney(foodCost?.total_revenue || 0, currency)}
           hasMappedData={
             foodCostLoading || foodCostError
@@ -337,6 +346,7 @@ export default function CostAnalyticsSection({
           <WasteVarianceCard
             report={wasteVariance}
             currency={currency}
+            locale={locale}
             selectedPeriod={wvPeriod}
             onPeriodChange={handleWvPeriodChange}
             formatMoney={fmtMoney}

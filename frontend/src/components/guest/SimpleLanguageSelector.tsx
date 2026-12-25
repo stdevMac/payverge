@@ -20,6 +20,10 @@ import {
   resolveGuestInitialLanguage,
 } from "../../i18n/localeRegistry";
 import { safeLocalStorage } from "@/lib/safeStorage";
+import {
+  afterBackToClose,
+  useBackToClose,
+} from "@/components/business/modals/useBackToClose";
 
 interface SimpleLanguageSelectorProps {
   tableCode: string;
@@ -47,6 +51,8 @@ export function SimpleLanguageSelector({
   >([]);
   const [businessId, setBusinessId] = useState<number | null>(null);
   const [showModal, setShowModal] = useState(false);
+  // Back closes the list instead of leaving the page under it.
+  useBackToClose(showModal, () => setShowModal(false));
   const [loading, setLoading] = useState(true);
   // PG-5: GuestTranslationProvider.setLanguage is not useCallback-stable. If it
   // is in the effect deps, every diner pick re-runs loadLanguages, re-reads
@@ -70,7 +76,9 @@ export function SimpleLanguageSelector({
     const loadLanguages = async () => {
       try {
         setLoading(true);
-        const businessData = await getBusinessByTableCode(tableCode);
+        const businessData = await getBusinessByTableCode(tableCode, {
+          recent: true,
+        });
         if (cancelled) return;
         const businessLangs = businessData.business_languages || [];
         const supportedLangs = businessData.supported_languages || [];
@@ -168,15 +176,13 @@ export function SimpleLanguageSelector({
     // PG-5: keep URL in sync so sticky ?lang= cannot re-defeat the pick.
     // #401: preserve #menu / #bill hashes on the table route too.
     if (pathname) {
-      router.replace(
-        buildGuestLangHref(
-          pathname,
-          searchParams?.toString() ?? "",
-          languageCode,
-          typeof window !== "undefined" ? window.location.hash : "",
-        ),
-        { scroll: false },
+      const href = buildGuestLangHref(
+        pathname,
+        searchParams?.toString() ?? "",
+        languageCode,
+        typeof window !== "undefined" ? window.location.hash : "",
       );
+      afterBackToClose(() => router.replace(href, { scroll: false }));
     }
 
     setTimeout(() => {
@@ -211,7 +217,7 @@ export function SimpleLanguageSelector({
       <button
         type="button"
         onClick={() => setShowModal(true)}
-        className="group flex flex-1 basis-0 flex-col items-center justify-center gap-1 rounded-2xl px-2 py-2.5 min-h-12 text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-500 transition-colors hover:bg-ink-50 hover:text-ink-900"
+        className="group flex flex-1 basis-0 flex-col items-center justify-center gap-1 rounded-2xl px-1 py-2.5 min-h-12 text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-500 transition-colors hover:bg-ink-50 hover:text-ink-900"
         aria-label={`${t("languageSelector.changeLanguage") || "Change language"}: ${pillCode}`}
       >
         <span className="flex h-6 w-6 items-center justify-center">

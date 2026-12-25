@@ -94,3 +94,12 @@ describe("guestTablePageMetadata", () => {
     expect(arMenu.title).toBe("Parrilla Quebracho Azul – Menú | Payverge");
   });
 });
+
+it("drops the manifest, which would install the operator app", async () => {
+  const metadata = await guestTablePageMetadata({
+    tableCode: "T1",
+    surface: "table",
+    businessName: "Cafe",
+  });
+  expect(metadata.manifest).toBeNull();
+});

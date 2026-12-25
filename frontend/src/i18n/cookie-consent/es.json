@@ -2,6 +2,7 @@
   "banner": {
     "title": "Tu privacidad nos importa",
     "description": "Usamos cookies esenciales para que Payverge funcione. Con tu permiso, también nos gustaría usar cookies de analítica para entender cómo se usa el sitio. Puedes cambiar tu elección cuando quieras desde \"Preferencias de cookies\" en el pie de página.",
+    "shortDescription": "Usamos cookies esenciales y, si aceptas, cookies de analítica para ver cómo se usa el sitio.",
     "acceptAll": "Aceptar todas",
     "declineAll": "Rechazar las no esenciales",
     "customize": "Personalizar",

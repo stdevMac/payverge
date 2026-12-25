@@ -1,4 +1,10 @@
 {
-  "staffLogin": "Acceso Personal",
-  "signIn": "Ingresar"
+  "staffLogin": "Acceso del personal",
+  "signIn": "Ingresar",
+  "staffLogout": {
+    "description": "Para volver a entrar vas a necesitar un enlace de acceso nuevo del dueño o de tu gerente."
+  },
+  "staffRoles": {
+    "server": "Mozo"
+  }
 }

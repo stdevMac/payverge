@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useState, useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
 
 import {
   MapPin,
@@ -28,7 +27,7 @@ import {
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
 import { PLUGIN } from "@/constants/plugins";
-import { Business, businessApi, getMenu, Table, TableWithStatus } from "@/api/business";
+import { Business, businessApi, Table, TableWithStatus } from "@/api/business";
 import { analyticsApi, DashboardSummary } from "@/api/analytics";
 import { InventorySummary, inventoryApi } from "@/api/inventory";
 import { useProactiveInsights } from "@/hooks/useProactiveInsights";
@@ -36,8 +35,7 @@ import { pluginAPI } from "@/api/plugins";
 import { hasStaffPermission } from "@/utils/staffAuth";
 import { resolveStaffTabs } from "@/constants/staffTabAccess";
 import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
-import { parseMenuCategories } from "@/utils/businessDataParsers";
-import type { MenuCategory } from "@/api/business";
+import { hasPerm } from "@/constants/permissions";
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
 import Metric from "./overview/Metric";
 import ProactiveInsights from "./overview/ProactiveInsights";
@@ -52,15 +50,24 @@ export function inventoryAlertDescriptionKey(outOfStockCount: number): string {
   if (outOfStockCount === 1) return "descriptionOutOne";
   return "descriptionOutMany";
 }
-import OnboardingHub from "./onboarding/OnboardingHub";
+import OnboardingHub, { type GuideReport } from "./onboarding/OnboardingHub";
+import type { CardProvider } from "./onboarding/PaymentChooser";
+import { useSetupStatus } from "./onboarding/setupStatusCache";
+import {
+  isCardPaymentPlugin,
+  recommendedCardProvider,
+} from "@/utils/pluginMarketplaceOrder";
+import { getOperatorDashboardPath } from "@/utils/businessUrl";
 import { BusinessLockNotice } from "./BusinessLockNotice";
 import { CurrencyPrice } from "@/components/common/CurrencyConverter";
 import { intlLocaleFor } from "@/utils/intlLocale";
 import { formatCurrency } from "@/api/currency";
 import { countKey } from "@/i18n/countForm";
+import { KitchenOrdersToggle } from "./KitchenOrdersToggle";
 import LiveTableGrid, { ActiveBillInfo } from "./staff/LiveTableGrid";
 import ReservationsTodayCard from "./ReservationsTodayCard";
 import PageHeader from "./shared/PageHeader";
+import { btnSecondary } from "@/components/ui/buttonStyles";
 import { PremiumPanel } from "./premium";
 import DashboardTabLoadingSkeleton from "./shared/DashboardTabLoadingSkeleton";
 import { useSiteUrl } from "@/hooks/useSiteUrl";
@@ -73,6 +80,13 @@ interface BusinessOverviewProps {
   isStaffUser?: boolean;
   staffRole?: string;
   setupRefreshKey?: number;
+  /** Orders waiting in Kitchen; null while the live board is loading. */
+  ordersAwaitingApproval?: number | null;
+  /** Ordering is known to be off. False while the status is unknown. */
+  orderingOff?: boolean;
+  onOrderingChange?: (enabled: boolean) => void;
+  /** Tables whose food waits at the kitchen. */
+  readyTableIds?: ReadonlySet<number>;
 }
 
 type QuickAction = {
@@ -93,6 +107,10 @@ export default function BusinessOverview({
   isStaffUser = false,
   staffRole,
   setupRefreshKey = 0,
+  ordersAwaitingApproval = null,
+  orderingOff = false,
+  onOrderingChange,
+  readyTableIds,
 }: BusinessOverviewProps) {
   // Translation setup
   const { locale } = useSimpleLocale();
@@ -131,32 +149,21 @@ export default function BusinessOverview({
   const [tablesError, setTablesError] = useState(false);
   // Bumped by the manual refresh button so ReservationsTodayCard refetches too.
   const [reservationsRefreshKey, setReservationsRefreshKey] = useState(0);
+  // Same button: the setup guide re-reads its status.
+  const [manualRefreshes, setManualRefreshes] = useState(0);
   /** F-cand-14: button+aria-expanded disclosure (not native details/summary). */
   const [moreMetricsOpen, setMoreMetricsOpen] = useState(false);
 
-  // Fix 8: menu-emptiness for the quick actions. This is used ONLY as a boolean
-  // ("does the menu have any items?" — drives the Add-menu-items nudge and the
-  // basics-complete gate); it was never displayed as a number. It previously
-  // downloaded the ENTIRE menu JSON inside the imperative fetch on every mount.
-  // A React Query with a long staleTime caches it so an Overview revisit reuses
-  // the last result instead of re-downloading the whole menu, and it stays out
-  // of the critical-path effect. (Backend menu-summary endpoint is owned by the
-  // Menu stream — deferred; caching removes the per-revisit cost meanwhile.)
-  const menuCountQuery = useQuery({
-    queryKey: ["overview", "menuItemCount", business?.id],
-    enabled: !!business?.id && !isStaffUser,
-    staleTime: 5 * 60 * 1000, // 5 min — menu size changes rarely relative to revisits
-    queryFn: async () => {
-      const menuResponse = await getMenu(business.id);
-      const categories = parseMenuCategories(menuResponse);
-      return categories.reduce(
-        (acc: number, cat: MenuCategory) => acc + (cat.items?.length || 0),
-        0,
-      );
-    },
-  });
-  // 0 until resolved (matches the prior initial value); staff never fetch it.
-  const menuItemCount = menuCountQuery.data ?? 0;
+  // Setup progress, shared with the guide card. Null means unknown, and nothing
+  // below may suggest a step on an unknown.
+  const setupStatus = useSetupStatus(business?.id);
+  const [guide, setGuide] = useState<GuideReport>("loading");
+  const menuIsEmpty = setupStatus?.steps.menu.done === false;
+  const menuIsReady = setupStatus?.steps.menu.done === true;
+  // While the card names the next step, nothing else on the page may name
+  // another one.
+  const guideLeads =
+    guide === "loading" || guide === "setup" || guide === "service";
 
   // Proactive briefings (AI-Growth-owner-only). The hook fetches on mount and
   // refetches in realtime on the stuck-bill watchdog's `bill.stuck` SSE event
@@ -174,11 +181,15 @@ export default function BusinessOverview({
   // settle through it), so the overview never suggests enabling it.
   const [isCrossChainOffered, setIsCrossChainOffered] = useState(false);
   const [isCardRailEnabled, setIsCardRailEnabled] = useState(false);
+  /** Card providers this server offers; null while the catalog is unknown. */
+  const [cardProviders, setCardProviders] = useState<CardProvider[] | null>(
+    null,
+  );
   const [pluginsLoaded, setPluginsLoaded] = useState(false);
   const siteUrl = useSiteUrl();
   // The public demo cannot take real card payments, so it never nudges
   // visitors toward connecting a processor.
-  const { instance } = useInstance();
+  const { instance, isOff } = useInstance();
   const isDemoInstance = isPublicDemo(instance);
 
   // Operational writes are refused while an administrator holds the lock.
@@ -189,15 +200,17 @@ export default function BusinessOverview({
     !isStaffUser || hasStaffPermission(permissions, "analytics");
   const canSeeTables =
     !isStaffUser || hasStaffPermission(permissions, "tables");
-  const canSeeBills =
-    !isStaffUser || hasStaffPermission(permissions, "bills");
+  const canSeeBills = !isStaffUser || hasStaffPermission(permissions, "bills");
   const canSeeInventory =
     !isStaffUser || hasStaffPermission(permissions, "inventory");
   // Servers have no analytics summary, so occupancy comes from the floor board.
   const showServerFloor = staffRole === "server" && canSeeTables;
+  // A host seats people: how many tables are free, not how many exist.
+  const showFreeTables = staffRole === "host" && canSeeTables;
+  const loadsFloor = showServerFloor || showFreeTables;
   const loadTables = useCallback(
     async (businessId: number, signal?: AbortSignal) => {
-      if (!showServerFloor) {
+      if (!loadsFloor) {
         return businessApi.getBusinessTables(businessId, signal);
       }
       const { tables: rows } = await businessApi.getTablesWithStatus(
@@ -208,7 +221,7 @@ export default function BusinessOverview({
       setFloorRows(rows);
       return { tables: rows.map((row) => row.table) };
     },
-    [showServerFloor],
+    [loadsFloor],
   );
   // Mirror the sidebar's gate: owners always see Reservations; staff only when
   // their effective permissions resolve the reservations tab.
@@ -251,13 +264,11 @@ export default function BusinessOverview({
         setTables(core.tables as Table[]);
 
         // Core vitals are ready — reveal the overview before slower owner-only
-        // fetches (menu counts, inventory, plugin status) finish populating.
+        // fetches (inventory, plugin status) finish populating.
         setInitialLoading(false);
 
         // Independent owner-only fetches — dispatch concurrently. Each settles
-        // through its own handler so one failure can't reject the batch. The
-        // menu-item count moved to a cached React Query (see menuCountQuery
-        // above) so it's no longer re-downloaded on every Overview revisit.
+        // through its own handler so one failure can't reject the batch.
         const ownerFetches: Promise<void>[] = [];
 
         if (canSeeInventory) {
@@ -318,14 +329,21 @@ export default function BusinessOverview({
                   crossChainOffered &&
                     Boolean(crossChainBusinessPlugin?.is_enabled),
                 );
-                const cardNames = new Set<string>([
-                  PLUGIN.mercadopago,
-                  PLUGIN.paypal,
-                  PLUGIN.stripe,
-                ]);
+                setCardProviders(
+                  platformPlugins
+                    .filter(
+                      (plugin) =>
+                        isCardPaymentPlugin(plugin.name) &&
+                        isCatalogPluginOffered(plugin),
+                    )
+                    .map((plugin) => ({
+                      name: plugin.name,
+                      label: plugin.display_name || plugin.name,
+                    })),
+                );
                 setIsCardRailEnabled(
                   platformPlugins.some((plugin) => {
-                    if (!cardNames.has(plugin.name)) return false;
+                    if (!isCardPaymentPlugin(plugin.name)) return false;
                     return Boolean(
                       businessPlugins.find((bp) => bp.plugin_id === plugin.id)
                         ?.is_enabled,
@@ -335,9 +353,8 @@ export default function BusinessOverview({
                 setPluginsLoaded(true);
               })
               .catch((pluginErr) => {
+                // Stays unknown: nothing may claim cards are off, or offer them.
                 console.error("Error fetching plugin status:", pluginErr);
-                // Set pluginsLoaded to true even on error so we don't show stale state
-                setPluginsLoaded(true);
               }),
           );
         }
@@ -401,9 +418,7 @@ export default function BusinessOverview({
       setDashboardData(core.dashboard as DashboardSummary | null);
       setTableCount(core.tables.length);
       setTables(core.tables as Table[]);
-      // Refresh the cached menu-item count too (owners only) so a manual refresh
-      // re-checks whether the menu is still empty.
-      if (!isStaffUser) void menuCountQuery.refetch();
+      setManualRefreshes((count) => count + 1);
       if (canSeeInventory) {
         try {
           const nextInventorySummary = await inventoryApi.getSummary(
@@ -459,6 +474,10 @@ export default function BusinessOverview({
     return Array.isArray(result) ? result[0] || key : (result as string);
   };
 
+  const activeFloor = floorRows.filter((row) => row.table.is_active !== false);
+  const freeTableCount = activeFloor.filter(
+    (row) => row.status === "available",
+  ).length;
   const floorStatusByTableId = Object.fromEntries(
     floorRows.map((row) => [row.table.id, row.status]),
   );
@@ -486,36 +505,73 @@ export default function BusinessOverview({
       ? 0
       : (inventorySummary?.low_stock_items ?? 0);
   // Role-specific content helpers
-  const getWelcomeMessage = () => {
-    if (!isStaffUser) return tString("welcome.title");
+  // "Welcome back" only once the venue has taken a payment.
+  const getWelcomeMessage = () =>
+    tString(
+      !isStaffUser && setupStatus?.has_first_paid_bill
+        ? "welcome.title"
+        : "welcome.titleSetup",
+    );
 
-    switch (staffRole) {
-      case "kitchen":
-        return tString("roleSpecific.kitchen.welcome.title");
-      case "host":
-        return tString("roleSpecific.host.welcome.title");
-      case "server":
-        return tString("roleSpecific.server.welcome.title");
-      case "manager":
-        return tString("roleSpecific.manager.welcome.title");
-      default:
-        return tString("welcome.title");
-    }
+  // #795: the owner subtitle claims "ready to accept payments" only with
+  // evidence: an enabled rail or a bill already paid. While the guide leads,
+  // there is no payment sentence at all.
+  const getWelcomeSubtitle = () => {
+    const key = welcomeSubtitleKey({
+      isStaffUser: Boolean(isStaffUser),
+      staffRole,
+      // The card already says it, in every phase.
+      guideVisible: guide !== "hidden" && guide !== "unavailable",
+      paymentRailsKnown: pluginsLoaded,
+      anyPaymentRailEnabled:
+        isCardRailEnabled || isUsdcEnabled || isCrossChainEnabled,
+      cardsOffered: !isDemoInstance && Boolean(cardProviders?.length),
+    });
+    return key ? tString(key) : undefined;
   };
 
-  // #795: the owner subtitle only claims "ready to accept payments" when the
-  // backend plugin flags confirm at least one enabled payment rail; otherwise
-  // (rails off, flags still loading, restricted tier) it stays neutral.
-  const getWelcomeSubtitle = () =>
-    tString(
-      welcomeSubtitleKey({
-        isStaffUser: Boolean(isStaffUser),
-        staffRole,
-        paymentRailsKnown: pluginsLoaded,
-        anyPaymentRailEnabled:
-          isCardRailEnabled || isUsdcEnabled || isCrossChainEnabled,
-      }),
-    );
+  // Nothing to report yet: one line instead of a wall of zeros. Any sign of
+  // trade brings the numbers in, and so does not knowing.
+  const beforeFirstOrder =
+    !isStaffUser &&
+    !analyticsError &&
+    setupStatus?.has_first_order === false &&
+    setupStatus.has_first_paid_bill === false &&
+    !(dashboardData?.live?.active_bills ?? 0) &&
+    !(dashboardData?.today?.bills ?? 0);
+
+  // The guide shows this only if the venue was still unpaid earlier today: then
+  // a single bill is certainly the first payment.
+  const firstPaymentAmount =
+    !analyticsError &&
+    dashboardData?.today?.bills === 1 &&
+    (dashboardData.today.collected_revenue ?? 0) > 0
+      ? formatCurrency(
+          dashboardData.today.collected_revenue ?? 0,
+          business.default_currency || "USD",
+          undefined,
+          intlLocale,
+        )
+      : null;
+
+  const managerTabs = React.useMemo(
+    () =>
+      isStaffUser && staffRole === "manager"
+        ? resolveStaffTabs(permissions)
+        : undefined,
+    [isStaffUser, staffRole, permissions],
+  );
+
+  const handleQuickAction = (action: { key: string; tab: string }) => {
+    if (action.key === "print-qr") {
+      // TableManager opens the print sheet when it finds this flag.
+      window.sessionStorage.setItem(
+        `payverge_print_qr_on_open_${business.id}`,
+        "1",
+      );
+    }
+    onNavigateToTab?.(action.tab);
+  };
 
   // Get role-specific quick actions
   const getRoleSpecificActions = () => {
@@ -526,7 +582,7 @@ export default function BusinessOverview({
       // While locked by an administrator, show only setup actions: tables, menu
       if (!accessLoading && !hasAccess) {
         // 1. Add tables if none exist
-        if (!loading && tableCount === 0) {
+        if (!guideLeads && !loading && !tablesError && tableCount === 0) {
           actions.push({
             key: "add-tables",
             icon: Plus,
@@ -537,7 +593,7 @@ export default function BusinessOverview({
         }
 
         // 2. Add menu items if none exist
-        if (!loading && menuItemCount === 0) {
+        if (!guideLeads && menuIsEmpty) {
           actions.push({
             key: "add-menu-items",
             icon: UtensilsCrossed,
@@ -558,7 +614,7 @@ export default function BusinessOverview({
       // plugin fetch hangs.
 
       // 1. Add tables if none exist
-      if (!initialLoading && tableCount === 0) {
+      if (!guideLeads && !initialLoading && !tablesError && tableCount === 0) {
         actions.push({
           key: "add-tables",
           icon: Plus,
@@ -569,7 +625,7 @@ export default function BusinessOverview({
       }
 
       // 2. Add menu items if none exist
-      if (!initialLoading && menuItemCount === 0) {
+      if (!guideLeads && menuIsEmpty) {
         actions.push({
           key: "add-menu-items",
           icon: UtensilsCrossed,
@@ -581,7 +637,7 @@ export default function BusinessOverview({
 
       // 3. Print table QR codes once tables exist (the next setup step after
       // "add a table" — not a crypto payment plugin).
-      if (!initialLoading && tableCount > 0) {
+      if (!guideLeads && !initialLoading && tableCount > 0) {
         actions.push({
           key: "print-qr",
           icon: QrCode,
@@ -593,13 +649,23 @@ export default function BusinessOverview({
 
       // Card/local checkout before crypto. Do not auto-enable — the Plugins
       // tab still requires Mercado Pago (or Stripe/PayPal) credentials (#202).
-      if (pluginsLoaded && !isCardRailEnabled && !isDemoInstance) {
+      // Not offered at all when this server has no card provider to connect.
+      if (
+        !guideLeads &&
+        !isCardRailEnabled &&
+        !isDemoInstance &&
+        cardProviders?.length
+      ) {
+        const provider = recommendedCardProvider(
+          cardProviders.map(({ name }) => name),
+          business.address?.country,
+        );
         actions.push({
           key: "enable-card-payments",
           icon: CreditCard,
           title: tString("quickActions.enableCardPayments.title"),
           description: tString("quickActions.enableCardPayments.description"),
-          tab: "plugins",
+          tab: provider ? `plugins?plugin=${provider}` : "plugins",
         });
       }
 
@@ -665,7 +731,7 @@ export default function BusinessOverview({
       }
 
       // 4. Evergreen setup/ops suggestions before advanced crypto.
-      if (actions.length < 3) {
+      if (!guideLeads && actions.length < 3) {
         const evergreen: QuickAction[] = [
           {
             key: "business-page",
@@ -696,7 +762,7 @@ export default function BusinessOverview({
 
       // 5. Crypto only fills remaining slots after a card rail exists — never leads.
       const basicsComplete =
-        !initialLoading && tableCount > 0 && menuItemCount > 0;
+        !guideLeads && !initialLoading && tableCount > 0 && menuIsReady;
       if (
         actions.length < 3 &&
         basicsComplete &&
@@ -757,15 +823,6 @@ export default function BusinessOverview({
             ),
             tab: "menu",
           },
-          {
-            key: "bills",
-            icon: Receipt,
-            title: tString("roleSpecificActions.kitchen.orderStatus.title"),
-            description: tString(
-              "roleSpecificActions.kitchen.orderStatus.description",
-            ),
-            tab: "bills",
-          },
         ];
 
       case "host":
@@ -819,15 +876,21 @@ export default function BusinessOverview({
             ),
             tab: "bills",
           },
-          {
-            key: "counter",
-            icon: Coffee,
-            title: tString("roleSpecificActions.server.counterService.title"),
-            description: tString(
-              "roleSpecificActions.server.counterService.description",
-            ),
-            tab: "counter",
-          },
+          ...(business.counter_enabled
+            ? [
+                {
+                  key: "counter",
+                  icon: Coffee,
+                  title: tString(
+                    "roleSpecificActions.server.counterService.title",
+                  ),
+                  description: tString(
+                    "roleSpecificActions.server.counterService.description",
+                  ),
+                  tab: "counter",
+                },
+              ]
+            : []),
         ];
 
       case "manager":
@@ -903,6 +966,8 @@ export default function BusinessOverview({
     );
   }
 
+  const quickActions = getRoleSpecificActions();
+
   return (
     <div className="min-h-full bg-transparent">
       {!isStaffUser && isSuspended ? (
@@ -936,14 +1001,49 @@ export default function BusinessOverview({
           }
         />
 
-        {!isStaffUser && business?.id && (
+        {orderingOff &&
+        hasAccess &&
+        !isSuspended &&
+        (!isStaffUser || hasPerm(permissions, "settings:write")) ? (
+          <div
+            role="status"
+            data-testid="overview-ordering-off"
+            className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3"
+          >
+            <p className="font-medium text-amber-900">
+              {tString("orderingOff")}
+            </p>
+            <KitchenOrdersToggle
+              businessId={business.id}
+              isLocked={false}
+              variant="button"
+              externalEnabled={false}
+              onStatusChange={onOrderingChange}
+            />
+          </div>
+        ) : null}
+
+        {(!isStaffUser || managerTabs) && business?.id && (
           <OnboardingHub
             businessId={business.id}
             businessName={business.name || ""}
             onboardingCompletedAt={business.onboarding_completed_at ?? null}
-            refreshKey={setupRefreshKey}
+            refreshKey={setupRefreshKey + manualRefreshes}
             onNavigateToTab={(tab) => onNavigateToTab?.(tab)}
-            firstTableCode={tables[0]?.table_code ?? null}
+            onViewChange={setGuide}
+            firstTableCode={
+              tables.find((table) => table.is_active !== false)?.table_code ??
+              null
+            }
+            dashboardUrl={`${siteUrl}${getOperatorDashboardPath(
+              business.business_id || String(business.id),
+            )}`}
+            cardProviders={isDemoInstance ? [] : cardProviders}
+            country={business.address?.country}
+            cryptoAvailable={instance !== null && !isOff("crypto")}
+            ordersAwaitingApproval={ordersAwaitingApproval}
+            firstPaymentAmount={firstPaymentAmount}
+            managerTabs={managerTabs}
           />
         )}
 
@@ -962,47 +1062,54 @@ export default function BusinessOverview({
         {showServerFloor ? (
           <div>
             <PremiumPanel
-                as="section"
-                className="p-4 sm:p-5"
-                aria-labelledby="overview-server-floor-title"
-              >
-                <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-                  <div>
-                    <p className="text-label uppercase text-ink-500">
-                      {tString("roleSpecific.server.tablesLabel")}
-                    </p>
-                    <h2
-                      id="overview-server-floor-title"
-                      className="text-base font-semibold text-ink-950 mt-1"
-                    >
-                      {tString("roleSpecific.server.tablesTitle")}
-                    </h2>
-                  </div>
+              as="section"
+              className="p-4 sm:p-5"
+              aria-labelledby="overview-server-floor-title"
+            >
+              <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                  <p className="text-label uppercase text-ink-500">
+                    {tString("roleSpecific.server.tablesLabel")}
+                  </p>
+                  <h2
+                    id="overview-server-floor-title"
+                    className="text-base font-semibold text-ink-950 mt-1"
+                  >
+                    {tString("roleSpecific.server.tablesTitle")}
+                  </h2>
+                </div>
+                {business.counter_enabled ? (
                   <button
                     onClick={() => onNavigateToTab?.("counter")}
-                    className="inline-flex min-h-11 items-center justify-center rounded-xl bg-brand px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-brand/15 transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+                    className={`${btnSecondary} justify-center`}
                   >
                     {tString("roleSpecific.server.counterShortcut")}
                   </button>
-                </div>
-                {tablesError ? (
-                  <StaleWidgetBanner onRetry={() => void handleRefresh()} />
-                ) : (
-                  <LiveTableGrid
-                    tables={tables}
-                    activeBillsByTableId={floorBillsByTableId}
-                    statusByTableId={floorStatusByTableId}
-                    onStartNewOrder={(tableId) =>
-                      onNavigateToTab?.(`bills?tableId=${tableId}`)
-                    }
-                    t={tTableGrid}
-                  />
-                )}
-              </PremiumPanel>
-            </div>
-          ) : (
-            <section aria-label={tString("vitals.badge")} className="space-y-3">
-              {/* Uniform 4-column stat grid — every card the same size + variant
+                ) : null}
+              </div>
+              {tablesError ? (
+                <StaleWidgetBanner onRetry={() => void handleRefresh()} />
+              ) : (
+                <LiveTableGrid
+                  tables={tables}
+                  activeBillsByTableId={floorBillsByTableId}
+                  statusByTableId={floorStatusByTableId}
+                  readyTableIds={readyTableIds}
+                  onStartNewOrder={(tableId) =>
+                    onNavigateToTab?.(`bills?tableId=${tableId}`)
+                  }
+                  t={tTableGrid}
+                />
+              )}
+            </PremiumPanel>
+          </div>
+        ) : beforeFirstOrder ? (
+          <p className="px-1 text-sm text-ink-600">
+            {tString("beforeFirstOrder")}
+          </p>
+        ) : (
+          <section aria-label={tString("vitals.badge")} className="space-y-3">
+            {/* Uniform 4-column stat grid — every card the same size + variant
                   so the row feels balanced. We label each card's time scope
                   explicitly via `hint` so "Today" and "7 days" never get mixed
                   in a row without a label. When the analytics view has zero
@@ -1012,396 +1119,388 @@ export default function BusinessOverview({
                   DashboardSummary only exposes today + last-7-days totals (no
                   previous-7-days series), so a week-over-week percent change
                   would be fabricated. */}
-                {(() => {
-                  const todayHint = tString("hintToday") || "Today";
-                  const weekHint = tString("thisWeek") || "This week";
-                  const emptyHint =
-                    tString("emptyTodayMessage") ||
-                    "First sale of the day will appear here";
-                  const errorHint =
-                    tString("analyticsLoadErrorHint") ||
-                    "Couldn't load — tap refresh to retry";
-                  const todayRevenue =
-                    dashboardData?.today?.collected_revenue ??
-                    dashboardData?.today?.revenue ??
-                    0;
-                  const todayBills = dashboardData?.today?.bills ?? 0;
-                  const floorRemaining =
-                    dashboardData?.today?.floor_remaining ?? 0;
-                  const openTables = dashboardData?.live?.open_tables ?? 0;
-                  const untabledBills =
-                    dashboardData?.live?.untabled_bills ?? 0;
-                  const activeBillsHint =
-                    untabledBills > 0
-                      ? tWith("hintLiveSplit", {
-                          tables: openTables,
-                          delivery: untabledBills,
-                        })
-                      : tString("hintLive") || "Live";
-                  // A failed fetch must not read as an empty sales day. When the
-                  // analytics summary errored, show a retry hint instead of the
-                  // "first sale of the day" empty-state copy.
-                  const todaySalesHint = analyticsError
-                    ? errorHint
-                    : canSeeAnalytics && todayRevenue === 0 && todayBills === 0
-                      ? emptyHint
-                      : floorRemaining > 0
-                        ? tWith("hintRemainingOnFloor", {
-                            amount: formatCurrency(
-                              floorRemaining,
-                              business.default_currency || "USD",
-                              undefined,
-                              intlLocale,
-                            ),
-                          })
-                        : todayHint;
-                  // Every tile below reads the same summary: when it failed, a
-                  // zero would be a made-up number.
-                  const summaryValue = (value: React.ReactNode) =>
-                    analyticsError ? "—" : value;
-                  const summaryHint = (hint: string) =>
-                    analyticsError ? errorHint : hint;
-                  return (
-                    <div className="space-y-3">
-                      {analyticsError ? (
-                        <StaleWidgetBanner
-                          onRetry={() => void handleRefresh()}
-                        />
-                      ) : null}
-                      <div
-                        data-testid="overview-secondary-strip"
-                        role="list"
-                        className={`grid grid-cols-1 sm:grid-cols-2 gap-3 ${
-                          canSeeAnalytics
-                            ? "xl:grid-cols-3"
-                            : "xl:grid-cols-4"
-                        }`}
-                      >
-                        {canSeeAnalytics ? (
-                          <>
-                            <div role="listitem" className="min-w-0">
-                              <Metric
-                                size="card"
-                                variant="accent"
-                                label={tString("todaySales")}
-                                value={summaryValue(
-                                  <CurrencyPrice
-                                    amount={todayRevenue}
-                                    fromCurrency={
-                                      business.default_currency || "USD"
-                                    }
-                                    displayCurrency={
-                                      business.display_currency || "USD"
-                                    }
-                                    locale={intlLocale}
-                                  />,
-                                )}
-                                hint={todaySalesHint}
-                                loading={loading}
-                                onClick={() => onNavigateToTab?.("analytics")}
-                              />
-                            </div>
-                            {canSeeBills && (
-                              <div role="listitem" className="min-w-0">
-                                <Metric
-                                  size="card"
-                                  label={tString("activeBills")}
-                                  value={summaryValue(
-                                    String(
-                                      dashboardData?.live?.active_bills ?? 0,
-                                    ),
-                                  )}
-                                  hint={summaryHint(activeBillsHint)}
-                                  loading={loading}
-                                  onClick={() => onNavigateToTab?.("bills")}
-                                />
-                              </div>
+            {(() => {
+              const todayHint = tString("hintToday") || "Today";
+              const weekHint = tString("thisWeek") || "This week";
+              const emptyHint =
+                tString("emptyTodayMessage") ||
+                "First sale of the day will appear here";
+              const errorHint =
+                tString("analyticsLoadErrorHint") ||
+                "Couldn't load — tap refresh to retry";
+              const todayRevenue =
+                dashboardData?.today?.collected_revenue ??
+                dashboardData?.today?.revenue ??
+                0;
+              const todayBills = dashboardData?.today?.bills ?? 0;
+              const floorRemaining = dashboardData?.today?.floor_remaining ?? 0;
+              const openTables = dashboardData?.live?.open_tables ?? 0;
+              const untabledBills = dashboardData?.live?.untabled_bills ?? 0;
+              const activeBillsHint =
+                untabledBills > 0
+                  ? tWith("hintLiveSplit", {
+                      tables: openTables,
+                      delivery: untabledBills,
+                    })
+                  : tString("hintLive") || "Live";
+              // A failed fetch must not read as an empty sales day. When the
+              // analytics summary errored, show a retry hint instead of the
+              // "first sale of the day" empty-state copy.
+              const todaySalesHint = analyticsError
+                ? errorHint
+                : canSeeAnalytics && todayRevenue === 0 && todayBills === 0
+                  ? emptyHint
+                  : floorRemaining > 0
+                    ? tWith("hintRemainingOnFloor", {
+                        amount: formatCurrency(
+                          floorRemaining,
+                          business.default_currency || "USD",
+                          undefined,
+                          intlLocale,
+                        ),
+                      })
+                    : todayHint;
+              // Every tile below reads the same summary: when it failed, a
+              // zero would be a made-up number.
+              const summaryValue = (value: React.ReactNode) =>
+                analyticsError ? "—" : value;
+              const summaryHint = (hint?: string) =>
+                analyticsError ? errorHint : hint;
+              return (
+                <div className="space-y-3">
+                  {analyticsError ? (
+                    <StaleWidgetBanner onRetry={() => void handleRefresh()} />
+                  ) : null}
+                  <div
+                    data-testid="overview-secondary-strip"
+                    role="list"
+                    // Four, two or one column by the room the text needs, so that
+                    // large text on a laptop does not break words. Never three.
+                    className="grid grid-cols-[repeat(auto-fit,minmax(clamp(min(14rem,100%),(58.25rem_-_100%)*999,50%_-_0.5rem),1fr))] gap-3"
+                  >
+                    {canSeeAnalytics ? (
+                      <>
+                        <div role="listitem" className="min-w-0">
+                          <Metric
+                            size="card"
+                            variant="accent"
+                            label={tString("todaySales")}
+                            value={summaryValue(
+                              <CurrencyPrice
+                                amount={todayRevenue}
+                                fromCurrency={
+                                  business.default_currency || "USD"
+                                }
+                                displayCurrency={
+                                  business.display_currency || "USD"
+                                }
+                                locale={intlLocale}
+                              />,
                             )}
-                            <div role="listitem" className="min-w-0">
-                              <Metric
-                                size="card"
-                                label={tString("todayOrders")}
-                                value={summaryValue(
-                                  String(
-                                    dashboardData?.today?.order_count ?? todayBills,
-                                  ),
-                                )}
-                                hint={summaryHint(todayHint)}
-                                loading={loading}
-                                onClick={() => onNavigateToTab?.("analytics")}
-                              />
-                            </div>
-                          </>
-                        ) : (
-                          <>
-                            {/* Both tiles read the analytics summary, which
+                            hint={todaySalesHint}
+                            loading={loading}
+                            onClick={() => onNavigateToTab?.("analytics")}
+                          />
+                        </div>
+                        {canSeeBills && (
+                          <div role="listitem" className="min-w-0">
+                            <Metric
+                              size="card"
+                              label={tString("activeBills")}
+                              value={summaryValue(
+                                String(dashboardData?.live?.active_bills ?? 0),
+                              )}
+                              hint={summaryHint(activeBillsHint)}
+                              loading={loading}
+                              onClick={() => onNavigateToTab?.("bills")}
+                            />
+                          </div>
+                        )}
+                        <div role="listitem" className="min-w-0">
+                          <Metric
+                            size="card"
+                            label={tString("todayOrders")}
+                            value={summaryValue(
+                              String(
+                                dashboardData?.today?.order_count ?? todayBills,
+                              ),
+                            )}
+                            hint={summaryHint(undefined)}
+                            loading={loading}
+                            onClick={() => onNavigateToTab?.("kitchen")}
+                          />
+                        </div>
+                        <div
+                          role="listitem"
+                          className="min-w-0"
+                          data-testid="overview-week-metrics"
+                        >
+                          <Metric
+                            size="card"
+                            label={tString("avgTicket") || "Avg Ticket"}
+                            value={summaryValue(
+                              <CurrencyPrice
+                                amount={
+                                  dashboardData?.week?.average_ticket ?? 0
+                                }
+                                fromCurrency={
+                                  business.default_currency || "USD"
+                                }
+                                displayCurrency={
+                                  business.display_currency || "USD"
+                                }
+                                locale={intlLocale}
+                              />,
+                            )}
+                            hint={summaryHint(weekHint)}
+                            loading={loading}
+                            onClick={() => onNavigateToTab?.("analytics")}
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        {/* Both tiles read the analytics summary, which
                                 this branch never fetches (no overview:kpi).
                                 Rendering them would show a confident 0 while
                                 orders are pending, so they appear only when
                                 that summary is actually loaded. */}
-                            {canSeeBills && dashboardData && (
-                              <div role="listitem" className="min-w-0">
-                                <Metric
-                                  size="card"
-                                  variant="accent"
-                                  label={tString("activeBills")}
-                                  value={String(
-                                    dashboardData?.live?.active_bills ?? 0,
-                                  )}
-                                  hint={activeBillsHint}
-                                  loading={loading}
-                                  onClick={() => onNavigateToTab?.("bills")}
-                                />
-                              </div>
-                            )}
-                            {canSeeBills && dashboardData && (
-                              <div role="listitem" className="min-w-0">
-                                <Metric
-                                  size="card"
-                                  label={tString("todayOrders")}
-                                  value={String(
-                                    dashboardData?.today?.order_count ??
-                                      todayBills,
-                                  )}
-                                  hint={todayHint}
-                                  loading={loading}
-                                />
-                              </div>
-                            )}
-                            {canSeeTables && (
-                              <div role="listitem" className="min-w-0">
-                                {tablesError ? (
-                                  <StaleWidgetBanner
-                                    onRetry={() => void handleRefresh()}
-                                  />
-                                ) : (
-                                  <Metric
-                                    size="card"
-                                    label={tString("tables")}
-                                    value={String(tableCount)}
-                                    hint={tString("hintLive") || "Live"}
-                                    loading={loading}
-                                    onClick={() => onNavigateToTab?.("tables")}
-                                  />
-                                )}
-                              </div>
-                            )}
-                            {dashboardData?.today?.by_current_staff ? (
-                              <div role="listitem" className="min-w-0">
-                                <Metric
-                                  size="card"
-                                  label={tString("myShift.billsCreated")}
-                                  value={String(
-                                    dashboardData.today.by_current_staff
-                                      .bills_created,
-                                  )}
-                                  hint={tString("hintMyShift") || "My shift"}
-                                  loading={loading}
-                                />
-                              </div>
-                            ) : canSeeInventory ? (
-                              <div role="listitem" className="min-w-0">
-                                <Metric
-                                  size="card"
-                                  label={tString("inventory.title")}
-                                  value={
-                                    inventorySummary
-                                      ? String(
-                                          (inventorySummary.out_of_stock_items ??
-                                            0) + visibleLowStockCount,
-                                        )
-                                      : "—"
-                                  }
-                                  hint={tString("hintLive") || "Live"}
-                                  loading={loading}
-                                  onClick={() => onNavigateToTab?.("inventory")}
-                                />
-                              </div>
-                            ) : null}
-                          </>
+                        {canSeeBills && dashboardData && (
+                          <div role="listitem" className="min-w-0">
+                            <Metric
+                              size="card"
+                              variant="accent"
+                              label={tString("activeBills")}
+                              value={String(
+                                dashboardData?.live?.active_bills ?? 0,
+                              )}
+                              hint={activeBillsHint}
+                              loading={loading}
+                              onClick={() => onNavigateToTab?.("bills")}
+                            />
+                          </div>
                         )}
-                      </div>
-                      {canSeeAnalytics ? (
-                        <div
-                          data-testid="overview-week-metrics"
-                          className="rounded-2xl border border-warm-200/80 bg-warm-50/60 p-3 sm:p-4"
-                        >
-                          <p className="mb-3 text-label uppercase text-ink-500">
-                            {tString("thisWeek") || "This week"}
-                          </p>
-                          <div role="list" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-                            <div role="listitem" className="min-w-0 sm:col-span-1">
+                        {canSeeBills && dashboardData && (
+                          <div role="listitem" className="min-w-0">
+                            <Metric
+                              size="card"
+                              label={tString("todayOrders")}
+                              value={String(
+                                dashboardData?.today?.order_count ?? todayBills,
+                              )}
+                              loading={loading}
+                            />
+                          </div>
+                        )}
+                        {canSeeTables && (
+                          <div role="listitem" className="min-w-0">
+                            {tablesError ? (
+                              <StaleWidgetBanner
+                                onRetry={() => void handleRefresh()}
+                              />
+                            ) : (
                               <Metric
                                 size="card"
-                                label={tString("avgTicket") || "Avg Ticket"}
-                                value={summaryValue(
-                                  <CurrencyPrice
-                                    amount={
-                                      dashboardData?.week?.average_ticket ?? 0
-                                    }
-                                    fromCurrency={
-                                      business.default_currency || "USD"
-                                    }
-                                    displayCurrency={
-                                      business.display_currency || "USD"
-                                    }
-                                    locale={intlLocale}
-                                  />,
+                                label={tString(
+                                  showFreeTables ? "freeTables" : "tables",
                                 )}
-                                hint={summaryHint(weekHint)}
+                                value={
+                                  showFreeTables
+                                    ? tWith("freeTablesOf", {
+                                        free: freeTableCount,
+                                        total: activeFloor.length,
+                                      })
+                                    : String(tableCount)
+                                }
+                                hint={tString("hintLive") || "Live"}
                                 loading={loading}
-                                onClick={() => onNavigateToTab?.("analytics")}
+                                onClick={() => onNavigateToTab?.("tables")}
                               />
-                            </div>
+                            )}
                           </div>
-                        </div>
-                      ) : null}
-                    </div>
-                  );
-                })()}
+                        )}
+                        {dashboardData?.today?.by_current_staff ? (
+                          <div role="listitem" className="min-w-0">
+                            <Metric
+                              size="card"
+                              label={tString("myShift.billsCreated")}
+                              value={String(
+                                dashboardData.today.by_current_staff
+                                  .bills_created,
+                              )}
+                              hint={tString("hintMyShift") || "My shift"}
+                              loading={loading}
+                            />
+                          </div>
+                        ) : canSeeInventory ? (
+                          <div role="listitem" className="min-w-0">
+                            <Metric
+                              size="card"
+                              label={tString("inventory.title")}
+                              value={
+                                inventorySummary
+                                  ? String(
+                                      (inventorySummary.out_of_stock_items ??
+                                        0) + visibleLowStockCount,
+                                    )
+                                  : "—"
+                              }
+                              hint={tString("hintLive") || "Live"}
+                              loading={loading}
+                              onClick={() => onNavigateToTab?.("inventory")}
+                            />
+                          </div>
+                        ) : null}
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
-                {/* Additional metrics. Two-or-fewer tiles stay visible (#70 /
+            {/* Additional metrics. Two-or-fewer tiles stay visible (#70 /
                   #229) — a nested "More metrics" disclosure is too weak for
                   that. Three-or-more use a chevron disclosure with an obvious
                   collapse control. */}
-                {(() => {
-                  const extras: React.ReactNode[] = [];
-                  if (canSeeAnalytics && canSeeTables) {
-                    extras.push(
-                      <Metric
-                        key="tables"
-                        size="inline"
-                        label={tString("tables")}
-                        value={tablesError ? "—" : String(tableCount)}
-                        icon={<Users className="w-4 h-4" />}
-                        loading={loading}
-                        onClick={() => onNavigateToTab?.("tables")}
-                      />,
-                    );
-                  }
-                  if (canSeeAnalytics && canSeeInventory) {
-                    extras.push(
-                      <Metric
-                        key="inventory"
-                        size="inline"
-                        label={tString("inventory.title")}
-                        value={
-                          inventorySummary
-                            ? String(
-                                (inventorySummary.out_of_stock_items ?? 0) +
-                                  visibleLowStockCount,
-                              )
-                            : "—"
-                        }
-                        icon={<Boxes className="w-4 h-4" />}
-                        loading={loading}
-                        onClick={() => onNavigateToTab?.("inventory")}
-                      />,
-                    );
-                  }
-                  if (dashboardData?.today?.by_current_staff) {
-                    extras.push(
-                      <Metric
-                        key="my-tips"
-                        size="inline"
-                        label={tString("myShift.myTips")}
-                        value={
-                          <CurrencyPrice
-                            amount={
-                              dashboardData.today.by_current_staff
-                                .tips_from_paid
-                            }
-                            fromCurrency={business.default_currency || "USD"}
-                            displayCurrency={business.display_currency || "USD"}
-                            locale={intlLocale}
-                          />
-                        }
-                        icon={<DollarSign className="w-4 h-4" />}
-                        loading={loading}
-                      />,
-                    );
-                    // Only surface "bills created" in extras when the primary
-                    // strip already consumed its slot (i.e., analytics view).
-                    if (canSeeAnalytics) {
-                      extras.push(
-                        <Metric
-                          key="my-bills"
-                          size="inline"
-                          label={tString("myShift.billsCreated")}
-                          value={String(
-                            dashboardData.today.by_current_staff.bills_created,
-                          )}
-                          icon={<Receipt className="w-4 h-4" />}
-                          loading={loading}
-                        />,
-                      );
+            {(() => {
+              const extras: React.ReactNode[] = [];
+              if (canSeeAnalytics && canSeeTables) {
+                extras.push(
+                  <Metric
+                    key="tables"
+                    size="inline"
+                    label={tString("tables")}
+                    value={tablesError ? "—" : String(tableCount)}
+                    icon={<Users className="w-4 h-4" />}
+                    loading={loading}
+                    onClick={() => onNavigateToTab?.("tables")}
+                  />,
+                );
+              }
+              if (canSeeAnalytics && canSeeInventory) {
+                extras.push(
+                  <Metric
+                    key="inventory"
+                    size="inline"
+                    label={tString("inventory.title")}
+                    value={
+                      inventorySummary
+                        ? String(
+                            (inventorySummary.out_of_stock_items ?? 0) +
+                              visibleLowStockCount,
+                          )
+                        : "—"
                     }
-                  }
-                  if (extras.length === 0) return null;
-                  if (extras.length < OVERVIEW_EXTRAS_DISCLOSURE_MIN) {
-                    return (
-                      <div
-                        data-testid="overview-more-metrics-inline"
-                        className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3"
-                      >
-                        {extras}
-                      </div>
-                    );
-                  }
-                  return (
-                    <div className="mt-3 rounded-2xl border border-warm-200 bg-warm-50/80">
-                      <button
-                        type="button"
-                        data-testid="overview-more-metrics"
-                        aria-expanded={moreMetricsOpen}
-                        aria-controls="overview-more-metrics-panel"
-                        aria-label={
-                          moreMetricsOpen
-                            ? tString("additionalMetricsHide") || "Show less"
-                            : tString("additionalMetrics") || "More metrics"
+                    icon={<Boxes className="w-4 h-4" />}
+                    loading={loading}
+                    onClick={() => onNavigateToTab?.("inventory")}
+                  />,
+                );
+              }
+              if (dashboardData?.today?.by_current_staff) {
+                extras.push(
+                  <Metric
+                    key="my-tips"
+                    size="inline"
+                    label={tString("myShift.myTips")}
+                    value={
+                      <CurrencyPrice
+                        amount={
+                          dashboardData.today.by_current_staff.tips_from_paid
                         }
-                        onClick={() => setMoreMetricsOpen((open) => !open)}
-                        className="flex w-full cursor-pointer select-none items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left text-sm font-medium text-ink-700 hover:bg-warm-100/80 hover:text-ink-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                      >
-                        <span>
-                          {moreMetricsOpen
-                            ? tString("additionalMetricsHide") || "Show less"
-                            : tString("additionalMetrics") || "More metrics"}
-                        </span>
-                        <ChevronDown
-                          aria-hidden
-                          data-testid="overview-more-metrics-chevron"
-                          className={`h-5 w-5 flex-shrink-0 text-ink-500 transition-transform duration-200 ${
-                            moreMetricsOpen ? "rotate-180" : ""
-                          }`}
-                        />
-                      </button>
-                      {moreMetricsOpen ? (
-                        <div
-                          id="overview-more-metrics-panel"
-                          className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 border-t border-warm-200 px-4 py-4"
-                        >
-                          {extras}
-                        </div>
-                      ) : null}
-                    </div>
+                        fromCurrency={business.default_currency || "USD"}
+                        displayCurrency={business.display_currency || "USD"}
+                        locale={intlLocale}
+                      />
+                    }
+                    icon={<DollarSign className="w-4 h-4" />}
+                    loading={loading}
+                  />,
+                );
+                // Only surface "bills created" in extras when the primary
+                // strip already consumed its slot (i.e., analytics view).
+                if (canSeeAnalytics) {
+                  extras.push(
+                    <Metric
+                      key="my-bills"
+                      size="inline"
+                      label={tString("myShift.billsCreated")}
+                      value={String(
+                        dashboardData.today.by_current_staff.bills_created,
+                      )}
+                      icon={<Receipt className="w-4 h-4" />}
+                      loading={loading}
+                    />,
                   );
-                })()}
-            </section>
-          )}
+                }
+              }
+              if (extras.length === 0) return null;
+              if (extras.length < OVERVIEW_EXTRAS_DISCLOSURE_MIN) {
+                return (
+                  <div
+                    data-testid="overview-more-metrics-inline"
+                    className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3"
+                  >
+                    {extras}
+                  </div>
+                );
+              }
+              return (
+                <div className="mt-3 rounded-2xl border border-warm-200 bg-warm-50/80">
+                  <button
+                    type="button"
+                    data-testid="overview-more-metrics"
+                    aria-expanded={moreMetricsOpen}
+                    aria-controls="overview-more-metrics-panel"
+                    aria-label={
+                      moreMetricsOpen
+                        ? tString("additionalMetricsHide") || "Show less"
+                        : tString("additionalMetrics") || "More metrics"
+                    }
+                    onClick={() => setMoreMetricsOpen((open) => !open)}
+                    className="flex w-full cursor-pointer select-none items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left text-sm font-medium text-ink-700 hover:bg-warm-100/80 hover:text-ink-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  >
+                    <span>
+                      {moreMetricsOpen
+                        ? tString("additionalMetricsHide") || "Show less"
+                        : tString("additionalMetrics") || "More metrics"}
+                    </span>
+                    <ChevronDown
+                      aria-hidden
+                      data-testid="overview-more-metrics-chevron"
+                      className={`h-5 w-5 flex-shrink-0 text-ink-500 transition-transform duration-200 ${
+                        moreMetricsOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+                  {moreMetricsOpen ? (
+                    <div
+                      id="overview-more-metrics-panel"
+                      className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 border-t border-warm-200 px-4 py-4"
+                    >
+                      {extras}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })()}
+          </section>
+        )}
 
-          {/* Today's reservations — compact summary composed client-side from
+        {/* Today's reservations — compact summary composed client-side from
               the reservations list endpoint; links into the Reservations tab. */}
-          {canSeeReservations && business?.id ? (
-            <ReservationsTodayCard
-              businessId={business.id}
-              businessTimezone={business.timezone}
-              refreshKey={reservationsRefreshKey}
-              onNavigate={() => onNavigateToTab?.("reservations")}
-            />
-          ) : null}
+        {canSeeReservations && business?.id ? (
+          <ReservationsTodayCard
+            businessId={business.id}
+            businessTimezone={business.timezone}
+            refreshKey={reservationsRefreshKey}
+            showArrivals={staffRole === "host"}
+            onNavigate={() => onNavigateToTab?.("reservations")}
+          />
+        ) : null}
 
-          {/* Quick actions — one calm list, no marketing headline. */}
+        {/* Quick actions — one calm list, no marketing headline. */}
+        {quickActions.length > 0 ? (
           <section aria-labelledby="overview-quick-actions-title">
             <h2
               id="overview-quick-actions-title"
@@ -1411,14 +1510,14 @@ export default function BusinessOverview({
             </h2>
             <PremiumPanel withTexture={false} className="mt-3 overflow-hidden">
               <div className="divide-y divide-warm-200/70">
-                {getRoleSpecificActions().map((action) => {
+                {quickActions.map((action) => {
                   const IconComponent = action.icon;
                   const urgent = action.variant === "urgent";
                   return (
                     <button
                       key={action.key}
                       type="button"
-                      onClick={() => onNavigateToTab?.(action.tab)}
+                      onClick={() => handleQuickAction(action)}
                       className="group flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-warm-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
                     >
                       <IconComponent
@@ -1445,6 +1544,7 @@ export default function BusinessOverview({
               </div>
             </PremiumPanel>
           </section>
+        ) : null}
       </section>
     </div>
   );

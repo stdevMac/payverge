@@ -116,18 +116,21 @@ afterEach(() => {
 describe("operational alert sound overrides", () => {
   it("persists localStorage overrides with merges", () => {
     expect(getLocalAlertSoundOverrides()).toEqual({
+      enabled: false,
       muted: false,
       volume: null,
     });
 
     saveLocalAlertSoundOverrides({ muted: true, volume: 0.8 });
     expect(getLocalAlertSoundOverrides()).toEqual({
+      enabled: false,
       muted: true,
       volume: 0.8,
     });
 
-    saveLocalAlertSoundOverrides({ volume: null });
+    saveLocalAlertSoundOverrides({ volume: null, enabled: true });
     expect(getLocalAlertSoundOverrides()).toEqual({
+      enabled: true,
       muted: true,
       volume: null,
     });
@@ -232,6 +235,64 @@ describe("operational alert sound engine", () => {
       blocked: true,
       repeating: false,
     });
+  });
+
+  // Before the first press on the page, resume() is left waiting.
+  it("reports blocked while the browser waits for a press, and plays nothing late", async () => {
+    jest.useFakeTimers();
+    const contexts = installMockAudioContext();
+    let press = () => {};
+    const waiting = new Promise<void>((resolve) => (press = resolve));
+    const resume = jest.fn(() => waiting);
+    const Base = (globalThis as any).AudioContext;
+    Object.defineProperty(globalThis, "AudioContext", {
+      configurable: true,
+      value: class extends Base {
+        state = "suspended";
+        resume = resume;
+      },
+    });
+    const engine = createOperationalAlertSoundEngine();
+
+    const missed = [1, 2, 3].map(() =>
+      engine.playOnce({ alertTypes: ["order_new"], volume: 0.7 }),
+    );
+    await jest.advanceTimersByTimeAsync(1_000);
+    await Promise.all(missed);
+    expect(engine.getState()).toMatchObject({ unlocked: false, blocked: true });
+
+    contexts[0].state = "running";
+    press();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(contexts[0].oscillators).toHaveLength(0);
+
+    await engine.playOnce({ alertTypes: ["order_new"], volume: 0.7 });
+    expect(engine.getState()).toMatchObject({ unlocked: true, blocked: false });
+    expect(contexts[0].oscillators).toHaveLength(2);
+  });
+
+  it("leaves no second alarm behind when it is replaced or stopped while starting", async () => {
+    jest.useFakeTimers();
+    const contexts = installMockAudioContext();
+    const engine = createOperationalAlertSoundEngine();
+    const config: Parameters<typeof engine.startRepeating>[0] = {
+      alertTypes: ["order_new"],
+      volume: 0.7,
+      repeatIntervalSeconds: 30,
+    };
+
+    const replaced = engine.startRepeating(config);
+    await Promise.all([replaced, engine.startRepeating(config)]);
+    expect(contexts[0].oscillators).toHaveLength(2);
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(contexts[0].oscillators).toHaveLength(4);
+
+    engine.stopRepeating();
+    const stopped = engine.startRepeating(config);
+    engine.stopRepeating();
+    await stopped;
+    expect(jest.getTimerCount()).toBe(0);
+    expect(contexts[0].oscillators).toHaveLength(4);
   });
 
   it("playOnce with emphasize schedules a second pattern", async () => {

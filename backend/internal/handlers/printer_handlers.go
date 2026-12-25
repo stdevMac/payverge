@@ -138,6 +138,7 @@ func (h *PrinterHandlers) UpdatePrinter(c *gin.Context) {
 		server.RespondBindError(c, err)
 		return
 	}
+	before := p
 	if req.Name != "" {
 		p.Name = req.Name
 	}
@@ -154,7 +155,7 @@ func (h *PrinterHandlers) UpdatePrinter(c *gin.Context) {
 		p.Enabled = *req.Enabled
 	}
 	err = h.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Save(&p).Error; err != nil {
+		if err := database.SaveChangedColumns(tx, &before, &p); err != nil {
 			return err
 		}
 		return releaseJobsIfDisabled(c.Request.Context(), tx, p.ID)

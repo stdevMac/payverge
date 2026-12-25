@@ -228,6 +228,7 @@ describe("operational alerts api client", () => {
           priority: "urgent",
         },
         service_call: { enabled: true, repeating: true, priority: "urgent" },
+        order_ready_to_serve: { enabled: true, repeating: true, priority: "urgent" },
         reservation_new: {
           enabled: true,
           repeating: false,

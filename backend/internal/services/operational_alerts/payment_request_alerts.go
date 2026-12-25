@@ -14,6 +14,8 @@ const paymentRequestAlertBatch = 200
 // guest request once staff confirmed, rejected or cancelled it. The
 // "payment received" alert of the same request stays open.
 func (s *Service) ResolvePaymentRequestedAlert(ctx context.Context, businessID, requestID uint, actor Actor, reason string) error {
+	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
+	defer cancel()
 	var alertIDs []uint
 	if err := s.db.WithContext(ctx).
 		Model(&database.OperationalAlert{}).

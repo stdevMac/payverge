@@ -12,8 +12,10 @@ import Image from "next/image";
 import { canOptimizeImageSrc } from "@/config/imageOrigins";
 import {
   X,
+  BookOpen,
   Calendar,
   Bot,
+  Mail,
   ChevronsLeft,
   ChevronsRight,
   Lock,
@@ -23,14 +25,14 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { TAB_REGISTRY, prefetchTab } from "./tabs/tabRegistry";
-// GitHub / Telegram / WhatsApp brand marks have no faithful lucide equivalent,
+// Telegram / WhatsApp brand marks have no faithful lucide equivalent,
 // so they ship as dependency-free inline SVG glyphs (simple-icons paths).
 import {
-  GithubIcon,
   TelegramIcon,
   WhatsappIcon,
 } from "@/components/icons/brands";
 import { brandLinks } from "@/config/brand";
+import { requestHelpHref } from "@/lib/requestHelp";
 import {
   useSimpleLocale,
   getTranslation,
@@ -90,6 +92,8 @@ interface DashboardSidebarProps {
   onStartTutorial?: () => void;
   /** Opens the in-dashboard ops assistant from the labeled Help menu (#61). */
   onOpenOpsAssistant?: () => void;
+  /** Account and log out, shown at the foot of the phone drawer. */
+  accountSlot?: React.ReactNode;
 }
 
 type MenuItem = {
@@ -138,6 +142,7 @@ export default function DashboardSidebar({
   tutorialTarget = null,
   onStartTutorial,
   onOpenOpsAssistant,
+  accountSlot,
 }: DashboardSidebarProps) {
   // Translation setup
   const { locale } = useSimpleLocale();
@@ -1039,6 +1044,8 @@ export default function DashboardSidebar({
             />
           </div>
 
+          {mobileDrawer && !tutorialOpen ? accountSlot : null}
+
           {/* Footer */}
           {(!tutorialOpen || isTutorialSupportStep) && (
             <div
@@ -1076,7 +1083,7 @@ export default function DashboardSidebar({
                   {/* Help — one labeled control for Tour / support / urgent
                       chat / Book a call so the footer isn't unlabeled icon
                       soup. Links come from @/config/brand: support always
-                      exists (GitHub by default); urgent chat and booking are
+                      exists (requestHelpHref); urgent chat and booking are
                       hidden until an operator configures them. */}
                   <Dropdown placement="top-start">
                     <DropdownTrigger>
@@ -1125,10 +1132,16 @@ export default function DashboardSidebar({
                       ) : null}
                       <DropdownItem
                         key="support"
-                        href={brandLinks.supportUrl}
+                        href={requestHelpHref()}
                         target="_blank"
                         rel="noopener noreferrer"
-                        startContent={<GithubIcon className="h-4 w-4" />}
+                        startContent={
+                          brandLinks.contactEmail ? (
+                            <Mail className="h-4 w-4" />
+                          ) : (
+                            <BookOpen className="h-4 w-4" />
+                          )
+                        }
                       >
                         {tString("footer.requestHelp")}
                       </DropdownItem>

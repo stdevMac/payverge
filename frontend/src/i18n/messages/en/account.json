@@ -44,6 +44,26 @@
     "errorMessage": "We couldn't load your businesses. Refresh the page or try again shortly.",
     "loadingLabel": "Loading your businesses…"
   },
+  "password": {
+    "title": "Change password",
+    "description": "Use at least 8 characters. Every other device will be signed out.",
+    "current": "Current password",
+    "new": "New password",
+    "show": "Show password",
+    "hide": "Hide password",
+    "requirement": "Use at least 8 characters",
+    "submit": "Change password",
+    "success": "Password changed. Your other devices were signed out.",
+    "currentRequired": "Enter your current password.",
+    "currentWrong": "That is not your current password.",
+    "weak": "Use at least 8 characters.",
+    "weakAdmin": "This account runs the platform, so it needs a stronger password: at least 12 characters, and not a common one.",
+    "tooLong": "That password is too long. Use a shorter one.",
+    "signOutPartial": "Your password was changed, but we could not sign out your other devices. Sign out there yourself.",
+    "tooMany": "Too many attempts. Wait a few minutes and try again.",
+    "failed": "Your password was not changed. Please try again.",
+    "unknown": "The connection was lost, so we don't know if your password changed. Try again. If your current password is refused, the new one already works."
+  },
   "privacy": {
     "sectionTitle": "Privacy",
     "sectionDescription": "Download a copy of your Payverge account data or request that we delete it.",

@@ -70,10 +70,11 @@ export const accountingPanelClass = "overflow-hidden";
 export const accountingPanelHeaderClass =
   "flex flex-wrap items-center justify-between gap-3 border-b border-warm-200/80 bg-gradient-to-r from-warm-50/80 via-white to-brand/5 px-5 py-4";
 export const accountingPanelTitleClass = "text-base font-semibold text-ink-950";
+// The height grows with large text, so that the words wrap inside the button.
 export const accountingSecondaryButtonClass =
-  "inline-flex h-9 items-center gap-1.5 rounded-xl border border-warm-200/90 bg-white/85 px-3 text-sm font-medium text-ink-700 shadow-sm shadow-warm-900/5 transition-all duration-200 hover:-translate-y-0.5 hover:border-brand/25 hover:bg-brand/5 hover:text-brand-700 disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-xl border border-warm-200/90 bg-white/85 px-3 py-1.5 text-sm font-medium text-ink-700 shadow-sm shadow-warm-900/5 transition-all duration-200 hover:-translate-y-0.5 hover:border-brand/25 hover:bg-brand/5 hover:text-brand-700 disabled:cursor-not-allowed disabled:opacity-50";
 export const accountingPrimaryButtonClass =
-  "inline-flex h-9 items-center gap-1.5 rounded-xl bg-brand px-3 text-sm font-semibold text-white shadow-cta-glow transition-all duration-200 hover:-translate-y-0.5 hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-60";
+  "inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-xl bg-brand px-3 py-1.5 text-sm font-semibold text-white shadow-cta-glow transition-all duration-200 hover:-translate-y-0.5 hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-60";
 
 function pad(value: number): string {
   return value.toString().padStart(2, "0");

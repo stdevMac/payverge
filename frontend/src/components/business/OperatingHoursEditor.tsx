@@ -142,6 +142,12 @@ export default function OperatingHoursEditor({
   onExceptionsChange,
 }: OperatingHoursEditorProps) {
   const [dayHours, setDayHours] = useState<DayHours[]>([]);
+  const [kitchenOpen, setKitchenOpen] = useState(false);
+  const hasKitchenTimes = dayHours.some(
+    (day) => !day.is_closed && day.periods.some((p) => p.kitchen_close_time),
+  );
+  // A time that is set is never hidden.
+  const showKitchen = kitchenOpen || hasKitchenTimes;
   const { locale } = useSimpleLocale();
 
   const t = useCallback(
@@ -268,8 +274,7 @@ export default function OperatingHoursEditor({
             periods: [
               {
                 open_time: "11:00",
-                close_time: "23:00",
-                kitchen_close_time: "22:00",
+                close_time: "22:00",
               },
             ],
           };
@@ -283,8 +288,7 @@ export default function OperatingHoursEditor({
               { open_time: "11:00", close_time: "15:00" },
               {
                 open_time: "18:00",
-                close_time: "23:00",
-                kitchen_close_time: "22:00",
+                close_time: "22:00",
               },
             ],
           };
@@ -338,7 +342,6 @@ export default function OperatingHoursEditor({
 
   return (
     <div className="space-y-3">
-      <p className="px-1 text-xs text-ink-600">{t("honestyNote")}</p>
       {dayHours.some((day) => !day.is_set) ? (
         <p
           role="status"
@@ -347,6 +350,58 @@ export default function OperatingHoursEditor({
           {t(dayHours.some((day) => day.is_set) ? "someDaysNotSet" : "noHoursSet")}
         </p>
       ) : null}
+      <div className="flex flex-wrap items-center gap-2 px-1">
+        <span className="text-xs font-semibold text-ink-700">
+          {t("quickPresets")}
+        </span>
+        <Button
+          size="sm"
+          variant="flat"
+          onPress={() => applyPreset("business")}
+          className="min-h-11 bg-warm-100 font-semibold text-ink-700 hover:bg-warm-200 sm:min-h-8"
+        >
+          {t("businessHours")}
+        </Button>
+        <Button
+          size="sm"
+          variant="flat"
+          onPress={() => applyPreset("restaurant")}
+          className="min-h-11 bg-warm-100 font-semibold text-ink-700 hover:bg-warm-200 sm:min-h-8"
+        >
+          {t("restaurantHours")}
+        </Button>
+        <Button
+          size="sm"
+          variant="flat"
+          onPress={() => applyPreset("lunchDinner")}
+          className="min-h-11 bg-warm-100 font-semibold text-ink-700 hover:bg-warm-200 sm:min-h-8"
+        >
+          {t("lunchDinner")}
+        </Button>
+        <Button
+          size="sm"
+          variant="flat"
+          onPress={() => applyPreset("twentyFourSeven")}
+          className="min-h-11 bg-warm-100 font-semibold text-ink-700 hover:bg-warm-200 sm:min-h-8"
+        >
+          {t("twentyFourSeven")}
+        </Button>
+      </div>
+      <div className="px-1">
+        {hasKitchenTimes ? null : (
+          <button
+            type="button"
+            aria-expanded={kitchenOpen}
+            onClick={() => setKitchenOpen((open) => !open)}
+            className="inline-flex min-h-11 items-center rounded text-sm font-semibold text-brand-dark hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          >
+            {t("kitchenClosesEarlier")}
+          </button>
+        )}
+        {showKitchen ? (
+          <p className="text-xs text-ink-600">{t("kitchenClosesHint")}</p>
+        ) : null}
+      </div>
       <div className="overflow-hidden rounded-3xl border border-warm-200 bg-white shadow-sm shadow-warm-900/5">
         {dayHours.map((day, idx) => (
           <div
@@ -462,21 +517,23 @@ export default function OperatingHoursEditor({
                         ) : null}
                       </div>
                     </div>
-                    <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+                    {showKitchen ? (
                       <Input
                         type="time"
                         aria-label={t("kitchenCloses")}
                         label={t("kitchenCloses")}
                         labelPlacement="outside-left"
                         value={period.kitchen_close_time || ""}
-                        onValueChange={(value) =>
+                        onValueChange={(value) => {
+                          // Clearing the last time must not remove the field.
+                          setKitchenOpen(true);
                           updatePeriod(
                             day.day_of_week,
                             pIdx,
                             "kitchen_close_time",
                             value,
-                          )
-                        }
+                          );
+                        }}
                         size="sm"
                         classNames={{
                           base: "w-full sm:w-auto",
@@ -485,10 +542,7 @@ export default function OperatingHoursEditor({
                             "h-8 min-h-8 bg-warm-50 border border-warm-200 shadow-none w-32",
                         }}
                       />
-                      <span className="text-[11px] text-ink-500">
-                        {t("kitchenClosesHint")}
-                      </span>
-                    </div>
+                    ) : null}
                   </div>
                 ))}
                 {day.periods.length < MAX_PERIODS ? (
@@ -532,44 +586,6 @@ export default function OperatingHoursEditor({
             )}
           </div>
         ))}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2 px-1">
-        <span className="text-xs font-semibold text-ink-700">
-          {t("quickPresets")}
-        </span>
-        <Button
-          size="sm"
-          variant="flat"
-          onPress={() => applyPreset("business")}
-          className="bg-warm-100 font-semibold text-ink-700 hover:bg-warm-200"
-        >
-          {t("businessHours")}
-        </Button>
-        <Button
-          size="sm"
-          variant="flat"
-          onPress={() => applyPreset("restaurant")}
-          className="bg-warm-100 font-semibold text-ink-700 hover:bg-warm-200"
-        >
-          {t("restaurantHours")}
-        </Button>
-        <Button
-          size="sm"
-          variant="flat"
-          onPress={() => applyPreset("lunchDinner")}
-          className="bg-warm-100 font-semibold text-ink-700 hover:bg-warm-200"
-        >
-          {t("lunchDinner")}
-        </Button>
-        <Button
-          size="sm"
-          variant="flat"
-          onPress={() => applyPreset("twentyFourSeven")}
-          className="bg-warm-100 font-semibold text-ink-700 hover:bg-warm-200"
-        >
-          {t("twentyFourSeven")}
-        </Button>
       </div>
 
       {onExceptionsChange ? (

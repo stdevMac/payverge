@@ -15,7 +15,10 @@ import * as StaffAPI from "../../api/staff";
 import IconTile from "@/components/ui/IconTile";
 import { tableClassNames } from "../business/shared/tableStyles";
 import { sectionHeadingClass } from "@/components/ui/headingStyles";
+import { touchIconBtn } from "@/components/ui/buttonStyles";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { StatusChip, type StatusTone } from "../ui/StatusChip";
+import { copyWhenReady } from "@/lib/copyWhenReady";
 
 type PendingInvitation = StaffAPI.StaffInvitation;
 type Staff = StaffAPI.StaffMember;
@@ -63,23 +66,31 @@ export default function InvitationTable({
   handleRevokeInvitation,
   canManage = true,
 }: InvitationTableProps) {
+  // The table's last column, the buttons, is off a phone's screen.
+  const isPhone = useMediaQuery("(max-width: 767px)");
   // Copy-link fallback for lost/spam-filtered emails. Tokens are never listed
   // on GET staff (staff:read); authorized inviters fetch the URL via
   // staff:invite-gated getInvitationLink.
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [copyingId, setCopyingId] = useState<number | null>(null);
+  // `link` is there when only the clipboard refused: it can be copied by hand.
+  const [copyFailure, setCopyFailure] = useState<{ link?: string } | null>(
+    null,
+  );
   const copyInviteLink = async (invitation: PendingInvitation) => {
+    setCopyFailure(null);
+    let link: string | undefined;
     try {
       setCopyingId(invitation.id);
-      const { invitation_url: url } = await StaffAPI.getInvitationLink(
-        businessId,
-        invitation.id,
+      await copyWhenReady(
+        StaffAPI.getInvitationLink(businessId, invitation.id).then(
+          ({ invitation_url }) => (link = invitation_url),
+        ),
       );
-      await navigator.clipboard.writeText(url);
       setCopiedId(invitation.id);
       setTimeout(() => setCopiedId((cur) => (cur === invitation.id ? null : cur)), 2000);
     } catch {
-      // Link fetch or clipboard failed — leave the button as-is.
+      setCopyFailure({ link });
     } finally {
       setCopyingId((cur) => (cur === invitation.id ? null : cur));
     }
@@ -108,9 +119,94 @@ export default function InvitationTable({
     );
   }
 
+  const statusOf = (invitation: PendingInvitation) =>
+    isInvitationExpired(invitation.expires_at)
+      ? "expired"
+      : invitation.status || "pending";
+
+  const renderActions = (invitation: PendingInvitation, status: string) => (
+    <div className="flex gap-2">
+      {canManage && (status === "pending" || status === "expired") && (
+        <Button
+          isIconOnly
+          size="sm"
+          variant="light"
+          isLoading={copyingId === invitation.id}
+          aria-label={tString(
+            copiedId === invitation.id
+              ? "invitations.copied"
+              : "invitations.copyLink",
+          )}
+          onPress={() => void copyInviteLink(invitation)}
+          className={`${touchIconBtn} text-ink-600 hover:text-brand`}
+        >
+          {copiedId === invitation.id ? (
+            <Check className="w-4 h-4 text-emerald-600" />
+          ) : (
+            <Link2 className="w-4 h-4" />
+          )}
+        </Button>
+      )}
+      {canManage && status === "pending" && (
+        <Button
+          isIconOnly
+          size="sm"
+          variant="light"
+          aria-label={tString("invitations.resendTooltip")}
+          onPress={() =>
+            handleResendInvitation(
+              invitation.id,
+              invitation.name,
+            )
+          }
+          className={`${touchIconBtn} text-ink-600 hover:text-brand`}
+        >
+          <RefreshCw className="w-4 h-4" />
+        </Button>
+      )}
+      {canManage && status === "expired" && (
+        <Button
+          size="sm"
+          variant="flat"
+          startContent={<RefreshCw className="w-3.5 h-3.5" />}
+          onPress={() =>
+            handleResendInvitation(
+              invitation.id,
+              invitation.name,
+            )
+          }
+          className="h-11 bg-brand/10 text-xs font-medium text-brand [@media(hover:hover)_and_(pointer:fine)]:h-8"
+        >
+          {tString("invitations.inviteAgain")}
+        </Button>
+      )}
+      {/* Revoke: kill the live link for a pending invite, or
+          dismiss an expired one. Confirmed in the parent. */}
+      {canManage &&
+      (status === "pending" || status === "expired") &&
+      handleRevokeInvitation ? (
+        <Button
+          isIconOnly
+          size="sm"
+          variant="light"
+          aria-label={tString("invitations.revokeTooltip")}
+          onPress={() =>
+            handleRevokeInvitation(
+              invitation.id,
+              invitation.name,
+            )
+          }
+          className={`${touchIconBtn} text-ink-600 hover:text-danger`}
+        >
+          <Ban className="w-4 h-4" />
+        </Button>
+      ) : null}
+    </div>
+  );
+
   return (
     <div className="mb-6 rounded-2xl border border-warm-200 bg-white">
-      <div className="border-b border-warm-200 p-6">
+      <div className="border-b border-warm-200 p-4 sm:p-6">
         <div className="flex items-center gap-3">
           <IconTile icon={Mail} size="lg" />
           <div>
@@ -126,7 +222,63 @@ export default function InvitationTable({
           </div>
         </div>
       </div>
-      <div className="p-6">
+      <div className="p-4 sm:p-6">
+        {copyFailure ? (
+          <div
+            role="alert"
+            className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+          >
+            <p>
+              {tString(
+                copyFailure.link
+                  ? "invitations.copyFailed"
+                  : "invitations.linkFailed",
+              )}
+            </p>
+            {copyFailure.link ? (
+              <code className="mt-2 block select-all break-all rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs text-ink-800">
+                {copyFailure.link}
+              </code>
+            ) : null}
+          </div>
+        ) : null}
+        {isPhone ? (
+          <ul
+            aria-label={tString("invitations.tableAria")}
+            className="divide-y divide-warm-100"
+          >
+            {visibleInvitations.map((invitation) => {
+              const status = statusOf(invitation);
+              return (
+                <li key={invitation.id} className="space-y-2 py-4 first:pt-0 last:pb-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="min-w-0 break-words font-medium text-ink-900">
+                      {invitation.name}
+                    </p>
+                    <StatusChip
+                      tone={roleTone(invitation.role)}
+                      label={getRoleLabel(invitation.role)}
+                    />
+                    <StatusChip
+                      tone={statusTone(status)}
+                      label={tString(`invitations.status.${status}`)}
+                    />
+                  </div>
+                  <p className="break-all text-sm text-ink-600">
+                    {invitation.email}
+                  </p>
+                  <p className="text-sm text-ink-600">
+                    {tString("invitations.expiresOn").replace(
+                      "{date}",
+                      formatDate(invitation.expires_at),
+                    )}
+                  </p>
+                  {renderActions(invitation, status)}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
         <Table
           aria-label={tString("invitations.tableAria")}
           removeWrapper
@@ -142,17 +294,14 @@ export default function InvitationTable({
           </TableHeader>
           <TableBody>
             {visibleInvitations.map((invitation) => {
-              const expired = isInvitationExpired(invitation.expires_at);
-              const status = expired
-                ? "expired"
-                : invitation.status || "pending";
+              const status = statusOf(invitation);
 
               return (
                 <TableRow
                   key={invitation.id}
                   // Visually separate expired invitations — a muted row so the
                   // active ones read first.
-                  className={expired ? "opacity-60" : undefined}
+                  className={status === "expired" ? "opacity-60" : undefined}
                 >
                   <TableCell>
                     <div className="flex flex-col">
@@ -182,89 +331,14 @@ export default function InvitationTable({
                     </span>
                   </TableCell>
                   <TableCell>
-                    <div className="flex gap-2">
-                      {canManage && (status === "pending" || status === "expired") && (
-                        <Button
-                          isIconOnly
-                          size="sm"
-                          variant="light"
-                          isLoading={copyingId === invitation.id}
-                          aria-label={tString(
-                            copiedId === invitation.id
-                              ? "invitations.copied"
-                              : "invitations.copyLink",
-                          )}
-                          onPress={() => void copyInviteLink(invitation)}
-                          className="text-ink-600 hover:text-brand"
-                        >
-                          {copiedId === invitation.id ? (
-                            <Check className="w-4 h-4 text-emerald-600" />
-                          ) : (
-                            <Link2 className="w-4 h-4" />
-                          )}
-                        </Button>
-                      )}
-                      {canManage && status === "pending" && (
-                        <Button
-                          isIconOnly
-                          size="sm"
-                          variant="light"
-                          aria-label={tString("invitations.resendTooltip")}
-                          onPress={() =>
-                            handleResendInvitation(
-                              invitation.id,
-                              invitation.name,
-                            )
-                          }
-                          className="text-ink-600 hover:text-brand"
-                        >
-                          <RefreshCw className="w-4 h-4" />
-                        </Button>
-                      )}
-                      {canManage && status === "expired" && (
-                        <Button
-                          size="sm"
-                          variant="flat"
-                          startContent={<RefreshCw className="w-3.5 h-3.5" />}
-                          onPress={() =>
-                            handleResendInvitation(
-                              invitation.id,
-                              invitation.name,
-                            )
-                          }
-                          className="bg-brand/10 text-xs font-medium text-brand"
-                        >
-                          {tString("invitations.inviteAgain")}
-                        </Button>
-                      )}
-                      {/* Revoke: kill the live link for a pending invite, or
-                          dismiss an expired one. Confirmed in the parent. */}
-                      {canManage &&
-                      (status === "pending" || status === "expired") &&
-                      handleRevokeInvitation ? (
-                        <Button
-                          isIconOnly
-                          size="sm"
-                          variant="light"
-                          aria-label={tString("invitations.revokeTooltip")}
-                          onPress={() =>
-                            handleRevokeInvitation(
-                              invitation.id,
-                              invitation.name,
-                            )
-                          }
-                          className="text-ink-600 hover:text-danger"
-                        >
-                          <Ban className="w-4 h-4" />
-                        </Button>
-                      ) : null}
-                    </div>
+                    {renderActions(invitation, status)}
                   </TableCell>
                 </TableRow>
               );
             })}
           </TableBody>
         </Table>
+        )}
       </div>
     </div>
   );

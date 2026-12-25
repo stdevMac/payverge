@@ -90,6 +90,7 @@ func cliCommands() []cliCommand {
 		{group: "settings", name: "image-limits", usage: "settings image-limits [--daily N] [--monthly-alert N]", summary: "Show or set the AI image fair-use limits (per-business daily cap and monthly alert threshold)", run: runSettingsImageLimits},
 		{group: "demo", name: "seed", usage: "demo seed [--owner-email EMAIL]", summary: "Seed the demo restaurants for a platform admin (idempotent; defaults to ADMIN_EMAIL)", run: runDemoSeed},
 		{group: "demo", name: "reset", usage: "demo reset (--owner-email EMAIL | --all)", summary: "Wipe and re-seed demo restaurants (only rows the demo seeder owns)", run: runDemoReset},
+		{group: "demo", name: "remove", usage: "demo remove (--owner-email EMAIL | --all) --yes", summary: "Delete demo restaurants for good, with everything in them; other restaurants are not touched (without --yes it only lists them)", run: runDemoRemove},
 	}
 }
 

@@ -44,6 +44,26 @@ describe("useGuestBillSync", () => {
     expect(onChange).toHaveBeenCalledWith(false);
   });
 
+  it("leaves the first read to the page, and catches up when they disagree", async () => {
+    const onChange = jest.fn();
+    const { rerender } = renderHook(
+      ({ ready }) =>
+        useGuestBillSync({
+          tableCode: "T1",
+          hasActiveBill: false,
+          onActiveBillChange: onChange,
+          ready,
+        }),
+      { initialProps: { ready: false } },
+    );
+    act(() => MockEventSource.latest.emit("connected", { has_active_bill: true }));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(getOpenBillByTableCode).not.toHaveBeenCalled();
+    rerender({ ready: true });
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(true));
+    expect(getOpenBillByTableCode).toHaveBeenCalledTimes(1);
+  });
+
   it("recovers on stream errors and every 15 seconds while active", async () => {
     const onChange = jest.fn();
     (getOpenBillByTableCode as jest.Mock).mockResolvedValue({ bill: null, items: [] });
@@ -107,6 +127,60 @@ describe("useGuestBillSync", () => {
     rerender({ active: false });
     act(() => jest.advanceTimersByTime(30_000));
     expect(getOpenBillByTableCode).not.toHaveBeenCalled();
+  });
+
+  it("reads less while the stream works, not at all in a pocket, and catches up on a look", async () => {
+    let visibility: DocumentVisibilityState = "visible";
+    const spy = jest
+      .spyOn(document, "visibilityState", "get")
+      .mockImplementation(() => visibility);
+    const read = getOpenBillByTableCode as jest.Mock;
+    read.mockResolvedValue({ bill: { id: 1 }, items: [] });
+    renderHook(() =>
+      useGuestBillSync({ tableCode: "T1", hasActiveBill: true, onActiveBillChange: jest.fn() }),
+    );
+    const pass = (ms: number) =>
+      act(async () => {
+        jest.advanceTimersByTime(ms);
+      });
+    const show = (next: DocumentVisibilityState) =>
+      act(async () => {
+        visibility = next;
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+    await pass(15_000);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    act(() => MockEventSource.latest.emit("connected", {}));
+    await pass(59_000);
+    expect(read).toHaveBeenCalledTimes(1);
+    await pass(1_000);
+    expect(read).toHaveBeenCalledTimes(2);
+
+    await show("hidden");
+    await show("visible");
+    expect(read).toHaveBeenCalledTimes(2);
+    await show("hidden");
+    await pass(300_000);
+    expect(read).toHaveBeenCalledTimes(2);
+    await show("visible");
+    expect(read).toHaveBeenCalledTimes(3);
+
+    // The stream drops and comes back in the pocket: the missed read is kept.
+    await show("hidden");
+    await pass(60_000);
+    act(() => MockEventSource.latest.onerror?.());
+    act(() => MockEventSource.latest.emit("connected", {}));
+    expect(read).toHaveBeenCalledTimes(4);
+    await show("visible");
+    expect(read).toHaveBeenCalledTimes(5);
+
+    // An iPhone stops the timers too: only the clock says how long it was away.
+    await show("hidden");
+    jest.setSystemTime(Date.now() + 300_000);
+    await show("visible");
+    expect(read).toHaveBeenCalledTimes(6);
+    spy.mockRestore();
   });
 
   it("jitters the park window between 30 and 120 seconds", () => {
@@ -195,5 +269,43 @@ describe("useGuestBillSync", () => {
     unmount();
     act(() => jest.advanceTimersByTime(STREAM_BACKOFF_MAX_MS));
     expect(MockEventSource.instances).toBe(1);
+  });
+
+  it("notices that the next guests opened their bill while the phone slept", async () => {
+    const seen: boolean[] = [];
+    const openBill = (token: string) =>
+      (getOpenBillByTableCode as jest.Mock).mockResolvedValue({
+        bill: { id: 1, public_token: token },
+        items: [],
+      });
+    openBill("ours");
+    const { rerender } = renderHook(
+      ({ token }: { token: string | null }) =>
+        useGuestBillSync({
+          tableCode: "T1",
+          hasActiveBill: token !== null,
+          billToken: token,
+          onActiveBillChange: (active) => seen.push(active),
+        }),
+      { initialProps: { token: "ours" as string | null } },
+    );
+    const wake = async () => {
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+      });
+    };
+    await wake();
+    expect(seen).toEqual([]);
+
+    openBill("theirs");
+    await wake();
+    expect(seen).toEqual([false]);
+    // The page let go of the old bill; the new one is looked up at once.
+    rerender({ token: null });
+    await act(async () => {});
+    expect(seen).toEqual([false, true]);
+    rerender({ token: "theirs" });
+    await wake();
+    expect(seen).toEqual([false, true]);
   });
 });

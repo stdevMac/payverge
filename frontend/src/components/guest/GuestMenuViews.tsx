@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState, useCallback, useMemo, memo } from "react";
+import React, { useState, useCallback, useEffect, useMemo, useRef, memo } from "react";
 import NextImage from "next/image";
 import { canOptimizeImageSrc } from "@/config/imageOrigins";
-import { Button, Chip, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, useDisclosure } from "@nextui-org/react";
+import { Button, Chip, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Textarea, useDisclosure } from "@nextui-org/react";
 import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
 import { Plus, Minus, Check, ImageOff } from "lucide-react";
 import { MenuCategory, MenuItem, Business, Offer } from "../../api/business";
@@ -51,9 +51,19 @@ import { isBusinessClosedFromOrderability } from "@/lib/guestBusinessClosed";
 import { ALLERGENS, DIETARY_TAGS } from "../../constants/menu-tags";
 import { AlertCircle } from "lucide-react";
 import { formatControlName } from "@/components/ui/namedControl";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
+import { GUEST_ORDER_TEXT_CAP } from "@/lib/guestOrderErrors";
+import { missingRequiredOptions } from "@/lib/requiredOptions";
 
 // Dim the picture, not the card: fading the text drops it below 4.5:1.
 const UNAVAILABLE_MEDIA_CLASS = "opacity-60";
+
+/** A dish the guest asked for elsewhere and still has to choose options of. */
+export interface DishToOpen {
+  item: MenuItem;
+  quantity: number;
+  note?: string;
+}
 
 interface GuestMenuViewsProps {
   categories: MenuCategory[];
@@ -86,6 +96,10 @@ interface GuestMenuViewsProps {
    *  Clear action. */
   onClearFilters?: () => void;
   itemOrderability?: Record<string, Orderability>;
+  /** Opens this dish with its quantity and note filled in. */
+  dishToOpen?: DishToOpen | null;
+  /** The dish dialog closed, with or without adding. */
+  onDishClosed?: () => void;
 }
 
 type DisplayMenuItem = MenuItem & {
@@ -111,6 +125,8 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
   hasActiveFilters = false,
   onClearFilters,
   itemOrderability = {},
+  dishToOpen = null,
+  onDishClosed,
 }) => {
   const { t, currentLanguage } = useGuestTranslation();
   const moneyLocale = normalizeGuestLocale(currentLanguage);
@@ -122,7 +138,11 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
       items: category.items.map((item) => {
         const decision = item.id ? itemOrderability[item.id] : undefined;
         const inventoryOut = item.inventory_status === "out_of_stock";
-        if (!decision && !inventoryOut) return item;
+        // Ordering is off for the whole venue and the note at the top says so.
+        // The dishes are not sold out: the guest may order with the waiter.
+        const pausedForAll =
+          !isOrderingEnabled && decision?.state === "ordering_disabled";
+        if ((!decision || pausedForAll) && !inventoryOut) return item;
         return {
           ...item,
           is_available: decision
@@ -137,7 +157,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
         };
       }),
     })),
-    [itemOrderability, sourceCategories],
+    [isOrderingEnabled, itemOrderability, sourceCategories],
   );
 
   const showUnavailableForItem = (item: DisplayMenuItem) =>
@@ -191,6 +211,10 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
   const [selectedOptions, setSelectedOptions] = useState<Set<string>>(
     new Set(),
   );
+  const [kitchenNote, setKitchenNote] = useState("");
+  /** Required options still to choose, named after the guest tapped "Add". */
+  const [missingOptions, setMissingOptions] = useState<string[]>([]);
+  const optionsRef = useRef<HTMLDivElement | null>(null);
   const {
     isOpen: isItemModalOpen,
     onOpen: onItemModalOpen,
@@ -220,6 +244,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
 
   // All the functionality methods from original component
   const toggleOption = (optionId: string) => {
+    setMissingOptions([]);
     setSelectedOptions((prev) => {
       const newSet = new Set(prev);
       if (newSet.has(optionId)) {
@@ -263,6 +288,8 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
   const resetModalState = () => {
     setSelectedOptions(new Set());
     setItemQuantities({});
+    setKitchenNote("");
+    setMissingOptions([]);
   };
 
   const handleItemClick = (item: DisplayMenuItem) => {
@@ -279,7 +306,10 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
   const handleItemModalClose = () => {
     resetModalState();
     onItemModalClose();
+    onDishClosed?.();
   };
+  // Back closes the dish instead of leaving the menu under it.
+  useBackToClose(isItemModalOpen, handleItemModalClose);
 
   const isBundleItem = (item: DisplayMenuItem) => {
     if (item.item_type === "bundle") return true;
@@ -363,10 +393,37 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
   };
 
 
+  useEffect(() => {
+    if (!dishToOpen) return;
+    const item: DisplayMenuItem =
+      categories
+        .flatMap((category) => category.items)
+        .find(({ id }) => id === dishToOpen.item.id) ?? dishToOpen.item;
+    handleItemClick(item);
+    setItemQuantity(getItemStateKey(item), dishToOpen.quantity);
+    setKitchenNote(dishToOpen.note ?? "");
+    // Once per request: a menu refresh must not undo what the guest changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dishToOpen]);
+
   const handleAddToCart = (item: DisplayMenuItem, quantity?: number) => {
     const itemKey = getItemStateKey(item);
     const finalQuantity = quantity || getItemQuantity(itemKey);
     const selectedItemOptions = isBundleItem(item) ? [] : getSelectedOptionsForItem(item);
+
+    const missing = missingRequiredOptions(item.options, (_option, index) =>
+      selectedOptions.has(getOptionStateKey(item, index)),
+    );
+    if (missing.length > 0 && !isBundleItem(item)) {
+      if (!isItemModalOpen) {
+        handleItemClick(item);
+        return;
+      }
+      setMissingOptions(missing);
+      const first = item.options?.findIndex(({ name }) => name === missing[0]);
+      optionsRef.current?.querySelectorAll("button")[first ?? 0]?.focus();
+      return;
+    }
 
     const basePrice = item.price || 0;
 
@@ -391,7 +448,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
       item.name,
       basePrice,
       finalQuantity,
-      "",
+      kitchenNote.trim(),
       addOns,
       metadata,
     );
@@ -409,8 +466,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
     setAnimatingItems((prev) => new Set(Array.from(prev).concat([itemKey])));
     setAddedItems((prev) => new Set(Array.from(prev).concat([itemKey])));
 
-    resetModalState();
-    onItemModalClose();
+    handleItemModalClose();
 
     setTimeout(() => {
       setAnimatingItems((prev) => {
@@ -443,7 +499,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
           id={`category-${categoryIndex}`}
           className="scroll-mt-32"
         >
-          <div className="mb-8">
+          <div data-menu-category-heading className="mb-8">
             <div className="flex items-center gap-4 mb-2">
               <h2 className="text-2xl font-medium text-ink-900 tracking-tight">
                 {category.name}
@@ -491,12 +547,6 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                   key={`${itemKey}:${itemIndex}`}
                   className={`group ${item.is_available ? "bg-white" : "bg-warm-50"} border border-warm-200 rounded-2xl p-6 hover:shadow-xl hover:border-warm-300 transition-all duration-300 hover:-translate-y-1 relative`}
                 >
-                  {showUnavailableForItem(item as DisplayMenuItem) && (
-                    <div className="absolute top-4 right-4 bg-rose-600 text-white text-xs px-2 py-1 rounded-full font-medium">
-                      {unavailableLabelForItem(item as DisplayMenuItem)}
-                    </div>
-                  )}
-
                   {/* Success animation overlay */}
                   {isItemAnimating(itemKey) && (
                     <div className="absolute inset-0 bg-emerald-500/10 rounded-2xl flex items-center justify-center z-10">
@@ -634,8 +684,8 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                             )}
                           </div>
                         </div>
-                        <div className="text-right ml-6">
-                          <p className="text-2xl font-semibold text-ink-900 tracking-wide">
+                        <div className="ms-6 text-end">
+                          <p className="whitespace-nowrap text-2xl font-semibold text-ink-900 tracking-wide">
                             <CurrencyPrice
                               amount={item.price || 0}
                               fromCurrency={defaultCurrency}
@@ -646,8 +696,14 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                         </div>
                       </div>
 
-                      {/* Add to Bill Button - Only show if ordering is enabled */}
-                      {isOrderingEnabled && (
+                      {showUnavailableForItem(item as DisplayMenuItem) && (
+                        <p className="flex justify-end">
+                          <span className="rounded-full bg-rose-50 px-3 py-1 text-sm font-medium text-rose-700">
+                            {unavailableLabelForItem(item as DisplayMenuItem)}
+                          </span>
+                        </p>
+                      )}
+                      {isOrderingEnabled && item.is_available && (
                         <div className="flex justify-end">
                           <Button
                             color={isItemAdded(itemKey) ? "success" : "default"}
@@ -674,15 +730,13 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                                 : t("menu.addToCart"),
                               item.name,
                             )}
-                            onClick={(e) => {
-                              e.stopPropagation();
+                            onPress={() => {
                               // Stepper-less "+" quick-add always adds one, not
                               // any stale per-item quantity left over from an
                               // inline stepper / modal in another view (the
                               // button label promises "1 added").
                               handleAddToCart(item, 1);
                             }}
-                            isDisabled={!item.is_available}
                           >
                             {isItemAdded(itemKey)
                               ? t("menu.itemAdded", {
@@ -856,7 +910,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                           </div>
                         </div>
                         <div className="text-right ml-4">
-                          <div className="text-lg font-semibold text-ink-900">
+                          <div className="whitespace-nowrap text-lg font-semibold text-ink-900">
                             <CurrencyPrice
                               amount={item.price}
                               fromCurrency={defaultCurrency}
@@ -883,8 +937,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                               })}
                               className="mt-2 bg-brand text-white hover:bg-brand-dark hover:scale-110 transition-transform"
                               isIconOnly
-                              onClick={(e) => {
-                                e.stopPropagation();
+                              onPress={() => {
                                 // Stepper-less "+" quick-add always adds one, not
                               // any stale per-item quantity left over from an
                               // inline stepper / modal in another view (the
@@ -948,11 +1001,6 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                   </div>
                 )}
 
-                {showUnavailableForItem(item as DisplayMenuItem) && (
-                  <div className="absolute top-2 right-2 bg-rose-600 text-white text-xs px-1.5 py-0.5 rounded-full font-medium">
-                    {unavailableLabelForItem(item as DisplayMenuItem)}
-                  </div>
-                )}
                 {item.is_available && inventoryWarningBadge(item as DisplayMenuItem)}
 
                 <div className={`relative aspect-square rounded-lg overflow-hidden bg-warm-100 mb-3 ${item.is_available ? "" : UNAVAILABLE_MEDIA_CLASS}`}>
@@ -1069,18 +1117,21 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                     )}
                   </div>
 
-                  {isOrderingEnabled && (
+                  {showUnavailableForItem(item as DisplayMenuItem) && (
+                    <p className="text-sm font-medium text-rose-700">
+                      {unavailableLabelForItem(item as DisplayMenuItem)}
+                    </p>
+                  )}
+                  {isOrderingEnabled && item.is_available && (
                     <Button
-                      className="w-full bg-brand text-white hover:bg-brand-dark hover:scale-105 transition-transform"
+                      className="min-h-11 w-full bg-brand text-white hover:bg-brand-dark hover:scale-105 transition-transform"
                       size="sm"
                       startContent={<Plus className="w-3 h-3" />}
                       aria-label={formatControlName(t("menu.add"), item.name)}
-                      onClick={(e) => {
-                        e.stopPropagation();
+                      onPress={() => {
                         // Stepper-less "+" quick-add always adds one.
                         handleAddToCart(item, 1);
                       }}
-                      isDisabled={!item.is_available}
                     >
                       {t("menu.add")}
                     </Button>
@@ -1210,8 +1261,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                       className="bg-brand text-white hover:bg-brand-dark min-w-0 h-8 px-3"
                       startContent={<Plus className="w-3 h-3" />}
                       aria-label={formatControlName(t("menu.add"), item.name)}
-                      onClick={(e) => {
-                        e.stopPropagation();
+                      onPress={() => {
                         // Stepper-less "+" quick-add always adds one.
                         handleAddToCart(item, 1);
                       }}
@@ -1307,14 +1357,16 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
         classNames={{
           base: "sm:max-w-3xl",
           wrapper: "items-end sm:items-center",
+          closeButton: "flex h-11 w-11 items-center justify-center",
         }}
       >
         <ModalContent>
           {(onClose) => (
             <>
-              <ModalHeader className="flex flex-col gap-1">
-                <div className="flex items-center justify-between gap-3 w-full">
-                  <div className="flex min-w-0 items-center gap-2">
+              {/* pe-14 keeps the price clear of the close button. */}
+              <ModalHeader className="flex flex-col gap-1 pe-14">
+                <div className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <h2 dir="auto" className="text-xl font-semibold text-ink-900 tracking-wide">
                       {selectedItem?.name}
                     </h2>
@@ -1339,7 +1391,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                   </div>
                   {/* PG-13 #3: price in modal header (parity with /b) */}
                   {selectedItem ? (
-                    <span className="shrink-0 text-lg font-semibold text-ink-900 tabular-nums">
+                    <span className="whitespace-nowrap text-lg font-semibold text-ink-900 tabular-nums">
                       <CurrencyPrice
                         amount={selectedItem.price || 0}
                         fromCurrency={defaultCurrency}
@@ -1383,7 +1435,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                     {/* Options & Add-ons */}
                     {selectedItem.options &&
                       selectedItem.options.length > 0 && (
-                        <div>
+                        <div ref={optionsRef}>
                           <h3 className="text-lg font-medium text-ink-900 mb-4">
                             {t("menu.optionsAndAddons")}
                           </h3>
@@ -1412,14 +1464,18 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                                 >
                                   <div className="flex justify-between items-center">
                                     <div className="flex-1">
-                                      <div className="flex items-center gap-2">
+                                      <div className="flex flex-wrap items-center gap-2">
                                         <h4 className="font-medium text-ink-900">
                                           {option.name}
                                         </h4>
-                                        {option.price_change &&
-                                          option.price_change !== 0 && (
+                                        {isOrderingEnabled && option.is_required && (
+                                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
+                                            {t("menu.required")}
+                                          </span>
+                                        )}
+                                        {(option.price_change ?? 0) !== 0 && (
                                             <span
-                                              className={`text-sm ${option.price_change > 0
+                                              className={`whitespace-nowrap text-sm ${option.price_change > 0
                                                 ? // A surcharge (costs more) is neutral, not green —
                                                   // green reads as "savings". Only a genuine price
                                                   // reduction gets the positive/green treatment.
@@ -1459,7 +1515,38 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                               );
                             })}
                           </div>
+                          {missingOptions.length > 0 && (
+                            <p
+                              role="alert"
+                              className="mt-3 text-sm font-medium text-rose-700"
+                            >
+                              {t("menu.chooseRequired", {
+                                options: missingOptions.join(", "),
+                              })}
+                            </p>
+                          )}
                         </div>
+                      )}
+
+                    {isOrderingEnabled &&
+                      selectedItem.is_available &&
+                      !isBundleItem(selectedItem) && (
+                        <Textarea
+                          label={t("menu.kitchenNote")}
+                          labelPlacement="outside"
+                          placeholder=" "
+                          minRows={1}
+                          maxRows={4}
+                          maxLength={GUEST_ORDER_TEXT_CAP}
+                          value={kitchenNote}
+                          onValueChange={setKitchenNote}
+                          classNames={{
+                            label: "text-sm font-medium text-ink-900",
+                            // 16px keeps an iPhone from zooming in.
+                            input: "text-base",
+                            inputWrapper: "min-h-11 border border-warm-300 bg-white",
+                          }}
+                        />
                       )}
 
                     {/* Allergen Information */}
@@ -1529,15 +1616,15 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                 <div className="flex flex-col w-full gap-4">
                   {/* Quantity Selector - Only show if ordering is enabled */}
                   {isOrderingEnabled && (
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-sm font-medium text-ink-700">
                         {t("menu.quantityQ")}
                       </span>
                       <div className="flex items-center gap-3">
                         <Button
                           isIconOnly
-                          size="sm"
                           variant="bordered"
+                          className="h-11 w-11 min-w-11"
                           aria-label={t(
                             "accessibility.decreaseItemQuantity",
                             { name: selectedItem?.name ?? "" },
@@ -1561,8 +1648,8 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                         </span>
                         <Button
                           isIconOnly
-                          size="sm"
                           variant="bordered"
+                          className="h-11 w-11 min-w-11"
                           aria-label={t(
                             "accessibility.increaseItemQuantity",
                             { name: selectedItem?.name ?? "" },
@@ -1583,7 +1670,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
 
                   {/* Total Price - Only show if ordering is enabled */}
                   {isOrderingEnabled && (
-                    <div className="flex items-center justify-between py-2 border-t border-warm-200">
+                    <div className="flex flex-wrap items-center justify-between py-2 border-t border-warm-200">
                       <span className="text-lg font-medium text-ink-900">
                         {t("menu.totalLabel")}
                       </span>
@@ -1604,18 +1691,18 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                   )}
 
                   {/* Action Buttons */}
-                  <div className="flex gap-3">
+                  <div className="flex flex-wrap gap-3">
                     <Button
                       variant="light"
                       onPress={handleItemModalClose}
-                      className="flex-1"
+                      className="min-h-11 flex-1"
                     >
                       {t("menu.close")}
                     </Button>
                     {selectedItem && isOrderingEnabled && (
                       <Button
                         size="lg"
-                        className="flex-1 font-medium bg-brand text-white hover:bg-brand-dark"
+                        className="h-auto min-h-12 flex-1 whitespace-normal bg-brand py-1 font-medium text-white hover:bg-brand-dark"
                         startContent={<Plus className="w-5 h-5" />}
                         aria-label={formatControlName(
                           getItemQuantity(selectedItemKey || "") === 1
@@ -1629,11 +1716,9 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                         isDisabled={!selectedItem.is_available}
                       >
                         {getItemQuantity(selectedItemKey || "") === 1 ? (
-                            <span className="truncate">
-                              {t("menu.add")}
-                            </span>
+                            <span>{t("menu.add")}</span>
                           ) : (
-                            <span className="truncate">
+                            <span>
                               {t("menu.add")} (
                               {getItemQuantity(selectedItemKey || "")})
                             </span>

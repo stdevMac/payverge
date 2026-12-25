@@ -143,6 +143,7 @@ type DeliveryCheckoutItemInput struct {
 	BundleID        *uint                     `json:"bundle_id"`
 	ParentBundleID  *uint                     `json:"parent_bundle_id"`
 	SourceOfferID   *uint                     `json:"source_offer_id"`
+	BundleChoices   []BundleDishChoice        `json:"bundle_choices"`
 }
 
 // maxGuestDriverTipDollars is the absolute floor of the guest driver-tip cap:
@@ -298,10 +299,61 @@ func (s *DeliveryService) GetDeliverySettingsDTO(businessID uint, public bool) (
 }
 
 func (s *DeliveryService) UpdateDeliverySettingsDTO(businessID uint, input UpdateDeliverySettingsInput) (*DeliverySettingsDTO, error) {
-	settings, err := s.GetDeliverySettings(businessID)
-	if err != nil {
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		settings, err := lockDeliverySettingsTx(tx, businessID)
+		if err != nil {
+			return err
+		}
+		input.applyTo(settings)
+		// Sync zones first so validateDeliverySettings sees the post-sync snapshot.
+		// A failed validation rolls back the zone rows with the rest of the tx (R1).
+		if input.Zones != nil {
+			serializedZones, syncErr := s.syncDeliveryZones(tx, businessID, *input.Zones)
+			if syncErr != nil {
+				return syncErr
+			}
+			settings.DeliveryZones = database.JSONRawMessage(normalizeJSONRaw(serializedZones, "[]"))
+		}
+		if err := s.validateDeliverySettings(settings); err != nil {
+			return err
+		}
+		if err := tx.Where("business_id = ?", businessID).Omit(clause.Associations).Save(settings).Error; err != nil {
+			return err
+		}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
+	return s.GetDeliverySettingsDTO(businessID, false)
+}
+
+// lockDeliverySettingsTx reads the row for a change, so two saves at once both
+// land. Without a row yet, the business row is what the first saves queue on.
+func lockDeliverySettingsTx(tx *gorm.DB, businessID uint) (*database.DeliverySettings, error) {
+	var settings database.DeliverySettings
+	read := func() error {
+		return tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("business_id = ?", businessID).First(&settings).Error
+	}
+	err := read()
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").
+			Where("id = ?", businessID).Find(&database.Business{}).Error; err != nil {
+			return nil, fmt.Errorf("failed to lock business: %w", err)
+		}
+		if err = read(); errors.Is(err, gorm.ErrRecordNotFound) {
+			return defaultDeliverySettings(businessID), nil
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get delivery settings: %w", err)
+	}
+	if len(settings.ExternalPartnerLinks) == 0 || string(settings.ExternalPartnerLinks) == "null" {
+		settings.ExternalPartnerLinks = database.JSONRawMessage("[]")
+	}
+	return &settings, nil
+}
+
+func (input UpdateDeliverySettingsInput) applyTo(settings *database.DeliverySettings) {
 	if input.DeliveryEnabled != nil {
 		settings.DeliveryEnabled = *input.DeliveryEnabled
 	}
@@ -349,27 +401,6 @@ func (s *DeliveryService) UpdateDeliverySettingsDTO(businessID uint, input Updat
 	if input.PaymentMode != nil {
 		settings.PaymentMode = strings.TrimSpace(*input.PaymentMode)
 	}
-	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		// Sync zones first so validateDeliverySettings sees the post-sync snapshot.
-		// A failed validation rolls back the zone rows with the rest of the tx (R1).
-		if input.Zones != nil {
-			serializedZones, syncErr := s.syncDeliveryZones(tx, businessID, *input.Zones)
-			if syncErr != nil {
-				return syncErr
-			}
-			settings.DeliveryZones = database.JSONRawMessage(normalizeJSONRaw(serializedZones, "[]"))
-		}
-		if err := s.validateDeliverySettings(settings); err != nil {
-			return err
-		}
-		if err := tx.Where("business_id = ?", businessID).Omit(clause.Associations).Save(settings).Error; err != nil {
-			return err
-		}
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	return s.GetDeliverySettingsDTO(businessID, false)
 }
 
 // priceDeliveryItems prices guest-sent delivery lines the same way for the
@@ -388,6 +419,7 @@ func (s *DeliveryService) priceDeliveryItems(businessID uint, items []DeliveryCh
 			BundleID:        item.BundleID,
 			ParentBundleID:  item.ParentBundleID,
 			SourceOfferID:   item.SourceOfferID,
+			BundleChoices:   item.BundleChoices,
 		})
 	}
 	priced, business, err := PriceOrderInputsByBusinessIDWithPromo(businessID, input, strings.TrimSpace(promoCode))
@@ -401,6 +433,13 @@ func (s *DeliveryService) priceDeliveryItems(businessID uint, items []DeliveryCh
 	}
 	if err := s.requireDeliveryStock(business, priced.Lines); err != nil {
 		return PromotionResult{}, nil, err
+	}
+	snap, err := getPricingSnapshot(businessID)
+	if err != nil {
+		return PromotionResult{}, nil, fmt.Errorf("%w: %w", ErrPricingDataUnavailable, err)
+	}
+	if err := requireChosenOptions(snap.categories, input, priced.Lines); err != nil {
+		return PromotionResult{}, nil, fmt.Errorf("%w: %w", ErrDeliveryValidation, err)
 	}
 	return priced, business, nil
 }
@@ -753,7 +792,7 @@ func (s *DeliveryService) GuestDeliveryCheckout(businessID uint, request GuestDe
 		order := &database.Order{
 			BillID:      bill.ID,
 			BusinessID:  businessID,
-			OrderNumber: fmt.Sprintf("O%d-%d", businessID, time.Now().UnixNano()),
+			OrderNumber: fmt.Sprintf("O%d-%d", businessID, time.Now().UnixNano()%100000000),
 			Status:      database.OrderStatusPending,
 			CreatedBy:   "guest_delivery",
 			Notes:       strings.TrimSpace(request.Notes),
@@ -1019,11 +1058,11 @@ func (s *DeliveryService) assertDeliveryOrderOwnership(businessID, deliveryID ui
 	return nil
 }
 
-func (s *DeliveryService) UpdateDeliveryStatusByBusiness(businessID, deliveryID uint, status database.DeliveryStatus, location *database.Location, changedBy string) error {
+func (s *DeliveryService) UpdateDeliveryStatusByBusiness(businessID, deliveryID uint, status database.DeliveryStatus, location *database.Location, changedBy string, limits ...database.BillReductionLimit) error {
 	if err := s.assertDeliveryOrderOwnership(businessID, deliveryID); err != nil {
 		return err
 	}
-	return s.UpdateDeliveryStatus(deliveryID, status, location, changedBy)
+	return s.UpdateDeliveryStatus(deliveryID, status, location, changedBy, limits...)
 }
 
 // AssignDriverByBusiness gives the order to a driver of the venue. To change the
@@ -1039,11 +1078,11 @@ func (s *DeliveryService) AssignDriverByBusiness(businessID, deliveryID, driverI
 	return s.assignDriver(deliveryID, driver.ID, replaceDriverID, changedBy)
 }
 
-func (s *DeliveryService) CancelDeliveryOrderByBusiness(businessID, deliveryID uint, reason, cancelledBy string) error {
+func (s *DeliveryService) CancelDeliveryOrderByBusiness(businessID, deliveryID uint, reason, cancelledBy string, limits ...database.BillReductionLimit) error {
 	if err := s.assertDeliveryOrderOwnership(businessID, deliveryID); err != nil {
 		return err
 	}
-	return s.CancelDeliveryOrder(deliveryID, reason, cancelledBy)
+	return s.CancelDeliveryOrder(deliveryID, reason, cancelledBy, limits...)
 }
 
 func rawZonesToDTO(zones []database.DeliveryZone) []DeliveryZoneDTO {
@@ -1558,6 +1597,9 @@ func (s *DeliveryService) validateDeliveryWindowAt(business *database.Business, 
 		// After-midnight tail: "now" is before today's start but before the
 		// unadjusted end — the window from last night is still active.
 		if now.Before(startTime) && !now.After(endTime) {
+			if deliveryDateClosed(business.ID, time.Date(now.Year(), now.Month(), now.Day()-1, 12, 0, 0, 0, loc)) {
+				return fmt.Errorf("delivery is currently unavailable")
+			}
 			quote.CutoffAt = &endTime
 			return nil
 		}
@@ -1569,8 +1611,23 @@ func (s *DeliveryService) validateDeliveryWindowAt(business *database.Business, 
 		// mirroring the business-hours branch.
 		return fmt.Errorf("delivery is outside active hours")
 	}
+	if deliveryDateClosed(business.ID, now) {
+		return fmt.Errorf("delivery is currently unavailable")
+	}
 	quote.CutoffAt = &endTime
 	return nil
+}
+
+// deliveryDateClosed reports whether the owner marked this venue date closed.
+// Delivery with its own hours still follows those dates, but not the weekly
+// hours: a venue may deliver on a day it has no tables. An unreadable date is
+// closed, like the business hours above.
+func deliveryDateClosed(businessID uint, date time.Time) bool {
+	special, err := database.GetBusinessOperatingExceptionForDate(businessID, date)
+	if err != nil {
+		return !errors.Is(err, gorm.ErrRecordNotFound)
+	}
+	return special.IsClosed
 }
 
 func (s *DeliveryService) computeDeliveryFee(settings *database.DeliverySettings, zone *DeliveryZoneDTO, subtotal float64) float64 {

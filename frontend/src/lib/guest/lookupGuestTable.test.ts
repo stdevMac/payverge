@@ -1,12 +1,17 @@
 /** @jest-environment node */
 
-import { lookupGuestTable, matchGuestTableRoute } from "./lookupGuestTable";
+import {
+  forgetFoundGuestTables,
+  lookupGuestTable,
+  matchGuestTableRoute,
+} from "./lookupGuestTable";
 
 const realFetch = global.fetch;
 const originalInternal = process.env.INTERNAL_API_URL;
 const originalPublic = process.env.API_URL;
 
 afterEach(() => {
+  forgetFoundGuestTables();
   global.fetch = realFetch;
   if (originalInternal === undefined) delete process.env.INTERNAL_API_URL;
   else process.env.INTERNAL_API_URL = originalInternal;
@@ -108,6 +113,37 @@ describe("lookupGuestTable", () => {
       businessName: "AI Pro Lounge",
     });
     expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks once for the page changes of a whole table, and again later", async () => {
+    process.env.API_URL = "http://api.test/api/v1";
+    const now = jest.spyOn(Date, "now").mockReturnValue(1_000_000);
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ business: { name: "Cafe" } }),
+    }) as unknown as typeof fetch;
+    for (let change = 0; change < 12; change += 1) {
+      await lookupGuestTable("T1", change % 2 ? "business" : "table");
+    }
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    now.mockReturnValue(1_031_000);
+    await lookupGuestTable("T1");
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    now.mockRestore();
+  });
+
+  it("does not ask again within milliseconds when it is told to wait", async () => {
+    process.env.API_URL = "http://api.test/api/v1";
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 429,
+      json: async () => ({}),
+    }) as unknown as typeof fetch;
+    await expect(lookupGuestTable("T1")).resolves.toEqual({
+      kind: "unavailable",
+    });
+    expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 
   it("treats a network failure as unavailable", async () => {

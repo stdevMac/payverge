@@ -48,6 +48,12 @@ export interface BusinessPlugin {
   last_success_at?: string | null;
 }
 
+/** Whether this server can run each provider's one-click connect. */
+export interface ConnectAvailability {
+  stripe?: boolean;
+  mercadopago?: boolean;
+}
+
 export interface CreatePluginData {
   name: string;
   display_name: string;
@@ -142,6 +148,8 @@ export const businessPluginAPI = {
     plugins: BusinessPlugin[];
     enabled_payment_count?: number;
     payments_ready?: boolean;
+    /** Absent from older servers: treat that as unknown, not as false. */
+    connect_available?: ConnectAvailability;
   }> => {
     const response = await axiosInstance.get(`/inside/businesses/${businessId}/plugins`);
     return response.data;
@@ -190,6 +198,9 @@ export const businessPluginAPI = {
   ): Promise<{ authorization_url: string }> => {
     const response = await axiosInstance.post(
       `/inside/businesses/${businessId}/plugins/mercadopago/oauth/start`,
+      undefined,
+      // The form explains a failed start itself; no generic toast on top.
+      { _skipErrorToast: true },
     );
     return response.data;
   },
@@ -200,6 +211,9 @@ export const businessPluginAPI = {
   ): Promise<{ authorization_url: string }> => {
     const response = await axiosInstance.post(
       `/inside/businesses/${businessId}/plugins/stripe/oauth/start`,
+      undefined,
+      // The form explains a failed start itself; no generic toast on top.
+      { _skipErrorToast: true },
     );
     return response.data;
   },

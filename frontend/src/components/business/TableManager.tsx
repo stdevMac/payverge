@@ -17,6 +17,8 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { qrSheetCaption } from "@/i18n/qrSheetCaption";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   useSimpleLocale,
@@ -30,7 +32,6 @@ import {
   Map as MapIcon,
   Plus,
   Printer,
-  QrCode,
   Radio,
   RefreshCw,
   Search,
@@ -38,7 +39,9 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { usePolling } from "@/hooks/usePolling";
-import { getSafeApiErrorMessage } from "@/utils/apiError";
+import { useSSEEvents } from "@/hooks/useSSEEvents";
+import { formatCurrency } from "@/api/currency";
+import { getApiErrorCode, getSafeApiErrorMessage } from "@/utils/apiError";
 import { getTableCapabilities } from "@/utils/staffAuth";
 import { useAuth } from "@/providers/HybridAuthProvider";
 import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
@@ -54,12 +57,14 @@ import {
   TableWithStatus,
   UpdateTableRequest,
 } from "@/api/business";
-import { getSetupStatus } from "@/api/onboarding";
+import { getSetupStatus, markQRPreviewed } from "@/api/onboarding";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { spacesApi, parseLayoutDocument } from "@/api/spaces";
 import TableModals from "./TableModals";
 import QRCustomizationModal from "./QRCustomizationModal";
 import ConfirmationModal from "./modals/ConfirmationModal";
 import TableRow, {
+  type TableRowProps,
   TableRowData,
   TableStatus,
 } from "./tables/TableRow";
@@ -69,16 +74,39 @@ import ServiceCallsQueue from "./tables/ServiceCallsQueue";
 import TablesLiveMap from "./tables/TablesLiveMap";
 import { matchesTableSearch } from "./tables/tableSearchFilter";
 import { useQrSheetPrint } from "./tables/useQrSheetPrint";
+import TableCard from "./tables/TableCard";
+import TablesQuickStart from "./tables/TablesQuickStart";
+import { unreachableHost } from "./tables/guestAddress";
+import { nextTableName } from "./tables/tableNames";
 import { TablesSkeleton } from "./TablesSkeleton";
 import { PremiumPanel } from "./premium";
 import DashboardTabShell from "./shared/DashboardTabShell";
-import ActivationPanel from "./shared/ActivationPanel";
 import Toolbar from "./shared/Toolbar";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { btnGhostIcon, btnSecondary } from "@/components/ui/buttonStyles";
+import {
+  btnGhostIcon,
+  btnPrimary,
+  btnPrimaryNextUI,
+  btnSecondary,
+  btnSecondaryNextUI,
+} from "@/components/ui/buttonStyles";
+import { useSectionAddress } from "@/lib/subTabs";
+import { useSearchFromAddress } from "@/hooks/useSearchFromAddress";
+import { afterBackToClose, useBackToClose } from "./modals/useBackToClose";
 import SpacesOverview from "./spaces/SpacesOverview";
 import type { CreateSpacePath } from "./spaces/CreateSpaceModal";
 import { billingCurrency } from "@/utils/billingCurrency";
+
+/** Live events after which a table may be free, taken, moved or paid. */
+const TABLE_EVENTS = new Set([
+  "order.created",
+  "order.cancelled",
+  "bill.created",
+  // Also sent when a bill moves to another table, joins another or is voided.
+  "bill.updated",
+  "bill.closed",
+  "payment.received",
+]);
 
 /** Sub-view under the Tables tab (not a top-level sidebar key). */
 type TablesView = "live" | "spaces";
@@ -179,41 +207,28 @@ function toRowData(tws: TableWithStatus): TableRowData {
   };
 }
 
-function TableEmptyPanel({
-  mode,
-  tString,
-  onAction,
-}: {
-  mode: "firstRun" | "filtered";
-  tString: (key: string, params?: Record<string, string | number>) => string;
-  /** Omitted when the role cannot perform the action. */
-  onAction?: () => void;
-}) {
-  if (mode === "firstRun") {
-    return (
-      <ActivationPanel
-        icon={QrCode}
-        title={tString("emptyState.title")}
-        description={tString("emptyState.description")}
-        features={[
-          { title: tString("emptyState.stepCreate") },
-          { title: tString("emptyState.stepQr") },
-          { title: tString("emptyState.stepSeat") },
-        ]}
-        action={
-          onAction ? (
-            <button
-              onClick={onAction}
-              className="inline-flex items-center gap-2 rounded-full bg-brand px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-dark"
-            >
-              {tString("emptyState.createButton")}
-            </button>
-          ) : null
-        }
-      />
-    );
-  }
+/** Tables in the order they were added; the API gives no order. */
+const byAge = (a: TableWithStatus, b: TableWithStatus) =>
+  a.table.id - b.table.id;
 
+/** A table that was just created has no bills or reservations. */
+const freshTable = (table: Table): TableWithStatus => ({
+  table,
+  status: "available",
+  active_bills: [],
+  active_bills_count: 0,
+  active_bill_physical_item_quantity: 0,
+  reservations: [],
+  reservations_count: 0,
+});
+
+function NoSearchResults({
+  tString,
+  onClear,
+}: {
+  tString: (key: string, params?: Record<string, string | number>) => string;
+  onClear: () => void;
+}) {
   return (
     <EmptyState
       panel
@@ -222,12 +237,82 @@ function TableEmptyPanel({
       title={tString("search.noResults")}
       subtitle={tString("search.noResultsDescription")}
       action={
-        <button onClick={onAction} className={btnSecondary}>
+        <button type="button" onClick={onClear} className={btnSecondary}>
           <X className="h-4 w-4" />
           {tString("buttons.clear")}
         </button>
       }
     />
+  );
+}
+
+/** Leads a new venue from printed codes to its first payment. */
+function FirstServiceBanner({
+  ordered,
+  billId,
+  guestHref,
+  onPrint,
+  isPrinting,
+  tString,
+}: {
+  /** Undefined when the server did not say: then there is nothing to show. */
+  ordered?: boolean;
+  billId?: number;
+  guestHref?: string;
+  onPrint: () => void;
+  isPrinting: boolean;
+  tString: (key: string, params?: Record<string, string | number>) => string;
+}) {
+  if (ordered === undefined) return null;
+  const copy = ordered ? "firstOrderBanner" : "noOrdersBanner";
+  const link =
+    "inline-flex min-h-11 items-center rounded text-sm font-medium text-brand hover:text-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand";
+  return (
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 rounded-xl border border-warm-200 bg-warm-50/60 px-4 py-3">
+      <div className="max-w-2xl text-sm text-ink-700">
+        <p>
+          <span className="font-medium text-ink-900">
+            {tString(`${copy}.title`)}
+          </span>{" "}
+          {tString(`${copy}.body`)}
+        </p>
+        {!ordered && guestHref ? (
+          <p className="mt-1 text-xs text-ink-500">{tString("guestLiveNotice")}</p>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+        {ordered ? (
+          <Link
+            href={billId ? `?tab=bills&billId=${billId}` : "?tab=bills"}
+            className={link}
+          >
+            {tString("firstOrderBanner.cta")}
+          </Link>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={onPrint}
+              disabled={isPrinting}
+              className={btnPrimary}
+            >
+              <Printer className="h-4 w-4" aria-hidden />
+              {tString("noOrdersBanner.printCta")}
+            </button>
+            {guestHref ? (
+              <a
+                href={guestHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={link}
+              >
+                {tString("noOrdersBanner.previewCta")}
+              </a>
+            ) : null}
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -246,6 +331,7 @@ export default function TableManager({
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
+  const { isOwnAddress, writeAddress } = useSectionAddress("tables");
   const [currentLocale, setCurrentLocale] = useState(locale);
 
   useEffect(() => {
@@ -294,9 +380,11 @@ export default function TableManager({
     if (!params.has("tableId")) return;
     params.delete("tableId");
     const qs = params.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname || "", {
-      scroll: false,
-    });
+    afterBackToClose(() =>
+      router.replace(qs ? `${pathname}?${qs}` : pathname || "", {
+        scroll: false,
+      }),
+    );
   }, [pathname, router, searchParams]);
 
   const setTablesViewAndUrl = useCallback(
@@ -308,21 +396,18 @@ export default function TableManager({
         setSearchQuery("");
         setStatusFilter("all");
       }
-      if (typeof window === "undefined") return;
-      const params = new URLSearchParams(searchParams?.toString() ?? "");
-      params.delete("tableId");
-      if (view === "live") {
-        params.delete("tablesView");
-        params.delete("spaceId");
-      } else {
-        params.set("tablesView", "spaces");
-        params.delete("tableSearch");
-      }
-      const qs = params.toString();
-      const href = qs ? `${pathname}?${qs}` : pathname || "";
-      router.replace(href, { scroll: false });
+      writeAddress((params) => {
+        params.delete("tableId");
+        if (view === "live") {
+          params.delete("tablesView");
+          params.delete("spaceId");
+        } else {
+          params.set("tablesView", "spaces");
+          params.delete("tableSearch");
+        }
+      });
     },
-    [pathname, router, searchParams],
+    [writeAddress],
   );
 
   const handleOpenSpace = useCallback(
@@ -336,7 +421,8 @@ export default function TableManager({
       params.set("spaceId", String(spaceId));
       const qs = params.toString();
       const href = qs ? `${pathname}?${qs}` : pathname || "";
-      router.replace(href, { scroll: false });
+      // The dialog that made the space closes at the same moment.
+      afterBackToClose(() => router.replace(href, { scroll: false }));
     },
     [pathname, router, searchParams],
   );
@@ -352,6 +438,7 @@ export default function TableManager({
   // renders something sensible during the initial load.
   const [businessCurrency, setBusinessCurrency] = useState<string>("USD");
   const [businessTimezone, setBusinessTimezone] = useState<string | null>(null);
+  const [menuLanguage, setMenuLanguage] = useState<string | null>(null);
   // Business-level QR defaults (logo, colors, font) used by the drawer's
   // QR preview when the per-table override isn't set. Surfacing these
   // means the operator sees their actual branded QR — not a blank
@@ -369,26 +456,44 @@ export default function TableManager({
       }
     | undefined
   >(undefined);
+  // The venue's QR style has loaded, or failed to and will not come.
+  const [qrStyleSettled, setQrStyleSettled] = useState(false);
 
-  // P3: activation signal for the "no orders yet" banner. null = unknown
-  // (loading or fetch failed) → banner hidden; advisory only.
-  const [hasFirstPaidBill, setHasFirstPaidBill] = useState<boolean | null>(null);
+  // Where the venue is on the way to its first payment, for the banner. A
+  // missing value is unknown and shows nothing.
+  const [firstService, setFirstService] = useState<{
+    ordered?: boolean;
+    paid?: boolean;
+  }>({});
+  // Changes when an order opens a bill or a payment closes one.
+  const openBillsKey = tables
+    .flatMap((t) => t.active_bills?.map((bill) => bill.id) ?? [])
+    .join();
+  const hasBeenPaid = firstService.paid === true;
   useEffect(() => {
+    if (hasBeenPaid) return;
     let cancelled = false;
     getSetupStatus(businessId)
       .then((s) => {
-        if (!cancelled) setHasFirstPaidBill(s.has_first_paid_bill);
+        if (cancelled) return;
+        setFirstService({
+          ordered: s.has_first_order,
+          paid: s.has_first_paid_bill,
+        });
       })
       .catch(() => {
-        /* advisory banner only — stay hidden on error */
+        /* advisory banner only — keep what we knew */
       });
     return () => {
       cancelled = true;
     };
-  }, [businessId]);
+  }, [businessId, openBillsKey, hasBeenPaid]);
 
   // P2-16: one print-ready sheet for every active table.
   const resolvedBusinessName = businessName || businessNameProp;
+  const firstActiveTable = tables.find(
+    ({ table }) => table.is_active && table.table_code,
+  )?.table;
   const { printAll, printing: printingQr, activeTableCount } = useQrSheetPrint({
     businessName: resolvedBusinessName,
     tables: tables.map(({ table }) => ({
@@ -401,33 +506,51 @@ export default function TableManager({
     })),
     defaults: qrDefaults,
     strings: {
-      scanCaption: tString("printAll.sheetScanCaption"),
+      scanCaption:
+        qrSheetCaption(menuLanguage) ?? tString("printAll.sheetScanCaption"),
       documentTitle: tString("printAll.sheetTitle", {
         businessName: resolvedBusinessName,
       }),
       poweredBy: tString("qrCustomization.poweredBy"),
     },
     onError: () => setError(tString("printAll.error")),
+    // The setup guide counts the printed sheet as having seen the codes.
+    onPrinted: () => {
+      if (firstActiveTable) {
+        void markQRPreviewed(businessId, firstActiveTable.id).catch(() => {});
+      }
+    },
   });
+
+  // Phones cannot open a private address, so say so before paper is used.
+  const [privatePrint, setPrivatePrint] = useState<{
+    host: string;
+    tableCode?: string;
+  } | null>(null);
+  const requestPrint = useCallback(
+    (tableCode?: string) => {
+      const host = unreachableHost();
+      if (host) setPrivatePrint({ host, tableCode });
+      else void printAll(tableCode);
+    },
+    [printAll],
+  );
 
   // Celebration "Print your QR sheet" hand-off (OnboardingHub sets this
   // one-shot flag, then navigates here). Consume it once after tables load.
   const autoPrintFiredRef = useRef(false);
   useEffect(() => {
     if (autoPrintFiredRef.current || isLoading || activeTableCount === 0) return;
+    // Printing earlier would leave out the venue's logo and colours.
+    if (!qrStyleSettled) return;
     if (typeof window === "undefined") return;
     const key = `payverge_print_qr_on_open_${businessId}`;
     if (window.sessionStorage.getItem(key) === "1") {
       window.sessionStorage.removeItem(key);
       autoPrintFiredRef.current = true;
-      void printAll();
+      requestPrint();
     }
-  }, [isLoading, activeTableCount, businessId, printAll]);
-
-  const firstActiveTableCode = useMemo(() => {
-    const first = tables.find((tws) => tws.table.is_active && tws.table.table_code);
-    return first ? first.table.table_code : null;
-  }, [tables]);
+  }, [isLoading, activeTableCount, businessId, requestPrint, qrStyleSettled]);
 
   // List filters — tableSearch deep-link (AI Waiter) seeds the box once.
   // Spaces has no search control, so a leftover Live View query must not
@@ -437,6 +560,7 @@ export default function TableManager({
       ? ""
       : (searchParams?.get("tableSearch") ?? ""),
   );
+  useSearchFromAddress("tableSearch", setSearchQuery);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 
   // Live View list|map mode. Map is only offered when a published space exists.
@@ -473,23 +597,24 @@ export default function TableManager({
   // underlying list without holding a stale row object. Seed from ?tableId=
   // so service-call "Open table" deep-links land on the right row.
   const [selectedId, setSelectedId] = useState<number | null>(() => {
-    const raw = searchParams?.get("tableId");
+    // Another section's address can name a table too (Bills does).
+    const raw = isOwnAddress ? searchParams?.get("tableId") : null;
     if (!raw) return null;
     const n = Number.parseInt(raw, 10);
     return Number.isFinite(n) && n > 0 ? n : null;
   });
 
   useEffect(() => {
-    const raw = searchParams?.get("tableId");
+    const raw = isOwnAddress ? searchParams?.get("tableId") : null;
     if (!raw) return;
     const n = Number.parseInt(raw, 10);
     if (Number.isFinite(n) && n > 0) {
       setSelectedId(n);
     }
-  }, [searchParams]);
+  }, [isOwnAddress, searchParams]);
 
   // Create modal state (Edit modal is intentionally retired; Settings tab
-  // inside the drawer now owns rename / activate / delete).
+  // inside the drawer now owns rename / activate).
   const [tableName, setTableName] = useState("");
   const [tableCapacity, setTableCapacity] = useState(4);
   const [creatingTable, setCreatingTable] = useState(false);
@@ -533,15 +658,6 @@ export default function TableManager({
     [tables, qrDefaults, onCustomizeOpen],
   );
 
-  // Confirmation modal for delete from the drawer's Settings tab.
-  const [tableToDelete, setTableToDelete] = useState<number | null>(null);
-  const {
-    isOpen: isDeleteOpen,
-    onOpen: onDeleteOpen,
-    onOpenChange: onDeleteOpenChange,
-    onClose: onDeleteClose,
-  } = useDisclosure();
-
   // Confirmation for the QR "Apply to All" fan-out — it rewrites every table's
   // branding, so the operator confirms the affected count first (R3-OK LOW).
   const [pendingApplyAll, setPendingApplyAll] =
@@ -553,6 +669,10 @@ export default function TableManager({
     onClose: onApplyAllClose,
   } = useDisclosure();
 
+  // These open over the table's own dialog, so Back has to close them first.
+  useBackToClose(isCustomizeOpen && customizingTable !== null, onCustomizeClose);
+  useBackToClose(isApplyAllOpen, onApplyAllClose);
+
   const loadTables = useCallback(async () => {
     try {
       setIsLoading(true);
@@ -561,7 +681,7 @@ export default function TableManager({
       // deactivated table; the board hides them from the default view but
       // exposes them under the "Inactive" filter.
       const response = await businessApi.getTablesWithStatus(businessId, true);
-      setTables(response.tables || []);
+      setTables([...(response.tables || [])].sort(byAge));
       setLoadFailed(false);
     } catch (err) {
       setLoadFailed(true);
@@ -588,6 +708,29 @@ export default function TableManager({
     pauseWhenHidden: true,
   });
 
+  // A new order or a bill that opens or closes shows at once; several events
+  // of one order make one refresh.
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (refreshTimer.current) clearTimeout(refreshTimer.current);
+      refreshTimer.current = null;
+    },
+    [businessId],
+  );
+  useSSEEvents({
+    businessId,
+    enabled: businessId > 0,
+    onEvent: ({ type }) => {
+      if (!TABLE_EVENTS.has(type) || refreshTimer.current) return;
+      refreshTimer.current = setTimeout(() => {
+        refreshTimer.current = null;
+        // A hidden page reads the tables again when it is shown.
+        if (!document.hidden) void loadTables();
+      }, 1_000);
+    },
+  });
+
   // Resolve the business's currency + QR defaults in parallel with the
   // tables query. Best-effort: if this fails, the column stays on USD
   // and the QR preview renders with hard library defaults.
@@ -602,6 +745,7 @@ export default function TableManager({
           setBusinessNameState(b.name);
         }
         setBusinessTimezone(b.timezone ?? null);
+        setMenuLanguage(b.default_language ?? null);
         setQrDefaults({
           qr_logo_url: b.default_qr_logo_url,
           qr_foreground_color: b.default_qr_foreground_color,
@@ -614,6 +758,9 @@ export default function TableManager({
       })
       .catch(() => {
         /* keep defaults */
+      })
+      .finally(() => {
+        if (!cancelled) setQrStyleSettled(true);
       });
     return () => {
       cancelled = true;
@@ -668,6 +815,14 @@ export default function TableManager({
     setStatusFilter("all");
   };
 
+  const tableNames = useMemo(() => tables.map((t) => t.table.name), [tables]);
+
+  const openCreate = () => {
+    setTableName(nextTableName(tableNames, tString("newTableName", { n: 1 })));
+    setTableCapacity(4);
+    onCreateOpen();
+  };
+
   const handleCreateTable = async () => {
     if (!tableName.trim() || creatingTable) return;
     setCreatingTable(true);
@@ -676,20 +831,7 @@ export default function TableManager({
         name: tableName.trim(),
         capacity: tableCapacity,
       });
-      // Wrap the bare Table in a TableWithStatus shell — a freshly
-      // created table has no bills or reservations.
-      const wrapped: TableWithStatus = {
-        table: newTable,
-        status: "available",
-        active_bills: [],
-        active_bills_count: 0,
-        active_bill_physical_item_quantity: 0,
-        reservations: [],
-        reservations_count: 0,
-      };
-      setTables([...tables, wrapped]);
-      setTableName("");
-      setTableCapacity(4);
+      setTables([...tables, freshTable(newTable)]);
       onCreateOpenChange();
     } catch (err) {
       // A page banner would sit behind the open dialog.
@@ -699,6 +841,38 @@ export default function TableManager({
     } finally {
       setCreatingTable(false);
     }
+  };
+
+  // The empty tab turns into the list, which would drop the keyboard focus.
+  const listRef = useRef<HTMLDivElement>(null);
+  const focusListRef = useRef(false);
+  useEffect(() => {
+    if (!focusListRef.current || tables.length === 0) return;
+    focusListRef.current = false;
+    // Without a jump: the next step, printing the codes, is at the top.
+    listRef.current?.focus({ preventScroll: true });
+    const scroller = listRef.current?.closest("[data-dashboard-scroller]");
+    if (scroller) scroller.scrollTop = 0;
+  }, [tables.length]);
+
+  const handleCreateMany = async (names: string[]) => {
+    const { created, skipped } = await businessApi.createTablesBulk(businessId, {
+      names,
+      capacity: 4,
+    });
+    focusListRef.current = true;
+    if (skipped.length > 0) {
+      // A repeat of a request that had worked: show what is really there.
+      await loadTables();
+    } else {
+      setTables(created.map(freshTable));
+    }
+    toast.success(
+      tString(
+        names.length === 1 ? "emptyState.created_one" : "emptyState.created_other",
+        { count: names.length },
+      ),
+    );
   };
 
   // Modal → inline rename. Rethrows on failure so the detail modal can toast,
@@ -711,7 +885,11 @@ export default function TableManager({
       const updated = await businessApi.updateTableDetails(selectedTable.id, {
         name: newName.trim(),
       });
-      setTables(tables.map((t) => (t.table.id === updated.id ? { ...t, table: updated } : t)));
+      setTables((current) =>
+        current.map((t) =>
+          t.table.id === updated.id ? { ...t, table: updated } : t,
+        ),
+      );
     } catch (err) {
       toast.error(
         getSafeApiErrorMessage(err, tString("error.updateTable")),
@@ -724,12 +902,15 @@ export default function TableManager({
   // through the same axios path and refresh the row from the response.
   const handleCapacityChange = async (capacity: number) => {
     if (!selectedTable || !Number.isFinite(capacity) || capacity < 1) return;
-    if (capacity === selectedTable.capacity) return;
     try {
       const updated = await businessApi.updateTableDetails(selectedTable.id, {
         capacity,
       });
-      setTables(tables.map((t) => (t.table.id === updated.id ? { ...t, table: updated } : t)));
+      setTables((current) =>
+        current.map((t) =>
+          t.table.id === updated.id ? { ...t, table: updated } : t,
+        ),
+      );
     } catch (err) {
       toast.error(
         getSafeApiErrorMessage(err, tString("error.updateTable")),
@@ -745,36 +926,31 @@ export default function TableManager({
       const updated = await businessApi.updateTableDetails(selectedTable.id, {
         is_active: !selectedTable.is_active,
       });
-      setTables(tables.map((t) => (t.table.id === updated.id ? { ...t, table: updated } : t)));
+      setTables((current) =>
+        current.map((t) =>
+          t.table.id === updated.id ? { ...t, table: updated } : t,
+        ),
+      );
     } catch (err) {
+      const code = getApiErrorCode(err);
+      const unpaid = (
+        err as { response?: { data?: { unpaid_amount?: number } } }
+      )?.response?.data?.unpaid_amount;
       toast.error(
-        getSafeApiErrorMessage(err, tString("error.updateTable")),
+        code === "table_open_bill"
+          ? tString("error.tableOpenBill", {
+              amount: formatCurrency(
+                unpaid ?? 0,
+                businessCurrency,
+                undefined,
+                locale,
+              ),
+            })
+          : code === "table_open_orders"
+            ? tString("error.tableOpenOrders")
+            : getSafeApiErrorMessage(err, tString("error.updateTable")),
       );
       throw err;
-    }
-  };
-
-  // Drawer → Settings tab → Delete
-  const handleDeleteRequest = () => {
-    if (!selectedTable) return;
-    setTableToDelete(selectedTable.id);
-    onDeleteOpen();
-  };
-
-  const confirmDeleteTable = async () => {
-    if (tableToDelete == null) return;
-    try {
-      await businessApi.deleteTable(tableToDelete);
-      setTables(tables.filter((t) => t.table.id !== tableToDelete));
-      // Close the drawer if it was pointing at the deleted row.
-      if (selectedId === tableToDelete) closeTable();
-    } catch (err) {
-      toast.error(
-        getSafeApiErrorMessage(err, tString("error.deleteTable")),
-      );
-    } finally {
-      setTableToDelete(null);
-      onDeleteClose();
     }
   };
 
@@ -846,6 +1022,44 @@ export default function TableManager({
     await runApplyToAll(customization);
   };
 
+  const showFirstService = rows.length > 0 && firstService.paid === false;
+  const hasOtherMainAction =
+    tables.length === 0 || (showFirstService && firstService.ordered === false);
+
+  // Nothing to search, filter or print yet: only the first step, as on Menu.
+  const isEmptyVenue =
+    !isSpacesView && !loadFailed && !hasPublishedSpace && tables.length === 0;
+  // Until the first order the banner below has the one print button.
+  const bannerPrints =
+    !isSpacesView &&
+    showFirstService &&
+    firstService.ordered === false &&
+    activeTableCount > 0;
+
+  const isPhone = useMediaQuery("(max-width: 767px)");
+  const hostTargets = useMemo(
+    () =>
+      rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        status: row.status,
+        is_active: row.is_active,
+        has_open_bill: !!row.active_bill,
+      })),
+    [rows],
+  );
+  const rowProps = (table: TableRowData): TableRowProps => ({
+    table,
+    currency: businessCurrency,
+    businessTimezone,
+    businessId,
+    hostTargets,
+    onHostActionComplete: loadTables,
+    qrFallback: qrDefaults,
+    businessName: resolvedBusinessName,
+    onSelect: (row) => setSelectedId(row.id),
+  });
+
   return (
     <DashboardTabShell
       loading={
@@ -881,22 +1095,29 @@ export default function TableManager({
             : [],
         actions: (
           <>
-            <Button
-              variant="bordered"
-              radius="full"
-              className="border-warm-200 bg-white text-ink-700 font-medium hover:border-brand/40"
-              onPress={() => void printAll()}
-              isDisabled={activeTableCount === 0}
-              isLoading={printingQr}
-              startContent={<Printer className="h-4 w-4" />}
-            >
-              {tString("printAll.button")}
-            </Button>
+            {!isEmptyVenue && !bannerPrints && (
+              <Button
+                variant="bordered"
+                radius="full"
+                className="border-warm-200 bg-white text-ink-700 font-medium hover:border-brand/40"
+                onPress={() => requestPrint()}
+                isDisabled={activeTableCount === 0}
+                isLoading={printingQr}
+                startContent={<Printer className="h-4 w-4" />}
+              >
+                {tString("printAll.button")}
+              </Button>
+            )}
             {tableCaps.canCreate && (
               <Button
-                className="bg-brand text-white font-medium hover:bg-brand-dark"
+                // An empty tab and a venue without orders have another main
+                // action further down.
+                variant={hasOtherMainAction ? "bordered" : "solid"}
+                className={
+                  hasOtherMainAction ? btnSecondaryNextUI : btnPrimaryNextUI
+                }
                 radius="full"
-                onPress={onCreateOpen}
+                onPress={openCreate}
                 startContent={<Plus className="h-4 w-4" />}
               >
                 {tString("createTable")}
@@ -905,7 +1126,7 @@ export default function TableManager({
           </>
         ),
       }}
-      tabs={{
+      tabs={isEmptyVenue ? undefined : {
         items: [
           {
             key: "live",
@@ -1009,7 +1230,7 @@ export default function TableManager({
           t={tSpaces}
           statusLabel={(s) => tString(`tableStatus.${s}`)}
         />
-      ) : (
+      ) : isEmptyVenue ? null : (
       <Toolbar
         search={{
           value: searchQuery,
@@ -1071,38 +1292,22 @@ export default function TableManager({
       )}
 
       {/* PV-LIVE-20260720-009: open service calls (table + reason + ack/handle) */}
-      <ServiceCallsQueue businessId={businessId} />
+      <ServiceCallsQueue businessId={businessId} currency={businessCurrency} />
 
-      {hasFirstPaidBill === false && rows.length > 0 && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-warm-200 bg-warm-50/60 px-4 py-3">
-          <p className="text-sm text-ink-700">
-            <span className="font-medium text-ink-900">
-              {tString("noOrdersBanner.title")}
-            </span>{" "}
-            — {tString("noOrdersBanner.body")}
-          </p>
-          <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={() => void printAll()}
-              className="text-sm font-medium text-brand hover:text-brand-dark"
-            >
-              {tString("noOrdersBanner.printCta")} →
-            </button>
-            {firstActiveTableCode && (
-              <a
-                href={`/t/${firstActiveTableCode}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-sm font-medium text-brand hover:text-brand-dark"
-              >
-                {tString("noOrdersBanner.previewCta")} →
-              </a>
-            )}
-          </div>
-        </div>
+      {showFirstService && (
+        <FirstServiceBanner
+          ordered={firstService.ordered}
+          billId={rows.find((row) => row.active_bill)?.active_bill?.id}
+          guestHref={
+            firstActiveTable ? `/t/${firstActiveTable.table_code}` : undefined
+          }
+          onPrint={() => requestPrint()}
+          isPrinting={printingQr}
+          tString={tString}
+        />
       )}
 
+      <div ref={listRef} tabIndex={-1} className="outline-none">
       {liveMode !== "map" || !hasPublishedSpace ? (
         tables.length === 0 ? (
           loadFailed ? (
@@ -1124,64 +1329,53 @@ export default function TableManager({
               }
             />
           ) : (
-            <TableEmptyPanel
-              mode="firstRun"
-              tString={tString}
-              onAction={tableCaps.canCreate ? onCreateOpen : undefined}
+            <TablesQuickStart
+              t={tString}
+              onCreate={tableCaps.canCreate ? handleCreateMany : undefined}
             />
           )
         ) : filteredRows.length === 0 ? (
-          <TableEmptyPanel mode="filtered" tString={tString} onAction={clearSearch} />
+          <NoSearchResults tString={tString} onClear={clearSearch} />
+        ) : isPhone ? (
+          <ul className="space-y-3">
+            {filteredRows.map((t) => (
+              <TableCard key={t.id} {...rowProps(t)} />
+            ))}
+          </ul>
         ) : (
           <PremiumPanel className="overflow-x-auto" withTexture={false}>
             {/* Auto layout + min-width: table-fixed crushed NAME / CURRENT BILL
                 into one-letter columns at 1280 + sidebar. */}
             <table
-              className="w-full min-w-[72rem] text-sm"
+              className="w-full min-w-[44rem] text-sm xl:min-w-[58rem] 2xl:min-w-[72rem]"
               data-testid="tables-live-table"
             >
               <thead className="bg-warm-50 text-ink-500 text-xs uppercase tracking-wider">
                 <tr>
-                  <th className="px-3 py-2 text-left w-[9rem] whitespace-nowrap">{tString("columns.code")}</th>
                   <th className="px-3 py-2 text-left min-w-[8rem] whitespace-nowrap">{tString("columns.name")}</th>
                   <th className="px-3 py-2 text-left w-16 whitespace-nowrap">{tString("columns.seats")}</th>
                   <th className="px-3 py-2 text-left w-36 whitespace-nowrap">{tString("columns.status")}</th>
-                  <th className="px-3 py-2 text-left w-20 whitespace-nowrap">{tString("columns.covers")}</th>
-                  <th className="px-3 py-2 text-left w-28 whitespace-nowrap">{tString("columns.server")}</th>
+                  <th className="hidden px-3 py-2 text-left w-20 whitespace-nowrap xl:table-cell">{tString("columns.covers")}</th>
+                  <th className="hidden px-3 py-2 text-left w-28 whitespace-nowrap xl:table-cell">{tString("columns.server")}</th>
                   <th className="px-3 py-2 text-left w-28 whitespace-nowrap">{tString("columns.seated")}</th>
-                  <th className="px-3 py-2 text-left min-w-[9rem] whitespace-nowrap">{tString("columns.currentBill")}</th>
-                  <th className="px-3 py-2 text-left w-28 whitespace-nowrap">{tString("columns.lastSeen")}</th>
-                  <th className="px-3 py-2 text-right w-40 whitespace-nowrap">
+                  <th className="px-3 py-2 text-left min-w-[7rem]">{tString("columns.currentBill")}</th>
+                  <th className="hidden px-3 py-2 text-left w-28 whitespace-nowrap 2xl:table-cell">{tString("columns.lastSeen")}</th>
+                  <th className="hidden px-3 py-2 text-left w-[9rem] whitespace-nowrap 2xl:table-cell">{tString("columns.code")}</th>
+                  <th className="sticky right-0 bg-warm-50 px-3 py-2 text-right w-40 whitespace-nowrap">
                     <span className="sr-only">{tString("columns.actions")}</span>
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-warm-100">
                 {filteredRows.map((t) => (
-                  <TableRow
-                    key={t.id}
-                    table={t}
-                    currency={businessCurrency}
-                    businessTimezone={businessTimezone}
-                    businessId={businessId}
-                    hostTargets={rows.map((row) => ({
-                      id: row.id,
-                      name: row.name,
-                      status: row.status,
-                      is_active: row.is_active,
-                      has_open_bill: !!row.active_bill,
-                    }))}
-                    onHostActionComplete={loadTables}
-                    qrFallback={qrDefaults}
-                    businessName={resolvedBusinessName}
-                    onSelect={(row) => setSelectedId(row.id)}
-                  />
+                  <TableRow key={t.id} {...rowProps(t)} />
                 ))}
               </tbody>
             </table>
           </PremiumPanel>
         )
       ) : null}
+      </div>
 
       {selectedRow && (
         <TableDetailModal
@@ -1192,11 +1386,15 @@ export default function TableManager({
           businessName={businessName || businessNameProp}
           qrDefaults={qrDefaults}
           currency={businessCurrency}
-          onDelete={tableCaps.canDelete ? handleDeleteRequest : undefined}
+          onPrintQR={() => requestPrint(selectedRow.table_code)}
+          isPrintingQR={printingQr}
           onToggleActive={handleToggleActive}
           onRename={handleRename}
           onCapacityChange={handleCapacityChange}
           onCustomizeQR={handleRequestCustomize}
+          otherNames={rows
+            .filter((row) => row.id !== selectedRow.id)
+            .map((row) => row.name)}
         />
       )}
 
@@ -1213,18 +1411,6 @@ export default function TableManager({
         />
       )}
       <ConfirmationModal
-        isOpen={isDeleteOpen}
-        onOpenChange={onDeleteOpenChange}
-        title={tString("buttons.delete")}
-        description={tString("confirmDelete")}
-        cancelLabel={tString("modals.create.cancel")}
-        confirmLabel={tString("buttons.delete")}
-        isDanger
-        onConfirm={() => {
-          void confirmDeleteTable();
-        }}
-      />
-      <ConfirmationModal
         isOpen={isApplyAllOpen}
         onOpenChange={onApplyAllOpenChange}
         title={tString("qrCustomization.applyToAll")}
@@ -1238,6 +1424,20 @@ export default function TableManager({
         </>
       )}
 
+      <ConfirmationModal
+        isOpen={privatePrint !== null}
+        onOpenChange={() => setPrivatePrint(null)}
+        title={tString("printAll.privateTitle")}
+        description={tString("printAll.privateBody", {
+          host: privatePrint?.host ?? "",
+        })}
+        cancelLabel={tString("modals.create.cancel")}
+        confirmLabel={tString("printAll.privateConfirm")}
+        onConfirm={() => {
+          void printAll(privatePrint?.tableCode);
+        }}
+      />
+
       {/* Create-only modal. Editing moved into the drawer's Settings/Detail
           tabs, so TableModals no longer carries edit props. */}
       <TableModals
@@ -1248,6 +1448,7 @@ export default function TableManager({
         tableCapacity={tableCapacity}
         setTableCapacity={setTableCapacity}
         handleCreateTable={handleCreateTable}
+        existingNames={tableNames}
         isCreating={creatingTable}
       />
     </DashboardTabShell>

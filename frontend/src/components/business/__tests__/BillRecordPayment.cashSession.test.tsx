@@ -1,12 +1,13 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const mockMarkPayment = jest.fn(() => Promise.resolve({ success: true }));
 const mockGetCurrent = jest.fn();
 const mockOpenSession = jest.fn();
 
+jest.mock("@/hooks/useSSEEvents", () => ({ useSSEEvents: jest.fn() }));
 jest.mock("react-hot-toast", () => ({
   __esModule: true,
   default: { success: jest.fn(), error: jest.fn() },
@@ -35,6 +36,11 @@ jest.mock("@/components/business/payments/MercadoPagoPointCharge", () => ({
 }));
 jest.mock("@/components/business/payments/MercadoPagoQRCharge", () => ({
   MercadoPagoQRCharge: () => null,
+}));
+
+const mockStaff = { isStaff: false, permissions: [] as string[] };
+jest.mock("@/contexts/StaffPermissionsContext", () => ({
+  useStaffPermissionsContext: () => mockStaff,
 }));
 
 import { PaymentMethod } from "@/types/alternativePayments";
@@ -69,6 +75,8 @@ beforeEach(() => {
   mockMarkPayment.mockClear();
   mockGetCurrent.mockReset();
   mockOpenSession.mockReset();
+  mockStaff.isStaff = false;
+  mockStaff.permissions = [];
 });
 
 it("disables Cash Mark as received while the cash session is still unknown", async () => {
@@ -180,4 +188,61 @@ it("lets Card record while the cash session is still unknown", async () => {
       expect.objectContaining({ participantName: "B-5" }),
     );
   });
+});
+
+describe("staff who may take payments but not open the drawer", () => {
+  beforeEach(() => {
+    mockStaff.isStaff = true;
+    mockStaff.permissions = ["bills:payment", "cash_register:read"];
+  });
+
+  it("asks for a manager, and goes on once the drawer is open", async () => {
+    mockGetCurrent.mockResolvedValue({ session: null });
+    renderRecordPayment();
+    openModal();
+
+    expect(await screen.findByTestId("cash-session-warning")).toHaveTextContent(
+      "recordPayment.drawer.askManager",
+    );
+    expect(screen.queryByTestId("cash-session-open-drawer")).toBeNull();
+    expect(screen.queryByTestId("cash-session-opening-float")).toBeNull();
+
+    mockGetCurrent.mockResolvedValue({ session: { status: "open" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "recordPayment.drawer.checkAgain" }),
+    );
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    expect(mockOpenSession).not.toHaveBeenCalled();
+  });
+
+  it("offers the drawer to staff who may open it", async () => {
+    mockStaff.permissions = ["bills:payment", "cash_register:operate"];
+    mockGetCurrent.mockResolvedValue({ session: null });
+    renderRecordPayment();
+    openModal();
+    expect(
+      await screen.findByTestId("cash-session-open-drawer"),
+    ).toBeInTheDocument();
+  });
+});
+
+it("keeps the note about the drawer still while the list of methods is open", async () => {
+  let answer: (value: unknown) => void = () => {};
+  mockGetCurrent.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  renderRecordPayment();
+  openModal();
+  const trigger = screen.getByRole("button", {
+    name: /recordPayment\.modal\.method/,
+  });
+  await userEvent.click(trigger);
+  const list = await screen.findByRole("listbox");
+  await act(async () => {
+    answer({ session: null, unassigned_cash_total: 0, unassigned_cash_count: 0 });
+  });
+  expect(list).toBeInTheDocument();
+  expect(screen.getByTestId("cash-session-checking")).toBeInTheDocument();
+  expect(screen.queryByTestId("cash-session-warning")).toBeNull();
+
+  await userEvent.keyboard("{Escape}");
+  expect(await screen.findByTestId("cash-session-warning")).toBeInTheDocument();
 });

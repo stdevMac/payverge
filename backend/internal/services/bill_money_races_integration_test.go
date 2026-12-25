@@ -146,6 +146,17 @@ func (v *moneyRaceVenue) cash(billID uint, amount int64) func() error {
 	}
 }
 
+// cashReleasing is cash after staff agreed to release the guests' holds.
+func (v *moneyRaceVenue) cashReleasing(billID uint, amount int64) func() error {
+	key := fmt.Sprintf("race-cash-%d", v.next())
+	return func() error {
+		_, _, err := database.CreateConfirmedAlternativePaymentReleasingHolds(&database.AlternativePayment{
+			BillID: billID, ParticipantAddr: "counter", Amount: amount, PaymentMethod: database.PaymentMethodCash, IdempotencyKey: key,
+		}, nil)
+		return err
+	}
+}
+
 func (v *moneyRaceVenue) redeem(customerID, billID uint) func() error {
 	return func() error {
 		_, _, _, err := loyalty.RedeemPoints(v.db, customerID, billID, v.business.ID, 500)
@@ -301,15 +312,31 @@ func TestBillLedgerPathsLockTheBillFirst(t *testing.T) {
 		return share
 	}
 
+	settle := func(shareID uint) func() error {
+		return func() error {
+			_, _, _, err := database.SettleBillSplitShare(database.SettleBillSplitShareInput{
+				ShareID: shareID, GuestSessionID: "guest", IdempotencyKey: fmt.Sprintf("share-settle-%d", shareID), Tender: "card",
+			})
+			return err
+		}
+	}
+	askForCash := func(t *testing.T, billID, shareID uint) func() error {
+		request := &database.AlternativePayment{
+			BillID: billID, ParticipantAddr: database.BillSplitAlternativePaymentParticipantAddr(shareID), Amount: 2000,
+			PaymentMethod: database.PaymentMethodCash, Status: database.AltPaymentStatusPending,
+		}
+		require.NoError(t, v.db.Create(request).Error)
+		return func() error {
+			_, _, err := database.ConfirmPendingAlternativePayment(billID, request.ID, "staff", nil)
+			return err
+		}
+	}
+
+	// Staff agreed to release the guest's share: only the till's money counts.
 	t.Run("till takes the whole bill, guest settles a held share", func(t *testing.T) {
 		_, bill := v.openBill(t)
 		share := holdShare(t, bill.ID)
-		tillErr, shareErr := v.lineUp(t, "bills", bill.ID, v.cash(bill.ID, 4000), func() error {
-			_, _, _, err := database.SettleBillSplitShare(database.SettleBillSplitShareInput{
-				ShareID: share.ID, GuestSessionID: "guest", IdempotencyKey: "share-settle", Tender: "card",
-			})
-			return err
-		})
+		tillErr, shareErr := v.lineUp(t, "bills", bill.ID, v.cashReleasing(bill.ID, 4000), settle(share.ID))
 		require.NoError(t, tillErr)
 		require.ErrorIs(t, shareErr, database.ErrSplitShareAlreadyFinal)
 		require.EqualValues(t, 4000, v.bill(t, bill.ID).PaidAmount)
@@ -317,18 +344,44 @@ func TestBillLedgerPathsLockTheBillFirst(t *testing.T) {
 	t.Run("till takes the whole bill, staff confirm a share's cash request", func(t *testing.T) {
 		_, bill := v.openBill(t)
 		share := holdShare(t, bill.ID)
-		request := &database.AlternativePayment{
-			BillID: bill.ID, ParticipantAddr: database.BillSplitAlternativePaymentParticipantAddr(share.ID), Amount: 2000,
-			PaymentMethod: database.PaymentMethodCash, Status: database.AltPaymentStatusPending,
-		}
-		require.NoError(t, v.db.Create(request).Error)
-		tillErr, confirmErr := v.lineUp(t, "bills", bill.ID, v.cash(bill.ID, 4000), func() error {
-			_, _, err := database.ConfirmPendingAlternativePayment(bill.ID, request.ID, "staff", nil)
-			return err
-		})
+		tillErr, confirmErr := v.lineUp(t, "bills", bill.ID, v.cashReleasing(bill.ID, 4000), askForCash(t, bill.ID, share.ID))
 		require.NoError(t, tillErr)
-		require.ErrorIs(t, confirmErr, database.ErrSplitShareAlreadyFinal)
+		require.ErrorIs(t, confirmErr, database.ErrAlternativePaymentRequestNotPending)
 		require.EqualValues(t, 4000, v.bill(t, bill.ID).PaidAmount)
+	})
+	// Nobody agreed: the till is refused and the guest's share still counts.
+	t.Run("till is refused the whole bill, guest settles a held share", func(t *testing.T) {
+		_, bill := v.openBill(t)
+		share := holdShare(t, bill.ID)
+		tillErr, shareErr := v.lineUp(t, "bills", bill.ID, v.cash(bill.ID, 4000), settle(share.ID))
+		require.ErrorIs(t, tillErr, database.ErrSplitAmountUnavailable)
+		require.NoError(t, shareErr)
+		require.EqualValues(t, 2000, v.bill(t, bill.ID).PaidAmount)
+	})
+	t.Run("till is refused the whole bill, staff confirm a share's cash request", func(t *testing.T) {
+		_, bill := v.openBill(t)
+		share := holdShare(t, bill.ID)
+		tillErr, confirmErr := v.lineUp(t, "bills", bill.ID, v.cash(bill.ID, 4000), askForCash(t, bill.ID, share.ID))
+		require.ErrorIs(t, tillErr, database.ErrSplitAmountUnavailable)
+		require.NoError(t, confirmErr)
+		require.EqualValues(t, 2000, v.bill(t, bill.ID).PaidAmount)
+	})
+	// The guest was first: the till cannot take the whole bill on top of it.
+	t.Run("guest settles a held share, till takes the whole bill", func(t *testing.T) {
+		_, bill := v.openBill(t)
+		share := holdShare(t, bill.ID)
+		shareErr, tillErr := v.lineUp(t, "bills", bill.ID, settle(share.ID), v.cashReleasing(bill.ID, 4000))
+		require.NoError(t, shareErr)
+		require.Error(t, tillErr)
+		require.EqualValues(t, 2000, v.bill(t, bill.ID).PaidAmount)
+	})
+	// Two people press "received" for the same share: it counts once.
+	t.Run("two staff confirm a share's cash request", func(t *testing.T) {
+		_, bill := v.openBill(t)
+		confirm := askForCash(t, bill.ID, holdShare(t, bill.ID).ID)
+		first, _ := v.lineUp(t, "bills", bill.ID, confirm, confirm)
+		require.NoError(t, first)
+		require.EqualValues(t, 2000, v.bill(t, bill.ID).PaidAmount)
 	})
 	t.Run("staff refund, provider refund notice", func(t *testing.T) {
 		notices := map[string]func(string) error{

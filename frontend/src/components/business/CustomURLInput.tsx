@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import {
   Input,
   Button,
@@ -100,6 +101,7 @@ const CustomURLInput = React.memo(function CustomURLInput({
   // modal caption matches the button that opened it (typed vs saved slug).
   const [qrSlug, setQrSlug] = useState<string>("");
   const { isOpen, onOpen, onClose } = useDisclosure();
+  useBackToClose(isOpen, onClose);
   const { showSuccess, showError } = useToast();
 
   // An answer for a URL that is no longer in the field must be ignored.

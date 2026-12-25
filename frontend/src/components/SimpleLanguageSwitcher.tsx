@@ -137,7 +137,7 @@ export default function SimpleLanguageSwitcher({
           <Button
             variant="light"
             size="sm"
-            className="h-8 min-w-0 gap-1.5 overflow-visible rounded-lg px-2 text-ink-400 hover:bg-warm-100 hover:text-ink-700"
+            className="h-11 [@media(hover:hover)_and_(pointer:fine)]:h-8 min-w-0 gap-1.5 overflow-visible rounded-lg px-2 text-ink-400 hover:bg-warm-100 hover:text-ink-700"
             aria-label={triggerLabel}
             isDisabled={isChanging}
           >
@@ -150,7 +150,7 @@ export default function SimpleLanguageSwitcher({
           <Button
             variant="flat"
             size="sm"
-            className="shrink-0 overflow-visible whitespace-nowrap px-2.5 font-medium rounded-full border border-neutral-200 hover:bg-neutral-100 transition-colors"
+            className="h-11 [@media(hover:hover)_and_(pointer:fine)]:h-8 shrink-0 overflow-visible whitespace-nowrap px-2.5 font-medium rounded-full border border-neutral-200 hover:bg-neutral-100 transition-colors"
             aria-label={triggerLabel}
             isDisabled={isChanging}
           >

@@ -32,6 +32,21 @@ describe("moneyHistoryCopy", () => {
     expect(copy(refund, es).title).toBe("Pago reembolsado");
   });
 
+  it("shows how much was received and how, with the tip", () => {
+    const payment = {
+      event_type: "payment.recorded",
+      details: { amount: 200, tip_amount: 20, payment_method: "cash" },
+    };
+    expect(copy(payment)).toEqual({
+      title: "Payment received",
+      body: "Cash $220.00 received.",
+    });
+    expect(copy(payment, es)).toEqual({
+      title: "Pago recibido",
+      body: "Efectivo: $220.00 recibidos.",
+    });
+  });
+
   it("shows why a bill was voided", () => {
     expect(copy({ event_type: "bill.voided", reason: "duplicate" })).toEqual({
       title: "Bill voided",

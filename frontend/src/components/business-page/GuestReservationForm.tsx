@@ -37,6 +37,8 @@ import {
   CalendarPlus,
 } from "lucide-react";
 import toast from "react-hot-toast";
+import { useInstance } from "@/hooks/useInstance";
+import { focusAfterDialog } from "@/lib/focusAfterDialog";
 import {
   guestReservationAPI,
   ReservationSettingsDto,
@@ -54,12 +56,12 @@ import {
   resolveBusinessTimeZone,
 } from "@/utils/businessTime";
 import { addLocalDays } from "@/utils/zonedDateTime";
+import { preferredScrollBehavior } from "@/lib/scrollBehavior";
 import { getRadiusClass, getShadowClass } from "./designClasses";
 import StorefrontLoadError from "./StorefrontLoadError";
-import { getApiErrorStatus } from "@/utils/apiError";
+import { getApiErrorCode, getApiErrorStatus } from "@/utils/apiError";
 import {
   getGuestSlotState,
-  pickRecommendedSlotTime,
   type SlotState,
 } from "./guestSlotState";
 import {
@@ -104,9 +106,7 @@ const fallbackCopy = {
   fullName: "Full Name",
   email: "Email",
   phone: "Phone Number",
-  reservationDetails: "Reservation Details",
   partySize: "Party Size",
-  selectGuests: "Select number of guests",
   guest: "Guest",
   guests: "Guests",
   date: "Date",
@@ -173,11 +173,9 @@ const fallbackCopy = {
   summaryTime: "Time:",
   summaryParty: "Party:",
   summaryStatusOnSubmit: "Status on submit:",
-  summaryChooseSlot: "Choose a slot",
   summaryStatusWaitlist: "Waitlist request",
   summaryStatusPending: "Pending confirmation",
   summaryStatusConfirmed: "Confirmed booking",
-  summaryStatusChooseSlot: "Choose a slot to see status",
   waitlistDoNotArrive: "Do not arrive unless the restaurant confirms a table.",
   waitlistWaitForContact: "Wait to be contacted if a table becomes available.",
   loadingAvailability: "Loading availability for {{date}}",
@@ -193,15 +191,6 @@ const fallbackCopy = {
   periodLate: "Late",
   slotsCount: "{{count}} slots",
   // Legacy step header keys (kept for locale parity; single-page form uses title/subtitle)
-  step1Title: "Choose party size and date",
-  step1Subtitle:
-    "Start with the basics so we can show the right service windows.",
-  step2Title: "Choose a service time",
-  step2Subtitle:
-    "Open slots, waitlist-only slots, and unavailable times are separated clearly.",
-  step3Title: "Add guest details",
-  step3Subtitle:
-    "We use your name, phone, and email to hold or confirm the booking.",
   // Date step + booking policy
   quickDates: "Quick dates",
   dateMinAdvance:
@@ -218,17 +207,11 @@ const fallbackCopy = {
   chipOpenCount: "{{count}} open",
   chipWaitlistOnlyCount: "{{count}} waitlist-only",
   chipNextOpen: "Next open: {{time}}",
-  slotStateOpen: "open",
-  slotStateWaitlist: "waitlist",
-  slotStateUnavailable: "unavailable",
-  recommendedBadge: "Recommended",
   hideUnavailableSlots: "Hide unavailable times",
   showFullSchedule: "Show full schedule",
   waitlistWarning:
     "This time is currently full. If you submit this request, you will join the waitlist for {{time}}.",
   // Per-slot availability reason text (rendered under every time-slot card).
-  slotReasonTableReadyOne: "{{count}} table ready",
-  slotReasonTableReadyOther: "{{count}} tables ready",
   slotReasonWaitlist: "Waitlist available",
   slotReasonBookAhead: "Book at least {{minutes}} minutes ahead",
   slotReasonFullyBooked: "This service window is fully booked",
@@ -236,8 +219,6 @@ const fallbackCopy = {
   slotReasonUnavailable: "Unavailable",
   // Footer review + nav
   finalReview: "Final review",
-  backBtn: "Back",
-  continueBtn: "Continue",
   joinWaitlistBtn: "Join Waitlist",
   // Waitlist confirmation surface
   waitlistReceived: "Waitlist request received",
@@ -332,6 +313,12 @@ export const formatTimeSlot = (
   });
 };
 
+/** The venue date a time falls on: after midnight it is the day after the service began. */
+const slotDateKey = (time: string, timeZone?: string) =>
+  timeZone
+    ? businessDateKey(time, timeZone)
+    : localDateKey(new Date(time));
+
 export default function GuestReservationForm({
   customUrl,
   businessName,
@@ -348,6 +335,7 @@ export default function GuestReservationForm({
   onViewMenu,
 }: GuestReservationFormProps) {
   const { t, currentLanguage } = useGuestTranslation();
+  const emailOff = useInstance().isOff("email");
   // Coded backend errors (e.g. reservation_email_required) localize from
   // apiErrors.json in the guest's storefront language; uncoded ones keep the
   // raw backend string.
@@ -361,6 +349,15 @@ export default function GuestReservationForm({
   useSuppressCookieBanner(showConfirmation);
   const [reservationId, setReservationId] = useState<number | null>(null);
   const [confirmationCode, setConfirmationCode] = useState("");
+  // The booking just made, kept on the page once its confirmation is closed.
+  const [booked, setBooked] = useState<{
+    heading: string;
+    when: string;
+    code: string;
+  } | null>(null);
+  const bookedRef = useRef<HTMLDivElement>(null);
+  // A button of the confirmation is taking the guest somewhere else.
+  const leavingRef = useRef(false);
   const [reservationStatus, setReservationStatus] = useState<
     "pending" | "confirmed" | "waitlist" | null
   >(null);
@@ -448,7 +445,8 @@ export default function GuestReservationForm({
   const validateEmail = (email: string) => {
     const trimmed = email.trim();
     if (!trimmed) {
-      setEmailError(reservationT("emailRequired"));
+      // It says a confirmation will come by email.
+      setEmailError(reservationT(emailOff ? "invalidEmail" : "emailRequired"));
       return false;
     }
 
@@ -612,15 +610,6 @@ export default function GuestReservationForm({
   const getSlotReasonText = useCallback(
     (slot: ReservationAvailabilitySlotDto) => {
       const state = getSlotState(slot);
-      if (state === "open") {
-        return reservationT(
-          slot.available_tables === 1
-            ? "slotReasonTableReadyOne"
-            : "slotReasonTableReadyOther",
-          { count: slot.available_tables },
-        );
-      }
-
       if (state === "waitlist") {
         return reservationT("slotReasonWaitlist");
       }
@@ -652,14 +641,21 @@ export default function GuestReservationForm({
   const selectedSlot = availableSlots.find(
     (slot) => slot.time === selectedTime,
   );
-  const recommendedSlotTime = useMemo(
-    () =>
-      pickRecommendedSlotTime(
-        availableSlots,
-        availability?.waitlist_available ?? false,
-      ),
-    [availableSlots, availability?.waitlist_available],
-  );
+  // The details appear below the list of times, often off the screen.
+  // They stay once shown, so another date or party size keeps what was typed.
+  const detailsRef = useRef<HTMLDivElement | null>(null);
+  const [detailsShown, setDetailsShown] = useState(false);
+  const showDetails = () => {
+    setDetailsShown(true);
+    window.requestAnimationFrame(() => {
+      detailsRef.current?.scrollIntoView?.({
+        behavior: preferredScrollBehavior(),
+        block: "start",
+      });
+      // The section, not its first field: that would open a phone's keyboard.
+      detailsRef.current?.focus({ preventScroll: true });
+    });
+  };
   const selectedSlotState = selectedSlot ? getSlotState(selectedSlot) : null;
   const isWaitlistSelection = selectedSlotState === "waitlist";
   const quickDates = quickDateOptions(minDate).filter(
@@ -668,17 +664,10 @@ export default function GuestReservationForm({
   );
 
   const groupedSlots = useMemo(() => {
-    const orderedSlots = [...availableSlots].sort((left, right) => {
-      const leftState = getSlotState(left);
-      const rightState = getSlotState(right);
-      const priority = { open: 0, waitlist: 1, unavailable: 2 };
-      if (priority[leftState] !== priority[rightState]) {
-        return priority[leftState] - priority[rightState];
-      }
-      if (left.time === recommendedSlotTime) return -1;
-      if (right.time === recommendedSlotTime) return 1;
-      return new Date(left.time).getTime() - new Date(right.time).getTime();
-    });
+    const orderedSlots = [...availableSlots].sort(
+      (left, right) =>
+        new Date(left.time).getTime() - new Date(right.time).getTime(),
+    );
 
     const visibleSlots = showUnavailableSlots
       ? orderedSlots
@@ -686,7 +675,11 @@ export default function GuestReservationForm({
 
     return visibleSlots.reduce(
       (groups, slot) => {
-        const key = getServicePeriod(slot.time, timezone);
+        // A time after midnight ends this evening's service, not an early day.
+        const key =
+          slotDateKey(slot.time, timezone) > selectedDate
+            ? "Late"
+            : getServicePeriod(slot.time, timezone);
         groups[key] = groups[key] || [];
         groups[key].push(slot);
         return groups;
@@ -696,7 +689,7 @@ export default function GuestReservationForm({
   }, [
     availableSlots,
     getSlotState,
-    recommendedSlotTime,
+    selectedDate,
     showUnavailableSlots,
     timezone,
   ]);
@@ -711,6 +704,15 @@ export default function GuestReservationForm({
         },
       )
     : reservationT("pickADate");
+  // The date of the chosen time itself, as the confirmation email gives it.
+  const bookedDateLabel = selectedTime
+    ? new Date(selectedTime).toLocaleDateString(currentLanguage || [], {
+        weekday: "long",
+        month: "short",
+        day: "numeric",
+        ...(timezone ? { timeZone: timezone } : {}),
+      })
+    : selectedDateLabel;
 
   // Guest locale for month/hour names; venue timezone for wall-clock so the
   // approval deadline matches restaurant time (not the guest device TZ).
@@ -795,10 +797,41 @@ export default function GuestReservationForm({
       }
     } catch (error) {
       console.error("Failed to create reservation:", error);
-      toast.error(localizeGuestError(error) || reservationT("createError"));
+      toast.error(
+        // This error also says that a confirmation will come by email.
+        emailOff && getApiErrorCode(error) === "reservation_email_required"
+          ? reservationT("invalidEmail")
+          : localizeGuestError(error) || reservationT("createError"),
+      );
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const confirmationHeading = reservationConfirmationHeading(reservationStatus, {
+    requested: modalT("title", fallbackCopy.modalTitle),
+    confirmed: modalT("confirmedTitle", fallbackCopy.confirmedTitle),
+    waitlist: reservationT("waitlistReceived"),
+  });
+
+  const closeConfirmation = () => {
+    setShowConfirmation(false);
+    setBooked({
+      heading: confirmationHeading,
+      when: `${bookedDateLabel}, ${formatTimeSlot(selectedTime, timezone, currentLanguage)}`,
+      code: confirmationCode,
+    });
+    // The form behind still holds the booked time. Clear it, or another
+    // press on the button books a second table.
+    setSelectedTime("");
+    void loadAvailability();
+    if (!leavingRef.current) {
+      focusAfterDialog(() => {
+        bookedRef.current?.scrollIntoView?.({ block: "center" });
+        return bookedRef.current;
+      });
+    }
+    leavingRef.current = false;
   };
 
   const calendarInvite = () => {
@@ -876,6 +909,37 @@ export default function GuestReservationForm({
               </p>
               <GuestDemoPersonalDataNotice className="mt-4" />
             </div>
+
+            {booked ? (
+              <div
+                ref={bookedRef}
+                tabIndex={-1}
+                data-testid="booked-reservation"
+                className="mb-8 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900"
+              >
+                <p className="font-semibold">{booked.heading}</p>
+                <p>
+                  {booked.when}
+                  {booked.code ? (
+                    <>
+                      {" · "}
+                      {reservationT("confirmationCode")}: <bdi>{booked.code}</bdi>
+                    </>
+                  ) : null}
+                </p>
+                {booked.code ? (
+                  <a
+                    href={guestReservationDetailsPath(
+                      booked.code,
+                      currentLanguage || "en",
+                    )}
+                    className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2"
+                  >
+                    {reservationT("viewReservation")}
+                  </a>
+                ) : null}
+              </div>
+            ) : null}
 
             <div className="space-y-10">
               <div className="grid grid-cols-1 lg:grid-cols-[1.1fr,0.9fr] gap-8">
@@ -1117,7 +1181,7 @@ export default function GuestReservationForm({
                               })}
                             </span>
                           </div>
-                          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+                          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
                             {slots.map((slot) => {
                               const slotState = getSlotState(slot);
                               const isSelected = selectedTime === slot.time;
@@ -1133,8 +1197,9 @@ export default function GuestReservationForm({
                                   onClick={() => {
                                     if (isDisabled) return;
                                     setSelectedTime(slot.time);
+                                    if (!detailsShown) showDetails();
                                   }}
-                                  className={`min-h-[84px] rounded-2xl border px-3 py-3 text-left transition ${
+                                  className={`min-h-12 rounded-2xl border px-3 py-2 text-center transition ${
                                     isSelected
                                       ? "border-brand bg-brand text-white"
                                       : slotState === "open"
@@ -1144,33 +1209,35 @@ export default function GuestReservationForm({
                                           : "border-gray-200 bg-gray-50 text-gray-400"
                                   } ${isDisabled ? "cursor-not-allowed opacity-70" : "hover:-translate-y-0.5"}`}
                                 >
-                                  <div className="flex items-center justify-between">
-                                    <span className="font-semibold">
-                                      {formatTimeSlot(
-                                        slot.time,
-                                        timezone,
-                                        currentLanguage,
+                                  <span className="block whitespace-nowrap font-semibold">
+                                    {formatTimeSlot(
+                                      slot.time,
+                                      timezone,
+                                      currentLanguage,
+                                    )}
+                                  </span>
+                                  {slotDateKey(slot.time, timezone) >
+                                  selectedDate ? (
+                                    <span className="mt-0.5 block text-xs">
+                                      {new Date(slot.time).toLocaleDateString(
+                                        currentLanguage || [],
+                                        {
+                                          weekday: "short",
+                                          day: "numeric",
+                                          month: "short",
+                                          ...(timezone
+                                            ? { timeZone: timezone }
+                                            : {}),
+                                        },
                                       )}
                                     </span>
-                                    <span className="text-[11px] uppercase tracking-[0.2em]">
-                                      {slotState === "open"
-                                        ? reservationT("slotStateOpen")
-                                        : slotState === "waitlist"
-                                          ? reservationT("slotStateWaitlist")
-                                          : reservationT(
-                                              "slotStateUnavailable",
-                                            )}
-                                    </span>
-                                  </div>
-                                  <p className="mt-2 text-xs opacity-90">
-                                    {getSlotReasonText(slot)}
-                                  </p>
-                                  {recommendedSlotTime === slot.time &&
-                                  slotState === "open" ? (
-                                    <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.2em]">
-                                      {reservationT("recommendedBadge")}
-                                    </p>
                                   ) : null}
+                                  {/* A free time needs no words, the others do. */}
+                                  {slotState === "open" ? null : (
+                                    <span className="mt-1 block text-xs">
+                                      {getSlotReasonText(slot)}
+                                    </span>
+                                  )}
                                 </button>
                               );
                             })}
@@ -1219,7 +1286,14 @@ export default function GuestReservationForm({
                 ) : null}
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-[1.1fr,0.9fr] gap-8">
+              {detailsShown ? (
+              <div
+                ref={detailsRef}
+                role="group"
+                aria-label={reservationT("yourInfo")}
+                tabIndex={-1}
+                className="scroll-mt-20 outline-none grid grid-cols-1 lg:grid-cols-[1.1fr,0.9fr] gap-8"
+              >
                 <div className="space-y-4">
                   <h4 className="text-sm font-semibold uppercase tracking-[0.2em] text-gray-500">
                     {reservationT("yourInfo")}
@@ -1282,6 +1356,7 @@ export default function GuestReservationForm({
                   />
                 </div>
 
+                {selectedSlot ? (
                 <div className="rounded-2xl border border-gray-200 bg-gray-50 p-5 space-y-4 h-fit">
                   <p className="text-sm uppercase tracking-[0.2em] text-gray-500">
                     {reservationT("finalReview")}
@@ -1289,17 +1364,15 @@ export default function GuestReservationForm({
                   <div className="space-y-2 text-sm text-gray-700">
                     <p>
                       <strong>{reservationT("summaryDate")}</strong>{" "}
-                      {selectedDateLabel}
+                      {bookedDateLabel}
                     </p>
                     <p>
                       <strong>{reservationT("summaryTime")}</strong>{" "}
-                      {selectedTime
-                        ? formatTimeSlot(
-                            selectedTime,
-                            timezone,
-                            currentLanguage,
-                          )
-                        : reservationT("summaryChooseSlot")}
+                      {formatTimeSlot(
+                        selectedSlot.time,
+                        timezone,
+                        currentLanguage,
+                      )}
                     </p>
                     <p>
                       <strong>{reservationT("summaryParty")}</strong>{" "}
@@ -1310,13 +1383,11 @@ export default function GuestReservationForm({
                     </p>
                     <p>
                       <strong>{reservationT("summaryStatusOnSubmit")}</strong>{" "}
-                      {!selectedSlot
-                        ? reservationT("summaryStatusChooseSlot")
-                        : isWaitlistSelection
-                          ? reservationT("summaryStatusWaitlist")
-                          : settings.approval_mode === "manual"
-                            ? reservationT("summaryStatusPending")
-                            : reservationT("summaryStatusConfirmed")}
+                      {isWaitlistSelection
+                        ? reservationT("summaryStatusWaitlist")
+                        : settings.approval_mode === "manual"
+                          ? reservationT("summaryStatusPending")
+                          : reservationT("summaryStatusConfirmed")}
                     </p>
                   </div>
                   <div className="rounded-xl border border-brand/10 bg-brand/10 p-4 text-sm text-brand-dark">
@@ -1355,9 +1426,12 @@ export default function GuestReservationForm({
                     </ul>
                   </div>
                 </div>
+                ) : null}
               </div>
+              ) : null}
             </div>
 
+            {detailsShown ? (
             <div className="mt-8 flex justify-end">
               <Button
                 color="primary"
@@ -1377,6 +1451,7 @@ export default function GuestReservationForm({
                   : reservationT("submit")}
               </Button>
             </div>
+            ) : null}
           </CardBody>
         </Card>
       </div>
@@ -1384,13 +1459,7 @@ export default function GuestReservationForm({
       <Modal
         scrollBehavior="inside"
         isOpen={showConfirmation}
-        onClose={() => {
-          setShowConfirmation(false);
-          // The form behind still holds the booked time. Clear it, or another
-          // press on the button books a second table.
-          setSelectedTime("");
-          void loadAvailability();
-        }}
+        onClose={closeConfirmation}
         size="2xl"
       >
         <ModalContent>
@@ -1403,14 +1472,7 @@ export default function GuestReservationForm({
                   </div>
                   <div>
                     <h3 className="text-2xl font-semibold">
-                      {reservationConfirmationHeading(reservationStatus, {
-                        requested: modalT("title", fallbackCopy.modalTitle),
-                        confirmed: modalT(
-                          "confirmedTitle",
-                          fallbackCopy.confirmedTitle,
-                        ),
-                        waitlist: reservationT("waitlistReceived"),
-                      })}
+                      {confirmationHeading}
                     </h3>
                   </div>
                 </div>
@@ -1480,7 +1542,7 @@ export default function GuestReservationForm({
                       </p>
                       <p>
                         • {modalT("date", fallbackCopy.modalDate)}:{" "}
-                        {selectedDateLabel}
+                        {bookedDateLabel}
                       </p>
                       <p>
                         • {modalT("time", fallbackCopy.modalTime)}:{" "}
@@ -1552,6 +1614,7 @@ export default function GuestReservationForm({
                 <Button
                   variant="bordered"
                   onPress={() => {
+                    leavingRef.current = true;
                     onClose();
                     window.scrollTo({ top: 0, behavior: "smooth" });
                   }}
@@ -1572,6 +1635,7 @@ export default function GuestReservationForm({
                 <Button
                   color="primary"
                   onPress={() => {
+                    leavingRef.current = true;
                     onClose();
                     // Switch the storefront to the menu tab via the wired
                     // callback. The old querySelector('[data-tab="menu"]') hit

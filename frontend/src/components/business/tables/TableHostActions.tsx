@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import Link from "next/link";
 import {
   Dropdown,
@@ -16,6 +17,7 @@ import {
   Input,
   SelectItem,
 } from "@nextui-org/react";
+import { touchIconBtn } from "@/components/ui/buttonStyles";
 import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import {
   ArrowRightLeft,
@@ -106,6 +108,12 @@ export default function TableHostActions({
   const [seatAsWalkIn, setSeatAsWalkIn] = useState(false);
   const [pickerMode, setPickerMode] = useState<PickerMode>(null);
   const pickerDialogRef = useDialogInitialFocus(pickerMode != null);
+  useBackToClose(seatOpen, () => {
+    if (!busy) setSeatOpen(false);
+  });
+  useBackToClose(pickerMode != null, () => {
+    if (!busy) setPickerMode(null);
+  });
   const [targetId, setTargetId] = useState<string>("");
 
   const canSeat =
@@ -239,7 +247,7 @@ export default function TableHostActions({
             onClick={(e) => e.stopPropagation()}
             aria-label={tString("hostActions.menuAria").replace("{name}", table.name)}
             title={tString("hostActions.menuTitle")}
-            className="inline-flex items-center justify-center w-8 h-8 rounded-md text-ink-500 hover:text-brand hover:bg-warm-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
+            className={`${touchIconBtn} inline-flex items-center justify-center rounded-md text-ink-500 hover:text-brand hover:bg-warm-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50`}
           >
             <MoreHorizontal className="w-4 h-4" />
           </button>
@@ -440,7 +448,7 @@ export default function TableHostActions({
               color="primary"
               onPress={() => void handlePickerConfirm()}
               isLoading={busy}
-              isDisabled={pickerTargets.length === 0}
+              isDisabled={!targetId}
             >
               {pickerMode === "transfer"
                 ? tString("hostActions.transferConfirm")

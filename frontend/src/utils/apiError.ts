@@ -52,6 +52,20 @@ export function getApiErrorStatus(err: unknown): number | undefined {
   return e.response?.status ?? e.status;
 }
 
+/**
+ * True when the server answered and did nothing. Timeouts, 425 (still in
+ * progress), 429 and 5xx leave the outcome of a write open.
+ */
+export function isDefiniteRefusal(err: unknown): boolean {
+  const status = getApiErrorStatus(err);
+  return (
+    status !== undefined &&
+    status >= 400 &&
+    status < 500 &&
+    ![408, 425, 429].includes(status)
+  );
+}
+
 /** The raw backend response body (`response.data`), or undefined. */
 export function getApiErrorData(err: unknown): unknown {
   return apiErrorShape(err).response?.data;

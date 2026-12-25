@@ -19,6 +19,10 @@ jest.mock("@/utils/staffAuth", () => ({
   setStaffData: jest.fn(),
   openAsNewSession: (path: string) => mockOpenAsNewSession(path),
 }));
+const mockRelease = jest.fn();
+jest.mock("@/utils/releasePushSubscription", () => ({
+  releasePushSubscription: () => mockRelease(),
+}));
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   useSimpleLocale: () => ({ locale: "en", setLocale: jest.fn() }),
   getTranslation: (key: string) => key,
@@ -69,6 +73,24 @@ describe("staff sign-in link on a device that is already signed in", () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
+  it("stops the previous person's notices and forgets their assistant first", async () => {
+    window.sessionStorage.setItem("payverge_director_handoff_4", "their words");
+    let released = () => {};
+    mockRelease.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        released = resolve;
+      }),
+    );
+    redeem.mockResolvedValue({ staff: { id: 7, name: "Dana" } });
+    render(<StaffLoginClient />);
+    fireEvent.click(linkButton());
+    await waitFor(() => expect(mockRelease).toHaveBeenCalledTimes(1));
+    expect(mockOpenAsNewSession).not.toHaveBeenCalled();
+    released();
+    await waitFor(() => expect(mockOpenAsNewSession).toHaveBeenCalled());
+    expect(window.sessionStorage.length).toBe(0);
+  });
+
   it("goes back to the existing session when the person leaves the link screen", async () => {
     render(<StaffLoginClient />);
     fireEvent.click(
@@ -92,5 +114,6 @@ describe("staff sign-in link on a device that is already signed in", () => {
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/staff/home"));
     expect(mockRefreshStaffData).toHaveBeenCalled();
     expect(mockOpenAsNewSession).not.toHaveBeenCalled();
+    expect(mockRelease).not.toHaveBeenCalled();
   });
 });

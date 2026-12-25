@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Card, CardBody, Button, Divider } from "@nextui-org/react";
 import { AccessibleInput } from "@/components/ui/AccessibleInput";
 import { Mail, Key, ArrowRight, Users } from "lucide-react";
@@ -37,16 +37,18 @@ export default function StaffLogin({
 }: StaffLoginProps) {
   const { locale } = useSimpleLocale();
   const localizeError = useApiErrorMessage();
-  // EMAIL_PROVIDER=log: no email is sent (the code reaches the server log only when EMAIL_LOG_CONTENT=true).
+  // With email off no code can arrive, so the code form is not offered: staff
+  // use Google when it is set up, or a sign-in link from the owner or a manager.
   const instance = useInstance();
   const emailOff = instance.isOff("email");
   // No Google button when the instance has no Google OAuth client.
   const showGoogle = !instance.isOff("google_oauth");
-  const sentKey = emailOff ? "messages.codeLogged" : "messages.emailSent";
   const [currentLocale, setCurrentLocale] = useState(locale);
-  const [step, setStep] = useState<
-    "email" | "code" | "membership" | "link"
-  >("email");
+  const [step, setStep] = useState<"email" | "code" | "membership" | "link">(
+    "email",
+  );
+  const emailRef = useRef<HTMLInputElement>(null);
+  const codeRef = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [loading, setLoading] = useState(false);
@@ -54,10 +56,15 @@ export default function StaffLogin({
   const [googleLoading, setGoogleLoading] = useState(false);
   const [resendLoading, setResendLoading] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>(
+    {},
+  );
   const [linkToken, setLinkToken] = useState("");
+  const [linkSpent, setLinkSpent] = useState(false);
   const [selectionToken, setSelectionToken] = useState("");
-  const [memberships, setMemberships] = useState<StaffAPI.StaffMembershipChoice[]>([]);
+  const [memberships, setMemberships] = useState<
+    StaffAPI.StaffMembershipChoice[]
+  >([]);
 
   const RESEND_COOLDOWN_SECONDS = 30;
 
@@ -96,9 +103,12 @@ export default function StaffLogin({
           (membership) =>
             membership !== null &&
             typeof membership === "object" &&
-            typeof (membership as StaffAPI.StaffMembershipChoice).business_id === "number" &&
-            typeof (membership as StaffAPI.StaffMembershipChoice).business_name === "string" &&
-            typeof (membership as StaffAPI.StaffMembershipChoice).role === "string",
+            typeof (membership as StaffAPI.StaffMembershipChoice)
+              .business_id === "number" &&
+            typeof (membership as StaffAPI.StaffMembershipChoice)
+              .business_name === "string" &&
+            typeof (membership as StaffAPI.StaffMembershipChoice).role ===
+              "string",
         )
       ) {
         return;
@@ -126,6 +136,7 @@ export default function StaffLogin({
         window.location.pathname + window.location.search,
       );
       setLinkToken(token);
+      setLinkSpent(false);
       setStep("link");
       onSignInLinkPendingChange?.(true);
     };
@@ -147,6 +158,10 @@ export default function StaffLogin({
     const result = getTranslation(fullKey, currentLocale);
     return Array.isArray(result) ? result[0] || key : (result as string);
   };
+
+  const noEmailSteps = [
+    getTranslation("staffLogin.steps.email.stepsNoEmail", currentLocale),
+  ].flat();
 
   const validateEmail = (email: string) => {
     if (!email.trim()) {
@@ -175,6 +190,7 @@ export default function StaffLogin({
     const emailError = validateEmail(normalizedEmail);
     if (emailError) {
       setFieldErrors((prev) => ({ ...prev, email: emailError }));
+      emailRef.current?.focus();
       toast.error(emailError);
       return;
     }
@@ -186,7 +202,9 @@ export default function StaffLogin({
       // required" / "invalid email" banners stacked under the code step.
       setFieldErrors({});
       await StaffAPI.requestLoginCode({ email: normalizedEmail });
-      toast.success(tString(sentKey).replace("{email}", normalizedEmail));
+      toast.success(
+        tString("messages.emailSent").replace("{email}", normalizedEmail),
+      );
       setResendCooldown(RESEND_COOLDOWN_SECONDS);
       setStep("code");
     } catch (error) {
@@ -205,7 +223,9 @@ export default function StaffLogin({
     try {
       setResendLoading(true);
       await StaffAPI.requestLoginCode({ email: normalizedEmail });
-      toast.success(tString(sentKey).replace("{email}", normalizedEmail));
+      toast.success(
+        tString("messages.emailSent").replace("{email}", normalizedEmail),
+      );
       setResendCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (error) {
       console.error("Error resending login code:", error);
@@ -233,7 +253,8 @@ export default function StaffLogin({
     } catch (error) {
       console.error("Error redeeming staff sign-in link:", error);
       if (getApiErrorCode(error) === "SIGN_IN_LINK_INVALID") {
-        toast.error(tString("messages.linkInvalid"));
+        // Stays on the page: what to do next is right below it.
+        setLinkSpent(true);
         handleBackToEmail();
       } else {
         toast.error(localizeError(error) || tString("messages.networkError"));
@@ -247,6 +268,7 @@ export default function StaffLogin({
     const codeError = validateCode(code);
     if (codeError) {
       setFieldErrors((prev) => ({ ...prev, code: codeError }));
+      codeRef.current?.focus();
       toast.error(codeError);
       return;
     }
@@ -255,7 +277,10 @@ export default function StaffLogin({
       setCodeLoading(true);
       const normalizedEmail = email.trim().toLowerCase();
       const normalizedCode = code.trim();
-      const data = await StaffAPI.verifyLoginCode({ email: normalizedEmail, code: normalizedCode });
+      const data = await StaffAPI.verifyLoginCode({
+        email: normalizedEmail,
+        code: normalizedCode,
+      });
 
       if (StaffAPI.isMembershipSelectionResponse(data)) {
         setSelectionToken(data.selection_token);
@@ -268,8 +293,10 @@ export default function StaffLogin({
       console.error("Error verifying code:", error);
       const message = localizeError(error);
       const lower = message.toLowerCase();
-      const mentionsInvalid = lower.includes("invalid") || lower.includes("inválid");
-      const mentionsExpired = lower.includes("expired") || lower.includes("expir");
+      const mentionsInvalid =
+        lower.includes("invalid") || lower.includes("inválid");
+      const mentionsExpired =
+        lower.includes("expired") || lower.includes("expir");
       // Prefer coded catalog messages; keep heuristics for uncoded English
       // backend strings (invalid vs expired login code).
       if (mentionsExpired && !mentionsInvalid) {
@@ -321,23 +348,24 @@ export default function StaffLogin({
       setGoogleLoading(true);
       if (typeof window !== "undefined") {
         // Persist the post-login destination across the Google OAuth round-trip.
-        // Prefer the `redirect` query param set by middleware/AuthGate; fall back
+        // Prefer the `redirect` query param set by proxy.ts/AuthGate; fall back
         // to the current pathname only when it's not the login page itself.
         const params = new URLSearchParams(window.location.search);
         const redirectParam = params.get("redirect") ?? "";
-        const candidate =
-          isSafeRedirectUrl(redirectParam)
-            ? redirectParam
-            : window.location.pathname.startsWith("/staff/login")
-              ? ""
-              : window.location.pathname;
+        const candidate = isSafeRedirectUrl(redirectParam)
+          ? redirectParam
+          : window.location.pathname.startsWith("/staff/login")
+            ? ""
+            : window.location.pathname;
         if (candidate) {
           localStorage.setItem("staff_auth_redirect_url", candidate);
         } else {
           localStorage.removeItem("staff_auth_redirect_url");
         }
       }
-      const response = await StaffAPI.getStaffGoogleAuthURL(window.location.pathname);
+      const response = await StaffAPI.getStaffGoogleAuthURL(
+        window.location.pathname,
+      );
       if (response.url) {
         window.location.href = response.url;
       } else {
@@ -367,229 +395,259 @@ export default function StaffLogin({
       </div>
 
       {step === "link" ? (
-              <div className="space-y-4">
-                <div className="text-center space-y-2">
-                  <h2 className="font-title text-2xl text-ink-950">
-                    {tString("steps.link.title")}
-                  </h2>
-                  <p className="text-sm text-ink-600">
-                    {tString("steps.link.subtitle")}
-                  </p>
-                </div>
-                <Button
-                  color="primary"
-                  size="lg"
-                  className="w-full bg-brand hover:bg-brand-dark text-white font-medium"
-                  onPress={handleRedeemLink}
-                  isLoading={codeLoading}
-                >
-                  {tString("steps.link.button")}
-                </Button>
-                <Button variant="light" className="w-full" onPress={handleBackToEmail}>
-                  {tString("steps.link.otherWay")}
-                </Button>
-              </div>
-            ) : step === "email" ? (
-              <div className="space-y-6">
-                {showGoogle && (
-                  <>
-                    <Button
-                      className="w-full bg-white border-2 border-gray-200 hover:border-gray-300 hover:bg-gray-50 text-gray-700 font-medium"
-                      size="lg"
-                      onPress={handleGoogleLogin}
-                      isLoading={googleLoading}
-                    >
-                      <GoogleG />
-                      {tString("steps.email.googleButton")}
-                    </Button>
-
-                    <Divider className="my-2" />
-                  </>
-                )}
-
-                <AccessibleInput
-                  type="email"
-                  autoComplete="email"
-                  label={tString("steps.email.title")}
-                  placeholder={tString("steps.email.placeholder")}
-                  value={email}
-                  onValueChange={(v) => {
-                    setEmail(v);
-                    if (fieldErrors.email) setFieldErrors((prev) => ({ ...prev, email: null }));
-                  }}
-                  isInvalid={!!fieldErrors.email}
-                  errorMessage={fieldErrors.email ?? undefined}
-                  startContent={<Mail className="w-4 h-4 text-gray-400" />}
-                  variant="bordered"
-                  size="lg"
-                  classNames={{
-                    input: "text-base",
-                    inputWrapper:
-                      "border-gray-200 hover:border-gray-300 focus-within:border-brand",
-                  }}
-                  onKeyPress={(e) => {
-                    if (e.key === "Enter") {
-                      handleRequestCode();
-                    }
-                  }}
-                />
-
-                <Button
-                  color="primary"
-                  size="lg"
-                  className="w-full bg-brand hover:bg-brand-dark text-white font-medium"
-                  onPress={handleRequestCode}
-                  isLoading={loading}
-                  endContent={!loading && <ArrowRight className="w-4 h-4" />}
-                >
-                  {loading
-                    ? tString("steps.email.sending")
-                    : tString("steps.email.button")}
-                </Button>
-
-                <div className="text-center">
-                  <p className="text-sm text-gray-500">
-                    {tString(
-                      emailOff
-                        ? "steps.email.subtitleNoEmail"
-                        : "steps.email.subtitle",
-                    )}
-                  </p>
-                </div>
-              </div>
-            ) : step === "code" ? (
-              <div className="space-y-6">
-                <div className="text-center">
-                  <div className="inline-flex items-center space-x-2 bg-brand/10 px-4 py-2 rounded-full">
-                    <Mail className="w-4 h-4 text-brand" />
-                    <span className="text-sm text-brand-dark font-medium">
-                      {email}
-                    </span>
-                  </div>
-                </div>
-
-                <AccessibleInput
-                  type="text"
-                  label={tString("steps.code.title")}
-                  placeholder={tString("steps.code.placeholder")}
-                  value={code}
-                  onValueChange={(v) => {
-                    setCode(v.replace(/\D/g, "").slice(0, 6));
-                    if (fieldErrors.code) setFieldErrors((prev) => ({ ...prev, code: null }));
-                  }}
-                  isInvalid={!!fieldErrors.code}
-                  errorMessage={fieldErrors.code ?? undefined}
-                  startContent={<Key className="w-4 h-4 text-gray-400" />}
-                  variant="bordered"
-                  size="lg"
-                  classNames={{
-                    input: "text-base text-center tracking-widest font-mono",
-                    inputWrapper:
-                      "border-gray-200 hover:border-gray-300 focus-within:border-brand",
-                  }}
-                  onKeyPress={(e) => {
-                    if (e.key === "Enter") {
-                      handleVerifyCode();
-                    }
-                  }}
-                />
-
-                <div className="space-y-3">
-                  <Button
-                    color="primary"
-                    size="lg"
-                    className="w-full bg-brand hover:bg-brand-dark text-white font-medium"
-                    onPress={handleVerifyCode}
-                    isLoading={codeLoading}
-                    isDisabled={code.length !== 6}
-                  >
-                    {codeLoading
-                      ? tString("steps.code.verifying")
-                      : tString("steps.code.button")}
-                  </Button>
-
-                  <div className="flex space-x-2">
-                    <Button
-                      variant="light"
-                      size="lg"
-                      className="flex-1"
-                      onPress={handleBackToEmail}
-                    >
-                      {tString("steps.code.backToEmail")}
-                    </Button>
-                    <Button
-                      variant="light"
-                      size="lg"
-                      className="flex-1"
-                      onPress={handleResendCode}
-                      isLoading={resendLoading}
-                      isDisabled={resendCooldown > 0 || resendLoading}
-                    >
-                      {resendCooldown > 0
-                        ? tString("steps.code.resendIn").replace(
-                            "{seconds}",
-                            String(resendCooldown),
-                          )
-                        : tString("steps.code.resend")}
-                    </Button>
-                  </div>
-                </div>
-
-                <div className="text-center space-y-1">
-                  <p className="text-sm text-gray-500">
-                    {tString(
-                      emailOff
-                        ? "steps.code.subtitleNoEmail"
-                        : "steps.code.subtitle",
-                    )}
-                  </p>
-                  <p className="text-xs text-gray-500">
-                    {tString(
-                      emailOff
-                        ? "steps.code.notReceivingNoEmail"
-                        : "steps.code.notReceiving",
-                    )}
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div className="text-center space-y-2">
-                  <h2 className="font-title text-2xl text-ink-950">
-                    {tString("steps.membership.title")}
-                  </h2>
-                  <p className="text-sm text-ink-600">
-                    {tString("steps.membership.subtitle")}
-                  </p>
-                </div>
-                <div className="space-y-3">
-                  {memberships.map((membership) => (
-                    <Button
-                      key={membership.business_id}
-                      variant="bordered"
-                      size="lg"
-                      className="w-full justify-between border-ink-200 text-ink-900"
-                      onPress={() => handleMembershipSelect(membership.business_id)}
-                      isLoading={codeLoading}
-                    >
-                      <span>{membership.business_name || tString("steps.membership.unnamedBusiness")}</span>
-                      <span className="text-sm text-ink-500">{membership.role}</span>
-                    </Button>
-                  ))}
-                </div>
-                <Button variant="light" className="w-full" onPress={handleBackToEmail}>
-                  {tString("steps.membership.backToEmail")}
-                </Button>
-              </div>
-            )}
-
-            <Divider className="my-6" />
-
-          <div className="text-center">
-            <p className="text-xs text-gray-500">
-              {tString("footer.poweredBy")}
+        <div className="space-y-4">
+          <div className="text-center space-y-2">
+            <h2 className="font-title text-2xl text-ink-950">
+              {tString("steps.link.title")}
+            </h2>
+            <p className="text-sm text-ink-600">
+              {tString("steps.link.subtitle")}
             </p>
           </div>
+          <Button
+            color="primary"
+            size="lg"
+            className="w-full bg-brand hover:bg-brand-dark text-white font-medium"
+            onPress={handleRedeemLink}
+            isLoading={codeLoading}
+          >
+            {tString("steps.link.button")}
+          </Button>
+          <Button
+            variant="light"
+            className="w-full"
+            onPress={handleBackToEmail}
+          >
+            {tString("steps.link.otherWay")}
+          </Button>
+        </div>
+      ) : step === "email" ? (
+        <div className="space-y-6">
+          {linkSpent ? (
+            <p
+              role="alert"
+              className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
+            >
+              {tString("messages.linkInvalid")}
+            </p>
+          ) : null}
+          {showGoogle && (
+            <>
+              <Button
+                className="w-full bg-white border-2 border-gray-200 hover:border-gray-300 hover:bg-gray-50 text-gray-700 font-medium"
+                size="lg"
+                onPress={handleGoogleLogin}
+                isLoading={googleLoading}
+              >
+                <GoogleG />
+                {tString("steps.email.googleButton")}
+              </Button>
+
+              {emailOff ? null : <Divider className="my-2" />}
+            </>
+          )}
+
+          {emailOff ? (
+            <div
+              role="note"
+              className="space-y-3 rounded-2xl border border-warm-200 bg-warm-50 p-4 text-sm text-ink-700"
+            >
+              <p>{tString("steps.email.subtitleNoEmail")}</p>
+              <ol className="list-decimal space-y-1.5 pl-5">
+                {noEmailSteps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+            </div>
+          ) : (
+            <form
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!loading) void handleRequestCode();
+              }}
+              className="space-y-6"
+            >
+              <AccessibleInput
+                ref={emailRef}
+                type="email"
+                autoComplete="email"
+                label={tString("steps.email.title")}
+                placeholder={tString("steps.email.placeholder")}
+                value={email}
+                onValueChange={(v) => {
+                  setEmail(v);
+                  if (fieldErrors.email)
+                    setFieldErrors((prev) => ({ ...prev, email: null }));
+                }}
+                isInvalid={!!fieldErrors.email}
+                errorMessage={fieldErrors.email ?? undefined}
+                startContent={<Mail className="w-4 h-4 text-gray-400" />}
+                variant="bordered"
+                size="lg"
+                classNames={{
+                  input: "text-base",
+                  inputWrapper:
+                    "border-gray-200 hover:border-gray-300 focus-within:border-brand",
+                }}
+              />
+
+              <Button
+                color="primary"
+                size="lg"
+                className="w-full bg-brand hover:bg-brand-dark text-white font-medium"
+                type="submit"
+                isLoading={loading}
+                endContent={!loading && <ArrowRight className="w-4 h-4" />}
+              >
+                {loading
+                  ? tString("steps.email.sending")
+                  : tString("steps.email.button")}
+              </Button>
+
+              <div className="text-center">
+                <p className="text-sm text-gray-500">
+                  {tString("steps.email.subtitle")}
+                </p>
+              </div>
+            </form>
+          )}
+        </div>
+      ) : step === "code" ? (
+        <form
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!codeLoading) void handleVerifyCode();
+          }}
+          className="space-y-6"
+        >
+          <div className="text-center">
+            <div className="inline-flex items-center space-x-2 bg-brand/10 px-4 py-2 rounded-full">
+              <Mail className="w-4 h-4 text-brand" />
+              <span className="text-sm text-brand-dark font-medium">
+                {email}
+              </span>
+            </div>
+          </div>
+
+          <AccessibleInput
+            ref={codeRef}
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            label={tString("steps.code.title")}
+            placeholder={tString("steps.code.placeholder")}
+            value={code}
+            onValueChange={(v) => {
+              setCode(v.replace(/\D/g, "").slice(0, 6));
+              if (fieldErrors.code)
+                setFieldErrors((prev) => ({ ...prev, code: null }));
+            }}
+            isInvalid={!!fieldErrors.code}
+            errorMessage={fieldErrors.code ?? undefined}
+            startContent={<Key className="w-4 h-4 text-gray-400" />}
+            variant="bordered"
+            size="lg"
+            classNames={{
+              input: "text-base text-center tracking-widest font-mono",
+              inputWrapper:
+                "border-gray-200 hover:border-gray-300 focus-within:border-brand",
+            }}
+          />
+
+          <div className="space-y-3">
+            <Button
+              color="primary"
+              size="lg"
+              className="w-full bg-brand hover:bg-brand-dark text-white font-medium"
+              type="submit"
+              isLoading={codeLoading}
+            >
+              {codeLoading
+                ? tString("steps.code.verifying")
+                : tString("steps.code.button")}
+            </Button>
+
+            <div className="flex space-x-2">
+              <Button
+                variant="light"
+                size="lg"
+                className="flex-1"
+                onPress={handleBackToEmail}
+              >
+                {tString("steps.code.backToEmail")}
+              </Button>
+              <Button
+                variant="light"
+                size="lg"
+                className="flex-1"
+                onPress={handleResendCode}
+                isLoading={resendLoading}
+                isDisabled={resendCooldown > 0 || resendLoading}
+              >
+                {resendCooldown > 0
+                  ? tString("steps.code.resendIn").replace(
+                      "{seconds}",
+                      String(resendCooldown),
+                    )
+                  : tString("steps.code.resend")}
+              </Button>
+            </div>
+          </div>
+
+          <div className="text-center space-y-1">
+            <p className="text-sm text-gray-500">
+              {tString("steps.code.subtitle")}
+            </p>
+            <p className="text-xs text-gray-500">
+              {tString("steps.code.notReceiving")}
+            </p>
+          </div>
+        </form>
+      ) : (
+        <div className="space-y-4">
+          <div className="text-center space-y-2">
+            <h2 className="font-title text-2xl text-ink-950">
+              {tString("steps.membership.title")}
+            </h2>
+            <p className="text-sm text-ink-600">
+              {tString("steps.membership.subtitle")}
+            </p>
+          </div>
+          <div className="space-y-3">
+            {memberships.map((membership) => (
+              <Button
+                key={membership.business_id}
+                variant="bordered"
+                size="lg"
+                className="w-full justify-between border-ink-200 text-ink-900"
+                onPress={() => handleMembershipSelect(membership.business_id)}
+                isLoading={codeLoading}
+              >
+                <span>
+                  {membership.business_name ||
+                    tString("steps.membership.unnamedBusiness")}
+                </span>
+                <span className="text-sm text-ink-500">{membership.role}</span>
+              </Button>
+            ))}
+          </div>
+          <Button
+            variant="light"
+            className="w-full"
+            onPress={handleBackToEmail}
+          >
+            {tString("steps.membership.backToEmail")}
+          </Button>
+        </div>
+      )}
+
+      <Divider className="my-6" />
+
+      <div className="text-center">
+        <p className="text-xs text-gray-500">{tString("footer.poweredBy")}</p>
+      </div>
     </>
   );
 
@@ -598,12 +656,10 @@ export default function StaffLogin({
   }
 
   return (
-    <div className="min-h-screen bg-warm-50 flex items-center justify-center p-4">
+    <div className="min-h-screen bg-warm-50 flex items-center justify-center px-4 pb-4 pt-20">
       <div className="relative w-full max-w-md">
         <Card className="bg-white border border-ink-200 shadow-sm">
-          <CardBody className="py-8 px-6">
-            {content}
-          </CardBody>
+          <CardBody className="py-8 px-6">{content}</CardBody>
         </Card>
       </div>
     </div>

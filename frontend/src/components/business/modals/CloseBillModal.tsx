@@ -5,6 +5,8 @@ import toast from "react-hot-toast";
 import { closeBill, type Bill } from "@/api/bills";
 import { getApiErrorData } from "@/utils/apiError";
 import ConfirmationModal from "./ConfirmationModal";
+import { useBillCapabilities } from "@/hooks/useBillCapabilities";
+import { useBackToClose } from "./useBackToClose";
 
 const REFUSAL_MESSAGES: Record<string, string> = {
   bill_unpaid_remaining: "messages.closeBillUnpaid",
@@ -32,6 +34,8 @@ export default function CloseBillModal({
   onClosed,
   tString,
 }: CloseBillModalProps) {
+  useBackToClose(bill !== null, onDismiss);
+  const { canVoidOrRefund } = useBillCapabilities();
   const handleConfirm = async () => {
     if (!bill) return;
     try {
@@ -41,7 +45,11 @@ export default function CloseBillModal({
       const code = (getApiErrorData(error) as { code?: string } | undefined)
         ?.code;
       toast.error(
-        tString((code && REFUSAL_MESSAGES[code]) || "messages.closeBillError"),
+        tString(
+          code === "bill_unpaid_remaining" && !canVoidOrRefund
+            ? "messages.closeBillUnpaidStaff"
+            : (code && REFUSAL_MESSAGES[code]) || "messages.closeBillError",
+        ),
       );
       return;
     }

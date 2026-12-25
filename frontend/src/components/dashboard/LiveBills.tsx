@@ -19,6 +19,7 @@ import { OperatorBillNumber } from "@/components/business/OperatorBillNumber";
 import { Clock, DollarSign, Users, RefreshCw, Eye } from "lucide-react";
 import { usePolling } from "@/hooks/usePolling";
 import { localizedErrorMessage } from "@/utils/localizedError";
+import { guestTableName } from "@/lib/tableLabel";
 import { btnGhostIcon } from "@/components/ui/buttonStyles";
 import { billingCurrency } from "@/utils/billingCurrency";
 
@@ -59,11 +60,13 @@ interface LiveBillsProps {
 // table_id = 0 bills (delivery/counter) come back with an empty table_name —
 // fall back to a human label instead of leaving the card's name slot blank.
 export function liveBillTableLabel(
-  bill: Pick<LiveBill, "table_name" | "counter_id">,
+  bill: Pick<LiveBill, "table_name" | "counter_id" | "counter_name">,
   tString: (key: string) => string,
 ): string {
   if (bill.table_name) return bill.table_name;
-  return bill.counter_id ? tString("counter") : tString("delivery");
+  return bill.counter_id
+    ? guestTableName(tString("counter"), bill.counter_name ?? "")
+    : tString("delivery");
 }
 
 export default function LiveBills({
@@ -548,7 +551,7 @@ export default function LiveBills({
             </h3>
           </div>
           <div className="p-4">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-4">
               <div className="text-center">
                 <p className="text-2xl font-semibold text-brand">
                   {bills.length}

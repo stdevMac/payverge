@@ -46,6 +46,29 @@ export function kitchenNoteLabels(locale: Locale): KitchenNoteLabels {
   };
 }
 
+/** Starts the note checkout writes; services.MissingChoicePrefix in the backend. */
+const MISSING_CHOICE_PREFIX = "Not chosen: ";
+
+/** Checkout wrote this note, not the guest. */
+export const isMissingChoiceNote = (note: string | null | undefined): boolean =>
+  note?.startsWith(MISSING_CHOICE_PREFIX) ?? false;
+
+/**
+ * The note on one dish. Checkout notes in English which required options were
+ * not chosen inside a bundle; a guest's own words stay as they are.
+ */
+export function localizeItemNote(
+  note: string | null | undefined,
+  locale: Locale,
+): string {
+  if (!note || !isMissingChoiceNote(note)) return note ?? "";
+  const text = getTranslation("kitchenDisplay.notes.notChosen", locale);
+  return String(text).replace(
+    "{options}",
+    note.slice(MISSING_CHOICE_PREFIX.length),
+  );
+}
+
 export function localizeKitchenOrderNote(
   note: string,
   labels: KitchenNoteLabels,
@@ -72,6 +95,78 @@ export function localizeKitchenOrderNote(
     return `${prefix} - ${labels[kind]}`;
   }
   return note;
+}
+
+/**
+ * `menu.tableLabel` of every guest language, lower case. A fixed list, because
+ * a note with any other word may be something a cook has to read.
+ */
+const GUEST_TABLE_WORDS: ReadonlySet<string> = new Set([
+  "table",
+  "mesa",
+  "tisch",
+  "bord",
+  "tavolo",
+  "tafel",
+  "stolik",
+  "стол",
+  "masa",
+  "bàn",
+  "テーブル",
+  "테이블",
+  "桌号",
+  "โต๊ะ",
+  "टेबल",
+  "طاولة",
+]);
+
+/**
+ * True when the note is only what guest checkout wrote by itself up to version 1.2:
+ * "Table 1 - Initial Order" or "Table 1 - Additional Items". The table word is
+ * in the guest's language ("Mesa 1", "Tisch 1"). The name may be an older one,
+ * because the table was renamed or its bill moved; the headline has today's.
+ */
+function isAutomaticOrderNote(
+  note: string,
+  tableName: string,
+  labels: KitchenNoteLabels,
+): boolean {
+  const name = tableName.trim();
+  const trimmed = note.trim();
+  if (!name || /[\r\n]/.test(trimmed)) return false;
+  const lower = trimmed.toLowerCase();
+  const suffix = [
+    "Initial Order",
+    "Additional Items",
+    labels.initialOrder,
+    labels.additionalItems,
+  ]
+    .map((text) => ` - ${text}`.toLowerCase())
+    .find((text) => lower.endsWith(text));
+  if (!suffix) return false;
+  const place = lower.slice(0, lower.length - suffix.length).trim();
+  return (
+    place === name.toLowerCase() || GUEST_TABLE_WORDS.has(place.split(" ")[0])
+  );
+}
+
+/**
+ * The note to show on screen: empty when the headline already says everything
+ * the automatic note does. Pass the table's name only if the headline shows it.
+ */
+export function visibleKitchenOrderNote(
+  note: string | null | undefined,
+  labels: KitchenNoteLabels,
+  headlineTableName?: string | null,
+): string {
+  if (!note?.trim()) return "";
+  if (
+    headlineTableName &&
+    isAutomaticOrderNote(note, headlineTableName, labels)
+  ) {
+    return "";
+  }
+  return localizeKitchenOrderNote(note, labels);
 }
 
 /**

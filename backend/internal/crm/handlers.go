@@ -124,7 +124,7 @@ func (h *Handler) LoginCustomer(c *gin.Context) {
 	customer, err := h.service.AuthenticateCustomer(req.Email, req.Password)
 	if err != nil {
 		if errors.Is(err, ErrInvalidCustomerCredentials) {
-			server.RespondWithError(c, http.StatusUnauthorized, server.ErrCodeTokenInvalid, "Invalid email or password")
+			server.RespondWithError(c, http.StatusUnauthorized, server.ErrCodeInvalidCredentials, "Invalid email or password")
 			return
 		}
 		log.Printf("[CRM] customer login failed: %v", err)
@@ -1201,8 +1201,8 @@ func (h *Handler) ToggleCRM(c *gin.Context) {
 		return
 	}
 
-	business.CRMEnabled = req.Enabled
-	if err := h.service.db.Save(business).Error; err != nil {
+	if err := h.service.db.Model(&database.Business{}).Where("id = ?", business.ID).
+		Update("crm_enabled", req.Enabled).Error; err != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to update CRM status")
 		return
 	}

@@ -37,8 +37,9 @@ type scheduleSettingsUpdateDTO struct {
 	QuietHoursEndMin      *int `json:"quiet_hours_end_min"`   // 0..1439, or -1 clears (NULL)
 }
 
-// respond writes the settings with the venue's timezone: staff read these settings
-// but not the venue itself, and need to know which day it is there.
+// respond writes the settings with the venue's timezone and the minute its
+// service day starts: staff read these settings but not the venue itself, and
+// need to know which day it is there.
 func (h *ScheduleSettingsHandler) respond(c *gin.Context, s *database.BusinessScheduleSettings) {
 	loc, err := database.LoadBusinessLocation(h.db.GetGorm(), s.BusinessID)
 	if err != nil {
@@ -47,8 +48,9 @@ func (h *ScheduleSettingsHandler) respond(c *gin.Context, s *database.BusinessSc
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": struct {
 		*database.BusinessScheduleSettings
-		Timezone string `json:"timezone"`
-	}{s, loc.String()}})
+		Timezone              string `json:"timezone"`
+		ServiceDayStartMinute int    `json:"service_day_start_minute"`
+	}{s, loc.String(), database.ServiceDayStartMinute(h.db.GetGorm(), s.BusinessID)}})
 }
 
 func (h *ScheduleSettingsHandler) Get(c *gin.Context) {

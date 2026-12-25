@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import * as api from "@/api/print";
 import { getBusiness } from "@/api/business";
@@ -139,6 +139,33 @@ describe("PrintersSettings", () => {
     (api.fetchPrinters as jest.Mock).mockResolvedValueOnce({ items: [] });
     render(<PrintersSettings businessId={42} />);
     await waitFor(() => expect(screen.getByText(/no printers/i)).toBeInTheDocument());
+    expect(screen.getByText("printers.emptyBody")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /add/i })).toHaveLength(1);
+  });
+
+  it("keeps the last step open after the first printer and prints from this device only when asked", async () => {
+    (api.fetchPrinters as jest.Mock).mockResolvedValueOnce({ items: [] });
+    (api.createPrinter as jest.Mock).mockResolvedValueOnce({
+      id: 7, name: "Front", role: "bill", transport: "browser", enabled: true, paper_width_mm: 80, code_page: "CP858", business_id: 42, location_id: null, cloudprnt_last_seen_at: null,
+    });
+    render(<PrintersSettings businessId={42} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add a printer" }));
+    fireEvent.change(await screen.findByLabelText(/printer name/i), {
+      target: { value: "Front" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "printers.wizard.save" }));
+
+    expect(await screen.findByText("printers.wizard.deviceQuestion")).toBeInTheDocument();
+    expect(window.localStorage.getItem("payverge_print_station:42")).toBeNull();
+
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Use on this browser" }),
+    );
+    expect(window.localStorage.getItem("payverge_print_station:42")).toBe("7");
+    expect(
+      await within(dialog).findByRole("button", { name: "printers.wizard.done" }),
+    ).toBeInTheDocument();
   });
 
   it("test print renders the direct payload without touching the background queue", async () => {

@@ -364,12 +364,16 @@ func (s *DeliveryService) GetBusinessDeliveries(businessID uint, params Delivery
 }
 
 type deliveryMoneyGeoRow struct {
-	ID              uint     `gorm:"column:id"`
-	BillTotalCents  *int64   `gorm:"column:bill_total_cents"`
-	DisplayCurrency string   `gorm:"column:list_display_currency"`
-	DefaultCurrency string   `gorm:"column:list_default_currency"`
-	BizLatitude     *float64 `gorm:"column:biz_latitude"`
-	BizLongitude    *float64 `gorm:"column:biz_longitude"`
+	ID              uint       `gorm:"column:id"`
+	BillTotalCents  *int64     `gorm:"column:bill_total_cents"`
+	BillPaidCents   *int64     `gorm:"column:bill_paid_cents"`
+	BillStatus      *string    `gorm:"column:bill_status"`
+	BillSettledAt   *time.Time `gorm:"column:bill_settled_at"`
+	KitchenStatus   *string    `gorm:"column:kitchen_status"`
+	DisplayCurrency string     `gorm:"column:list_display_currency"`
+	DefaultCurrency string     `gorm:"column:list_default_currency"`
+	BizLatitude     *float64   `gorm:"column:biz_latitude"`
+	BizLongitude    *float64   `gorm:"column:biz_longitude"`
 }
 
 // hydrateDeliveryMoneyAndGeo attaches the bill total (in CENTS — DeliveryOrder.
@@ -408,6 +412,10 @@ func (s *DeliveryService) hydrateDeliveryMoneyAndGeo(orders []*database.Delivery
 		Select(
 			"delivery_orders.id",
 			"bills.total_amount as bill_total_cents",
+			"bills.paid_amount as bill_paid_cents",
+			"bills.status as bill_status",
+			"bills.settled_at as bill_settled_at",
+			"orders.status as kitchen_status",
 			"businesses.display_currency as list_display_currency",
 			"businesses.default_currency as list_default_currency",
 			"businesses.latitude as biz_latitude",
@@ -415,6 +423,7 @@ func (s *DeliveryService) hydrateDeliveryMoneyAndGeo(orders []*database.Delivery
 		).
 		Joins("LEFT JOIN bills ON bills.id = delivery_orders.bill_id").
 		Joins("LEFT JOIN businesses ON businesses.id = delivery_orders.business_id").
+		Joins("LEFT JOIN orders ON orders.id = delivery_orders.order_id").
 		Where("delivery_orders.id IN ?", ids).
 		Find(&rows).Error; err != nil {
 		return fmt.Errorf("failed to hydrate delivery list money/geo: %w", err)
@@ -434,6 +443,20 @@ func (s *DeliveryService) hydrateDeliveryMoneyAndGeo(orders []*database.Delivery
 		if row.BillTotalCents != nil {
 			cents := *row.BillTotalCents
 			order.DispatchTotalCents = &cents
+			var paid int64
+			if row.BillPaidCents != nil {
+				paid = *row.BillPaidCents
+			}
+			var status database.BillStatus
+			if row.BillStatus != nil {
+				status = database.BillStatus(*row.BillStatus)
+			}
+			due := database.BillRemainingCents(status, row.BillSettledAt, cents, paid)
+			order.DispatchDueCents = &due
+			order.DispatchPaidCents = &paid
+		}
+		if row.KitchenStatus != nil {
+			order.KitchenStatus = database.OrderStatus(*row.KitchenStatus)
 		}
 		order.DispatchCurrency = database.ResolveDispatchCurrency(row.DisplayCurrency, row.DefaultCurrency)
 		if order.PickupLocation.Latitude == 0 && order.PickupLocation.Longitude == 0 &&
@@ -509,7 +532,7 @@ var ErrDeliveryAlreadyAssigned = errors.New("delivery already has an assigned dr
 // re-notify).
 var errNoopDeliveryStatus = errors.New("delivery status unchanged")
 
-func (s *DeliveryService) UpdateDeliveryStatus(id uint, status database.DeliveryStatus, location *database.Location, changedBy string) error {
+func (s *DeliveryService) UpdateDeliveryStatus(id uint, status database.DeliveryStatus, location *database.Location, changedBy string, limits ...database.BillReductionLimit) error {
 	// Reject arbitrary status strings before they reach the row / history /
 	// notifications. The handler only checks non-empty (binding:"required").
 	if !status.IsValid() {
@@ -525,9 +548,9 @@ func (s *DeliveryService) UpdateDeliveryStatus(id uint, status database.Delivery
 	// NOTE: location is intentionally not forwarded; cancelDeliveryLinked records no location on the terminal history entry.
 	switch status {
 	case database.DeliveryStatusCancelled:
-		return s.cancelDeliveryLinked(id, "cancelled via status update", changedBy, "cancelled", database.DeliveryStatusCancelled)
+		return s.cancelDeliveryLinked(id, "cancelled via status update", changedBy, "cancelled", database.DeliveryStatusCancelled, limits...)
 	case database.DeliveryStatusFailed:
-		return s.cancelDeliveryLinked(id, "delivery failed", changedBy, "failed", database.DeliveryStatusFailed)
+		return s.cancelDeliveryLinked(id, "delivery failed", changedBy, "failed", database.DeliveryStatusFailed, limits...)
 	}
 
 	// Read, guard, and write all happen under a FOR UPDATE row lock inside the
@@ -770,8 +793,8 @@ func (s *DeliveryService) assignDriver(deliveryID, driverID uint, replaceDriverI
 // call on an already-cancelled delivery returns nil without re-emitting or
 // overwriting the first cancellation data. A delivered or failed one returns
 // ErrDeliveryStatusTerminal.
-func (s *DeliveryService) CancelDeliveryOrder(id uint, reason string, cancelledBy string) error {
-	return s.cancelDeliveryLinked(id, reason, cancelledBy, "cancelled", database.DeliveryStatusCancelled)
+func (s *DeliveryService) CancelDeliveryOrder(id uint, reason string, cancelledBy string, limits ...database.BillReductionLimit) error {
+	return s.cancelDeliveryLinked(id, reason, cancelledBy, "cancelled", database.DeliveryStatusCancelled, limits...)
 }
 
 // DeliveryOrderContactPatch is the scoped operator edit surface for contact,

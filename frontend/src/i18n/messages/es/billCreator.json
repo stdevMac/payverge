@@ -1,68 +1,73 @@
 {
-  "title": "Crear Nueva Cuenta",
+  "title": "Crear una cuenta",
   "header": {
-    "subtitle": "Elige una ubicación de servicio, agrega artículos y revisa la cuenta antes de enviarla a cocina.",
-    "locationRequired": "Ubicación requerida",
-    "itemsSelected": "artículos seleccionados"
+    "subtitle": "Elige una mesa, agrega platos y envía el pedido a la cocina.",
+    "itemsSelected": "platos seleccionados",
+    "itemSelected": "plato seleccionado"
   },
   "billSummary": {
-    "title": "Resumen de Cuenta",
-    "description": "Revisa el borrador antes de crear la cuenta activa.",
-    "location": "Ubicación de Servicio",
-    "locationPlaceholder": "Elige una mesa o mostrador para continuar",
-    "locationReady": "Listo para crear esta cuenta",
-    "locationHint": "Elige una mesa o mostrador para que el pedido vaya al lugar correcto.",
+    "title": "Resumen de la cuenta",
+    "description": "Revisa el pedido antes de crear la cuenta.",
     "subtotal": "Subtotal:",
-    "items": "Elementos",
-    "selectedItems": "Artículos Seleccionados",
+    "items": "platos",
+    "selectedItems": "Platos seleccionados",
     "each": "cada uno",
     "addOns": "Complementos",
     "note": "Nota",
     "autoDiscounts": "Descuentos automáticos",
-    "totalBeforeTaxService": "Total antes de impuestos/servicio",
+    "totalBeforeTaxService": "Total antes de impuestos y servicio",
     "tax": "Impuestos",
     "serviceFee": "Cargo por servicio",
     "tip": "Propina",
     "finalTotal": "Total",
-    "noItemsSelected": "Todavía no hay artículos seleccionados",
-    "noItemsDescription": "Busca en el menú o toca un artículo a la izquierda para empezar a armar esta cuenta."
+    "noItemsSelected": "Todavía no hay platos seleccionados",
+    "noItemsDescription": "Busca en el menú o toca un plato para agregarlo.",
+    "item": "plato",
+    "addNote": "Agregar nota",
+    "addNoteAria": "Agregar nota a {name}",
+    "editNote": "Editar nota",
+    "editNoteAria": "Editar nota de {name}",
+    "noteAria": "Nota para {name}",
+    "notePlaceholder": "Sin cebolla, alergia, bien cocido..."
   },
   "menu": {
-    "title": "Elementos del Menú",
-    "description": "Busca en el menú o salta a una categoría para agregar artículos más rápido.",
-    "searchPlaceholder": "Buscar elementos del menú...",
-    "noItemsFound": "No se encontraron elementos",
-    "noMenuItems": "Sin elementos del menú",
-    "noItemsMatch": "Ningún elemento coincide con \"{query}\". Intenta un término de búsqueda diferente.",
-    "noItemsAvailable": "No hay elementos del menú disponibles para este negocio.",
+    "title": "Platos del menú",
+    "description": "Busca en el menú o salta a una categoría para agregar platos más rápido.",
+    "searchPlaceholder": "Buscar platos...",
+    "noItemsFound": "No se encontraron platos",
+    "noMenuItems": "Tu menú está vacío",
+    "noItemsMatch": "Ningún plato coincide con \"{query}\". Prueba con otra búsqueda.",
+    "noItemsAvailable": "Agrega platos a tu menú para crear una cuenta.",
     "clearSearch": "Limpiar búsqueda",
     "allCategories": "Todas",
-    "item": "elemento",
-    "items": "elementos",
+    "item": "plato",
+    "items": "platos",
     "addOns": "Complementos",
     "bundlesTitle": "Combos",
     "bundleBadge": "Combo",
     "bundleSave": "Ahorra",
-    "unavailable": "No disponible"
+    "unavailable": "No disponible",
+    "addItemsAction": "Agregar platos al menú"
   },
   "form": {
-    "selectTable": "Seleccionar Mesa",
+    "selectTable": "¿Qué mesa?",
     "tableLabel": "Mesa",
     "chooseTable": "Elige una mesa",
-    "noTablesAvailable": "No hay mesas disponibles",
-    "allTablesHaveBills": "Todas las mesas activas actualmente tienen cuentas abiertas. Por favor cierra las cuentas existentes o agrega más mesas.",
-    "allTablesOccupied": "Todas las mesas están ocupadas. Usa un mostrador abajo para pedidos para llevar.",
-    "activeBillsCapped": "Mostrando las cuentas abiertas más recientes — en un servicio ajetreado algunas mesas ocupadas pueden ocultarse hasta actualizar.",
-    "or": "O",
-    "selectCounter": "Seleccionar Mostrador",
+    "selectCounter": "O un mostrador",
     "counterLabel": "Mostrador",
-    "chooseCounter": "Elige un mostrador para servicio para llevar/rápido",
-    "noCountersAvailable": "No hay mostradores disponibles",
-    "enableCountersMessage": "Habilita mostradores en la configuración del negocio para servicio para llevar",
-    "perfectForTakeaway": "Perfecto para pedidos para llevar y servicio rápido",
-    "orderNotes": "Notas del Pedido",
-    "orderNotesPlaceholder": "Agrega instrucciones especiales, nombre del cliente o notas para cocina/personal...",
-    "orderNotesDescription": "Notas opcionales que serán visibles para el personal de cocina y en los recibos"
+    "chooseCounter": "Elige un mostrador para llevar",
+    "orderNotes": "Notas del pedido",
+    "orderNotesPlaceholder": "Instrucciones especiales o el nombre del cliente",
+    "orderNotesDescription": "Opcional. La cocina ve estas notas y se imprimen en los recibos.",
+    "noTablesYet": "Todavía no tienes mesas",
+    "addTables": "Agregar mesas",
+    "noActiveTables": "Todas tus mesas están desactivadas",
+    "openTables": "Abrir Mesas",
+    "whichCounter": "¿Qué mostrador?",
+    "tableHasBill": "Tiene una cuenta abierta. Tu pedido se suma a ella.",
+    "tableInKitchen": "Pedido todavía en la cocina",
+    "changePlace": "Cambiar",
+    "changePlaceAria": "Cambiar mesa o mostrador"
   },
   "cart": {
     "decreaseQuantityAria": "Disminuir la cantidad de {name}",
@@ -70,28 +75,27 @@
     "increaseQuantityAria": "Aumentar la cantidad de {name}",
     "removeItemAria": "Quitar {name} de la cuenta"
   },
-  "kitchenNote": {
-    "orderFor": "Pedido para {location}",
-    "notesLabel": "Notas:"
-  },
   "buttons": {
     "cancel": "Cancelar",
-    "createBill": "Crear Cuenta",
-    "retry": "Reintentar"
+    "createBill": "Crear cuenta",
+    "retry": "Reintentar",
+    "sendToKitchen": "Enviar a la cocina"
   },
   "messages": {
-    "billCreated": "Cuenta creada correctamente",
     "billCreateFailed": "No se pudo crear la cuenta",
     "orderCreateFailed": "La cuenta se guardó, pero la cocina no recibió el pedido. Envíalo de nuevo.",
-    "tableOccupied": "Esa mesa ya tiene una cuenta abierta. Ciérrala primero o elige otra mesa.",
-    "locationOccupied": "Ese lugar ya tiene una cuenta abierta. Abriéndola ahora.",
+    "locationOccupied": "Este lugar ya tiene una cuenta abierta. Pulsa Enviar a la cocina para sumar tu pedido.",
     "loadError": "No se pudo cargar el menú. Comprueba tu conexión e intenta de nuevo.",
     "loadingQuote": "Actualizando total",
     "quoteFailed": "Los precios en vivo no están disponibles temporalmente. Se muestra el subtotal sin descuentos.",
-    "quoteBlocked": "Un artículo de este pedido ya no está disponible. Elimínalo antes de crear la cuenta.",
-    "quoteInsufficientStock": "No hay stock suficiente para esta cantidad. Redúcela antes de crear la cuenta.",
-    "quoteInsufficientStockNamed": "{name}: No hay stock suficiente para esta cantidad. Redúcela antes de crear la cuenta.",
-    "orderAlreadyHandled": "Estos artículos ya están en un pedido de cocina o la cuenta cambió. Revisa la cuenta."
+    "quoteBlocked": "Un plato de este pedido ya no está disponible. Quítalo para continuar.",
+    "quoteInsufficientStock": "No hay stock suficiente para esta cantidad. Redúcela para continuar.",
+    "quoteInsufficientStockNamed": "{name}: No hay stock suficiente para esta cantidad. Redúcela para continuar.",
+    "orderAlreadyHandled": "Estos platos ya están en un pedido de cocina o la cuenta cambió. Revisa la cuenta.",
+    "billMaybeSaved": "Este lugar ahora tiene una cuenta abierta. Puede ser la que acabas de crear. Revísala antes de agregar más.",
+    "billNotOpen": "Esa cuenta ya está pagada o cerrada. Tus platos siguen aquí. Crea una cuenta nueva para enviarlos.",
+    "orderRefused": "El pedido no se envió. Revisa los platos e inténtalo de nuevo.",
+    "orderUnclear": "El servidor no respondió. Envía el pedido de nuevo; nunca se crea dos veces."
   },
   "inventoryWarnings": {
     "outBadge": "Inventario agotado",
@@ -100,30 +104,50 @@
     "lowDescription": "Stock bajo: los ingredientes vinculados están cerca de su umbral."
   },
   "discardOrderTitle": "¿Descartar el pedido?",
-  "discardOrderDescription": "Tienes artículos en este pedido. Si lo cierras ahora, se eliminarán junto con sus personalizaciones. Esta acción no se puede deshacer.",
+  "discardOrderDescription": "Tienes platos en este pedido. Si lo cierras ahora, se eliminarán junto con sus personalizaciones. Esta acción no se puede deshacer.",
   "discard": "Descartar pedido",
   "keepEditing": "Seguir editando",
   "success": {
+    "header": "Cuenta creada",
     "title": "Cuenta creada para {location}",
     "subtitle": "¿Qué sigue?",
     "viewBill": "Ver cuenta",
     "recordPayment": "Registrar pago",
-    "done": "Listo"
+    "done": "Listo",
+    "sentToKitchen": "Pedido pendiente de aprobación",
+    "approveHint": "Cuenta creada para {location}. Aprueba el pedido en Cocina para empezar a prepararlo.",
+    "viewInKitchen": "Ver en Cocina",
+    "addedHeader": "Pedido enviado",
+    "addedHint": "Se sumó a {location}. Aprueba el pedido en Cocina y sus platos pasan a la misma cuenta."
   },
   "validation": {
-    "selectLocation": "Selecciona una mesa o mostrador primero",
-    "addItems": "Agrega al menos un ítem",
-    "quotePending": "Esperando cotización de precio…",
-    "quoteError": "Falló la cotización — ajusta los ítems e inténtalo de nuevo",
-    "quoteInvalid": "La cotización está incompleta — revisa disponibilidad"
+    "selectLocation": "Elige primero una mesa o un mostrador",
+    "addItems": "Agrega al menos un plato",
+    "quotePending": "Actualizando el total…",
+    "quoteError": "No se pudo actualizar el total. Cambia un plato para volver a intentarlo.",
+    "quoteInvalid": "Algunos platos no están disponibles. Revísalos para continuar.",
+    "selectTable": "Elige primero una mesa"
   },
   "unsentOrder": {
     "title": "Cuenta guardada para {location}, pero sin enviar a la cocina",
-    "subtitle": "Los artículos ya están en la cuenta. Envíalos de nuevo a la cocina; el pedido nunca se crea dos veces.",
+    "subtitle": "Los platos ya están en la cuenta. Envíalos de nuevo a la cocina; el pedido nunca se crea dos veces.",
     "resend": "Reenviar a la cocina",
     "leaveTitle": "¿Salir sin enviar a la cocina?",
-    "leaveDescription": "La cuenta queda abierta con estos artículos, pero la cocina no los preparará. Después no podrás enviar este pedido desde la cuenta.",
+    "leaveDescription": "La cuenta queda abierta con estos platos, pero la cocina no los preparará. Después no podrás enviar este pedido desde la cuenta.",
     "leave": "Salir sin enviar",
     "stay": "Volver"
+  },
+  "addTo": {
+    "title": "Agregar a {location}",
+    "subtitle": "Elige los platos de esta ronda y envíalos a la cocina.",
+    "placeHint": "Va a la cuenta abierta",
+    "summary": "Revisa esta ronda antes de enviarla."
+  },
+  "unclearOrder": {
+    "title": "Puede que el pedido de {location} no haya llegado a la cocina",
+    "subtitle": "No hubo respuesta. Envíalo de nuevo; el pedido nunca se crea dos veces.",
+    "leaveTitle": "¿Salir sin saber si se envió?",
+    "leaveDescription": "La cocina puede tener este pedido o no. Mira en Cocina antes de volver a pedir estos platos.",
+    "leave": "Salir"
   }
 }

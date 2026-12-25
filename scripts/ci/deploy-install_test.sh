@@ -68,13 +68,22 @@
 #   - an install that lives in another directory is named before anything is
 #     downloaded, and deleting its data is never suggested;
 #   - under umask 077 the shipped files stay readable for the containers;
-#   - a Caddy that keeps stopping is reported as Caddy, with its log.
+#   - a Caddy that keeps stopping is reported as Caddy, with its log;
+#   - --check changes nothing, prints one line per item with the next step
+#     for a problem, and exits non-zero then;
+#   - a version that was never published stops before the backup;
+#   - an unsupported CPU type or a nearly full disk stops a first install, a
+#     small server is a warning, and what cannot be read is skipped;
+#   - without Docker the message links the page for this distribution;
+#   - at the prompts (a real terminal, through python3's pty) a typo is asked
+#     again, and domain and email are confirmed once.
 #
 # Usage: scripts/ci/deploy-install_test.sh
 set -Eeuo pipefail
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/payverge-install-test.XXXXXX")
+WORK=$(cd "$WORK" && pwd) # one spelling: macOS puts a double slash in it
 trap 'rm -rf "$WORK"' EXIT
 
 failures=0
@@ -97,7 +106,13 @@ case "$1 $2" in
 "info "* | "info")
 	# STUB_DOCKER_HANG=1: a wedged daemon that never answers.
 	[[ ${STUB_DOCKER_HANG:-0} == 1 ]] && exec sleep 60
-	exit 0
+	# STUB_ARCH, STUB_MEM (bytes), STUB_DOCKER_ROOT: the server. Empty = unknown.
+	case "$*" in
+	*Architecture*) echo "${STUB_ARCH-x86_64}" ;;
+	*MemTotal*) echo "${STUB_MEM-8000000000}" ;;
+	*DockerRootDir*) echo "${STUB_DOCKER_ROOT-/nonexistent/docker}" ;;
+	esac
+	exit "${STUB_DAEMON_STATUS:-0}"
 	;;
 "version "*) echo "27.0.0"; exit 0 ;;
 "volume ls") [[ ${STUB_DB_VOLUME:-0} == 1 ]] && echo "payverge_db"; exit 0 ;;
@@ -129,12 +144,25 @@ case "$*" in
 "ps -a") echo "NAME STATE"; echo "payverge-caddy-1 created"; exit 0 ;;
 "ps -a --format {{.State}} backend") echo "running"; exit 0 ;;
 "ps -a --format {{.State}} caddy") echo "${STUB_CADDY_STATE:-running}"; exit 0 ;;
+"config --services")
+	# STUB_CONFIG_ERROR: compose refuses the settings.
+	[[ -z ${STUB_CONFIG_ERROR:-} ]] || { echo "$STUB_CONFIG_ERROR" >&2; exit 1; }
+	echo 'level=warning msg="a warning on stderr is not a service"' >&2
+	printf '%s\n' ${STUB_SERVICES:-postgres backend frontend caddy backup}
+	exit 0
+	;;
+'ps -a --format {{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}')
+	# STUB_ROWS: the containers, one SERVICE|STATE|HEALTH|EXIT per word.
+	printf '%s\n' ${STUB_ROWS:-postgres|running|healthy|0 backend|running|healthy|0 frontend|running|healthy|0 caddy|running|healthy|0 backup|running|healthy|0}
+	exit 0
+	;;
 "logs --tail 20") echo "stub: recent logs"; exit 0 ;;
 "logs --tail 40 backend") echo "stub: backend logs"; exit 0 ;;
 "logs --tail 40 caddy") echo "stub: caddy logs"; exit 0 ;;
 "logs --no-log-prefix backend") cat "${STUB_BACKEND_LOG:-/dev/null}"; exit 0 ;;
 # A Caddy that is not running cannot be used to reach the backend.
-"exec -T caddy wget "*) [[ ${STUB_CADDY_STATE:-running} == running ]]; exit ;;
+# STUB_READY_STATUS=1: the backend is not ready.
+"exec -T caddy wget "*) [[ ${STUB_READY_STATUS:-0} == 0 && ${STUB_CADDY_STATE:-running} == running ]]; exit ;;
 "run --rm -T backup once")
 	# Records the version the backup set would be stamped with.
 	echo "backup-version=$(sed -n 's/^PAYVERGE_VERSION=//p' .env | tail -n 1)" >>"$STUB_LOG"
@@ -165,6 +193,8 @@ for arg in "$@"; do
 	fi
 	prev=$arg
 	case $arg in
+	# STUB_HTTP_CODE: the answer to a "does it exist" request.
+	*http_code*) printf '%s' "${STUB_HTTP_CODE:-302}" ;;
 	*url_effective*)
 		# STUB_NO_RELEASE=1: /releases/latest lands on /releases (none published).
 		if [ "${STUB_NO_RELEASE:-0}" = 1 ]; then
@@ -176,7 +206,7 @@ for arg in "$@"; do
 	http://* | https://*) url=$arg ;;
 	esac
 done
-if [ -n "${STUB_CURL_DROP:-}" ] && [ -f "$STUB_CURL_DROP" ]; then
+if [ -n "${STUB_CURL_DROP:-}" ] && [ -f "$STUB_CURL_DROP" ] && [ "$out" != /dev/null ]; then
 	rm -f "$STUB_CURL_DROP"
 	exit 18
 fi
@@ -211,6 +241,12 @@ done
 exit 0
 EOF
 printf '#!/bin/sh\nexit 1\n' >"$STUBS/lsof"
+# STUB_FREE_KB: free disk space where Docker keeps its data.
+cat >"$STUBS/df" <<'EOF'
+#!/bin/sh
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "/dev/stub 100000000 1 ${STUB_FREE_KB:-60000000} 1% /"
+EOF
 chmod +x "$STUBS"/*
 
 # new_checkout NAME: a fresh copy of deploy/ laid out like a clone.
@@ -443,7 +479,7 @@ STUB_DB_VOLUME=1 STUB_PG15=1 install "$dir" --yes --version 1.1.0
 [[ $status -ne 0 ]] && pass "PostgreSQL 15 volume: non-zero exit" || fail "PostgreSQL 15 volume: exit 0"
 expect_contains "PostgreSQL 15 volume: asks for the guard's check" "$calls" "pg18-guard.sh check"
 expect_contains "PostgreSQL 15 volume: points at upgrade-postgres.sh" "$out" "./upgrade-postgres.sh"
-expect_contains "PostgreSQL 15 volume: points at the docs" "$out" "docs/self-hosting/upgrades.md"
+expect_contains "PostgreSQL 15 volume: points at the docs" "$out" "docs/self-hosting/postgresql-15.md"
 expect_absent "PostgreSQL 15 volume: nothing started" "$calls" "compose up"
 expect_absent "PostgreSQL 15 volume: no ERR-trap noise" "$out" "install.sh stopped at line"
 expect_contains "PostgreSQL 15 volume: backup still taken first" "$calls" "compose run --rm -T backup once"
@@ -477,7 +513,7 @@ STUB_DB_VOLUME=1 install "$dir" --yes --version 1.1.0
 expect_contains "pre-PostgreSQL-18 files: backup still taken" "$calls" "compose run --rm -T backup once"
 expect_contains "pre-PostgreSQL-18 files: names the set" "$out" "pre-upgrade backup set: daily/20261003T091500Z (version 1.0.0)"
 expect_contains "pre-PostgreSQL-18 files: rollback puts the old files back" "$out" "put back the deploy files you upgraded from, with PAYVERGE_VERSION=1.0.0 in .env"
-expect_contains "pre-PostgreSQL-18 files: points at the docs" "$out" "docs/self-hosting/upgrades.md"
+expect_contains "pre-PostgreSQL-18 files: points at the docs" "$out" "docs/self-hosting/postgresql-15.md"
 expect_absent "pre-PostgreSQL-18 files: no restore recipe" "$out" "docker compose --profile restore run --rm restore daily/"
 expect_contains "pre-PostgreSQL-18 files: warns when the images cannot be kept" "$out" "could not keep this install's images"
 
@@ -1052,7 +1088,7 @@ expect_contains "signature ok: certificate identity" "$calls" "--certificate-ide
 expect_contains "signature ok: bundle" "$calls" "--bundle SHA256SUMS.sigstore.json"
 expect_contains "signature ok: stack started" "$calls" "up -d"
 expect_contains "signature ok: noted" "$out" "signature verified (cosign)"
-[[ $(grep -cE '^curl .*/releases/download/' <<<"$calls") -eq 3 ]] &&
+[[ $(grep -E '^curl .*/releases/download/' <<<"$calls" | grep -vc -- ' -I ') -eq 3 ]] &&
 	pass "signature ok: each file downloaded once" || fail "signature ok: unexpected downloads"
 
 dir=$(new_installed download-drop)
@@ -1060,7 +1096,7 @@ dir=$(new_installed download-drop)
 STUB_CURL_DROP=$WORK/curl-drop STUB_CURL_DIR=$release_files STUB_COSIGN_STATUS=0 STUB_BACKEND_LOG=/dev/null \
 	install "$dir" "${FRESH[@]}" --version 9.8.7
 [[ $status -eq 0 ]] && pass "download drop: installed after another try" || { fail "download drop: exit $status"; printf '%s\n' "$out" >&2; }
-[[ $(grep -cE '^curl .*/releases/download/' <<<"$calls") -eq 4 ]] &&
+[[ $(grep -E '^curl .*/releases/download/' <<<"$calls" | grep -vc -- ' -I ') -eq 4 ]] &&
 	pass "download drop: only the cut download repeated" || fail "download drop: unexpected downloads"
 
 dir=$(new_installed download-missing)
@@ -1135,6 +1171,216 @@ for state in exited restarting; do
 	expect_contains "caddy $state: its log is shown" "$out" "stub: caddy logs"
 	expect_absent "caddy $state: the backend is not blamed" "$out" "the backend was not ready"
 done
+
+# --- 11. --check --------------------------------------------------------------------------
+
+dir=$(new_checkout check)
+STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}" --version 1.0.0
+[[ $status -eq 0 ]] && pass "check: installed" || fail "check: install exit $status"
+expect_contains "final message: the check, with its directory" "$out" "cd $dir && bash install.sh --check"
+expect_contains "final message: save .env" "$out" "Save $dir/.env in your password manager"
+[[ $(grep -cE '^  [0-9]\. ' <<<"$out") -eq 4 ]] && pass "final message: four next steps" || fail "final message: not four next steps"
+tree_state() { (cd "$1" && find . -exec ls -ld {} + && find . -type f -exec cksum {} +); }
+before=$(tree_state "$dir")
+export STUB_DOCKER_ROOT=$WORK
+# problem NAME NEEDLE NEXT: the last --check failed, named it and the next step.
+problem() {
+	[[ $status -eq 1 ]] && pass "check, $1: exit 1" || fail "check, $1: exit $status"
+	expect_contains "check, $1: named" "$out" "$2"
+	expect_contains "check, $1: next step" "$out" "next: "
+	expect_contains "check, $1: command" "$out" "$3"
+	expect_absent "check, $1: does not claim to work" "$out" "Payverge works."
+}
+install "$dir" --check
+[[ $status -eq 0 ]] && pass "check: healthy exits 0" || { fail "check: healthy exits $status"; printf '%s\n' "$out" >&2; }
+expect_contains "check: says it works" "$out" "Payverge works."
+for item in "Docker: running" "version 1.0.0" "Containers: all 5" "Backups: " "Backend: ready" "Web address: https://pos.example.invalid" "DNS: " "Disk: "; do
+	expect_contains "check: reports '$item'" "$out" "$item"
+done
+expect_absent "check: starts nothing" "$calls" "compose up"
+expect_absent "check: pulls nothing" "$calls" "compose pull"
+expect_absent "check: takes no backup" "$calls" "backup once"
+expect_absent "check: asks GitHub nothing" "$calls" "releases"
+STUB_ROWS='postgres|running|healthy|0 backend|restarting||1 frontend|running|healthy|0 caddy|running|healthy|0 backup|running|unhealthy|0' \
+	STUB_READY_STATUS=1 install "$dir" --check
+problem "backend down" "Container backend: restarting" "cd $dir && docker compose logs --tail 40 backend"
+expect_contains "check, backend down: not ready" "$out" "Backend: not ready"
+expect_contains "check, backup failed: named" "$out" "Backups: the last one failed or is too old"
+STUB_ROWS='postgres|running|healthy|0 backend|running|healthy|0' STUB_CADDY_STATE=exited install "$dir" --check
+problem "containers missing" "Container caddy: does not exist" "docker compose up -d"
+expect_contains "check, caddy missing: the backend is not blamed" "$out" "Backend: not checked"
+expect_absent "check, caddy missing: no wrong next step" "$out" "Backend: not ready"
+STUB_ROWS=' ' install "$dir" --check
+problem "stopped" "Payverge is not running" "docker compose up -d"
+STUB_CURL_FAIL='https://pos.example.invalid*' install "$dir" --check
+problem "HTTPS down" "https://pos.example.invalid does not answer" "docker compose logs --tail 40 caddy"
+STUB_CONFIG_ERROR='required variable DB_PASSWORD is missing a value' install "$dir" --check
+problem "compose refuses" "DB_PASSWORD is missing a value" "bash install.sh --check"
+STUB_DAEMON_STATUS=1 install "$dir" --check
+problem "no daemon" "cannot talk to the Docker daemon" "once Docker works"
+STUB_FREE_KB=500000 install "$dir" --check
+problem "disk full" "less than 1 GB is free" "docker image prune"
+STUB_SERVICES='postgres backend frontend caddy minio minio-init' \
+	STUB_ROWS='postgres|running|healthy|0 backend|running|healthy|0 frontend|running|healthy|0 caddy|running|healthy|0 minio|running|healthy|0 minio-init|exited||0' \
+	install "$dir" --check
+[[ $status -eq 0 ]] && pass "check: a finished minio-init is fine" || { fail "check: minio-init exit $status"; printf '%s\n' "$out" >&2; }
+expect_contains "check: backups off is a warning" "$out" "Backups: off"
+[[ $before == "$(tree_state "$dir")" ]] && pass "check: no file changed" || fail "check: files changed"
+cp -p "$dir/.env" "$WORK/check.env"
+printf 'TRUSTED_PROXY_CIDRS=0.0.0.0/0\n' >>"$dir/.env"
+install "$dir" --check
+problem "bad setting" "TRUSTED_PROXY_CIDRS" "docker compose up -d"
+expect_absent "check, bad setting: no error prefix left" "$out" "error:"
+cp -p "$WORK/check.env" "$dir/.env"
+dir=$(new_checkout check-none)
+install "$dir" --check
+problem "nothing installed" "not installed here" "--dir DIR"
+[[ ! -e $dir/.env && ! -e $dir/backups ]] && pass "check, nothing installed: nothing written" || fail "check, nothing installed: files written"
+unset STUB_DOCKER_ROOT
+
+# --- 11b. sh instead of bash -----------------------------------------------------------------
+
+if command -v dash >/dev/null 2>&1; then
+	status=0
+	out=$(dash "$REPO/deploy/install.sh" --check 2>&1 </dev/null) || status=$?
+	[[ $status -ne 0 ]] && pass "sh is dash: non-zero exit" || fail "sh is dash: exit 0"
+	expect_contains "sh is dash: says to use bash" "$out" "Run: bash install.sh"
+fi
+
+# --- 12. a version that does not exist ------------------------------------------------------
+
+dir=$(new_installed no-such-version)
+STUB_CURL_DIR=$release_files STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}" --version 9.8.7
+cp "$dir/.env" "$WORK/no-such-version.env"
+STUB_DB_VOLUME=1 STUB_HTTP_CODE=404 install "$dir" --yes --version 9.9.0
+[[ $status -ne 0 ]] && pass "unknown version: non-zero exit" || fail "unknown version: exit 0"
+expect_contains "unknown version: said so" "$out" "version 9.9.0 was not found"
+expect_absent "unknown version: no backup" "$calls" "backup once"
+expect_absent "unknown version: no rollback text" "$out" "to roll back"
+cmp -s "$dir/.env" "$WORK/no-such-version.env" && pass "unknown version: .env unchanged" || fail "unknown version: .env changed"
+# Any other answer (a mirror, a proxy) does not decide: the download does.
+STUB_DB_VOLUME=1 STUB_HTTP_CODE=403 STUB_CURL_DIR=$release_files install "$dir" --yes --version 9.8.7
+[[ $status -eq 0 ]] && pass "other answer: goes on" || fail "other answer: exit $status"
+
+# --- 13. the server itself --------------------------------------------------------------------
+
+dir=$(new_checkout host-cpu)
+STUB_ARCH=riscv64 install "$dir" "${FRESH[@]}"
+[[ $status -ne 0 && ! -f $dir/.env ]] && pass "CPU type: stopped before .env" || fail "CPU type: exit $status"
+expect_contains "CPU type: named" "$out" "riscv64"
+STUB_ARCH=riscv64 STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}" --build
+[[ $status -eq 0 ]] && pass "CPU type, --build: goes on" || fail "CPU type, --build: exit $status"
+dir=$(new_checkout host-small)
+STUB_MEM=1000000000 STUB_DOCKER_ROOT=$WORK STUB_FREE_KB=10485760 STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}"
+[[ $status -eq 0 ]] && pass "small server: goes on" || fail "small server: exit $status"
+expect_contains "small server: memory warning" "$out" "needs 4 GB"
+expect_contains "small server: disk warning" "$out" "only 10 GB of disk is free"
+STUB_DOCKER_ROOT=$WORK STUB_FREE_KB=2097152 STUB_BACKEND_LOG=/dev/null install "$dir" --yes
+[[ $status -eq 0 ]] && pass "disk nearly full, installed: goes on" || fail "disk nearly full, installed: exit $status"
+dir=$(new_checkout host-full)
+STUB_DOCKER_ROOT=$WORK STUB_FREE_KB=2097152 install "$dir" "${FRESH[@]}"
+[[ $status -ne 0 && ! -f $dir/.env ]] && pass "disk nearly full: stopped before .env" || fail "disk nearly full: exit $status"
+expect_contains "disk nearly full: said so" "$out" "only 2 GB of disk is free"
+dir=$(new_checkout host-unknown)
+STUB_ARCH='' STUB_MEM='' STUB_DOCKER_ROOT='' STUB_BACKEND_LOG=/dev/null install "$dir" "${FRESH[@]}"
+[[ $status -eq 0 ]] && pass "unknown server: goes on" || fail "unknown server: exit $status"
+expect_absent "unknown server: no guess" "$out" "of memory"
+
+# --- 14. no Docker --------------------------------------------------------------------------------
+
+# A PATH with only the few tools install.sh needs to get that far.
+bare=$WORK/bare
+mkdir -p "$bare"
+for tool in bash env tr dirname cat; do ln -s "$(command -v "$tool")" "$bare/$tool"; done
+for os in 'ID=debian' 'ID="fedora"' 'ID=arch'; do
+	printf 'NAME=x\n%s\n' "$os" >"$WORK/os-release"
+	status=0
+	out=$(PATH=$bare PAYVERGE_OS_RELEASE=$WORK/os-release bash "$dir/install.sh" "${FRESH[@]}" 2>&1 </dev/null) || status=$?
+	[[ $status -ne 0 ]] && pass "no Docker, $os: non-zero exit" || fail "no Docker, $os: exit 0"
+	page=$(tr -d '"' <<<"${os#ID=}")/
+	[[ $page != arch/ ]] || page=$'\n'
+	expect_contains "no Docker, $os: the right page" "$out" "https://docs.docker.com/engine/install/$page"
+	expect_contains "no Docker, $os: what to do next" "$out" "run this same command again"
+done
+
+# --- 15. domains and prompts ------------------------------------------------------------------------
+
+dir=$(new_checkout bad-domain)
+for bad in 999.1.1.1 1.2.3 'my restaurant.com'; do
+	install "$dir" --yes --dry-run --domain "$bad" --admin-email owner@example.com
+	[[ $status -ne 0 ]] && pass "domain '$bad': refused" || fail "domain '$bad': accepted"
+done
+for good in 192.0.2.10 https://POS.example.com/x; do
+	install "$dir" --yes --dry-run --domain "$good" --admin-email owner@example.com
+	[[ $status -eq 0 ]] && pass "domain '$good': accepted" || fail "domain '$good': exit $status"
+	expect_absent "domain '$good': no warning about dots" "$out" "has no dot"
+done
+install "$dir" --yes --dry-run --domain restaurant --admin-email owner@example.com
+[[ $status -eq 0 ]] && pass "domain without a dot: accepted" || fail "domain without a dot: exit $status"
+expect_contains "domain without a dot: warned" "$out" "has no dot"
+
+# typed DIR ANSWERS [ARGS...]: run install.sh on a terminal of its own and type
+# one line of ANSWERS at each prompt (a prompt ends in ": ").
+typed() {
+	local dir=$1 answers=$2
+	shift 2
+	: >"$WORK/calls"
+	status=0
+	out=$(PATH="$STUBS:$PATH" STUB_LOG="$WORK/calls" PAYVERGE_READY_TIMEOUT=30 python3 - "$answers" bash "$dir/install.sh" "$@" <<'EOF'
+import os, pty, select, sys
+answers = sys.argv[1].split("\n")
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(sys.argv[2], sys.argv[2:])
+seen, new = b"", b""
+while True:
+    if not select.select([fd], [], [], 60)[0]:
+        sys.stdout.write(seen.decode(errors="replace") + "\n[test: no output for 60 s]\n")
+        os.kill(pid, 9)
+        break
+    try:
+        data = os.read(fd, 4096)
+    except OSError:
+        data = b""
+    if not data:
+        break
+    seen += data
+    new += data
+    if answers and new.rstrip(b"\r\n").endswith((b"trial: ", b"sign-in): ", b"[y]: ")):
+        os.write(fd, answers.pop(0).encode() + b"\n")
+        new = b""
+sys.stdout.write(seen.decode(errors="replace").replace("\r\n", "\n"))
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) % 256)
+EOF
+	) || status=$?
+	calls=$(cat "$WORK/calls")
+}
+if command -v python3 >/dev/null 2>&1; then
+	dir=$(new_checkout typed)
+	STUB_BACKEND_LOG=/dev/null typed "$dir" $'my restaurant.com\n  https://POS.example.invalid/ \nowner@example\nowner@example.com\ny'
+	[[ $status -eq 0 ]] && pass "typos: installed in the end" || { fail "typos: exit $status"; printf '%s\n' "$out" >&2; }
+	expect_contains "typos: domain explained with an example" "$out" "for example pos.example.com"
+	expect_contains "typos: email explained with an example" "$out" "for example you@example.com"
+	[[ $(env_value DOMAIN "$dir/.env") == pos.example.invalid && $(env_value ADMIN_EMAIL "$dir/.env") == owner@example.com ]] && pass "typos: the right values saved" || fail "typos: wrong values in .env"
+	[[ $(grep -c 'Is this right' <<<"$out") -eq 1 ]] && pass "typos: confirmed once" || fail "typos: not confirmed once"
+	expect_absent "prompts: demo data is not asked" "$out" "demo restaurants to explore"
+	[[ -z $(env_value DEMO_DATA "$dir/.env") ]] && pass "prompts: no demo data by default" || fail "prompts: demo data on"
+
+	dir=$(new_checkout typed-again)
+	STUB_BACKEND_LOG=/dev/null typed "$dir" $'wrong.example.invalid\nowner@example.com\nn\nright.example.invalid\nowner@example.com\n'
+	[[ $status -eq 0 && $(env_value DOMAIN "$dir/.env") == right.example.invalid ]] && pass "answer n: asked again" || { fail "answer n: exit $status"; printf '%s\n' "$out" >&2; }
+
+	dir=$(new_checkout typed-never)
+	typed "$dir" $'a b\na b\na b'
+	[[ $status -ne 0 && ! -f $dir/.env ]] && pass "three typos: stopped, nothing written" || fail "three typos: exit $status"
+
+	dir=$(new_checkout typed-flags)
+	STUB_BACKEND_LOG=/dev/null typed "$dir" '' --domain pos.example.invalid --admin-email owner@example.com
+	[[ $status -eq 0 ]] && pass "both flags on a terminal: no question" || fail "both flags on a terminal: exit $status"
+	expect_absent "both flags on a terminal: not confirmed" "$out" "Is this right"
+else
+	[[ -z ${CI:-} ]] && pass "prompts: skipped, no python3" || fail "prompts: python3 is missing in CI"
+fi
 
 if ((failures > 0)); then
 	printf '\ndeploy-install: %d check(s) failed\n' "$failures" >&2

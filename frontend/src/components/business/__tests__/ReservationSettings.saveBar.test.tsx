@@ -130,8 +130,47 @@ it("keeps an edit made while the save runs, and leaves it unsaved", async () => 
   );
   const sent = (reservationAPI.updateSettings as jest.Mock).mock.lastCall[1];
   fireEvent.change(name, { target: { value: "Resy two" } });
-  await act(async () => finish(sent));
+  await act(async () => finish({ ...baseSettings, ...sent }));
 
   expect(screen.getByLabelText(/partnerLinks\.nameLabel/)).toHaveValue("Resy two");
   expect(mockSetDirty).toHaveBeenLastCalledWith("reservation-settings", true);
+});
+
+it("sends only the edited setting, so a stale window cannot switch reservations on", async () => {
+  const update = reservationAPI.updateSettings as jest.Mock;
+  update.mockReset();
+  // Switched off, and the party size changed, in another window meanwhile.
+  const elsewhere = { ...baseSettings, enabled: false, max_party_size: 6 };
+  render(<ReservationSettings businessId={1} />);
+  const deadline = await screen.findByLabelText(/cancellationDeadline/);
+  const save = () =>
+    fireEvent.click(
+      screen.getByRole("button", { name: /businessSettings\.saveBar\.save/ }),
+    );
+
+  // A failed save may have been stored, so its field goes along the next time
+  // even though it was put back.
+  jest.spyOn(console, "error").mockImplementationOnce(() => {});
+  update.mockRejectedValueOnce(new Error("timeout"));
+  fireEvent.change(deadline, { target: { value: "0" } });
+  save();
+  await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+  expect(update).toHaveBeenLastCalledWith(1, { cancellation_deadline: 0 });
+  await waitFor(() => expect(mockSetDirty).toHaveBeenLastCalledWith("reservation-settings", true));
+
+  fireEvent.change(deadline, { target: { value: "24" } });
+  fireEvent.click(screen.getByRole("switch", { name: /allowWaitlist/ }));
+  update.mockResolvedValueOnce({ ...elsewhere, allow_waitlist: false });
+  await act(async () => save());
+  expect(update).toHaveBeenLastCalledWith(1, {
+    cancellation_deadline: 24,
+    allow_waitlist: false,
+  });
+  expect(screen.getByLabelText(/maxPartySize/)).toHaveValue(6);
+
+  // The next save starts from what the server stored.
+  fireEvent.change(deadline, { target: { value: "12" } });
+  update.mockResolvedValueOnce({ ...elsewhere, cancellation_deadline: 12 });
+  await act(async () => save());
+  expect(update).toHaveBeenLastCalledWith(1, { cancellation_deadline: 12 });
 });

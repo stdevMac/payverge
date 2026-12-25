@@ -17,6 +17,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/config"
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/emails"
+	"github.com/stdevmac/payverge/backend/internal/locales"
 	"github.com/stdevmac/payverge/backend/internal/server"
 )
 
@@ -247,9 +248,13 @@ func (h *AdminUserHandler) AdminResetPassword(c *gin.Context) {
 
 	// Send reset email — admin-initiated variant
 	resetLink := adminGetFrontendBaseURL() + "/reset-password?token=" + url.QueryEscape(token)
-	htmlBody, textBody := adminResetPasswordEmailBodies(resetLink)
+	// The page opens in the language of the email.
+	if language := strings.TrimSpace(user.LanguageSelected); locales.IsOperatorLocale(language) {
+		resetLink += "&lang=" + url.QueryEscape(language)
+	}
+	subject, htmlBody, textBody := adminResetPasswordEmail(resetLink, user.LanguageSelected)
 
-	if err := mailer.SendCustomPasswordResetEmail([]string{user.Email}, "Reset Your Password", htmlBody, textBody); err != nil {
+	if err := mailer.SendCustomPasswordResetEmail([]string{user.Email}, subject, htmlBody, textBody); err != nil {
 		log.Printf("[Admin ResetPassword] Failed to send reset email for user %d: %v", userID, err)
 		if errors.Is(err, emails.ErrRecipientSuppressed) {
 			server.RespondWithError(c, http.StatusConflict, "EMAIL_SUPPRESSED", "This address is on the email suppression list after a bounce or complaint, so no reset link was sent. Try again in a day")
@@ -391,26 +396,51 @@ func adminFirstNonEmpty(values ...string) string {
 	return ""
 }
 
-// adminResetPasswordEmailBodies renders the admin-initiated reset email with
-// the instance identity (PRODUCT_NAME, SUPPORT_EMAIL) instead of upstream
-// contacts. Without SUPPORT_EMAIL the recipient is pointed at their admin.
-func adminResetPasswordEmailBodies(resetLink string) (htmlBody, textBody string) {
-	product := config.ProductName()
+// adminResetPasswordEmail renders the admin-initiated reset email in the
+// account's language, with the instance identity (PRODUCT_NAME, SUPPORT_EMAIL)
+// instead of upstream contacts. Without SUPPORT_EMAIL the recipient is pointed
+// at their admin.
+func adminResetPasswordEmail(resetLink, language string) (subject, htmlBody, textBody string) {
+	subject = "Reset Your Password"
+	title := "Password Reset Request"
+	intro := "A %s administrator has initiated a password reset for your account."
+	linkIntro := "Click the link below to reset your password. This link expires in 1 hour."
+	linkIntroText := "Visit the following link to reset your password (expires in 1 hour):"
+	linkLabel := "Reset Your Password"
+	unexpected := "If you did not expect this, please contact %s."
 	contactHTML := "your administrator"
+	if family := locales.EmailFamily(language); family == "es" || family == "es_ar" {
+		subject = "Restablecer la contraseña"
+		title = "Restablecer la contraseña"
+		intro = "Un administrador de %s pidió restablecer la contraseña de tu cuenta."
+		linkIntro = "Usa este enlace para elegir una contraseña nueva. Vence en 1 hora."
+		linkIntroText = "Abre este enlace para elegir una contraseña nueva (vence en 1 hora):"
+		if language == "es-AR" {
+			linkIntro = "Usá este enlace para elegir una contraseña nueva. Vence en 1 hora."
+			linkIntroText = "Abrí este enlace para elegir una contraseña nueva (vence en 1 hora):"
+		}
+		linkLabel = "Restablecer la contraseña"
+		unexpected = "Si no lo esperabas, escribe a %s."
+		if language == "es-AR" {
+			unexpected = "Si no lo esperabas, escribí a %s."
+		}
+		contactHTML = "tu administrador"
+	}
+	product := config.ProductName()
 	contactText := contactHTML
 	if support := config.SupportEmail(); support != "" {
 		contactHTML = `<a href="mailto:` + html.EscapeString(support) + `">` + html.EscapeString(support) + `</a>`
 		contactText = support
 	}
-	htmlBody = "<h2>Password Reset Request</h2>" +
-		"<p>A " + html.EscapeString(product) + " administrator has initiated a password reset for your account.</p>" +
-		"<p>Click the link below to reset your password. This link expires in 1 hour.</p>" +
-		"<p><a href=\"" + html.EscapeString(resetLink) + "\">Reset Your Password</a></p>" +
-		"<p>If you did not expect this, please contact " + contactHTML + ".</p>"
-	textBody = "Password Reset Request\n\nA " + product + " administrator has initiated a password reset for your account.\n\n" +
-		"Visit the following link to reset your password (expires in 1 hour):\n" + resetLink + "\n\n" +
-		"If you did not expect this, please contact " + contactText + "."
-	return htmlBody, textBody
+	htmlBody = "<h2>" + title + "</h2>" +
+		"<p>" + fmt.Sprintf(intro, html.EscapeString(product)) + "</p>" +
+		"<p>" + linkIntro + "</p>" +
+		"<p><a href=\"" + html.EscapeString(resetLink) + "\">" + linkLabel + "</a></p>" +
+		"<p>" + fmt.Sprintf(unexpected, contactHTML) + "</p>"
+	textBody = title + "\n\n" + fmt.Sprintf(intro, product) + "\n\n" +
+		linkIntroText + "\n" + resetLink + "\n\n" +
+		fmt.Sprintf(unexpected, contactText)
+	return subject, htmlBody, textBody
 }
 
 // adminGetFrontendBaseURL returns the frontend base URL from environment.

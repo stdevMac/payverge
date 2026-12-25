@@ -47,6 +47,18 @@ describe("DashboardShellSkeleton L1-20", () => {
     expect(status.closest('[aria-hidden="true"]')).toBeNull();
   });
 
+  // Phones have no header above the venue dashboard, so the skeleton must not
+  // leave room for one or the page jumps when it loads.
+  it("keeps room for the site header on desktop only", () => {
+    const { container } = render(<DashboardShellSkeleton />);
+    expect(screen.getByTestId("skeleton-header-space")).toHaveClass(
+      "hidden",
+      "h-16",
+      "lg:block",
+    );
+    expect(container.querySelector(".h-14")).toBeNull();
+  });
+
   it("hides the purely decorative chrome from assistive tech", () => {
     const { container } = render(<DashboardShellSkeleton />);
     const root = visualRoot(container);

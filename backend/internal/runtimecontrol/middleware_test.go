@@ -97,6 +97,7 @@ func TestMiddlewarePausedWritesStillAllowSessions(t *testing.T) {
 		"/api/v1/auth/register", "/api/v1/auth/demo/login", "/api/v1/auth/wallet/link",
 		"/api/v1/auth/password/reset", "/api/v1/auth/password/reset-request",
 		"/api/v1/auth/email/verify", "/api/v1/auth/email/resend-verification",
+		"/api/v1/auth/email/correct",
 		"/api/v1/auth/login/extra", "/api/v1/auth/refresh-all", "/api/v1/auth/refresh/",
 		"/api/v1/inside/auth/login", "/api/v1/staff/accept-invitation",
 		"/api/v1/crm/register", "/api/v1/crm/login",

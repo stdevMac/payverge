@@ -181,3 +181,17 @@ describe("GuestBill bundle nesting (#75)", () => {
     expect(screen.queryByText("Date Night for Two")).not.toBeInTheDocument();
   });
 });
+
+it("shows the options chosen for a dish of a bundle", () => {
+  const withOptions = JSON.parse(JSON.stringify(bill));
+  withOptions.items[1].options = [{ id: "rare", name: "Rare", price_change: 0 }];
+  render(
+    <GuestBill
+      bill={withOptions}
+      business={business}
+      tableCode="demo-75"
+      onPaymentComplete={jest.fn()}
+    />,
+  );
+  expect(screen.getByText(/Rare/)).toBeInTheDocument();
+});

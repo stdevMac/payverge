@@ -14,6 +14,7 @@ import {
   resolveQrStyle,
   type SavedQrStyle,
 } from "../qrRender";
+import { readableSiteAddress } from "./guestAddress";
 import { buildQrSheetHtml, type QrSheetCard } from "./qrSheetHtml";
 
 interface QrSheetTable extends SavedQrStyle {
@@ -28,6 +29,8 @@ interface UseQrSheetPrintArgs {
   defaults?: SavedQrStyle;
   strings: { scanCaption: string; documentTitle: string; poweredBy: string };
   onError?: (err: unknown) => void;
+  /** The sheet reached the print dialog. */
+  onPrinted?: () => void;
 }
 
 export function useQrSheetPrint({
@@ -36,6 +39,7 @@ export function useQrSheetPrint({
   defaults,
   strings,
   onError,
+  onPrinted,
 }: UseQrSheetPrintArgs) {
   const { print } = useIframePrint();
   const [printing, setPrinting] = useState(false);
@@ -46,14 +50,18 @@ export function useQrSheetPrint({
   );
   const activeTableCount = activeTables.length;
 
-  const printAll = useCallback(async () => {
-    if (printing || activeTables.length === 0) return;
+  /** Every active table, or only the one with `tableCode`. */
+  const printAll = useCallback(async (tableCode?: string) => {
+    const chosen = tableCode
+      ? activeTables.filter((t) => t.table_code === tableCode)
+      : activeTables;
+    if (printing || chosen.length === 0) return;
     setPrinting(true);
     try {
       // Most tables share the venue's logo: load each one once.
       const logos = new Map<string, ReturnType<typeof loadQrLogo>>();
       const cards: QrSheetCard[] = await Promise.all(
-        activeTables.map(async (t) => {
+        chosen.map(async (t) => {
           const style = resolveQrStyle(t, defaults);
           if (!logos.has(style.logoUrl)) {
             logos.set(style.logoUrl, loadQrLogo(style.logoUrl));
@@ -71,7 +79,13 @@ export function useQrSheetPrint({
           };
         }),
       );
-      await print(buildQrSheetHtml(businessName, cards, strings));
+      await print(
+        buildQrSheetHtml(businessName, cards, {
+          ...strings,
+          siteAddress: readableSiteAddress(),
+        }),
+      );
+      onPrinted?.();
     } catch (err) {
       onError?.(err);
     } finally {
@@ -85,6 +99,7 @@ export function useQrSheetPrint({
     strings,
     print,
     onError,
+    onPrinted,
   ]);
 
   return { printAll, printing, activeTableCount };

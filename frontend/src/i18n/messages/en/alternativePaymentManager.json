@@ -78,7 +78,7 @@
     "crypto": "Crypto (USDC)",
     "cash": "Cash",
     "card": "Credit/Debit Card",
-    "mercadopago": "Mercado Pago",
+    "mercadopago": "Card or Mercado Pago",
     "venmo": "Venmo/PayPal",
     "other": "Other",
     "unknown": "Unknown",

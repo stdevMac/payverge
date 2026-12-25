@@ -230,7 +230,8 @@ func (s *DeliveryService) AcceptDeliveryByOrder(businessID, orderID uint, actor 
 
 // RejectDeliveryByOrder is the Bills-queue Reject: all three legs go
 // terminal, the driver (if any) is released, the unpaid bill is closed.
-func (s *DeliveryService) RejectDeliveryByOrder(businessID, orderID uint, actor, reason string) error {
+// limits is what the person behind the request may take off the bill.
+func (s *DeliveryService) RejectDeliveryByOrder(businessID, orderID uint, actor, reason string, limits ...database.BillReductionLimit) error {
 	// Narrow lookup — we only need the delivery ID to pass to cancelDeliveryLinked.
 	var deliveryID uint
 	err := s.db.Model(&database.DeliveryOrder{}).
@@ -242,7 +243,7 @@ func (s *DeliveryService) RejectDeliveryByOrder(businessID, orderID uint, actor,
 	if deliveryID == 0 {
 		return ErrDeliveryOrderNotFound
 	}
-	return s.cancelDeliveryLinked(deliveryID, reason, actor, "rejected", database.DeliveryStatusCancelled)
+	return s.cancelDeliveryLinked(deliveryID, reason, actor, "rejected", database.DeliveryStatusCancelled, limits...)
 }
 
 // errExpiredButPaid is returned by cancelDeliveryLinked (kind=="expired") when
@@ -269,7 +270,7 @@ var errExpiryAwaitsTransfer = errors.New("delivery expiry: a USDC transfer may b
 // For kind=="expired" only: if the bill is found paid inside the tx (payment
 // committed between the sweep's pre-check and this cancel tx), the cancel is
 // aborted and errExpiredButPaid is returned so the caller can reconcile.
-func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, kind string, terminalStatus database.DeliveryStatus) error {
+func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, kind string, terminalStatus database.DeliveryStatus, limits ...database.BillReductionLimit) error {
 	var delivery database.DeliveryOrder
 	var alreadyTerminal bool
 	var bill database.Bill
@@ -309,6 +310,34 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 		if delivery.BillID != pre.BillID {
 			// A table merge moved the delivery while this waited for the bill.
 			return fmt.Errorf("delivery moved to another check, try again: %w", ErrDeliveryInvalidState)
+		}
+
+		limited := len(limits) > 0 && limits[0] != database.ReductionUnlimited
+		// The cancellation writes off the whole unpaid bill, but the check below
+		// looks at the delivery's own order only. Without an order, or with others
+		// on the bill, that would write off dishes nobody checked.
+		if limited && haveBill && !bill.AtTableOrCounter() && bill.TotalAmount > bill.PaidAmount {
+			var others int64
+			if delivery.OrderID != nil {
+				if err := tx.Model(&database.Order{}).
+					Where("bill_id = ? AND id <> ? AND status <> ?", bill.ID, *delivery.OrderID, database.OrderStatusOrderCancelled).
+					Count(&others).Error; err != nil {
+					return fmt.Errorf("count other orders of delivery bill: %w", err)
+				}
+			}
+			if delivery.OrderID == nil || others > 0 {
+				return database.ErrReductionNeedsManager
+			}
+		}
+		if limited && delivery.OrderID != nil {
+			var order database.Order
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+				Select("id", "bill_id", "status").First(&order, *delivery.OrderID).Error; err != nil {
+				return fmt.Errorf("lock order of delivery: %w", err)
+			}
+			if err := limits[0].CheckOrderCancelTx(tx, &order); err != nil {
+				return err
+			}
 		}
 
 		// Expiry-specific guard: re-verify under the bill lock that the bill is

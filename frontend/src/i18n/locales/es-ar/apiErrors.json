@@ -84,5 +84,7 @@
   "cash_session_required": "Abrí la caja registradora antes de cobrar en efectivo e intentá de nuevo.",
   "payment_request_expired": "Esta solicitud de pago venció y no se puede confirmar.",
   "image_dimensions_too_large": "Esta imagen tiene demasiados píxeles. Usá una de hasta {max_side} píxeles por lado y {max_megapixels} megapíxeles.",
-  "STAFF_ROLE_EXCEEDS_ACCESS": "Este rol incluye permisos que vos no tenés. Pedile al propietario que lo haga."
+  "STAFF_ROLE_EXCEEDS_ACCESS": "Este rol incluye permisos que vos no tenés. Pedile al propietario que lo haga.",
+  "manager_required": "Pedile a un gerente que lo quite",
+  "order_bill_not_open": "La cuenta ya está pagada o cerrada. Cancelá este pedido y cargalo en una cuenta nueva."
 }

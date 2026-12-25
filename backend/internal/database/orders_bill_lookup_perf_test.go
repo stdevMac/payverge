@@ -149,6 +149,7 @@ func TestGetOrdersByBillIDProjectsGuestColumnsAndCapsRows(t *testing.T) {
 		}
 	}
 	require.NotEmpty(t, ordersStmt)
+	assert.Contains(t, ordersStmt, "case when cancelled_by = 'guest' then cancelled_by else '' end", "a staff actor must be blanked by the database")
 	assert.Contains(t, ordersStmt, fmt.Sprintf("limit %d", GuestOrdersByBillLimit), "guest poll must cap rows")
 }
 

@@ -1,8 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useId, useMemo, useRef } from "react";
-import { Textarea, Switch, Divider, Button, SelectItem } from "@nextui-org/react";
-import { LabelledSelect } from "@/components/ui/LabelledSelect";
+import { Textarea, Switch, Divider, Button } from "@nextui-org/react";
 import { NamedSwitch } from "@/components/ui/NamedSwitch";
 import {
     Globe,
@@ -34,6 +33,7 @@ import {
     getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
+import { changedFields } from "@/hooks/useDirtyForm";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import BannerImageUploader from "./BannerImageUploader";
 import SimpleImageUpload from "./SimpleImageUpload";
@@ -42,7 +42,7 @@ import GalleryImageUploader from "./GalleryImageUploader";
 import OperatingHoursEditor, { hasRepeatedExceptionDates } from "./OperatingHoursEditor";
 import SpecialFeaturesEditor from "./SpecialFeaturesEditor";
 import GoogleBusinessSearch from "./GoogleBusinessSearch";
-import { timezoneOptionsFor } from "@/utils/timezones";
+import { TimezoneField } from "./TimezoneField";
 import { parseSocialMedia, parseBannerImages, parseDesignSettings } from "@/utils/businessDataParsers";
 import DashboardLockedTabView from "./DashboardLockedTabView";
 import { BusinessPageToggle } from "./BusinessPageToggle";
@@ -67,6 +67,8 @@ import { clearableBusinessField } from "@/utils/clearableBusinessField";
 
 interface BusinessPageEditorProps {
     businessId: number;
+    /** The venue changed, so the rest of the dashboard is out of date. */
+    onSaved?: () => void;
 }
 
 // Local interfaces matching BusinessSettings.tsx
@@ -149,6 +151,39 @@ function profilePayload(profile: BusinessProfile, settings: BusinessPageSettings
     } satisfies UpdateBusinessRequest;
 }
 
+/** Closed dates as they are sent. */
+function exceptionsPayload(rows: BusinessOperatingException[]) {
+    return rows.map((row) => ({
+        exception_date: row.exception_date,
+        open_time: row.open_time ?? null,
+        close_time: row.close_time ?? null,
+        kitchen_close_time: row.kitchen_close_time ?? null,
+        is_closed: row.is_closed !== false,
+        label: row.label || "",
+    }));
+}
+
+/**
+ * Weekly hours to compare. The editor rebuilds the rows without their ids, and
+ * with default times on a closed day, so only what a person can set counts.
+ */
+function weeklyHoursKey(hours: BusinessOperatingHours[]): string {
+    return JSON.stringify(
+        [...hours]
+            .sort((a, b) => a.day_of_week - b.day_of_week)
+            .map((row) =>
+                row.is_closed
+                    ? [row.day_of_week]
+                    : [
+                          row.day_of_week,
+                          row.open_time,
+                          row.close_time,
+                          row.kitchen_close_time || "",
+                      ],
+            ),
+    );
+}
+
 /** es-AR public /b/ copy often lives under `es`; try the regional locale first. */
 export function publicCopyOverlayLocales(locale: string): string[] {
     const current = locale.trim();
@@ -185,7 +220,7 @@ export async function loadPublicBusinessCopyOverlay(
     return best;
 }
 
-export default function BusinessPageEditor({ businessId }: BusinessPageEditorProps) {
+export default function BusinessPageEditor({ businessId, onSaved }: BusinessPageEditorProps) {
     const { locale: currentLocale } = useSimpleLocale();
     const { showSuccess, showError } = useToast();
     const settingsA11yId = useId();
@@ -259,6 +294,15 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
     const [operatingExceptions, setOperatingExceptions] = useState<
         BusinessOperatingException[]
     >([]);
+    /**
+     * Hours and closed dates as last loaded or saved. Each is stored as one
+     * list, so sending an untouched one would undo another window's change.
+     * Null after a failed save: it may have been stored, so send it again.
+     */
+    const savedHoursRef = useRef<{ weekly: string | null; exceptions: string | null }>({
+        weekly: null,
+        exceptions: null,
+    });
     const [specialFeatures, setSpecialFeatures] = useState<BusinessSpecialFeature[]>([]);
     /**
      * Read-only storefront defaults (#591). Not editable on this screen and
@@ -406,7 +450,12 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
 
             setGalleryImages(images);
             setOperatingHours(hours);
+            isFirstHoursRef.current = hours.length === 0;
             setOperatingExceptions(exceptionRows);
+            savedHoursRef.current = {
+                weekly: weeklyHoursKey(hours),
+                exceptions: JSON.stringify(exceptionsPayload(exceptionRows)),
+            };
             setSpecialFeatures(features);
 
             const pluginRows = pluginsRes?.plugins ?? [];
@@ -543,10 +592,20 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
         markDirty("gallery");
     }, [markDirty]);
 
+    // Hours typed in for the first time are meant for guests, so the "Show on
+    // page" switch goes on with them, unless the owner has used the switch.
+    const isFirstHoursRef = useRef(false);
+    const changeShowHours = useCallback((show: boolean) => {
+        isFirstHoursRef.current = false;
+        setSettings((prev) => ({ ...prev, show_operating_hours: show }));
+        markDirty("profile");
+    }, [markDirty]);
+
     const handleOperatingHoursChange = useCallback((hours: BusinessOperatingHours[]) => {
         setOperatingHours(hours);
         markDirty("hours");
-    }, [markDirty]);
+        if (isFirstHoursRef.current && hours.length > 0) changeShowHours(true);
+    }, [markDirty, changeShowHours]);
 
     const handleOperatingExceptionsChange = useCallback(
         (rows: BusinessOperatingException[]) => {
@@ -644,6 +703,13 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                             JSON.stringify(value) !== JSON.stringify(saved[field]),
                     ),
                 );
+                // All links are stored as one value, so the edited ones are put
+                // into what is stored now: another window may have changed the rest.
+                const savedLinks = parseSocialMedia(saved.social_media);
+                const changedLinks =
+                    "social_media" in changed
+                        ? changedFields(profile.social_media ?? {}, savedLinks)
+                        : null;
                 const updateData: UpdateBusinessRequest = {
                     ...clearableBusinessField("logo", profile.logo, savedLogoRef.current),
                     ...changed,
@@ -654,11 +720,27 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                     run: async () => {
                         if (Object.keys(updateData).length === 0) return;
                         try {
+                            if (changedLinks) {
+                                const stored = await businessApi.getBusiness(businessId);
+                                updateData.social_media = JSON.stringify({
+                                    ...parseSocialMedia(stored.social_media),
+                                    ...changedLinks,
+                                });
+                            }
                             await businessApi.updateBusiness(businessId, updateData);
                         } catch (error) {
                             // The request may have reached the server, so send
                             // these fields again next time, even if reverted.
                             for (const field of Object.keys(changed)) delete saved[field];
+                            if (changedLinks) {
+                                saved.social_media = JSON.stringify(
+                                    Object.fromEntries(
+                                        Object.entries(savedLinks).filter(
+                                            ([network]) => !(network in changedLinks),
+                                        ),
+                                    ),
+                                );
+                            }
                             throw error;
                         }
                         savedLogoRef.current = profile.logo ?? "";
@@ -679,21 +761,26 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                     key: "hours",
                     labelKey: "operatingHours",
                     run: async () => {
-                        await businessApi.updateBusinessOperatingHours(
-                            businessId,
-                            operatingHours,
-                        );
-                        await businessApi.updateBusinessOperatingExceptions(
-                            businessId,
-                            operatingExceptions.map((row) => ({
-                                exception_date: row.exception_date,
-                                open_time: row.open_time ?? null,
-                                close_time: row.close_time ?? null,
-                                kitchen_close_time: row.kitchen_close_time ?? null,
-                                is_closed: row.is_closed !== false,
-                                label: row.label || "",
-                            })),
-                        );
+                        const saved = savedHoursRef.current;
+                        const weekly = weeklyHoursKey(operatingHours);
+                        if (weekly !== saved.weekly) {
+                            saved.weekly = null;
+                            await businessApi.updateBusinessOperatingHours(
+                                businessId,
+                                operatingHours,
+                            );
+                            saved.weekly = weekly;
+                        }
+                        const closures = exceptionsPayload(operatingExceptions);
+                        const exceptions = JSON.stringify(closures);
+                        if (exceptions !== saved.exceptions) {
+                            saved.exceptions = null;
+                            await businessApi.updateBusinessOperatingExceptions(
+                                businessId,
+                                closures,
+                            );
+                            saved.exceptions = exceptions;
+                        }
                     },
                 });
             }
@@ -735,6 +822,7 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                 .filter((_, i) => results[i].status === "fulfilled")
                 .map((p) => p.key);
             if (succeededKeys.length > 0) {
+                onSaved?.();
                 setDirtySections((prev) => {
                     const next = { ...prev };
                     for (const k of succeededKeys) {
@@ -794,6 +882,7 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
             };
 
             await businessApi.updateBusiness(businessId, updateData);
+            onSaved?.();
             showSuccess(
                 tStringSettings("businessPage.toasts.publishSuccess.title") || "Success",
                 enabled
@@ -1097,12 +1186,10 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                                             <IconTile icon={AlertTriangle} />
                                             <div className="min-w-0 flex-1">
                                                 <h3 className={sectionTitleClass}>
-                                                    {tStringSettings("businessPage.dangerZone.title") ||
-                                                        "Unpublish this page"}
+                                                    {tStringSettings("businessPage.dangerZone.title")}
                                                 </h3>
                                                 <p className={sectionDescriptionClass}>
-                                                    {tStringSettings("businessPage.dangerZone.description") ||
-                                                        "Takes the public page offline. Table QR codes that open this page will stop working until you publish again."}
+                                                    {tStringSettings("businessPage.dangerZone.description")}
                                                 </p>
                                             </div>
                                         </div>
@@ -1281,29 +1368,16 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                                         <div className="space-y-2">
                                             {/* M13: empty selection keeps the field blank until the
                                                 operator explicitly picks a timezone. */}
-                                            <LabelledSelect
+                                            <TimezoneField
                                                 label={tStringSettings("businessPage.timezoneLabel") || "Business timezone"}
                                                 placeholder={tStringSettings("businessPage.timezonePlaceholder") || "Choose a timezone…"}
-                                                selectedKeys={profile.timezone ? [profile.timezone] : []}
-                                                onSelectionChange={(keys) => {
-                                                    const next = Array.from(keys)[0] as string | undefined;
-                                                    if (next == null) return;
-                                                    setProfile({ ...profile, timezone: next });
+                                                value={profile.timezone ?? ""}
+                                                loaded={loadedTimezone}
+                                                onChange={(timezone) => {
+                                                    setProfile({ ...profile, timezone });
                                                     markDirty("profile");
                                                 }}
-                                                variant="bordered"
-                                                labelPlacement="outside"
-                                                classNames={{ trigger: "bg-white" }}
-                                            >
-                                                {timezoneOptionsFor(loadedTimezone).map((tz) => {
-                                                    const text = tz.offset ? `${tz.label} (${tz.offset})` : tz.label;
-                                                    return (
-                                                        <SelectItem key={tz.value} textValue={text}>
-                                                            {text}
-                                                        </SelectItem>
-                                                    );
-                                                })}
-                                            </LabelledSelect>
+                                            />
                                         </div>
                                         <div className="flex items-center justify-between rounded-2xl border border-warm-200 bg-white p-4 shadow-sm shadow-warm-900/5">
                                             <div>
@@ -1325,13 +1399,29 @@ export default function BusinessPageEditor({ businessId }: BusinessPageEditorPro
                                                 labelId={`${settingsA11yId}-hours-label`}
                                                 descriptionId={`${settingsA11yId}-hours-desc`}
                                                 isSelected={settings.show_operating_hours || false}
-                                                onValueChange={(value) => { setSettings({ ...settings, show_operating_hours: value }); markDirty("profile"); }}
+                                                onValueChange={changeShowHours}
                                             />
                                         </div>
                                     </div>
 
                                     {/* IA-7 #2: always editable; the Show switch
                                         controls only PUBLIC visibility. */}
+                                    {operatingHours.length > 0 && !settings.show_operating_hours ? (
+                                        <div
+                                            role="status"
+                                            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900"
+                                        >
+                                            <span>{tStringSettings("businessPage.hoursHidden")}</span>
+                                            <button
+                                                type="button"
+                                                onClick={() => changeShowHours(true)}
+                                                className="min-h-11 rounded font-semibold underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                                            >
+                                                {tStringSettings("businessPage.hoursHiddenAction")}
+                                            </button>
+                                        </div>
+                                    ) : null}
+
                                     <div className="mt-4 animate-in fade-in slide-in-from-top-4 duration-300">
                                         <OperatingHoursEditor
                                             businessId={businessId}

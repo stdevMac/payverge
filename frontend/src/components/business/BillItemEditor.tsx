@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import {
   Button,
   Chip,
@@ -33,10 +34,15 @@ import { formatCurrency as formatCurrencyIntl } from "../../api/currency";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ItemCustomizer } from "./ItemCustomizer";
 import { asDollars } from "../../types/money";
+import { btnSecondaryNextUI, touchIconBtn } from "../ui/buttonStyles";
 // IMP-14: voids on bill items go through the manager-PIN prompt when the
 // backend gates the call. The hook is a no-op (single attempt) when the
 // caller is an owner or unenrolled staff.
 import { useWithManagerPin } from "./managerPin";
+import { useReductionLimit } from "@/hooks/useReductionLimit";
+import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
+import { managerRequiredOr } from "@/utils/localizedError";
+import { forgetOwnAction, noteOwnAction } from "@/lib/ownActions";
 
 interface BillItemEditorProps {
   billId: number;
@@ -53,6 +59,9 @@ interface BillItemEditorProps {
   // Orders of this bill that still wait for approval. Their quantities can be
   // raised: the order changes with the bill until it is approved.
   waitingOrderIds?: number[];
+  // Opens the order form for this bill. What is added in this editor is only
+  // charged; the kitchen gets nothing.
+  onAddDishes?: () => void;
 }
 
 type MenuEntry = MenuItem & { categoryName: string };
@@ -78,6 +87,7 @@ export const BillItemEditor = React.memo(function BillItemEditor({
   currency = "USD",
   locale = "en-US",
   waitingOrderIds = NO_ORDERS,
+  onAddDishes,
 }: BillItemEditorProps) {
   const [menuCategories, setMenuCategories] = useState<MenuCategory[]>([]);
   const [menuLoading, setMenuLoading] = useState(true);
@@ -89,6 +99,12 @@ export const BillItemEditor = React.memo(function BillItemEditor({
   const [voidReason, setVoidReason] = useState("");
   const [itemToCustomize, setItemToCustomize] = useState<MenuItem | null>(null);
   const { withManagerPin } = useWithManagerPin();
+  const reductionLimit = useReductionLimit();
+  // A PIN does not change the answer, so the reason is not asked for either.
+  const canReduce = (item: BillItem) =>
+    reductionLimit === "none" ||
+    waitingOrderIds.includes(Number(item.order_id ?? item.orderId));
+  const { locale: appLocale } = useSimpleLocale();
 
   const loadMenu = useCallback(async () => {
     setMenuLoading(true);
@@ -127,10 +143,6 @@ export const BillItemEditor = React.memo(function BillItemEditor({
     (item) => (item.item_type || item.itemType || "menu_item") === "discount",
   );
 
-  const totalCurrentQuantity = editableCurrentItems.reduce(
-    (sum, item) => sum + (item.quantity || 0),
-    0,
-  );
   const editableSubtotal = editableCurrentItems.reduce(
     (sum, item) => sum + (item.subtotal || 0),
     0,
@@ -246,7 +258,13 @@ export const BillItemEditor = React.memo(function BillItemEditor({
         return;
       }
       console.error("Error adjusting item quantity:", error);
-      toast.error(tString("editItems.quantityUpdateFailed"));
+      toast.error(
+        managerRequiredOr(
+          error,
+          appLocale,
+          tString("editItems.quantityUpdateFailed"),
+        ),
+      );
     } finally {
       setActionLoading(null);
     }
@@ -263,12 +281,22 @@ export const BillItemEditor = React.memo(function BillItemEditor({
     setItemPendingVoid(null);
     setVoidReason("");
   };
+  useBackToClose(itemPendingVoid !== null, closeVoidModal);
 
   // Returns true only when the void actually succeeded. Callers must NOT close
   // the surrounding editor on a false result, so the operator keeps their typed
   // reason and can retry after a transient failure.
   const handleVoidItem = async (): Promise<boolean> => {
     if (!itemPendingVoid) return false;
+    const orderId = itemPendingVoid.order_id;
+    // Without its last dish the order is cancelled, and that is announced.
+    const cancelledOrderId =
+      orderId &&
+      !currentItems.some(
+        (item) => item.id !== itemPendingVoid.id && item.order_id === orderId,
+      )
+        ? orderId
+        : null;
 
     setActionLoading(`void-${itemPendingVoid.id}`);
     try {
@@ -276,13 +304,15 @@ export const BillItemEditor = React.memo(function BillItemEditor({
       // transparently opens the keypad on a `pin_required` / `pin_invalid`
       // 403, retries with `X-Manager-Pin`, and only then resolves.
       await withManagerPin(
-        (pin) =>
-          adjustBillItem(
+        (pin) => {
+          if (cancelledOrderId) noteOwnAction("cancel", cancelledOrderId);
+          return adjustBillItem(
             billId,
             itemPendingVoid.id,
             { void: true, reason: voidReason.trim() },
             { pin },
-          ),
+          );
+        },
         {
           title: tString("editItems.voidPinTitle"),
           description: tString("editItems.voidPinDescription").replace(
@@ -301,6 +331,7 @@ export const BillItemEditor = React.memo(function BillItemEditor({
       closeVoidModal();
       return true;
     } catch (error) {
+      if (cancelledOrderId) forgetOwnAction("cancel", cancelledOrderId);
       // Operator-cancelled PIN entry should fail silently — the modal
       // already disappeared and forcing a toast here would be noisy.
       const message =
@@ -309,7 +340,13 @@ export const BillItemEditor = React.memo(function BillItemEditor({
         return false;
       }
       console.error("Error voiding bill item:", error);
-      toast.error(tString("editItems.itemVoidFailed"));
+      toast.error(
+        managerRequiredOr(
+          error,
+          appLocale,
+          tString("editItems.itemVoidFailed"),
+        ),
+      );
       return false;
     } finally {
       setActionLoading(null);
@@ -324,43 +361,8 @@ export const BillItemEditor = React.memo(function BillItemEditor({
   return (
     <>
       <div className="space-y-5">
-        <div className="grid gap-3 grid-cols-2 xl:grid-cols-4">
-          <div className="rounded-2xl border border-warm-200 bg-white px-4 py-3 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-[0.18em] text-ink-500">
-              {tString("editItems.summary.lines")}
-            </p>
-            <p className="mt-2 text-2xl font-semibold text-ink-900">
-              {editableCurrentItems.length}
-            </p>
-          </div>
-          <div className="rounded-2xl border border-warm-200 bg-white px-4 py-3 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-[0.18em] text-ink-500">
-              {tString("editItems.summary.units")}
-            </p>
-            <p className="mt-2 text-2xl font-semibold text-ink-900">
-              {totalCurrentQuantity}
-            </p>
-          </div>
-          <div className="rounded-2xl border border-warm-200 bg-white px-4 py-3 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-[0.18em] text-ink-500">
-              {tString("editItems.summary.subtotal")}
-            </p>
-            <p className="mt-2 text-2xl font-semibold text-ink-900 whitespace-nowrap">
-              {formatCurrency(liveSubtotal)}
-            </p>
-          </div>
-          <div className="rounded-2xl border border-warm-200 bg-white px-4 py-3 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-[0.18em] text-ink-500">
-              {tString("editItems.summary.discounts")}
-            </p>
-            <p className="mt-2 text-2xl font-semibold text-emerald-700">
-              {autoDiscounts.length}
-            </p>
-          </div>
-        </div>
-
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
-          <section className="rounded-[28px] border border-warm-200 bg-white shadow-sm">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
+          <section className="min-w-0 rounded-[28px] border border-warm-200 bg-white shadow-sm">
             <div className="border-b border-warm-200 px-5 py-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -374,9 +376,14 @@ export const BillItemEditor = React.memo(function BillItemEditor({
                     {tString("editItems.currentItemsSubtitle")}
                   </p>
                 </div>
-                <Chip size="sm" variant="flat">
-                  {editableCurrentItems.length}
-                </Chip>
+                <div className="shrink-0 text-right">
+                  <p className="text-xs text-ink-600">
+                    {tString("editItems.summary.subtotal")}
+                  </p>
+                  <p className="text-sm font-semibold tabular-nums text-ink-900">
+                    {formatCurrency(liveSubtotal)}
+                  </p>
+                </div>
               </div>
             </div>
 
@@ -437,14 +444,15 @@ export const BillItemEditor = React.memo(function BillItemEditor({
                           </div>
                         ) : null}
 
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
                             <Button
                               isIconOnly
                               size="sm"
                               variant="flat"
+                              className={touchIconBtn}
                               aria-label={tString("editItems.decreaseQuantityAria")}
-                              isDisabled={item.quantity <= 1}
+                              isDisabled={item.quantity <= 1 || !canReduce(item)}
                               isLoading={isActionLoading(`qty-${item.id}`)}
                               onPress={() =>
                                 void handleQuantityChange(item, item.quantity - 1)
@@ -466,6 +474,7 @@ export const BillItemEditor = React.memo(function BillItemEditor({
                               isIconOnly
                               size="sm"
                               variant="flat"
+                              className={touchIconBtn}
                               aria-label={tString(
                                 isOnKitchenOrder(item, waitingOrderIds)
                                   ? "editItems.increaseQuantityOrderedAria"
@@ -481,20 +490,27 @@ export const BillItemEditor = React.memo(function BillItemEditor({
                             </Button>
                           </div>
 
-                          <Button
-                            size="sm"
-                            color="danger"
-                            variant="light"
-                            isLoading={isActionLoading(`void-${item.id}`)}
-                            onPress={() => handleVoidPrompt(item)}
-                            startContent={
-                              !isActionLoading(`void-${item.id}`) ? (
-                                <Trash2 className="h-4 w-4" />
-                              ) : undefined
-                            }
-                          >
-                            {tString("editItems.voidItem")}
-                          </Button>
+                          {canReduce(item) ? (
+                            <Button
+                              size="sm"
+                              color="danger"
+                              variant="light"
+                              className="min-h-11 lg:min-h-8"
+                              isLoading={isActionLoading(`void-${item.id}`)}
+                              onPress={() => handleVoidPrompt(item)}
+                              startContent={
+                                !isActionLoading(`void-${item.id}`) ? (
+                                  <Trash2 className="h-4 w-4" />
+                                ) : undefined
+                              }
+                            >
+                              {tString("editItems.voidItem")}
+                            </Button>
+                          ) : (
+                            <p className="text-xs text-ink-600">
+                              {tString("editItems.askManager")}
+                            </p>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -549,26 +565,33 @@ export const BillItemEditor = React.memo(function BillItemEditor({
                                 )}
                               </span>
                             ) : null}
+                            {canReduce(discount) ? null : (
+                              <span className="block text-xs text-ink-600">
+                                {tString("editItems.askManager")}
+                              </span>
+                            )}
                           </div>
                           <div className="flex shrink-0 items-center gap-2">
                             <span className="font-medium tabular-nums">
                               {formatCurrency(discount.subtotal || 0)}
                             </span>
-                            <Button
-                              size="sm"
-                              color="danger"
-                              variant="light"
-                              isLoading={isActionLoading(`void-${discount.id}`)}
-                              onPress={() => handleVoidPrompt(discount)}
-                              startContent={
-                                !isActionLoading(`void-${discount.id}`) ? (
-                                  <Trash2 className="h-4 w-4" />
-                                ) : undefined
-                              }
-                              aria-label={`${tString("editItems.voidItem")}: ${discount.name}`}
-                            >
-                              {tString("editItems.voidItem")}
-                            </Button>
+                            {canReduce(discount) ? (
+                              <Button
+                                size="sm"
+                                color="danger"
+                                variant="light"
+                                isLoading={isActionLoading(`void-${discount.id}`)}
+                                onPress={() => handleVoidPrompt(discount)}
+                                startContent={
+                                  !isActionLoading(`void-${discount.id}`) ? (
+                                    <Trash2 className="h-4 w-4" />
+                                  ) : undefined
+                                }
+                                aria-label={`${tString("editItems.voidItem")}: ${discount.name}`}
+                              >
+                                {tString("editItems.voidItem")}
+                              </Button>
+                            ) : null}
                           </div>
                         </div>
                       );
@@ -579,7 +602,7 @@ export const BillItemEditor = React.memo(function BillItemEditor({
             </div>
           </section>
 
-          <section className="rounded-[28px] border border-warm-200 bg-white shadow-sm">
+          <section className="min-w-0 rounded-[28px] border border-warm-200 bg-white shadow-sm">
             <div className="space-y-4 border-b border-warm-200 px-5 py-4">
               <div className="flex flex-col gap-3">
                 <div className="min-w-0">
@@ -620,10 +643,24 @@ export const BillItemEditor = React.memo(function BillItemEditor({
                 onClear={() => setSearchQuery("")}
               />
 
-              <div className="rounded-2xl border border-warm-200 bg-warm-50 px-4 py-3">
-                <p className="text-sm text-ink-600">
-                  {tString("editItems.browseHint")}
+              <div
+                data-testid="bill-item-editor-not-sent"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3"
+              >
+                <p className="min-w-0 flex-1 basis-48 text-sm text-amber-900">
+                  {tString("editItems.notSentToKitchen")}
                 </p>
+                {onAddDishes ? (
+                  <Button
+                    size="sm"
+                    variant="bordered"
+                    radius="full"
+                    className={`min-h-11 ${btnSecondaryNextUI}`}
+                    onPress={onAddDishes}
+                  >
+                    {tString("buttons.addDishes")}
+                  </Button>
+                ) : null}
               </div>
 
               <div className="overflow-x-auto pb-1">
@@ -743,6 +780,7 @@ export const BillItemEditor = React.memo(function BillItemEditor({
                           size="sm"
                           color="primary"
                           variant="flat"
+                          className="min-h-11 lg:min-h-8"
                           isLoading={actionLoading === actionKey}
                           isDisabled={!item.is_available}
                           onPress={() =>
@@ -765,6 +803,7 @@ export const BillItemEditor = React.memo(function BillItemEditor({
                           <Button
                             size="sm"
                             variant="light"
+                            className="min-h-11 lg:min-h-8"
                             isDisabled={!item.is_available}
                             onPress={() => setItemToCustomize(item)}
                           >

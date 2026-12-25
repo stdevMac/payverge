@@ -47,7 +47,7 @@ describe("resolveOperatorRequestLocale — path source of truth (#37)", () => {
     ).toBe("en");
   });
 
-  it("keeps the /es* locale when the rewritten bare path runs middleware again", () => {
+  it("keeps the /es* locale when the rewritten bare path runs proxy.ts again", () => {
     expect(
       resolveOperatorRequestLocale({
         pathname: "/privacy-policy",
@@ -123,6 +123,24 @@ describe("resolveOperatorRequestLocale — path source of truth (#37)", () => {
         persistedLocale: "es-AR",
       }),
     ).toBe("es-AR");
+  });
+
+  it.each([
+    "/dashboard",
+    "/business/register",
+    "/forgot-password",
+    "/reset-password",
+    "/verify-email",
+  ])("uses the picked language on %s, never the browser's", (pathname) => {
+    const acceptLanguage = "es-GT,es;q=0.9";
+    expect(resolveOperatorRequestLocale({ pathname, acceptLanguage })).toBe("en");
+    expect(
+      resolveOperatorRequestLocale({
+        pathname,
+        explicitLocale: "es",
+        acceptLanguage: "en-US",
+      }),
+    ).toBe("es");
   });
 
   it("keeps unprefixed public pages English even when auth cookie is Spanish", () => {

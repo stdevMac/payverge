@@ -24,5 +24,10 @@ export function displayBillHistoryActor(
   if (!trimmed) return null;
   if (HIDDEN_SYSTEM_ACTORS.has(trimmed.toLowerCase())) return null;
   if (SEEDED_DEMO_EMAIL.test(trimmed)) return null;
+  // Payments are signed "staff:Ana"; without a name, "staff:12" says nothing.
+  const staff = /^staff:\s*(.+)$/i.exec(trimmed)?.[1];
+  if (staff) return /^\d+$/.test(staff) ? null : staff;
+  // Order cancels are signed "user:7"; the number says nothing either.
+  if (/^user:\s*\d+$/i.test(trimmed)) return null;
   return trimmed;
 }

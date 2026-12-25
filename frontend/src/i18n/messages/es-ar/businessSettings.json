@@ -18,7 +18,9 @@
     "descriptionPlaceholder": "Contales a los clientes sobre tu restaurante, cocina y lo que te hace especial...",
     "logoDescription": "Subí el logo de tu negocio. Aparece en menús y recibos.",
     "locationDescription": "Dónde te pueden encontrar los clientes",
-    "businessTypePlaceholder": "Seleccioná un tipo"
+    "businessTypePlaceholder": "Seleccioná un tipo",
+    "countryPlaceholder": "Elegí un país",
+    "closeRestaurantHint": "Para cerrar este restaurante, pedíselo a quien administra este sitio."
   },
   "customUrlInput": {
     "defaultDescription": "Creá una URL personalizada para la página de tu negocio",
@@ -40,7 +42,6 @@
     },
     "unknownStatusDescription": "No se pudo cargar si esta página está publicada. Reintentá antes de cambiar el estado.",
     "customUrlTakenError": "Esa URL de página ya está en uso. Elegí otra antes de guardar.",
-    "enableDescription": "Creá una página pública para tu negocio en /b/tu-slug",
     "customUrlDescription": "Creá una URL personalizada para la página de tu negocio",
     "aboutPlaceholder": "Contales a los clientes sobre tu restaurante, cocina, historia y lo que te hace especial...",
     "essentialsDescription": "URL personalizada y una breve descripción que van a ver tus clientes",
@@ -54,23 +55,16 @@
     "operatingHoursInstructions": "Establecé tus horarios de operación para cada día de la semana.",
     "specialFeaturesInstructions": "Agregá características y comodidades que hacen especial a tu negocio.",
     "activationCard": {
-      "description": "Establecé tu presencia digital con una página comercial profesional. Mostrá tu galería, horarios y características para atraer más clientes.",
-      "footnote": "Podés desactivar tu página comercial cuando quieras desde ajustes."
+      "description": "Publicala para que la gente encuentre tu menú, horarios y fotos en internet. Los códigos QR de las mesas funcionan igual.",
+      "footnote": "Podés ocultarla cuando quieras."
     },
     "disableModal": {
-      "description": "Tu página comercial va a dejar de ser accesible públicamente. Los clientes no van a poder ver tus horarios, galería o especiales.",
-      "qrConsequence": "Los códigos QR de las mesas que abren esta página van a dejar de funcionar para los clientes hasta que la publiques de nuevo.",
-      "typeConfirmLabel": "Escribí DISABLE para confirmar",
-      "confirmation": "¿Estás seguro de que la querés deshabilitar?"
+      "description": "Nadie va a poder abrir tu página web pública ni pedir delivery desde ella. Los códigos QR de las mesas siguen funcionando y podés volver a publicarla cuando quieras."
     },
     "enableModal": {
-      "description": "Esto va a promocionar tu página al público. Podés personalizar el contenido antes de compartir la URL."
+      "description": "Cualquiera que tenga el enlace va a poder abrirla. Podés seguir editando después de publicarla."
     },
     "photoGalleryInstructions": "Subí y gestioná fotos para mostrar tu negocio.",
-    "dangerZone": {
-      "title": "Despublicar esta página",
-      "description": "Saca la página pública del aire. Los códigos QR de las mesas que la abren van a dejar de funcionar hasta que la publiques de nuevo."
-    },
     "button": {
       "setUrl": "Configurá la URL de tu página",
       "previewDraftTooltip": "Esta página sigue en borrador. Publicala para abrir la URL pública, o abrí la pestaña de diseño para una vista previa en vivo.",
@@ -79,14 +73,18 @@
     "timezonePlaceholder": "Elegí una zona horaria…",
     "toasts": {
       "loadFailedSaveBlocked": "Los datos de la página no se cargaron, así que guardar está deshabilitado para proteger tu contenido. Reintentá la carga primero."
-    }
+    },
+    "reviewProviders": {
+      "configureInPlugins": "Terminá la configuración en Pagos y apps → Trustpilot."
+    },
+    "publishedDescriptionWithUrl": "Tu página pública está en vivo en /b/{slug}. Gestioná el contenido, horarios y reseñas que ven los clientes.",
+    "showSpecialFeaturesDescription": "Destacá comodidades como WiFi, estacionamiento, opciones de pago, etc."
   },
   "payment": {
     "walletNotConnectedDescription": "Conectá tu billetera primero y volvé a intentarlo.",
     "addressInvalid": "Ingresá una dirección de billetera válida (0x seguido de 40 caracteres hexadecimales).",
     "rateOutOfRange": "Ingresá una tasa entre 0 y 100.",
     "cryptoAddressesTitle": "Billeteras cripto opcionales",
-    "checkoutRailsNotice": "Los cobros con tarjeta y checkout (como Mercado Pago) se configuran en Plugins. Esta página es solo para tarifas, impuestos y billeteras cripto opcionales.",
     "settlementAddressLabel": "Billetera de liquidación de ventas",
     "settlementAddressDescription": "Billetera opcional donde se liquidan las ventas cripto. No es necesaria para Mercado Pago u otros cobros con tarjeta.",
     "tipWalletMustDiffer": "La billetera de propinas tiene que ser distinta a la de liquidación de ventas para poder pagar las propinas por separado.",
@@ -98,7 +96,9 @@
     "payoutNotice": "Solo hace falta si aceptás cripto. La billetera de propinas tiene que ser distinta a la de ventas.",
     "sampleCheckDescription": "Vista en vivo para un subtotal de {{amount}} con las tasas de arriba — lo que cobraría una cuenta nueva después de guardar.",
     "effectiveDateDescription": "Estas tasas aplican a cuentas nuevas en cuanto guardes. Todavía no se puede programar un cambio futuro.",
-    "effectiveDateOpenBillsNote": "Las cuentas abiertas en el piso conservan sus totales actuales; solo las nuevas usan las tasas guardadas."
+    "effectiveDateOpenBillsNote": "Las cuentas abiertas en el piso conservan sus totales actuales; solo las nuevas usan las tasas guardadas.",
+    "taxInclusiveNote": "Este interruptor todavía no cambia la cuenta: el impuesto se sigue sumando. Si tus precios ya lo incluyen, poné la tasa en 0.",
+    "serviceFeeInclusiveNote": "Este interruptor todavía no cambia la cuenta: la tarifa de servicio se sigue sumando. Si tus precios ya la incluyen, poné la tarifa en 0."
   },
   "design": {
     "comingSoonDescription": "Personalizá los colores, fuentes y diseño de tu menú"
@@ -122,6 +122,11 @@
         "label": "Este navegador",
         "helper": "La preferencia se guarda para este negocio, pero el sistema/navegador también debe permitir notificaciones en esta máquina."
       }
+    },
+    "pushDescription": "Recibí alertas incluso cuando el panel está cerrado",
+    "operationalTypeDescriptions": {
+      "service_call": "Avisa al personal de sala cuando un cliente toca Llamar al mozo desde su mesa. Se repite hasta que se atienda.",
+      "order_ready_to_serve": "Avisa a quien tomó el pedido que la comida está lista, en sus notificaciones y en los teléfonos que las permiten. Los pedidos de los clientes se avisan a los mozos."
     }
   },
   "loyalty": {
@@ -131,6 +136,6 @@
   "reopenWizardDescription": "Revisá tu progreso de configuración y completá los pasos pendientes",
   "operatingHoursEditor": {
     "noHoursSet": "Todavía no guardaste tu horario. Los clientes no lo ven y no pueden reservar mesa. Elegí un horario predefinido abajo o definí cada día, y guardá.",
-    "kitchenClosesHint": "Última reserva / último pedido de cocina. Dejalo vacío si la cocina cierra con la puerta."
+    "kitchenClosesHint": "Los clientes ven «Abierto ahora» y pueden reservar hasta el cierre de la cocina. Dejalo vacío si la cocina cierra con el local."
   }
 }

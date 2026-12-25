@@ -123,6 +123,9 @@ describe("#665 offer modal Escape layers", () => {
     const unbind = bindOfferModalEscape(close, () => offer);
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     expect(close).toHaveBeenCalledTimes(1);
+    // "Keep editing" was chosen: the next Escape must ask again.
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(close).toHaveBeenCalledTimes(2);
     unbind();
   });
 

@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -22,16 +23,34 @@ import {
   type OperationalAlertType,
 } from "@/api/operationalAlerts";
 import { queryKeys } from "@/api/queryKeys";
+import { usePathname, useRouter } from "next/navigation";
 import { useToast } from "@/contexts/ToastContext";
+import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
+import { hasPerm } from "@/constants/permissions";
+import { isOwnAction, takeOwnAction } from "@/lib/ownActions";
+import {
+  clearAll as clearUnsavedChanges,
+  hasUnsavedChanges,
+} from "@/hooks/unsavedChangesRegistry";
+import ConfirmationModal from "@/components/business/modals/ConfirmationModal";
+import { showOrderAlertToast } from "./showOrderAlertToast";
 import { useSSEEvents, type SSEEvent } from "@/hooks/useSSEEvents";
 import { useSoundLeadership } from "@/hooks/useSoundLeadership";
 import {
   createOperationalAlertSoundEngine,
   getLocalAlertSoundOverrides,
+  saveLocalAlertSoundOverrides,
 } from "@/utils/operationalAlertSound";
 import { getChatSoundPrefs } from "@/utils/chatSoundPrefs";
-import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
-import { localizeAlert, localizeClaimConflict } from "./operationalAlertCopy";
+import {
+  getTranslation,
+  useSimpleLocale,
+} from "@/i18n/SimpleTranslationProvider";
+import {
+  localizeAlert,
+  localizeClaimConflict,
+  orderAlertActions,
+} from "./operationalAlertCopy";
 import { isStaleServiceCall } from "./serviceCallTtl";
 import type { Locale } from "@/i18n/localeRegistry";
 
@@ -69,7 +88,12 @@ export interface OperationalAlertsContextValue {
   settings: OperationalAlertSettings | null;
   counts: OperationalAlertCounts;
   audioBlocked: boolean;
+  /** The venue keeps sound off, but this device has it on. */
+  deviceSoundOn: boolean;
+  /** Also turns sound on for this device when the venue keeps it off. */
   enableSound: () => Promise<void>;
+  /** Takes back this device's own choice; the venue setting stays. */
+  disableDeviceSound: () => void;
   claimAlert: (
     alertId: number,
     source: string,
@@ -110,6 +134,20 @@ const isSnoozed = (alert: OperationalAlert): boolean => {
   const until = Date.parse(alert.snoozed_until);
   return Number.isFinite(until) && until > Date.now();
 };
+
+/** A table asked for the bill and still waits for somebody. */
+const isOpenBillCall = (alert: OperationalAlert): boolean =>
+  alert.alert_type === "service_call" &&
+  isActiveStatus(alert.status) &&
+  alert.metadata?.reason === "check";
+
+/** Events after which such a table may owe a different amount. Accepting a later
+ *  order adds to the bill and sends only `order.updated`. */
+const AMOUNT_EVENTS = new Set([
+  "bill.updated",
+  "order.updated",
+  "payment.received",
+]);
 
 const extractAlertFromEvent = (
   data: Record<string, unknown>,
@@ -208,6 +246,23 @@ const alertAllowsBrowserNotification = (
   return true;
 };
 
+/** Announces something this person did here a moment ago. */
+const isOwnAlert = (alert: OperationalAlert): boolean => {
+  switch (alert.alert_type) {
+    case "payment_received":
+      return isOwnAction("payment", alert.metadata?.client_key);
+    case "order_new":
+      // One note, one order: the next one on this bill is someone else's.
+      return takeOwnAction("bill", alert.metadata?.bill_id);
+    case "bill_new":
+      return isOwnAction("bill", alert.resource_id);
+    case "kitchen_order_ready":
+      return isOwnAction("approval", alert.resource_id);
+    default:
+      return false;
+  }
+};
+
 const showAlertBrowserNotification = (
   alert: OperationalAlert,
   settings: OperationalAlertSettings | null,
@@ -246,8 +301,9 @@ const requestBrowserNotificationPermission = async (): Promise<void> => {
 const uniqueRepeatingAlertTypes = (
   alerts: OperationalAlert[],
   settings: OperationalAlertSettings | null,
+  soundOn: boolean,
 ): OperationalAlertType[] => {
-  if (!settings?.enabled || !settings.sound_enabled) return [];
+  if (!settings?.enabled || !soundOn) return [];
 
   const alertTypes = new Set<OperationalAlertType>();
   for (const alert of alerts) {
@@ -271,7 +327,45 @@ export function OperationalAlertsProvider({
   const queryClient = useQueryClient();
   const toast = useToast();
   const { locale } = useSimpleLocale();
+  const router = useRouter();
+  const pathname = usePathname();
+  const { isStaff, permissions } = useStaffPermissionsContext();
+  // They get the payment itself on screen (payment.received), so its alert
+  // must not say the same thing a second time.
+  const seesPaymentMoments = !isStaff || hasPerm(permissions, "financial:read");
+  // Who only cooks has nothing to do about bills and payments.
+  const onlyCooks =
+    isStaff &&
+    hasPerm(permissions, "orders:kitchen") &&
+    !hasPerm(permissions, "bills:write");
+  // Orders are approved or cancelled at the top of Kitchen; staff without
+  // Kitchen do it in Bills. Read through a ref: the toast outlives the render
+  // that made it. `kitchenStatus` leaves the kitchen display, which shows only
+  // approved orders.
+  const openOrders = useCallback(() => {
+    const tab =
+      !isStaff ||
+      hasPerm(permissions, "orders:read") ||
+      hasPerm(permissions, "orders:kitchen")
+        ? "kitchen&kitchenStatus=pending"
+        : "bills";
+    router.push(`${pathname}?tab=${tab}`);
+  }, [isStaff, pathname, permissions, router]);
+  const [askingToLeave, setAskingToLeave] = useState(false);
+  const reviewOrders = useCallback(() => {
+    // Leaving would drop an edit that started after the toast appeared.
+    if (hasUnsavedChanges()) setAskingToLeave(true);
+    else openOrders();
+  }, [openOrders]);
+  const reviewOrdersRef = useRef(reviewOrders);
+  useEffect(() => {
+    reviewOrdersRef.current = reviewOrders;
+  }, [reviewOrders]);
   const [alerts, setAlerts] = useState<OperationalAlert[]>([]);
+  const alertsRef = useRef(alerts);
+  useEffect(() => {
+    alertsRef.current = alerts;
+  }, [alerts]);
   const [soundEngine] = useState(() => createOperationalAlertSoundEngine());
   const [audioBlocked, setAudioBlocked] = useState(
     () => soundEngine.getState().blocked,
@@ -332,6 +426,12 @@ export function OperationalAlertsProvider({
   }, [activeAlertsQuery.data?.alerts, shouldFetch]);
 
   const settings = shouldFetch ? (settingsQuery.data ?? null) : null;
+  // The venue decides for every device; a device may turn sound on for itself,
+  // so a kitchen tablet can ring while the dining room stays quiet.
+  const [deviceSound, setDeviceSound] = useState(
+    () => getLocalAlertSoundOverrides().enabled === true,
+  );
+  const soundOn = settings?.sound_enabled === true || deviceSound;
 
   const patchAlert = useCallback(
     (alert: OperationalAlert, eventType?: string) => {
@@ -404,7 +504,7 @@ export function OperationalAlertsProvider({
           wantsSound &&
           isSoundLeader.current &&
           settings?.enabled &&
-          settings.sound_enabled &&
+          soundOn &&
           !getLocalAlertSoundOverrides().muted
         ) {
           void soundEngine
@@ -413,6 +513,14 @@ export function OperationalAlertsProvider({
               setAudioBlocked(soundEngine.getState().blocked);
             });
         }
+        return;
+      }
+
+      if (
+        AMOUNT_EVENTS.has(event.type) &&
+        alertsRef.current.some(isOpenBillCall)
+      ) {
+        void queryClient.invalidateQueries({ queryKey: activeAlertsQueryKey });
         return;
       }
 
@@ -427,9 +535,30 @@ export function OperationalAlertsProvider({
         // structured metadata + alert_type; present the operator's locale. (R3-AI-8)
         // Toasts respect the per-type `enabled` preference (see
         // alertTypeAllowsToast) — disabled types stay in the list/badges only.
-        if (alertTypeAllowsToast(settings, alert.alert_type)) {
+        const isOwn = isOwnAlert(alert);
+        if (
+          !isOwn &&
+          !(alert.alert_type === "payment_received" && seesPaymentMoments) &&
+          !(
+            onlyCooks &&
+            (alert.alert_type === "payment_received" ||
+              alert.alert_type === "bill_new")
+          ) &&
+          alertTypeAllowsToast(settings, alert.alert_type)
+        ) {
           const localized = localizeAlert(alert, locale);
-          if (isUrgent) {
+          if (alert.alert_type === "order_new" && !hasUnsavedChanges()) {
+            const actions = orderAlertActions(locale);
+            showOrderAlertToast({
+              alertId: alert.id,
+              title: localized.title,
+              body: localized.body || undefined,
+              reviewLabel: actions.review,
+              dismissLabel: actions.dismiss,
+              onReview: () => reviewOrdersRef.current(),
+            });
+          } else if (isUrgent && alert.alert_type !== "kitchen_order_ready") {
+            // An approved order is good news, not a warning.
             toast.showWarning?.(localized.title, localized.body || undefined);
           } else {
             toast.showInfo?.(localized.title, localized.body || undefined);
@@ -438,14 +567,14 @@ export function OperationalAlertsProvider({
         // Visuals (toast, badges, counts) render in every tab; only the
         // sound-leader tab plays audio / posts browser notifications so
         // operators with multiple tabs open don't get a chorus of alerts.
-        if (isSoundLeader.current) {
+        if (!isOwn && isSoundLeader.current) {
           showAlertBrowserNotification(alert, settings, locale);
         }
         const overrides = getLocalAlertSoundOverrides();
         if (
           isSoundLeader.current &&
           settings?.enabled &&
-          settings.sound_enabled &&
+          soundOn &&
           !overrides.muted &&
           alertAllowsSound(settings, alert) &&
           !alertTypeRepeats(settings, alert.alert_type)
@@ -463,6 +592,10 @@ export function OperationalAlertsProvider({
       }
 
       patchAlert(alert, event.type);
+      // Live events go to everybody, so the amount to collect is not in them.
+      if (isOpenBillCall(alert)) {
+        void queryClient.invalidateQueries({ queryKey: activeAlertsQueryKey });
+      }
 
       // Keep the "what did I miss" popover honest: any alert.* frame
       // (created/updated/claimed/resolved/…) makes its cached 7-day feed
@@ -471,13 +604,17 @@ export function OperationalAlertsProvider({
       void queryClient.invalidateQueries({ queryKey: recentAlertsQueryKey });
     },
     [
+      activeAlertsQueryKey,
       isSoundLeader,
       locale,
+      onlyCooks,
       patchAlert,
       queryClient,
       recentAlertsQueryKey,
+      seesPaymentMoments,
       settings,
       soundEngine,
+      soundOn,
       toast,
     ],
   );
@@ -495,8 +632,8 @@ export function OperationalAlertsProvider({
   });
 
   const repeatingAlertTypes = useMemo(
-    () => uniqueRepeatingAlertTypes(alerts, settings),
-    [alerts, settings],
+    () => uniqueRepeatingAlertTypes(alerts, settings, soundOn),
+    [alerts, settings, soundOn],
   );
 
   useEffect(() => {
@@ -508,7 +645,7 @@ export function OperationalAlertsProvider({
     const shouldRepeat =
       isSoundLeader.current &&
       settings?.enabled === true &&
-      settings.sound_enabled &&
+      soundOn &&
       !overrides.muted &&
       repeatingAlertTypes.length > 0;
 
@@ -531,37 +668,56 @@ export function OperationalAlertsProvider({
     return () => {
       soundEngine.stopRepeating();
     };
-  }, [isSoundLeader, leaderEpoch, repeatingAlertTypes, settings, soundEngine]);
+  }, [
+    isSoundLeader,
+    leaderEpoch,
+    repeatingAlertTypes,
+    settings,
+    soundEngine,
+    soundOn,
+  ]);
 
   const enableSound = useCallback(async () => {
     await soundEngine.unlock();
+    if (settings?.sound_enabled === false) {
+      saveLocalAlertSoundOverrides({ enabled: true });
+      setDeviceSound(true);
+      // Proof that this device can be heard.
+      await soundEngine.playOnce({ alertTypes: [], volume: settings.volume });
+    }
     if (settings?.browser_notifications_enabled) {
       await requestBrowserNotificationPermission();
     }
     setAudioBlocked(soundEngine.getState().blocked);
-  }, [settings?.browser_notifications_enabled, soundEngine]);
+  }, [settings, soundEngine]);
 
-  // Browsers block Web Audio until a user gesture. Unlock on the FIRST
-  // pointer/key interaction so the operator never misses the first alert of a
+  const disableDeviceSound = useCallback(() => {
+    saveLocalAlertSoundOverrides({ enabled: false });
+    setDeviceSound(false);
+  }, []);
+
+  // Browsers block Web Audio until a user gesture. Unlock on the first
+  // pointer/key interaction that is accepted so the operator never misses the first alert of a
   // session; the explicit EnableAlertSoundButton remains the manual fallback.
   useEffect(() => {
     if (!shouldFetch) return;
 
-    const unlockOnce = () => {
-      window.removeEventListener("pointerdown", unlockOnce);
-      window.removeEventListener("keydown", unlockOnce);
+    // On a touch screen the press only counts when the finger lifts, so keep
+    // listening until the sound has started.
+    const gestures = ["pointerdown", "pointerup", "keydown"] as const;
+    const stopListening = () => {
+      for (const type of gestures) window.removeEventListener(type, unlock);
+    };
+    const unlock = () => {
       void soundEngine.unlock().then(() => {
-        setAudioBlocked(soundEngine.getState().blocked);
+        const { blocked } = soundEngine.getState();
+        if (!blocked) stopListening();
+        setAudioBlocked(blocked);
       });
     };
+    for (const type of gestures) window.addEventListener(type, unlock);
 
-    window.addEventListener("pointerdown", unlockOnce, { once: true });
-    window.addEventListener("keydown", unlockOnce, { once: true });
-
-    return () => {
-      window.removeEventListener("pointerdown", unlockOnce);
-      window.removeEventListener("keydown", unlockOnce);
-    };
+    return stopListening;
   }, [shouldFetch, soundEngine]);
 
   const claimAlert = useCallback(
@@ -686,7 +842,9 @@ export function OperationalAlertsProvider({
       settings,
       counts,
       audioBlocked,
+      deviceSoundOn: settings?.sound_enabled === false && deviceSound,
       enableSound,
+      disableDeviceSound,
       claimAlert,
       resolveAlert,
       claimByResource,
@@ -699,15 +857,33 @@ export function OperationalAlertsProvider({
       resolveAlert,
       claimByResource,
       counts,
+      deviceSound,
+      disableDeviceSound,
       enableSound,
       getAlertForResource,
       settings,
     ],
   );
 
+  const unsavedCopy = (key: string) =>
+    String(getTranslation(`businessDashboard.unsavedChanges.${key}`, locale));
+
   return (
     <OperationalAlertsContext.Provider value={value}>
       {children}
+      <ConfirmationModal
+        isOpen={askingToLeave}
+        onOpenChange={() => setAskingToLeave(false)}
+        title={unsavedCopy("title")}
+        description={unsavedCopy("description")}
+        confirmLabel={unsavedCopy("discard")}
+        cancelLabel={unsavedCopy("keepEditing")}
+        isDanger
+        onConfirm={() => {
+          clearUnsavedChanges();
+          openOrders();
+        }}
+      />
     </OperationalAlertsContext.Provider>
   );
 }

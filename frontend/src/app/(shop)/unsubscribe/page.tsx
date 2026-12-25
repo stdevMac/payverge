@@ -96,7 +96,7 @@ function UnsubscribeInner() {
   );
 
   return (
-    <section className="mx-auto flex min-h-[60vh] max-w-lg flex-col items-center justify-center gap-6 px-6 py-16 text-center">
+    <section className="mx-auto flex min-h-[60vh] max-w-lg flex-col items-center justify-center gap-6 px-6 pb-16 pt-24 text-center">
       <h1 className="font-serif text-2xl text-ink-900">{copy.title}</h1>
       {state === "loading" && <p className="text-ink-500">…</p>}
       {state === "invalid" && <p className="text-ink-600">{copy.invalid}</p>}

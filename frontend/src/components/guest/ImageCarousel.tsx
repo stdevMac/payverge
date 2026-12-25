@@ -14,7 +14,8 @@ interface ImageCarouselProps {
   images: string[];
   itemName: string;
   className?: string;
-  size?: "sm" | "md" | "lg";
+  /** "fill" takes the size given in `className`. */
+  size?: "sm" | "md" | "lg" | "fill";
 }
 
 export const ImageCarousel: React.FC<ImageCarouselProps> = ({
@@ -90,13 +91,14 @@ export const ImageCarousel: React.FC<ImageCarouselProps> = ({
   }, [loadableIndices, currentImageIndex]);
 
   // Size configurations
+  const small = {
+    button: "w-5 h-5",
+    icon: "w-3 h-3",
+    dot: "w-1.5 h-1.5",
+  };
   const sizeConfig = {
-    sm: {
-      container: "w-20 h-20",
-      button: "w-5 h-5",
-      icon: "w-3 h-3",
-      dot: "w-1.5 h-1.5",
-    },
+    fill: { container: "w-full h-full", ...small },
+    sm: { container: "w-20 h-20", ...small },
     md: {
       container: "w-28 h-28",
       button: "w-6 h-6",
@@ -261,8 +263,7 @@ export const ImageCarousel: React.FC<ImageCarouselProps> = ({
               variant="flat"
               aria-label={t("accessibility.previousImage")}
               className={`absolute start-2 top-1/2 -translate-y-1/2 ${config.button} bg-black/60 backdrop-blur-sm ${size === "lg" ? "opacity-90 hover:opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"} transition-all duration-200 min-w-0 z-10 hover:scale-110 active:scale-95`}
-              onClick={(e) => {
-                e.stopPropagation();
+              onPress={() => {
                 prevImage();
               }}
             >
@@ -277,8 +278,7 @@ export const ImageCarousel: React.FC<ImageCarouselProps> = ({
               variant="flat"
               aria-label={t("accessibility.nextImage")}
               className={`absolute end-2 top-1/2 -translate-y-1/2 ${config.button} bg-black/60 backdrop-blur-sm ${size === "lg" ? "opacity-90 hover:opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"} transition-all duration-200 min-w-0 z-10 hover:scale-110 active:scale-95`}
-              onClick={(e) => {
-                e.stopPropagation();
+              onPress={() => {
                 nextImage();
               }}
             >

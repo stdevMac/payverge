@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { isOwnAction } from "@/lib/ownActions";
 import { BillCreator } from "../BillCreator";
 
 const mockCreateBill = jest.fn();
@@ -11,6 +12,12 @@ const mockGetOffers = jest.fn();
 const mockGetBundles = jest.fn();
 const mockGetAvailableCounters = jest.fn();
 const mockGetSummary = jest.fn();
+
+const mockPush = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mockPush }),
+  usePathname: () => "/business/1/dashboard",
+}));
 
 jest.mock("react-hot-toast", () => ({
   __esModule: true,
@@ -145,4 +152,56 @@ it("shows a success step with View bill after creating", async () => {
     screen.getByRole("button", { name: "billCreator.success.viewBill" }),
   );
   expect(onViewBill).toHaveBeenCalledWith(77);
+});
+
+it("says the order went to the kitchen and links there", async () => {
+  seedHappyPath();
+  const Host = () => {
+    const [isOpen, setIsOpen] = React.useState(true);
+    return (
+      <BillCreator
+        isOpen={isOpen}
+        onClose={() => setIsOpen(false)}
+        businessId={1}
+        onBillCreated={jest.fn()}
+        initialTableId={1}
+      />
+    );
+  };
+  render(<Host />);
+  fireEvent.click(await screen.findByText("Soup"));
+  fireEvent.click(await screen.findByText(/billCreator\.buttons\.createBill/));
+  expect(
+    await screen.findByText("billCreator.success.sentToKitchen"),
+  ).toBeInTheDocument();
+  fireEvent.click(
+    screen.getByRole("button", { name: "billCreator.success.viewInKitchen" }),
+  );
+  await waitFor(() =>
+    expect(mockPush).toHaveBeenCalledWith(
+      "/business/1/dashboard?tab=kitchen&kitchenStatus=pending",
+    ),
+  );
+});
+
+it("drops the empty order header and sends no made-up note", async () => {
+  seedHappyPath();
+  render(
+    <BillCreator
+      isOpen
+      onClose={jest.fn()}
+      businessId={1}
+      onBillCreated={jest.fn()}
+      initialTableId={1}
+    />,
+  );
+  fireEvent.click(await screen.findByText("Soup"));
+  fireEvent.click(await screen.findByText(/billCreator\.buttons\.createBill/));
+  expect(
+    await screen.findByText("billCreator.success.header"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("billCreator.header.subtitle")).toBeNull();
+  expect(screen.queryByText(/billCreator\.header\.itemsSelected/)).toBeNull();
+  expect(mockCreateOrder.mock.calls[0][1]).toMatchObject({ notes: "" });
+  expect(isOwnAction("bill", 77)).toBe(true);
 });

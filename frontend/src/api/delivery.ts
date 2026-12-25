@@ -1,5 +1,6 @@
 import { axiosInstance } from "@/api/tools/instance";
 import type { Dollars } from "@/types/money";
+import type { BundleChoicePayload } from "@/lib/bundleChoices";
 
 /**
  * Canonical list of vehicle types accepted by the backend.
@@ -259,6 +260,7 @@ export interface DeliveryCheckoutItemInput {
   bundle_id?: number;
   parent_bundle_id?: number;
   source_offer_id?: number;
+  bundle_choices?: BundleChoicePayload[];
 }
 
 export interface DeliveryCheckoutDto {
@@ -316,6 +318,12 @@ export interface DeliveryOrder {
   driver_tip?: Dollars;
   /** Bill total in dollars (list/detail projection). */
   total?: Dollars;
+  /** What the bill still owes (list/detail projection). */
+  amount_due?: Dollars;
+  /** What the venue holds for the bill; a refund lowers it (same projection). */
+  paid_amount?: Dollars;
+  /** Status of the kitchen ticket (list/detail projection). */
+  kitchen_status?: string;
   /** Business default currency on list/detail rows. */
   currency?: string;
   pickup_location?: { latitude: number; longitude: number; timestamp?: string };
@@ -358,6 +366,8 @@ export interface DeliveryOrder {
     status: DeliveryStatus;
     notes?: string;
     changed_by?: string;
+    /** Name behind a "staff:<id>" in changed_by. */
+    changed_by_name?: string;
     created_at: string;
   }>;
 }
@@ -495,14 +505,15 @@ export const deliveryApi = {
     businessId: number,
     deliveryId: number,
     status: DeliveryStatus
-  ): Promise<void> => {
+  ): Promise<{ refund_due?: Dollars }> => {
     if (!isDeliveryStatus(status)) {
       throw new Error(`Invalid delivery status: ${status}`);
     }
-    await axiosInstance.put(
+    const response = await axiosInstance.put(
       `/inside/businesses/${businessId}/deliveries/${deliveryId}/status`,
       { status }
     );
+    return response?.data ?? {};
   },
 
   /**
@@ -637,11 +648,12 @@ export const deliveryApi = {
     businessId: number,
     deliveryId: number,
     reason: string
-  ): Promise<void> => {
-    await axiosInstance.post(
+  ): Promise<{ refund_due?: Dollars }> => {
+    const response = await axiosInstance.post(
       `/inside/businesses/${businessId}/deliveries/${deliveryId}/cancel`,
       { reason }
     );
+    return response?.data ?? {};
   },
 
   /**

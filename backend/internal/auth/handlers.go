@@ -344,14 +344,6 @@ func (h *AuthHandler) registrationClosed() bool {
 	return config.RegistrationMode() == config.RegistrationModeClosed
 }
 
-// respondRegistrationClosed is the shared 403 for every signup path when
-// REGISTRATION_MODE=closed. params.reason lets the UI show a localized
-// "registration is closed" message instead of the generic forbidden copy.
-func respondRegistrationClosed(c *gin.Context) {
-	server.RespondWithErrorParams(c, http.StatusForbidden, server.ErrCodeForbidden,
-		"Registration is closed on this instance", map[string]interface{}{"reason": "registration_closed"})
-}
-
 // NewAuthHandler creates a new auth handler
 func NewAuthHandler(db *gorm.DB, emailServer *emails.EmailServer) *AuthHandler {
 	handler := &AuthHandler{
@@ -461,22 +453,39 @@ func (h *AuthHandler) mintOperatorSession(c *gin.Context, user *database.User, p
 	return token, nil
 }
 
-func (h *AuthHandler) buildVerificationLink(token string) string {
-	return getFrontendBaseURL() + "/verify-email?token=" + url.QueryEscape(token)
+func (h *AuthHandler) buildVerificationLink(token, language string) string {
+	return accountMailLink("/verify-email", token, language)
+}
+
+// accountMailLink adds the account's language to a mailed link. Account pages do
+// not follow the browser's language, and the mail is often opened in a browser
+// that holds no saved choice.
+func accountMailLink(path, token, language string) string {
+	link := getFrontendBaseURL() + path + "?token=" + url.QueryEscape(token)
+	if language = strings.TrimSpace(language); locales.IsOperatorLocale(language) {
+		link += "&lang=" + url.QueryEscape(language)
+	}
+	return link
 }
 
 func (h *AuthHandler) sendVerificationEmail(email, name, token string) error {
-	verifyLink := h.buildVerificationLink(token)
-	displayName := strings.TrimSpace(name)
-	if displayName == "" {
-		displayName = strings.Split(email, "@")[0]
-	}
 	var user database.User
 	if err := h.db.Where("LOWER(email) = LOWER(?)", email).First(&user).Error; err != nil {
 		user.LanguageSelected = "" // graceful fallback → EmailFamily default
 	}
-	lang := locales.EmailFamily(user.LanguageSelected)
-	return h.emailServer.SendEmailVerificationEmail([]string{email}, displayName, verifyLink, lang)
+	verifyLink := h.buildVerificationLink(token, user.LanguageSelected)
+	if strings.TrimSpace(name) == "" {
+		name = user.Name
+	}
+	return h.mailVerificationLink(email, name, user.LanguageSelected, verifyLink)
+}
+
+func (h *AuthHandler) mailVerificationLink(email, name, language, verifyLink string) error {
+	displayName := strings.TrimSpace(name)
+	if displayName == "" {
+		displayName = strings.Split(email, "@")[0]
+	}
+	return h.emailServer.SendEmailVerificationEmail([]string{email}, displayName, verifyLink, locales.EmailFamily(language))
 }
 
 // Register handles email/password registration
@@ -493,7 +502,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 	// neither an account-creation path nor a duplicate-email oracle.
 	if h.registrationClosed() {
 		metrics.AuthOperations.WithLabelValues("register_closed").Inc()
-		respondRegistrationClosed(c)
+		server.RespondSignUpRefused(c, runtimecontrol.ErrRegistrationClosed)
 		return
 	}
 
@@ -537,6 +546,20 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 	req.Name = strings.TrimSpace(req.Name)
+
+	// The code is checked before the address is looked up or released, so that
+	// without a good one the answer is the same whether or not the address has
+	// an account. Admit below still makes the real claim.
+	if h.registrationAdmission != nil {
+		if err := h.registrationAdmission.CheckInvite(c.Request.Context(), req.InviteCode); err != nil {
+			if server.RespondSignUpRefused(c, err) {
+				return
+			}
+			logger.Logger.Errorf("[Auth] Failed to check the invite code: %v", err)
+			server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to register user")
+			return
+		}
+	}
 
 	// Keep active registrations reserved, but release an abandoned email-only
 	// placeholder after its verification window expires. The old identity is
@@ -614,20 +637,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		createErr = h.db.Transaction(createIdentity)
 	}
 	if createErr != nil {
-		if errors.Is(createErr, runtimecontrol.ErrRegistrationClosed) {
-			respondRegistrationClosed(c)
-			return
-		}
-		if errors.Is(createErr, runtimecontrol.ErrInviteRequired) || errors.Is(createErr, runtimecontrol.ErrInviteExpired) {
-			server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "A valid launch invitation is required")
-			return
-		}
-		if errors.Is(createErr, runtimecontrol.ErrCohortFull) {
-			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "This launch cohort is full")
-			return
-		}
-		if errors.Is(createErr, runtimecontrol.ErrInviteAlreadyClaimed) {
-			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "This email has already claimed an invitation")
+		if server.RespondSignUpRefused(c, createErr) {
 			return
 		}
 		if database.IsUniqueConstraintError(createErr) {
@@ -656,7 +666,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
-	verifyLink := h.buildVerificationLink(verificationToken)
+	verifyLink := h.buildVerificationLink(verificationToken, user.LanguageSelected)
 	message := "Account created. Check your email to verify your account before signing in."
 	if err := h.sendVerificationEmail(user.Email, user.Name, verificationToken); err != nil {
 		logger.Logger.Errorf("[Auth] Failed to send verification email: %v", err)
@@ -776,7 +786,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 			// token=="" (rate-limited / already verified) keeps the
 			// check-your-inbox message without minting anything.
 			if token, tokenErr := h.authService.ResendVerification(req.Email); tokenErr == nil && token != "" {
-				verifyLink := h.buildVerificationLink(token)
+				verifyLink := h.buildVerificationLink(token, "")
 				if emailErr := h.sendVerificationEmail(req.Email, "", token); emailErr != nil {
 					logger.Logger.Errorf("[Auth] Failed to resend verification email: %v", emailErr)
 					message = "Email not verified. We generated a new verification link for you."
@@ -1377,20 +1387,15 @@ func (h *AuthHandler) UnlinkWallet(c *gin.Context) {
 
 // GetAuthMethods returns the authentication methods for the current user
 func (h *AuthHandler) GetAuthMethods(c *gin.Context) {
-	userIDInterface, exists := c.Get("user_id")
-	if !exists {
-		server.RespondWithError(c, http.StatusUnauthorized, server.ErrCodeNotAuthenticated, "Not authenticated")
+	userID, err := h.currentUserID(c)
+	if err != nil {
+		logger.Logger.Errorf("[Auth] Failed to load the signed-in account: %v", err)
+		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to get auth methods")
 		return
 	}
-
-	userID, ok := userIDInterface.(uint)
-	if !ok {
-		if userIDFloat, ok := userIDInterface.(float64); ok {
-			userID = uint(userIDFloat)
-		} else {
-			server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Invalid user ID")
-			return
-		}
+	if userID == 0 {
+		server.RespondWithError(c, http.StatusUnauthorized, server.ErrCodeNotAuthenticated, "Not authenticated")
+		return
 	}
 
 	auths, err := h.authService.GetAuthByUserID(userID)
@@ -1411,6 +1416,7 @@ func (h *AuthHandler) GetAuthMethods(c *gin.Context) {
 		}
 		if auth.Provider == "email" {
 			method["email_verified"] = auth.EmailVerified
+			method["has_password"] = auth.PasswordHash != ""
 		}
 		methods = append(methods, method)
 	}
@@ -1435,14 +1441,12 @@ func (h *AuthHandler) RequestPasswordReset(c *gin.Context) {
 		return
 	}
 
-	// Build the password reset link
-	resetLink := getFrontendBaseURL() + "/reset-password?token=" + url.QueryEscape(token)
-
 	// Send password reset email
 	var user database.User
 	if err := h.db.Where("LOWER(email) = LOWER(?)", req.Email).First(&user).Error; err != nil {
 		user.LanguageSelected = ""
 	}
+	resetLink := accountMailLink("/reset-password", token, user.LanguageSelected)
 	lang := locales.EmailFamily(user.LanguageSelected)
 	if err := h.emailServer.SendPasswordResetEmail([]string{req.Email}, resetLink, lang); err != nil {
 		logger.Logger.Errorf("[Auth] Failed to send password reset email: %v", err)
@@ -1478,6 +1482,96 @@ func (h *AuthHandler) ResendVerification(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "If your account is unverified, a fresh link is on its way."})
 }
 
+type CorrectEmailRequest struct {
+	Email    string `json:"email" binding:"required,email"`
+	Password string `json:"password" binding:"required"`
+	NewEmail string `json:"new_email" binding:"required,email"`
+}
+
+// CorrectEmail lets the owner of a still unverified account, proven by its
+// password, have the verification link sent to another address. The account
+// moves there when that link is opened, so the invitation it used stays used
+// once. The answer is the same whether or not the new address has an account.
+func (h *AuthHandler) CorrectEmail(c *gin.Context) {
+	var req CorrectEmailRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		server.RespondBindError(c, err)
+		return
+	}
+	req.Email = NormalizeEmail(req.Email)
+	req.NewEmail = NormalizeEmail(req.NewEmail)
+	if !ValidateEmail(req.NewEmail) {
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid email address")
+		return
+	}
+
+	// The same lockout as sign-in: this must not be a second way to guess.
+	err := h.loginThrottle.Attempt(c.Request.Context(), req.Email, PasswordLoginThrottleKind, ErrInvalidCredentials, func() error {
+		_, lerr := h.authService.LoginWithEmail(req.Email, req.Password)
+		return lerr
+	})
+	var locked *auththrottle.LockedError
+	switch {
+	case errors.Is(err, ErrEmailNotVerified):
+		// The only account this is for.
+	case err == nil:
+		server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "This account does not need its email confirmed. Sign in instead.")
+		return
+	case errors.Is(err, ErrInvalidCredentials):
+		server.RespondWithError(c, http.StatusUnauthorized, server.ErrCodeInvalidCredentials, "Invalid email or password")
+		return
+	case errors.As(err, &locked), errors.Is(err, auththrottle.ErrUnavailable):
+		server.RespondWithError(c, http.StatusTooManyRequests, server.ErrCodeRateLimited, "Too many attempts. Please try again later.")
+		return
+	default:
+		logger.Logger.Errorf("[Auth] Email correction sign-in check failed: %v", err)
+		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to change the email address")
+		return
+	}
+
+	var user database.User
+	if err := h.db.Select("id", "name", "role", "language_selected", "deleted_at").
+		Where("LOWER(email) = LOWER(?)", req.Email).First(&user).Error; err != nil {
+		logger.Logger.Errorf("[Auth] Email correction could not load the account: %v", err)
+		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to change the email address")
+		return
+	}
+	if user.DeletedAt != nil || user.Role == string(structs.RoleAdmin) {
+		server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "This account's email address cannot be changed here")
+		return
+	}
+
+	token, err := h.authService.CorrectUnverifiedEmail(req.Email, req.NewEmail)
+	if errors.Is(err, ErrTooManyCorrections) {
+		server.RespondWithError(c, http.StatusTooManyRequests, server.ErrCodeRateLimited, "Too many attempts. Please try again later.")
+		return
+	}
+	if err != nil {
+		logger.Logger.Errorf("[Auth] Email correction failed: %v", err)
+		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to change the email address")
+		return
+	}
+	if token != "" {
+		link := h.buildVerificationLink(token, user.LanguageSelected)
+		// In the background, so that the response time does not tell a free
+		// address from a taken one.
+		go func() {
+			if err := h.mailVerificationLink(req.NewEmail, user.Name, user.LanguageSelected, link); err != nil {
+				metrics.AuthOperations.WithLabelValues("verification_resend_failure").Inc()
+				logger.Logger.Errorf("[Auth] Failed to send the verification email to a corrected address: %v", err)
+			}
+		}()
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "If this address can be used, a link is on its way."})
+}
+
+// respondAdminPassword tells a platform admin that the new password does not
+// meet the stricter rule for admins.
+func respondAdminPassword(c *gin.Context, err error) {
+	server.RespondWithErrorParams(c, http.StatusBadRequest, server.ErrCodeWeakPassword, err.Error(),
+		map[string]interface{}{"reason": "admin_password", "min_length": AdminPasswordMinLength})
+}
+
 // ResetPassword resets the password
 func (h *AuthHandler) ResetPassword(c *gin.Context) {
 	var req PasswordResetConfirm
@@ -1494,7 +1588,13 @@ func (h *AuthHandler) ResetPassword(c *gin.Context) {
 	userID, err := h.authService.ResetPassword(req.Token, req.NewPassword)
 	if err != nil {
 		if errors.Is(err, ErrTokenInvalid) || errors.Is(err, ErrTokenExpired) {
-			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid or expired reset token")
+			// Used, expired and unknown links look the same on purpose.
+			server.RespondWithErrorParams(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid or expired reset token",
+				map[string]interface{}{"reason": "reset_token_invalid"})
+			return
+		}
+		if isAdminPasswordError(err) {
+			respondAdminPassword(c, err)
 			return
 		}
 		logger.Logger.Errorf("[Auth] Password reset error: %v", err)
@@ -1519,6 +1619,123 @@ func (h *AuthHandler) ResetPassword(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "Password reset successfully"})
+}
+
+// currentUserID is the signed-in operator's account id. A wallet session may
+// carry only its address. 0 means the session has no account.
+func (h *AuthHandler) currentUserID(c *gin.Context) (uint, error) {
+	raw, _ := c.Get("user_id")
+	switch id := raw.(type) {
+	case uint:
+		if id != 0 {
+			return id, nil
+		}
+	case float64:
+		if id > 0 {
+			return uint(id), nil
+		}
+	}
+	address := strings.ToLower(strings.TrimSpace(c.GetString("address")))
+	if address == "" {
+		return 0, nil
+	}
+	var user database.User
+	err := h.db.Select("id").Where("address = ?", address).First(&user).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return 0, nil
+	}
+	return user.ID, err
+}
+
+// ChangePassword lets a signed-in operator replace the password. It asks for
+// the current one under the same lockout as sign-in, then signs out every other
+// session of the account and keeps this one. Accounts that sign in with a
+// wallet or Google only have no password and get 409.
+func (h *AuthHandler) ChangePassword(c *gin.Context) {
+	var req ChangePasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		server.RespondBindError(c, err)
+		return
+	}
+	if err := ValidatePassword(req.NewPassword); err != nil {
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeWeakPassword, err.Error())
+		return
+	}
+	fail := func(err error) {
+		logger.Logger.Errorf("[Auth] Password change failed: %v", err)
+		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to change the password")
+	}
+	userID, err := h.currentUserID(c)
+	if err != nil {
+		fail(err)
+		return
+	}
+	keepSessionID := currentSessionID(c)
+	if userID == 0 || (session.GlobalStore != nil && keepSessionID == 0) {
+		server.RespondWithError(c, http.StatusUnauthorized, server.ErrCodeNotAuthenticated, "Not authenticated")
+		return
+	}
+	identity, err := h.authService.PasswordIdentity(userID)
+	if errors.Is(err, ErrNoPassword) {
+		server.RespondWithErrorParams(c, http.StatusConflict, server.ErrCodeConflict,
+			"This account has no password", map[string]interface{}{"reason": "no_password"})
+		return
+	}
+	if err != nil {
+		fail(err)
+		return
+	}
+
+	err = h.loginThrottle.Attempt(c.Request.Context(), NormalizeEmail(identity.ProviderUserID), PasswordLoginThrottleKind, ErrInvalidCredentials, func() error {
+		if !passwordMatches(req.CurrentPassword, identity.PasswordHash) {
+			return ErrInvalidCredentials
+		}
+		return nil
+	})
+	if err == nil {
+		err = h.authService.ChangePassword(identity, req.NewPassword)
+	}
+	var locked *auththrottle.LockedError
+	switch {
+	case err == nil:
+	case errors.Is(err, ErrInvalidCredentials):
+		// Not 401: the session is fine, and clients end it on a 401.
+		server.RespondWithErrorParams(c, http.StatusBadRequest, server.ErrCodeInvalidCredentials,
+			"The current password is not correct", map[string]interface{}{"reason": "current_password_wrong"})
+		return
+	case isAdminPasswordError(err):
+		respondAdminPassword(c, err)
+		return
+	case errors.As(err, &locked), errors.Is(err, auththrottle.ErrUnavailable):
+		server.RespondWithError(c, http.StatusTooManyRequests, server.ErrCodeRateLimited, "Too many attempts. Please try again later.")
+		return
+	default:
+		fail(err)
+		return
+	}
+
+	if session.GlobalStore != nil {
+		if err := session.GlobalStore.RevokeOtherLinkedOperatorSessions(
+			userID, linkedOperatorAddresses(h, userID), keepSessionID, session.RevocationReasonSecurityReset,
+		); err != nil {
+			logger.Logger.Errorf("[Auth] Failed to revoke other sessions after a password change for user %d: %v", userID, err)
+			server.RespondWithError(c, http.StatusInternalServerError, "sign_out_partial", "The password was changed, but your other devices could not be signed out.")
+			return
+		}
+	}
+	metrics.AuthOperations.WithLabelValues("password_change_success").Inc()
+	c.JSON(http.StatusOK, gin.H{"message": "Password changed"})
+}
+
+// currentSessionID is the session of the token AuthenticationMiddleware just
+// accepted, or 0.
+func currentSessionID(c *gin.Context) uint {
+	claims, err := server.VerifyToken(strings.Trim(extractLogoutToken(c), `"`))
+	if err != nil {
+		return 0
+	}
+	id, _ := claims["session_id"].(float64)
+	return uint(max(id, 0))
 }
 
 // clearLoginLockAfterReset drops the failed-login lock of an account whose owner

@@ -28,13 +28,13 @@
   "onboarding": {
     "title": "Tu incorporación",
     "empty": "Nada por configurar por ahora",
-    "emptyHint": "Tu encargado asignará aquí los pasos de incorporación.",
+    "emptyHint": "Tu gerente asignará aquí los pasos de incorporación.",
     "loading": "Cargando incorporación"
   },
   "documents": {
     "title": "Documentos",
     "empty": "Aún no hay documentos",
-    "emptyHint": "Las políticas y manuales que comparte tu encargado aparecen aquí.",
+    "emptyHint": "Las políticas y manuales que comparte tu gerente aparecen aquí.",
     "loading": "Cargando documentos",
     "open": "Abrir",
     "version": "Versión {n}",
@@ -65,7 +65,7 @@
   "polls": {
     "title": "Encuestas",
     "empty": "No hay encuestas abiertas",
-    "emptyHint": "Las encuestas del equipo aparecen aquí cuando tu encargado abre una.",
+    "emptyHint": "Las encuestas del equipo aparecen aquí cuando tu gerente abre una.",
     "loading": "Cargando encuestas",
     "vote": "Votar",
     "voted": "Voto registrado",

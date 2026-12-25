@@ -1,8 +1,10 @@
 /** @jest-environment jsdom */
 /**
- * "Ask staff to open the register" must go away once staff open it, without
- * the guest having to reload the page.
+ * With no way to pay from the phone, the guest is told where to pay. A payment
+ * method that appears later must show up without a reload.
  */
+import fs from "fs";
+import path from "path";
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import toast from "react-hot-toast";
@@ -120,7 +122,7 @@ it("lets the guest check with a button", async () => {
   getPlugins.mockResolvedValue(open);
 
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "bill.retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "paymentStatus.refreshStatus" }));
   });
 
   expect(screen.getByText("bill.cashier")).toBeInTheDocument();
@@ -135,4 +137,75 @@ it("says nothing when a background check fails", async () => {
   expect(getPlugins.mock.calls.length).toBeGreaterThan(1);
   expect(toast.error).not.toHaveBeenCalledWith("payment.methodsLoadError");
   expect(screen.getByTestId("guest-no-tender")).toBeInTheDocument();
+});
+
+it("offers no tip while there is nothing to pay with here", async () => {
+  await renderClosed();
+  expect(screen.queryByText("bill.addTip")).toBeNull();
+});
+
+it("leaves the whole bill to the guest's own button when nothing can be paid here", async () => {
+  getPlugins.mockResolvedValue(closed);
+  const askForBill = jest.fn((primary: boolean) => (
+    <button type="button">{`ask ${primary}`}</button>
+  ));
+  const { rerender } = render(
+    <PaymentSection {...baseProps} onCashierPayment={undefined} askForBill={askForBill} />,
+  );
+  await act(async () => {});
+  expect(screen.getByRole("button", { name: "ask true" })).toBeInTheDocument();
+  expect(screen.queryByTestId("guest-no-tender")).toBeNull();
+
+  // The register opens: still that one button, no cashier option beside it.
+  getPlugins.mockResolvedValue(open);
+  await advance(20_000);
+  rerender(
+    <PaymentSection {...baseProps} onCashierPayment={undefined} askForBill={askForBill} />,
+  );
+  expect(screen.getByRole("button", { name: "ask true" })).toBeInTheDocument();
+  expect(screen.queryByText("bill.cashier")).toBeNull();
+});
+
+it("tells a guest with a share what to say, and reports that nothing can be paid here", async () => {
+  getPlugins.mockResolvedValue(closed);
+  const onNoTenderChange = jest.fn();
+  render(
+    <PaymentSection
+      {...baseProps}
+      splitShareId={3}
+      noTenderMessage="Your share: 20. Tell your server."
+      onNoTenderChange={onNoTenderChange}
+    />,
+  );
+  await act(async () => {});
+  expect(screen.getByTestId("guest-no-tender")).toHaveTextContent(
+    "Your share: 20. Tell your server.",
+  );
+  expect(onNoTenderChange).toHaveBeenLastCalledWith(true);
+
+  getPlugins.mockResolvedValue(open);
+  await advance(20_000);
+  expect(onNoTenderChange).toHaveBeenLastCalledWith(false);
+});
+
+it("tells the guest where to pay in every language, not about registers or processors", () => {
+  const dir = path.resolve(__dirname, "../../i18n/guest-messages");
+  const read = (locale: string) =>
+    JSON.parse(fs.readFileSync(path.join(dir, `${locale}.json`), "utf8")).payment
+      .noTenderAvailable as string;
+  expect(read("en")).toBe("Ready to pay? Pay your server or at the counter.");
+  expect(read("es")).toBe(
+    "¿Listo para pagar? Paga a quien te atiende o en el mostrador.",
+  );
+  expect(read("es-AR")).toBe(
+    "¿Listo para pagar? Pagale a quien te atiende o en el mostrador.",
+  );
+  const texts = fs
+    .readdirSync(dir)
+    .filter((file) => /^[a-zA-Z-]+\.json$/.test(file))
+    .map((file) => read(file.replace(".json", "")));
+  expect(texts).toHaveLength(21);
+  for (const text of texts) {
+    expect(text).not.toMatch(/register|processor|procesador|\bcaja\b|processeur/i);
+  }
 });

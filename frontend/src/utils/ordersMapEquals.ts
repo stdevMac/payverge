@@ -40,6 +40,7 @@ export function sameOrderPlace(a: Order, b: Order): boolean {
   return (
     a.bill?.table_id === b.bill?.table_id &&
     a.bill?.counter_id === b.bill?.counter_id &&
+    a.bill?.counter_name === b.bill?.counter_name &&
     a.bill?.table?.name === b.bill?.table?.name
   );
 }

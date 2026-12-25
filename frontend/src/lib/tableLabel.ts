@@ -46,11 +46,29 @@ export function formatEntityName(label: string, name: string): string {
   return `${labelTrim} ${trimmed}`;
 }
 
+/** "7", "A" or "B12": not a name anyone can read without the word table. */
+const BARE_TABLE_CODE_RE = /^(?:\p{L}|\p{L}?\d+\p{L}?)$/u;
+
+/**
+ * The table's name on a page, for guests and for the team. A venue's own name
+ * stands alone, because it often says table already in the venue's language
+ * ("Mesa 3", "Patio A"), which read "Tisch Mesa 3" to a German guest.
+ */
+export function guestTableName(label: string, name: string): string {
+  const trimmed = name.trim();
+  return !trimmed ||
+    BARE_TABLE_CODE_RE.test(trimmed) ||
+    ENGLISH_SEED_RE.test(trimmed)
+    ? formatEntityName(label, trimmed)
+    : trimmed;
+}
+
 // Minimal shape of a bill row needed to derive its location label. Both the
 // detailed (nested `table`) and list (`table_name`) projections are supported.
 export interface BillLocationFields {
   table_id?: number;
-  counter_id?: number;
+  counter_id?: number | null;
+  counter_name?: string;
   table_name?: string;
   table?: { name?: string | null } | null;
 }
@@ -65,15 +83,16 @@ export interface BillLocationLabels {
 // Derives a human location label for a bill. Mirrors the branching used across
 // the bills list and detail views: a named table wins; table_id === 0 is the
 // "no table" sentinel, where a counter_id means a counter bill and everything
-// else is a delivery order. Never surfaces the raw "Table 0".
+// else is a delivery order. A counter bill shows the counter's own name. Never surfaces the raw "Table 0".
 export function getBillLocationLabel(
   bill: BillLocationFields,
   labels: BillLocationLabels,
 ): string {
   const name = bill.table?.name || bill.table_name;
-  if (name) return formatEntityName(labels.table, name);
+  if (name) return guestTableName(labels.table, name);
   if (!bill.table_id) {
-    return bill.counter_id ? labels.counter : labels.delivery;
+    if (!bill.counter_id) return labels.delivery;
+    return guestTableName(labels.counter, bill.counter_name ?? "");
   }
   return `${labels.table} ${bill.table_id}`;
 }

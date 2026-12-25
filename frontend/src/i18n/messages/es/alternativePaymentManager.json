@@ -62,7 +62,7 @@
       },
       "note": {
         "label": "Nota (opcional)",
-        "placeholder": "Mesa 4, walk-in, etc.",
+        "placeholder": "Mesa 4, sin reserva, etc.",
         "description": "Para tu registro al marcar un pago en persona."
       }
     },
@@ -78,7 +78,7 @@
     "crypto": "Cripto (USDC)",
     "cash": "Efectivo",
     "card": "Tarjeta de crédito/débito",
-    "mercadopago": "Mercado Pago",
+    "mercadopago": "Tarjeta o Mercado Pago",
     "venmo": "Venmo/PayPal",
     "other": "Otro",
     "unknown": "Desconocido",

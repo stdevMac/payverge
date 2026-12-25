@@ -9,6 +9,8 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
+jest.mock("@/hooks/useSSEEvents", () => ({ useSSEEvents: jest.fn() }));
+
 jest.mock("@/providers/HybridAuthProvider", () => ({
   useAuth: () => ({ isStaffUser: false }),
 }));
@@ -56,12 +58,32 @@ jest.mock("@/api/business", () => ({
 
 jest.mock("../tables/TableDetailModal", () => ({
   __esModule: true,
-  default: ({ open }: { open: boolean }) =>
-    open ? <div data-testid="table-detail-modal" /> : null,
+  default: ({
+    open,
+    onToggleActive,
+  }: {
+    open: boolean;
+    onToggleActive: () => Promise<void>;
+  }) =>
+    open ? (
+      <div data-testid="table-detail-modal">
+        <button
+          type="button"
+          onClick={() => void onToggleActive().catch(() => undefined)}
+        >
+          turn off
+        </button>
+      </div>
+    ) : null,
+}));
+jest.mock("react-hot-toast", () => ({
+  __esModule: true,
+  default: { error: jest.fn(), success: jest.fn() },
 }));
 
 import TableManager from "../TableManager";
 import { businessApi } from "@/api/business";
+import toast from "react-hot-toast";
 
 const getTablesWithStatus = businessApi.getTablesWithStatus as jest.Mock;
 
@@ -121,4 +143,28 @@ it('includes inactive tables under "all" and isolates them under Inactive (L3-27
     expect(screen.getByText("Retired Table")).toBeInTheDocument(),
   );
   expect(screen.queryByText("Active Table")).not.toBeInTheDocument();
+});
+
+it("says which bill keeps a table from being turned off", async () => {
+  const refused = (code: string, extra = {}) => ({
+    response: { status: 409, data: { code, ...extra } },
+  });
+  (businessApi.updateTableDetails as jest.Mock)
+    .mockRejectedValueOnce(refused("table_open_bill", { unpaid_amount: 42.5 }))
+    .mockRejectedValueOnce(refused("table_open_orders"));
+  render(<TableManager businessId={1} />);
+  fireEvent.click((await screen.findAllByText("Active Table"))[0]);
+  const turnOff = await screen.findByRole("button", { name: "turn off" });
+  fireEvent.click(turnOff);
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenLastCalledWith(
+      "businessDashboard.dashboard.tableManager.error.tableOpenBill",
+    ),
+  );
+  fireEvent.click(turnOff);
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenLastCalledWith(
+      "businessDashboard.dashboard.tableManager.error.tableOpenOrders",
+    ),
+  );
 });

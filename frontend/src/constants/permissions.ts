@@ -33,6 +33,7 @@ export const ALL_PERMISSIONS = [
   "menu:translate",
   "menu:categories",
   "menu:items",
+  "menu:availability",
 
   // Table Management
   "tables:read",
@@ -312,6 +313,7 @@ export const PERMISSION_CATEGORIES: Record<string, readonly string[]> = {
     "menu:translate",
     "menu:categories",
     "menu:items",
+    "menu:availability",
   ],
   tables: [
     "tables:read",

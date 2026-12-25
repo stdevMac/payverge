@@ -62,6 +62,7 @@ jest.mock("@nextui-org/react", () => {
       <>{typeof children === "function" ? children(() => undefined) : children}</>
     ),
     ModalHeader: ({ children }: any) => <>{children}</>,
+    Textarea: ({ label }: any) => <textarea aria-label={label} />,
     ModalBody: ({ children }: any) => <>{children}</>,
     ModalFooter: ({ children }: any) => <>{children}</>,
     useDisclosure: () => {

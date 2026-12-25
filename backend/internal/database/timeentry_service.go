@@ -245,6 +245,27 @@ func (d *DB) ClockOut(businessID, staffID uint) (*TimeEntry, error) {
 	return d.getTimeEntry(businessID, e.ID)
 }
 
+// AccessRemovedClockNote marks a punch that was closed because the person lost
+// access. It is stored in English; the app knows this exact text and shows it
+// translated (ACCESS_REMOVED_NOTE in frontend/src/utils/timeEntryNote.ts).
+const AccessRemovedClockNote = "Closed when access was removed"
+
+// CloseOpenTimeEntryTx ends the running punch of a staff member who loses
+// access and can no longer clock out. It waits for review like any other punch.
+func CloseOpenTimeEntryTx(tx *gorm.DB, staffID uint) error {
+	// Focused SQLite tests own only some of the tables.
+	if tx.Name() != "postgres" && !tx.Migrator().HasTable(&TimeEntry{}) {
+		return nil
+	}
+	return tx.Model(&TimeEntry{}).
+		Where("staff_id = ? AND status = ?", staffID, TimeEntryStatusOpen).
+		Updates(map[string]interface{}{
+			"clock_out_at": time.Now().UTC(),
+			"status":       TimeEntryStatusPendingReview,
+			"note":         AccessRemovedClockNote,
+		}).Error
+}
+
 // AddBreak adds minutes to the caller's open entry's break_minutes. The delta
 // must be >= 0 and accumulated break may not exceed the minutes elapsed since
 // clock-in (you cannot break longer than you have been clocked in).
@@ -395,15 +416,16 @@ func (d *DB) ListForReviewPaged(businessID uint, status string, from, to time.Ti
 // ListEntriesForDay returns the time entries relevant to a manager's live-floor
 // board for the day window [dayStart, dayEnd): every currently-open punch
 // (status='open', regardless of when it opened — an overnight punch is still on
-// the floor) plus every punch that clocked in during the day (closed or open).
+// the floor), every punch that clocked in during the day (closed or open), and every
+// punch from the night before that ended after the day began.
 // One bounded query over the explicit projection (no SELECT *, no money join),
 // tenant-scoped in SQL. Feeds computeLiveFloor.
 func (d *DB) ListEntriesForDay(businessID uint, dayStart, dayEnd time.Time) ([]TimeEntry, error) {
 	var out []TimeEntry
 	err := d.GetGorm().
 		Select(timeEntryColumns).
-		Where("business_id = ? AND (status = ? OR (clock_in_at >= ? AND clock_in_at < ?))",
-			businessID, TimeEntryStatusOpen, dayStart, dayEnd).
+		Where("business_id = ? AND (status = ? OR (clock_in_at >= ? AND clock_in_at < ? AND (clock_in_at >= ? OR clock_out_at > ?)))",
+			businessID, TimeEntryStatusOpen, dayStart.Add(-2*maxShiftLength).UTC(), dayEnd.UTC(), dayStart.UTC(), dayStart.UTC()).
 		Order("clock_in_at asc, id asc").
 		Limit(timeEntryListLimit).
 		Find(&out).Error

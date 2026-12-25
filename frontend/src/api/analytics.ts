@@ -159,6 +159,7 @@ export interface LiveBill {
   table_id?: number
   /** Set for counter bills; tableless bills without one are deliveries. */
   counter_id?: number | null
+  counter_name?: string
   table_name: string
   table_code: string
   total_amount: Dollars

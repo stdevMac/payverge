@@ -1,7 +1,6 @@
 // Full ISO-3166-1 alpha-2 registry for the registration country picker.
-// Curated countries (frontend/src/lib/geoDefaults.ts COUNTRY_OPTIONS) get a
-// real currency/timezone seed; every other code submits as-is and the backend
-// geodefaults fallback seeds {USD, UTC} (backend/internal/geodefaults).
+// Every code has a currency and time zone in frontend/src/lib/geoDefaults.ts
+// and its mirror, backend/internal/geodefaults.
 // Display names come from Intl.DisplayNames so they localize for free.
 
 export const ISO_3166_ALPHA2_CODES: readonly string[] = [
@@ -53,4 +52,60 @@ export function getAllCountryOptions(locale: string = "en"): IsoCountryOption[] 
     code,
     name: display?.of(code) ?? code,
   })).sort((a, b) => a.name.localeCompare(b.name, locale));
+}
+
+const plain = (text: string) =>
+  text.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
+
+/** Names people type that the official display name does not contain. */
+const COUNTRY_ALIASES: Record<string, readonly string[]> = {
+  AE: ["uae", "eau"],
+  GB: ["uk", "england", "scotland", "wales", "inglaterra", "escocia", "gales"],
+  NL: ["holland", "holanda"],
+  US: ["usa", "america", "eeuu", "ee.uu."],
+};
+
+/** Whether a country belongs in the list while someone types `typed`. */
+export function countryMatches(
+  { name, code }: IsoCountryOption,
+  typed: string,
+): boolean {
+  const query = plain(typed);
+  if (!query || plain(name).includes(query)) return true;
+  if (query.length < 2) return false;
+  return (
+    code.toLowerCase() === query ||
+    (COUNTRY_ALIASES[code] ?? []).some((alias) => alias.startsWith(query))
+  );
+}
+
+let codeByName: Map<string, string> | null = null;
+
+/**
+ * The ISO code for a saved country: the code itself, or its English or Spanish
+ * name, as older venues typed it. Null for anything else.
+ */
+export function countryCodeFor(saved: string): string | null {
+  const code = saved.trim().toUpperCase();
+  if (ISO_3166_ALPHA2_CODES.includes(code)) return code;
+  codeByName ??= new Map(
+    ["es", "en"].flatMap((locale) =>
+      getAllCountryOptions(locale).map((c) => [plain(c.name), c.code] as const),
+    ),
+  );
+  return codeByName.get(plain(saved)) ?? null;
+}
+
+/** A saved country to show: a code by its name, anything else as written. */
+export function countryDisplayName(
+  saved: string | null | undefined,
+  locale: string = "en",
+): string {
+  const text = (saved ?? "").trim();
+  if (!ISO_3166_ALPHA2_CODES.includes(text)) return text;
+  try {
+    return new Intl.DisplayNames([locale, "en"], { type: "region" }).of(text) ?? text;
+  } catch {
+    return text;
+  }
 }

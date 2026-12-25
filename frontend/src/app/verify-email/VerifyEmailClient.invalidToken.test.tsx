@@ -28,6 +28,7 @@ jest.mock("@/api/auth", () => ({
   },
 }));
 
+jest.mock("@/api/business", () => ({ getMyBusinesses: jest.fn() }));
 jest.mock("@/providers/HybridAuthProvider", () => ({
   useAuth: () => ({ refreshSession: jest.fn().mockResolvedValue(undefined) }),
 }));
@@ -59,6 +60,42 @@ describe("VerifyEmailClient invalid token (#457)", () => {
     ).not.toBeInTheDocument();
     expect(
       screen.getByRole("textbox", { name: /correo electrónico/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("does not call the link expired when the server could not be reached", async () => {
+    (authAPI.verifyEmail as jest.Mock)
+      .mockRejectedValueOnce(Object.assign(new Error("Network"), { code: "ERR_NETWORK" }))
+      .mockResolvedValue({ message: "ok" });
+    render(<VerifyEmailClient />);
+    const again = await screen.findByRole("button", {
+      name: "verifyEmail.actions.tryAgain",
+    });
+    expect(screen.queryByText("No se pudo verificar el correo.")).toBeNull();
+    fireEvent.click(again);
+    expect(
+      await screen.findByText("verifyEmail.headings.success"),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    [429, "verifyEmail.messages.tooManyTries"],
+    [408, "verifyEmail.messages.unreachable"],
+  ])("does not call the link bad after a %s", async (status, message) => {
+    (authAPI.verifyEmail as jest.Mock)
+      .mockRejectedValueOnce({ status, response: { status, data: {} } })
+      .mockResolvedValue({ message: "ok" });
+    render(<VerifyEmailClient />);
+    // Announced to screen readers when it replaces "Verifying".
+    expect(await screen.findByText(message)).toHaveAttribute(
+      "aria-live",
+      "polite",
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "verifyEmail.actions.tryAgain" }),
+    );
+    expect(
+      await screen.findByText("verifyEmail.headings.success"),
     ).toBeInTheDocument();
   });
 

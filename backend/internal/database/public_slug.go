@@ -35,8 +35,9 @@ func IsReservedPublicSlug(slug string) bool {
 }
 
 // SlugifyDisplayName converts a business display name into a URL-safe slug:
-// lowercase ASCII alphanumerics with single hyphens. Non-ASCII letters are
-// dropped (accents stripped only when they decompose; simple pass keeps a-z0-9).
+// lowercase ASCII alphanumerics with single hyphens. Accented Latin letters are
+// folded, other non-ASCII letters are dropped, and an apostrophe joins its word
+// ("Dana's" is "danas").
 func SlugifyDisplayName(name string) string {
 	var b strings.Builder
 	b.Grow(len(name))
@@ -53,6 +54,8 @@ func SlugifyDisplayName(name string) string {
 				b.WriteByte(ascii)
 				prevHyphen = false
 			}
+		case strings.ContainsRune("'’‘ʼ`´", r):
+			// Part of the word, not a separator.
 		default:
 			if !prevHyphen && b.Len() > 0 {
 				b.WriteByte('-')

@@ -92,6 +92,20 @@ export function localizedErrorMessage(error: unknown, locale: Locale): string {
 }
 
 /**
+ * The caller's own message, except when the server says that a manager has to
+ * take the dish off: then the person needs to know whom to ask.
+ */
+export function managerRequiredOr(
+  error: unknown,
+  locale: Locale,
+  fallback: string,
+): string {
+  return getApiErrorCode(error) === "manager_required"
+    ? getLocalizedApiError(error, locale)
+    : fallback;
+}
+
+/**
  * Like {@link surfaceBackendError}, but never returns untranslated backend
  * text: catalog code, switched-off server, then status generic, then the
  * caller's translated fallback. For toasts where an English string would be out of place.

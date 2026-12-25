@@ -221,11 +221,14 @@ services:
       - LLM_BASE_URL=${LLM_BASE_URL:-}
       - LLM_API_KEY=${LLM_API_KEY:-}
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
-      - OPENROUTER_MODEL_CHAT=${OPENROUTER_MODEL_CHAT:-google/gemini-2.5-flash}
-      - OPENROUTER_MODEL_MENU=${OPENROUTER_MODEL_MENU:-google/gemini-2.5-flash}
-      - OPENROUTER_MODEL_IMAGE=${OPENROUTER_MODEL_IMAGE:-google/gemini-2.5-flash-image}
-      - OPENROUTER_MODEL_DIRECTOR=${OPENROUTER_MODEL_DIRECTOR:-google/gemini-2.5-flash}
-      - OPENROUTER_MODEL_GUARDRAIL=${OPENROUTER_MODEL_GUARDRAIL:-google/gemini-2.5-flash-lite}
+      # Empty = the backend's own default (docs/self-hosting/configuration.md).
+      # Do not name a model here: an older backend that runs with this file, as
+      # after a rollback, refuses to start with a model it has no price for.
+      - OPENROUTER_MODEL_CHAT=${OPENROUTER_MODEL_CHAT:-}
+      - OPENROUTER_MODEL_MENU=${OPENROUTER_MODEL_MENU:-}
+      - OPENROUTER_MODEL_IMAGE=${OPENROUTER_MODEL_IMAGE:-}
+      - OPENROUTER_MODEL_DIRECTOR=${OPENROUTER_MODEL_DIRECTOR:-}
+      - OPENROUTER_MODEL_GUARDRAIL=${OPENROUTER_MODEL_GUARDRAIL:-}
       - OPENROUTER_CHAT_FALLBACKS=${OPENROUTER_CHAT_FALLBACKS:-}
       - OPENROUTER_MENU_FALLBACKS=${OPENROUTER_MENU_FALLBACKS:-}
       - OPENROUTER_IMAGE_FALLBACKS=${OPENROUTER_IMAGE_FALLBACKS:-}
@@ -330,6 +333,7 @@ services:
       - STAFF_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE=${STAFF_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE:-}
       - STAFF_AUTH_RATE_LIMIT_BURST=${STAFF_AUTH_RATE_LIMIT_BURST:-}
       - REGISTRATION_RATE_LIMIT_PER_HOUR=${REGISTRATION_RATE_LIMIT_PER_HOUR:-}
+      - GUEST_ORDER_RATE_LIMIT_REQUESTS_PER_MINUTE=${GUEST_ORDER_RATE_LIMIT_REQUESTS_PER_MINUTE:-}
       # /media has its own per-IP bucket (0 disables; docs/self-hosting/storage.md).
       - MEDIA_RATE_LIMIT_REQUESTS_PER_MINUTE=${MEDIA_RATE_LIMIT_REQUESTS_PER_MINUTE:-}
       - MEDIA_RATE_LIMIT_BURST=${MEDIA_RATE_LIMIT_BURST:-}
@@ -499,9 +503,10 @@ services:
   # never holds the MinIO root credentials. README.md "MinIO" lists the .env
   # lines. MinIO is AGPL-3.0 and runs as its own unmodified program.
   # Chainguard publishes its free MinIO image as :latest only, so the default
-  # is pinned to that tag's digest (multi-arch index); a release refreshes it.
+  # is pinned to that tag's digest (multi-arch index). Dependabot cannot update
+  # it: refresh it by hand for each release (docs/governance/RELEASING.md).
   minio:
-    image: ${MINIO_IMAGE:-cgr.dev/chainguard/minio:latest@sha256:4cf4831a2bbcf13ddca09c1cbcc9faff716dd3c4247e0babc32864b8ee8e0034}
+    image: ${MINIO_IMAGE:-cgr.dev/chainguard/minio:latest@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7}
     profiles: ["minio"]
     restart: unless-stopped
     # Refuse an empty root password: MinIO would fall back to its public
@@ -533,7 +538,7 @@ services:
     logging: *default-logging
 
   minio-init:
-    image: ${MINIO_IMAGE:-cgr.dev/chainguard/minio:latest@sha256:4cf4831a2bbcf13ddca09c1cbcc9faff716dd3c4247e0babc32864b8ee8e0034}
+    image: ${MINIO_IMAGE:-cgr.dev/chainguard/minio:latest@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7}
     profiles: ["minio"]
     restart: "no"
     entrypoint: ["/bin/sh", "-ec"]
@@ -646,7 +651,7 @@ services:
     logging: *default-logging
 
   backup-offsite:
-    image: rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
+    image: rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134
     profiles: ["backup-offsite"]
     restart: unless-stopped
     entrypoint: ["/bin/sh", "-ec"]
@@ -666,7 +671,7 @@ services:
     volumes:
       - ${BACKUP_DIR:-./backups}:/backups:ro
       # Remote definitions: ./rclone/rclone.conf, written with
-      #   docker run --rm -it -v "$PWD/rclone:/config/rclone" rclone/rclone:1.76.0 config
+      #   docker run --rm -it -v "$PWD/rclone:/config/rclone" rclone/rclone:1.76.1 config
       - ./rclone:/config/rclone:ro
     security_opt:
       - no-new-privileges:true

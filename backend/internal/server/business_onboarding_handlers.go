@@ -5,7 +5,6 @@
 package server
 
 import (
-	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -37,6 +36,10 @@ type setupStatusInput struct {
 	hasSettlementAddress bool
 	hasFirstPaidBill     bool
 	qrPreviewed          bool
+	// pendingInvites and hasFirstOrder are nil when their lookup failed. The
+	// field is then left out of the response, so no client reads "unknown" as no.
+	pendingInvites *int64
+	hasFirstOrder  *bool
 	// publishedSpaceCount is advisory only — layout is never required for go-live.
 	publishedSpaceCount int64
 }
@@ -80,19 +83,29 @@ type setupSteps struct {
 }
 
 type setupStatusResponse struct {
-	Steps            setupSteps `json:"steps"`
-	CompletedCount   int        `json:"completed_count"`
-	TotalCount       int        `json:"total_count"`
-	RequiredDone     bool       `json:"required_done"`
-	AllDone          bool       `json:"all_done"`
-	HasFirstPaidBill bool       `json:"has_first_paid_bill"`
-	QRPreviewed      bool       `json:"qr_previewed"`
+	Steps          setupSteps `json:"steps"`
+	CompletedCount int        `json:"completed_count"`
+	TotalCount     int        `json:"total_count"`
+	// Required steps only (profile, tables, menu); the counts above also
+	// include the optional staff and payment steps.
+	RequiredCompleted int    `json:"required_completed"`
+	RequiredTotal     int    `json:"required_total"`
+	RequiredDone      bool   `json:"required_done"`
+	AllDone           bool   `json:"all_done"`
+	HasFirstPaidBill  bool   `json:"has_first_paid_bill"`
+	QRPreviewed       bool   `json:"qr_previewed"`
+	HasFirstOrder     *bool  `json:"has_first_order,omitempty"`
+	PendingInvites    *int64 `json:"pending_invites,omitempty"`
 }
 
 // computeSetupStatus maps the shared services-level SetupStatus (the single
 // source of truth also used by the lifecycle scheduler) to this handler's HTTP
 // response shape, so the completion rules live in exactly one place.
 func computeSetupStatus(in setupStatusInput) setupStatusResponse {
+	var pendingInvites int64
+	if in.pendingInvites != nil {
+		pendingInvites = *in.pendingInvites
+	}
 	status := services.ComputeSetupStatusFromInput(services.SetupStatusInput{
 		BusinessName:         in.businessName,
 		AddressCity:          in.addressCity,
@@ -101,6 +114,7 @@ func computeSetupStatus(in setupStatusInput) setupStatusResponse {
 		MenuCategories:       in.menuCategories,
 		MenuItems:            in.menuItems,
 		StaffCount:           in.staffCount,
+		PendingInvites:       pendingInvites,
 		ActivePluginCount:    in.activePluginCount,
 		CryptoPluginCount:    in.cryptoPluginCount,
 		HasSettlementAddress: in.hasSettlementAddress,
@@ -121,12 +135,16 @@ func computeSetupStatus(in setupStatusInput) setupStatusResponse {
 			Payment: paymentStep{Done: status.PaymentDone, Count: in.activePluginCount, HasSettlementAddress: in.hasSettlementAddress},
 			Layout:  countStep{Done: in.publishedSpaceCount > 0, Count: in.publishedSpaceCount},
 		},
-		CompletedCount:   status.CompletedCount,
-		TotalCount:       status.TotalCount,
-		RequiredDone:     status.RequiredDone,
-		AllDone:          status.AllDone,
-		HasFirstPaidBill: in.hasFirstPaidBill,
-		QRPreviewed:      status.QRPreviewed,
+		CompletedCount:    status.CompletedCount,
+		TotalCount:        status.TotalCount,
+		RequiredCompleted: status.RequiredCompleted,
+		RequiredTotal:     status.RequiredTotal,
+		RequiredDone:      status.RequiredDone,
+		AllDone:           status.AllDone,
+		HasFirstPaidBill:  in.hasFirstPaidBill,
+		QRPreviewed:       status.QRPreviewed,
+		HasFirstOrder:     in.hasFirstOrder,
+		PendingInvites:    in.pendingInvites,
 	}
 }
 
@@ -138,61 +156,32 @@ func GetSetupStatus(c *gin.Context) {
 
 	db := database.GetDB()
 
-	var tableCount int64
-	if err := db.Model(&database.Table{}).Where("business_id = ? AND is_active = ?", business.ID, true).Count(&tableCount).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to query tables"})
-		return
-	}
-
-	var menu database.Menu
-	menuCategories := 0
-	menuItems := 0
-	if err := db.Where("business_id = ? AND is_active = ?", business.ID, true).First(&menu).Error; err == nil && menu.Categories != "" {
-		var cats []database.MenuCategory
-		if json.Unmarshal([]byte(menu.Categories), &cats) == nil {
-			menuCategories = len(cats)
-			for _, cat := range cats {
-				menuItems += len(cat.Items)
-			}
-		}
-	} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to query menu"})
-		return
-	}
-
-	var staffCount int64
-	if err := db.Model(&database.Staff{}).Where("business_id = ? AND is_active = ?", business.ID, true).Count(&staffCount).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to query staff"})
-		return
-	}
-
-	var activePluginCount int64
-	if err := db.Model(&database.BusinessPlugin{}).
-		Joins("JOIN plugins ON plugins.id = business_plugins.plugin_id").
-		Where("business_plugins.business_id = ? AND business_plugins.is_enabled = ? AND plugins.is_active = ? AND plugins.category = ?",
-			business.ID, true, true, database.PluginCategoryPayment).
-		Count(&activePluginCount).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to query plugins"})
-		return
-	}
-
-	var cryptoPluginCount int64
-	if err := db.Model(&database.BusinessPlugin{}).
-		Joins("JOIN plugins ON plugins.id = business_plugins.plugin_id").
-		Where("business_plugins.business_id = ? AND business_plugins.is_enabled = ? AND plugins.is_active = ? AND plugins.name IN ?",
-			business.ID, true, true, []string{services.PluginNameUSDCPayment, services.PluginNameCrossChainPayment}).
-		Count(&cryptoPluginCount).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to query plugins"})
+	signals, err := services.LoadSetupSignals(db, business.ID)
+	if err != nil {
+		log.Printf("setup-status: lookup failed for business %d: %v", business.ID, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load setup status"})
 		return
 	}
 
 	hasFirstPaidBill, err := database.BusinessHasPaidBill(business.ID)
+	paidBillKnown := err == nil
 	if err != nil {
 		// Fail-quiet: this flag drives an advisory "no orders yet" banner. On a
 		// lookup error report true (banner hidden) rather than nagging a
 		// business that already has orders.
 		log.Printf("setup-status: paid-bill lookup failed for business %d: %v", business.ID, err)
 		hasFirstPaidBill = true
+	}
+
+	// The guessed "true" above must not read as a first payment. Clients tell the
+	// two apart by the first-order field, so a failed paid lookup omits it as well.
+	var hasFirstOrder *bool
+	if paidBillKnown {
+		if hasOrder, err := database.BusinessHasOrder(business.ID); err != nil {
+			log.Printf("setup-status: first-order lookup failed for business %d: %v", business.ID, err)
+		} else {
+			hasFirstOrder = &hasOrder
+		}
 	}
 
 	// Optional layout signal (published spaces). Fail-quiet to 0 so go-live
@@ -210,14 +199,16 @@ func GetSetupStatus(c *gin.Context) {
 		businessName:         business.Name,
 		addressCity:          business.Address.City,
 		defaultCurrency:      business.DefaultCurrency,
-		tableCount:           tableCount,
-		menuCategories:       menuCategories,
-		menuItems:            menuItems,
-		staffCount:           staffCount,
-		activePluginCount:    activePluginCount,
-		cryptoPluginCount:    cryptoPluginCount,
+		tableCount:           signals.TableCount,
+		menuCategories:       signals.MenuCategories,
+		menuItems:            signals.MenuItems,
+		staffCount:           signals.StaffCount,
+		pendingInvites:       signals.PendingInvites,
+		activePluginCount:    signals.ActivePluginCount,
+		cryptoPluginCount:    signals.CryptoPluginCount,
 		hasSettlementAddress: strings.TrimSpace(business.SettlementAddr) != "",
 		hasFirstPaidBill:     hasFirstPaidBill,
+		hasFirstOrder:        hasFirstOrder,
 		qrPreviewed:          business.QRPreviewedAt != nil,
 		publishedSpaceCount:  publishedSpaceCount,
 	})

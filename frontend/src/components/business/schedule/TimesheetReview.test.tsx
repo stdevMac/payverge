@@ -372,6 +372,32 @@ describe("TimesheetReview", () => {
     expect(await screen.findByText(`dashboardTimesheets.${message}`)).toBeInTheDocument();
   });
 
+  it("shows the server's own closing note translated and leaves it stored as it is", async () => {
+    mockedTime.listForReviewPaged.mockResolvedValue(
+      paged([{ ...pendingEntry, note: "Closed when access was removed" }]),
+    );
+    mockedTime.edit.mockResolvedValue(pendingEntry);
+    renderReview(false);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /dashboardTimesheets\.edit/ }),
+    );
+    expect(
+      screen.getByText("dashboardTimesheets.accessRemovedNote"),
+    ).toBeInTheDocument();
+    const note = await screen.findByDisplayValue(
+      "dashboardTimesheets.accessRemovedNote",
+    );
+    const submit = screen.getByRole("button", {
+      name: /dashboardTimesheets\.editSubmit/,
+    });
+    fireEvent.click(submit);
+    await waitFor(() => expect(mockedTime.edit).toHaveBeenCalledTimes(1));
+    expect(mockedTime.edit.mock.calls[0][2].note).toBe(
+      "Closed when access was removed",
+    );
+    expect(note).toBeDefined();
+  });
+
   it("says why a manual entry was refused", async () => {
     mockedTime.listForReviewPaged.mockResolvedValue(paged([]));
     mockedTime.createManual.mockRejectedValue({

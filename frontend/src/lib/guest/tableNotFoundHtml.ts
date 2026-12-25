@@ -16,25 +16,29 @@ function escapeHtmlAttribute(value: string): string {
 }
 
 /**
- * Hard 404 document for unknown /t/:code routes.
+ * Hard 404 document for unknown /t/:code routes, and for /b/:slug pages that
+ * are hidden or unknown (kind "venue").
  * App Router notFound() under the root layout can stream HTTP 200 first.
  */
 export function guestTableNotFoundHtml(
   locale: StorefrontLocale,
-  title: string,
+  kind: "table" | "venue" = "table",
 ): string {
   const direction = getLocaleDirection(locale);
   const copy = resolveErrorBoundaryCopyForLocale(locale);
-  const safeTitle = escapeHtmlText(title);
-  const heading = escapeHtmlText(copy.tableNotFoundTitle);
-  const body = escapeHtmlText(copy.tableNotFoundBody);
+  const heading = escapeHtmlText(
+    kind === "venue" ? copy.venueNotFoundTitle : copy.tableNotFoundTitle,
+  );
+  const body = escapeHtmlText(
+    kind === "venue" ? copy.venueNotFoundBody : copy.tableNotFoundBody,
+  );
   return `<!DOCTYPE html>
 <html lang="${escapeHtmlAttribute(locale)}" dir="${escapeHtmlAttribute(direction)}">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="robots" content="noindex, nofollow"/>
-  <title>${safeTitle}</title>
+  <title>${heading} | Payverge</title>
   <script>window.__PAYVERGE_BUILD__=window.__PAYVERGE_BUILD__||{surface:"guest-table-404"};</script>
   <style>
     body{font-family:system-ui,sans-serif;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#faf9f6;color:#1c1917}

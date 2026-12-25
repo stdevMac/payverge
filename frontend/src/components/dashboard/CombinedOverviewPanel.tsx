@@ -72,6 +72,9 @@ export function CombinedOverviewPanel({
           ))}
         </div>
       </div>
+      <p className="-mt-2 mb-4 text-xs text-ink-500">
+        {t("overview.panel.fullDays")}
+      </p>
 
       {error ? (
         <p className="py-6 text-center text-sm text-ink-500">
@@ -117,8 +120,10 @@ export function CombinedOverviewPanel({
                     formatValue={fmt}
                     ariaLabel={t("overview.panel.trendTitle")}
                     emptyLabel={
-                      showTodayEmpty
-                        ? t("overview.noActivityToday")
+                      loading
+                        ? "…"
+                        : showTodayEmpty
+                        ? t("overview.noActivityPeriod")
                         : t("overview.panel.noData")
                     }
                     locale={locale}

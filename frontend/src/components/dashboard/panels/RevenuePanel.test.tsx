@@ -68,7 +68,7 @@ describe("RevenuePanel", () => {
     render(<RevenuePanel businessId="42" />);
     await waitFor(() => expect(screen.getByTestId("line")).toBeInTheDocument());
     // Default period "today" -> "vs yesterday"; not the live tab's "vs typical day".
-    expect(await screen.findByText(/vs yesterday/i)).toBeInTheDocument();
+    expect(await screen.findByText(/vs yesterday by this time/i)).toBeInTheDocument();
     expect(screen.queryByText(/vs typical day/i)).not.toBeInTheDocument();
   });
 

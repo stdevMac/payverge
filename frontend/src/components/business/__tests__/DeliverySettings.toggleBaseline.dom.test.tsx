@@ -9,6 +9,8 @@ let toggle: (enabled: boolean) => void;
 const mockToast = { showError: jest.fn(), showSuccess: jest.fn() };
 const mockAccess = { hasAccess: true, loading: false };
 const mockGet = jest.fn();
+const mockUpdate = jest.fn();
+const mockStatus = jest.fn();
 
 jest.mock("@/contexts/ToastContext", () => ({ useToast: () => mockToast }));
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
@@ -26,7 +28,7 @@ jest.mock("@/hooks/useUnsavedChangesGuard", () => ({
 jest.mock("@/api/delivery", () => ({
   deliveryApi: {
     getDeliverySettings: () => mockGet(),
-    updateDeliverySettings: jest.fn(),
+    updateDeliverySettings: (...args: unknown[]) => mockUpdate(...args),
     getBusinessDeliveries: jest.fn().mockResolvedValue({ deliveries: [] }),
   },
 }));
@@ -80,7 +82,7 @@ beforeEach(async () => {
     external_partner_links: [],
     zones: [{ id: 1, name: "A", is_active: true }],
   });
-  render(<DeliverySettings businessId={1} />);
+  render(<DeliverySettings businessId={1} onDeliveryStatusChange={mockStatus} />);
   await screen.findByTestId("toggle");
 });
 
@@ -98,4 +100,34 @@ it("keeps a pending edit unsaved across the switch", () => {
   act(() => toggle(false));
   act(() => toggle(true));
   expect(dirty()).toBe(true);
+});
+
+it("asks for a zone to be turned on when every zone is off", async () => {
+  const settings = await mockGet();
+  mockGet.mockResolvedValue({
+    ...settings,
+    zones: [{ id: 1, name: "A", is_active: false }],
+  });
+  render(<DeliverySettings businessId={1} />);
+  expect(await screen.findByText(/turnOnZoneHint$/)).toBeInTheDocument();
+  expect(screen.queryByText(/addProviderHint$/)).not.toBeInTheDocument();
+});
+
+it("saves only the edit, and shows that delivery was switched off elsewhere", async () => {
+  mockUpdate.mockReset();
+  mockUpdate.mockResolvedValue({
+    ...(await mockGet()),
+    delivery_enabled: false,
+    in_house_delivery_enabled: false,
+    estimated_prep_time: 40,
+  });
+  fireEvent.click(screen.getByText("edit"));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: /save\.button$/ }));
+  });
+  expect(mockUpdate).toHaveBeenCalledTimes(1);
+  expect(mockUpdate).toHaveBeenCalledWith(1, { estimated_prep_time: 40 });
+  expect(mockStatus).toHaveBeenLastCalledWith(false);
+  expect(screen.queryByTestId("in-house")).not.toBeInTheDocument();
+  expect(dirty()).toBe(false);
 });

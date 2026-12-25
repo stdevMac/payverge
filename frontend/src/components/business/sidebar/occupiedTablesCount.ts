@@ -64,7 +64,7 @@ function flattenOrders(orders: OccupancyOrders): OccupancyOrder[] {
  */
 export type FloorOccupancyRow = {
   status?: string;
-  table?: { is_active?: boolean } | null;
+  table?: { id?: number; name?: string; is_active?: boolean } | null;
   active_bills_count?: number;
   active_bills?: unknown[] | null;
 };
@@ -78,11 +78,18 @@ export function countOccupiedFromFloor(
   }).length;
 }
 
-/** Mesas badge data source: floor status, not the kitchen `activeBillsOnly` feed. */
+/**
+ * Mesas badge data source: floor status, not the kitchen `activeBillsOnly` feed.
+ * Also notes each table's name in `names`, for live events that lack it.
+ */
 export async function fetchOccupiedTablesCount(
   businessId: number,
+  names?: Map<number, string>,
 ): Promise<number> {
   const { tables } = await getTablesWithStatus(businessId);
+  for (const { table } of tables ?? []) {
+    if (names && table?.id && table.name) names.set(table.id, table.name);
+  }
   return countOccupiedFromFloor(tables);
 }
 

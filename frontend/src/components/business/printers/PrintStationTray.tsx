@@ -61,11 +61,11 @@ export function PrintStationTray({
         />
         {online ? t("agent.stationOnline") : t("agent.stationOffline")}
         {isLeader ? (
-          <span className="rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-medium text-brand-800">
+          <span className="rounded bg-brand-50 px-1.5 py-0.5 text-xs font-medium text-brand-800">
             {t("agent.leader")}
           </span>
         ) : (
-          <span className="rounded bg-warm-100 px-1.5 py-0.5 text-[10px] font-medium text-ink-600">
+          <span className="rounded bg-warm-100 px-1.5 py-0.5 text-xs font-medium text-ink-600">
             {t("agent.follower")}
           </span>
         )}
@@ -83,7 +83,7 @@ export function PrintStationTray({
           {t("agent.lastError", { error: lastError })}
         </p>
       )}
-      <p className="mt-2 text-[11px] leading-snug text-ink-500">
+      <p className="mt-2 text-xs leading-snug text-ink-600">
         {t("agent.setupHint")}
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
@@ -91,7 +91,7 @@ export function PrintStationTray({
           <button
             type="button"
             onClick={onDismissError}
-            className="rounded-lg border border-warm-300 px-2.5 py-1.5 font-medium text-ink-700 hover:bg-warm-50"
+            className="rounded-lg border border-warm-300 min-h-11 px-3 py-1.5 font-medium text-ink-700 hover:bg-warm-50"
           >
             {t("agent.dismissError")}
           </button>
@@ -99,14 +99,14 @@ export function PrintStationTray({
         <button
           type="button"
           onClick={onReconnect}
-          className="rounded-lg bg-brand px-2.5 py-1.5 font-semibold text-white hover:bg-brand-dark"
+          className="rounded-lg bg-brand min-h-11 px-3 py-1.5 font-semibold text-white hover:bg-brand-dark"
         >
           {t("agent.reconnect")}
         </button>
         <button
           type="button"
           onClick={onStopStation}
-          className="rounded-lg border border-warm-300 px-2.5 py-1.5 font-medium text-ink-700 hover:bg-warm-50"
+          className="rounded-lg border border-warm-300 min-h-11 px-3 py-1.5 font-medium text-ink-700 hover:bg-warm-50"
         >
           {t("stopStation")}
         </button>

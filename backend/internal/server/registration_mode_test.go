@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -16,11 +15,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 )
 
 // setupRegistrationModeAdmission wires the same mode-aware admission main.go
-// installs (runtimecontrol.Admit + error mapping) and returns a valid invite.
+// installs (runtimecontrol.Admit) and returns a valid invite.
 func setupRegistrationModeAdmission(t *testing.T, mode config.RegistrationModeValue) string {
 	t.Helper()
 	db := setupStaffHandlerTestDB(t)
@@ -32,23 +30,7 @@ func setupRegistrationModeAdmission(t *testing.T, mode config.RegistrationModeVa
 	))
 	config.SetRegistrationModeForTesting(t, mode)
 	service := runtimecontrol.New(db)
-	SetLaunchIdentityAdmission(func(ctx context.Context, identity, code string, create func(*gorm.DB) error) error {
-		err := service.Admit(ctx, identity, code, create)
-		switch {
-		case errors.Is(err, runtimecontrol.ErrRegistrationClosed):
-			return ErrRegistrationClosed
-		case errors.Is(err, runtimecontrol.ErrInviteRequired):
-			return ErrLaunchInviteRequired
-		case errors.Is(err, runtimecontrol.ErrInviteExpired):
-			return ErrLaunchInviteExpired
-		case errors.Is(err, runtimecontrol.ErrCohortFull):
-			return ErrLaunchCohortFull
-		case errors.Is(err, runtimecontrol.ErrInviteAlreadyClaimed):
-			return ErrLaunchInviteAlreadyClaimed
-		default:
-			return err
-		}
-	})
+	SetLaunchIdentityAdmission(service.Admit)
 	t.Cleanup(func() { SetLaunchIdentityAdmission(nil) })
 	_, code, err := service.CreateInviteBatch(context.Background(), runtimecontrol.CreateInviteBatchInput{
 		Name: "registration-mode", CohortCap: 4, Owner: "owner",
@@ -114,6 +96,32 @@ func TestRespondLaunchInviteAdmissionErrorRegistrationClosed(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
 	require.Equal(t, ErrCodeForbidden, body.Code)
 	require.Equal(t, "registration_closed", body.Params["reason"])
+}
+
+// Wallet sign-up answers with the same params.reason values as email sign-up
+// (both go through RespondSignUpRefused), so the dialog can explain the code.
+func TestRespondLaunchInviteAdmissionErrorGivesTheInviteReason(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tt := range []struct {
+		err    error
+		status int
+		reason string
+	}{
+		{ErrLaunchInviteRequired, http.StatusForbidden, "invite_required"},
+		{ErrLaunchInviteExpired, http.StatusForbidden, "invite_expired"},
+		{ErrLaunchCohortFull, http.StatusConflict, "invite_full"},
+		{ErrLaunchInviteAlreadyClaimed, http.StatusConflict, "invite_already_claimed"},
+	} {
+		t.Run(tt.reason, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			require.True(t, respondLaunchInviteAdmissionError(c, tt.err))
+			require.Equal(t, tt.status, w.Code)
+			var body ErrorResponse
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+			require.Equal(t, tt.reason, body.Params["reason"])
+		})
+	}
 }
 
 func TestGetPlatformRegistrationMode(t *testing.T) {

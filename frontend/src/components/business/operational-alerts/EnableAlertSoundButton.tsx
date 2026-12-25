@@ -19,16 +19,34 @@ export default function EnableAlertSoundButton({
   const alerts = useOptionalOperationalAlerts();
   const [busy, setBusy] = React.useState(false);
 
-  if (!alerts || alerts.settings?.sound_enabled === false) {
+  // With every alert turned off there is nothing to ring for.
+  if (!alerts || alerts.settings?.enabled === false) {
     return null;
   }
 
-  const label = alerts.audioBlocked
-    ? String(getTranslation("businessSettings.notifications.enableAlertSound", locale))
-    : String(getTranslation("businessSettings.notifications.alertSoundReady", locale));
-  const Icon = alerts.audioBlocked ? VolumeX : compact ? BellRing : Volume2;
+  const venueSoundOff = alerts.settings?.sound_enabled === false;
+  const off = alerts.audioBlocked || (venueSoundOff && !alerts.deviceSoundOn);
+  const label = String(
+    getTranslation(
+      `businessSettings.notifications.${
+        off
+          ? venueSoundOff
+            ? "turnOnDeviceSound"
+            : "enableAlertSound"
+          : venueSoundOff
+            ? "turnOffDeviceSound"
+            : "alertSoundReady"
+      }`,
+      locale,
+    ),
+  );
+  const Icon = off ? VolumeX : compact ? BellRing : Volume2;
 
   const handlePress = async () => {
+    if (!off && venueSoundOff) {
+      alerts.disableDeviceSound();
+      return;
+    }
     setBusy(true);
     try {
       await alerts.enableSound();
@@ -41,13 +59,13 @@ export default function EnableAlertSoundButton({
     <Button
       isIconOnly
       size="sm"
-      variant={alerts.audioBlocked ? "solid" : "light"}
-      color={alerts.audioBlocked ? "warning" : "default"}
+      variant={off ? "solid" : "light"}
+      color={off ? "warning" : "default"}
       isLoading={busy}
       onPress={handlePress}
       aria-label={label}
       title={label}
-      className={className}
+      className={`h-11 w-11 min-w-11 ${className}`}
     >
       <Icon className="w-4 h-4" aria-hidden="true" />
     </Button>

@@ -67,7 +67,7 @@ async function renderForm() {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe("GuestReservationForm — party/date regression locks", () => {
-  it("clicking the Tomorrow chip populates the date input; primary CTA is Book", async () => {
+  it("clicking the Tomorrow chip populates the date input; no Book button before a time", async () => {
     const { container } = await renderForm();
 
     const dateInput = container.querySelector('input[type="date"]') as HTMLInputElement;
@@ -76,11 +76,8 @@ describe("GuestReservationForm — party/date regression locks", () => {
 
     // Single-page flow: primary CTA is Book (not Continue).
     expect(screen.queryByRole("button", { name: /^Continue$/ })).toBeNull();
-    const bookButton = screen.getByRole("button", { name: /^Book$/ });
-    expect(
-      bookButton.hasAttribute("disabled") ||
-        bookButton.getAttribute("aria-disabled") === "true",
-    ).toBe(true);
+    // It comes with the contact details, once a time is chosen.
+    expect(screen.queryByRole("button", { name: /^Book$/ })).toBeNull();
 
     // Click the Tomorrow chip (fallbackCopy.quickTomorrow = "Tomorrow")
     const tomorrowBtn = screen.getByText("Tomorrow");

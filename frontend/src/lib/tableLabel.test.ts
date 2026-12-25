@@ -1,4 +1,8 @@
-import { formatEntityName, getBillLocationLabel } from "./tableLabel";
+import {
+  formatEntityName,
+  getBillLocationLabel,
+  guestTableName,
+} from "./tableLabel";
 
 /**
  * L1-25 + PG-29 — ONE test file asserting BOTH directions on formatEntityName:
@@ -54,6 +58,22 @@ describe("formatEntityName (L1-25 + PG-29 dual direction)", () => {
   });
 });
 
+describe("guestTableName", () => {
+  it.each([
+    ["Tisch", "7", "Tisch 7"],
+    ["Tisch", "A", "Tisch A"],
+    ["テーブル", "B12", "テーブル B12"],
+    ["Tisch", "Table 7", "Tisch 7"],
+    ["Tisch", "Mesa 3", "Mesa 3"],
+    ["طاولة", "Mesa 3", "Mesa 3"],
+    ["Table", "Patio A", "Patio A"],
+    ["Mesa", "Mesa 3", "Mesa 3"],
+    ["Table", "  ", "Table"],
+  ])("%s + %s reads %s", (label, name, expected) => {
+    expect(guestTableName(label, name)).toBe(expected);
+  });
+});
+
 describe("getBillLocationLabel", () => {
   const labels = { table: "Table", counter: "Counter", delivery: "Delivery" };
 
@@ -90,5 +110,27 @@ describe("getBillLocationLabel", () => {
 
   it("falls back to table_id when no name is present but a table is set", () => {
     expect(getBillLocationLabel({ table_id: 7 }, labels)).toBe("Table 7");
+  });
+
+  it("adds the word only to a bare number, as the guest page does", () => {
+    const at = (name: string) =>
+      getBillLocationLabel({ table: { name } }, labels);
+    expect(at("7")).toBe("Table 7");
+    expect(at("Window 1")).toBe("Window 1");
+    expect(at("Mesa 5")).toBe("Mesa 5");
+  });
+});
+
+describe("getBillLocationLabel for counters", () => {
+  const labels = { table: "Mesa", counter: "Mostrador", delivery: "Entrega" };
+  it.each([
+    ["Pickup window", "Pickup window"],
+    ["C2", "Mostrador C2"],
+    ["Counter 3", "Mostrador 3"],
+    [undefined, "Mostrador"],
+  ])("shows %s as %s", (counter_name, shown) => {
+    expect(
+      getBillLocationLabel({ table_id: 0, counter_id: 4, counter_name }, labels),
+    ).toBe(shown);
   });
 });

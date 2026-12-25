@@ -1,5 +1,6 @@
 "use client";
 
+import { storedText } from "@/lib/storedText";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Chip, Divider, Input, Spinner } from "@nextui-org/react";
 import {
@@ -12,6 +13,7 @@ import {
   History,
   Maximize,
   Minimize,
+  Pencil,
   Plus,
   Search,
   X,
@@ -30,10 +32,13 @@ import {
 import { Order } from "../../api/orders";
 import { isAbortError } from "../../api/tools/abort";
 import { formatCurrency as formatCurrencyIntl } from "../../api/currency";
+import { RefundDueNotice } from "./cancelRefund";
+import { billUpdatedCopy } from "./billUpdatedCopy";
 import { formatPreparedUnits } from "@/utils/formatPreparedUnits";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
+import { OrderLineExtras } from "./OrderTicketLines";
 import { BillItemEditor } from "./BillItemEditor";
-import { waitingOrderIdsOf } from "@/utils/waitingOrderIds";
+import { waitingOrderCounts, waitingOrderIdsOf } from "@/utils/waitingOrderIds";
 import { BillRecordPayment } from "./BillRecordPayment";
 import {
   DATE_TIME_SHORT,
@@ -45,14 +50,18 @@ import { useBillCapabilities } from "@/hooks/useBillCapabilities";
 import { StatusChip } from "../ui/StatusChip";
 import { getBillLocationLabel } from "@/lib/tableLabel";
 import { OperatorBillNumber } from "./OperatorBillNumber";
+import { btnPrimaryNextUI } from "@/components/ui/buttonStyles";
 import { isBillClosable } from "@/lib/billClosable";
+import { billDisplayStatus } from "@/lib/billDisplayStatus";
 import { shouldAutoSelectBillDetail } from "@/lib/billDisplayAutoSelect";
 import {
   isDiscountBillLine,
+  countBillPortions,
   isOperatorFoodBillLine,
 } from "@/lib/billBundleGrouping";
 import { displayBillHistoryActor } from "@/lib/billHistoryActor";
 import { moneyHistoryCopy } from "@/lib/billMoneyHistory";
+import { canUseFullscreen } from "@/lib/fullscreen";
 
 // ── Display-mode drift fixes + perf recipe (mirror of KitchenDisplayMode) ─────
 // The whole component ticks a 1s clock; previously every card was rebuilt
@@ -82,6 +91,8 @@ interface BillDisplayModeProps {
   onCloseBill: (billId: number) => void;
   /** Left out when new bills cannot be started here. */
   onCreateBill?: () => void;
+  /** Opens the order form for this bill. Left out when it cannot be used. */
+  onAddDishes?: (bill: Bill) => void;
   onBillUpdated: () => void;
   businessId: number;
   tString: (key: string) => string;
@@ -167,8 +178,8 @@ const DisplayBillCard = React.memo<DisplayBillCardProps>(
           {tone === "completed" ? (
             <StatusChip
               kind="bill"
-              status={entry.bill.status}
-              labelOverride={tString(`billStatuses.${entry.bill.status}`)}
+              status={billDisplayStatus(entry.bill)}
+              labelOverride={tString(`billStatuses.${billDisplayStatus(entry.bill)}`)}
             />
           ) : (
             <Chip
@@ -296,6 +307,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
   onExit,
   onCloseBill,
   onCreateBill,
+  onAddDishes,
   onBillUpdated,
   businessId,
   tString,
@@ -309,6 +321,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
   const [searchQuery, setSearchQuery] = useState("");
+  const [paymentFormOpen, setPaymentFormOpen] = useState(false);
   const [selectedBill, setSelectedBill] =
     useState<BillWithItemsResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -336,7 +349,9 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
     };
   }, []);
 
+  const hasFullscreen = canUseFullscreen();
   const toggleFullscreen = () => {
+    if (!canUseFullscreen()) return;
     if (!document.fullscreenElement) {
       // The whole page, so dialogs (rendered in <body>) stay visible.
       document.documentElement.requestFullscreen().catch((error) => {
@@ -426,12 +441,8 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
       .some((value) => value.toLowerCase().includes(query));
   };
 
-  const buildEntry = (bill: Bill): DisplayBillEntry | null => {
+  const buildEntry = (bill: Bill): DisplayBillEntry => {
     const label = getBillLabel(bill);
-    if (!matchesSearch(bill, label)) {
-      return null;
-    }
-
     const uniqueOrders = getUniqueOrdersForBill(bill.id);
     const pendingCount = uniqueOrders.filter(
       (order) => order.status === "pending",
@@ -443,7 +454,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
       ["approved", "in_kitchen", "ready", "delivered"].includes(order.status),
     ).length;
     const ageMinutes = getElapsedMinutes(bill.created_at);
-    const notesPreview = bill.notes?.trim() || "";
+    const notesPreview = storedText(bill.notes?.trim() || "", locale);
     const needsAttention = pendingCount > 0 || ageMinutes >= 45;
     const isOverdue = ageMinutes >= 60;
 
@@ -465,7 +476,6 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
   const openBillEntries = bills
     .filter((bill) => isActiveBillStatus(bill.status))
     .map(buildEntry)
-    .filter((entry): entry is DisplayBillEntry => entry !== null)
     .sort((left, right) => {
       if (Number(right.needsAttention) !== Number(left.needsAttention)) {
         return Number(right.needsAttention) - Number(left.needsAttention);
@@ -482,17 +492,27 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
       );
     });
 
-  const attentionEntries = openBillEntries.filter(
+  // The counters above the columns show the whole room; only the columns follow
+  // the search.
+  const isSearching = searchQuery.trim() !== "";
+  const isFound = ({ bill, label }: DisplayBillEntry) =>
+    matchesSearch(bill, label);
+  const attentionCount = openBillEntries.filter(
     (entry) => entry.needsAttention,
+  ).length;
+  const attentionEntries = openBillEntries.filter(
+    (entry) => entry.needsAttention && isFound(entry),
   );
   const activeEntries = openBillEntries.filter(
-    (entry) => !entry.needsAttention,
+    (entry) => !entry.needsAttention && isFound(entry),
   );
   const COMPLETED_COLUMN_LIMIT = 16;
-  const completedEntriesAll = bills
-    .filter((bill) => bill.status === "paid" || bill.status === "closed")
+  const completedBills = bills.filter(
+    (bill) => bill.status === "paid" || bill.status === "closed",
+  );
+  const completedEntriesAll = completedBills
     .map(buildEntry)
-    .filter((entry): entry is DisplayBillEntry => entry !== null)
+    .filter(isFound)
     .sort(
       (left, right) =>
         new Date(right.bill.updated_at).getTime() -
@@ -524,6 +544,18 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
     ? (bills.find((bill) => bill.id === selectedBill.bill.id) ??
       selectedBill.bill)
     : null;
+
+  // A partly paid bill takes more orders too. Delivery bills do not.
+  const addDishes =
+    onAddDishes &&
+    selectedBillLive &&
+    isActiveBillStatus(selectedBillLive.status) &&
+    Boolean(selectedBillLive.table_id || selectedBillLive.counter_id)
+      ? () => {
+          setIsEditing(false);
+          onAddDishes(selectedBillLive);
+        }
+      : undefined;
 
   const selectedBillOrders = selectedBillLive
     ? getUniqueOrdersForBill(selectedBillLive.id)
@@ -558,7 +590,11 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
     return null;
   };
 
-  const getHistoryCopy = (entry: BillHistoryEvent) => {
+  const getHistoryCopy = (stored: BillHistoryEvent) => {
+    const entry = {
+      ...stored,
+      reason: storedText(stored.reason?.trim() ?? "", locale),
+    };
     const withReason = (body: string) =>
       entry.reason?.trim()
         ? `${body} ${tString("history.reasonLabel").replace(
@@ -582,18 +618,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
             ),
         };
       case "bill.updated":
-        return {
-          title: tString("history.events.billUpdated"),
-          body: tString("history.events.billUpdatedDescription")
-            .replace(
-              "{before}",
-              String(getNumericDetail(entry, "items_before") ?? 0),
-            )
-            .replace(
-              "{after}",
-              String(getNumericDetail(entry, "items_after") ?? 0),
-            ),
-        };
+        return billUpdatedCopy(entry, tString);
       case "bill.closed":
         return {
           title: tString("history.events.billClosed"),
@@ -678,15 +703,15 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
             "{orderNumber}",
             entry.order_number || "",
           ),
-          // Guest-checkout orders are billed atomically at checkout, so the
-          // backend logs items_added: 0 + already_billed on approval.
+          // Guest checkout and delivery orders are billed before they are
+          // approved, so their approval adds nothing.
           body:
-            entry.details?.already_billed === true
-              ? tString("history.events.orderApprovedAlreadyBilledDescription")
-              : tString("history.events.orderApprovedDescription").replace(
+            (getNumericDetail(entry, "items_added") ?? 0) > 0
+              ? tString("history.events.orderApprovedDescription").replace(
                   "{count}",
-                  String(getNumericDetail(entry, "items_added") ?? 0),
-                ),
+                  String(getNumericDetail(entry, "items_added")),
+                )
+              : tString("history.events.orderApprovedAlreadyBilledDescription"),
         };
       case "order.cancelled":
         return {
@@ -780,6 +805,8 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
     }
 
     hasAutoSelectedRef.current = true;
+    // Below `xl` the details cover the list, so nobody would see the list first.
+    if (window.matchMedia?.("(max-width: 1279.98px)").matches) return;
     // Cancel the in-flight bill fetch if this effect re-runs or the component
     // unmounts before it resolves, so a stale response can't clobber state.
     const controller = new AbortController();
@@ -1040,7 +1067,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
 
           <div className="flex flex-col gap-3 xl:min-w-[520px]">
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              <div className="rounded-2xl border border-white/70 bg-white/80 px-3 py-2 shadow-sm sm:px-4 sm:py-3">
+              <div className="rounded-2xl border border-white/70 bg-white/80 px-3 py-2 shadow-sm sm:py-3">
                 <p className="text-xs uppercase tracking-wide text-ink-500">
                   {tString("display.stats.open")}
                 </p>
@@ -1048,15 +1075,15 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                   {openBillEntries.length}
                 </p>
               </div>
-              <div className="rounded-2xl border border-white/70 bg-white/80 px-3 py-2 shadow-sm sm:px-4 sm:py-3">
+              <div className="rounded-2xl border border-white/70 bg-white/80 px-3 py-2 shadow-sm sm:py-3">
                 <p className="text-xs uppercase tracking-wide text-ink-500">
                   {tString("display.stats.attention")}
                 </p>
                 <p className="mt-1 text-xl font-semibold text-ink-900 sm:text-2xl">
-                  {attentionEntries.length}
+                  {attentionCount}
                 </p>
               </div>
-              <div className="rounded-2xl border border-white/70 bg-white/80 px-3 py-2 shadow-sm sm:px-4 sm:py-3">
+              <div className="rounded-2xl border border-white/70 bg-white/80 px-3 py-2 shadow-sm sm:py-3">
                 <p className="text-xs uppercase tracking-wide text-ink-500">
                   {tString("display.stats.pending")}
                 </p>
@@ -1064,12 +1091,12 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                   {totalPendingTickets}
                 </p>
               </div>
-              <div className="rounded-2xl border border-white/70 bg-white/80 px-3 py-2 shadow-sm sm:px-4 sm:py-3">
+              <div className="rounded-2xl border border-white/70 bg-white/80 px-3 py-2 shadow-sm sm:py-3">
                 <p className="text-xs uppercase tracking-wide text-ink-500">
                   {tString("display.stats.completed")}
                 </p>
                 <p className="mt-1 text-xl font-semibold text-ink-900 sm:text-2xl">
-                  {completedEntries.length}
+                  {completedBills.length}
                 </p>
               </div>
             </div>
@@ -1099,22 +1126,24 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                     {tString("buttons.createBill")}
                   </Button>
                 ) : null}
-                <Button
-                  isIconOnly
-                  variant="flat"
-                  aria-label={
-                    isFullscreen ? "Exit fullscreen" : "Enter fullscreen"
-                  }
-                  aria-pressed={isFullscreen}
-                  className="bg-white/90 text-ink-700 shadow-sm"
-                  onPress={toggleFullscreen}
-                >
-                  {isFullscreen ? (
-                    <Minimize className="h-5 w-5" />
-                  ) : (
-                    <Maximize className="h-5 w-5" />
-                  )}
-                </Button>
+                {hasFullscreen ? (
+                  <Button
+                    isIconOnly
+                    variant="flat"
+                    aria-label={
+                      isFullscreen ? "Exit fullscreen" : "Enter fullscreen"
+                    }
+                    aria-pressed={isFullscreen}
+                    className="bg-white/90 text-ink-700 shadow-sm"
+                    onPress={toggleFullscreen}
+                  >
+                    {isFullscreen ? (
+                      <Minimize className="h-5 w-5" />
+                    ) : (
+                      <Maximize className="h-5 w-5" />
+                    )}
+                  </Button>
+                ) : null}
               </div>
             </div>
 
@@ -1137,9 +1166,11 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                   C {tString("display.shortcuts.closeBill")}
                 </Chip>
               ) : null}
-              <Chip size="sm" variant="flat">
-                F {tString("display.shortcuts.fullscreen")}
-              </Chip>
+              {hasFullscreen ? (
+                <Chip size="sm" variant="flat">
+                  F {tString("display.shortcuts.fullscreen")}
+                </Chip>
+              ) : null}
               {canCreateBill ? (
                 <Chip size="sm" variant="flat">
                   N {tString("display.shortcuts.newBill")}
@@ -1162,21 +1193,27 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
             tString("display.attentionSubtitle"),
             attentionEntries,
             "attention",
-            tString("display.emptyAttention"),
+            tString(
+              isSearching ? "display.emptySearch" : "display.emptyAttention",
+            ),
           )}
           {renderColumn(
             tString("display.openBills"),
             tString("display.openSubtitle"),
             activeEntries,
             "active",
-            tString("display.emptyActive"),
+            tString(
+              isSearching ? "display.emptySearch" : "display.emptyActive",
+            ),
           )}
           {renderColumn(
             tString("display.completedBills"),
             tString("display.completedSubtitle"),
             completedEntries,
             "completed",
-            tString("display.emptyCompleted"),
+            tString(
+              isSearching ? "display.emptySearch" : "display.emptyCompleted",
+            ),
             completedTruncated
               ? tString("display.latestCount").replace(
                   "{count}",
@@ -1227,9 +1264,9 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                               never covered voided/closed correctly). */}
                           <StatusChip
                             kind="bill"
-                            status={selectedBillLive.status}
+                            status={billDisplayStatus(selectedBillLive)}
                             labelOverride={tString(
-                              `billStatuses.${selectedBillLive.status}`,
+                              `billStatuses.${billDisplayStatus(selectedBillLive)}`,
                             )}
                           />
                           <Chip
@@ -1259,13 +1296,20 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                     </Button>
                   </div>
 
-                  <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+                  <div className="mt-4 empty:hidden">
+                    <RefundDueNotice
+                      due={selectedBill?.refund_due ?? 0}
+                      currency={currency}
+                    />
+                  </div>
+
+                  <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3">
                     <div className="rounded-2xl border border-warm-200 bg-white px-2 py-2 sm:px-3 sm:py-3">
                       <p className="text-xs uppercase tracking-wide text-ink-500">
                         {tString("display.metrics.items")}
                       </p>
                       <p className="mt-1 text-lg font-semibold text-ink-900">
-                        {selectedVisibleItems.length}
+                        {countBillPortions(selectedVisibleItems)}
                       </p>
                     </div>
                     <div className="rounded-2xl border border-warm-200 bg-white px-2 py-2 sm:px-3 sm:py-3">
@@ -1308,7 +1352,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                         {tString("display.notesTitle")}
                       </p>
                       <p className="mt-2 text-sm leading-6 text-brand-dark">
-                        {selectedBillLive.notes}
+                        {storedText(selectedBillLive.notes, locale)}
                       </p>
                     </section>
                   ) : null}
@@ -1326,7 +1370,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                       <Clock className="h-5 w-5 text-ink-500" />
                     </div>
 
-                    <div className="mt-4 grid grid-cols-3 gap-3">
+                    <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-3">
                       <div className="rounded-2xl bg-amber-50 px-3 py-3 text-center">
                         <p className="text-xs uppercase tracking-wide text-amber-700">
                           {tString("display.ticketMetrics.pending")}
@@ -1377,6 +1421,19 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                       ) : null}
                     </div>
 
+                    {addDishes && !isEditing ? (
+                      <Button
+                        radius="full"
+                        className={`mt-4 min-h-11 w-full ${btnPrimaryNextUI}`}
+                        startContent={
+                          <Plus className="h-4 w-4" aria-hidden="true" />
+                        }
+                        onPress={addDishes}
+                      >
+                        {tString("buttons.addDishes")}
+                      </Button>
+                    ) : null}
+
                     {isEditing && canEditItems && selectedBillLive.status === "open" ? (
                       <div className="mt-4 rounded-2xl border border-brand/20 bg-warm-50 p-3">
                         <BillItemEditor
@@ -1384,6 +1441,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                           businessId={businessId}
                           currentItems={selectedBill.items || []}
                           onItemsChanged={handleItemsChanged}
+                          onAddDishes={addDishes}
                           waitingOrderIds={selectedWaitingOrderIds}
                           tString={tString}
                           currency={currency}
@@ -1407,6 +1465,10 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                                 <p className="mt-1 text-sm text-ink-500">
                                   {formatCurrency(item.price)}
                                 </p>
+                                <OrderLineExtras
+                                  options={item.options}
+                                  formatMoney={formatCurrency}
+                                />
                               </div>
                               <p className="text-sm font-semibold text-ink-900">
                                 {formatCurrency(item.subtotal)}
@@ -1474,7 +1536,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                         onClick={() => setIsEditing(true)}
                         className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-brand/30 bg-brand/10 py-3 text-sm font-medium text-brand-dark transition-colors hover:border-brand hover:bg-brand/10"
                       >
-                        <Plus className="h-4 w-4" />
+                        <Pencil className="h-4 w-4" aria-hidden="true" />
                         {tString("buttons.editItems")}
                       </button>
                     ) : null}
@@ -1497,7 +1559,9 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                       {selectedBill.history?.length ? (
                         selectedBill.history.slice(0, 8).map((entry) => {
                           const copy = getHistoryCopy(entry);
-                          const actorLabel = displayBillHistoryActor(entry.actor);
+                          const actorLabel = displayBillHistoryActor(
+                            entry.actor_name || entry.actor,
+                          );
                           return (
                             <div
                               key={entry.id}
@@ -1572,6 +1636,30 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                             </span>
                           </div>
                         ) : null}
+                        {(selectedBill.delivery_fee ?? 0) > 0 ? (
+                          <div className="flex items-center justify-between text-sm">
+                            <span className="text-ink-500">{tString("deliveryFee")}</span>
+                            <span className="font-semibold text-ink-900">
+                              {formatCurrency(selectedBill.delivery_fee ?? 0)}
+                            </span>
+                          </div>
+                        ) : null}
+                        {(selectedBill.driver_tip ?? 0) > 0 ? (
+                          <div className="flex items-center justify-between text-sm">
+                            <span className="text-ink-500">{tString("driverTip")}</span>
+                            <span className="font-semibold text-ink-900">
+                              {formatCurrency(selectedBill.driver_tip ?? 0)}
+                            </span>
+                          </div>
+                        ) : null}
+                        {(selectedBillLive.loyalty_discount ?? 0) > 0 ? (
+                          <div className="flex items-center justify-between text-sm">
+                            <span className="text-emerald-700">{tString("loyaltyDiscount")}</span>
+                            <span className="font-semibold text-emerald-700">
+                              -{formatCurrency(selectedBillLive.loyalty_discount ?? 0)}
+                            </span>
+                          </div>
+                        ) : null}
                         <Divider />
                         <div className="flex items-center justify-between text-base">
                             <span className="font-medium text-ink-900">
@@ -1606,12 +1694,17 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                   ) : null}
 
                     {selectedBill &&
-                    isActiveBillStatus(selectedBillLive.status) ? (
+                    (isActiveBillStatus(selectedBillLive.status) ||
+                      paymentFormOpen) ? (
                     <BillRecordPayment
                       billId={selectedBill.bill.id}
                       billNumber={selectedBill.bill.bill_number}
                       locationLabel={getBillLabel(selectedBillLive)}
                       billStatus={selectedBillLive.status}
+                      {...waitingOrderCounts(
+                        selectedWaitingOrderIds,
+                        selectedBill.items ?? [],
+                      )}
                       currency={currency}
                       remainingAmount={
                           selectedBillLive.total_amount -
@@ -1621,15 +1714,16 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                         alternativePayments={
                           selectedBill.bill.alternative_payments
                         }
-                      onPaymentRecorded={() => {
-                        void handleViewBill(selectedBill.bill.id);
-                        onBillUpdated();
-                      }}
+                      // Without the spinner, which would take the change to
+                      // hand back off the screen.
+                      onPaymentRecorded={() => void handleItemsChanged()}
+                      onSettledStepChange={setPaymentFormOpen}
                       tString={tString}
                       businessId={businessId}
                       compact
                       canRecordPayment={canRecordPayment}
                       country={country}
+                      businessTimezone={businessTimezone}
                     />
                   ) : null}
                 </div>

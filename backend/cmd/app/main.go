@@ -1440,23 +1440,7 @@ func main() {
 	// Initialize new auth handler (email, Google + wallet linking)
 	authHandler := auth.NewAuthHandler(database.GetDB(), emailServer)
 	runtimeControlService := runtimecontrol.New(database.GetDB())
-	server.SetLaunchIdentityAdmission(func(ctx context.Context, identity, code string, create func(*gorm.DB) error) error {
-		err := runtimeControlService.Admit(ctx, identity, code, create)
-		switch {
-		case errors.Is(err, runtimecontrol.ErrRegistrationClosed):
-			return server.ErrRegistrationClosed
-		case errors.Is(err, runtimecontrol.ErrInviteRequired):
-			return server.ErrLaunchInviteRequired
-		case errors.Is(err, runtimecontrol.ErrInviteExpired):
-			return server.ErrLaunchInviteExpired
-		case errors.Is(err, runtimecontrol.ErrCohortFull):
-			return server.ErrLaunchCohortFull
-		case errors.Is(err, runtimecontrol.ErrInviteAlreadyClaimed):
-			return server.ErrLaunchInviteAlreadyClaimed
-		default:
-			return err
-		}
-	})
+	server.SetLaunchIdentityAdmission(runtimeControlService.Admit)
 	authHandler.SetRegistrationAdmission(runtimeControlService)
 	authHandler.SetRegistrationRateLimit(intEnv("REGISTRATION_RATE_LIMIT_PER_HOUR", 5))
 	authHandler.SetLoginThrottle(auththrottle.New(database.GetDB(), auththrottle.Config{
@@ -1504,10 +1488,8 @@ func main() {
 
 	// Per-IP limiter over the whole API.
 	// Use context.Background() — limiter lives for the process lifetime.
-	rateLimiter := middleware.NewSimpleRateLimiter(
-		context.Background(),
-		intEnv("GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE", middleware.GlobalRequestsPerMinute),
-	)
+	globalRequestsPerMinute := intEnv("GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE", middleware.GlobalRequestsPerMinute)
+	rateLimiter := middleware.NewSimpleRateLimiter(context.Background(), globalRequestsPerMinute)
 
 	// Parse allowed CORS origins from environment
 	allowedOrigins := resolveAllowedOrigins(os.Getenv("ALLOWED_ORIGINS"))
@@ -1678,10 +1660,12 @@ func main() {
 		// Password reset
 		auth.POST("/password/reset-request", authHandler.RejectEmptyPasswordResetEmail(), authLimiter, authHandler.RequestPasswordReset)
 		auth.POST("/password/reset", authLimiter, authHandler.ResetPassword)
+		auth.POST("/password/change", server.AuthenticationMiddleware(), authLimiter, authHandler.ChangePassword)
 
 		// Email verification
 		auth.POST("/email/verify", authLimiter, authHandler.VerifyEmail)
 		auth.POST("/email/resend-verification", authLimiter, authHandler.ResendVerification)
+		auth.POST("/email/correct", authLimiter, authHandler.CorrectEmail)
 
 		// Token refresh
 		auth.POST("/refresh", sessionRefreshLimiter, server.RefreshToken)
@@ -1689,12 +1673,23 @@ func main() {
 
 	// Public routes (do not require authentication)
 	publicRoutes := r.Group("/api/v1/")
-	// B9: Shared per-IP limiter (middleware.GuestOrderWriteRequestsPerMinute)
-	// for unauthenticated guest create/pay routes. Declared outside the
-	// publicRoutes block so crypto payment wiring (registered later in main)
-	// can reuse the same budget.
-	guestOrderRateLimiter := middleware.NewSimpleRateLimiter(context.Background(),
-		intEnv("GUEST_ORDER_RATE_LIMIT_REQUESTS_PER_MINUTE", middleware.GuestOrderWriteRequestsPerMinute))
+	// Payverge public routes (for guests). Share the guest-table read
+	// budget so /table/:code cannot bypass /guest/table/:code probing limits (#293).
+	// middleware.GuestTableReadRequestsPerMinute must cover a full table of
+	// diners (#814); the venue's Wi-Fi puts every table behind one address,
+	// so each table has its own budget (guests-5).
+	guestTableReadsPerMinute := intEnv("GUEST_TABLE_READ_RATE_LIMIT_REQUESTS_PER_MINUTE", middleware.GuestTableReadRequestsPerMinute)
+	guestTableReadLimiter := middleware.NewGuestReadLimiter(context.Background(), guestTableReadsPerMinute,
+		middleware.GuestReadCeiling(globalRequestsPerMinute, guestTableReadsPerMinute))
+	// Price quotes follow every cart change, so they have a budget of their own.
+	guestQuoteLimiter := guestTableReadLimiter.WithBudget(context.Background(),
+		middleware.GuestTableQuoteRequestsPerMinute, middleware.GuestQuoteRequestsPerMinute)
+	// B9: the limiter of the unauthenticated guest create/pay routes. Declared
+	// outside the publicRoutes block so crypto payment wiring (registered later
+	// in main) can reuse the same budget.
+	guestOrdersPerMinute := intEnv("GUEST_ORDER_RATE_LIMIT_REQUESTS_PER_MINUTE", middleware.GuestOrderWriteRequestsPerMinute)
+	guestOrderRateLimiter := guestTableReadLimiter.WithBudget(context.Background(),
+		middleware.GuestOrderTableBudget(guestOrdersPerMinute), guestOrdersPerMinute)
 	{
 		// Health check endpoints (#286). /health/live stays a minimal public
 		// probe for Caddy/Docker. /health and /health/ready return status-only
@@ -1772,13 +1767,6 @@ func main() {
 		missingTranslationHandler := handlers.NewMissingTranslationHandler()
 		publicRoutes.POST("/analytics/missing_translation", missingTranslationRateLimiter.RateLimit(), missingTranslationHandler.IngestMissing)
 
-		// Payverge public routes (for guests). Share the guest-table read
-		// budget so /table/:code cannot bypass /guest/table/:code probing limits (#293).
-		// Budget lives in middleware.GuestTableReadRequestsPerMinute and must
-		// cover a full table of diners behind a venue NAT (#814).
-		guestTableReadLimiter := middleware.NewSimpleRateLimiter(context.Background(),
-			intEnv("GUEST_TABLE_READ_RATE_LIMIT_REQUESTS_PER_MINUTE", middleware.GuestTableReadRequestsPerMinute))
-
 		// Spaces phone-scan token routes (opaque token, rate-limited, no broad account access).
 		// Token is crypto/rand base64url; only SHA-256 is stored. Pair code or
 		// authenticated business access required on /connect.
@@ -1804,7 +1792,7 @@ func main() {
 		// NAT/WiFi IP are not throttled, while bot floods still get capped.
 		publicRoutes.POST("/guest/table/:code/bill", guestOrderRateLimiter.RateLimit(), server.CreateBillByTableCode)
 		publicRoutes.POST("/guest/table/:code/order", guestOrderRateLimiter.RateLimit(), server.CreateGuestOrder)
-		publicRoutes.POST("/guest/table/:code/order/quote", guestOrderRateLimiter.RateLimit(), server.QuoteGuestOrder)
+		publicRoutes.POST("/guest/table/:code/order/quote", guestQuoteLimiter.RateLimit(), server.QuoteGuestOrder)
 		publicRoutes.POST("/guest/table/:code/orders/:orderId/cancel", guestOrderRateLimiter.RateLimit(), server.GuestCancelOrder)
 		publicRoutes.GET("/guest/table/:code/business", guestTableReadLimiter.RateLimit(), server.GetBusinessByTableCode)
 		publicRoutes.GET("/guest/table/:code/menu", guestTableReadLimiter.RateLimit(), server.GetMenuByTableCode)
@@ -1828,8 +1816,9 @@ func main() {
 		// data at checkout (before payment), keyed by the opaque bill number.
 		publicRoutes.POST("/guest/bill/:bill_token/fiscal-customer", guestOrderRateLimiter.RateLimit(), server.SetBillFiscalCustomerByNumber)
 		// Guest factura access (Wave A): status JSON + PDF stream, keyed by the
-		// same opaque bill token. Rate-limit both (JSON enumeration + S3 PDF).
-		publicRoutes.GET("/guest/bill/:bill_token/fiscal-receipt", guestOrderRateLimiter.RateLimit(), server.GetGuestFiscalReceipt)
+		// same opaque bill token. Rate-limit both (JSON enumeration + S3 PDF). The
+		// paid screen polls the status, so it counts as a read.
+		publicRoutes.GET("/guest/bill/:bill_token/fiscal-receipt", guestTableReadLimiter.RateLimit(), server.GetGuestFiscalReceipt)
 		publicRoutes.GET("/guest/bill/:bill_token/fiscal-receipt/pdf", guestOrderRateLimiter.RateLimit(), server.GetGuestFiscalReceiptPDF)
 
 		// Public business page API endpoints
@@ -1857,7 +1846,7 @@ func main() {
 
 		// Alternative Payment routes (public for guests via opaque bill numbers)
 		publicRoutes.POST("/guest/bill/:bill_token/request-alternative-payment", guestOrderRateLimiter.RateLimit(), paymentHandler.RequestAlternativePayment)
-		publicRoutes.GET("/guest/bill/:bill_token/alternative-payments", guestOrderRateLimiter.RateLimit(), paymentHandler.GetBillAlternativePayments)
+		publicRoutes.GET("/guest/bill/:bill_token/alternative-payments", guestTableReadLimiter.RateLimit(), paymentHandler.GetBillAlternativePayments)
 		publicRoutes.GET("/guest/bill/:bill_token/payment-breakdown", paymentHandler.GetBillPaymentBreakdown)
 		// Guest "email my receipt": settled bills only, guest-typed recipient.
 		publicRoutes.POST("/guest/bill/:bill_token/email-receipt", guestOrderRateLimiter.RateLimit(), paymentHandler.EmailBillReceipt)
@@ -2054,6 +2043,8 @@ func main() {
 		protectedRoutes.DELETE("/businesses/:id/menu/categories/:category_index", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("menu:categories"), server.DeleteMenuCategory)
 		protectedRoutes.POST("/businesses/:id/menu/items", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("menu:items"), server.AddMenuItem)
 		protectedRoutes.PUT("/businesses/:id/menu/items", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("menu:items"), server.UpdateMenuItem)
+		// Only the manual sold-out switch of one dish, for cooks.
+		protectedRoutes.PUT("/businesses/:id/menu/item-availability/:item_id", server.RequireOperationalBusiness(), server.RoleBasedAnyAccessMiddleware("menu:availability", "menu:items"), server.SetMenuItemAvailability)
 		protectedRoutes.DELETE("/businesses/:id/menu/categories/:category_index/items/:item_index", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("menu:items"), server.DeleteMenuItem)
 
 		// Phase 3: ID-based menu routes with optimistic concurrency control
@@ -2116,6 +2107,7 @@ func main() {
 		protectedRoutes.GET("/businesses/:id/tables/status", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("tables:read"), server.GetTablesWithStatus) // Get tables with status (occupied, available, reserved)
 		protectedRoutes.GET("/businesses/:id/tables/:tableId", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("tables:read"), server.GetTable)          // All staff can read
 		protectedRoutes.POST("/businesses/:id/tables", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("tables:create"), server.CreateTableWithQR)
+		protectedRoutes.POST("/businesses/:id/tables/bulk", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("tables:create"), server.CreateTablesBulk)
 		// First-value milestone: intentionally outside RequireOperationalBusiness.
 		// ProtectedRoutes supplies canonical authentication/tenant
 		// context; ownership is rechecked by the handler and RBAC stays enforced.
@@ -2186,9 +2178,9 @@ func main() {
 		// bill mutation route above.
 		protectedRoutes.PUT("/bills/:bill_id/fiscal-customer", server.RequireBillBusinessAccess(), server.RoleBasedAccessMiddleware("bills:write"), server.SetBillFiscalCustomer)
 		protectedRoutes.POST("/bills/:bill_id/items", server.RequireBillBusinessAccess(), server.RoleBasedAccessMiddleware("bills:items"), server.AddBillItem)
-		// IMP-14: voids on bill items require a manager PIN + audit log. The
-		// middleware lets the call through when the actor has no PIN yet
-		// (preserves day-1 onboarding) but always records the action.
+		// IMP-14: voids on bill items are written to the audit log and ask for the
+		// person's PIN when they have one. The PIN grants nothing: the handler
+		// refuses a dish that BillReductionLimitFor does not let them take off.
 		protectedRoutes.PATCH("/bills/:bill_id/items/:item_id", server.RequireBillBusinessAccess(), server.RoleBasedAccessMiddleware("bills:items"), server.RequireManagerPIN("bill_item", "void"), server.AdjustBillItem)
 		protectedRoutes.POST("/bills/:bill_id/close",
 			server.RequireBillBusinessAccess(),

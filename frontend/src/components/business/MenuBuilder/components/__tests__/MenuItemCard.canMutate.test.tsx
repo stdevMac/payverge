@@ -105,3 +105,35 @@ describe("L3-11 keyboard drag: merge onKeyDown with dnd-kit", () => {
     expect(onKeyDown).toHaveBeenCalled();
   });
 });
+
+describe("a dish without a photo", () => {
+  const card = (props: Partial<React.ComponentProps<typeof MenuItemCard>>) => {
+    const handleEditItem = jest.fn();
+    render(
+      <MenuItemCard
+        {...baseProps}
+        {...props}
+        viewMode="grid"
+        handleEditItem={handleEditItem}
+      />,
+    );
+    return handleEditItem;
+  };
+
+  it("opens the dish where the photo is added", () => {
+    const handleEditItem = card({});
+    fireEvent.click(
+      screen.getByRole("button", { name: "items.noImageHint: Burger" }),
+    );
+    expect(handleEditItem).toHaveBeenCalledWith(0, 0, true);
+  });
+
+  it.each([{ canEditItems: false }, { canMutate: false }])(
+    "promises nothing to who cannot add one (%j)",
+    (props) => {
+      card(props);
+      expect(screen.queryByText("items.noImageHint")).toBeNull();
+      expect(screen.queryByRole("button", { name: /noImageHint/ })).toBeNull();
+    },
+  );
+});

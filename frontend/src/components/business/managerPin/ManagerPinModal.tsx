@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import {
   Modal,
   ModalBody,
@@ -27,10 +28,12 @@ import {
 
 export interface ManagerPinModalProps {
   isOpen: boolean;
-  /** Heading shown above the keypad. Defaults to the localized "Manager PIN required". */
+  /** Heading shown above the keypad. Defaults to the localized "Enter your own PIN". */
   title?: string;
   /** Short description of why the PIN is required (e.g. "Voiding burger x2"). */
   description?: string;
+  /** Whose PIN is needed: the check always uses the signed-in person's. */
+  signedInAs?: string;
   /** Min/max digit constraints — kept loose by default to match the backend. */
   minLength?: number;
   maxLength?: number;
@@ -63,6 +66,7 @@ export default function ManagerPinModal({
   isOpen,
   title,
   description,
+  signedInAs,
   minLength = 4,
   maxLength = 6,
   onSubmit,
@@ -83,6 +87,7 @@ export default function ManagerPinModal({
   const [pin, setPin] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useBackToClose(isOpen, onCancel);
 
   // Reset state whenever the modal toggles open — this guards against stale
   // PIN digits leaking across two consecutive prompts (e.g. void → comp).
@@ -137,6 +142,8 @@ export default function ManagerPinModal({
           message = err;
         }
         setError(message);
+        // The next digits are a new try, not more of the wrong PIN.
+        setPin("");
       } finally {
         setSubmitting(false);
       }
@@ -159,15 +166,22 @@ export default function ManagerPinModal({
         e.preventDefault();
         handleBackspace();
       } else if (e.key === "Enter") {
+        // A keypad key keeps the focus after a tap, and Enter must not press it
+        // again. Cancel and Confirm answer Enter themselves.
+        const button =
+          e.target instanceof Element ? e.target.closest("button") : null;
+        if (tooShort || (button && !button.closest("[data-pin-keypad]"))) return;
         e.preventDefault();
-        if (!tooShort) void handleConfirm();
+        e.stopPropagation();
+        void handleConfirm();
       } else if (e.key === "Escape") {
         e.preventDefault();
         onCancel();
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    // Capture: ahead of the button that has the focus.
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [
     handleAppend,
     handleBackspace,
@@ -196,6 +210,13 @@ export default function ManagerPinModal({
           <ModalBody className="space-y-4">
             {description ? (
               <p className="text-sm text-ink-600">{description}</p>
+            ) : null}
+            {signedInAs || title ? (
+              <p className="text-sm font-medium text-ink-900">
+                {signedInAs
+                  ? t("ownPinFor", { name: signedInAs })
+                  : t("ownPin")}
+              </p>
             ) : null}
 
             <div
@@ -226,7 +247,7 @@ export default function ManagerPinModal({
               </p>
             ) : null}
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-2" data-pin-keypad>
               {KEYS.map((key) => {
                 if (key === "clear") {
                   return (

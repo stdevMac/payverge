@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useDiscardGuard } from "@/components/business/modals/useDiscardGuard";
 import {
   Button,
   Input,
@@ -61,10 +62,15 @@ export default function EditPrinterModal({
     setError(null);
   }, [printer, open]);
 
+  const nameRef = useRef<HTMLInputElement>(null);
+
   async function handleSave() {
     if (!printer) return;
     const trimmedName = name.trim();
-    if (!trimmedName) return;
+    if (!trimmedName) {
+      nameRef.current?.focus();
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
@@ -83,80 +89,97 @@ export default function EditPrinterModal({
     }
   }
 
+  const { requestClose, prompt } = useDiscardGuard({
+    isOpen: open,
+    isDirty:
+      printer !== null &&
+      (name !== printer.name ||
+        paperWidth !== String(printer.paper_width_mm || 80) ||
+        role !== (printer.role || "bill") ||
+        enabled !== printer.enabled),
+    isSaving: submitting,
+    onClose,
+  });
+
   return (
-    <Modal scrollBehavior="inside" isOpen={open} onClose={onClose}>
-      <ModalContent>
-        <ModalHeader>{t("edit.title")}</ModalHeader>
-        <ModalBody className="space-y-4">
-          <Input
-            label={t("wizard.nameLabel")}
-            value={name}
-            onValueChange={setName}
-            isRequired
-          />
-          <LabelledSelect
-            label={t("wizard.paperWidthLabel")}
-            selectedKeys={[paperWidth]}
-            onSelectionChange={(keys) => {
-              const next = Array.from(keys)[0];
-              if (next != null) setPaperWidth(String(next));
-            }}
-            // Uniform mapped children avoid NextUI Select TS2322 on mixed static+map.
-          >
-            {[
-              { key: "80", label: t("wizard.paper80") },
-              { key: "58", label: t("wizard.paper58") },
-            ].map((opt) => (
-              <SelectItem key={opt.key} textValue={opt.label}>
-                {opt.label}
-              </SelectItem>
-            ))}
-          </LabelledSelect>
-          {/* L3-33: role drives routing — same options as creation wizard. */}
-          <LabelledSelect
-            label={t("wizard.roleLabel")}
-            selectedKeys={[role]}
-            onSelectionChange={(keys) => {
-              const next = Array.from(keys)[0];
-              if (next != null) setRole(String(next));
-            }}
-            description={role === "bar" ? t("wizard.roleBarHint") : undefined}
-            data-testid="edit-printer-role"
-          >
-            {[
-              { key: "bill", label: t("wizard.roleBillReceipt") },
-              { key: "kitchen", label: t("roleLabels.kitchen") || "Kitchen" },
-              { key: "bar", label: t("roleLabels.bar") || "Bar" },
-            ].map((opt) => (
-              <SelectItem key={opt.key} textValue={opt.label}>
-                {opt.label}
-              </SelectItem>
-            ))}
-          </LabelledSelect>
-          <Switch isSelected={enabled} onValueChange={setEnabled}>
-            {t("edit.enabledLabel")}
-          </Switch>
-          <p className="text-xs text-ink-500">{t("edit.enabledHint")}</p>
-          {error && (
-            <div role="alert" className="text-sm text-rose-700">
-              {error}
-            </div>
-          )}
-        </ModalBody>
-        <ModalFooter>
-          <Button variant="light" onPress={onClose}>
-            {t("wizard.cancel")}
-          </Button>
-          <Button
-            color="primary"
-            onPress={() => void handleSave()}
-            isLoading={submitting}
-            isDisabled={!name.trim()}
-          >
-            {t("edit.save")}
-          </Button>
-        </ModalFooter>
-      </ModalContent>
-    </Modal>
+    <>
+      <Modal scrollBehavior="inside" isOpen={open} onClose={requestClose}>
+        <ModalContent>
+          <ModalHeader>{t("edit.title")}</ModalHeader>
+          <ModalBody className="space-y-4">
+            <Input
+              ref={nameRef}
+              label={t("wizard.nameLabel")}
+              value={name}
+              onValueChange={setName}
+              isRequired
+              isInvalid={!name.trim()}
+              errorMessage={t("wizard.nameRequired")}
+            />
+            <LabelledSelect
+              label={t("wizard.paperWidthLabel")}
+              selectedKeys={[paperWidth]}
+              onSelectionChange={(keys) => {
+                const next = Array.from(keys)[0];
+                if (next != null) setPaperWidth(String(next));
+              }}
+              // Uniform mapped children avoid NextUI Select TS2322 on mixed static+map.
+            >
+              {[
+                { key: "80", label: t("wizard.paper80") },
+                { key: "58", label: t("wizard.paper58") },
+              ].map((opt) => (
+                <SelectItem key={opt.key} textValue={opt.label}>
+                  {opt.label}
+                </SelectItem>
+              ))}
+            </LabelledSelect>
+            {/* L3-33: role drives routing — same options as creation wizard. */}
+            <LabelledSelect
+              label={t("wizard.roleLabel")}
+              selectedKeys={[role]}
+              onSelectionChange={(keys) => {
+                const next = Array.from(keys)[0];
+                if (next != null) setRole(String(next));
+              }}
+              description={role === "bar" ? t("wizard.roleBarHint") : undefined}
+              data-testid="edit-printer-role"
+            >
+              {[
+                { key: "bill", label: t("wizard.roleBillReceipt") },
+                { key: "kitchen", label: t("roleLabels.kitchen") || "Kitchen" },
+                { key: "bar", label: t("roleLabels.bar") || "Bar" },
+              ].map((opt) => (
+                <SelectItem key={opt.key} textValue={opt.label}>
+                  {opt.label}
+                </SelectItem>
+              ))}
+            </LabelledSelect>
+            <Switch isSelected={enabled} onValueChange={setEnabled}>
+              {t("edit.enabledLabel")}
+            </Switch>
+            <p className="text-xs text-ink-500">{t("edit.enabledHint")}</p>
+            {error && (
+              <div role="alert" className="text-sm text-rose-700">
+                {error}
+              </div>
+            )}
+          </ModalBody>
+          <ModalFooter>
+            <Button variant="light" onPress={requestClose}>
+              {t("wizard.cancel")}
+            </Button>
+            <Button
+              color="primary"
+              onPress={() => void handleSave()}
+              isLoading={submitting}
+            >
+              {t("edit.save")}
+            </Button>
+          </ModalFooter>
+        </ModalContent>
+      </Modal>
+      {prompt}
+    </>
   );
 }

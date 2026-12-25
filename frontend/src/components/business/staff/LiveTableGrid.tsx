@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Users, Clock } from "lucide-react";
+import { Bell, Users, Clock } from "lucide-react";
 import type { Table, TableWithStatus } from "@/api/business";
 import { humanizeDurationMinutes } from "@/utils/humanizeDuration";
 
@@ -20,6 +20,8 @@ interface LiveTableGridProps {
    * missing from it has no known status and shows none.
    */
   statusByTableId?: Record<number, TableWithStatus["status"] | undefined>;
+  /** Tables whose food waits at the kitchen. */
+  readyTableIds?: ReadonlySet<number>;
   onStartNewOrder: (tableId: number) => void;
   t: (key: string, params?: Record<string, string | number>) => string;
 }
@@ -28,6 +30,7 @@ export default function LiveTableGrid({
   tables,
   activeBillsByTableId,
   statusByTableId,
+  readyTableIds,
   onStartNewOrder,
   t,
 }: LiveTableGridProps) {
@@ -49,7 +52,10 @@ export default function LiveTableGrid({
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
       {tables.map((table) => {
         const bill = activeBillsByTableId[table.id];
-        const status = statusByTableId
+        const isReady = readyTableIds?.has(table.id) ?? false;
+        const status = isReady
+          ? "occupied"
+          : statusByTableId
           ? statusByTableId[table.id]
           : bill
             ? "occupied"
@@ -64,16 +70,18 @@ export default function LiveTableGrid({
             type="button"
             onClick={() => onStartNewOrder(table.id)}
             className={`relative flex flex-col items-start gap-2 rounded-2xl border p-4 text-left transition-all ${
-              isOccupied
+              isReady
+                ? "border-emerald-600 bg-emerald-50 hover:border-emerald-700"
+                : isOccupied
                 ? "border-brand/30 bg-brand/5 hover:border-brand/50"
                 : "border-warm-200 bg-white hover:border-warm-300 hover:-translate-y-0.5"
             }`}
           >
-            <div className="flex items-center justify-between w-full">
-              <span className="font-title text-heading-md text-ink-950">
+            <div className="flex w-full items-center justify-between gap-2">
+              <span className="min-w-0 break-words font-title text-heading-md text-ink-950">
                 {table.name}
               </span>
-              <span className="text-label uppercase text-ink-500">
+              <span className="shrink-0 text-label uppercase text-ink-500">
                 {status ? t(`tableGrid.${status}`) : null}
               </span>
             </div>
@@ -94,6 +102,12 @@ export default function LiveTableGrid({
                 </span>
               ) : null}
             </div>
+            {isReady ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-700 px-2.5 py-1 text-sm font-semibold text-white">
+                <Bell className="h-3.5 w-3.5" aria-hidden="true" />
+                {t("tableGrid.ready")}
+              </span>
+            ) : null}
             <span className="mt-1 text-xs font-semibold text-brand">
               {isOccupied ? t("tableGrid.addItems") : t("tableGrid.startOrder")} →
             </span>

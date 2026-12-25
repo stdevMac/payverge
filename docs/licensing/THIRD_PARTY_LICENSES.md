@@ -20,7 +20,7 @@ an override from `scripts/licenses/go-overrides.tsv` (reasons below).
 | --- | --- | --- | --- |
 | cloud.google.com/go/compute/metadata | v0.9.0 | Apache-2.0 | [link](https://github.com/googleapis/google-cloud-go/blob/compute/metadata/v0.9.0/compute/metadata/LICENSE) |
 | github.com/SherClockHolmes/webpush-go | v1.4.0 | MIT | [link](https://github.com/SherClockHolmes/webpush-go/blob/v1.4.0/LICENSE) |
-| github.com/andybalholm/brotli | v1.1.1 | MIT | [link](https://github.com/andybalholm/brotli/blob/v1.1.1/LICENSE) |
+| github.com/andybalholm/brotli | v1.3.0 | MIT | [link](https://github.com/andybalholm/brotli/blob/v1.3.0/LICENSE) |
 | github.com/aws/aws-sdk-go-v2 | v1.51.1 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/v1.51.1/LICENSE.txt) |
 | github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream | v1.8.1 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/aws/protocol/eventstream/v1.8.1/aws/protocol/eventstream/LICENSE.txt) |
 | github.com/aws/aws-sdk-go-v2/config | v1.34.2 | Apache-2.0 | [link](https://github.com/aws/aws-sdk-go-v2/blob/config/v1.34.2/config/LICENSE.txt) |
@@ -148,7 +148,7 @@ A deployment installs only the ones for its own platform. Licences come from
 the lockfile, then the installed `package.json`, then
 `scripts/licenses/npm-overrides.tsv`.
 
-696 distinct packages (name@version).
+668 distinct packages (name@version).
 
 | Package | Version | License |
 | --- | --- | --- |
@@ -169,32 +169,32 @@ the lockfile, then the installed `package.json`, then
 | [@formatjs/icu-skeleton-parser](https://www.npmjs.com/package/@formatjs/icu-skeleton-parser/v/1.8.13) | 1.8.13 | MIT |
 | [@formatjs/intl-localematcher](https://www.npmjs.com/package/@formatjs/intl-localematcher/v/0.6.0) | 0.6.0 | MIT |
 | [@img/colour](https://www.npmjs.com/package/@img/colour/v/1.1.0) | 1.1.0 | MIT |
-| [@img/sharp-darwin-arm64](https://www.npmjs.com/package/@img/sharp-darwin-arm64/v/0.35.5) | 0.35.5 | Apache-2.0 |
-| [@img/sharp-darwin-x64](https://www.npmjs.com/package/@img/sharp-darwin-x64/v/0.35.5) | 0.35.5 | Apache-2.0 |
-| [@img/sharp-freebsd-wasm32](https://www.npmjs.com/package/@img/sharp-freebsd-wasm32/v/0.35.5) | 0.35.5 | Apache-2.0 |
-| [@img/sharp-libvips-darwin-arm64](https://www.npmjs.com/package/@img/sharp-libvips-darwin-arm64/v/1.3.4) | 1.3.4 | LGPL-3.0-or-later |
-| [@img/sharp-libvips-darwin-x64](https://www.npmjs.com/package/@img/sharp-libvips-darwin-x64/v/1.3.4) | 1.3.4 | LGPL-3.0-or-later |
-| [@img/sharp-libvips-linux-arm](https://www.npmjs.com/package/@img/sharp-libvips-linux-arm/v/1.3.4) | 1.3.4 | LGPL-3.0-or-later |
-| [@img/sharp-libvips-linux-arm64](https://www.npmjs.com/package/@img/sharp-libvips-linux-arm64/v/1.3.4) | 1.3.4 | LGPL-3.0-or-later |
-| [@img/sharp-libvips-linux-ppc64](https://www.npmjs.com/package/@img/sharp-libvips-linux-ppc64/v/1.3.4) | 1.3.4 | LGPL-3.0-or-later |
-| [@img/sharp-libvips-linux-riscv64](https://www.npmjs.com/package/@img/sharp-libvips-linux-riscv64/v/1.3.4) | 1.3.4 | LGPL-3.0-or-later |
-| [@img/sharp-libvips-linux-s390x](https://www.npmjs.com/package/@img/sharp-libvips-linux-s390x/v/1.3.4) | 1.3.4 | LGPL-3.0-or-later |
-| [@img/sharp-libvips-linux-x64](https://www.npmjs.com/package/@img/sharp-libvips-linux-x64/v/1.3.4) | 1.3.4 | LGPL-3.0-or-later |
-| [@img/sharp-libvips-linuxmusl-arm64](https://www.npmjs.com/package/@img/sharp-libvips-linuxmusl-arm64/v/1.3.4) | 1.3.4 | LGPL-3.0-or-later |
-| [@img/sharp-libvips-linuxmusl-x64](https://www.npmjs.com/package/@img/sharp-libvips-linuxmusl-x64/v/1.3.4) | 1.3.4 | LGPL-3.0-or-later |
-| [@img/sharp-linux-arm](https://www.npmjs.com/package/@img/sharp-linux-arm/v/0.35.5) | 0.35.5 | Apache-2.0 |
-| [@img/sharp-linux-arm64](https://www.npmjs.com/package/@img/sharp-linux-arm64/v/0.35.5) | 0.35.5 | Apache-2.0 |
-| [@img/sharp-linux-ppc64](https://www.npmjs.com/package/@img/sharp-linux-ppc64/v/0.35.5) | 0.35.5 | Apache-2.0 |
-| [@img/sharp-linux-riscv64](https://www.npmjs.com/package/@img/sharp-linux-riscv64/v/0.35.5) | 0.35.5 | Apache-2.0 |
-| [@img/sharp-linux-s390x](https://www.npmjs.com/package/@img/sharp-linux-s390x/v/0.35.5) | 0.35.5 | Apache-2.0 |
-| [@img/sharp-linux-x64](https://www.npmjs.com/package/@img/sharp-linux-x64/v/0.35.5) | 0.35.5 | Apache-2.0 |
-| [@img/sharp-linuxmusl-arm64](https://www.npmjs.com/package/@img/sharp-linuxmusl-arm64/v/0.35.5) | 0.35.5 | Apache-2.0 |
-| [@img/sharp-linuxmusl-x64](https://www.npmjs.com/package/@img/sharp-linuxmusl-x64/v/0.35.5) | 0.35.5 | Apache-2.0 |
-| [@img/sharp-wasm32](https://www.npmjs.com/package/@img/sharp-wasm32/v/0.35.5) | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later AND MIT |
-| [@img/sharp-webcontainers-wasm32](https://www.npmjs.com/package/@img/sharp-webcontainers-wasm32/v/0.35.5) | 0.35.5 | Apache-2.0 |
-| [@img/sharp-win32-arm64](https://www.npmjs.com/package/@img/sharp-win32-arm64/v/0.35.5) | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later |
-| [@img/sharp-win32-ia32](https://www.npmjs.com/package/@img/sharp-win32-ia32/v/0.35.5) | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later |
-| [@img/sharp-win32-x64](https://www.npmjs.com/package/@img/sharp-win32-x64/v/0.35.5) | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later |
+| [@img/sharp-darwin-arm64](https://www.npmjs.com/package/@img/sharp-darwin-arm64/v/0.35.6) | 0.35.6 | Apache-2.0 |
+| [@img/sharp-darwin-x64](https://www.npmjs.com/package/@img/sharp-darwin-x64/v/0.35.6) | 0.35.6 | Apache-2.0 |
+| [@img/sharp-freebsd-wasm32](https://www.npmjs.com/package/@img/sharp-freebsd-wasm32/v/0.35.6) | 0.35.6 | Apache-2.0 |
+| [@img/sharp-libvips-darwin-arm64](https://www.npmjs.com/package/@img/sharp-libvips-darwin-arm64/v/1.3.5) | 1.3.5 | LGPL-3.0-or-later |
+| [@img/sharp-libvips-darwin-x64](https://www.npmjs.com/package/@img/sharp-libvips-darwin-x64/v/1.3.5) | 1.3.5 | LGPL-3.0-or-later |
+| [@img/sharp-libvips-linux-arm](https://www.npmjs.com/package/@img/sharp-libvips-linux-arm/v/1.3.5) | 1.3.5 | LGPL-3.0-or-later |
+| [@img/sharp-libvips-linux-arm64](https://www.npmjs.com/package/@img/sharp-libvips-linux-arm64/v/1.3.5) | 1.3.5 | LGPL-3.0-or-later |
+| [@img/sharp-libvips-linux-ppc64](https://www.npmjs.com/package/@img/sharp-libvips-linux-ppc64/v/1.3.5) | 1.3.5 | LGPL-3.0-or-later |
+| [@img/sharp-libvips-linux-riscv64](https://www.npmjs.com/package/@img/sharp-libvips-linux-riscv64/v/1.3.5) | 1.3.5 | LGPL-3.0-or-later |
+| [@img/sharp-libvips-linux-s390x](https://www.npmjs.com/package/@img/sharp-libvips-linux-s390x/v/1.3.5) | 1.3.5 | LGPL-3.0-or-later |
+| [@img/sharp-libvips-linux-x64](https://www.npmjs.com/package/@img/sharp-libvips-linux-x64/v/1.3.5) | 1.3.5 | LGPL-3.0-or-later |
+| [@img/sharp-libvips-linuxmusl-arm64](https://www.npmjs.com/package/@img/sharp-libvips-linuxmusl-arm64/v/1.3.5) | 1.3.5 | LGPL-3.0-or-later |
+| [@img/sharp-libvips-linuxmusl-x64](https://www.npmjs.com/package/@img/sharp-libvips-linuxmusl-x64/v/1.3.5) | 1.3.5 | LGPL-3.0-or-later |
+| [@img/sharp-linux-arm](https://www.npmjs.com/package/@img/sharp-linux-arm/v/0.35.6) | 0.35.6 | Apache-2.0 |
+| [@img/sharp-linux-arm64](https://www.npmjs.com/package/@img/sharp-linux-arm64/v/0.35.6) | 0.35.6 | Apache-2.0 |
+| [@img/sharp-linux-ppc64](https://www.npmjs.com/package/@img/sharp-linux-ppc64/v/0.35.6) | 0.35.6 | Apache-2.0 |
+| [@img/sharp-linux-riscv64](https://www.npmjs.com/package/@img/sharp-linux-riscv64/v/0.35.6) | 0.35.6 | Apache-2.0 |
+| [@img/sharp-linux-s390x](https://www.npmjs.com/package/@img/sharp-linux-s390x/v/0.35.6) | 0.35.6 | Apache-2.0 |
+| [@img/sharp-linux-x64](https://www.npmjs.com/package/@img/sharp-linux-x64/v/0.35.6) | 0.35.6 | Apache-2.0 |
+| [@img/sharp-linuxmusl-arm64](https://www.npmjs.com/package/@img/sharp-linuxmusl-arm64/v/0.35.6) | 0.35.6 | Apache-2.0 |
+| [@img/sharp-linuxmusl-x64](https://www.npmjs.com/package/@img/sharp-linuxmusl-x64/v/0.35.6) | 0.35.6 | Apache-2.0 |
+| [@img/sharp-wasm32](https://www.npmjs.com/package/@img/sharp-wasm32/v/0.35.6) | 0.35.6 | Apache-2.0 AND LGPL-3.0-or-later AND MIT |
+| [@img/sharp-webcontainers-wasm32](https://www.npmjs.com/package/@img/sharp-webcontainers-wasm32/v/0.35.6) | 0.35.6 | Apache-2.0 |
+| [@img/sharp-win32-arm64](https://www.npmjs.com/package/@img/sharp-win32-arm64/v/0.35.6) | 0.35.6 | Apache-2.0 AND LGPL-3.0-or-later |
+| [@img/sharp-win32-ia32](https://www.npmjs.com/package/@img/sharp-win32-ia32/v/0.35.6) | 0.35.6 | Apache-2.0 AND LGPL-3.0-or-later |
+| [@img/sharp-win32-x64](https://www.npmjs.com/package/@img/sharp-win32-x64/v/0.35.6) | 0.35.6 | Apache-2.0 AND LGPL-3.0-or-later |
 | [@internationalized/date](https://www.npmjs.com/package/@internationalized/date/v/3.12.4) | 3.12.4 | Apache-2.0 |
 | [@internationalized/message](https://www.npmjs.com/package/@internationalized/message/v/3.1.6) | 3.1.6 | Apache-2.0 |
 | [@internationalized/number](https://www.npmjs.com/package/@internationalized/number/v/3.6.8) | 3.6.8 | Apache-2.0 |
@@ -220,15 +220,27 @@ the lockfile, then the installed `package.json`, then
 | [@napi-rs/canvas-linux-x64-musl](https://www.npmjs.com/package/@napi-rs/canvas-linux-x64-musl/v/1.2.0) | 1.2.0 | MIT |
 | [@napi-rs/canvas-win32-arm64-msvc](https://www.npmjs.com/package/@napi-rs/canvas-win32-arm64-msvc/v/1.2.0) | 1.2.0 | MIT |
 | [@napi-rs/canvas-win32-x64-msvc](https://www.npmjs.com/package/@napi-rs/canvas-win32-x64-msvc/v/1.2.0) | 1.2.0 | MIT |
-| [@next/env](https://www.npmjs.com/package/@next/env/v/15.5.29) | 15.5.29 | MIT |
-| [@next/swc-darwin-arm64](https://www.npmjs.com/package/@next/swc-darwin-arm64/v/15.5.29) | 15.5.29 | MIT |
-| [@next/swc-darwin-x64](https://www.npmjs.com/package/@next/swc-darwin-x64/v/15.5.29) | 15.5.29 | MIT |
-| [@next/swc-linux-arm64-gnu](https://www.npmjs.com/package/@next/swc-linux-arm64-gnu/v/15.5.29) | 15.5.29 | MIT |
-| [@next/swc-linux-arm64-musl](https://www.npmjs.com/package/@next/swc-linux-arm64-musl/v/15.5.29) | 15.5.29 | MIT |
-| [@next/swc-linux-x64-gnu](https://www.npmjs.com/package/@next/swc-linux-x64-gnu/v/15.5.29) | 15.5.29 | MIT |
-| [@next/swc-linux-x64-musl](https://www.npmjs.com/package/@next/swc-linux-x64-musl/v/15.5.29) | 15.5.29 | MIT |
-| [@next/swc-win32-arm64-msvc](https://www.npmjs.com/package/@next/swc-win32-arm64-msvc/v/15.5.29) | 15.5.29 | MIT |
-| [@next/swc-win32-x64-msvc](https://www.npmjs.com/package/@next/swc-win32-x64-msvc/v/15.5.29) | 15.5.29 | MIT |
+| [@next/env](https://www.npmjs.com/package/@next/env/v/16.5.3) | 16.5.3 | MIT |
+| [@next/safe-image-optimization](https://www.npmjs.com/package/@next/safe-image-optimization/v/0.0.5) | 0.0.5 | MIT |
+| [@next/safe-image-optimization-darwin-arm64](https://www.npmjs.com/package/@next/safe-image-optimization-darwin-arm64/v/0.0.5) | 0.0.5 | MIT |
+| [@next/safe-image-optimization-darwin-x64](https://www.npmjs.com/package/@next/safe-image-optimization-darwin-x64/v/0.0.5) | 0.0.5 | MIT |
+| [@next/safe-image-optimization-freebsd-wasm](https://www.npmjs.com/package/@next/safe-image-optimization-freebsd-wasm/v/0.0.5) | 0.0.5 | MIT |
+| [@next/safe-image-optimization-linux-arm64-gnu](https://www.npmjs.com/package/@next/safe-image-optimization-linux-arm64-gnu/v/0.0.5) | 0.0.5 | MIT |
+| [@next/safe-image-optimization-linux-arm64-musl](https://www.npmjs.com/package/@next/safe-image-optimization-linux-arm64-musl/v/0.0.5) | 0.0.5 | MIT |
+| [@next/safe-image-optimization-linux-riscv64-gnu](https://www.npmjs.com/package/@next/safe-image-optimization-linux-riscv64-gnu/v/0.0.5) | 0.0.5 | MIT |
+| [@next/safe-image-optimization-linux-x64-gnu](https://www.npmjs.com/package/@next/safe-image-optimization-linux-x64-gnu/v/0.0.5) | 0.0.5 | MIT |
+| [@next/safe-image-optimization-linux-x64-musl](https://www.npmjs.com/package/@next/safe-image-optimization-linux-x64-musl/v/0.0.5) | 0.0.5 | MIT |
+| [@next/safe-image-optimization-webcontainers-wasm](https://www.npmjs.com/package/@next/safe-image-optimization-webcontainers-wasm/v/0.0.5) | 0.0.5 | MIT |
+| [@next/safe-image-optimization-win32-arm64-msvc](https://www.npmjs.com/package/@next/safe-image-optimization-win32-arm64-msvc/v/0.0.5) | 0.0.5 | MIT |
+| [@next/safe-image-optimization-win32-x64-msvc](https://www.npmjs.com/package/@next/safe-image-optimization-win32-x64-msvc/v/0.0.5) | 0.0.5 | MIT |
+| [@next/swc-darwin-arm64](https://www.npmjs.com/package/@next/swc-darwin-arm64/v/16.5.3) | 16.5.3 | MIT |
+| [@next/swc-darwin-x64](https://www.npmjs.com/package/@next/swc-darwin-x64/v/16.5.3) | 16.5.3 | MIT |
+| [@next/swc-linux-arm64-gnu](https://www.npmjs.com/package/@next/swc-linux-arm64-gnu/v/16.5.3) | 16.5.3 | MIT |
+| [@next/swc-linux-arm64-musl](https://www.npmjs.com/package/@next/swc-linux-arm64-musl/v/16.5.3) | 16.5.3 | MIT |
+| [@next/swc-linux-x64-gnu](https://www.npmjs.com/package/@next/swc-linux-x64-gnu/v/16.5.3) | 16.5.3 | MIT |
+| [@next/swc-linux-x64-musl](https://www.npmjs.com/package/@next/swc-linux-x64-musl/v/16.5.3) | 16.5.3 | MIT |
+| [@next/swc-win32-arm64-msvc](https://www.npmjs.com/package/@next/swc-win32-arm64-msvc/v/16.5.3) | 16.5.3 | MIT |
+| [@next/swc-win32-x64-msvc](https://www.npmjs.com/package/@next/swc-win32-x64-msvc/v/16.5.3) | 16.5.3 | MIT |
 | [@nextui-org/accordion](https://www.npmjs.com/package/@nextui-org/accordion/v/2.2.7) | 2.2.7 | MIT |
 | [@nextui-org/alert](https://www.npmjs.com/package/@nextui-org/alert/v/2.2.9) | 2.2.9 | MIT |
 | [@nextui-org/aria-utils](https://www.npmjs.com/package/@nextui-org/aria-utils/v/2.2.7) | 2.2.7 | MIT |
@@ -470,8 +482,8 @@ the lockfile, then the installed `package.json`, then
 | [@sentry/vercel-edge](https://www.npmjs.com/package/@sentry/vercel-edge/v/11.29.0) | 11.29.0 | MIT |
 | [@spectrum-icons/ui](https://www.npmjs.com/package/@spectrum-icons/ui/v/3.7.2) | 3.7.2 | Apache-2.0 |
 | [@spectrum-icons/workflow](https://www.npmjs.com/package/@spectrum-icons/workflow/v/4.3.2) | 4.3.2 | Apache-2.0 |
-| [@swc/helpers](https://www.npmjs.com/package/@swc/helpers/v/0.5.15) | 0.5.15 | Apache-2.0 |
 | [@swc/helpers](https://www.npmjs.com/package/@swc/helpers/v/0.5.18) | 0.5.18 | Apache-2.0 |
+| [@swc/helpers](https://www.npmjs.com/package/@swc/helpers/v/0.5.24) | 0.5.24 | Apache-2.0 |
 | [@tanstack/query-core](https://www.npmjs.com/package/@tanstack/query-core/v/5.108.9) | 5.108.9 | MIT |
 | [@tanstack/react-query](https://www.npmjs.com/package/@tanstack/react-query/v/5.108.9) | 5.108.9 | MIT |
 | [@tanstack/react-virtual](https://www.npmjs.com/package/@tanstack/react-virtual/v/3.11.2) | 3.11.2 | MIT |
@@ -504,13 +516,12 @@ the lockfile, then the installed `package.json`, then
 | [arg](https://www.npmjs.com/package/arg/v/5.0.2) | 5.0.2 | MIT |
 | [aria-hidden](https://www.npmjs.com/package/aria-hidden/v/1.2.6) | 1.2.6 | MIT |
 | [asynckit](https://www.npmjs.com/package/asynckit/v/0.4.0) | 0.4.0 | MIT |
-| [atomic-sleep](https://www.npmjs.com/package/atomic-sleep/v/1.0.0) | 1.0.0 | MIT |
 | [axios](https://www.npmjs.com/package/axios/v/1.23.0) | 1.23.0 | MIT |
 | [bail](https://www.npmjs.com/package/bail/v/2.0.2) | 2.0.2 | MIT |
 | [balanced-match](https://www.npmjs.com/package/balanced-match/v/4.0.4) | 4.0.4 | MIT |
 | [base64-arraybuffer](https://www.npmjs.com/package/base64-arraybuffer/v/1.0.2) | 1.0.2 | MIT |
+| [baseline-browser-mapping](https://www.npmjs.com/package/baseline-browser-mapping/v/2.11.27) | 2.11.27 | Apache-2.0 |
 | [binary-extensions](https://www.npmjs.com/package/binary-extensions/v/2.3.0) | 2.3.0 | MIT |
-| [boolbase](https://www.npmjs.com/package/boolbase/v/2.0.0) | 2.0.0 | ISC |
 | [brace-expansion](https://www.npmjs.com/package/brace-expansion/v/5.1.6) | 5.1.6 | MIT |
 | [braces](https://www.npmjs.com/package/braces/v/3.0.3) | 3.0.3 | MIT |
 | [call-bind-apply-helpers](https://www.npmjs.com/package/call-bind-apply-helpers/v/1.0.2) | 1.0.2 | MIT |
@@ -519,7 +530,6 @@ the lockfile, then the installed `package.json`, then
 | [caniuse-lite](https://www.npmjs.com/package/caniuse-lite/v/1.0.30001814) | 1.0.30001814 | CC-BY-4.0 |
 | [canvg](https://www.npmjs.com/package/canvg/v/3.0.11) | 3.0.11 | MIT |
 | [ccount](https://www.npmjs.com/package/ccount/v/2.0.1) | 2.0.1 | MIT |
-| [chalk](https://www.npmjs.com/package/chalk/v/4.1.2) | 4.1.2 | MIT |
 | [character-entities](https://www.npmjs.com/package/character-entities/v/2.0.2) | 2.0.2 | MIT |
 | [character-entities-html4](https://www.npmjs.com/package/character-entities-html4/v/2.1.0) | 2.1.0 | MIT |
 | [character-entities-legacy](https://www.npmjs.com/package/character-entities-legacy/v/3.0.0) | 3.0.0 | MIT |
@@ -535,21 +545,16 @@ the lockfile, then the installed `package.json`, then
 | [color-name](https://www.npmjs.com/package/color-name/v/1.1.4) | 1.1.4 | MIT |
 | [color-string](https://www.npmjs.com/package/color-string/v/1.9.1) | 1.9.1 | MIT |
 | [color2k](https://www.npmjs.com/package/color2k/v/2.0.3) | 2.0.3 | MIT |
-| [colorette](https://www.npmjs.com/package/colorette/v/2.0.20) | 2.0.20 | MIT |
 | [combined-stream](https://www.npmjs.com/package/combined-stream/v/1.0.8) | 1.0.8 | MIT |
 | [comma-separated-tokens](https://www.npmjs.com/package/comma-separated-tokens/v/2.0.3) | 2.0.3 | MIT |
 | [commander](https://www.npmjs.com/package/commander/v/4.1.1) | 4.1.1 | MIT |
 | [commondir](https://www.npmjs.com/package/commondir/v/1.0.1) | 1.0.1 | MIT |
 | [compute-scroll-into-view](https://www.npmjs.com/package/compute-scroll-into-view/v/3.1.1) | 3.1.1 | MIT |
 | [core-js](https://www.npmjs.com/package/core-js/v/3.48.0) | 3.48.0 | MIT |
-| [critters](https://www.npmjs.com/package/critters/v/0.0.25) | 0.0.25 | Apache-2.0 |
 | [css-line-break](https://www.npmjs.com/package/css-line-break/v/2.1.0) | 2.1.0 | MIT |
-| [css-select](https://www.npmjs.com/package/css-select/v/7.0.0) | 7.0.0 | BSD-2-Clause |
-| [css-what](https://www.npmjs.com/package/css-what/v/8.1.0) | 8.1.0 | BSD-2-Clause |
 | [csstype](https://www.npmjs.com/package/csstype/v/3.2.3) | 3.2.3 | MIT |
 | [date-fns](https://www.npmjs.com/package/date-fns/v/3.6.0) | 3.6.0 | MIT |
 | [date-fns-tz](https://www.npmjs.com/package/date-fns-tz/v/3.2.0) | 3.2.0 | MIT |
-| [dateformat](https://www.npmjs.com/package/dateformat/v/4.6.3) | 4.6.3 | MIT |
 | [debug](https://www.npmjs.com/package/debug/v/4.4.3) | 4.4.3 | MIT |
 | [decamelize](https://www.npmjs.com/package/decamelize/v/1.2.0) | 1.2.0 | MIT |
 | [decimal.js](https://www.npmjs.com/package/decimal.js/v/10.6.0) | 10.6.0 | MIT |
@@ -563,20 +568,9 @@ the lockfile, then the installed `package.json`, then
 | [dijkstrajs](https://www.npmjs.com/package/dijkstrajs/v/1.0.3) | 1.0.3 | MIT |
 | [dlv](https://www.npmjs.com/package/dlv/v/1.1.3) | 1.1.3 | MIT |
 | [dom-helpers](https://www.npmjs.com/package/dom-helpers/v/5.2.1) | 5.2.1 | MIT |
-| [dom-serializer](https://www.npmjs.com/package/dom-serializer/v/2.0.0) | 2.0.0 | MIT |
-| [dom-serializer](https://www.npmjs.com/package/dom-serializer/v/3.2.0) | 3.2.0 | MIT |
-| [domelementtype](https://www.npmjs.com/package/domelementtype/v/2.3.0) | 2.3.0 | BSD-2-Clause |
-| [domelementtype](https://www.npmjs.com/package/domelementtype/v/3.0.0) | 3.0.0 | BSD-2-Clause |
-| [domhandler](https://www.npmjs.com/package/domhandler/v/5.0.3) | 5.0.3 | BSD-2-Clause |
-| [domhandler](https://www.npmjs.com/package/domhandler/v/6.0.1) | 6.0.1 | BSD-2-Clause |
 | [dompurify](https://www.npmjs.com/package/dompurify/v/3.5.2) | 3.5.2 | (MPL-2.0 OR Apache-2.0) |
-| [domutils](https://www.npmjs.com/package/domutils/v/4.1.2) | 4.1.2 | BSD-2-Clause |
 | [dunder-proto](https://www.npmjs.com/package/dunder-proto/v/1.0.1) | 1.0.1 | MIT |
 | [emoji-regex](https://www.npmjs.com/package/emoji-regex/v/8.0.0) | 8.0.0 | MIT |
-| [encoding](https://www.npmjs.com/package/encoding/v/0.1.14) | 0.1.14 | MIT |
-| [end-of-stream](https://www.npmjs.com/package/end-of-stream/v/1.4.5) | 1.4.5 | MIT |
-| [entities](https://www.npmjs.com/package/entities/v/4.5.0) | 4.5.0 | BSD-2-Clause |
-| [entities](https://www.npmjs.com/package/entities/v/9.0.0) | 9.0.0 | BSD-2-Clause |
 | [es-define-property](https://www.npmjs.com/package/es-define-property/v/1.0.1) | 1.0.1 | MIT |
 | [es-errors](https://www.npmjs.com/package/es-errors/v/1.3.0) | 1.3.0 | MIT |
 | [es-object-atoms](https://www.npmjs.com/package/es-object-atoms/v/1.1.2) | 1.1.2 | MIT |
@@ -586,10 +580,8 @@ the lockfile, then the installed `package.json`, then
 | [estree-walker](https://www.npmjs.com/package/estree-walker/v/2.0.2) | 2.0.2 | MIT |
 | [eventemitter3](https://www.npmjs.com/package/eventemitter3/v/5.0.1) | 5.0.1 | MIT |
 | [extend](https://www.npmjs.com/package/extend/v/3.0.2) | 3.0.2 | MIT |
-| [fast-copy](https://www.npmjs.com/package/fast-copy/v/4.1.2) | 4.1.2 | MIT |
 | [fast-glob](https://www.npmjs.com/package/fast-glob/v/3.3.3) | 3.3.3 | MIT |
 | [fast-png](https://www.npmjs.com/package/fast-png/v/6.4.0) | 6.4.0 | MIT |
-| [fast-safe-stringify](https://www.npmjs.com/package/fast-safe-stringify/v/2.1.1) | 2.1.1 | MIT |
 | [fastq](https://www.npmjs.com/package/fastq/v/1.19.0) | 1.19.0 | ISC |
 | [fdir](https://www.npmjs.com/package/fdir/v/6.5.0) | 6.5.0 | MIT |
 | [fflate](https://www.npmjs.com/package/fflate/v/0.8.4) | 0.8.4 | MIT |
@@ -609,18 +601,14 @@ the lockfile, then the installed `package.json`, then
 | [glob-parent](https://www.npmjs.com/package/glob-parent/v/6.0.2) | 6.0.2 | ISC |
 | [goober](https://www.npmjs.com/package/goober/v/2.1.16) | 2.1.16 | MIT |
 | [gopd](https://www.npmjs.com/package/gopd/v/1.2.0) | 1.2.0 | MIT |
-| [has-flag](https://www.npmjs.com/package/has-flag/v/4.0.0) | 4.0.0 | MIT |
 | [has-symbols](https://www.npmjs.com/package/has-symbols/v/1.1.0) | 1.1.0 | MIT |
 | [has-tostringtag](https://www.npmjs.com/package/has-tostringtag/v/1.0.2) | 1.0.2 | MIT |
 | [hasown](https://www.npmjs.com/package/hasown/v/2.0.4) | 2.0.4 | MIT |
 | [hast-util-to-jsx-runtime](https://www.npmjs.com/package/hast-util-to-jsx-runtime/v/2.3.6) | 2.3.6 | MIT |
 | [hast-util-whitespace](https://www.npmjs.com/package/hast-util-whitespace/v/3.0.0) | 3.0.0 | MIT |
-| [help-me](https://www.npmjs.com/package/help-me/v/5.0.0) | 5.0.0 | MIT |
 | [html-url-attributes](https://www.npmjs.com/package/html-url-attributes/v/3.0.1) | 3.0.1 | MIT |
 | [html2canvas](https://www.npmjs.com/package/html2canvas/v/1.4.1) | 1.4.1 | MIT |
-| [htmlparser2](https://www.npmjs.com/package/htmlparser2/v/8.0.2) | 8.0.2 | MIT |
 | [https-proxy-agent](https://www.npmjs.com/package/https-proxy-agent/v/5.0.1) | 5.0.1 | MIT |
-| [iconv-lite](https://www.npmjs.com/package/iconv-lite/v/0.7.3) | 0.7.3 | MIT |
 | [inline-style-parser](https://www.npmjs.com/package/inline-style-parser/v/0.2.7) | 0.2.7 | MIT |
 | [input-otp](https://www.npmjs.com/package/input-otp/v/1.4.1) | 1.4.1 | MIT |
 | [intl-messageformat](https://www.npmjs.com/package/intl-messageformat/v/10.7.15) | 10.7.15 | BSD-3-Clause |
@@ -640,7 +628,6 @@ the lockfile, then the installed `package.json`, then
 | [is-reference](https://www.npmjs.com/package/is-reference/v/1.2.1) | 1.2.1 | MIT |
 | [isows](https://www.npmjs.com/package/isows/v/1.0.7) | 1.0.7 | MIT |
 | [jiti](https://www.npmjs.com/package/jiti/v/1.21.7) | 1.21.7 | MIT |
-| [joycon](https://www.npmjs.com/package/joycon/v/3.1.1) | 3.1.1 | MIT |
 | [js-tokens](https://www.npmjs.com/package/js-tokens/v/4.0.0) | 4.0.0 | MIT |
 | [jspdf](https://www.npmjs.com/package/jspdf/v/4.2.1) | 4.2.1 | MIT |
 | [jsqr](https://www.npmjs.com/package/jsqr/v/1.4.0) | 1.4.0 | Apache-2.0 |
@@ -651,7 +638,7 @@ the lockfile, then the installed `package.json`, then
 | [longest-streak](https://www.npmjs.com/package/longest-streak/v/3.1.0) | 3.1.0 | MIT |
 | [loose-envify](https://www.npmjs.com/package/loose-envify/v/1.4.0) | 1.4.0 | MIT |
 | [lru-cache](https://www.npmjs.com/package/lru-cache/v/11.6.6) | 11.6.6 | BlueOak-1.0.0 |
-| [lucide-react](https://www.npmjs.com/package/lucide-react/v/1.95.0) | 1.95.0 | ISC |
+| [lucide-react](https://www.npmjs.com/package/lucide-react/v/1.96.0) | 1.96.0 | ISC |
 | [magic-string](https://www.npmjs.com/package/magic-string/v/0.30.21) | 0.30.21 | MIT |
 | [markdown-table](https://www.npmjs.com/package/markdown-table/v/3.0.4) | 3.0.4 | MIT |
 | [math-intrinsics](https://www.npmjs.com/package/math-intrinsics/v/1.1.0) | 1.1.0 | MIT |
@@ -703,7 +690,6 @@ the lockfile, then the installed `package.json`, then
 | [mime-db](https://www.npmjs.com/package/mime-db/v/1.52.0) | 1.52.0 | MIT |
 | [mime-types](https://www.npmjs.com/package/mime-types/v/2.1.35) | 2.1.35 | MIT |
 | [minimatch](https://www.npmjs.com/package/minimatch/v/11.0.22) | 11.0.22 | BlueOak-1.0.0 |
-| [minimist](https://www.npmjs.com/package/minimist/v/1.2.8) | 1.2.8 | MIT |
 | [minipass](https://www.npmjs.com/package/minipass/v/7.1.3) | 7.1.3 | BlueOak-1.0.0 |
 | [mipd](https://www.npmjs.com/package/mipd/v/0.0.7) | 0.0.7 | MIT |
 | [motion-dom](https://www.npmjs.com/package/motion-dom/v/14.14.0) | 14.14.0 | MIT |
@@ -711,14 +697,11 @@ the lockfile, then the installed `package.json`, then
 | [mp4-muxer](https://www.npmjs.com/package/mp4-muxer/v/5.2.2) | 5.2.2 | MIT |
 | [ms](https://www.npmjs.com/package/ms/v/2.1.3) | 2.1.3 | MIT |
 | [mz](https://www.npmjs.com/package/mz/v/2.7.0) | 2.7.0 | MIT |
-| [nanoid](https://www.npmjs.com/package/nanoid/v/3.3.18) | 3.3.18 | MIT |
-| [next](https://www.npmjs.com/package/next/v/15.5.29) | 15.5.29 | MIT |
+| [nanoid](https://www.npmjs.com/package/nanoid/v/3.3.20) | 3.3.20 | MIT |
+| [next](https://www.npmjs.com/package/next/v/16.5.3) | 16.5.3 | MIT |
 | [normalize-path](https://www.npmjs.com/package/normalize-path/v/3.0.0) | 3.0.0 | MIT |
-| [nth-check](https://www.npmjs.com/package/nth-check/v/3.0.1) | 3.0.1 | BSD-2-Clause |
 | [object-assign](https://www.npmjs.com/package/object-assign/v/4.1.1) | 4.1.1 | MIT |
 | [object-hash](https://www.npmjs.com/package/object-hash/v/3.0.0) | 3.0.0 | MIT |
-| [on-exit-leak-free](https://www.npmjs.com/package/on-exit-leak-free/v/2.1.2) | 2.1.2 | MIT |
-| [once](https://www.npmjs.com/package/once/v/1.4.0) | 1.4.0 | ISC |
 | [ox](https://www.npmjs.com/package/ox/v/0.16.9) | 0.16.9 | MIT |
 | [oxc-parser](https://www.npmjs.com/package/oxc-parser/v/0.152.0) | 0.152.0 | MIT |
 | [p-limit](https://www.npmjs.com/package/p-limit/v/2.3.0) | 2.3.0 | MIT |
@@ -735,21 +718,17 @@ the lockfile, then the installed `package.json`, then
 | [picomatch](https://www.npmjs.com/package/picomatch/v/2.3.2) | 2.3.2 | MIT |
 | [picomatch](https://www.npmjs.com/package/picomatch/v/4.0.4) | 4.0.4 | MIT |
 | [pify](https://www.npmjs.com/package/pify/v/2.3.0) | 2.3.0 | MIT |
-| [pino-abstract-transport](https://www.npmjs.com/package/pino-abstract-transport/v/3.0.0) | 3.0.0 | MIT |
-| [pino-pretty](https://www.npmjs.com/package/pino-pretty/v/13.2.0) | 13.2.0 | MIT |
 | [pirates](https://www.npmjs.com/package/pirates/v/4.0.7) | 4.0.7 | MIT |
 | [pngjs](https://www.npmjs.com/package/pngjs/v/5.0.0) | 5.0.0 | MIT |
-| [postcss](https://www.npmjs.com/package/postcss/v/8.5.23) | 8.5.23 | MIT |
+| [postcss](https://www.npmjs.com/package/postcss/v/8.5.35) | 8.5.35 | MIT |
 | [postcss-import](https://www.npmjs.com/package/postcss-import/v/15.1.0) | 15.1.0 | MIT |
 | [postcss-js](https://www.npmjs.com/package/postcss-js/v/4.0.1) | 4.0.1 | MIT |
 | [postcss-load-config](https://www.npmjs.com/package/postcss-load-config/v/4.0.2) | 4.0.2 | MIT |
-| [postcss-media-query-parser](https://www.npmjs.com/package/postcss-media-query-parser/v/0.2.3) | 0.2.3 | MIT |
 | [postcss-nested](https://www.npmjs.com/package/postcss-nested/v/6.2.0) | 6.2.0 | MIT |
 | [postcss-selector-parser](https://www.npmjs.com/package/postcss-selector-parser/v/6.1.6) | 6.1.6 | MIT |
 | [postcss-value-parser](https://www.npmjs.com/package/postcss-value-parser/v/4.2.0) | 4.2.0 | MIT |
 | [prop-types](https://www.npmjs.com/package/prop-types/v/15.8.1) | 15.8.1 | MIT |
 | [property-information](https://www.npmjs.com/package/property-information/v/7.1.0) | 7.1.0 | MIT |
-| [pump](https://www.npmjs.com/package/pump/v/3.0.4) | 3.0.4 | MIT |
 | [qrcode](https://www.npmjs.com/package/qrcode/v/1.5.4) | 1.5.4 | MIT |
 | [queue-microtask](https://www.npmjs.com/package/queue-microtask/v/1.2.3) | 1.2.3 | MIT |
 | [raf](https://www.npmjs.com/package/raf/v/3.4.1) | 3.4.1 | MIT |
@@ -779,29 +758,23 @@ the lockfile, then the installed `package.json`, then
 | [rgbcolor](https://www.npmjs.com/package/rgbcolor/v/1.0.1) | 1.0.1 | MIT OR LicenseRef-see-file |
 | [rollup](https://www.npmjs.com/package/rollup/v/4.60.4) | 4.60.4 | MIT |
 | [run-parallel](https://www.npmjs.com/package/run-parallel/v/1.2.0) | 1.2.0 | MIT |
-| [safer-buffer](https://www.npmjs.com/package/safer-buffer/v/2.1.2) | 2.1.2 | MIT |
 | [scheduler](https://www.npmjs.com/package/scheduler/v/0.28.0) | 0.28.0 | MIT |
 | [scroll-into-view-if-needed](https://www.npmjs.com/package/scroll-into-view-if-needed/v/3.0.10) | 3.0.10 | MIT |
-| [secure-json-parse](https://www.npmjs.com/package/secure-json-parse/v/4.1.0) | 4.1.0 | BSD-3-Clause |
 | [semver](https://www.npmjs.com/package/semver/v/7.8.6) | 7.8.6 | ISC |
 | [sentry](https://www.npmjs.com/package/sentry/v/0.50.0) | 0.50.0 | FSL-1.1-Apache-2.0 |
 | [set-blocking](https://www.npmjs.com/package/set-blocking/v/2.0.0) | 2.0.0 | ISC |
-| [sharp](https://www.npmjs.com/package/sharp/v/0.35.5) | 0.35.5 | Apache-2.0 |
+| [sharp](https://www.npmjs.com/package/sharp/v/0.35.6) | 0.35.6 | Apache-2.0 |
 | [simple-swizzle](https://www.npmjs.com/package/simple-swizzle/v/0.2.2) | 0.2.2 | MIT |
-| [sonic-boom](https://www.npmjs.com/package/sonic-boom/v/5.0.2) | 5.0.2 | MIT |
-| [source-map-js](https://www.npmjs.com/package/source-map-js/v/1.2.2) | 1.2.2 | BSD-3-Clause |
+| [source-map-js](https://www.npmjs.com/package/source-map-js/v/1.3.0) | 1.3.0 | BSD-3-Clause |
 | [space-separated-tokens](https://www.npmjs.com/package/space-separated-tokens/v/2.0.2) | 2.0.2 | MIT |
-| [split2](https://www.npmjs.com/package/split2/v/4.2.0) | 4.2.0 | ISC |
 | [stackblur-canvas](https://www.npmjs.com/package/stackblur-canvas/v/2.7.0) | 2.7.0 | MIT |
 | [string-width](https://www.npmjs.com/package/string-width/v/4.2.3) | 4.2.3 | MIT |
 | [stringify-entities](https://www.npmjs.com/package/stringify-entities/v/4.0.4) | 4.0.4 | MIT |
 | [strip-ansi](https://www.npmjs.com/package/strip-ansi/v/6.0.1) | 6.0.1 | MIT |
-| [strip-json-comments](https://www.npmjs.com/package/strip-json-comments/v/5.0.3) | 5.0.3 | MIT |
 | [style-to-js](https://www.npmjs.com/package/style-to-js/v/1.1.21) | 1.1.21 | MIT |
 | [style-to-object](https://www.npmjs.com/package/style-to-object/v/1.0.14) | 1.0.14 | MIT |
 | [styled-jsx](https://www.npmjs.com/package/styled-jsx/v/5.1.6) | 5.1.6 | MIT |
 | [sucrase](https://www.npmjs.com/package/sucrase/v/3.35.1) | 3.35.1 | MIT |
-| [supports-color](https://www.npmjs.com/package/supports-color/v/7.2.0) | 7.2.0 | MIT |
 | [supports-preserve-symlinks-flag](https://www.npmjs.com/package/supports-preserve-symlinks-flag/v/1.0.0) | 1.0.0 | MIT |
 | [svg-pathdata](https://www.npmjs.com/package/svg-pathdata/v/6.0.3) | 6.0.3 | MIT |
 | [tailwind-merge](https://www.npmjs.com/package/tailwind-merge/v/1.14.0) | 1.14.0 | MIT |
@@ -838,7 +811,6 @@ the lockfile, then the installed `package.json`, then
 | [web-vitals](https://www.npmjs.com/package/web-vitals/v/6.2.3) | 6.2.3 | Apache-2.0 |
 | [which-module](https://www.npmjs.com/package/which-module/v/2.0.1) | 2.0.1 | ISC |
 | [wrap-ansi](https://www.npmjs.com/package/wrap-ansi/v/6.2.0) | 6.2.0 | MIT |
-| [wrappy](https://www.npmjs.com/package/wrappy/v/1.0.2) | 1.0.2 | ISC |
 | [ws](https://www.npmjs.com/package/ws/v/8.23.4) | 8.23.4 | MIT |
 | [y18n](https://www.npmjs.com/package/y18n/v/4.0.3) | 4.0.3 | ISC |
 | [yaml](https://www.npmjs.com/package/yaml/v/2.8.4) | 2.8.4 | ISC |
@@ -846,16 +818,16 @@ the lockfile, then the installed `package.json`, then
 | [yargs-parser](https://www.npmjs.com/package/yargs-parser/v/18.1.3) | 18.1.3 | ISC |
 | [zod](https://www.npmjs.com/package/zod/v/4.6.7) | 4.6.7 | MIT |
 | [zustand](https://www.npmjs.com/package/zustand/v/5.0.0) | 5.0.0 | MIT |
-| [zustand](https://www.npmjs.com/package/zustand/v/5.1.0) | 5.1.0 | MIT |
+| [zustand](https://www.npmjs.com/package/zustand/v/5.1.1) | 5.1.1 | MIT |
 | [zwitch](https://www.npmjs.com/package/zwitch/v/2.0.4) | 2.0.4 | MIT |
 
 #### Reviewed non-permissive licences
 
 | Packages | License | Why it is acceptable |
 | --- | --- | --- |
-| @img/sharp-libvips-darwin-arm64@1.3.4, @img/sharp-libvips-darwin-x64@1.3.4, @img/sharp-libvips-linux-arm@1.3.4, @img/sharp-libvips-linux-arm64@1.3.4, @img/sharp-libvips-linux-ppc64@1.3.4, @img/sharp-libvips-linux-riscv64@1.3.4, @img/sharp-libvips-linux-s390x@1.3.4, @img/sharp-libvips-linux-x64@1.3.4, @img/sharp-libvips-linuxmusl-arm64@1.3.4, @img/sharp-libvips-linuxmusl-x64@1.3.4 | LGPL-3.0-or-later | libvips is an unmodified shared library that sharp (next/image) loads dynamically, as LGPL-3.0 permits; attribution and source pointer in NOTICE. |
-| @img/sharp-wasm32@0.35.5 | Apache-2.0 AND LGPL-3.0-or-later AND MIT | Same unmodified libvips compiled to WebAssembly; only used where no native build exists. |
-| @img/sharp-win32-arm64@0.35.5, @img/sharp-win32-ia32@0.35.5, @img/sharp-win32-x64@0.35.5 | Apache-2.0 AND LGPL-3.0-or-later | Same unmodified libvips, bundled as DLLs for Windows; only used on Windows dev machines. |
+| @img/sharp-libvips-darwin-arm64@1.3.5, @img/sharp-libvips-darwin-x64@1.3.5, @img/sharp-libvips-linux-arm@1.3.5, @img/sharp-libvips-linux-arm64@1.3.5, @img/sharp-libvips-linux-ppc64@1.3.5, @img/sharp-libvips-linux-riscv64@1.3.5, @img/sharp-libvips-linux-s390x@1.3.5, @img/sharp-libvips-linux-x64@1.3.5, @img/sharp-libvips-linuxmusl-arm64@1.3.5, @img/sharp-libvips-linuxmusl-x64@1.3.5 | LGPL-3.0-or-later | libvips is an unmodified shared library that sharp (next/image) loads dynamically, as LGPL-3.0 permits; attribution and source pointer in NOTICE. |
+| @img/sharp-wasm32@0.35.6 | Apache-2.0 AND LGPL-3.0-or-later AND MIT | Same unmodified libvips compiled to WebAssembly; only used where no native build exists. |
+| @img/sharp-win32-arm64@0.35.6, @img/sharp-win32-ia32@0.35.6, @img/sharp-win32-x64@0.35.6 | Apache-2.0 AND LGPL-3.0-or-later | Same unmodified libvips, bundled as DLLs for Windows; only used on Windows dev machines. |
 | caniuse-lite@1.0.30001814 | CC-BY-4.0 | Browser-support data read by browserslist at build time; CC-BY-4.0 attribution to Alexis Deveria in NOTICE. |
 | sentry@0.50.0 | FSL-1.1-Apache-2.0 | Sentry CLI (package renamed from @sentry/cli in @sentry/nextjs 11), pulled in by @sentry/bundler-plugins for build-time source-map upload; not imported at runtime. FSL-1.1 permits this use, and each release turns Apache-2.0 two years after publication. |
 
@@ -883,7 +855,7 @@ each family. The fonts are not relicensed under Apache-2.0.
 ## Not covered here
 
 - **Container base images.** The frontend runs on `node:26-alpine`, the backend on
-  `gcr.io/distroless/static-debian12`. Their OS packages carry their own licences;
+  `gcr.io/distroless/static-debian13`. Their OS packages carry their own licences;
   see each image's documentation.
 - **`-tags whatsapp` builds.** The opt-in WhatsApp channel links `go.mau.fi/whatsmeow`
   (MPL-2.0) and `go.mau.fi/libsignal` (GPL-3.0). A binary built with that tag is

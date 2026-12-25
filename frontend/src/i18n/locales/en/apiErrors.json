@@ -84,5 +84,7 @@
   "cash_session_required": "Open the cash register before taking cash, then try again.",
   "payment_request_expired": "This payment request expired and cannot be confirmed.",
   "image_dimensions_too_large": "This image has too many pixels. Use one up to {max_side} pixels per side and {max_megapixels} megapixels.",
-  "STAFF_ROLE_EXCEEDS_ACCESS": "This role includes permissions you do not have. Ask the owner to do this."
+  "STAFF_ROLE_EXCEEDS_ACCESS": "This role includes permissions you do not have. Ask the owner to do this.",
+  "manager_required": "Ask a manager to remove this",
+  "order_bill_not_open": "The bill is already paid or closed. Cancel this order and enter it on a new bill."
 }

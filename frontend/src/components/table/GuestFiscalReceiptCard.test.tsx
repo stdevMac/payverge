@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import GuestFiscalReceiptCard from "./GuestFiscalReceiptCard";
 import * as billsApi from "@/api/bills";
 
@@ -58,6 +58,37 @@ describe("GuestFiscalReceiptCard", () => {
     );
     await waitFor(() => expect(mockGet).toHaveBeenCalled());
     expect(container.firstChild).toBeNull();
+  });
+
+  describe("polling", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+    const pass = (ms: number) =>
+      act(async () => {
+        await jest.advanceTimersByTimeAsync(ms);
+      });
+
+    it("stops at once for a business that issues no invoices", async () => {
+      mockGet.mockResolvedValue({ status: "disabled" });
+      render(<GuestFiscalReceiptCard billToken="tok-3" />);
+      await pass(300_000);
+      expect(mockGet).toHaveBeenCalledTimes(1);
+    });
+
+    it("tries again after an error, and still gives up in the end", async () => {
+      mockGet
+        .mockRejectedValueOnce(new Error("busy"))
+        .mockResolvedValue({ status: "authorized", auth_code: "712" });
+      const { unmount } = render(<GuestFiscalReceiptCard billToken="tok-4" />);
+      await pass(5_000);
+      expect(screen.getByText("712")).toBeInTheDocument();
+      unmount();
+
+      mockGet.mockReset().mockRejectedValue(new Error("busy"));
+      render(<GuestFiscalReceiptCard billToken="tok-5" />);
+      await pass(600_000);
+      expect(mockGet).toHaveBeenCalledTimes(12);
+    });
   });
 
   it("renders nothing when no bill token is available", () => {

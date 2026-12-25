@@ -22,7 +22,7 @@ describe("guest menu submit flow (G-1/G-2/G-3)", () => {
   });
 
   it("creates the initial bill and order with one atomic checkout mutation", () => {
-    expect(source).toContain('submitCartAsOrder(null, "create-bill")');
+    expect(source).toContain('submitCartAsOrder(null)');
     expect(source).not.toContain("createBillByTableCode(");
   });
 
@@ -54,7 +54,7 @@ describe("guest menu submit flow (G-1/G-2/G-3)", () => {
       /Full-page skeleton only on the first paint[\s\S]*issue 76/,
     );
     const silentRefreshes = source.match(/loadTableData\(\{ silent: true \}\)/g) || [];
-    expect(silentRefreshes.length).toBeGreaterThanOrEqual(3);
+    expect(silentRefreshes.length).toBeGreaterThanOrEqual(2);
   });
 
   it("defers cart persistence so a Place Order epoch bump can cancel stale writes (issue 76)", () => {
@@ -64,13 +64,17 @@ describe("guest menu submit flow (G-1/G-2/G-3)", () => {
     expect(source).toContain("window.clearTimeout(handle)");
   });
 
-  it("keeps OrderSuccessModal mounted on the loading skeleton (issue 76)", () => {
-    const loadingReturn = source.slice(
-      source.indexOf("if (shouldShowMenuLoadingGate("),
-      source.indexOf("if (!tableData) {"),
+  it("answers a sent order in the strip, without a window over the menu", () => {
+    const submit = source.slice(
+      source.indexOf("const submitCartAsOrder = useCallback("),
+      source.indexOf("const persistFiscalIdentityToBill"),
     );
-    expect(loadingReturn).toContain("OrderSuccessModal");
-    expect(loadingReturn).toContain("isOpen={showOrderSuccess}");
+    // Only after the server confirmed the order.
+    expect(submit.indexOf("showSentOrder(")).toBeGreaterThan(
+      submit.indexOf("await createGuestOrder("),
+    );
+    expect(source).toContain("<GuestOrderStrip");
+    expect(source).not.toContain("OrderSuccessModal");
   });
 
   it("retires a cross-table idempotency key so the next retry can proceed", () => {

@@ -2,6 +2,7 @@
 
 import React, { useMemo } from "react";
 import { X } from "lucide-react";
+import { dishMatchesDiets } from "@/lib/guestDietary";
 import { ensureContrastWithWhiteText } from "./themedColor";
 
 /**
@@ -11,8 +12,7 @@ import { ensureContrastWithWhiteText } from "./themedColor";
  * state is hardcoded to the Payverge `brand` teal; the storefront must honor
  * the merchant's design_settings primary color.
  *
- * Filter ids, item fields (item.dietary_tags), and OR-within-group semantics
- * mirror the QR menu exactly.
+ * Diets, item fields (item.dietary_tags) and matching are those of the QR menu.
  */
 
 /** Dietary filter ids in canonical display order (QR menu parity). */
@@ -41,33 +41,24 @@ export function collectDietaryFiltersFromItems(
   return STOREFRONT_DIETARY_FILTERS.filter((filter) => present.has(filter));
 }
 
-/**
- * Item predicate — QR parity: with at least one selected dietary filter an
- * item matches when its dietary_tags include ANY selected filter (OR within
- * the dietary group).
- */
+/** A dish must suit every selected diet. */
 export function itemMatchesDietaryFilters(
   dietaryTags: string[] | null | undefined,
   selected: ReadonlySet<string>,
 ): boolean {
-  if (selected.size === 0) return true;
-  return Array.from(selected).some((filter) => dietaryTags?.includes(filter));
+  return dishMatchesDiets(dietaryTags, Array.from(selected));
 }
 
-/**
- * Bundle predicate — QR parity: a bundle satisfies a dietary filter only when
- * EVERY resolved child item carries that tag (a bundle is vegan only if all
- * its components are). Multiple selected filters still OR within the group.
- */
+/** A combined offer suits a diet only when every dish in it does. */
 export function bundleMatchesDietaryFilters(
   childDietaryTags: ReadonlyArray<ReadonlyArray<string>>,
   selected: ReadonlySet<string>,
 ): boolean {
   if (selected.size === 0) return true;
-  return Array.from(selected).some(
-    (filter) =>
-      childDietaryTags.length > 0 &&
-      childDietaryTags.every((tags) => tags.includes(filter)),
+  const diets = Array.from(selected);
+  return (
+    childDietaryTags.length > 0 &&
+    childDietaryTags.every((tags) => dishMatchesDiets(tags, diets))
   );
 }
 
@@ -112,7 +103,7 @@ function StorefrontMenuFilters({
             type="button"
             aria-pressed={isSelected}
             onClick={() => onToggle(filter)}
-            className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
               isSelected
                 ? "text-white"
                 : "border-warm-200 bg-white text-ink-600 hover:border-ink-300 hover:text-ink-900"

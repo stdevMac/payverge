@@ -967,7 +967,7 @@ func (s *MenuAIService) RegenerateItemImage(ctx context.Context, businessID uint
 
 	if resp == nil || len(resp.Images) == 0 {
 		logAINoImage("regenerate", s.imageModel, resp)
-		return nil, fmt.Errorf("image model %q returned no image; it may not support image output (e.g. use google/gemini-2.5-flash-image, not google/gemini-2.5-flash)", s.imageModel)
+		return nil, fmt.Errorf("image model %q returned no image; it may not support image output (e.g. use google/gemini-2.5-flash-image, not a text model)", s.imageModel)
 	}
 	imageBytes := resp.Images[0].Data
 	mime, mimeErr := DetectSafeImageMIME(imageBytes, resp.Images[0].MIMEType)
@@ -1112,7 +1112,7 @@ func (s *MenuAIService) EnhanceItemImage(
 	}
 	if resp == nil || len(resp.Images) == 0 {
 		logAINoImage("enhance", s.imageModel, resp)
-		return nil, fmt.Errorf("image model %q returned no image; it may not support image output (e.g. use google/gemini-2.5-flash-image, not google/gemini-2.5-flash)", s.imageModel)
+		return nil, fmt.Errorf("image model %q returned no image; it may not support image output (e.g. use google/gemini-2.5-flash-image, not a text model)", s.imageModel)
 	}
 	out := resp.Images[0].Data
 	mime, mimeErr := DetectSafeImageMIME(out, resp.Images[0].MIMEType)

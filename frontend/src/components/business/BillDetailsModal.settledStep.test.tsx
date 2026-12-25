@@ -71,3 +71,19 @@ it("keeps the payment section until the settled step is dismissed", () => {
   act(() => mockSettled(false));
   expect(screen.queryByTestId("record-payment")).toBeNull();
 });
+
+it("keeps how a closed bill was paid", () => {
+  const paid = modal("paid");
+  const bill = paid.props.bill!;
+  const withPayment = React.cloneElement(paid, {
+    bill: {
+      ...bill,
+      bill: {
+        ...bill.bill,
+        alternative_payments: [{ id: 1, status: "confirmed", amount: 20 }],
+      },
+    } as unknown as typeof bill,
+  });
+  render(withPayment);
+  expect(screen.getByTestId("record-payment")).toBeInTheDocument();
+});

@@ -33,7 +33,7 @@
       "channel": "Canal"
     },
     "roles": {
-      "manager": "Encargados",
+      "manager": "Gerentes",
       "server": "Camareros",
       "host": "Anfitriones",
       "kitchen": "Cocina"
@@ -54,7 +54,7 @@
     "audienceDeptGroup": "Por departamento",
     "noDeptsHint": "Agrega áreas a tus puestos (Equipo → Puestos) para dirigirte a zonas como Salón o Cocina.",
     "roles": {
-      "manager": "Encargados",
+      "manager": "Gerentes",
       "server": "Camareros",
       "host": "Anfitriones",
       "kitchen": "Cocina"
@@ -77,7 +77,7 @@
       "roleGroup": "Por rol",
       "deptGroup": "Por departamento",
       "roles": {
-        "manager": "Encargados",
+        "manager": "Gerentes",
         "server": "Camareros",
         "host": "Anfitriones",
         "kitchen": "Cocina"

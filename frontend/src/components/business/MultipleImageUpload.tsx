@@ -16,6 +16,8 @@ import {
 } from "@nextui-org/react";
 import { Eye, ImageIcon, Trash2, Upload, X } from "lucide-react";
 import { uploadFile } from "@/api/uploads";
+import { shrinkImage } from "@/lib/resizeImage";
+import { touchIconBtn } from "@/components/ui/buttonStyles";
 import {
     getTranslation,
     useSimpleLocale,
@@ -70,15 +72,6 @@ export default function MultipleImageUpload({
             setError(t("errors.selectImageFile"));
             return;
         }
-        if (file.size > MAX_FILE_MB * 1024 * 1024) {
-            setError(
-                t("errors.imageSizeLimit").replace(
-                    "{maxSize}",
-                    String(MAX_FILE_MB),
-                ),
-            );
-            return;
-        }
         if (!businessId) {
             setError(t("errors.businessIdRequired"));
             return;
@@ -90,7 +83,18 @@ export default function MultipleImageUpload({
             setUploading(true);
             setError(null);
             setUploadProgress(0);
-            const result = await uploadFile(file, "menu-item", businessId);
+            const photo = await shrinkImage(file, MAX_FILE_MB * 1024 * 1024);
+            // Only when it could not be made smaller here.
+            if (photo.size > MAX_FILE_MB * 1024 * 1024) {
+                setError(
+                    t("errors.imageSizeLimit").replace(
+                        "{maxSize}",
+                        String(MAX_FILE_MB),
+                    ),
+                );
+                return;
+            }
+            const result = await uploadFile(photo, "menu-item", businessId);
             url = result.location || null;
             setUploadProgress(100);
         } catch (err) {
@@ -141,8 +145,7 @@ export default function MultipleImageUpload({
                         </span>
                     </h4>
                     <p className="text-xs text-ink-600 mt-0.5">
-                        {t("labels.dragOrClick") ||
-                            "Drag and drop or click to upload. PNG, JPG, WebP up to 5MB."}
+                        {t("labels.takeOrChoose")}
                     </p>
                 </div>
             </div>
@@ -168,7 +171,7 @@ export default function MultipleImageUpload({
                     >
                         <Image
                             src={url}
-                            alt={`Image ${index + 1}`}
+                            alt={`${t("labels.defaultImage")} ${index + 1}`}
                             removeWrapper
                             className="absolute inset-0 w-full h-full object-cover"
                         />
@@ -184,7 +187,7 @@ export default function MultipleImageUpload({
                                 isIconOnly
                                 size="sm"
                                 variant="flat"
-                                className="h-7 w-7 min-w-7 bg-white/90 text-ink-950 backdrop-blur-sm"
+                                className={`${touchIconBtn} bg-white/90 text-ink-950 backdrop-blur-sm`}
                                 onPress={() => {
                                     setPreviewIndex(index);
                                     onPreviewOpen();
@@ -197,7 +200,7 @@ export default function MultipleImageUpload({
                                 isIconOnly
                                 size="sm"
                                 variant="flat"
-                                className="h-7 w-7 min-w-7 bg-white/90 text-rose-600 backdrop-blur-sm"
+                                className={`${touchIconBtn} bg-white/90 text-rose-600 backdrop-blur-sm`}
                                 onPress={() => handleRemove(index)}
                                 aria-label={t("buttons.remove") || "Remove"}
                             >
@@ -251,7 +254,7 @@ export default function MultipleImageUpload({
                                         ? t("buttons.addFirstImage") || "Add image"
                                         : t("buttons.addAnother") || "Add another"}
                                 </span>
-                                <span className="text-[10px] text-ink-500 mt-0.5">
+                                <span className="mt-0.5 hidden text-[10px] text-ink-500 [@media(hover:hover)_and_(pointer:fine)]:inline">
                                     {t("labels.orDrop") || "or drop here"}
                                 </span>
                             </>
@@ -261,14 +264,14 @@ export default function MultipleImageUpload({
             </div>
 
             {error && (
-                <div className="rounded-2xl border border-rose-200 bg-rose-50 px-3 py-2 flex items-center justify-between gap-2">
+                <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-3 py-2 flex items-center justify-between gap-2">
                     <p className="text-xs text-rose-700">{error}</p>
                     <Button
                         isIconOnly
                         size="sm"
                         variant="light"
                         onPress={() => setError(null)}
-                        className="min-w-0 w-5 h-5 text-rose-700"
+                        className={`${touchIconBtn} text-rose-700`}
                         aria-label={t("buttons.dismiss") || "Dismiss"}
                     >
                         <X className="w-3 h-3" />
@@ -293,7 +296,7 @@ export default function MultipleImageUpload({
                             <div className="relative w-full min-h-[400px] flex items-center justify-center bg-warm-50 rounded-2xl overflow-hidden border border-warm-200/80">
                                 <Image
                                     src={previewImageUrl}
-                                    alt="Preview"
+                                    alt={t("labels.preview")}
                                     removeWrapper
                                     className="max-w-full max-h-[70vh] w-auto h-auto object-contain"
                                 />

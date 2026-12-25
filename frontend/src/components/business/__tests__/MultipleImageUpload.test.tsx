@@ -5,6 +5,10 @@ import MultipleImageUpload from "../MultipleImageUpload";
 import { uploadFile } from "@/api/uploads";
 
 jest.mock("@/api/uploads", () => ({ uploadFile: jest.fn() }));
+const mockShrink = jest.fn((file: File) => Promise.resolve(file));
+jest.mock("@/lib/resizeImage", () => ({
+  shrinkImage: (file: File) => mockShrink(file),
+}));
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   useSimpleLocale: () => ({ locale: "en" }),
   getTranslation: (key: string) => key,
@@ -54,4 +58,42 @@ it("shows the photo buttons on touch screens and on keyboard focus", () => {
     "group-focus-within:opacity-100",
     "[@media(hover:none)]:opacity-100",
   );
+});
+
+const sized = (name: string, mb: number) => {
+  const file = new File(["x"], name, { type: "image/jpeg" });
+  Object.defineProperty(file, "size", { value: mb * 1024 * 1024 });
+  return file;
+};
+const pick = async (file: File) => {
+  const view = render(
+    <MultipleImageUpload
+      images={[]}
+      onImagesChange={jest.fn()}
+      onUploadStart={() => jest.fn()}
+      businessId={1}
+    />,
+  );
+  await act(async () => {
+    fireEvent.change(view.container.querySelector('input[type="file"]')!, {
+      target: { files: [file] },
+    });
+  });
+  return view;
+};
+
+it("uploads a 9 MB phone photo after making it smaller", async () => {
+  const small = sized("photo.jpg", 1);
+  mockShrink.mockResolvedValueOnce(small);
+  (uploadFile as jest.Mock).mockClear().mockResolvedValue({ location: "https://x/p.jpg" });
+  const { queryByRole } = await pick(sized("photo.jpg", 9));
+  expect(uploadFile).toHaveBeenCalledWith(small, "menu-item", 1);
+  expect(queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("says a photo is too large only when it could not be made smaller", async () => {
+  (uploadFile as jest.Mock).mockClear();
+  const { getByRole } = await pick(sized("photo.jpg", 9));
+  expect(getByRole("alert")).toHaveTextContent("imageUpload.errors.imageSizeLimit");
+  expect(uploadFile).not.toHaveBeenCalled();
 });

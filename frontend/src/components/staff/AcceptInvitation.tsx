@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   Card,
   CardBody,
@@ -10,7 +10,7 @@ import {
   Chip,
   Divider,
 } from "@nextui-org/react";
-import { UserPlus, Building, User, CheckCircle } from "lucide-react";
+import { UserPlus, Building, User } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -18,15 +18,21 @@ import {
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
 import { useAuth } from "@/providers/HybridAuthProvider";
-import { clearStaffSession, setStaffData } from "@/utils/staffAuth";
+import {
+  clearStaffSession,
+  openAsNewSession,
+  setStaffData,
+} from "@/utils/staffAuth";
 import { logout as logoutCurrentSession } from "@/api/auth";
 import * as StaffAPI from "../../api/staff";
 import type { StaffInvitationPreviewResponse } from "../../api/staff";
 import { getSearchParam } from "@/utils/nextRouteParams";
 import { classifyInvitationError, type InvitationErrorKind } from "./invitationError";
+import { useInstance } from "@/hooks/useInstance";
 import { useApiErrorMessage } from "@/i18n/useApiErrorMessage";
 import { getApiErrorCode } from "@/utils/apiError";
-import { getOperatorDashboardPath } from "@/utils/businessUrl";
+import { SESSION_HINT_KEY } from "@/utils/refreshAuth";
+import { staffHomeHref } from "@/app/(shop)/staff/login/staffHomeHref";
 
 interface AcceptInvitationProps {
   token?: string;
@@ -58,11 +64,15 @@ export default function AcceptInvitation({
   const searchParams = useSearchParams();
   const token = (propToken || getSearchParam(searchParams, "token") || "").trim();
 
+  const emailOff = useInstance().isOff("email");
+
   const [name, setName] = useState("");
+  const [nameError, setNameError] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(false);
   const [invitationData, setInvitationData] =
     useState<StaffInvitationPreviewResponse | null>(null);
-  const [step, setStep] = useState<"loading" | "form" | "success" | "error">(
+  const [step, setStep] = useState<"loading" | "form" | "error">(
     token ? "loading" : "error",
   );
   const [errorMessage, setErrorMessage] = useState("");
@@ -122,11 +132,13 @@ export default function AcceptInvitation({
   // Get translated list items
   const getWhatHappensNextItems = useCallback((): string[] => {
     const items = getTranslation(
-      "staffInvitation.form.whatHappensNext.items",
+      emailOff
+        ? "staffInvitation.form.whatHappensNext.itemsNoEmail"
+        : "staffInvitation.form.whatHappensNext.items",
       locale,
     );
     return Array.isArray(items) ? items : [];
-  }, [locale]);
+  }, [emailOff, locale]);
 
   useEffect(() => {
     if (!token) {
@@ -170,9 +182,39 @@ export default function AcceptInvitation({
     };
   }, [token, tString, localizeError]);
 
-  const handleAcceptInvitation = async () => {
+  // The invitation signs the person in, so the next thing they see is the
+  // screen they work on, the same one that every later sign-in opens.
+  const openWorkScreen = async (businessName?: string) => {
+    const home = staffHomeHref(locale);
+    if (sessionAcknowledged || !isInitialized) {
+      // The page still holds, or is still loading, whoever was signed in before.
+      try {
+        localStorage.setItem(SESSION_HINT_KEY, "1");
+      } catch {
+        // Storage unavailable: the new page asks the server anyway.
+      }
+      openAsNewSession(home);
+      return;
+    }
+    toast.success(
+      businessName
+        ? tString("messages.welcome").replace("{business}", businessName)
+        : tString("messages.accountCreated"),
+    );
+    try {
+      await refreshStaffData();
+    } catch (error) {
+      console.error("Error refreshing staff data after joining:", error);
+    }
+    router.push(home);
+  };
+
+  const handleAcceptInvitation = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (loading) return;
     if (!name.trim()) {
-      toast.error(tString("messages.nameRequired"));
+      setNameError(true);
+      nameRef.current?.focus();
       return;
     }
 
@@ -188,55 +230,21 @@ export default function AcceptInvitation({
         name: name.trim(),
       });
 
-      // The accept response may refine the role / business name; keep the
-      // rest of the validated preview (email, business_custom_url, etc.) that
-      // the success screen and dashboard redirect rely on.
-      setInvitationData((prev) =>
-        prev
-          ? {
-              ...prev,
-              role: data.role ?? prev.role,
-              business_name: data.business_name ?? prev.business_name,
-            }
-          : prev,
-      );
       setStaffData({
         ...data.staff,
         is_active: true,
       });
-      setStep("success");
-      toast.success(tString("messages.accountCreated"));
+      await openWorkScreen(data.business_name || invitationData?.business_name);
     } catch (error) {
       console.error("Error accepting invitation:", error);
       toast.error(localizeError(error) || tString("messages.acceptFailed"));
-    } finally {
       setLoading(false);
     }
   };
 
-  const handleContinueToDashboard = async () => {
-    // Only the operator slug (business_slug = businesses.business_id) is safe
-    // for a user-visible dashboard URL: the numeric id would leak into the
-    // address bar, and custom_url is a storefront path the operator routes do
-    // not resolve. Without a slug we route to staff/login.
-    const businessSlug = invitationData?.business_slug;
-    try {
-      await refreshStaffData();
-    } catch (error) {
-      console.error("Error refreshing staff data after invitation acceptance:", error);
-    }
-
-    if (businessSlug) {
-      router.push(getOperatorDashboardPath(businessSlug));
-      return;
-    }
-
-    router.push("/staff/login");
-  };
-
   if (step === "loading") {
     return (
-      <div className="min-h-screen bg-warm-50 flex items-center justify-center p-4">
+      <div className="min-h-screen bg-warm-50 flex items-center justify-center px-4 pb-4 pt-20">
         <Card className="bg-white border border-ink-200 shadow-sm">
           <CardBody className="p-8 text-center">
             <div className="animate-spin w-8 h-8 border-2 border-brand border-t-transparent rounded-full mx-auto mb-4"></div>
@@ -247,82 +255,10 @@ export default function AcceptInvitation({
     );
   }
 
-  if (step === "success") {
-    return (
-      <div className="min-h-screen bg-warm-50 flex items-center justify-center p-4">
-        <div className="relative w-full max-w-md">
-          <Card className="bg-white border border-ink-200 shadow-sm">
-            <CardBody className="p-8 text-center space-y-6">
-              <div className="flex justify-center">
-                <div className="p-4 bg-brand/10 rounded-2xl">
-                  <CheckCircle className="w-12 h-12 text-brand" />
-                </div>
-              </div>
-
-              <div>
-                <h1 className="text-2xl font-light tracking-wide text-gray-900 mb-2">
-                  {tString("success.title")}
-                </h1>
-                <p className="text-gray-600">{tString("success.subtitle")}</p>
-              </div>
-
-              {invitationData && (
-                <div className="bg-gray-50 p-4 rounded-xl space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-gray-600">
-                      {tString("success.businessLabel")}
-                    </span>
-                    <span className="font-medium text-gray-900">
-                      {invitationData.business_name ||
-                        tString("success.defaultBusiness")}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-gray-600">
-                      {tString("success.roleLabel")}
-                    </span>
-                    <Chip
-                      color={
-                        roleColors[
-                          invitationData.role as keyof typeof roleColors
-                        ] || "default"
-                      }
-                      variant="flat"
-                      size="sm"
-                    >
-                      {getRoleLabel(invitationData.role)}
-                    </Chip>
-                  </div>
-                </div>
-              )}
-
-              <div className="space-y-3">
-                <Button
-                  color="primary"
-                  size="lg"
-                  className="w-full bg-brand hover:bg-brand-dark text-white font-medium"
-                  onPress={handleContinueToDashboard}
-                >
-                  {tString("success.continueButton")}
-                </Button>
-              </div>
-
-              <div className="text-center">
-                <p className="text-sm text-gray-500">
-                  {tString("success.loginInfo")}
-                </p>
-              </div>
-            </CardBody>
-          </Card>
-        </div>
-      </div>
-    );
-  }
-
   if (step === "error") {
     const isPermanent = errorKind === "permanent";
     return (
-      <div className="min-h-screen bg-warm-50 flex items-center justify-center p-4">
+      <div className="min-h-screen bg-warm-50 flex items-center justify-center px-4 pb-4 pt-20">
         <div className="relative w-full max-w-md">
           <Card className="bg-white border border-ink-200 shadow-sm">
             <CardBody className="p-8 text-center space-y-6">
@@ -371,7 +307,7 @@ export default function AcceptInvitation({
 
   if (hasForeignSession) {
     return (
-      <div className="min-h-screen bg-warm-50 flex items-center justify-center p-4">
+      <div className="min-h-screen bg-warm-50 flex items-center justify-center px-4 pb-4 pt-20">
         <div className="relative w-full max-w-md">
           <Card className="bg-white border border-ink-200 shadow-sm">
             <CardBody className="p-8 text-center space-y-6">
@@ -420,7 +356,7 @@ export default function AcceptInvitation({
   }
 
   return (
-    <div className="min-h-screen bg-warm-50 flex items-center justify-center p-4">
+    <div className="min-h-screen bg-warm-50 flex items-center justify-center px-4 pb-4 pt-20">
       <div className="relative w-full max-w-md">
         <Card className="bg-white border border-ink-200 shadow-sm">
           <CardHeader className="text-center pb-2">
@@ -438,7 +374,11 @@ export default function AcceptInvitation({
           </CardHeader>
 
           <CardBody className="pt-2">
-            <div className="space-y-6">
+            <form
+              noValidate
+              onSubmit={(event) => void handleAcceptInvitation(event)}
+              className="space-y-6"
+            >
               {/* Invitation Info */}
               <div className="bg-brand/10 p-4 rounded-xl space-y-3">
                 <div className="flex items-center space-x-2">
@@ -447,9 +387,6 @@ export default function AcceptInvitation({
                     {invitationData?.business_name || tString("form.invitationInfo.title")}
                   </span>
                 </div>
-                <p className="text-sm text-brand-dark">
-                  {tString("form.invitationInfo.description")}
-                </p>
                 {invitationData ? (
                   <div className="space-y-2 rounded-xl bg-white border border-ink-200 p-3 text-sm text-gray-700">
                     <div className="flex items-center justify-between gap-2">
@@ -459,7 +396,7 @@ export default function AcceptInvitation({
                       <span className="font-medium text-gray-900">{invitationData.email}</span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-gray-500">{tString("success.roleLabel")}</span>
+                      <span className="text-gray-500">{tString("form.invitationInfo.roleLabel")}</span>
                       <Chip
                         color={roleColors[invitationData.role as keyof typeof roleColors] || "default"}
                         variant="flat"
@@ -474,11 +411,17 @@ export default function AcceptInvitation({
 
               {/* Name Input */}
               <Input
+                ref={nameRef}
                 type="text"
+                isInvalid={nameError}
+                errorMessage={tString("messages.nameRequired")}
                 label={tString("form.nameField.label")}
                 placeholder={tString("form.nameField.placeholder")}
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onValueChange={(value) => {
+                  setName(value);
+                  setNameError(false);
+                }}
                 autoComplete="name"
                 startContent={<User className="w-4 h-4 text-gray-400" />}
                 variant="bordered"
@@ -488,11 +431,6 @@ export default function AcceptInvitation({
                   inputWrapper:
                     "border-gray-200 hover:border-gray-300 focus-within:border-brand",
                 }}
-                onKeyPress={(e) => {
-                  if (e.key === "Enter") {
-                    void handleAcceptInvitation();
-                  }
-                }}
               />
 
               {/* Accept Button */}
@@ -500,9 +438,8 @@ export default function AcceptInvitation({
                 color="primary"
                 size="lg"
                 className="w-full bg-brand hover:bg-brand-dark text-white font-medium"
-                onPress={handleAcceptInvitation}
+                type="submit"
                 isLoading={loading}
-                isDisabled={!name.trim()}
               >
                 {loading
                   ? tString("form.buttons.accepting")
@@ -511,21 +448,21 @@ export default function AcceptInvitation({
 
               {/* Info */}
               <div className="bg-gray-50 p-4 rounded-xl">
-                <h4 className="font-medium text-gray-900 mb-2">
+                <h2 className="font-medium text-gray-900 mb-2">
                   {tString("form.whatHappensNext.title")}
-                </h4>
+                </h2>
                 <ul className="text-sm text-gray-600 space-y-1">
                   {getWhatHappensNextItems().map((item, index) => (
                     <li key={index}>• {item}</li>
                   ))}
                 </ul>
               </div>
-            </div>
+            </form>
 
             <Divider className="my-6" />
 
             <div className="text-center">
-              <p className="text-xs text-gray-400">
+              <p className="text-xs text-gray-500">
                 {tString("footer.poweredBy")}
               </p>
             </div>

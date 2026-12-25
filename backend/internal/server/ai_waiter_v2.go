@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 	"time"
@@ -63,6 +64,8 @@ const (
 )
 
 type waiterV2Copy struct {
+	// locale of the guest, for the prices beside this copy.
+	locale         string
 	recommendIntro string
 	fullMenuIntro  string
 	available      string
@@ -366,7 +369,10 @@ func classifyWaiterV2Intent(locale, userMessage string, snapshot WaiterMenuSnaps
 		return waiterIntentPairing, matched
 	}
 	unavailableMatched := waiterUnavailableMatched(matched)
-	if services.DetectAlternativeIntent(locale, userMessage) && len(matched) == 0 && dietaryRec {
+	// In some languages "vegetarian options" uses the word for "alternatives". A
+	// diet is a filter, so it must not get the unfiltered alternatives list.
+	if len(matched) == 0 && len(services.DetectDietaryTags(locale, userMessage)) > 0 &&
+		services.DetectAlternativeIntent(locale, userMessage) {
 		return waiterIntentRecommendation, matched
 	}
 	if services.DetectAlternativeIntent(locale, userMessage) || (services.DetectRecommendationIntent(locale, userMessage) && unavailableMatched) {
@@ -631,8 +637,9 @@ func finalizeWaiterDietaryPick(
 			})
 			return
 		}
-		response.Answer.Content = services.ClarifyItemMessage(locale)
-		response.Status = assistantcontract.StatusNeedsClarification
+		// No dish on offer carries the label. The labels are optional, so say that
+		// instead of claiming the menu has nothing.
+		response.Answer.Content = services.DietNotLabelledMessage(locale)
 		return
 	}
 
@@ -643,7 +650,7 @@ func finalizeWaiterDietaryPick(
 		return
 	}
 	line := waiterCopyWithItem(copy.pickIntro, waiterEntityBoldName(primary))
-	if price := waiterEntityPriceLabel(primary); price != "" {
+	if price := waiterEntityPriceLabel(primary, locale); price != "" {
 		line += " (" + price + ")"
 	}
 	if description := strings.TrimSpace(primary.Description); description != "" {
@@ -1134,14 +1141,14 @@ func waiterEntityBulletList(entities []WaiterMenuEntity, copy waiterV2Copy) stri
 // the price instead of describing around it (issue 790d) without ever
 // inventing one. Offer entities never get a label: their Price field carries
 // DiscountValue, so a "10% off" offer would render as "$10.00" (adversarial B5).
-func waiterEntityPriceLabel(entity WaiterMenuEntity) string {
+func waiterEntityPriceLabel(entity WaiterMenuEntity, locale string) string {
 	if entity.Type == waiterMenuEntityTypeOffer {
 		return ""
 	}
 	if entity.Price <= 0 {
 		return ""
 	}
-	return aiWaiterCurrencySymbol(entity.Currency) + fmt.Sprintf("%.2f", entity.Price)
+	return waiterMoneyLabel(int64(math.Round(entity.Price*100)), entity.Currency, locale)
 }
 
 func waiterEntityLine(entity WaiterMenuEntity, copy waiterV2Copy) string {
@@ -1151,7 +1158,7 @@ func waiterEntityLine(entity WaiterMenuEntity, copy waiterV2Copy) string {
 		state = copy.available
 	}
 	line := "- " + waiterEntityBoldName(entity)
-	if price := waiterEntityPriceLabel(entity); price != "" {
+	if price := waiterEntityPriceLabel(entity, copy.locale); price != "" {
 		line += " — " + price
 	}
 	return line + " — " + state
@@ -1164,7 +1171,7 @@ func waiterSpecificItemAnswer(entity WaiterMenuEntity, copy waiterV2Copy) string
 		state = copy.available
 	}
 	answer := waiterEntityBoldName(entity)
-	if price := waiterEntityPriceLabel(entity); price != "" {
+	if price := waiterEntityPriceLabel(entity, copy.locale); price != "" {
 		answer += " — " + price
 	}
 	answer += " — " + state

@@ -88,8 +88,9 @@ jest.mock("../BusinessContactTab", () => ({
   ),
 }));
 
+const mockAiWaiter = jest.fn((_props: { triggerSlot?: HTMLElement | null }) => null);
 jest.mock("@/components/guest/AiWaiter", () => ({
-  AiWaiter: () => null,
+  AiWaiter: (props: { triggerSlot?: HTMLElement | null }) => mockAiWaiter(props),
 }));
 
 jest.mock("@/components/guest/FloatingLanguageSelectorBusiness", () => ({
@@ -152,13 +153,13 @@ function pageData(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function renderPage() {
+function renderPage(shown = business) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <ConvertingBusinessLandingPage business={business} customUrl="core-kitchen" />
+      <ConvertingBusinessLandingPage business={shown} customUrl="core-kitchen" />
     </QueryClientProvider>,
   );
 }
@@ -187,6 +188,30 @@ describe("ConvertingBusinessLandingPage storefront navigation", () => {
     });
     expect(desktopTab(/menuTab/i)).toHaveAttribute("aria-selected", "true");
     expect(window.location.hash).toBe("#menu");
+  });
+
+  // Floating, the button covered the "Add" buttons of the menu.
+  it("keeps the assistant button in the tab bar on the menu, floating elsewhere", async () => {
+    renderPage({ ...business, ai_available: true } as PublicBusiness);
+    await waitFor(() => expect(mockAiWaiter).toHaveBeenCalled());
+    expect(mockAiWaiter.mock.lastCall?.[0].triggerSlot).toBeUndefined();
+
+    await userEvent.click(screen.getByRole("button", { name: /view menu/i }));
+    await waitFor(() =>
+      expect(mockAiWaiter.mock.lastCall?.[0].triggerSlot).toBeInstanceOf(
+        HTMLElement,
+      ),
+    );
+    expect(
+      mockAiWaiter.mock.lastCall?.[0].triggerSlot?.closest(
+        "[data-tab-bar-right-slot]",
+      ),
+    ).not.toBeNull();
+
+    await userEvent.click(desktopTab(/about/i));
+    await waitFor(() =>
+      expect(mockAiWaiter.mock.lastCall?.[0].triggerSlot).toBeUndefined(),
+    );
   });
 
   it("does not steal focus on a direct #menu load", () => {

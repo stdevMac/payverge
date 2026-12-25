@@ -24,7 +24,8 @@
   },
   "dispatch": {
     "loadError": "No se pudieron cargar las entregas. Comprobá tu conexión e intentá de nuevo.",
-    "cancelPaidWarning": "Este pedido puede haber sido pagado en línea. Cancelarlo queda registrado, pero cualquier compensación al cliente es responsabilidad tuya — Payverge no gestiona reembolsos.",
+    "cancelPaidWarning": "Es posible que este pedido ya esté pagado en línea. Si es así, abrí la cuenta después de cancelar y usá Reembolsar pago.",
+    "cancelPaidWarningStaff": "Es posible que este pedido ya esté pagado en línea. Si es así, pedile al dueño que lo reembolse después de cancelar.",
     "columns": {
       "awaiting_payment": "Por confirmar",
       "out_for_delivery": "En camino"
@@ -43,7 +44,11 @@
       "subtitle": "Las entregas nuevas aparecen acá cuando los clientes terminan la compra, incluidos los pedidos que todavía esperan el pago."
     },
     "cancel": {
-      "description": "Esta acción no se puede deshacer. Por favor proporcioná una razón."
+      "description": "Esta acción no se puede deshacer. Por favor proporcioná una razón.",
+      "askManager": "Pedile a un gerente que cancele este pedido."
+    },
+    "toasts": {
+      "managerNeeded": "Pedile a un gerente que cancele esta entrega o la marque como fallida."
     },
     "claim": {
       "heldByYou": "Tenés este pedido",
@@ -67,6 +72,13 @@
     "scrollHint": "Desplazate horizontalmente para ver En camino y Entregado",
     "detail": {
       "saveError": "No se pudieron guardar los cambios. Intentá de nuevo."
+    },
+    "history": {
+      "subtitle": "Consultá entregas terminadas más allá de hoy: fallidas, canceladas y entregadas."
+    },
+    "kitchenOpen": {
+      "title": "La cocina no terminó",
+      "description": "La cocina no marcó este pedido como listo. ¿Avanzar la entrega de todos modos?"
     }
   },
   "performance": {
@@ -77,7 +89,8 @@
   "focused": {
     "headerDescription": "Configurá cómo tus clientes reciben sus pedidos — tus propias zonas y repartidores, socios externos, o ambos.",
     "status": {
-      "addProviderHint": "Agregá al menos un proveedor para que tus clientes puedan pedir entrega."
+      "addProviderHint": "Agregá una zona de entrega o un proveedor para que tus clientes puedan pedir entrega.",
+      "turnOnZoneHint": "Activá una zona para que tus clientes puedan pedir entrega."
     },
     "providers": {
       "cardSubtitle": "Elegí los socios a los que tus clientes pueden pasar. Hasta cinco.",
@@ -100,6 +113,9 @@
       "invalidMoney": "Ingresá un monto válido. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
       "activateConfirmBody": "Las zonas activas habilitan la entrega propia. Confirmá que esta zona está lista para recibir pedidos."
     },
+    "hours": {
+      "openingHoursLink": "Configurá el horario de apertura"
+    },
     "configuration": {
       "paymentModeTitle": "Cómo pagan los clientes",
       "paymentModeOnline": "Aceptar primero, pagar en línea después",
@@ -119,7 +135,10 @@
       "subtitle": "Conectá los proveedores de entrega que tus clientes ya conocen."
     },
     "loadErrorHint": "No se cambió nada. Intentá de nuevo para ver la configuración actual.",
-    "readOnly": "Solo lectura. Pedile al dueño o a un gerente que cambie la configuración de entregas."
+    "readOnly": "Solo lectura. Pedile al dueño o a un gerente que cambie la configuración de entregas.",
+    "partners": {
+      "cardSubtitle": "Mostrá proveedores externos en los que tus clientes ya confían."
+    }
   },
   "partnerLinks": {
     "description": "Mostrá las apps de entrega que ya usa tu negocio cuando la entrega interna está desactivada."

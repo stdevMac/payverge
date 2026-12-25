@@ -149,7 +149,7 @@ func (suite *PayvergeSimpleTestSuite) TestBusinessCRUD() {
 
 	// Test update
 	business.Name = "Updated Restaurant"
-	err = database.UpdateBusiness(business)
+	err = database.GetDB().Save(business).Error
 	assert.NoError(suite.T(), err)
 
 	updatedBusiness, err := database.GetBusinessByID(business.ID)

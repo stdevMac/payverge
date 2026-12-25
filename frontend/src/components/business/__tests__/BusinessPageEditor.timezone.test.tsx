@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { resetTestUrl } from "@/test/nextNavigationMock";
 
 // #225: Business Page sub-tabs are URL-backed; need a stateful navigation mock.
@@ -47,15 +48,11 @@ jest.mock("@/api/business", () => ({
   checkCustomURLAvailability: jest.fn().mockResolvedValue({ available: true }),
 }));
 
-// NextUI virtualizes long lists, and jsdom has no layout to show any row of one.
-jest.mock("@/components/ui/LabelledSelect", () => {
-  const actual = jest.requireActual("@/components/ui/LabelledSelect");
-  return {
-    LabelledSelect: (props: object) => (
-      <actual.LabelledSelect {...props} isVirtualized={false} />
-    ),
-  };
-});
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof ResizeObserver;
 
 import BusinessPageEditor from "@/components/business/BusinessPageEditor";
 
@@ -63,16 +60,21 @@ describe("BusinessPageEditor timezone picker", () => {
   it("still offers the venue's unlisted zone after another one is picked", async () => {
     resetTestUrl("/business/1/dashboard?tab=business-page&section=operations");
     render(<BusinessPageEditor businessId={1} />);
-    const pick = async (zone: RegExp) => {
-      const name = /^Business timezone/i;
-      fireEvent.click(await screen.findByRole("button", { name }));
-      fireEvent.click(await screen.findByRole("option", { name: zone }));
+    const user = userEvent.setup();
+    const pick = async (typed: string, zone: RegExp) => {
+      const field = await screen.findByRole("combobox", {
+        name: /^Business timezone/i,
+      });
+      await user.click(field);
+      await user.clear(field);
+      await user.type(field, typed);
+      await user.click(await screen.findByRole("option", { name: zone }));
       await waitFor(() =>
-        expect(screen.getByRole("button", { name })).toHaveTextContent(zone),
+        expect((field as HTMLInputElement).value).toMatch(zone),
       );
     };
 
-    await pick(/Bogotá/);
-    await pick(/Pacific\/Easter/);
+    await pick("bogota", /Bogotá/);
+    await pick("easter", /Pacific\/Easter/);
   });
 });

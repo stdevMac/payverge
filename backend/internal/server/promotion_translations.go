@@ -109,6 +109,9 @@ func applyTranslationsToOffersWithLookup(offers []database.Offer, languageCode s
 				translatedOffer.Name = value
 			} else {
 				missingTranslations = true
+				if english, ok := lookup.miss(offerTranslationEntityType, offer.ID, "name", offer.Name); ok {
+					translatedOffer.Name = english
+				}
 			}
 		}
 		if strings.TrimSpace(offer.Description) != "" {
@@ -116,6 +119,9 @@ func applyTranslationsToOffersWithLookup(offers []database.Offer, languageCode s
 				translatedOffer.Description = value
 			} else {
 				missingTranslations = true
+				if english, ok := lookup.miss(offerTranslationEntityType, offer.ID, "description", offer.Description); ok {
+					translatedOffer.Description = english
+				}
 			}
 		}
 
@@ -170,6 +176,9 @@ func applyTranslationsToBundlesWithLookup(bundles []database.Bundle, languageCod
 				translatedBundle.Name = value
 			} else {
 				missingTranslations = true
+				if english, ok := lookup.miss(bundleTranslationEntityType, bundle.ID, "name", bundle.Name); ok {
+					translatedBundle.Name = english
+				}
 			}
 		}
 		if strings.TrimSpace(bundle.Description) != "" {
@@ -177,6 +186,9 @@ func applyTranslationsToBundlesWithLookup(bundles []database.Bundle, languageCod
 				translatedBundle.Description = value
 			} else {
 				missingTranslations = true
+				if english, ok := lookup.miss(bundleTranslationEntityType, bundle.ID, "description", bundle.Description); ok {
+					translatedBundle.Description = english
+				}
 			}
 		}
 
@@ -225,6 +237,36 @@ type translationLookup struct {
 	// stale translation as missing instead of serving it. Keyed identically to
 	// byKey.
 	origByKey map[string]string
+	// missed collects the texts without a translation while recordMisses is on.
+	// english answers for them, see translateGuestMenuForLanguage.
+	recordMisses bool
+	missed       translationLookupScope
+	english      *translationLookup
+}
+
+// miss is called when a text has no translation in the guest's language. It
+// returns the English one if there is any; the caller still reports the text as
+// missing, so it keeps being translated.
+func (l *translationLookup) miss(entityType string, entityID uint, fieldName, currentSource string) (string, bool) {
+	source := strings.TrimSpace(currentSource)
+	if source == "" || !l.recordMisses && l.english == nil {
+		return "", false
+	}
+	// A name that stays the same in the guest's language, such as "Pizza".
+	key := translationLookupKey(entityType, entityID, fieldName)
+	if strings.TrimSpace(l.byKey[key]) == source && strings.TrimSpace(l.origByKey[key]) == source {
+		return "", false
+	}
+	if l.recordMisses {
+		l.missed.add(entityType, entityID)
+	}
+	if l.english == nil {
+		return "", false
+	}
+	if _, ambiguous := l.ambiguousKeys[translationLookupEntityKey(entityType, entityID)]; ambiguous {
+		return "", false
+	}
+	return l.english.getFresh(entityType, entityID, fieldName, currentSource)
 }
 
 type translationLookupEntity struct {

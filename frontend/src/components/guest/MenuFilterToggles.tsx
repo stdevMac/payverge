@@ -8,12 +8,12 @@ export interface MenuFilterTogglesProps {
   selected: Set<string>;
   getLabel: (filter: string) => string;
   onToggle: (filter: string) => void;
-  groupLabel?: string;
+  groupLabel: string;
   id?: string;
 }
 
 /**
- * Accessible filter toggles for the guest table menu (GUEST-005).
+ * One titled group of filter toggles for the guest menus (GUEST-005).
  * Native buttons with aria-pressed — not clickable div/Chip shells.
  */
 export function MenuFilterToggles({
@@ -21,7 +21,7 @@ export function MenuFilterToggles({
   selected,
   getLabel,
   onToggle,
-  groupLabel = "Filters",
+  groupLabel,
   id,
 }: MenuFilterTogglesProps) {
   if (filters.length === 0) return null;
@@ -29,11 +29,14 @@ export function MenuFilterToggles({
   return (
     <div
       id={id}
-      className="mt-3 flex flex-wrap gap-2 rounded-xl border border-warm-200 bg-white p-3"
+      className="flex flex-wrap gap-2"
       role="group"
       aria-label={groupLabel}
       data-testid="menu-filter-toggles"
     >
+      <p className="w-full text-sm font-medium text-ink-800" aria-hidden>
+        {groupLabel}
+      </p>
       {filters.map((filter) => {
         const isSelected = selected.has(filter);
         return (
@@ -42,7 +45,7 @@ export function MenuFilterToggles({
             type="button"
             aria-pressed={isSelected}
             onClick={() => onToggle(filter)}
-            className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 ${
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 ${
               isSelected
                 ? "border-brand bg-brand text-white"
                 : "border-warm-200 bg-white text-ink-600 hover:border-ink-300 hover:text-ink-900"

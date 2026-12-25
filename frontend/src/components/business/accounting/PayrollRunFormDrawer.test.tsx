@@ -46,12 +46,18 @@ jest.mock("../shared/DetailDrawer", () => ({
   default: (props: {
     open: boolean;
     title: string;
-    footer?: React.ReactNode;
+    footer?:
+      | React.ReactNode
+      | ((requestClose: () => void) => React.ReactNode);
     children: React.ReactNode;
     [key: string]: unknown;
   }) => {
     detailDrawerProps.push(props);
-    const { open, title, footer, children } = props;
+    const { open, title, children } = props;
+    const footer =
+      typeof props.footer === "function"
+        ? props.footer(props.onClose as () => void)
+        : props.footer;
     return open ? (
       <div data-testid="payroll-form-drawer">
         <h2>{title}</h2>

@@ -49,7 +49,7 @@ export default async function TablePage({ params, searchParams }: TablePageProps
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "Restaurant",
-    name: businessName || "Payverge Partner Restaurant",
+    name: businessName || "Restaurant",
     makesOffer: {
       "@type": "Offer",
       name: "Interactive Digital Menu & AI Waiter Ordering via Payverge",

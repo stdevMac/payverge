@@ -28,6 +28,7 @@ import {
   getOpenBillByTableCode,
   getBusinessByTableCode,
   tryGuestBillRef,
+  type BillItem,
   BillWithItemsResponse,
   RateLimitCooldownError,
   parseRetryAfterSeconds,
@@ -37,8 +38,15 @@ import {
   classifyTableLoadFailure,
   isTransientTableMiss,
 } from "../menu/classifyTableLoadFailure";
+import {
+  RECENT_TABLE_MS,
+  isRefusedRead,
+  recallOpenBill,
+  recallTable,
+  rememberOpenBill,
+  rememberTable,
+} from "@/lib/guest/guestReadMemory";
 import { Business, MenuCategory } from "../../../../api/business";
-import { getMenuByTableCode } from "../../../../api/bills";
 import ReceiptGenerator from "../../../../components/receipt/ReceiptGenerator";
 import PaymentStatusChecker from "../../../../components/payment/PaymentStatusChecker";
 import { CurrencyPrice } from "../../../../components/common/CurrencyConverter";
@@ -46,12 +54,28 @@ import LoyaltyEarnedCard from "../../../../components/guest/LoyaltyEarnedCard";
 import GuestFiscalReceiptCard from "../../../../components/table/GuestFiscalReceiptCard";
 import CRMSignupCard from "../../../../components/guest/CRMSignupCard";
 import CallWaiterButton from "../../../../components/guest/CallWaiterButton";
+import {
+  billLinesInReadingOrder,
+  getBillItemType,
+  isIncludedBundleChild,
+} from "@/lib/billBundleGrouping";
+import { roundDollars } from "@/types/money";
+import { BillItemOptions } from "../../../../components/guest/BillItemOptions";
+import { ORDER_CANCELLED_TOAST_ID } from "../../../../components/guest/guestPaymentToast";
+import GuestOrderStrip from "../../../../components/guest/GuestOrderStrip";
+import { resolveBillItemTranslatedName } from "@/components/guest/billItemTranslation";
+import {
+  useFollowedGuestBill,
+  useGuestOrderStatus,
+  voidedBillReason,
+} from "../../../../components/guest/useGuestOrderStatus";
 import { guestBillStatusKey } from "../../../../components/guest/guestLandingBill";
 import { getRouteParam } from "@/utils/nextRouteParams";
 import { SplittingAPI } from "@/api/splitting";
 import { paymentMethodLabel } from "@/lib/paymentMethodLabels";
 import { useGuestBillSync } from "@/hooks/useGuestBillSync";
-import { formatEntityName } from "@/lib/tableLabel";
+import { useGuestItemTranslations } from "@/hooks/useGuestItemTranslations";
+import { guestTableName } from "@/lib/tableLabel";
 import {
   formatGuestCurrency,
   formatGuestRate,
@@ -63,6 +87,7 @@ import {
   resumableProviderPayment,
   storePendingProviderPayment,
 } from "@/lib/pendingProviderPayment";
+import { saveBlob } from "@/lib/saveBlob";
 
 // Matches the public guest table payload (buildPublicGuestTableResponse).
 interface Table {
@@ -81,6 +106,19 @@ interface TableData {
   categories: MenuCategory[];
   trustpilot_enabled?: boolean;
   trustpilot_review_url?: string;
+}
+
+/** A dish inside a bundle: the bundle's own line carries its price. */
+const isPaidWithBundle = (item: BillItem): boolean =>
+  getBillItemType(item) === "bundle_item" && isIncludedBundleChild(item);
+
+/** What to call a settled bill whose money, or part of it, went back. */
+function refundLabelKey({ bill }: BillWithItemsResponse): string | null {
+  const refunded = bill.refunded_amount ?? 0;
+  if (refunded <= 0) return null;
+  return refunded >= bill.total_amount
+    ? "bill.billStatus.refunded"
+    : "bill.billStatus.partlyRefunded";
 }
 
 // Internal component that uses the hook
@@ -103,7 +141,10 @@ function GuestBillPageContent() {
   const [billLoadFailed, setBillLoadFailed] = useState(false);
   // Table the last successful bill lookup belongs to.
   const billTableCodeRef = useRef<string | null>(null);
+  // The page shows this table: a reload keeps it on screen meanwhile.
+  const shownTableCodeRef = useRef<string | null>(null);
   const [liveRevision, setLiveRevision] = useState(0);
+  const receiptReadRef = useRef<{ token: string; revision: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [showThankYou, setShowThankYou] = useState(false);
   const [paidBill, setPaidBill] = useState<BillWithItemsResponse | null>(null);
@@ -115,9 +156,6 @@ function GuestBillPageContent() {
     splitShareId?: number;
   } | null>(null);
   const [selectedLanguage, setSelectedLanguage] = useState<string>("");
-  const [_translatedCategories, setTranslatedCategories] = useState<
-    MenuCategory[]
-  >([]);
   const [businessWithTrustpilot, setBusinessWithTrustpilot] =
     useState<any>(null);
 
@@ -136,6 +174,17 @@ function GuestBillPageContent() {
     /** Guest capability token (public_token); used for /guest/bill routes. */
     billToken: string;
   } | null>(null);
+
+  const tableDataRef = useRef(tableData);
+  tableDataRef.current = tableData;
+  const currentBillRef = useRef(currentBill);
+  currentBillRef.current = currentBill;
+  const businessWithTrustpilotRef = useRef(businessWithTrustpilot);
+  businessWithTrustpilotRef.current = businessWithTrustpilot;
+  // The next page of this phone starts from the newest bill seen here.
+  useEffect(() => {
+    if (currentBill) rememberOpenBill(tableCode, currentBill);
+  }, [currentBill, tableCode]);
 
   // Tracks whether the current load cycle is still active. Set to false by
   // the effect cleanup when tableCode changes or the component unmounts, so
@@ -167,26 +216,30 @@ function GuestBillPageContent() {
   }, []);
 
   const beginRateLimitCooldown = useCallback(
-    (seconds: number) => {
+    (seconds: number, quiet = false) => {
       const wait = Math.max(1, Math.ceil(seconds || 5));
       clearRateLimitTimers();
       const remainingAuto =
         MAX_BILL_AUTO_RETRIES - autoRetryCountRef.current;
       if (remainingAuto <= 0) {
+        // The page's own polling goes on under a bill that is shown.
+        if (quiet) return;
         // Cap hit: show busy card without auto-retry timer.
         setRateLimitManualOnly(true);
         setRateLimitSeconds(0);
         return;
       }
       setRateLimitManualOnly(false);
-      setRateLimitSeconds(wait);
-      rateLimitTickRef.current = setInterval(() => {
-        setRateLimitSeconds((prev) => {
-          if (prev == null) return prev;
-          if (prev <= 1) return 0;
-          return prev - 1;
-        });
-      }, 1000);
+      if (!quiet) {
+        setRateLimitSeconds(wait);
+        rateLimitTickRef.current = setInterval(() => {
+          setRateLimitSeconds((prev) => {
+            if (prev == null) return prev;
+            if (prev <= 1) return 0;
+            return prev - 1;
+          });
+        }, 1000);
+      }
       rateLimitTimerRef.current = setTimeout(() => {
         clearRateLimitTimers();
         setRateLimitSeconds(null);
@@ -214,19 +267,28 @@ function GuestBillPageContent() {
     const generation = ++loadGenerationRef.current;
     const isStillActive = () => loadGenerationRef.current === generation;
 
-    setLoading(true);
+    setLoading(
+      shownTableCodeRef.current !== tableCode ||
+        billTableCodeRef.current !== tableCode,
+    );
     try {
       if (!tableCode) {
         setTableData(null);
         setTableLoadError("network");
         return;
       }
-      // Load table data, bill data, and business data in parallel for better performance
+      // Table and business hardly change during a meal and the page before
+      // this one just read them: only the bill is always read again.
+      const recentTable = recallTable(
+        tableCode,
+        currentLanguage,
+        RECENT_TABLE_MS,
+      );
       let [tableResponse, billResponse, businessResponse] =
         await Promise.allSettled([
-          getTableByCode(tableCode, currentLanguage),
+          recentTable ?? getTableByCode(tableCode, currentLanguage),
           getOpenBillByTableCode(tableCode),
-          getBusinessByTableCode(tableCode),
+          getBusinessByTableCode(tableCode, { recent: true }),
         ]);
       // A live table can miss on the first hop and resolve on reload. The miss
       // is not always a rejection: an edge/proxy hiccup answers 200 with an
@@ -244,6 +306,41 @@ function GuestBillPageContent() {
       }
 
       if (!isStillActive()) return;
+
+      // Refused reads: what this phone saw a moment ago stands in for them,
+      // and the page asks again quietly once the server's wait is over.
+      let quietWait: number | null = null;
+      const standIn = <T,>(
+        response: PromiseSettledResult<T>,
+        kept: T | null,
+      ): PromiseSettledResult<T> => {
+        if (!kept || response.status !== "rejected") return response;
+        if (!isRefusedRead(response.reason)) return response;
+        quietWait = Math.max(
+          quietWait ?? 0,
+          extractRateLimitSeconds(response.reason) ?? 5,
+        );
+        return { status: "fulfilled", value: kept };
+      };
+      const shownHere = shownTableCodeRef.current === tableCode;
+      tableResponse = standIn(
+        tableResponse,
+        recallTable(tableCode, currentLanguage) ??
+          (shownHere ? tableDataRef.current : null),
+      );
+      billResponse = standIn(
+        billResponse,
+        shownHere && billTableCodeRef.current === tableCode
+          ? currentBillRef.current ??
+              ({ bill: null, items: [] } as unknown as BillWithItemsResponse)
+          : recallOpenBill(tableCode),
+      );
+      if (tableResponse.status === "fulfilled" && tableResponse.value?.business) {
+        businessResponse = standIn(businessResponse, {
+          ...businessWithTrustpilotRef.current,
+          business: tableResponse.value.business,
+        });
+      }
 
       // Prefer the longest retry window if multiple legs 429.
       let rateLimited: number | null = null;
@@ -270,10 +367,16 @@ function GuestBillPageContent() {
       clearRateLimitTimers();
       setRateLimitSeconds(null);
       setRateLimitManualOnly(false);
-      autoRetryCountRef.current = 0;
+      if (quietWait != null) beginRateLimitCooldown(quietWait, true);
+      else autoRetryCountRef.current = 0;
 
       if (tableResponse.status === "fulfilled" && tableResponse.value?.table) {
         setTableData(tableResponse.value);
+        shownTableCodeRef.current = tableCode;
+        // Not from memory: that would never grow old.
+        if (!recentTable && quietWait == null) {
+          rememberTable(tableCode, currentLanguage, tableResponse.value);
+        }
         setTableLoadError(null);
 
         // Set business ID for translation provider
@@ -285,10 +388,12 @@ function GuestBillPageContent() {
         // the code is not proven missing. Never render Mesa No Encontrada here.
         console.error("Empty table payload for", tableCode);
         setTableData(null);
+        shownTableCodeRef.current = null;
         setTableLoadError("network");
       } else {
         console.error("Error loading table data:", tableResponse.reason);
         setTableData(null);
+        shownTableCodeRef.current = null;
         setTableLoadError(classifyTableLoadFailure(tableResponse.reason));
       }
 
@@ -317,6 +422,7 @@ function GuestBillPageContent() {
         setCurrentBill(billResponse.value.bill ? billResponse.value : null);
         setBillLoadFailed(false);
         billTableCodeRef.current = tableCode;
+        rememberOpenBill(tableCode, billResponse.value);
       }
     } catch (error) {
       if (!isStillActive()) return;
@@ -347,24 +453,6 @@ function GuestBillPageContent() {
     };
   }, [clearRateLimitTimers]);
 
-  const loadTranslatedMenu = useCallback(
-    async (languageCode: string) => {
-      try {
-        const menuData = await getMenuByTableCode(tableCode, languageCode);
-        // Use translated categories if available, otherwise fall back to original
-        const categories = menuData.parsed_categories || menuData.categories;
-        setTranslatedCategories(categories || []);
-      } catch (error) {
-        console.error("Error loading translated menu:", error);
-        // Fall back to original categories if translation fails
-        if (tableData?.categories) {
-          setTranslatedCategories(tableData.categories);
-        }
-      }
-    },
-    [tableCode, tableData?.categories],
-  );
-
   // Keep bill-line translation locale in lockstep with GuestTranslationProvider
   // (explicit ?lang=, cookie, in-session switch). Do not wait only on a
   // per-business localStorage key — that left selectedLanguage empty while
@@ -373,15 +461,7 @@ function GuestBillPageContent() {
     const next = nextGuestMenuLanguage(currentLanguage, selectedLanguage);
     if (!next) return;
     setSelectedLanguage(next);
-    if (tableData?.categories) {
-      void loadTranslatedMenu(next);
-    }
-  }, [
-    currentLanguage,
-    selectedLanguage,
-    tableData?.categories,
-    loadTranslatedMenu,
-  ]);
+  }, [currentLanguage, selectedLanguage]);
 
   // React to in-session language switches from the bottom-nav selector, the
   // same way the menu page does. Without this the bill screen stayed frozen on
@@ -394,14 +474,13 @@ function GuestBillPageContent() {
       }
       if (language) {
         setSelectedLanguage(language);
-        loadTranslatedMenu(language);
       }
     };
     window.addEventListener("guestLanguageChange", handleGuestLanguageChange);
     return () => {
       window.removeEventListener("guestLanguageChange", handleGuestLanguageChange);
     };
-  }, [tableData?.business?.id, loadTranslatedMenu]);
+  }, [tableData?.business?.id]);
 
   // Helper function to display payment method names (shared module — Wave 5).
   // Legacy quirk preserved: a missing method historically meant USDC crypto.
@@ -474,6 +553,9 @@ function GuestBillPageContent() {
   );
 
   const handleActiveBillChange = useCallback((hasActiveBill: boolean) => {
+    // The guest is looking at their receipt. The next guests' bill at this table
+    // must not take its place, neither when it opens nor when it is paid.
+    if (showThankYou) return;
     if (hasActiveBill) {
       void loadTableData();
       return;
@@ -484,10 +566,25 @@ function GuestBillPageContent() {
     // the paid status. Read the bill once by its guest token so a cashier
     // payment lands on the thank-you receipt instead of an empty table.
     const token = tryGuestBillRef(currentBill.bill);
-    const clear = () => {
+    const clear = (status?: string) => {
       setCurrentBill(null);
       setBillLoadFailed(false);
-      toast(t("bill.billClosedMessage"));
+      // Moved to another table: the empty page says so.
+      if (status === "open" || status === "partial") return;
+      if (status !== "voided" || !token) {
+        toast(t("bill.billClosedMessage"));
+        return;
+      }
+      // Cancelling the only order voids its empty bill, and so do staff who
+      // clear a table: say what happened. The id is shared with GuestBill, so
+      // the guest reads a cancellation once. A refusal by the restaurant is
+      // told, with its reason, by the order strip on the empty page.
+      void voidedBillReason(token).then((reason) => {
+        if (reason === "closed") toast(t("bill.billClosedMessage"));
+        if (reason === "cancelled_by_guest") {
+          toast(t("orders.cancelled"), { id: ORDER_CANCELLED_TOAST_ID });
+        }
+      });
     };
     if (!token) {
       clear();
@@ -515,15 +612,88 @@ function GuestBillPageContent() {
             handleBillPaidAtCashier(latest);
             return;
           }
-          clear();
+          clear(status);
         }),
       )
-      .catch(() => settle(clear));
-  }, [currentBill, handleBillPaidAtCashier, loadTableData, t]);
+      .catch(() => settle(() => clear()));
+  }, [currentBill, handleBillPaidAtCashier, loadTableData, showThankYou, t]);
+
+  const followedBillToken = useFollowedGuestBill(
+    tableCode,
+    currentBill?.bill?.public_token,
+    !loading,
+  );
+  // With an open bill GuestBill shows its orders; without one the strip does.
+  const endedBillToken = currentBill ? null : followedBillToken;
+  const { rows: orderRows, dismiss: dismissOrderRow } = useGuestOrderStatus({
+    billToken: endedBillToken,
+    revision: liveRevision,
+    streamConnected: false,
+  });
+  // GuestBill loads the names for the open bill; the receipt needs its own.
+  const paidItemTranslations = useGuestItemTranslations(
+    tableCode,
+    showThankYou && paidBill ? selectedLanguage : undefined,
+    tableData?.business?.default_language,
+  );
+  // The receipt is a copy. Read it again when the bill changes, or the guest
+  // looks at the phone again: the staff may have given the money back.
+  const paidBillToken =
+    showThankYou && paidBill ? tryGuestBillRef(paidBill.bill) : null;
+  useEffect(() => {
+    const read = receiptReadRef.current;
+    receiptReadRef.current = paidBillToken
+      ? { token: paidBillToken, revision: liveRevision }
+      : null;
+    if (!paidBillToken) return;
+    let cancelled = false;
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      getBillByNumber(paidBillToken)
+        .then((latest) => {
+          const status = latest?.bill?.status;
+          if (cancelled || (status !== "paid" && status !== "closed")) return;
+          setPaidBill(latest);
+          // What this phone paid no longer stands; the bill says what does.
+          if ((latest.bill.refunded_amount ?? 0) > 0) setPaymentDetails(null);
+        })
+        .catch(() => undefined); // The receipt on screen stays.
+    };
+    if (read?.token === paidBillToken && read.revision !== liveRevision) {
+      refresh();
+    }
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [liveRevision, paidBillToken]);
+  const [lastBill, setLastBill] = useState<BillWithItemsResponse | null>(null);
+  // Staff moved this phone's bill to another table.
+  const [billMoved, setBillMoved] = useState(false);
+  useEffect(() => {
+    setLastBill(null);
+    setBillMoved(false);
+    if (!endedBillToken) return;
+    let cancelled = false;
+    getBillByNumber(endedBillToken)
+      .then((bill) => {
+        const status = bill?.bill?.status;
+        if (cancelled) return;
+        if (status === "paid" || status === "closed") setLastBill(bill);
+        setBillMoved(status === "open" || status === "partial");
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [endedBillToken]);
 
   const { connected: liveConnected } = useGuestBillSync({
     tableCode,
     hasActiveBill: Boolean(currentBill?.bill),
+    billToken: currentBill?.bill?.public_token,
+    ready: !loading,
     onActiveBillChange: handleActiveBillChange,
     onBillEvent: () => setLiveRevision((revision) => revision + 1),
   });
@@ -909,6 +1079,12 @@ function GuestBillPageContent() {
 
   // Show thank you screen after payment
   if (showThankYou && paidBill) {
+    const paidLines = billLinesInReadingOrder(paidBill.items);
+    // Paid at the counter or from another phone: the tip is on the bill.
+    const paidTip = paymentDetails?.tipAmount ?? paidBill.bill.tip_amount ?? 0;
+    const paidTotal =
+      paymentDetails?.totalPaid ??
+      roundDollars(paidBill.bill.total_amount + paidTip);
     return (
       <div className="min-h-[100dvh] bg-warm-50">
         <div className="mx-auto w-full max-w-2xl px-4 py-6 sm:px-6 sm:py-8">
@@ -938,7 +1114,7 @@ function GuestBillPageContent() {
             ) : (
               <p className="text-body-sm text-ink-500">
                 {/* Paid at the counter or from another phone: this page cannot tell. */}
-                {t("bill.billPaid")}
+                {t(refundLabelKey(paidBill) ?? "bill.billPaid")}
               </p>
             )}
           </div>
@@ -958,7 +1134,7 @@ function GuestBillPageContent() {
                   {t("bill.tableLabel")}
                 </p>
                 <p className="text-sm font-semibold text-ink-900">
-                  {formatEntityName(
+                  {guestTableName(
                     t("bill.tableLabel"),
                     tableData.table.name,
                   )}
@@ -966,31 +1142,45 @@ function GuestBillPageContent() {
               </div>
             </header>
             <ul className="divide-y divide-warm-200/70">
-              {paidBill.items.map((item, index) => (
+              {paidLines.map((item, index) => (
                 <li
                   key={index}
                   className="flex items-start justify-between gap-3 px-5 py-3"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium text-ink-900">
-                      {item.name}
+                      {resolveBillItemTranslatedName(item, paidItemTranslations)}
                     </p>
-                    <p className="font-mono text-xs tabular-nums text-ink-500">
-                      {t("bill.qtyLabel", { quantity: item.quantity })}
-                    </p>
-                  </div>
-                  <p className="font-mono text-sm font-semibold tabular-nums text-ink-900">
-                    <CurrencyPrice
-                      amount={item.subtotal}
-                      fromCurrency={businessCurrencies.default_currency}
+                    {getBillItemType(item) !== "discount" && (
+                      <p className="font-mono text-xs tabular-nums text-ink-500">
+                        {t("bill.qtyLabel", { quantity: item.quantity })}
+                      </p>
+                    )}
+                    <BillItemOptions
+                      options={item.options}
+                      defaultCurrency={businessCurrencies.default_currency}
                       displayCurrency={businessCurrencies.display_currency}
                       locale={moneyLocale}
                     />
-                  </p>
+                  </div>
+                  {isPaidWithBundle(item) ? (
+                    <p className="text-sm text-ink-600">
+                      {t("bill.includedInBundle")}
+                    </p>
+                  ) : (
+                    <p className="font-mono text-sm font-semibold tabular-nums text-ink-900">
+                      <CurrencyPrice
+                        amount={item.subtotal}
+                        fromCurrency={businessCurrencies.default_currency}
+                        displayCurrency={businessCurrencies.display_currency}
+                        locale={moneyLocale}
+                      />
+                    </p>
+                  )}
                 </li>
               ))}
             </ul>
-            <dl className="space-y-1.5 border-t border-warm-200 bg-warm-50/60 px-5 py-4 text-sm">
+            <dl className="space-y-1.5 border-t border-warm-200 bg-warm-50/60 px-5 py-4 text-sm [&>div]:flex-wrap [&>div]:gap-x-3 [&_dd]:ms-auto [&_dd]:whitespace-nowrap">
               <div className="flex justify-between">
                 <dt className="text-ink-600">{t("bill.subtotal")}</dt>
                 <dd className="font-mono tabular-nums text-ink-900">
@@ -1060,12 +1250,12 @@ function GuestBillPageContent() {
                   </dd>
                 </div>
               )}
-              {paymentDetails && paymentDetails.tipAmount > 0 && (
+              {paidTip > 0 && (
                 <div className="flex justify-between">
                   <dt className="text-ink-600">{t("bill.tip")}</dt>
                   <dd className="font-mono tabular-nums text-brand">
                     <CurrencyPrice
-                      amount={paymentDetails.tipAmount}
+                      amount={paidTip}
                       fromCurrency={businessCurrencies.default_currency}
                       displayCurrency={businessCurrencies.display_currency}
                       locale={moneyLocale}
@@ -1079,13 +1269,27 @@ function GuestBillPageContent() {
                 </dt>
                 <dd className="font-mono text-lg font-semibold tabular-nums text-ink-950">
                   <CurrencyPrice
-                    amount={paymentDetails ? paymentDetails.totalPaid : paidBill.bill.total_amount}
+                    amount={paidTotal}
                     fromCurrency={businessCurrencies.default_currency}
                     displayCurrency={businessCurrencies.display_currency}
                     locale={moneyLocale}
                   />
                 </dd>
               </div>
+              {(paidBill.bill.refunded_amount ?? 0) > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-x-3">
+                  <dt className="text-ink-600">{t("bill.billStatus.refunded")}</dt>
+                  <dd className="ms-auto font-mono tabular-nums text-ink-900">
+                    {"-"}
+                    <CurrencyPrice
+                      amount={paidBill.bill.refunded_amount ?? 0}
+                      fromCurrency={businessCurrencies.default_currency}
+                      displayCurrency={businessCurrencies.display_currency}
+                      locale={moneyLocale}
+                    />
+                  </dd>
+                </div>
+              )}
             </dl>
           </div>
 
@@ -1095,6 +1299,7 @@ function GuestBillPageContent() {
           <LoyaltyEarnedCard
             tableCode={tableCode}
             billNumber={paidBill.bill.bill_number}
+            crmEnabled={tableData.business.crm_enabled}
           />
           <GuestFiscalReceiptCard
             billToken={
@@ -1139,14 +1344,19 @@ function GuestBillPageContent() {
                   // so the printed receipt's items reconcile with the total.
                   loyalty_discount: paidBill.bill.loyalty_discount,
                   total_amount: paidBill.bill.total_amount,
+                  refunded_amount: paidBill.bill.refunded_amount,
+                  tip_amount: paidTip,
                 },
                 table: {
                   name: tableData.table.name,
                 },
-                items: paidBill.items.map((item) => ({
+                items: paidLines.map((item) => ({
                   name: item.name,
                   quantity: item.quantity,
                   subtotal: item.subtotal,
+                  options: item.options,
+                  isDiscount: getBillItemType(item) === "discount",
+                  isIncluded: isPaidWithBundle(item),
                 })),
                 paymentDetails: paymentDetails
                   ? {
@@ -1163,17 +1373,9 @@ function GuestBillPageContent() {
                 const token = tryGuestBillRef(paidBill.bill);
                 return token ? { billToken: token } : undefined;
               })()}
-              onDownloadReceipt={(pdfBlob) => {
-                // Create a download link for the PDF
-                const url = URL.createObjectURL(pdfBlob);
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = `receipt-${paidBill.bill.bill_number}.pdf`;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
-              }}
+              onDownloadReceipt={(pdfBlob) =>
+                saveBlob(pdfBlob, `receipt-${paidBill.bill.bill_number}.pdf`)
+              }
               currency={businessCurrencies.default_currency}
             />
           </div>
@@ -1316,6 +1518,7 @@ function GuestBillPageContent() {
         <header className="sticky top-0 z-40 border-b border-warm-200 bg-warm-50/85 backdrop-blur-xl">
           <div className="mx-auto flex w-full max-w-2xl items-center gap-3 px-4 py-3 sm:px-6">
             <Link
+              prefetch={false}
               href={`/t/${tableCode}`}
               className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl border border-warm-200 bg-white text-ink-700 hover:border-ink-300 hover:text-ink-900"
               aria-label={t("navigation.table")}
@@ -1342,6 +1545,7 @@ function GuestBillPageContent() {
             </div>
 
             <Link
+              prefetch={false}
               href={`/t/${tableCode}/menu`}
               className="hidden sm:inline-flex items-center gap-2 rounded-full border border-warm-200 bg-white px-4 py-2 text-sm font-medium text-ink-700 hover:border-ink-300 hover:text-ink-900"
             >
@@ -1352,25 +1556,68 @@ function GuestBillPageContent() {
         </header>
 
         <div className="mx-auto w-full max-w-2xl px-4 py-10 pb-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom)+1.5rem)] sm:px-6">
+          <GuestOrderStrip
+            rows={orderRows}
+            onDismiss={dismissOrderRow}
+            className="mb-5"
+          />
           <div className="rounded-2xl border border-warm-200 bg-white p-8 text-center sm:p-12">
             <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-brand/10 text-brand">
               <ScrollText className="h-7 w-7" strokeWidth={1.5} />
             </div>
             <h2 className="font-title text-heading-lg text-ink-950 mb-3">
-              {t("bill.noActiveBill")}
+              {t(billMoved ? "bill.movedTitle" : "bill.noActiveBill")}
             </h2>
             <p className="mx-auto mb-8 max-w-sm text-body-sm text-ink-600">
-              {t("bill.noActiveBillDescription")}
+              {t(
+                billMoved
+                  ? "bill.movedDescription"
+                  : "bill.noActiveBillDescription",
+              )}
             </p>
+            {/* New dishes would go to the old table. */}
+            {billMoved ? null : (
             <Link
+              prefetch={false}
               href={`/t/${tableCode}/menu`}
               className="inline-flex items-center gap-2 rounded-full bg-brand px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-dark"
             >
               <Menu className="h-4 w-4" strokeWidth={1.75} />
               {t("bill.browseMenu")}
             </Link>
+            )}
           </div>
-          <div className="pointer-events-none relative z-[60] mt-5">
+          {lastBill ? (
+            <button
+              type="button"
+              data-testid="last-bill"
+              onClick={() => {
+                setPaidBill(lastBill);
+                setPaymentDetails(null);
+                setShowThankYou(true);
+              }}
+              className="mt-5 flex min-h-14 w-full items-center gap-3 rounded-2xl border border-warm-200 bg-white px-5 py-4 text-start transition-colors hover:border-brand/40"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold text-ink-900">
+                  {t("bill.lastBillTitle")}
+                </span>
+                <span className="block text-sm text-ink-600">
+                  <CurrencyPrice
+                    amount={lastBill.bill.total_amount}
+                    fromCurrency={businessCurrencies.default_currency}
+                    displayCurrency={businessCurrencies.display_currency}
+                    locale={moneyLocale}
+                  />{" "}
+                  · {t(refundLabelKey(lastBill) ?? "bill.billStatus.paid")}
+                </span>
+              </span>
+              <span className="flex-shrink-0 text-sm font-semibold text-brand">
+                {t("bill.seeReceipt")}
+              </span>
+            </button>
+          ) : null}
+          <div className="mt-5">
             <CallWaiterButton tableCode={tableCode} />
           </div>
         </div>
@@ -1399,6 +1646,7 @@ function GuestBillPageContent() {
       <header className="sticky top-0 z-40 border-b border-warm-200 bg-warm-50/85 backdrop-blur-xl">
         <div className="mx-auto flex w-full max-w-2xl items-center gap-3 px-4 py-3 sm:px-6">
           <Link
+            prefetch={false}
             href={`/t/${tableCode}`}
             className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl border border-warm-200 bg-white text-ink-700 hover:border-ink-300 hover:text-ink-900"
             aria-label={t("navigation.table")}
@@ -1418,6 +1666,7 @@ function GuestBillPageContent() {
             </p>
           </div>
           <Link
+            prefetch={false}
             href={`/t/${tableCode}/menu`}
             aria-label={t("bill.addItems")}
             className="inline-flex items-center gap-2 rounded-full border border-warm-200 bg-white px-3 py-2 text-xs font-semibold text-ink-700 hover:border-ink-300 hover:text-ink-900 sm:px-4 sm:text-sm"
@@ -1429,46 +1678,48 @@ function GuestBillPageContent() {
       </header>
 
       <div className="mx-auto w-full max-w-2xl px-4 py-5 pb-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom)+1.5rem)] sm:px-6 sm:py-8">
-        {/* Amount-due hero — single most important number on this screen */}
-        <section className="mb-5 rounded-2xl border border-warm-200 bg-white p-5 sm:p-6">
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <h1 className="text-label uppercase text-ink-500">
-                {isPayable ? t("bill.amountToPay") : t("bill.total")}
-              </h1>
-              <p className="mt-1 font-mono text-display-md tabular-nums text-ink-950 sm:text-display-lg">
-                <CurrencyPrice
-                  amount={isPayable ? remainingDue : currentBill.bill.total_amount}
-                  fromCurrency={businessCurrencies.default_currency}
-                  displayCurrency={businessCurrencies.display_currency}
-                  locale={moneyLocale}
-                />
-              </p>
-              <p className="mt-1 font-mono text-xs tabular-nums text-ink-500">
-                #{currentBill.bill.bill_number} ·{" "}
-                {formatEntityName(
-                  t("bill.tableLabel"),
-                  tableData.table.name,
-                )}
-              </p>
-            </div>
-            <span
-              className={`flex-shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-wider ${
-                currentBill.bill.status === "open"
-                  ? "bg-emerald-100 text-emerald-800"
-                  : currentBill.bill.status === "partial"
-                    ? "bg-amber-100 text-amber-800"
-                    : currentBill.bill.status === "paid"
-                      ? "bg-brand/10 text-brand-dark"
-                      : "bg-warm-200 text-ink-700"
-              }`}
-            >
-              {t(`bill.billStatus.${guestBillStatusKey(currentBill.bill.status)}`)}
-            </span>
-          </div>
-        </section>
-
         <GuestBill
+          // A reload keeps this mounted: another bill starts afresh.
+          key={currentBill.bill.id}
+          hero={
+            // The single most important number on this screen.
+            <section className="rounded-2xl border border-warm-200 bg-white p-5 sm:p-6">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <h1 className="text-label uppercase text-ink-500">
+                    {isPayable ? t("bill.amountToPay") : t("bill.total")}
+                  </h1>
+                  <p className="mt-1 whitespace-nowrap font-mono text-display-md max-sm:text-[clamp(1.125rem,7vw,2rem)] tabular-nums text-ink-950 sm:text-display-lg">
+                    <CurrencyPrice
+                      amount={isPayable ? remainingDue : currentBill.bill.total_amount}
+                      fromCurrency={businessCurrencies.default_currency}
+                      displayCurrency={businessCurrencies.display_currency}
+                      locale={moneyLocale}
+                    />
+                  </p>
+                  <p className="mt-1 text-xs text-ink-500">
+                    {guestTableName(
+                      t("bill.tableLabel"),
+                      tableData.table.name,
+                    )}
+                  </p>
+                </div>
+                <span
+                  className={`flex-shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-wider ${
+                    currentBill.bill.status === "open"
+                      ? "bg-emerald-100 text-emerald-800"
+                      : currentBill.bill.status === "partial"
+                        ? "bg-amber-100 text-amber-800"
+                        : currentBill.bill.status === "paid"
+                          ? "bg-brand/10 text-brand-dark"
+                          : "bg-warm-200 text-ink-700"
+                  }`}
+                >
+                  {t(`bill.billStatus.${guestBillStatusKey(currentBill.bill.status)}`)}
+                </span>
+              </div>
+            </section>
+          }
           bill={currentBill}
           business={enhancedBusiness}
           tableCode={tableCode}
@@ -1481,9 +1732,12 @@ function GuestBillPageContent() {
           liveConnected={liveConnected}
           liveRevision={liveRevision}
         />
-        <div className="pointer-events-none relative z-[60] mt-5">
-          <CallWaiterButton tableCode={tableCode} />
+        <div className="mt-5">
+          <CallWaiterButton tableCode={tableCode} hideBillRequest={isPayable} />
         </div>
+        <p className="mt-5 break-all text-center font-mono text-xs text-ink-500">
+          {t("bill.billNumber", { number: currentBill.bill.bill_number })}
+        </p>
       </div>
 
       <PersistentGuestNav

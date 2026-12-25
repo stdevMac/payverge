@@ -2,6 +2,7 @@
   "banner": {
     "title": "我们重视您的隐私",
     "description": "我们使用必要的 Cookie 以确保 Payverge 正常运行。经您同意后，我们还会使用分析 Cookie 了解网站使用情况。您可随时在页脚的“Cookie 偏好”中更改选择。",
+    "shortDescription": "我们使用必要的 Cookie；如果您同意，还会使用分析 Cookie 来了解网站的使用情况。",
     "acceptAll": "全部接受",
     "declineAll": "拒绝非必要",
     "customize": "自定义",

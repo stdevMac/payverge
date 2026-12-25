@@ -80,6 +80,6 @@ func TestLoginCustomer_WrongPasswordIsGenericUnauthorized(t *testing.T) {
 
 	require.Equal(t, http.StatusUnauthorized, w.Code, w.Body.String())
 	assert.Contains(t, w.Body.String(), "Invalid email or password")
-	assert.Contains(t, w.Body.String(), server.ErrCodeTokenInvalid)
+	assert.Contains(t, w.Body.String(), server.ErrCodeInvalidCredentials)
 	assertNoDBLeak(t, w.Body.String())
 }

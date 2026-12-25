@@ -65,3 +65,69 @@ it("uses an AA-contrast foreground for the light cancel action", () => {
     "!text-rose-700",
   );
 });
+
+const labels: Record<string, string> = {
+  table: "Mesa",
+  counter: "Mostrador",
+  delivery: "Delivery",
+  orderNumber: "Pedido #{orderNumber}",
+  billNumber: "Cuenta",
+};
+
+function renderOrder(overrides: Record<string, unknown>) {
+  return render(
+    <PendingOrdersSection
+      compact
+      orders={{ 10: [{ ...order, ...overrides } as unknown as Order] }}
+      actionLoading={null}
+      onApproveOrder={jest.fn()}
+      onRejectOrder={jest.fn()}
+      tString={(key: string) => labels[key] ?? key}
+    />,
+  );
+}
+
+it.each([
+  ["Mesa 1", { bill: { id: 10, table_id: 36, table: { name: "Table 1" } } }],
+  ["Mostrador", { bill: { id: 10, table_id: 0, counter_id: 2 } }],
+  ["Delivery", { bill: { id: 10, table_id: 0 } }],
+])("leads with %s and keeps the order number below", (place, overrides) => {
+  renderOrder(overrides);
+  expect(screen.getByTestId("pending-order-number")).toHaveTextContent(place);
+  expect(screen.getByText("Pedido #ORD-001")).toBeInTheDocument();
+});
+
+it("lists every dish with its paid extras, and hides only the automatic note", () => {
+  const line = (name: string, extra: object = {}) => ({
+    menu_item_name: name,
+    quantity: 1,
+    price: 10,
+    subtotal: 10,
+    options: [],
+    special_requests: "",
+    ...extra,
+  });
+  const bill = { id: 10, table_id: 36, table: { name: "Table 1" } };
+  const items = JSON.stringify([
+    line("Burger", {
+      options: [{ id: "a", name: "Bacon", price_change: 2 }],
+      special_requests: "no onions",
+    }),
+    line("Fries"),
+    line("Soup"),
+    line("Cola"),
+  ]);
+  const { unmount } = renderOrder({
+    bill,
+    items,
+    notes: "Mesa 1 - Initial Order",
+  });
+  expect(screen.getByText("+ Bacon (+$2.00)")).toBeInTheDocument();
+  expect(screen.getByText('"no onions"')).toBeInTheDocument();
+  expect(screen.getByText("Cola")).toBeInTheDocument();
+  expect(screen.queryByText(/notesLabel/)).not.toBeInTheDocument();
+  unmount();
+
+  renderOrder({ bill, items, notes: "Nut allergy" });
+  expect(screen.getByText("Nut allergy")).toBeInTheDocument();
+});

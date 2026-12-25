@@ -1,6 +1,10 @@
 "use client";
 
 import { getSafeApiErrorMessage } from "@/utils/apiError";
+import { useDiscardGuard } from "@/components/business/modals/useDiscardGuard";
+import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
+import { formatUnit } from "@/utils/formatUnit";
+import { numberForInput } from "@/lib/amountForInput";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Chip, Drawer, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader, Textarea } from "@nextui-org/react";
@@ -34,6 +38,8 @@ interface QuickAdjustDrawerProps {
     item: InventoryItem;
     movement: InventoryMovement;
   }) => void | Promise<void>;
+  /** Decides the decimal sign of a filled quantity in Spanish. */
+  currency?: string;
   t: (key: string) => string;
 }
 
@@ -51,8 +57,10 @@ export default function QuickAdjustDrawer({
   businessId,
   onClose,
   onSaved,
+  currency = "",
   t,
 }: QuickAdjustDrawerProps) {
+  const { locale } = useSimpleLocale();
   const [verb, setVerb] = useState<AdjustVerb>("receive");
   const [quantity, setQuantity] = useState("");
   const [counted, setCounted] = useState("");
@@ -60,6 +68,12 @@ export default function QuickAdjustDrawer({
   const [reason, setReason] = useState<string>("spoilage");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // The count the form opened with; another text in the field is typed.
+  const [openedCount, setOpenedCount] = useState("");
+  // The currency can load while the form is open; that must not empty it.
+  const numberStyle = useRef({ locale, currency });
+  numberStyle.current = { locale, currency };
 
   // The last thing sent and its key. Pressing Save again on the same values is
   // a retry and keeps the key; a changed form or a new opening gets another.
@@ -72,9 +86,16 @@ export default function QuickAdjustDrawer({
       setVerb("receive");
       setQuantity("");
       // A count is never negative, so an oversold item starts blank.
-      setCounted(
-        item && item.current_quantity >= 0 ? String(item.current_quantity) : "",
-      );
+      const onHand =
+        item && item.current_quantity >= 0
+          ? numberForInput(
+              item.current_quantity,
+              numberStyle.current.locale,
+              numberStyle.current.currency,
+            )
+          : "";
+      setCounted(onHand);
+      setOpenedCount(onHand);
       setNote("");
       setReason("spoilage");
       setSaving(false);
@@ -199,6 +220,14 @@ export default function QuickAdjustDrawer({
     }
   };
 
+  const { requestClose, prompt } = useDiscardGuard({
+    isOpen,
+    isDirty:
+      quantity.trim() !== "" || note.trim() !== "" || counted !== openedCount,
+    isSaving: saving,
+    onClose,
+  });
+
   const verbs: { key: AdjustVerb; icon: React.ReactNode }[] = [
     { key: "receive", icon: <PackagePlus className="h-4 w-4" /> },
     { key: "waste", icon: <ArrowDownCircle className="h-4 w-4" /> },
@@ -206,10 +235,11 @@ export default function QuickAdjustDrawer({
   ];
 
   return (
+    <>
     <Drawer
       isOpen={isOpen}
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open) requestClose();
       }}
       placement="right"
       size="md"
@@ -223,7 +253,8 @@ export default function QuickAdjustDrawer({
               </span>
               {item && (
                 <span className="text-sm text-ink-600">
-                  {item.name} · {t("quickAdjust.currentOnHand")}: {current} {item.unit}
+                  {item.name} · {t("quickAdjust.currentOnHand")}:{" "}
+                  {formatUnit(current, item.unit, locale)}
                 </span>
               )}
             </DrawerHeader>
@@ -337,7 +368,7 @@ export default function QuickAdjustDrawer({
             <DrawerFooter className="border-t border-warm-200/80 bg-warm-50/70">
               <Button
                 variant="flat"
-                onPress={onClose}
+                onPress={requestClose}
                 isDisabled={saving}
                 className="font-semibold text-ink-700 hover:bg-warm-100"
               >
@@ -357,5 +388,7 @@ export default function QuickAdjustDrawer({
         )}
       </DrawerContent>
     </Drawer>
+    {prompt}
+    </>
   );
 }

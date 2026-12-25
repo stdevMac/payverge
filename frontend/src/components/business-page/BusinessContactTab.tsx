@@ -1,5 +1,6 @@
 "use client";
 
+import { countryDisplayName } from "@/lib/isoCountries";
 import React from "react";
 import { PublicBusiness } from "@/api/publicBusiness";
 import { MapPin, Phone, Globe, Clock, ExternalLink } from "lucide-react";
@@ -209,6 +210,18 @@ export default function BusinessContactTab({
         .filter(Boolean)
         .join(", ")
     : "";
+  // Registration saves the country as a code; guests read its name.
+  const shownAddress = fullAddress
+    ? [
+        business.address?.street,
+        business.address?.city,
+        business.address?.state,
+        business.address?.postal_code,
+        countryDisplayName(business.address?.country, guestLocale),
+      ]
+        .filter(Boolean)
+        .join(", ")
+    : "";
 
   const todayDay = parseBusinessDateDow(businessDate) ?? new Date().getDay();
   const activeSocials = SOCIAL_LINKS.filter((entry) =>
@@ -272,7 +285,7 @@ export default function BusinessContactTab({
                 <ContactRow
                   Icon={MapPin}
                   label={t("businessPage.address")}
-                  value={fullAddress}
+                  value={shownAddress}
                   primaryColor={designSettings.primary_color}
                 />
               )}

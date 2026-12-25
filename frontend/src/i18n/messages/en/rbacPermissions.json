@@ -83,6 +83,10 @@
     "label": "Menu — manage items",
     "description": "Add, edit, and delete menu items."
   },
+  "menu:availability": {
+    "label": "Menu — mark dishes sold out",
+    "description": "Mark dishes sold out or back on sale. Nothing else on the menu can be changed."
+  },
   "tables:read": {
     "label": "Tables — view",
     "description": "View tables, spaces, and live table status."

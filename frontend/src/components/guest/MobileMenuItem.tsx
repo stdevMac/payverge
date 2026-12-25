@@ -2,7 +2,7 @@
 import NextImage from "next/image";
 
 import React from "react";
-import { Button, Chip, Badge } from "@nextui-org/react";
+import { Button, Chip } from "@nextui-org/react";
 import { Plus, Check } from "lucide-react";
 import { MenuItem, Offer } from "../../api/business";
 import { ImageCarousel } from "./ImageCarousel";
@@ -92,6 +92,8 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
     venueClosed,
   });
   const itemOrderable = isMenuItemOrderable(item);
+  // A long word needs the room of the plus sign on a small phone.
+  const addLabel = t("menu.add");
   const promotionOffers =
     shouldShowItemPromotionOffers(venueClosed) &&
     Array.isArray(item.promotion_offers)
@@ -102,48 +104,17 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
     <div
       className={`relative ${itemOrderable ? "bg-white" : "bg-warm-50"} rounded-2xl overflow-hidden transition-all duration-200 shadow-sm hover:shadow-md ${isAnimating ? "ring-2 ring-emerald-500 shadow-lg" : ""}`}
     >
-      {/* Success Animation */}
-      {isAnimating && (
-        <div className="absolute inset-0 bg-emerald-500/10 flex items-center justify-center z-20">
-          <div className="bg-emerald-700 text-white px-3 py-1.5 rounded-full flex items-center gap-2 motion-safe:animate-pulse">
-            <Check className="w-4 h-4" />
-            <span className="text-sm font-medium">
-              {t("menu.itemAdded", { quantity })}
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* Unavailable Badge — suppressed in Closed Mode (banner owns the message) */}
-      {showUnavailableBadge && (
-        <div className="absolute top-2 right-2 bg-rose-600 text-white text-xs px-2 py-1 rounded-full font-medium z-10">
-          {isInventoryEightySix({
-            orderabilityState: item.orderability_state,
-            inventoryStatus: item.inventory_status,
-          })
-            ? t("menu.outOfStock")
-            : t("menu.unavailable")}
-        </div>
-      )}
-      {showInventoryWarning &&
-        item.orderability_state === "inventory_warning" && (
-        <div className="absolute top-2 right-2 z-10 rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-800">
-          {t("menu.lowStock")}
-        </div>
-      )}
-
-      {/* Horizontal Layout for Mobile */}
-      <div className="flex gap-4 p-4">
+      {/* Picture beside the text, or above it when large text needs the width. */}
+      <div className="flex flex-wrap gap-x-4 gap-y-3 p-4">
         {/* Compact Image — dimmed when unavailable; the text keeps full contrast */}
         <div className={`relative flex-shrink-0 ${itemOrderable ? "" : "opacity-60"}`}>
-          <div className="w-24 h-24 rounded-xl overflow-hidden bg-warm-100 shadow-sm">
-            <ImageCarousel
-              key={`carousel-${item.id || item.name}`}
-              images={getItemImages(item)}
-              itemName={item.name}
-              size="sm"
-            />
-          </div>
+          <ImageCarousel
+            key={`carousel-${item.id || item.name}`}
+            images={getItemImages(item)}
+            itemName={item.name}
+            size="fill"
+            className="h-24 w-24"
+          />
           {getItemImages(item).length > 1 && (
             <div className="absolute bottom-1.5 right-1.5 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded-md font-medium">
               {getItemImages(item).length}
@@ -152,10 +123,10 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
         </div>
 
         {/* Content */}
-        <div className="flex-1 min-w-0 flex flex-col">
+        <div className="flex min-w-0 flex-[1_1_9rem] flex-col">
           {/* Title and Price Row */}
-          <div className="flex items-start justify-between gap-2 mb-1.5">
-            <div className="flex-1 min-w-0">
+          <div className="mb-1.5 flex flex-wrap items-start justify-between gap-x-3">
+            <div className="min-w-[6rem] flex-1">
               <h3>
                 <button
                   type="button"
@@ -165,7 +136,7 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
                   // the padding, so the rendered layout is byte-identical. This is
                   // the primary ordering interaction on a phone and the card around
                   // it is an inert <div>, so this button is the only way in.
-                  className="block text-left text-base font-semibold text-ink-900 line-clamp-2 leading-tight py-1 -my-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  className="block text-start text-base font-semibold text-ink-900 line-clamp-3 leading-tight py-1 -my-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   onClick={(event) => {
                     event.stopPropagation();
                     onItemClick(item);
@@ -205,7 +176,7 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
                 )}
               </div>
             </div>
-            <div className="flex-shrink-0 text-base font-bold text-ink-900">
+            <div className="whitespace-nowrap text-base font-bold text-ink-900">
               <CurrencyPrice
                 amount={item.price || 0}
                 fromCurrency={defaultCurrency}
@@ -223,9 +194,14 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
           )}
 
           {/* Tags and Add Button Row */}
-          <div className="flex items-center justify-between gap-3 mt-auto">
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
             {/* Dietary Tags, Allergens, and Options Indicator */}
-            <div className="flex flex-wrap gap-1.5 flex-1">
+            <div className="flex flex-1 flex-wrap gap-1.5">
+              {showInventoryWarning && (
+                <span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-800">
+                  {t("menu.lowStock")}
+                </span>
+              )}
               {item.allergens && item.allergens.length > 0 && (
                 <div className="flex flex-wrap gap-1">
                   {item.allergens.slice(0, 3).map((allergenId, idx) => {
@@ -257,8 +233,8 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
               )}
               {item.dietary_tags && item.dietary_tags.length > 0 && (
                 <>
+                  {/* All of them: a missing gluten-free tag costs an order. */}
                   {item.dietary_tags
-                    .slice(0, 2)
                     .map((tagId, index) => {
                       const tag = DIETARY_TAGS.find(t => t.id === tagId);
                       return (
@@ -285,43 +261,59 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
               )}
             </div>
 
+            {showUnavailableBadge && (
+              <span className="rounded-full bg-rose-50 px-3 py-1 text-sm font-medium text-rose-700">
+                {isInventoryEightySix({
+                  orderabilityState: item.orderability_state,
+                  inventoryStatus: item.inventory_status,
+                })
+                  ? t("menu.outOfStock")
+                  : t("menu.unavailable")}
+              </span>
+            )}
+
             {/* Add Button - Only show if ordering is enabled */}
             {itemOrderable && onAddToCart && isOrderingEnabled && (
               <Button
                 size="md"
                 color={isAdded ? "success" : "default"}
                 variant={isAdded ? "flat" : "solid"}
-                className={`min-w-[80px] h-9 font-semibold shadow-sm ${isAdded
+                className={`ms-auto h-auto min-h-11 min-w-[80px] whitespace-normal font-semibold shadow-sm ${isAdded
                   ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
                   : "bg-brand text-white hover:bg-brand-dark"
                   }`}
-                startContent={
-                  isAdded ? (
-                    <Badge
-                      content={quantity}
-                      size="sm"
-                      color="success"
-                      className="font-bold"
-                    >
-                      <Check className="w-4 h-4" />
-                    </Badge>
-                  ) : (
-                    <Plus className="w-4 h-4" />
-                  )
-                }
                 aria-label={formatControlName(
                   isAdded ? t("menu.added") : t("menu.add"),
                   item.name,
                 )}
-                onClick={(event) => {
-                  event.stopPropagation();
+                onPress={() => {
                   if (onAddToCart) {
                     onAddToCart();
                   }
                 }}
               >
-                <span className="text-sm">
-                  {isAdded ? t("menu.added") : t("menu.add")}
+                {/* Both labels share one cell, so the button keeps its size and
+                    place and a quick second tap still lands on it. */}
+                <span className="grid text-sm">
+                  <span
+                    aria-hidden={isAdded}
+                    className={`col-start-1 row-start-1 flex items-center justify-center gap-2 ${isAdded ? "invisible" : ""}`}
+                  >
+                    {addLabel.length <= 7 ? (
+                      <Plus className="h-4 w-4 flex-shrink-0" />
+                    ) : null}
+                    {addLabel}
+                  </span>
+                  <span
+                    aria-hidden={!isAdded}
+                    className={`col-start-1 row-start-1 flex flex-wrap items-center justify-center gap-x-2 ${isAdded ? "" : "invisible"}`}
+                  >
+                    <Check className="h-4 w-4 flex-shrink-0" />
+                    {t("menu.added")}
+                    <span className="rounded-full bg-emerald-700 px-1.5 text-xs font-bold tabular-nums leading-5 text-white">
+                      {quantity || 1}
+                    </span>
+                  </span>
                 </span>
               </Button>
             )}

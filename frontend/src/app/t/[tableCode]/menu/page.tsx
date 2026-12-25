@@ -25,6 +25,7 @@ import { CurrencyPrice } from "../../../../components/common/CurrencyConverter";
 import { convertAmount } from "../../../../api/currency";
 import {
   formatConvertedGuestCurrency,
+  isolateBidi,
   normalizeGuestLocale,
 } from "@/utils/guestCurrencyFormatter";
 import OptionalWidget from "@/components/shared/OptionalWidget";
@@ -76,7 +77,9 @@ import {
   getOpenBillByTableCode,
   getMenuByTableCode,
   getBusinessByTableCode,
+  getBillByNumber,
   guestBillRef,
+  tryGuestBillRef,
   setBillFiscalCustomerByNumber,
 } from "../../../../api/bills";
 import {
@@ -92,6 +95,7 @@ import {
   Offer,
   Bundle,
   BundleItemRef,
+  MenuItemOption,
 } from "../../../../api/business";
 import {
   createGuestOrder,
@@ -99,7 +103,11 @@ import {
   type OrderDraft,
 } from "../../../../api/orders";
 import { useOrderQuote } from "@/hooks/useOrderQuote";
+import { useOriginalMenuTexts } from "@/hooks/useOriginalMenuTexts";
 import { useGuestBillSync } from "@/hooks/useGuestBillSync";
+import { useKeepScroll } from "@/hooks/useKeepScroll";
+import { usePublishedHeight } from "@/hooks/usePublishedHeight";
+import { focusAfterDialog } from "@/lib/focusAfterDialog";
 import type { PromoOffer } from "../../../../api/promo";
 import { useGuestTranslation } from "../../../../i18n/GuestTranslationProvider";
 import { readGuestLocaleCookie } from "../../../../i18n/guestLocaleResolver";
@@ -112,7 +120,10 @@ import {
   type PendingCartIntent,
 } from "@/components/guest/pendingCartIntent";
 import { getRouteParam } from "@/utils/nextRouteParams";
-import { formatEntityName } from "@/lib/tableLabel";
+import { guestTableName } from "@/lib/tableLabel";
+import type { AiWaiterCartActionOutcome } from "@/components/guest/AiWaiter";
+import type { DishToOpen } from "@/components/guest/GuestMenuViews";
+import { requiredOptionsNotInCart } from "@/lib/requiredOptions";
 import {
   isBusinessClosedFromOrderability,
   isGuestOrderingEnabled,
@@ -129,8 +140,24 @@ import {
   blockedReasonKind,
   type BlockedReasonKind,
 } from "@/components/guest/menuItemAvailability";
+import CartBar from "./_components/CartBar";
 import CartModal from "./_components/CartModal";
-import OrderSuccessModal from "./_components/OrderSuccessModal";
+import { ORDER_CANCELLED_TOAST_ID } from "@/components/guest/guestPaymentToast";
+import GuestBusyScreen from "@/components/guest/GuestBusyScreen";
+import {
+  isRefusedRead,
+  recallOpenBill,
+  recallTable,
+  rememberOpenBill,
+  rememberTable,
+} from "@/lib/guest/guestReadMemory";
+import GuestOrderStrip from "@/components/guest/GuestOrderStrip";
+import {
+  useFollowedGuestBill,
+  useGuestOrderStatus,
+  voidedBillReason,
+} from "@/components/guest/useGuestOrderStatus";
+import { useRateLimitRetry } from "@/hooks/useRateLimitRetry";
 import {
   guestOrderErrorInfo,
   presentGuestOrderError,
@@ -147,9 +174,26 @@ import {
   readOrderSubmission,
   storeOrderSubmission,
 } from "./_orderSubmissionKey";
-import { bundleMatchesDietary } from "./_bundleDietary";
+import {
+  allergenOfFilter,
+  bundleMatchesFilters,
+  dishMatchesFilters,
+  menuFiltersFor,
+} from "./_menuFilters";
+import { applyQuotedPrices } from "./_cartPrices";
+import { ALLERGENS } from "@/constants/menu-tags";
 import CategoryTabs from "@/components/menu/CategoryTabs";
 import type { CartItem, CartMenuItem, StoredCart } from "./_types";
+import { roundDollars } from "@/types/money";
+import { BundleChoiceDialog } from "@/components/guest/BundleChoices";
+import {
+  bundleChoicesKey,
+  bundleDishesToChoose,
+  bundleExtras,
+  bundleNeedsChoice,
+  type BundleChoice,
+  type BundleDish,
+} from "@/lib/bundleChoices";
 import {
   GuestMenuTableScope,
   menuRouteScopeKey,
@@ -221,6 +265,9 @@ interface TableData {
 // Cart storage expiry
 const CART_EXPIRY_MS = 60 * 60 * 1000; // 1 hour in milliseconds
 
+/** Height of the fixed order lines and cart bar above the navigation. */
+const ORDER_BAR_CSS_VAR = "--guest-order-bar-height";
+
 // Internal component that uses the hook
 function GuestMenuPageContent() {
   const { t, setBusinessId, currentLanguage } = useGuestTranslation();
@@ -239,6 +286,8 @@ function GuestMenuPageContent() {
   const [loading, setLoading] = useState(true);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [showCart, setShowCart] = useState(false);
+  /** Dishes in the cart whose price changed, by name, with the new price. */
+  const [priceChanges, setPriceChanges] = useState<Record<string, number>>({});
   const [appliedPromo, setAppliedPromo] = useState<PromoOffer | null>(null);
   // Fiscal identity (AFIP/ARCA, T22) captured in the cart and persisted to the
   // bill after creation. A ref mirrors the latest valid value so the create
@@ -291,6 +340,10 @@ function GuestMenuPageContent() {
     setItemOrderability({});
     setCurrentBill(null);
     setCart([]);
+    setPriceChanges({});
+    setBillLookedFor(false);
+    askedLanguageRef.current = "";
+    shownLanguageRef.current = "";
   }, [tableCode]);
 
   const effectiveCategories = useMemo(
@@ -315,6 +368,8 @@ function GuestMenuPageContent() {
         isAvailable: boolean;
         inventoryStatus?: string;
         dietary_tags?: string[];
+        allergens?: string[];
+        options?: MenuItemOption[];
       }
     >();
     effectiveCategories.forEach((category) => {
@@ -338,8 +393,10 @@ function GuestMenuPageContent() {
             // Sticky 86 flag — survives the after-hours business_closed remap
             // in the orderability map, so labels can keep 86 saying 86 (#822).
             inventoryStatus: item.inventory_status,
-            // The bundle dietary filter checks every component's tags.
+            // The bundle filter checks every component.
             dietary_tags: item.dietary_tags,
+            allergens: item.allergens,
+            options: item.options,
           });
         }
       });
@@ -522,11 +579,29 @@ function GuestMenuPageContent() {
   const [selectedLanguage, setSelectedLanguage] = useState<string>("");
   const [availableOffers, setAvailableOffers] = useState<Offer[]>([]);
   const [availableBundles, setAvailableBundles] = useState<Bundle[]>([]);
+  const [assistantSlot, setAssistantSlot] = useState<HTMLDivElement | null>(
+    null,
+  );
   const [itemOrderability, setItemOrderability] = useState<
     Record<string, Orderability>
   >({});
-  const [showOrderSuccess, setShowOrderSuccess] = useState(false);
-  const [orderSuccessMessage, setOrderSuccessMessage] = useState("");
+  // Goes up on every live event of the table, so the order strip looks again.
+  const [orderRevision, setOrderRevision] = useState(0);
+  const [streamConnected, setStreamConnected] = useState(false);
+  const followedBillToken = useFollowedGuestBill(
+    tableCode,
+    currentBill?.bill?.public_token,
+    !loading,
+  );
+  const {
+    rows: orderRows,
+    dismiss: dismissOrderRow,
+    showSent: showSentOrder,
+  } = useGuestOrderStatus({
+    billToken: followedBillToken,
+    revision: orderRevision,
+    streamConnected,
+  });
   // G-3: ONE submission ref for both submit paths. The key is derived from
   // the cart signature (see buildCartSignature) and survives the
   // create-bill → add-items path switch; it is cleared on confirmed success
@@ -561,6 +636,21 @@ function GuestMenuPageContent() {
   const activeSearch = normalizeGuestSearch(searchQuery);
   /** RV-4: collapse brand strip on scroll to reclaim viewport. */
   const [chromeCompact, setChromeCompact] = useState(false);
+  /** With large text the header would fill the screen: let it scroll away. */
+  const [chromeTooTall, setChromeTooTall] = useState(false);
+  const chromeObserver = useRef<ResizeObserver | null>(null);
+  const orderBarRef = usePublishedHeight(ORDER_BAR_CSS_VAR);
+  const chromeRef = useCallback((chrome: HTMLDivElement | null) => {
+    chromeObserver.current?.disconnect();
+    chromeObserver.current = null;
+    if (!chrome || typeof ResizeObserver === "undefined") return;
+    chromeObserver.current = new ResizeObserver(() => {
+      // An open filter panel is tall only until the guest closes it.
+      if (chrome.querySelector(`#${GUEST_MENU_FILTERS_PANEL_ID}`)) return;
+      setChromeTooTall(chrome.offsetHeight > window.innerHeight / 3);
+    });
+    chromeObserver.current.observe(chrome);
+  }, []);
 
   useEffect(() => {
     const onScroll = () => {
@@ -584,12 +674,42 @@ function GuestMenuPageContent() {
   // re-run (e.g. user switches tables quickly). Full request cancellation
   // would need AbortSignal wired through the API layer.
   const loadGenerationRef = useRef(0);
+  const loadTableDataRef = useRef<() => void>(() => {});
+  // Language the dishes in tableData came in.
+  const tableLanguageRef = useRef("");
+  // Language last asked for, whichever read asked: the same one is not read
+  // again. Empty when that read failed.
+  const askedLanguageRef = useRef("");
+  // Language of the dishes on screen.
+  const shownLanguageRef = useRef("");
+  const tableDataRef = useRef(tableData);
+  tableDataRef.current = tableData;
+  // The first look for a bill has ended, with whatever answer.
+  const [billLookedFor, setBillLookedFor] = useState(false);
+  const {
+    secondsLeft: busySecondsLeft,
+    noteFailure: noteLoadFailure,
+    noteSuccess: noteLoadSuccess,
+  } = useRateLimitRetry(() => loadTableDataRef.current());
 
   const loadTableData = useCallback(
     async (opts?: { silent?: boolean }) => {
       const generation = ++loadGenerationRef.current;
       const isStillActive = () => loadGenerationRef.current === generation;
       const silent = Boolean(opts?.silent);
+      askedLanguageRef.current = currentLanguage;
+      const showTable = (tableValue: TableData) => {
+        setTableData(tableValue);
+        setTableLoadError(null);
+        setAvailableOffers((tableValue.offers || []).filter((o) => !o.code));
+        setAvailableBundles(tableValue.bundles || []);
+        setItemOrderability(tableValue.menu?.item_orderability || {});
+
+        // Set business ID for translation provider
+        if (tableValue?.business?.id) {
+          setBusinessId(tableValue.business.id);
+        }
+      };
 
       // Full-page skeleton only on the first paint. A silent refresh after Place
       // Order must not unmount cart/success chrome (issue 76).
@@ -604,7 +724,7 @@ function GuestMenuPageContent() {
         const loaded = await loadGuestMenuDependencies({
           table: () => getTableByCode(tableCode, currentLanguage),
           bill: () => getOpenBillByTableCode(tableCode),
-          business: () => getBusinessByTableCode(tableCode),
+          business: () => getBusinessByTableCode(tableCode, { recent: true }),
           timeoutMs: MENU_DEPENDENCY_TIMEOUT_MS,
         });
 
@@ -617,17 +737,30 @@ function GuestMenuPageContent() {
         const tableOutcome = resolveGuestTableSettlement(tableResponse);
         if (tableOutcome.kind === "ready") {
           const tableValue = tableOutcome.value;
-          setTableData(tableValue);
-          setTableLoadError(null);
-          setAvailableOffers((tableValue.offers || []).filter((o) => !o.code));
-          setAvailableBundles(tableValue.bundles || []);
-          setItemOrderability(tableValue.menu?.item_orderability || {});
-
-          // Set business ID for translation provider
-          if (tableValue?.business?.id) {
-            setBusinessId(tableValue.business.id);
+          tableLanguageRef.current = currentLanguage;
+          showTable(tableValue);
+          rememberTable(tableCode, currentLanguage, tableValue);
+          noteLoadSuccess();
+          // Dishes are on screen already, perhaps older ones, or in another
+          // language, kept while the server was busy: these replace them.
+          if (shownLanguageRef.current) {
+            shownLanguageRef.current = currentLanguage;
+            setTranslatedCategories(tableValue.categories);
           }
           if (!silent) setLoading(false);
+        } else if (
+          tableResponse.status === "rejected" &&
+          isRefusedRead(tableResponse.reason) &&
+          (tableDataRef.current || recallTable(tableCode, currentLanguage))
+        ) {
+          // The server asked this phone to wait. The guest keeps the menu they
+          // had, here or on the page before, and it loads again by itself.
+          if (!tableDataRef.current) {
+            tableLanguageRef.current = currentLanguage;
+            showTable(recallTable(tableCode, currentLanguage)!);
+          }
+          noteLoadFailure(tableResponse.reason);
+          setLoading(false);
         } else {
           console.error(
             "Error loading table data:",
@@ -641,6 +774,9 @@ function GuestMenuPageContent() {
             // network, so guests are never told their QR is wrong on an
             // unproven miss.
             setTableLoadError(tableOutcome.error);
+            noteLoadFailure(
+              tableResponse.status === "rejected" ? tableResponse.reason : null,
+            );
             setLoading(false);
           }
         }
@@ -675,6 +811,12 @@ function GuestMenuPageContent() {
           // No-active-bill now resolves to { bill: null } (H3) — coerce to a
           // falsy currentBill so downstream `!!currentBill` checks stay honest.
           setCurrentBill(billResponse.value.bill ? billResponse.value : null);
+          rememberOpenBill(tableCode, billResponse.value);
+        } else if (isRefusedRead(billResponse.reason)) {
+          setCurrentBill((shown) => shown ?? recallOpenBill(tableCode));
+          if (tableOutcome.kind === "ready") {
+            noteLoadFailure(billResponse.reason);
+          }
         }
         // A failed refresh says nothing about the bill: keep the one on screen.
         // A table change resets it in the effect above.
@@ -682,13 +824,22 @@ function GuestMenuPageContent() {
         if (!isStillActive()) return;
         console.error("Error loading data:", error);
       } finally {
-        if (isStillActive() && !silent) {
-          setLoading(false);
+        if (isStillActive()) {
+          setBillLookedFor(true);
+          if (!silent) setLoading(false);
         }
       }
     },
-    [tableCode, setBusinessId, currentLanguage],
+    [
+      tableCode,
+      setBusinessId,
+      currentLanguage,
+      noteLoadFailure,
+      noteLoadSuccess,
+    ],
   );
+  loadTableDataRef.current = () =>
+    void loadTableData({ silent: tableDataRef.current !== null });
 
   // G-10: prefetch the exchange rate so filter thresholds (Under/Over)
   // convert the amount from the business's default pricing currency to
@@ -731,6 +882,7 @@ function GuestMenuPageContent() {
     async (languageCode: string) => {
       const generation = ++translationGenerationRef.current;
       const requestedTable = tableCode;
+      askedLanguageRef.current = languageCode;
       setMenuLocaleReadyFor("");
       try {
         const menuData = await getMenuByTableCode(tableCode, languageCode);
@@ -740,6 +892,7 @@ function GuestMenuPageContent() {
         const categories = menuData.parsed_categories || menuData.categories;
 
         setTranslatedCategories(categories || []);
+        shownLanguageRef.current = languageCode;
         if (menuData.offers) {
           setAvailableOffers(menuData.offers.filter((o: Offer) => !o.code));
         }
@@ -751,8 +904,10 @@ function GuestMenuPageContent() {
         }
       } catch (error) {
         if (translationGenerationRef.current !== generation) return;
+        askedLanguageRef.current = "";
         if (tableData?.categories) {
           setTranslatedCategories(tableData.categories);
+          shownLanguageRef.current = tableLanguageRef.current;
         }
       } finally {
         if (translationGenerationRef.current === generation) {
@@ -786,15 +941,13 @@ function GuestMenuPageContent() {
 
       if (preferredLanguage && !selectedLanguage) {
         setSelectedLanguage(preferredLanguage);
-        // Skip the second fetch when the guest's language is the same one
-        // the menu was authored in — `tableData.categories` already contains
-        // that copy. Without this guard, opening the menu fires both
-        // /tables/<code>/menu and /tables/<code>/menu?lang=<default>
-        // back-to-back even though they return identical data.
-        if (preferredLanguage !== businessDefaultLanguage) {
+        // The table read already asked for the guest's language, so a second
+        // read of the same menu would only spend the table's request budget.
+        if (preferredLanguage !== tableLanguageRef.current) {
           loadTranslatedMenu(preferredLanguage);
         } else {
           setTranslatedCategories(tableData.categories);
+          shownLanguageRef.current = preferredLanguage;
           setMenuLocaleReadyFor(
             `${canonicalPendingCartTableCode(tableCode) ?? ""}:${preferredLanguage}`,
           );
@@ -815,7 +968,8 @@ function GuestMenuPageContent() {
   // provider locale (URL / picker) so a later es-AR pick is actually fetched
   // even if `guestLanguageChange` fired before businessId was attached.
   useEffect(() => {
-    if (!tableData?.categories) return;
+    // The first language is the effect above's: it may need no request at all.
+    if (!tableData?.categories || !selectedLanguage) return;
     const next = nextGuestMenuLanguage(currentLanguage, selectedLanguage);
     if (!next) return;
     handleLanguageChange(next);
@@ -832,6 +986,9 @@ function GuestMenuPageContent() {
       if (businessId != null && businessId !== tableData?.business?.id) {
         return;
       }
+      // The language selector announces the language it starts with. The table
+      // read already asked for that one.
+      if (language === askedLanguageRef.current) return;
       handleLanguageChange(language);
     };
 
@@ -850,159 +1007,59 @@ function GuestMenuPageContent() {
 
   // Filter functions
 
-  // Currency-aware price bucket boundaries.
-  //
-  // The old filter hardcoded 10 / 20 (dollar) thresholds, so on JPY / ARS / COP
-  // menus — where an entrée is routinely 2,000+ — every item landed in the
-  // "over-20" bucket and the price filter was useless. Instead we derive the two
-  // boundaries from the menu's ACTUAL price distribution (terciles of the sorted
-  // item prices), so the buckets split the menu into roughly-equal cheap / mid /
-  // premium thirds regardless of currency magnitude. The two boundary amounts
-  // flow straight into `formatPrice(...)` for the labels, so they read correctly
-  // per currency. Prices here are the raw menu (default-currency) values — the
-  // same `item.price` the filter predicates compare against.
-  const priceBuckets = useMemo(() => {
-    const prices: number[] = [];
-    translatedCategories.forEach((category) => {
-      category.items?.forEach((item) => {
-        if (typeof item.price === "number" && item.price > 0) {
-          prices.push(item.price);
-        }
-      });
-    });
-    if (prices.length === 0) return null;
-    prices.sort((a, b) => a - b);
-    const at = (fraction: number) =>
-      prices[Math.min(prices.length - 1, Math.floor(prices.length * fraction))];
-    let low = at(1 / 3);
-    let high = at(2 / 3);
-    // Degenerate distributions (few distinct prices) can collapse low === high;
-    // nudge high above low so the mid bucket stays non-empty when possible.
-    if (high <= low) {
-      const maxPrice = prices[prices.length - 1];
-      high = maxPrice > low ? maxPrice : low;
-    }
-    return { low, high };
-  }, [translatedCategories]);
+  const availableFilters = useMemo(
+    () =>
+      menuFiltersFor(
+        translatedCategories.flatMap((category) => category.items ?? []),
+      ),
+    [translatedCategories],
+  );
+  const hasFilters =
+    availableFilters.diets.length > 0 || availableFilters.allergens.length > 0;
 
-  // Classify a price into one of the three opaque bucket ids using the derived
-  // boundaries. Kept as a single source of truth so `availableFilters`, the
-  // menu-item filter, and the bundle filter all agree on where the cuts fall.
-  const priceBucketFor = useCallback(
-    (price: number | undefined | null): string | null => {
-      if (!priceBuckets || typeof price !== "number" || price <= 0) return null;
-      if (price < priceBuckets.low) return "under-10";
-      if (price < priceBuckets.high) return "10-20";
-      return "over-20";
+  const originalTexts = useOriginalMenuTexts({
+    active:
+      Boolean(activeSearch && businessDefaultLanguage && selectedLanguage) &&
+      selectedLanguage !== businessDefaultLanguage,
+    scope: tableCode,
+    load: async () => {
+      const original = await getMenuByTableCode(
+        tableCode,
+        businessDefaultLanguage,
+      );
+      return {
+        categories: original.parsed_categories || original.categories,
+        bundles: original.bundles,
+      };
     },
-    [priceBuckets],
+  });
+
+  const matchesSearch = useCallback(
+    (id: string | undefined, name?: string, description?: string) =>
+      [
+        name,
+        description,
+        ...((id ? originalTexts?.get(id) : undefined) ?? []),
+      ].some((text) => guestTextMatchesSearch(text, activeSearch)),
+    [activeSearch, originalTexts],
   );
 
-  const availableFilters = useMemo(() => {
-    const filters = new Set<string>();
-    translatedCategories.forEach((category) => {
-      category.items?.forEach((item) => {
-        if (item.is_available) filters.add("available");
-        if (!item.is_available) filters.add("unavailable");
-        const bucket = priceBucketFor(item.price);
-        if (bucket) filters.add(bucket);
-        if (item.dietary_tags?.includes("vegetarian"))
-          filters.add("vegetarian");
-        if (item.dietary_tags?.includes("vegan")) filters.add("vegan");
-        if (item.dietary_tags?.includes("gluten-free"))
-          filters.add("gluten-free");
-        if (item.dietary_tags?.includes("dairy-free"))
-          filters.add("dairy-free");
-        if (item.dietary_tags?.includes("nut-free")) filters.add("nut-free");
-      });
-    });
-    return Array.from(filters);
-  }, [translatedCategories, priceBucketFor]);
-
-  const filteredCategories = useMemo(() => {
-    if (!activeSearch && selectedFilters.size === 0) {
-      return translatedCategories;
-    }
-
-    return translatedCategories
-      .map((category) => ({
-        ...category,
-        items:
-          category.items?.filter((item) => {
-            // Search filter
-            const matchesSearch =
-              guestTextMatchesSearch(item.name, activeSearch) ||
-              guestTextMatchesSearch(item.description, activeSearch);
-
-            // Availability/price filters (OR within the group)
-            const availabilityFilters = Array.from(selectedFilters).filter(
-              (f) => ["available", "unavailable"].includes(f),
-            );
-            const priceFilters = Array.from(selectedFilters).filter((f) =>
-              ["under-10", "10-20", "over-20"].includes(f),
-            );
-            const dietaryFilters = Array.from(selectedFilters).filter((f) =>
-              [
-                "vegetarian",
-                "vegan",
-                "gluten-free",
-                "dairy-free",
-                "nut-free",
-              ].includes(f),
-            );
-
-            const matchesAvailability =
-              availabilityFilters.length === 0 ||
-              availabilityFilters.some((f) => {
-                switch (f) {
-                  case "available":
-                    return (
-                      item.is_available &&
-                      item.inventory_status !== "out_of_stock"
-                    );
-                  case "unavailable":
-                    return (
-                      !item.is_available ||
-                      item.inventory_status === "out_of_stock"
-                    );
-                  default:
-                    return false;
-                }
-              });
-
-            const matchesPrice =
-              priceFilters.length === 0 ||
-              priceFilters.includes(priceBucketFor(item.price) ?? "");
-
-            const matchesDietary =
-              dietaryFilters.length === 0 ||
-              dietaryFilters.some((f) => {
-                switch (f) {
-                  case "vegetarian":
-                    return item.dietary_tags?.includes("vegetarian");
-                  case "vegan":
-                    return item.dietary_tags?.includes("vegan");
-                  case "gluten-free":
-                    return item.dietary_tags?.includes("gluten-free");
-                  case "dairy-free":
-                    return item.dietary_tags?.includes("dairy-free");
-                  case "nut-free":
-                    return item.dietary_tags?.includes("nut-free");
-                  default:
-                    return false;
-                }
-              });
-
-            return (
-              matchesSearch &&
-              matchesAvailability &&
-              matchesPrice &&
-              matchesDietary
-            );
-          }) || [],
-      }))
-      .filter((category) => category.items && category.items.length > 0);
-  }, [translatedCategories, activeSearch, selectedFilters, priceBucketFor]);
+  const filteredCategories = useMemo(
+    () =>
+      translatedCategories
+        .map((category) => ({
+          ...category,
+          items:
+            category.items?.filter(
+              (item) =>
+                matchesSearch(item.id, item.name, item.description) &&
+                dishMatchesFilters(item, selectedFilters),
+            ) || [],
+        }))
+        // A heading and a chip with nothing under them only cost a tap.
+        .filter((category) => category.items.length > 0),
+    [translatedCategories, matchesSearch, selectedFilters],
+  );
 
   const toggleFilter = (filter: string) => {
     setSelectedFilters((prev) => {
@@ -1021,18 +1078,6 @@ function GuestMenuPageContent() {
     setSelectedFilters(new Set());
   };
 
-  const formatPrice = (amount: number) => {
-    const converted = rateFailed ? amount : amount * displayRate;
-    return new Intl.NumberFormat(normalizeGuestLocale(currentLanguage), {
-      style: "currency",
-      currency: rateFailed
-        ? businessCurrencies.default_currency
-        : businessCurrencies.display_currency,
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0,
-    }).format(converted);
-  };
-
   // Convert default→display before labeling, matching CurrencyPrice / nav.
   const fmtCurrency = (amount: number) =>
     formatConvertedGuestCurrency(
@@ -1044,48 +1089,22 @@ function GuestMenuPageContent() {
     );
 
   const getFilterLabel = (filter: string) => {
+    const allergenId = allergenOfFilter(filter);
+    if (allergenId !== null) {
+      const allergen = ALLERGENS.find(({ id }) => id === allergenId);
+      return allergen ? t(`menu.${allergen.name}`) : allergenId;
+    }
     switch (filter) {
-      case "available":
-        return t("menu.filters.available") || "Available";
-      case "unavailable":
-        return t("menu.filters.unavailable") || "Unavailable";
-      case "under-10": {
-        // Boundaries are derived from the menu's real price distribution
-        // (see `priceBuckets`) and rendered through `formatPrice` so they read
-        // correctly per currency — not the old hardcoded $10 / $20.
-        const low = priceBuckets?.low ?? 0;
-        return (
-          t("menu.filters.underPrice", { price: formatPrice(low) }) ||
-          `Under ${formatPrice(low)}`
-        );
-      }
-      case "10-20": {
-        const low = priceBuckets?.low ?? 0;
-        const high = priceBuckets?.high ?? 0;
-        return (
-          t("menu.filters.priceRange", {
-            min: formatPrice(low),
-            max: formatPrice(high),
-          }) || `${formatPrice(low)} – ${formatPrice(high)}`
-        );
-      }
-      case "over-20": {
-        const high = priceBuckets?.high ?? 0;
-        return (
-          t("menu.filters.overPrice", { price: formatPrice(high) }) ||
-          `Over ${formatPrice(high)}`
-        );
-      }
       case "vegetarian":
-        return t("menu.filters.vegetarian") || "Vegetarian";
+        return t("menu.filters.vegetarian");
       case "vegan":
-        return t("menu.filters.vegan") || "Vegan";
+        return t("menu.filters.vegan");
       case "gluten-free":
-        return t("menu.filters.glutenFree") || "Gluten-Free";
+        return t("menu.filters.glutenFree");
       case "dairy-free":
-        return t("menu.filters.dairyFree") || "Dairy-Free";
+        return t("menu.filters.dairyFree");
       case "nut-free":
-        return t("menu.filters.nutFree") || "Nut-Free";
+        return t("menu.filters.nutFree");
       default:
         return filter;
     }
@@ -1146,86 +1165,34 @@ function GuestMenuPageContent() {
     [availableBundles, promotionCatalog],
   );
 
-  const filteredBundles = useMemo(() => {
-    if (!activeSearch && selectedFilters.size === 0) return sellableBundles;
-    return sellableBundles.filter((bundle) => {
-      // Name / description match (same logic as menu items)
-      const matchesSearch =
-        guestTextMatchesSearch(bundle.name, activeSearch) ||
-        guestTextMatchesSearch(bundle.description, activeSearch) ||
-        // Also match if any sub-item name matches
-        (() => {
-          const refs = Array.isArray(bundle.items)
-            ? bundle.items
-            : (() => {
-                try {
-                  const p = JSON.parse(bundle.items as string);
-                  return Array.isArray(p) ? p : [];
-                } catch {
-                  return [];
-                }
-              })();
-          return refs.some((ref: BundleItemRef | string) => {
-            const name =
-              typeof ref === "string"
-                ? menuItemLookup.byId.get(ref)?.name
-                : ref.name || menuItemLookup.byId.get(ref.menu_item_id)?.name;
-            return guestTextMatchesSearch(name, activeSearch);
-          });
-        })();
-      if (!matchesSearch) return false;
-      if (selectedFilters.size === 0) return true;
-
-      // Mirror the menu-item filter: AND the availability / price / dietary
-      // groups (previously the bundle strip ORed everything and dropped dietary
-      // filters entirely via a `default: true`, so a vegan filter still showed
-      // meat bundles).
-      const filters = Array.from(selectedFilters);
-      const availabilityFilters = filters.filter((f) =>
-        ["available", "unavailable"].includes(f),
-      );
-      const priceFilters = filters.filter((f) =>
-        ["under-10", "10-20", "over-20"].includes(f),
-      );
-      const dietaryFilters = filters.filter((f) =>
-        [
-          "vegetarian",
-          "vegan",
-          "gluten-free",
-          "dairy-free",
-          "nut-free",
-        ].includes(f),
-      );
-
-      const matchesAvailability =
-        availabilityFilters.length === 0 ||
-        availabilityFilters.some((f) =>
-          f === "available" ? bundle.is_active : !bundle.is_active,
+  const filteredBundles = useMemo(
+    () =>
+      sellableBundles.filter((bundle) => {
+        const refs = parseBundleItems(bundle);
+        const dishes = refs.map((ref) => menuItemLookup.byId.get(ref.menu_item_id));
+        return (
+          (matchesSearch(
+            `bundle:${bundle.id}`,
+            bundle.name,
+            bundle.description,
+          ) ||
+            refs.some((ref, index) =>
+              matchesSearch(
+                ref.menu_item_id,
+                ref.name || dishes[index]?.name,
+              ),
+            )) &&
+          bundleMatchesFilters(dishes, selectedFilters)
         );
-
-      const matchesPrice =
-        priceFilters.length === 0 ||
-        priceFilters.includes(priceBucketFor(bundle.price) ?? "");
-
-      const matchesDietary = bundleMatchesDietary(
-        parseBundleItems(bundle).map((ref) =>
-          menuItemLookup.byId.get(
-            typeof ref === "string" ? ref : ref.menu_item_id,
-          ),
-        ),
-        dietaryFilters,
-      );
-
-      return matchesAvailability && matchesPrice && matchesDietary;
-    });
-  }, [
-    sellableBundles,
-    activeSearch,
-    selectedFilters,
-    menuItemLookup,
-    parseBundleItems,
-    priceBucketFor,
-  ]);
+      }),
+    [
+      sellableBundles,
+      matchesSearch,
+      selectedFilters,
+      menuItemLookup,
+      parseBundleItems,
+    ],
+  );
 
   const filteredOffers = useMemo(() => {
     return filterGuestMerchOffers(sellableOffers, activeSearch);
@@ -1249,6 +1216,11 @@ function GuestMenuPageContent() {
       })),
     }));
   }, [filteredCategories, sellableOffers]);
+
+  useKeepScroll(
+    `payverge_menu_scroll_${tableCode}`,
+    !loading && menuDisplayCategories.length > 0,
+  );
 
   useEffect(() => {
     if (activeCategory >= menuDisplayCategories.length) {
@@ -1369,6 +1341,7 @@ function GuestMenuPageContent() {
         bundleId?: number;
         parentBundleId?: number;
         sourceOfferId?: number;
+        choices?: BundleChoice[];
       },
     ) => {
       if (!isOrderingEnabled) {
@@ -1396,6 +1369,20 @@ function GuestMenuPageContent() {
             : decision.state === "ordering_disabled"
               ? t("menu.orderingDisabled")
               : t("menu.orderErrorItemUnavailable", { name: itemName }),
+        );
+        return false;
+      }
+
+      // The menu and addFromElsewhere open such a dish before it gets here.
+      const notChosen = metadata?.bundleId
+        ? []
+        : requiredOptionsNotInCart(
+            menuItemLookup.byId.get(metadata?.menuItemId ?? "")?.options,
+            addOns,
+          );
+      if (notChosen.length > 0) {
+        toast.error(
+          `${itemName}. ${t("menu.chooseRequired", { options: notChosen.join(", ") })}`,
         );
         return false;
       }
@@ -1431,6 +1418,7 @@ function GuestMenuPageContent() {
               bundleId: metadata.bundleId,
               menuItemId: metadata?.menuItemId,
               sourceOfferId: metadata?.sourceOfferId,
+              choices: metadata?.choices,
             };
           }
           if (
@@ -1492,6 +1480,12 @@ function GuestMenuPageContent() {
             const b = item as CartItem & { itemType: "bundle" };
             if (b.bundleId !== metadata?.bundleId) return false;
             if (b.sourceOfferId !== metadata?.sourceOfferId) return false;
+            if (
+              bundleChoicesKey(b.choices) !==
+              bundleChoicesKey(metadata?.choices)
+            ) {
+              return false;
+            }
           }
           if (resolvedItemType === "bundle_item") {
             const bi = item as CartItem & { itemType: "bundle_item" };
@@ -1539,20 +1533,145 @@ function GuestMenuPageContent() {
     ],
   );
 
+  // A dish asked for in the chat or on another page. One with required options
+  // opens instead, because nobody else can choose for the guest.
+  const [dishToOpen, setDishToOpen] = useState<DishToOpen | null>(null);
+  const closeDishToOpen = useCallback(() => setDishToOpen(null), []);
+  // The same for a bundle with such a dish in it.
+  const [bundleToChoose, setBundleToChoose] = useState<{
+    name: string;
+    price: number;
+    quantity: number;
+    dishes: BundleDish[];
+    add: (choices: BundleChoice[]) => void;
+  } | null>(null);
+  const closeBundleToChoose = useCallback(() => setBundleToChoose(null), []);
+  const bundleDishes = useCallback(
+    (bundle: Bundle) =>
+      bundleDishesToChoose(parseBundleItems(bundle), (id) =>
+        menuItemLookup.byId.get(id),
+      ),
+    [menuItemLookup, parseBundleItems],
+  );
+  const addFromElsewhere = useCallback(
+    (
+      itemName: string,
+      price: number,
+      quantity: number,
+      notes: string | undefined,
+      metadata: {
+        itemType: "menu_item" | "bundle";
+        menuItemId?: string;
+        bundleId?: number;
+      },
+    ): AiWaiterCartActionOutcome => {
+      const id =
+        metadata.itemType === "menu_item" ? metadata.menuItemId : undefined;
+      const item = id
+        ? effectiveCategories
+            .flatMap((category) => category.items ?? [])
+            .find((dish) => dish.id === id)
+        : undefined;
+      const required = requiredOptionsNotInCart(item?.options, undefined);
+      if (
+        item &&
+        id &&
+        required.length > 0 &&
+        isOrderingEnabled &&
+        menuItemLookup.byId.get(id)?.isAvailable !== false &&
+        itemOrderability[id]?.orderable !== false
+      ) {
+        // The first one asked for stays open.
+        setDishToOpen(
+          (open) =>
+            open ?? {
+              item,
+              quantity: Math.min(quantity, GUEST_ORDER_QUANTITY_CAP),
+              note: notes,
+            },
+        );
+        return {
+          needsChoice: `${itemName}. ${t("menu.chooseRequired", { options: required.join(", ") })}`,
+        };
+      }
+      const bundle =
+        metadata.itemType === "bundle"
+          ? availableBundles.find(({ id: own }) => own === metadata.bundleId)
+          : undefined;
+      // Like a dish from the chat: one that needs no choice is simply added.
+      const dishes = bundle ? bundleDishes(bundle) : [];
+      const needsChoice = dishes.some(({ options }) =>
+        options.some((option) => option.is_required),
+      );
+      if (bundle && needsChoice && isOrderingEnabled) {
+        const count = Math.min(quantity, GUEST_BUNDLE_QUANTITY_SOFT_MAX);
+        setBundleToChoose(
+          (open) =>
+            open ?? {
+              name: itemName,
+              price,
+              quantity: count,
+              dishes,
+              add: (choices) => {
+                const isAdded = addToCart(
+                  itemName,
+                  roundDollars(price + bundleExtras(choices)),
+                  count,
+                  notes,
+                  undefined,
+                  { ...metadata, choices },
+                );
+                if (!isAdded) return;
+                toast.success(
+                  t("menu.bundles.added", { name: itemName, quantity: count }),
+                );
+              },
+            },
+        );
+        const options = new Set(
+          dishes.flatMap((dish) =>
+            dish.options
+              .filter((option) => option.is_required)
+              .map((option) => option.name),
+          ),
+        );
+        return {
+          needsChoice: `${itemName}. ${t("menu.chooseRequired", { options: [...options].join(", ") })}`,
+        };
+      }
+      return addToCart(itemName, price, quantity, notes, undefined, metadata)
+        ? "applied"
+        : "rejected";
+    },
+    [
+      addToCart,
+      availableBundles,
+      bundleDishes,
+      effectiveCategories,
+      isOrderingEnabled,
+      itemOrderability,
+      menuItemLookup,
+      t,
+    ],
+  );
+
   const applyPendingCartTarget = useCallback(
-    (target: PendingCartTarget, intent: PendingCartIntent): boolean => {
-      return addToCart(
+    (
+      target: PendingCartTarget,
+      intent: PendingCartIntent,
+    ): boolean | "choosing" => {
+      const outcome = addFromElsewhere(
         target.itemName,
         target.price,
         intent.quantity,
         intent.notes,
-        undefined,
         target.itemType === "bundle"
           ? { itemType: "bundle", bundleId: target.bundleId }
           : { itemType: "menu_item", menuItemId: target.menuItemId },
       );
+      return typeof outcome === "object" ? "choosing" : outcome === "applied";
     },
-    [addToCart],
+    [addFromElsewhere],
   );
 
   const undoPendingCartTarget = useCallback(
@@ -1655,17 +1774,26 @@ function GuestMenuPageContent() {
         return;
       }
 
-      const applied = addToCart(bundle.name, bundle.price, 1, "", [], {
-        itemType: "bundle",
-        bundleId: bundle.id,
-        menuItemId: `bundle:${bundle.id}`,
-      });
-      if (applied) {
+      const add = (choices?: BundleChoice[]) => {
+        const applied = addToCart(
+          bundle.name,
+          roundDollars(bundle.price + bundleExtras(choices ?? [])),
+          1,
+          "",
+          [],
+          {
+            itemType: "bundle",
+            bundleId: bundle.id,
+            menuItemId: `bundle:${bundle.id}`,
+            choices,
+          },
+        );
+        if (!applied) return;
         const confirmation = t("menu.bundles.added", {
           name: bundle.name,
           quantity: 1,
         });
-        setAddedBundleId(bundle.id);
+        setAddedBundleId(bundle.id ?? null);
         setMenuActionStatus(confirmation);
         toast.success(confirmation);
         window.setTimeout(() => {
@@ -1673,9 +1801,24 @@ function GuestMenuPageContent() {
             current === bundle.id ? null : current,
           );
         }, 2000);
+      };
+      const dishes = bundleDishes(bundle);
+      if (dishes.length === 0 || !isOrderingEnabled) {
+        add();
+        return;
       }
+      const { name, price } = bundle;
+      setBundleToChoose({ name, price, quantity: 1, dishes, add });
     },
-    [addToCart, cart, itemOrderability, parseBundleItems, t],
+    [
+      addToCart,
+      bundleDishes,
+      cart,
+      isOrderingEnabled,
+      itemOrderability,
+      parseBundleItems,
+      t,
+    ],
   );
 
   const updateCartItemQuantity = useCallback(
@@ -1712,6 +1855,7 @@ function GuestMenuPageContent() {
   const clearCart = useCallback(() => {
     cartEpochRef.current += 1;
     setCart([]);
+    setPriceChanges({});
     // The attempt belongs to this cart: the same dishes ordered again later are
     // a new order, not a retry.
     orderSubmissionRef.current = null;
@@ -1755,6 +1899,29 @@ function GuestMenuPageContent() {
     enabled: isOrderingEnabled && cart.length > 0,
     immediate: showCart,
   });
+  // A cart line keeps the price of the moment the dish was added. When the
+  // restaurant changed it, show the new one and say so.
+  useEffect(() => {
+    if (!serverQuote) return;
+    const { cart: pricedCart, changed } = applyQuotedPrices(
+      cart,
+      serverQuote.lines,
+    );
+    if (changed.length === 0) return;
+    setCart(pricedCart);
+    setPriceChanges((previous) => ({
+      ...previous,
+      ...Object.fromEntries(changed.map(({ name, price }) => [name, price])),
+    }));
+    // The menu behind the cart still shows the old price.
+    void loadTranslatedMenu(selectedLanguage || currentLanguage);
+  }, [
+    cart,
+    currentLanguage,
+    loadTranslatedMenu,
+    selectedLanguage,
+    serverQuote,
+  ]);
   const isBlockedCartItem = useCallback(
     (item: CartItem, blockedItemIds: ReadonlySet<string>): boolean =>
       cartItemContainsBlockedMenuItem(
@@ -1795,13 +1962,28 @@ function GuestMenuPageContent() {
       isBlockedCartItem(item, blockedItemIds) ? [index] : [],
     );
   }, [cart, isBlockedCartItem, menuItemLookup, quoteBlockedLines]);
+  // A line keeps the name of the moment the dish was added. Show the one of the
+  // menu behind it, in the language the guest reads now.
+  const cartLineName = useCallback(
+    (item: CartItem): string => {
+      if (item.itemType === "bundle") {
+        return (
+          availableBundles.find(({ id }) => id === item.bundleId)?.name ||
+          item.name
+        );
+      }
+      if (item.itemType !== "menu_item" || !item.menuItemId) return item.name;
+      return menuItemLookup.byId.get(item.menuItemId)?.name || item.name;
+    },
+    [availableBundles, menuItemLookup],
+  );
   /** Names the cart lines of which there is not enough left. */
   const insufficientStockMessage = useCallback(
     (menuItemIds: ReadonlySet<string>): string => {
       const names = new Set(
         cart
           .filter((item) => isBlockedCartItem(item, menuItemIds))
-          .map((item) => item.name),
+          .map(cartLineName),
       );
       return names.size > 0
         ? t("menu.orderErrorInsufficientStockNamed", {
@@ -1809,12 +1991,14 @@ function GuestMenuPageContent() {
           })
         : t("menu.orderErrorInsufficientStock");
     },
-    [cart, isBlockedCartItem, t],
+    [cart, cartLineName, isBlockedCartItem, t],
   );
   // #822: blocked-quote copy names the real reason. Closed hours say closed,
   // ordering-off says ordering off; only item-level blocks say unavailable.
   const quoteBlockedMessage = useMemo(() => {
-    const names = new Set(unavailableCartLines.map((i) => cart[i].name));
+    const names = new Set(
+      unavailableCartLines.map((i) => cartLineName(cart[i])),
+    );
     if (names.size > 0) {
       return t("menu.orderErrorItemUnavailable", {
         name: Array.from(names).join(", "),
@@ -1841,12 +2025,58 @@ function GuestMenuPageContent() {
     return t("menu.orderErrorItemUnavailableGeneric");
   }, [
     cart,
+    cartLineName,
     insufficientStockMessage,
     menuItemLookup,
     quoteBlockedLines,
     t,
     unavailableCartLines,
   ]);
+  /** Cart dishes without an option the restaurant requires. */
+  const orderErrorOptionRequiredMessage = useCallback(() => {
+    const names = cart
+      .filter((item) => {
+        if (item.itemType === "bundle") {
+          const bundle = availableBundles.find(({ id }) => id === item.bundleId);
+          return (
+            bundle !== undefined &&
+            bundleNeedsChoice(
+              parseBundleItems(bundle),
+              (id) => menuItemLookup.byId.get(id),
+              item.choices,
+            )
+          );
+        }
+        return (
+          item.itemType === "menu_item" &&
+          requiredOptionsNotInCart(
+            menuItemLookup.byId.get(item.menuItemId)?.options,
+            item.addOns,
+          ).length > 0
+        );
+      })
+      .map(cartLineName);
+    return names.length > 0
+      ? t("menu.orderErrorOptionRequired", { name: names.join(", ") })
+      : t("menu.orderErrorGeneric");
+  }, [
+    availableBundles,
+    cart,
+    cartLineName,
+    menuItemLookup,
+    parseBundleItems,
+    t,
+  ]);
+  const quoteErrorMessage = useMemo(() => {
+    if (!quoteError) return "";
+    const info = guestOrderErrorInfo(quoteError);
+    if (info.isNetwork) return t("errors.networkErrorDescription");
+    if (info.status === 429) return t("errors.billBusyTitle");
+    if (info.code === "option_required") {
+      return orderErrorOptionRequiredMessage();
+    }
+    return t("errors.menuUnavailableDescription");
+  }, [orderErrorOptionRequiredMessage, quoteError, t]);
   const promotionPreview = useMemo(() => {
     if (!serverQuote)
       return {
@@ -1877,6 +2107,23 @@ function GuestMenuPageContent() {
       applied: [],
     };
   }, [appliedPromo, neutralCartSubtotal, serverQuote]);
+
+  const shownCart = useMemo(
+    () =>
+      cart.map((item): CartItem => {
+        const name = cartLineName(item);
+        if (item.itemType !== "bundle") return { ...item, name };
+        return {
+          ...item,
+          name,
+          choices: item.choices?.map((choice) => ({
+            ...choice,
+            name: menuItemLookup.byId.get(choice.menuItemId)?.name ?? choice.name,
+          })),
+        };
+      }),
+    [cart, cartLineName, menuItemLookup],
+  );
 
   const cartItemCount = useMemo(() => {
     return cart.reduce((total, item) => total + item.quantity, 0);
@@ -1936,6 +2183,13 @@ function GuestMenuPageContent() {
         return;
       }
       const presentation = presentGuestOrderError(errorInfo, context);
+      if (errorInfo.code === "price_changed") {
+        // Nothing was ordered. The new quote puts the new prices and a notice in
+        // the open cart, and the guest decides again.
+        refreshQuote();
+        toast(t(presentation.messageKey), { duration: 8000 });
+        return;
+      }
 
       if (presentation.offerRemoveItem) {
         const blockedItemIds = new Set(
@@ -1966,7 +2220,7 @@ function GuestMenuPageContent() {
           return entry?.isAvailable === false;
         };
         const unavailableItems = cart.filter(isUnavailableCartItem);
-        const names = unavailableItems.map((item) => item.name);
+        const names = unavailableItems.map(cartLineName);
         const message =
           names.length > 0
             ? t("menu.orderErrorItemUnavailable", { name: names.join(", ") })
@@ -2011,14 +2265,22 @@ function GuestMenuPageContent() {
         return;
       }
 
+      if (presentation.messageKey === "menu.orderErrorOptionRequired") {
+        toast.error(orderErrorOptionRequiredMessage());
+        return;
+      }
+
       toast.error(t(presentation.messageKey, presentation.params));
     },
     [
       cart,
+      cartLineName,
       clearGuestOrderIdempotencyKey,
       insufficientStockMessage,
       isBlockedCartItem,
       menuItemLookup,
+      orderErrorOptionRequiredMessage,
+      refreshQuote,
       t,
     ],
   );
@@ -2026,10 +2288,7 @@ function GuestMenuPageContent() {
   // Shared submit core for both paths. Clears the idempotency key and the
   // cart ONLY here, after createGuestOrder resolved (confirmed success).
   const submitCartAsOrder = useCallback(
-    async (
-      bill: BillWithItemsResponse | null,
-      path: "create-bill" | "add-items",
-    ) => {
+    async (bill: BillWithItemsResponse | null) => {
       const items = buildGuestOrderItems(
         cart,
         (lowerName) => menuItemLookup.byName.get(lowerName)?.id,
@@ -2045,13 +2304,9 @@ function GuestMenuPageContent() {
         {
           bill_id: bill?.bill.id,
           items,
-          // English chrome is intentional: leftover tickets already store this
-          // shape. Kitchen remaps it at render via localizeKitchenOrderNote (#776).
-          notes:
-            path === "create-bill"
-              ? `${formatEntityName(t("menu.tableLabel") || "Table", tableData?.table.name || "Unknown")} - Initial Order`
-              : `${formatEntityName(t("menu.tableLabel") || "Table", tableData?.table.name || "Unknown")} - Additional Items`,
           promo_code: appliedPromo?.code || undefined,
+          // The total on the button: a dearer order is refused, not billed unseen.
+          expected_total: serverQuote?.total,
         },
         { idempotencyKey },
       );
@@ -2063,18 +2318,25 @@ function GuestMenuPageContent() {
       setAppliedPromo(null);
       setShowCart(false);
       setCurrentBill({ bill: checkout.bill, items: [] });
+      // The strip above the navigation answers "did it arrive?" from here on.
+      showSentOrder(checkout.bill.public_token ?? "", checkout.order);
+      focusAfterDialog(() =>
+        document.querySelector<HTMLElement>(
+          '[data-testid="guest-order-strip"]',
+        ),
+      );
       return checkout;
     },
     [
       cart,
       menuItemLookup,
       tableCode,
-      tableData,
       appliedPromo,
+      serverQuote,
       clearCart,
       createGuestOrderIdempotencyKey,
       clearGuestOrderIdempotencyKey,
-      t,
+      showSentOrder,
     ],
   );
 
@@ -2118,16 +2380,12 @@ function GuestMenuPageContent() {
     let orderRequestSent = false;
     try {
       orderRequestSent = true;
-      const checkout = await submitCartAsOrder(null, "create-bill");
+      const checkout = await submitCartAsOrder(null);
 
       // Atomic checkout returns the newly-created bill capability, so fiscal
       // identity can be persisted without a separate empty-bill mutation.
       await persistFiscalIdentityToBill(guestBillRef(checkout.bill));
 
-      setOrderSuccessMessage(t("menu.orderSubmittedMessage"));
-      // Open success after the cart modal starts closing so the ack isn't buried
-      // (issue 76). Stay mounted — the follow-up refresh is silent.
-      window.setTimeout(() => setShowOrderSuccess(true), 200);
     } catch (error) {
       handleGuestOrderError(error, {
         path: "create-bill",
@@ -2147,7 +2405,6 @@ function GuestMenuPageContent() {
     persistFiscalIdentityToBill,
     handleGuestOrderError,
     loadTableData,
-    t,
   ]);
 
   const handleAddItemsToBill = useCallback(async () => {
@@ -2164,9 +2421,7 @@ function GuestMenuPageContent() {
       // CUIT entered on this add-items round isn't dropped (the create-bill path
       // already does this; this is the parity fix).
       await persistFiscalIdentityToBill(guestBillRef(currentBill.bill));
-      await submitCartAsOrder(currentBill, "add-items");
-      setOrderSuccessMessage(t("menu.additionalItemsSubmitted"));
-      window.setTimeout(() => setShowOrderSuccess(true), 200);
+      await submitCartAsOrder(currentBill);
     } catch (error) {
       handleGuestOrderError(error, {
         path: "add-items",
@@ -2186,29 +2441,118 @@ function GuestMenuPageContent() {
     persistFiscalIdentityToBill,
     handleGuestOrderError,
     loadTableData,
-    t,
   ]);
 
+  // Only the bill is read again after an event, not the menu: every phone at
+  // the table does this, on one shared request budget. An event that opens the
+  // bill calls both handlers below.
+  const billReadQueuedRef = useRef(false);
+  const queueBillRead = useCallback(() => {
+    if (billReadQueuedRef.current) return;
+    billReadQueuedRef.current = true;
+    queueMicrotask(() => {
+      billReadQueuedRef.current = false;
+      const generation = loadGenerationRef.current;
+      void getOpenBillByTableCode(tableCode, { disableCache: true })
+        .then((latest) => {
+          if (latest?.bill && loadGenerationRef.current === generation) {
+            setCurrentBill(latest);
+          }
+        })
+        .catch(() => undefined);
+    });
+  }, [tableCode]);
+
+  // Read when the bill's end is known, which takes a request.
+  const cartRef = useRef(cart);
+  cartRef.current = cart;
   const handleActiveBillChange = useCallback(
     (hasActiveBill: boolean) => {
       if (hasActiveBill) {
-        void loadTableData({ silent: true });
+        queueBillRead();
         return;
       }
-      if (currentBill) {
-        setCurrentBill(null);
+      if (!currentBill) return;
+      setCurrentBill(null);
+      // The cart goes with the bill. Someone at the table may have dishes in it
+      // that were never sent, and would wait for them.
+      const emptyCart = () => {
+        const names = new Set(cartRef.current.map(cartLineName));
         clearCart();
+        if (names.size === 0) return;
+        toast(
+          t("menu.cartNotOrdered", {
+            names: Array.from(names, isolateBidi).join(", "),
+          }),
+          { duration: 10000 },
+        );
+      };
+      const billEnded = () => {
+        emptyCart();
         toast(t("bill.billClosedMessage"));
+      };
+      const billPaid = () => {
+        emptyCart();
+        toast((shown) => (
+          <span className="flex flex-wrap items-center gap-x-3">
+            <span>{t("bill.billPaid")}</span>
+            <Link
+              href={`/t/${tableCode}/bill`}
+              prefetch={false}
+              onClick={() => toast.dismiss(shown.id)}
+              className="inline-flex min-h-11 items-center font-semibold text-brand-dark hover:underline"
+            >
+              {t("menu.viewBill")}
+            </Link>
+          </span>
+        ));
+      };
+      const token = tryGuestBillRef(currentBill.bill);
+      if (!token) {
+        billEnded();
+        return;
       }
+      // A bill that emptied because its order was cancelled is voided. The
+      // visit goes on, so what the guest is choosing now stays in the cart.
+      void getBillByNumber(token)
+        .then(async (latest) => {
+          if (latest?.bill?.status === "paid") {
+            billPaid();
+            return;
+          }
+          const reason =
+            latest?.bill?.status === "voided"
+              ? await voidedBillReason(token)
+              : "closed";
+          if (reason === "closed") {
+            billEnded();
+          } else if (reason === "cancelled_by_guest") {
+            toast(t("orders.cancelled"), { id: ORDER_CANCELLED_TOAST_ID });
+          }
+          // A refusal by the restaurant stays in the order strip.
+        })
+        .catch(billEnded);
     },
-    [clearCart, currentBill, loadTableData, t],
+    [cartLineName, clearCart, currentBill, queueBillRead, t, tableCode],
   );
 
-  useGuestBillSync({
+  // Something changed on the bill: its total for the navigation, and its orders.
+  const handleBillEvent = useCallback(() => {
+    setOrderRevision((revision) => revision + 1);
+    queueBillRead();
+  }, [queueBillRead]);
+
+  const { connected: billStreamConnected } = useGuestBillSync({
     tableCode,
     hasActiveBill: Boolean(currentBill?.bill),
+    billToken: currentBill?.bill?.public_token,
+    ready: billLookedFor,
     onActiveBillChange: handleActiveBillChange,
+    onBillEvent: handleBillEvent,
   });
+  useEffect(() => {
+    setStreamConnected(billStreamConnected);
+  }, [billStreamConnected]);
 
   useEffect(() => {
     loadTableData();
@@ -2258,19 +2602,20 @@ function GuestMenuPageContent() {
         <span className="sr-only" role="status" aria-live="polite">
           {t("menu.loadingMenu")}
         </span>
-        <OrderSuccessModal
-          isOpen={showOrderSuccess}
-          onClose={() => setShowOrderSuccess(false)}
-          message={orderSuccessMessage}
-          tableCode={tableCode}
-          t={t}
-        />
       </div>
     );
   }
 
   if (!tableData) {
     const isNetwork = tableLoadError === "network";
+    if (busySecondsLeft !== null) {
+      return (
+        <GuestBusyScreen
+          secondsLeft={busySecondsLeft}
+          onRetry={() => void loadTableData()}
+        />
+      );
+    }
     return (
       <div className="flex min-h-[100dvh] items-center justify-center bg-warm-50 px-6">
         <div className="max-w-md w-full text-center">
@@ -2310,6 +2655,7 @@ function GuestMenuPageContent() {
   }
 
   const { business, categories } = tableData;
+  const showCartBar = isOrderingEnabled && cartItemCount > 0;
 
   // Use translated categories if available, otherwise fall back to original
   const displayCategories =
@@ -2319,6 +2665,9 @@ function GuestMenuPageContent() {
   const safeCategories = Array.isArray(displayCategories)
     ? displayCategories
     : [];
+  const menuHasDishes = safeCategories.some(
+    (category) => (category.items?.length ?? 0) > 0,
+  );
 
   return (
     <div className="relative min-h-[100dvh] bg-warm-50">
@@ -2344,14 +2693,16 @@ function GuestMenuPageContent() {
       {/* Combined sticky shell: brand bar + search + category rail.
           One backdrop-blur surface, one shadow, one border. */}
       <div
-        className="sticky top-0 z-40 border-b border-warm-200 bg-warm-50/85 backdrop-blur-xl"
+        ref={chromeRef}
+        className={`${chromeTooTall ? "relative" : "sticky top-0"} z-40 border-b border-warm-200 bg-warm-50/85 backdrop-blur-xl`}
         data-testid="guest-menu-chrome"
         data-compact={chromeCompact ? "true" : "false"}
       >
         <div
-          className={`mx-auto flex w-full max-w-2xl items-center gap-3 px-4 sm:px-6 transition-[padding] ${guestMenuChromeBarPaddingClass(chromeCompact)}`}
+          className={`mx-auto flex w-full max-w-2xl flex-wrap items-center gap-3 px-4 sm:px-6 transition-[padding] ${guestMenuChromeBarPaddingClass(chromeCompact)}`}
         >
           <Link
+            prefetch={false}
             href={`/t/${tableCode}`}
             className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl border border-warm-200 bg-white text-ink-700 transition-colors hover:border-ink-300 hover:text-ink-900"
             aria-label={t("navigation.table")}
@@ -2359,14 +2710,16 @@ function GuestMenuPageContent() {
             <ArrowLeft className="h-5 w-5 rtl:rotate-180" strokeWidth={1.75} />
           </Link>
 
-          <div className="min-w-0 flex-1">
+          {/* The minimum grows with the text, so large text wraps the buttons
+              instead of squeezing the name. */}
+          <div className="min-w-[7rem] max-w-full flex-1">
             {/* RV-4: hide table label when compact to reclaim ~20–24px. */}
             {guestMenuChromeShowsTableLabel(chromeCompact) ? (
               <p
                 className="truncate text-label uppercase text-ink-500"
                 data-testid="guest-menu-table-label"
               >
-                {formatEntityName(t("menu.tableLabel"), tableData.table.name)}
+                {guestTableName(t("menu.tableLabel"), tableData.table.name)}
               </p>
             ) : null}
             {/* The business name is the page-level h1 — guests landing from a
@@ -2374,7 +2727,7 @@ function GuestMenuPageContent() {
                 orientation. Visual styling preserved. */}
             <h1
               data-testid="guest-menu-business-title"
-              className={`font-title text-ink-950 ${guestMenuChromeTitleClass(chromeCompact)}`}
+              className={`line-clamp-2 font-title text-ink-950 ${guestMenuChromeTitleClass(chromeCompact)}`}
             >
               {business.name}
             </h1>
@@ -2387,6 +2740,8 @@ function GuestMenuPageContent() {
               wrapperClassName="hidden h-9 w-9 flex-shrink-0 overflow-hidden rounded-lg border border-warm-200 bg-white sm:block"
             />
           )}
+
+          <div ref={setAssistantSlot} className="contents" />
 
           {isOrderingEnabled && (
             <button
@@ -2409,96 +2764,119 @@ function GuestMenuPageContent() {
           )}
         </div>
 
-        <div className="mx-auto w-full max-w-2xl px-4 pb-3 sm:px-6">
-          {/* RV-3: gap-3 (12px) between search and filters — SC 2.5.8 spacing;
-              do not bump input height (target is already h-10 / 40px). */}
-          <div className="flex items-center gap-3">
-            <div className="flex-1">
-              <GuestMenuSearchField
-                value={searchQuery}
-                onChange={setSearchQuery}
-                label={
-                  t("menu.search.placeholder") || "Search menu items..."
-                }
+        {/* Nothing to search or filter until there is a dish. */}
+        {menuHasDishes ? (
+          <div className="mx-auto w-full max-w-2xl px-4 pb-3 sm:px-6">
+            {/* RV-3: gap-3 (12px) between search and filters — SC 2.5.8 spacing;
+                do not bump input height (target is already h-10 / 40px). */}
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="min-w-[8rem] flex-1">
+                <GuestMenuSearchField
+                  value={searchQuery}
+                  onChange={setSearchQuery}
+                  label={
+                    t("menu.search.placeholder") || "Search menu items..."
+                  }
+                />
+              </div>
+
+              <MenuViewRadiogroup
+                value={viewMode}
+                onChange={setViewMode}
+                label={t("menu.viewMode.label") || "Menu view"}
+                optionLabels={{
+                  detailed: t("menu.viewMode.detailed") || "Detailed list",
+                  compact: t("menu.viewMode.compact") || "Compact grid",
+                  grid: t("menu.viewMode.grid") || "Image grid",
+                  "category-tabs":
+                    t("menu.viewMode.categoryTabs") || "By category",
+                }}
               />
+
+              {hasFilters ? (
+                <Button
+                  variant={showFilters ? "solid" : "bordered"}
+                  size="sm"
+                  aria-label={t("menu.filters.title") || "Filters"}
+                  aria-expanded={showFilters}
+                  aria-controls={GUEST_MENU_FILTERS_PANEL_ID}
+                  title={t("menu.filters.title") || "Filters"}
+                  onPress={() => setShowFilters(!showFilters)}
+                  startContent={
+                    <Filter className="h-4 w-4" strokeWidth={1.75} />
+                  }
+                  className={`h-10 ${
+                    showFilters
+                      ? "bg-brand text-white border-brand"
+                      : "border-warm-200 text-ink-700 hover:border-ink-300 hover:text-ink-900"
+                  }`}
+                >
+                  <span className="hidden sm:inline">
+                    {t("menu.filters.title") || "Filters"}
+                  </span>
+                </Button>
+              ) : null}
+              {(searchQuery || selectedFilters.size > 0) && (
+                <Button
+                  variant="light"
+                  size="sm"
+                  onPress={clearAllFilters}
+                  startContent={<X className="h-4 w-4" strokeWidth={1.75} />}
+                  className="h-10 text-ink-500 hover:text-ink-900"
+                  aria-label={t("menu.filters.clear") || "Clear"}
+                >
+                  <span className="hidden sm:inline">
+                    {t("menu.filters.clear") || "Clear"}
+                  </span>
+                </Button>
+              )}
             </div>
 
-            <MenuViewRadiogroup
-              value={viewMode}
-              onChange={setViewMode}
-              label={t("menu.viewMode.label") || "Menu view"}
-              optionLabels={{
-                detailed: t("menu.viewMode.detailed") || "Detailed list",
-                compact: t("menu.viewMode.compact") || "Compact grid",
-                grid: t("menu.viewMode.grid") || "Image grid",
-                "category-tabs":
-                  t("menu.viewMode.categoryTabs") || "By category",
+            {showFilters && hasFilters && (
+              <div
+                id={GUEST_MENU_FILTERS_PANEL_ID}
+                className="mt-3 max-h-[45dvh] space-y-3 overflow-y-auto rounded-xl border border-warm-200 bg-white p-3"
+              >
+                <MenuFilterToggles
+                  filters={availableFilters.diets}
+                  selected={selectedFilters}
+                  getLabel={getFilterLabel}
+                  onToggle={toggleFilter}
+                  groupLabel={t("menu.filters.diets")}
+                />
+                <MenuFilterToggles
+                  filters={availableFilters.allergens}
+                  selected={selectedFilters}
+                  getLabel={getFilterLabel}
+                  onToggle={toggleFilter}
+                  groupLabel={t("menu.filters.hideAllergens")}
+                />
+                {availableFilters.allergens.length > 0 ? (
+                  <p className="text-xs text-ink-600">
+                    {t("menu.filters.allergenHint")}
+                  </p>
+                ) : null}
+              </div>
+            )}
+
+            {/* Category rail — same sticky shell, no second sticky position.
+                Buttons scroll to the matching category section AND sync the
+                URL hash so guests can deep-link / share a specific course. */}
+            <CategoryTabs
+              categories={menuDisplayCategories.map((category, index) => ({
+                slug: slugifyCategoryName(category.name, index),
+                name: category.name,
+              }))}
+              activeIndex={activeCategory}
+              getAnchorId={(_category, index) => `category-${index}`}
+              onSelect={(index) => {
+                if (viewMode === "category-tabs") {
+                  setActiveCategory(index);
+                }
               }}
             />
-
-            <Button
-              variant={showFilters ? "solid" : "bordered"}
-              size="sm"
-              aria-label={t("menu.filters.title") || "Filters"}
-              aria-expanded={showFilters}
-              aria-controls={GUEST_MENU_FILTERS_PANEL_ID}
-              title={t("menu.filters.title") || "Filters"}
-              onPress={() => setShowFilters(!showFilters)}
-              startContent={<Filter className="h-4 w-4" strokeWidth={1.75} />}
-              className={`h-10 ${
-                showFilters
-                  ? "bg-brand text-white border-brand"
-                  : "border-warm-200 text-ink-700 hover:border-ink-300 hover:text-ink-900"
-              }`}
-            >
-              <span className="hidden sm:inline">
-                {t("menu.filters.title") || "Filters"}
-              </span>
-            </Button>
-            {(searchQuery || selectedFilters.size > 0) && (
-              <Button
-                variant="light"
-                size="sm"
-                onPress={clearAllFilters}
-                startContent={<X className="h-4 w-4" strokeWidth={1.75} />}
-                className="h-10 text-ink-500 hover:text-ink-900"
-                aria-label={t("menu.filters.clear") || "Clear"}
-              >
-                <span className="hidden sm:inline">
-                  {t("menu.filters.clear") || "Clear"}
-                </span>
-              </Button>
-            )}
           </div>
-
-          {showFilters && (
-            <MenuFilterToggles
-              id={GUEST_MENU_FILTERS_PANEL_ID}
-              filters={availableFilters}
-              selected={selectedFilters}
-              getLabel={getFilterLabel}
-              onToggle={toggleFilter}
-              groupLabel={t("menu.filters.title") || "Filters"}
-            />
-          )}
-
-          {/* Category rail — same sticky shell, no second sticky position.
-              Buttons scroll to the matching category section AND sync the
-              URL hash so guests can deep-link / share a specific course. */}
-          <CategoryTabs
-            categories={menuDisplayCategories.map((category, index) => ({
-              slug: slugifyCategoryName(category.name, index),
-              name: category.name,
-            }))}
-            activeIndex={activeCategory}
-            getAnchorId={(_category, index) => `category-${index}`}
-            onSelect={(index) => {
-              if (viewMode === "category-tabs") {
-                setActiveCategory(index);
-              }
-            }}
-          />
-        </div>
+        ) : null}
       </div>
 
       {/* Menu Content */}
@@ -2510,7 +2888,7 @@ function GuestMenuPageContent() {
       >
         {menuActionStatus}
       </div>
-      <div className="mx-auto w-full max-w-2xl px-4 py-6 pb-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom)+6.5rem)] sm:px-6 sm:py-8">
+      <div className="mx-auto w-full max-w-2xl px-4 py-6 sm:px-6 sm:py-8">
         {/* Banner priority: kitchen off > hours closed. Persistent, non-dismissible. */}
         {!kitchenOrdersOn ? (
           <div
@@ -2657,7 +3035,7 @@ function GuestMenuPageContent() {
                                           ref.menu_item_id,
                                         )?.name ||
                                         ref.menu_item_id;
-                                      return `${ref.quantity}× ${itemName}`;
+                                      return isolateBidi(`${ref.quantity}× ${itemName}`);
                                     })
                                     .join(" · ")}
                                 </p>
@@ -2753,6 +3131,8 @@ function GuestMenuPageContent() {
           viewMode={viewMode}
           activeCategory={activeCategory}
           onAddToCart={addToCart}
+          dishToOpen={dishToOpen}
+          onDishClosed={closeDishToOpen}
           itemOrderability={itemOrderability}
           onItemClick={(_item: MenuItem) => {
             // Handle item click - could open a modal or navigate to item details
@@ -2763,75 +3143,89 @@ function GuestMenuPageContent() {
         />
       </div>
 
-      {/* Thumb-reach cart FAB — sits above bottom nav, mobile-first */}
-      {isOrderingEnabled && cartItemCount > 0 && (
-        <>
-          {quoteError || quoteBlockedLines.length > 0 ? (
-            <p
-              role="alert"
-              className="fixed left-1/2 z-40 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-xl bg-rose-50 px-3 py-2 text-center text-xs font-medium text-rose-800 shadow"
-              style={{
-                bottom:
-                  "calc(var(--guest-nav-height, 5.5rem) + var(--cookie-banner-height, 0px) + env(safe-area-inset-bottom) + 3.5rem)",
-              }}
-            >
-              {quoteBlockedLines.length > 0
-                ? quoteBlockedMessage
-                : t("errors.menuUnavailableDescription")}
-            </p>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => setShowCart(true)}
-            className="fixed left-1/2 z-40 inline-flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-full bg-ink-900 px-5 py-3 text-sm font-semibold text-white shadow-lg transition-transform active:translate-y-px"
-            style={{
-              bottom:
-                "calc(var(--guest-nav-height, 5.5rem) + var(--cookie-banner-height, 0px) + env(safe-area-inset-bottom) + 0.5rem)",
-            }}
-          >
-            <span className="inline-flex h-6 min-w-[1.5rem] items-center justify-center rounded-full bg-white/15 px-1.5 font-mono text-xs tabular-nums">
-              {cartItemCount}
-            </span>
-            <span>{t("menu.viewCart") || "View cart"}</span>
-            <span className="font-mono text-sm tabular-nums opacity-80">·</span>
-            <span className="font-mono text-sm tabular-nums">
-              {quotePending ? (
-                <>
-                  {t("common.subtotal")}{" "}
-                  <CurrencyPrice
-                    amount={promotionPreview.baseSubtotal}
-                    fromCurrency={businessCurrencies.default_currency}
-                    displayCurrency={businessCurrencies.display_currency}
-                    locale={moneyLocale}
-                  />
-                </>
-              ) : (
-                <CurrencyPrice
-                  amount={promotionPreview.finalTotal}
-                  fromCurrency={businessCurrencies.default_currency}
-                  displayCurrency={businessCurrencies.display_currency}
-                  locale={moneyLocale}
-                />
-              )}
-            </span>
-            {quotePending && <Spinner size="sm" color="white" aria-hidden />}
-          </button>
-          <GuestQuoteStatus
-            pending={quotePending}
-            error={Boolean(quoteError)}
-            blocked={quoteBlockedLines.length > 0}
-            pendingLabel={t("menu.updatingTotal")}
-            errorLabel={t("errors.menuUnavailableDescription")}
-            blockedLabel={quoteBlockedMessage}
-            settledLabel={t("menu.totalUpdated", {
-              amount: fmtCurrency(promotionPreview.finalTotal),
-            })}
+      {/* What was ordered and what is being ordered: a solid strip joined to the
+          bottom nav, so dishes scroll under one edge and no floating pill sits
+          on their "Add" button. */}
+      <div
+        className={
+          orderRows.length > 0 || showCartBar
+            ? "fixed inset-x-0 bottom-0 z-40 border-t border-warm-200 bg-warm-50 pb-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom))]"
+            : undefined
+        }
+      >
+        <div ref={orderBarRef} className="flow-root">
+          <GuestOrderStrip
+            rows={orderRows}
+            onDismiss={dismissOrderRow}
+            billHref={currentBill ? `/t/${tableCode}/bill` : undefined}
+            dishNames={menuItemLookup.byId}
+            className="mx-4 mt-2 sm:mx-auto sm:max-w-[39rem]"
           />
-        </>
-      )}
+          {showCartBar && (
+            <>
+              <div data-testid="guest-cart-bar">
+                <div className="mx-auto w-full max-w-2xl px-4 pt-2 sm:px-6">
+                  {quoteError || quoteBlockedLines.length > 0 ? (
+                    <p
+                      role="alert"
+                      className="mb-2 rounded-xl bg-rose-50 px-3 py-2 text-center text-xs font-medium text-rose-800"
+                    >
+                      {quoteBlockedLines.length > 0
+                        ? quoteBlockedMessage
+                        : quoteErrorMessage}
+                    </p>
+                  ) : null}
+                  <CartBar onOpen={() => setShowCart(true)}>
+                    <span className="inline-flex h-6 min-w-[1.5rem] items-center justify-center rounded-full bg-white/15 px-1.5 font-mono text-xs tabular-nums">
+                      {cartItemCount}
+                    </span>
+                    <span className="flex-1 truncate text-start [@container_(max-width:17rem)]:min-w-[7rem]">
+                      {t("menu.viewCart") || "View cart"}
+                    </span>
+                    <span className="whitespace-nowrap font-mono text-sm tabular-nums">
+                      {quotePending ? (
+                        <>
+                          {t("common.subtotal")}{" "}
+                          <CurrencyPrice
+                            amount={promotionPreview.baseSubtotal}
+                            fromCurrency={businessCurrencies.default_currency}
+                            displayCurrency={businessCurrencies.display_currency}
+                            locale={moneyLocale}
+                          />
+                        </>
+                      ) : (
+                        <CurrencyPrice
+                          amount={promotionPreview.finalTotal}
+                          fromCurrency={businessCurrencies.default_currency}
+                          displayCurrency={businessCurrencies.display_currency}
+                          locale={moneyLocale}
+                        />
+                      )}
+                    </span>
+                    {quotePending && <Spinner size="sm" color="white" aria-hidden />}
+                  </CartBar>
+                </div>
+              </div>
+              <GuestQuoteStatus
+                pending={quotePending}
+                error={Boolean(quoteError)}
+                blocked={quoteBlockedLines.length > 0}
+                pendingLabel={t("menu.updatingTotal")}
+                errorLabel={quoteErrorMessage}
+                blockedLabel={quoteBlockedMessage}
+                settledLabel={t("menu.totalUpdated", {
+                  amount: fmtCurrency(promotionPreview.finalTotal),
+                })}
+              />
+            </>
+          )}
+        </div>
+      </div>
 
       {/* Raise a hand — same affordance as the table landing page */}
-      <div className="pointer-events-none relative z-40 mx-auto w-full max-w-2xl px-4 pb-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom))] sm:px-6">
+      <div
+        className="mx-auto w-full max-w-2xl px-4 pb-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom)+var(--guest-order-bar-height,0px)+1rem)] sm:px-6"
+      >
         <CallWaiterButton
           tableCode={tableCode}
           businessClosed={isBusinessClosed}
@@ -2847,16 +3241,37 @@ function GuestMenuPageContent() {
         displayCurrency={businessCurrencies.display_currency}
       />
 
+      <BundleChoiceDialog
+        bundle={bundleToChoose}
+        formatPrice={fmtCurrency}
+        onAdd={(choices) => {
+          bundleToChoose?.add(choices);
+          closeBundleToChoose();
+        }}
+        onClose={closeBundleToChoose}
+      />
+
       {/* Shopping Cart Modal */}
       <CartModal
         isOpen={showCart}
-        onClose={() => setShowCart(false)}
-        cart={cart}
+        onClose={() => {
+          setShowCart(false);
+          setPriceChanges({});
+        }}
+        cart={shownCart}
+        priceNotices={Object.entries(priceChanges).map(([name, price]) => {
+          const line = cart.find((item) => item.name === name);
+          return t("menu.priceChanged", {
+            name: line ? cartLineName(line) : name,
+            price: fmtCurrency(price),
+          });
+        })}
         businessCurrencies={businessCurrencies}
         promotionPreview={promotionPreview}
         orderLoading={orderLoading}
         quotePending={quotePending}
         quoteError={quoteError}
+        quoteErrorMessage={quoteErrorMessage}
         onRetryQuote={refreshQuote}
         quoteValid={quoteValid}
         quoteBlocked={quoteBlockedLines.length > 0}
@@ -2874,15 +3289,6 @@ function GuestMenuPageContent() {
         onFiscalIdentityChange={(value, valid) => {
           fiscalIdentityRef.current = { value, valid };
         }}
-      />
-
-      {/* Order Success Modal */}
-      <OrderSuccessModal
-        isOpen={showOrderSuccess}
-        onClose={() => setShowOrderSuccess(false)}
-        message={orderSuccessMessage}
-        tableCode={tableCode}
-        t={t}
       />
 
       {/* AI Waiter - Only when the backend reports AI is available */}
@@ -2903,13 +3309,11 @@ function GuestMenuPageContent() {
             tableCode={tableCode}
             isOrderingEnabled={isOrderingEnabled}
             onAddToCart={(itemName, price, quantity, notes, metadata) =>
-              addToCart(itemName, price, quantity, notes, undefined, {
+              addFromElsewhere(itemName, price, quantity, notes, {
                 itemType: metadata?.itemType || "menu_item",
                 menuItemId: metadata?.menuItemId,
                 bundleId: metadata?.bundleId,
               })
-                ? "applied"
-                : "rejected"
             }
             hasActiveBill={!!currentBill}
             billItems={
@@ -2920,9 +3324,7 @@ function GuestMenuPageContent() {
               })) || []
             }
             currency={businessCurrencies.default_currency}
-            // Lift the AI FAB above the cart pill when both share the bottom band
-            // so they can't collide in the thumb zone on notched phones (L7).
-            cartVisible={Boolean(isOrderingEnabled) && cartItemCount > 0}
+            triggerSlot={assistantSlot}
           />
         </OptionalWidget>
       )}

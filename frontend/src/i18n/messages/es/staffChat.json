@@ -8,7 +8,7 @@
     "loading": "Cargando canales…",
     "error": "No pudimos cargar tus canales. Vuelve a intentarlo en un momento.",
     "emptyTitle": "Aún no hay canales",
-    "emptySubtitle": "Tus canales de rol y de departamento aparecerán aquí cuando tu encargado lo configure.",
+    "emptySubtitle": "Tus canales de rol y de departamento aparecerán aquí cuando tu gerente lo configure.",
     "unread": "Mensajes sin leer",
     "kind": {
       "role": "Canal de rol",
@@ -22,7 +22,7 @@
       "channel": "Canal"
     },
     "roles": {
-      "manager": "Encargados",
+      "manager": "Gerentes",
       "server": "Camareros",
       "host": "Anfitriones",
       "kitchen": "Cocina"
@@ -48,7 +48,7 @@
     "loading": "Cargando anuncios…",
     "error": "No pudimos cargar los anuncios. Vuelve a intentarlo en un momento.",
     "emptyTitle": "No hay anuncios",
-    "emptySubtitle": "Los avisos de tu encargado aparecerán aquí.",
+    "emptySubtitle": "Los avisos de tu gerente aparecerán aquí.",
     "requireAck": "Se pide confirmación",
     "acknowledge": "Confirmar",
     "acknowledging": "Confirmando…",

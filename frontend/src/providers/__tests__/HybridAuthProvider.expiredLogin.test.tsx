@@ -17,6 +17,7 @@ const mockSetLocale = jest.fn();
 
 jest.mock("@/utils/refreshAuth", () => ({
   SESSION_HINT_KEY: "payverge_had_session",
+  SESSION_HINT_EXPIRED: "expired",
   refreshAuthSession: (...args: unknown[]) => mockRefreshAuthSession(...args),
 }));
 

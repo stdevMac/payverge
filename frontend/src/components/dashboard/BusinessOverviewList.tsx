@@ -457,7 +457,7 @@ export function BusinessOverviewList({
                       <p
                         key={bucket.currency}
                         data-testid="overview-currency-total"
-                        className="text-3xl font-bold tracking-tight text-ink-900 tabular-nums"
+                        className="break-words text-2xl font-bold tracking-tight text-ink-900 tabular-nums sm:text-3xl"
                       >
                         {fmt(
                           bucket.summary.today.revenue as number,
@@ -476,7 +476,7 @@ export function BusinessOverviewList({
                 </p>
                 <p
                   data-testid="portfolio-today-bills"
-                  className="mt-3 text-3xl font-bold tracking-tight text-ink-900 tabular-nums"
+                  className="mt-3 break-words text-2xl font-bold tracking-tight text-ink-900 tabular-nums sm:text-3xl"
                 >
                   {totalTodayBills}
                 </p>
@@ -491,7 +491,7 @@ export function BusinessOverviewList({
                       <p
                         key={bucket.currency}
                         data-testid="overview-week-total"
-                        className="text-3xl font-bold tracking-tight text-ink-900 tabular-nums"
+                        className="break-words text-2xl font-bold tracking-tight text-ink-900 tabular-nums sm:text-3xl"
                       >
                         {fmt(
                           bucket.summary.week.revenue as number,
@@ -510,7 +510,7 @@ export function BusinessOverviewList({
                 </p>
                 <p
                   data-testid="portfolio-week-bills"
-                  className="mt-3 text-3xl font-bold tracking-tight text-ink-900 tabular-nums"
+                  className="mt-3 break-words text-2xl font-bold tracking-tight text-ink-900 tabular-nums sm:text-3xl"
                 >
                   {totalWeekBills}
                 </p>

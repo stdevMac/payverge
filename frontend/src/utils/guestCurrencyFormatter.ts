@@ -12,7 +12,9 @@ export { chargesWholeUnits };
 export const BIDI_FSI = "\u2068";
 export const BIDI_PDI = "\u2069";
 
-function isolateBidi(formatted: string): string {
+/** Also for "2 × Steak" in a list: on an Arabic page the number would otherwise
+ * move to the next dish. */
+export function isolateBidi(formatted: string): string {
   return `${BIDI_FSI}${formatted}${BIDI_PDI}`;
 }
 

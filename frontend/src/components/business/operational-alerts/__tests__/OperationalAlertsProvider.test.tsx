@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
+import { noteOwnAction } from "@/lib/ownActions";
 import {
   act,
   fireEvent,
@@ -20,7 +21,10 @@ import {
 import { OperationalAlertsProvider } from "../OperationalAlertsProvider";
 import { useOperationalAlerts } from "../useOperationalAlerts";
 import { getChatSoundPrefs } from "@/utils/chatSoundPrefs";
+import { saveLocalAlertSoundOverrides } from "@/utils/operationalAlertSound";
 import { queryKeys } from "@/api/queryKeys";
+import { Toaster } from "react-hot-toast";
+import { clearAll, hasUnsavedChanges, setDirty } from "@/hooks/unsavedChangesRegistry";
 
 declare global {
   var __lastAlertSSEOptions:
@@ -72,7 +76,12 @@ const mockSoundEngine = {
 
 jest.mock("@/utils/operationalAlertSound", () => ({
   createOperationalAlertSoundEngine: jest.fn(() => mockSoundEngine),
-  getLocalAlertSoundOverrides: jest.fn(() => ({ muted: false, volume: null })),
+  getLocalAlertSoundOverrides: jest.fn(() => ({
+    enabled: false,
+    muted: false,
+    volume: null,
+  })),
+  saveLocalAlertSoundOverrides: jest.fn(),
 }));
 
 jest.mock("@/utils/chatSoundPrefs", () => ({
@@ -94,6 +103,18 @@ jest.mock("@/hooks/useSoundLeadership", () => ({
     mockOnAcquire.current = onAcquire;
     return mockLeadershipRef;
   }),
+}));
+
+let mockStaff = { isStaff: false, permissions: [] as string[] };
+jest.mock("@/contexts/StaffPermissionsContext", () => ({
+  useStaffPermissionsContext: () => mockStaff,
+}));
+
+const mockPush = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mockPush }),
+  usePathname: () => "/business/42/dashboard",
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 const mockShowInfo = jest.fn();
@@ -194,6 +215,12 @@ const settings: OperationalAlertSettings = {
       sound_enabled: true,
       repeat_interval_seconds: 10,
     },
+    order_ready_to_serve: {
+      enabled: true,
+      repeating: true,
+      sound_enabled: true,
+      repeat_interval_seconds: 10,
+    },
     ai_takeover: {
       enabled: true,
       repeating: true,
@@ -229,7 +256,7 @@ const makeAlert = (
 });
 
 const Probe = () => {
-  const { counts, claimByResource, resolveAlert, settings } =
+  const { counts, claimByResource, resolveAlert, settings, enableSound } =
     useOperationalAlerts();
 
   return (
@@ -242,6 +269,7 @@ const Probe = () => {
         claim order
       </button>
       <button onClick={() => resolveAlert(1, "handled")}>resolve alert</button>
+      <button onClick={() => void enableSound()}>enable sound</button>
     </div>
   );
 };
@@ -264,6 +292,7 @@ const renderProvider = () => {
 describe("OperationalAlertsProvider", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockStaff = { isStaff: false, permissions: [] };
     globalThis.__lastAlertSSEOptions = undefined;
     mockLeadershipRef.current = true;
     mockOnAcquire.current = undefined;
@@ -556,6 +585,7 @@ describe("OperationalAlertsProvider", () => {
   });
 
   it("non-leader tab does not play one-shot sounds on alert.created", async () => {
+    mockStaff = { isStaff: true, permissions: ["bills:read"] };
     mockLeadershipRef.current = false;
     renderProvider();
 
@@ -707,6 +737,7 @@ describe("OperationalAlertsProvider", () => {
   });
 
   it("alert.created with normal priority shows an info toast", async () => {
+    mockStaff = { isStaff: true, permissions: ["bills:read"] };
     renderProvider();
 
     await waitFor(() => {
@@ -735,6 +766,222 @@ describe("OperationalAlertsProvider", () => {
       );
     });
     expect(mockShowWarning).not.toHaveBeenCalled();
+  });
+
+  describe("a payment is told once", () => {
+    const paid = async (clientKey?: string) => {
+      renderProvider();
+      await waitFor(() =>
+        expect(screen.getByTestId("settings-loaded")).toHaveTextContent("yes"),
+      );
+      act(() => {
+        globalThis.__lastAlertSSEOptions?.onEvent({
+          type: "alert.created",
+          data: makeAlert({
+            id: 3,
+            alert_type: "payment_received",
+            resource_type: "payment",
+            resource_id: 3,
+            metadata: { bill_id: 5, client_key: clientKey },
+          }) as unknown as Record<string, unknown>,
+        });
+      });
+    };
+
+    it("leaves it to the payment card for who sees that card", async () => {
+      await paid();
+      expect(mockShowInfo).not.toHaveBeenCalled();
+      expect(mockSoundEngine.playOnce).toHaveBeenCalled();
+    });
+
+    it("tells a waiter about a colleague's payment on the same bill", async () => {
+      mockStaff = { isStaff: true, permissions: ["bills:read"] };
+      noteOwnAction("payment", "mine");
+      await paid("theirs");
+      expect(mockShowInfo).toHaveBeenCalledTimes(1);
+    });
+
+    it("says nothing to who only cooks", async () => {
+      mockStaff = {
+        isStaff: true,
+        permissions: ["bills:read", "orders:read", "orders:kitchen"],
+      };
+      await paid();
+      expect(mockShowInfo).not.toHaveBeenCalled();
+    });
+
+    it("says nothing about the person's own payment", async () => {
+      mockStaff = { isStaff: true, permissions: ["bills:read"] };
+      noteOwnAction("payment", "mine");
+      await paid("mine");
+      expect(mockShowInfo).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("sound on this device", () => {
+    const quietVenue = () =>
+      mockFetchOperationalAlertSettings.mockResolvedValue({
+        ...settings,
+        sound_enabled: false,
+      });
+    const orderArrives = () =>
+      act(() => {
+        globalThis.__lastAlertSSEOptions?.onEvent({
+          type: "alert.created",
+          data: makeAlert({
+            id: 4,
+            alert_type: "bill_new",
+            resource_type: "bill",
+            resource_id: 4,
+          }) as unknown as Record<string, unknown>,
+        });
+      });
+
+    it("stays quiet when the venue keeps sound off", async () => {
+      quietVenue();
+      renderProvider();
+      await waitFor(() =>
+        expect(screen.getByTestId("settings-loaded")).toHaveTextContent("yes"),
+      );
+      orderArrives();
+      expect(mockSoundEngine.playOnce).not.toHaveBeenCalled();
+    });
+
+    it("rings after a person turned it on here, starting with a test beep", async () => {
+      quietVenue();
+      renderProvider();
+      await waitFor(() =>
+        expect(screen.getByTestId("settings-loaded")).toHaveTextContent("yes"),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "enable sound" }));
+      await waitFor(() =>
+        expect(mockSoundEngine.playOnce).toHaveBeenCalledTimes(1),
+      );
+      expect(saveLocalAlertSoundOverrides).toHaveBeenCalledWith(
+        expect.objectContaining({ enabled: true }),
+      );
+      orderArrives();
+      expect(mockSoundEngine.playOnce).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("new-order toast", () => {
+    const createOrder = (metadata: Record<string, unknown>) =>
+      act(() => {
+        globalThis.__lastAlertSSEOptions?.onEvent({
+          type: "alert.created",
+          data: makeAlert({
+            id: 90,
+            priority: "urgent",
+            metadata,
+          }) as unknown as Record<string, unknown>,
+        });
+      });
+
+    const ready = async () => {
+      renderProvider();
+      render(<Toaster />);
+      await waitFor(() =>
+        expect(screen.getByTestId("settings-loaded")).toHaveTextContent("yes"),
+      );
+    };
+
+    afterEach(() => clearAll());
+
+    it("names the table and Review opens the orders to approve", async () => {
+      await ready();
+      createOrder({ order_number: "A-1", bill_id: 5, table_name: "Table 1" });
+      expect(await screen.findByText("New order, Table 1")).toBeInTheDocument();
+      expect(screen.getByText("Order #A-1 needs review")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Review" }));
+      expect(mockPush).toHaveBeenCalledWith("/business/42/dashboard?tab=kitchen&kitchenStatus=pending");
+    });
+
+    it("leaves out what this person has just done here", async () => {
+      await ready();
+      noteOwnAction("bill", 5);
+      createOrder({ order_number: "A-1", bill_id: 5, table_name: "Table 1" });
+      createOrder({ order_number: "A-2", bill_id: 6, table_name: "Table 2" });
+      expect(await screen.findByText("New order, Table 2")).toBeInTheDocument();
+      expect(screen.queryByText("New order, Table 1")).toBeNull();
+    });
+
+    it("announces an approved order calmly, and not to who approved it", async () => {
+      await ready();
+      const approved = (orderId: number) =>
+        act(() => {
+          globalThis.__lastAlertSSEOptions?.onEvent({
+            type: "alert.created",
+            data: makeAlert({
+              id: 200 + orderId,
+              alert_type: "kitchen_order_ready",
+              resource_type: "order",
+              resource_id: orderId,
+              priority: "urgent",
+              metadata: { order_number: "A-9", table_name: "Table 1" },
+            }) as unknown as Record<string, unknown>,
+          });
+        });
+      noteOwnAction("approval", 31);
+      approved(31);
+      expect(mockShowInfo).not.toHaveBeenCalled();
+      approved(32);
+      expect(mockShowInfo).toHaveBeenCalledWith(
+        "Table 1: order approved",
+        "The kitchen can start cooking.",
+      );
+      expect(mockShowWarning).not.toHaveBeenCalled();
+    });
+
+    it("keeps the order number when there is no table", async () => {
+      await ready();
+      createOrder({ order_number: "A-2", bill_id: 6 });
+      expect(await screen.findByText("New order #A-2")).toBeInTheDocument();
+    });
+
+    describe("when an edit started after the toast appeared", () => {
+      const reviewWhileDirty = async () => {
+        await ready();
+        createOrder({ order_number: "A-4", bill_id: 8, table_name: "Table 3" });
+        const review = await screen.findByRole("button", { name: "Review" });
+        setDirty("menu-item", true);
+        fireEvent.click(review);
+        expect(mockPush).not.toHaveBeenCalled();
+        expect(await screen.findByText("Unsaved changes")).toBeInTheDocument();
+      };
+
+      it("asks, and leaves once the changes are given up", async () => {
+        await reviewWhileDirty();
+        fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+        await waitFor(() =>
+          expect(mockPush).toHaveBeenCalledWith(
+            "/business/42/dashboard?tab=kitchen&kitchenStatus=pending",
+          ),
+        );
+        expect(hasUnsavedChanges()).toBe(false);
+      });
+
+      it("asks, and stays when the person keeps editing", async () => {
+        await reviewWhileDirty();
+        fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+        await waitFor(() =>
+          expect(screen.queryByText("Unsaved changes")).toBeNull(),
+        );
+        expect(mockPush).not.toHaveBeenCalled();
+        expect(hasUnsavedChanges()).toBe(true);
+      });
+    });
+
+    it("does not lead away from an unsaved form", async () => {
+      await ready();
+      setDirty("menu-item", true);
+      createOrder({ order_number: "A-3", bill_id: 7, table_name: "Table 2" });
+      expect(mockShowWarning).toHaveBeenCalledWith(
+        "New order, Table 2",
+        "Order #A-3 needs review",
+      );
+      expect(mockPush).not.toHaveBeenCalled();
+    });
   });
 
   it("urgent alert passes emphasize to the one-shot sound", async () => {
@@ -791,6 +1038,26 @@ describe("OperationalAlertsProvider", () => {
     });
 
     expect(mockSoundEngine.unlock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps listening until a gesture is accepted: a touch counts on release", async () => {
+    renderProvider();
+    await waitFor(() => {
+      expect(screen.getByTestId("bills-count")).toHaveTextContent("1");
+    });
+    mockSoundEngine.unlock.mockClear();
+    const state = mockSoundEngine.getState.getMockImplementation();
+    mockSoundEngine.getState.mockImplementation(() => ({
+      unlocked: false,
+      blocked: true,
+      repeating: false,
+    }));
+    await act(async () => void fireEvent.pointerDown(window));
+    mockSoundEngine.getState.mockImplementation(state!);
+    await act(async () => void fireEvent.pointerUp(window));
+    expect(mockSoundEngine.unlock).toHaveBeenCalledTimes(2);
+    await act(async () => void fireEvent.pointerDown(window));
+    expect(mockSoundEngine.unlock).toHaveBeenCalledTimes(2);
   });
 
   it("chat.announcement plays sound when leader and announcementSound is on (default)", async () => {
@@ -983,6 +1250,43 @@ describe("OperationalAlertsProvider", () => {
     expect(invalidateSpy).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: ["alerts", "42", "recent"] }),
     );
+  });
+
+  it("loads the open amount again when a table asks for the bill and when its bill changes", async () => {
+    renderProvider();
+    await waitFor(() => {
+      expect(screen.getByTestId("bills-count")).toHaveTextContent("1");
+    });
+    const send = async (type: string, data: Record<string, unknown>) => {
+      const before = mockFetchOperationalAlerts.mock.calls.length;
+      await act(async () => {
+        globalThis.__lastAlertSSEOptions?.onEvent({ type, data });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      return mockFetchOperationalAlerts.mock.calls.length - before;
+    };
+    const call = (reason: string) =>
+      makeAlert({
+        id: 77,
+        alert_type: "service_call",
+        resource_type: "table",
+        last_event_at: new Date().toISOString(),
+        metadata: { reason },
+      });
+
+    // Nobody waits for a bill: a busy evening costs nothing.
+    expect(await send("bill.updated", { bill_id: 1 })).toBe(0);
+    expect(
+      await send("alert.created", { ...call("water") } as Record<string, unknown>),
+    ).toBe(0);
+
+    mockFetchOperationalAlerts.mockResolvedValue({ alerts: [call("check")] });
+    expect(
+      await send("alert.updated", { ...call("check") } as Record<string, unknown>),
+    ).toBe(1);
+    expect(await send("bill.updated", { bill_id: 1 })).toBe(1);
+    // A coffee accepted after the table asked for the bill.
+    expect(await send("order.updated", { id: 5, status: "approved" })).toBe(1);
   });
 
   it("409 claim conflict shows an 'already claimed' toast and refetches instead of throwing", async () => {

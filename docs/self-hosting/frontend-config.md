@@ -86,7 +86,7 @@ pipeline.
 | Variable | Why |
 |---|---|
 | `NEXT_PUBLIC_ALLOW_INSECURE_URLS` | No longer read. Plain `http` is accepted automatically for loopback and private-network hosts (see [LAN installs](#lan-installs-plain-http)). |
-| `NEXT_PUBLIC_USDC_ADDRESS` | No consumer. USDC addresses are fixed per chain in `src/lib/lifi/config.ts`. The plan listed it as runtime, but there is nothing to wire. |
+| `NEXT_PUBLIC_USDC_ADDRESS` | No longer read. USDC addresses are fixed per chain in `src/lib/lifi/config.ts`. |
 | `SITEMAP_SKIP_REMOTE` (build arg) | No consumer. The sitemap is rendered per request, so there is no build-time fetch to skip. |
 
 All three were removed from `frontend/Dockerfile`. CI and compose files that
@@ -278,10 +278,10 @@ The plan's motivation applies here: same-origin is effectively mandatory,
 because backend cookies are host-only with `SameSite=Lax`, and PaaS default
 domains sit on the Public Suffix List.
 
-## Middleware and CSP
+## Proxy (`src/proxy.ts`) and CSP
 
-`src/middleware.ts` runs on the **Node.js runtime** (`config.runtime =
-"nodejs"`), so it reads the runtime environment on every request. It mints a
+`src/proxy.ts` (a Next.js 16 proxy, called middleware before) always runs on the
+**Node.js runtime**, so it reads the runtime environment on every request. It mints a
 nonce and sets a `Content-Security-Policy` built by `src/lib/security/csp.ts`
 from:
 

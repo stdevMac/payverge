@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const baseURL = process.env.PLAYWRIGHT_BASE_URL || "http://localhost:3000";
+
 export default defineConfig({
   testDir: "./tests",
   testMatch: "**/*.spec.ts",
@@ -14,7 +16,9 @@ export default defineConfig({
       ]
     : [["list"]],
   use: {
-    baseURL: process.env.PLAYWRIGHT_BASE_URL || "http://localhost:3000",
+    baseURL,
+    // Caddy signs its own certificate for localhost.
+    ignoreHTTPSErrors: new URL(baseURL).origin === "https://localhost",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     launchOptions:
@@ -34,6 +38,13 @@ export default defineConfig({
         hasTouch: true,
         isMobile: true,
       },
+    },
+    {
+      // A real Android profile: "mobile-chrome" keeps a desktop user agent, and
+      // some tap code only runs when the browser says it is a phone.
+      name: "android-chrome",
+      testMatch: "**/guest-phone-tap.spec.ts",
+      use: { ...devices["Pixel 7"] },
     },
     {
       name: "iphone-webkit",

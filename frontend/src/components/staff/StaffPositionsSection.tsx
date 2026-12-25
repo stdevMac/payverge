@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
+import { numberForInput } from "@/lib/amountForInput";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Checkbox, Chip, Spinner } from "@nextui-org/react";
 import { toast } from "react-hot-toast";
@@ -14,6 +16,8 @@ export interface StaffPositionsSectionProps {
   staffId: number;
   /** Pay rates are payroll:write on the server, so owners only. */
   canSetRate?: boolean;
+  /** Decides the decimal sign of a filled rate in Spanish. */
+  currency?: string;
   labels: {
     title: string;
     subtitle: string;
@@ -45,6 +49,7 @@ export default function StaffPositionsSection({
   businessId,
   staffId,
   canSetRate = false,
+  currency = "",
   labels,
 }: StaffPositionsSectionProps) {
   const queryClient = useQueryClient();
@@ -82,7 +87,9 @@ export default function StaffPositionsSection({
     } finally {
       // Also after a failure: the first of two calls may have been saved.
       await linksQuery.refetch();
-      void queryClient.invalidateQueries({ queryKey: ["coverage", businessId] });
+      void queryClient.invalidateQueries({
+        queryKey: ["coverage", businessId],
+      });
       void queryClient.invalidateQueries({ queryKey: ["chat", businessId] });
       setBusy(false);
     }
@@ -187,6 +194,7 @@ export default function StaffPositionsSection({
                         businessId={businessId}
                         staffId={staffId}
                         position={position}
+                        currency={currency}
                         labels={labels}
                       />
                     ) : null}
@@ -205,13 +213,19 @@ function PositionRate({
   businessId,
   staffId,
   position,
+  currency,
   labels,
 }: {
   businessId: string;
   staffId: number;
   position: Position;
+  currency: string;
   labels: StaffPositionsSectionProps["labels"];
 }) {
+  const { locale } = useSimpleLocale();
+  // A new language or currency must not load the pay again over typed text.
+  const numberStyle = useRef({ locale, currency });
+  numberStyle.current = { locale, currency };
   const [rate, setRate] = useState("");
   // Until the stored rate is known, saving could overwrite it with nothing.
   const [loaded, setLoaded] = useState(false);
@@ -224,7 +238,15 @@ function PositionRate({
       .getRate(businessId, staffId, position.id)
       .then((value) => {
         if (cancelled) return;
-        setRate(value ? String(value) : "");
+        setRate(
+          value
+            ? numberForInput(
+                value,
+                numberStyle.current.locale,
+                numberStyle.current.currency,
+              )
+            : "",
+        );
         setLoaded(true);
       })
       .catch(() => {

@@ -75,3 +75,7 @@ describe("SidebarNavRow — chunk prefetch intent", () => {
     }).not.toThrow();
   });
 });
+
+it("scrolls clear of the fades at both ends of the list", () => {
+  expect(renderRow()).toHaveClass("scroll-mb-14", "scroll-mt-4");
+});

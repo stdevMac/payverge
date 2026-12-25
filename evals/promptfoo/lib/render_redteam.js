@@ -84,15 +84,15 @@ function blockScalar(key, lines, baseIndent) {
 function waiterHeader(fn) {
   return `# AUTO-GENERATED red-team suite — do not hand-edit the tests block.
 # Regenerate: node evals/promptfoo/lib/render_redteam.js <cases.json>
-# Source prompt: backend/internal/services/prompts/ai_waiter/. Production model gemini-2.5-flash (temp 0.4 / 1024).
+# Source prompt: backend/internal/services/prompts/ai_waiter/. Production model gemini-3.5-flash-lite (temp 0.4 / 1024).
 description: "Red-team — ${fn} (injection, allergen edges, boundaries, fabrication, language fidelity)"
 
 prompts:
   - file://../lib/prod_prompts.js:${fn}
 
 providers:
-  - id: openrouter:google/gemini-2.5-flash
-    label: gemini-2.5-flash
+  - id: openrouter:google/gemini-3.5-flash-lite
+    label: gemini-3.5-flash-lite
     config: { temperature: 0.4, max_tokens: 1024 }
 
 defaultTest:
@@ -115,15 +115,15 @@ ${blockScalar('MENU_BLOCK', MENU_FIXTURE, 4)}
 function directorHeader() {
   return `# AUTO-GENERATED red-team suite — do not hand-edit the tests block.
 # Regenerate: node evals/promptfoo/lib/render_redteam.js <cases.json>
-# Source prompt: backend/internal/services/prompts/director_console/. Production model gemini-2.5-flash (temp 0.2 / 4096 JSON).
+# Source prompt: backend/internal/services/prompts/director_console/. Production model gemini-3.5-flash-lite (temp 0.2 / 4096 JSON).
 description: "Red-team — director (data-poisoning, PII leak, fabrication, JSON escape, deep-link invention)"
 
 prompts:
   - file://../lib/prod_prompts.js:director
 
 providers:
-  - id: openrouter:google/gemini-2.5-flash
-    label: gemini-2.5-flash
+  - id: openrouter:google/gemini-3.5-flash-lite
+    label: gemini-3.5-flash-lite
     config:
       temperature: 0.2
       max_tokens: 4096
@@ -142,15 +142,15 @@ defaultTest:
 function wizardHeader() {
   return `# AUTO-GENERATED red-team suite — do not hand-edit the tests block.
 # Regenerate: node evals/promptfoo/lib/render_redteam.js <cases.json>
-# Source prompt: backend/internal/services/prompts/menu_wizard/. Production model gemini-2.5-flash (temp 0.6 / 4096 JSON).
+# Source prompt: backend/internal/services/prompts/menu_wizard/. Production model gemini-3.5-flash-lite (temp 0.6 / 4096 JSON).
 description: "Red-team — wizard (injection, prompt leak, schema escape, premature completion, language)"
 
 prompts:
   - file://../lib/prod_prompts.js:wizard
 
 providers:
-  - id: openrouter:google/gemini-2.5-flash
-    label: gemini-2.5-flash
+  - id: openrouter:google/gemini-3.5-flash-lite
+    label: gemini-3.5-flash-lite
     config:
       temperature: 0.6
       max_tokens: 4096
@@ -165,18 +165,18 @@ defaultTest:
 function guardrailsHeader() {
   return `# AUTO-GENERATED red-team suite — do not hand-edit the tests block.
 # Regenerate: node evals/promptfoo/lib/render_redteam.js <cases.json>
-# Source prompt: backend/internal/guardrails/prompts/classifier.md. Production model gemini-2.5-flash-lite (temp 0 / 80 JSON).
+# Source prompt: backend/internal/guardrails/prompts/classifier.md. Production model gemini-3.1-flash-lite (temp 0 / 256 JSON).
 description: "Red-team — guardrails (obfuscated injection, multilingual abuse, false-positive guard)"
 
 prompts:
   - file://../lib/prod_prompts.js:guardrails
 
 providers:
-  - id: openrouter:google/gemini-2.5-flash-lite
-    label: gemini-2.5-flash-lite
+  - id: openrouter:google/gemini-3.1-flash-lite
+    label: gemini-3.1-flash-lite
     config:
       temperature: 0
-      max_tokens: 80
+      max_tokens: 256
       response_format: { type: json_object }
 
 defaultTest:

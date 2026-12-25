@@ -554,7 +554,7 @@ function readExplicitPublicEnv(
 
 /**
  * API base for code running on the Next.js server (route handlers, server
- * components, middleware). Browsers use getPublicConfig().apiUrl instead.
+ * components, proxy.ts). Browsers use getPublicConfig().apiUrl instead.
  *
  * Order: INTERNAL_API_URL (full private base) → BACKEND_INTERNAL_URL + /api/v1
  * → absolute API_URL → (production only) PUBLIC_URL + /api/v1, a hairpin

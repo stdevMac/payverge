@@ -29,13 +29,14 @@ import { prepareGuestPage } from "./helpers/guest-page";
 import { ensureBusinessOpenForJourney } from "./helpers/delivery-test-setup";
 
 const ENABLED = process.env.PLAYWRIGHT_RUN_ASSISTANT_V2_E2E === "1";
-const APP_BASE_URL =
-  process.env.PLAYWRIGHT_BASE_URL || "http://localhost:3001";
+const APP_BASE_URL = process.env.PLAYWRIGHT_BASE_URL || "http://localhost:3001";
 // "Main Room 2" on demo-ai-lounge — the table verify_demo_seed.sql asserts.
 const WAITER_TABLE_CODE =
   process.env.PLAYWRIGHT_AI_TABLE_CODE || seededTableCode("ai-pro", 2);
 const RESTRICTED_STAFF_EMAIL =
   process.env.PLAYWRIGHT_AI_RESTRICTED_EMAIL || "host@ai-demo.payverge.example";
+// Holds the Wagyu Striploin, whose "Temperature" option is required.
+const CHOICE_BUNDLE_NAME = "VIP Tasting Bundle";
 const UNAVAILABLE_MENU_ITEM_ID = "ffffffff-ffff-4fff-8fff-ffffffffffff";
 
 type SeededGuestTable = {
@@ -315,16 +316,15 @@ test.describe("Assistant V2 seeded product journeys", () => {
     const seeded = (await catalogResponse.json()) as SeededGuestTable;
     const seededBundle = seeded.bundles?.find(
       (bundle): bundle is SeededBundle =>
+        bundle.name === CHOICE_BUNDLE_NAME &&
         Number.isSafeInteger(bundle.id) &&
         (bundle.id ?? 0) > 0 &&
-        typeof bundle.name === "string" &&
-        bundle.name.trim().length > 0 &&
         bundle.is_active === true,
     );
     expect(seeded.business?.id).toBeGreaterThan(0);
     expect(
       seededBundle,
-      "expected an active bundle in the seeded AI menu",
+      `expected the active bundle "${CHOICE_BUNDLE_NAME}" in the seeded AI menu`,
     ).toBeTruthy();
     const businessID = seeded.business!.id!;
     const bundle = seededBundle!;
@@ -430,7 +430,7 @@ test.describe("Assistant V2 seeded product journeys", () => {
     await expect(page).toHaveURL(new RegExp(`/t/${canonicalTableCode}/menu$`), {
       timeout: 20_000,
     });
-    // The menu page moves the pending item into the cart once it has hydrated;
+    // The menu page takes the pending item over once it has hydrated;
     // wait for that hand-over before looking for its button.
     await page.waitForFunction(
       (tableCode) =>
@@ -440,6 +440,14 @@ test.describe("Assistant V2 seeded product journeys", () => {
       canonicalTableCode,
       { timeout: 60_000 },
     );
+    // The bundle holds a dish with a required choice, which nobody can make for
+    // the guest: the menu asks for it, and the bundle is in the cart after that.
+    const sheet = page.getByRole("dialog", { name: bundle.name });
+    await expect(sheet).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("guest-cart-bar")).toHaveCount(0);
+    await sheet.getByRole("button", { name: /Temperature/ }).click();
+    await sheet.getByTestId("add-bundle-choices").click();
+    await expect(sheet).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: /View cart with 1 items/i }),
     ).toBeVisible({ timeout: 20_000 });

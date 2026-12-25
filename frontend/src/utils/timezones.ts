@@ -5,7 +5,7 @@ export interface TimezoneOption {
   offset: string; // UTC offset for reference
 }
 
-export const TIMEZONE_OPTIONS: TimezoneOption[] = [
+const COMMON_TIMEZONES: TimezoneOption[] = [
   // Middle East & Gulf
   { value: "Asia/Dubai", label: "Dubai / Abu Dhabi (GST)", offset: "UTC+4" },
   { value: "Asia/Riyadh", label: "Riyadh / Saudi Arabia (AST)", offset: "UTC+3" },
@@ -76,10 +76,118 @@ export const TIMEZONE_OPTIONS: TimezoneOption[] = [
   { value: "UTC", label: "UTC (Coordinated Universal Time)", offset: "UTC+0" },
 ];
 
-// Older venues may have saved the former name of the Buenos Aires zone.
-const LEGACY_ZONE_NAMES: Record<string, string> = {
-  "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
+/**
+ * Spanish city and country names that differ from the zone's own name, so that
+ * "tokio" finds Tokyo. The search ignores accents and capitals.
+ */
+export const ZONE_SEARCH_WORDS: Record<string, string> = {
+  "Asia/Riyadh": "Riad Arabia Saudita",
+  "Asia/Bahrain": "Baréin",
+  "Asia/Qatar": "Catar",
+  "Asia/Muscat": "Mascate Omán",
+  "Europe/London": "Londres Inglaterra Reino Unido",
+  "Europe/Paris": "París Francia",
+  "Europe/Madrid": "España Barcelona",
+  "Europe/Amsterdam": "Ámsterdam Países Bajos Holanda",
+  "Europe/Berlin": "Berlín Alemania",
+  "Europe/Rome": "Roma Italia",
+  "Europe/Brussels": "Bruselas Bélgica",
+  "Europe/Vienna": "Viena Austria",
+  "Europe/Zurich": "Zúrich Suiza",
+  "Europe/Copenhagen": "Copenhague Dinamarca",
+  "Europe/Oslo": "Noruega",
+  "Europe/Stockholm": "Estocolmo Suecia",
+  "Europe/Warsaw": "Varsovia Polonia",
+  "Europe/Dublin": "Dublín Irlanda",
+  "Europe/Lisbon": "Lisboa Portugal",
+  "Europe/Athens": "Atenas Grecia",
+  "Europe/Istanbul": "Estambul Turquía",
+  "Europe/Moscow": "Moscú Rusia",
+  "Europe/Prague": "Praga Chequia",
+  "Europe/Bucharest": "Bucarest Rumania",
+  "Europe/Kiev": "Kiev Ucrania",
+  "Europe/Kyiv": "Kiev Ucrania",
+  "Europe/Helsinki": "Finlandia",
+  "America/New_York": "Nueva York Miami",
+  "America/Los_Angeles": "Los Ángeles California",
+  "America/Mexico_City": "Ciudad de México",
+  "America/Sao_Paulo": "Brasil",
+  "America/Santiago": "Chile",
+  "America/Bogota": "Colombia",
+  "America/Lima": "Perú",
+  "America/Montevideo": "Uruguay",
+  "America/Asuncion": "Paraguay",
+  "America/La_Paz": "Bolivia",
+  "America/Guayaquil": "Ecuador",
+  "America/Panama": "Ciudad de Panamá",
+  "America/Santo_Domingo": "República Dominicana",
+  "America/Havana": "La Habana Cuba",
+  "Asia/Singapore": "Singapur",
+  "Asia/Tokyo": "Tokio Japón",
+  "Asia/Seoul": "Seúl Corea",
+  "Asia/Shanghai": "Shanghái Pekín China",
+  "Asia/Bangkok": "Tailandia",
+  "Asia/Kolkata": "Bombay Nueva Delhi India",
+  "Asia/Manila": "Filipinas",
+  "Asia/Jerusalem": "Jerusalén Israel",
+  "Australia/Sydney": "Sídney",
+  "Pacific/Auckland": "Nueva Zelanda",
+  "Africa/Cairo": "El Cairo Egipto",
+  "Africa/Johannesburg": "Johannesburgo Sudáfrica",
+  "Africa/Nairobi": "Kenia",
 };
+
+// Former zone names, still reported by browsers and saved on older venues.
+const RENAMED_ZONES: Record<string, string> = {
+  "Africa/Asmera": "Africa/Asmara",
+  "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
+  "America/Catamarca": "America/Argentina/Catamarca",
+  "America/Coral_Harbour": "America/Atikokan",
+  "America/Cordoba": "America/Argentina/Cordoba",
+  "America/Godthab": "America/Nuuk",
+  "America/Indianapolis": "America/Indiana/Indianapolis",
+  "America/Jujuy": "America/Argentina/Jujuy",
+  "America/Louisville": "America/Kentucky/Louisville",
+  "America/Mendoza": "America/Argentina/Mendoza",
+  "Asia/Calcutta": "Asia/Kolkata",
+  "Asia/Katmandu": "Asia/Kathmandu",
+  "Asia/Rangoon": "Asia/Yangon",
+  "Asia/Saigon": "Asia/Ho_Chi_Minh",
+  "Atlantic/Faeroe": "Atlantic/Faroe",
+  "Europe/Kiev": "Europe/Kyiv",
+  "Pacific/Enderbury": "Pacific/Kanton",
+  "Pacific/Ponape": "Pacific/Pohnpei",
+  "Pacific/Truk": "Pacific/Chuuk",
+};
+
+/** The current IANA name of a zone. */
+export function currentZoneName(zone: string): string {
+  return RENAMED_ZONES[zone] ?? zone;
+}
+
+function runtimeZones(): string[] {
+  try {
+    return Intl.supportedValuesOf("timeZone");
+  } catch {
+    return [];
+  }
+}
+
+/** The common zones first, then every other zone this browser knows. */
+export const TIMEZONE_OPTIONS: TimezoneOption[] = (() => {
+  const seen = new Set(COMMON_TIMEZONES.map((tz) => tz.value));
+  const others: TimezoneOption[] = [];
+  for (const id of runtimeZones()) {
+    const value = currentZoneName(id);
+    if (!value.includes("/") || value.startsWith("Etc/") || seen.has(value)) {
+      continue;
+    }
+    seen.add(value);
+    others.push({ value, label: value, offset: "" });
+  }
+  others.sort((a, b) => a.value.localeCompare(b.value));
+  return [...COMMON_TIMEZONES, ...others];
+})();
 
 /**
  * Options for a venue timezone picker. The saved zone is always one of them, so
@@ -91,10 +199,10 @@ export function timezoneOptionsFor(saved?: string | null): TimezoneOption[] {
   if (!zone || TIMEZONE_OPTIONS.some((tz) => tz.value === zone)) {
     return TIMEZONE_OPTIONS;
   }
-  const currentName = LEGACY_ZONE_NAMES[zone];
-  if (currentName) {
+  const current = currentZoneName(zone);
+  if (current !== zone && TIMEZONE_OPTIONS.some((tz) => tz.value === current)) {
     return TIMEZONE_OPTIONS.map((tz) =>
-      tz.value === currentName ? { ...tz, value: zone } : tz,
+      tz.value === current ? { ...tz, value: zone } : tz,
     );
   }
   return [...TIMEZONE_OPTIONS, { value: zone, label: zone, offset: "" }];
@@ -104,4 +212,21 @@ export function timezoneOptionsFor(saved?: string | null): TimezoneOption[] {
 export function getTimezoneLabel(timezone: string): string {
   const option = TIMEZONE_OPTIONS.find(tz => tz.value === timezone);
   return option ? option.label : timezone;
+}
+
+/** The label a person can read: the common name, else the zone's city. */
+export function readableTimezone(timezone: string): string {
+  const label = getTimezoneLabel(currentZoneName(timezone));
+  return label.includes("/") && !label.includes(" ")
+    ? timezoneCity(timezone)
+    : label;
+}
+
+/** The city of a zone for running text: no region, no zone abbreviation. */
+export function timezoneCity(timezone: string): string {
+  const label = getTimezoneLabel(currentZoneName(timezone));
+  return label
+    .replace(/\s*\(.*\)$/, "")
+    .replace(/^[\w-]+\/(?:.*\/)?/, "")
+    .replace(/_/g, " ");
 }

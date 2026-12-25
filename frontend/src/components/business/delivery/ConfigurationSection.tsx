@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
+import { numberForInput } from "@/lib/amountForInput";
 import {
   Card,
   CardHeader,
@@ -12,7 +14,7 @@ import {
 import { Settings, AlertTriangle } from "lucide-react";
 import type { DeliveryOrder, DeliverySettingsDto } from "@/api/delivery";
 import { asDollars } from "@/types/money";
-import { DecimalInput } from "@/components/ui/DecimalInput";
+import { DecimalInput, applyDecimalBlur } from "@/components/ui/DecimalInput";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { deriveCurrencyPrefix } from "./currencyPrefix";
 
@@ -54,6 +56,11 @@ interface ConfigurationSectionProps {
   onMoneyInvalidChange?: (invalid: boolean) => void;
 }
 
+type MoneyKey =
+  | "flat_delivery_fee"
+  | "free_delivery_minimum"
+  | "minimum_order_amount";
+
 function parseIntInput(raw: string): number {
   const n = parseInt(raw, 10);
   return isNaN(n) ? 0 : n;
@@ -71,24 +78,65 @@ export function ConfigurationSection({
   const onlinePaymentAvailable = settings.online_payment_available;
 
   // A3b: string state for money so "12," / "12.5" survive mid-keystroke.
+  const { locale } = useSimpleLocale();
+  const fieldText = useCallback(
+    (amount?: number) => numberForInput(amount ?? 0, locale, currency),
+    [locale, currency],
+  );
   const [baseFeeText, setBaseFeeText] = useState(() =>
-    String(settings.flat_delivery_fee ?? 0),
+    fieldText(settings.flat_delivery_fee),
   );
   const [freeAboveText, setFreeAboveText] = useState(() =>
-    String(settings.free_delivery_minimum ?? 0),
+    fieldText(settings.free_delivery_minimum),
   );
   const [minimumOrderText, setMinimumOrderText] = useState(() =>
-    String(settings.minimum_order_amount ?? 0),
+    fieldText(settings.minimum_order_amount),
   );
+  // The amount being typed: what it was before, and what was reported last. It
+  // is reported while typing so that Save is there at once; the text itself is
+  // only formatted when the field is left.
+  const typing = useRef<
+    { key: MoneyKey; before: number; reported: number } | undefined
+  >(undefined);
+  const typeMoney = (
+    key: MoneyKey,
+    text: string,
+    setText: (text: string) => void,
+  ) => {
+    setText(text);
+    const before =
+      typing.current?.key === key ? typing.current.before : settings[key];
+    // Emptied or unreadable: the amount from before, as when the field is left.
+    const reported =
+      applyDecimalBlur(text, { min: 0, step: 0.01, maxFractionDigits: 2, currency })
+        .value ?? before;
+    typing.current = { key, before, reported };
+    if (reported !== settings[key]) onChange(key, asDollars(reported));
+  };
+  const leaveMoney = (
+    key: MoneyKey,
+    amount: number | null,
+    setText: (text: string) => void,
+  ) => {
+    typing.current = undefined;
+    if (amount === null) return;
+    setText(fieldText(amount));
+    onChange(key, asDollars(amount));
+  };
+  const isTyping = (key: MoneyKey, amount: number) =>
+    typing.current?.key === key && typing.current.reported === amount;
   useEffect(() => {
-    setBaseFeeText(String(settings.flat_delivery_fee ?? 0));
-  }, [settings.flat_delivery_fee]);
+    if (isTyping("flat_delivery_fee", settings.flat_delivery_fee)) return;
+    setBaseFeeText(fieldText(settings.flat_delivery_fee));
+  }, [settings.flat_delivery_fee, fieldText]);
   useEffect(() => {
-    setFreeAboveText(String(settings.free_delivery_minimum ?? 0));
-  }, [settings.free_delivery_minimum]);
+    if (isTyping("free_delivery_minimum", settings.free_delivery_minimum)) return;
+    setFreeAboveText(fieldText(settings.free_delivery_minimum));
+  }, [settings.free_delivery_minimum, fieldText]);
   useEffect(() => {
-    setMinimumOrderText(String(settings.minimum_order_amount ?? 0));
-  }, [settings.minimum_order_amount]);
+    if (isTyping("minimum_order_amount", settings.minimum_order_amount)) return;
+    setMinimumOrderText(fieldText(settings.minimum_order_amount));
+  }, [settings.minimum_order_amount, fieldText]);
 
   const moneyInvalid = (text: string) =>
     text.trim() !== "" && tryParseLocaleDecimal(text, { currency }) === null;
@@ -186,11 +234,12 @@ export function ConfigurationSection({
             maxFractionDigits={2}
             currency={currency}
             value={baseFeeText}
-            onValueChange={setBaseFeeText}
-            onParsedChange={(n) => {
-              if (n === null) return;
-              onChange("flat_delivery_fee", asDollars(n));
-            }}
+            onValueChange={(text) =>
+              typeMoney("flat_delivery_fee", text, setBaseFeeText)
+            }
+            onParsedChange={(n) =>
+              leaveMoney("flat_delivery_fee", n, setBaseFeeText)
+            }
             isInvalid={moneyInvalid(baseFeeText)}
             errorMessage={
               moneyInvalid(baseFeeText) ? moneyError : undefined
@@ -210,11 +259,12 @@ export function ConfigurationSection({
             maxFractionDigits={2}
             currency={currency}
             value={freeAboveText}
-            onValueChange={setFreeAboveText}
-            onParsedChange={(n) => {
-              if (n === null) return;
-              onChange("free_delivery_minimum", asDollars(n));
-            }}
+            onValueChange={(text) =>
+              typeMoney("free_delivery_minimum", text, setFreeAboveText)
+            }
+            onParsedChange={(n) =>
+              leaveMoney("free_delivery_minimum", n, setFreeAboveText)
+            }
             isInvalid={moneyInvalid(freeAboveText)}
             errorMessage={
               moneyInvalid(freeAboveText) ? moneyError : undefined
@@ -233,11 +283,12 @@ export function ConfigurationSection({
             maxFractionDigits={2}
             currency={currency}
             value={minimumOrderText}
-            onValueChange={setMinimumOrderText}
-            onParsedChange={(n) => {
-              if (n === null) return;
-              onChange("minimum_order_amount", asDollars(n));
-            }}
+            onValueChange={(text) =>
+              typeMoney("minimum_order_amount", text, setMinimumOrderText)
+            }
+            onParsedChange={(n) =>
+              leaveMoney("minimum_order_amount", n, setMinimumOrderText)
+            }
             isInvalid={moneyInvalid(minimumOrderText)}
             errorMessage={
               moneyInvalid(minimumOrderText) ? moneyError : undefined

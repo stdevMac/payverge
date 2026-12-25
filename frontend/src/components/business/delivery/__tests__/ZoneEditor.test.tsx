@@ -80,6 +80,38 @@ describe("ZoneEditor", () => {
     );
   });
 
+  it.each([
+    ["zone-delivery-fee", "delivery_fee", "zone-minimum-order"],
+    ["zone-minimum-order", "minimum_order_amount", "zone-delivery-fee"],
+  ] as const)("reports %s while typing, and formats it only on leaving", (id, key, otherId) => {
+    let current = -1;
+    const Form = () => {
+      const [zone, setZone] = React.useState({ ...baseZone, [key]: asDollars(40) });
+      current = zone[key];
+      return <ZoneEditor zone={zone} onChange={(z) => setZone({ ...zone, ...z })} tString={t} />;
+    };
+    render(<Form />);
+    const field = screen.getByTestId(id);
+    const other = screen.getByTestId(otherId);
+    const type = (value: string, amount: number) => {
+      fireEvent.change(field, { target: { value } });
+      expect(field).toHaveValue(value);
+      expect(current).toBe(amount);
+    };
+    // An unreadable amount in the other field is not wiped by typing here.
+    fireEvent.change(other, { target: { value: "1x" } });
+    // Emptied: the amount from before, never the half-deleted "4".
+    type("4", 4);
+    type("", 40);
+    type("12.", 12);
+    type("12.05", 12.05);
+    type("12.50", 12.5);
+    fireEvent.blur(field);
+    expect(field).toHaveValue("12.5");
+    expect(current).toBe(12.5);
+    expect(other).toHaveValue("1x");
+  });
+
   it("keeps commas while typing and only commits the array on blur", () => {
     const onChange = jest.fn();
     render(<ZoneEditor zone={baseZone} onChange={onChange} tString={t} />);

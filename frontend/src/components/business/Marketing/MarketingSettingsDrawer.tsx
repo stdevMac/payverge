@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import {
   Button,
   Drawer,
@@ -262,6 +263,7 @@ export function MarketingSettingsDrawer({
   brandPreview,
 }: MarketingSettingsDrawerProps) {
   useFocusReturn(isOpen);
+  useBackToClose(isOpen, onClose);
   // The settings query is mounted by the dashboard, not by this drawer, so a
   // failed load latched for the lifetime of the page: closing and reopening
   // never re-drove the fetch and the operator was stuck on the error card with

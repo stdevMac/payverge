@@ -218,3 +218,34 @@ describe("QuickAdjustDrawer precision and oversold stock", () => {
     expect(mockCreateAdjustment.mock.calls[0][1].quantity_change).toBe(4);
   });
 });
+
+it("asks before Back drops a typed count, and keeps it when the currency loads", async () => {
+  const onClose = jest.fn();
+  const drawer = (currency: string) => (
+    <QuickAdjustDrawer
+      isOpen
+      item={item}
+      businessId={42}
+      onClose={onClose}
+      onSaved={jest.fn()}
+      currency={currency}
+      t={t}
+    />
+  );
+  const { rerender } = render(drawer(""));
+  fireEvent.click(screen.getByText("quickAdjust.verbs.count"));
+  fireEvent.change(screen.getByTestId("quick-adjust-counted"), {
+    target: { value: "19" },
+  });
+  rerender(drawer("ARS"));
+  expect(screen.getByTestId("quick-adjust-counted")).toHaveValue("19");
+
+  fireEvent.popState(window);
+  expect(await screen.findByText("Discard your changes?")).toBeInTheDocument();
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it("writes the stock like the list does", () => {
+  setup({ ...item, current_quantity: -8.65432 });
+  expect(screen.getByText(/-8\.65 kg/)).toBeInTheDocument();
+});

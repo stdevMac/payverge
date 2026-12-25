@@ -1,5 +1,7 @@
 "use client";
 
+import { storedText } from "@/lib/storedText";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import React, { useEffect, useState } from "react";
 import {
   Button,
@@ -30,7 +32,7 @@ import {
 import { formatCurrency } from "@/api/currency";
 import { formatBusinessTime } from "@/utils/businessTime";
 import { DriverAssignment } from "./DriverAssignment";
-import { getOperatorNextStatus } from "./OrderRow";
+import { canFailDelivery, getOperatorNextStatus } from "./OrderRow";
 import { ClaimControls, type ClaimableOrder } from "./ClaimControls";
 
 export interface OrderDetailDrawerProps {
@@ -46,6 +48,10 @@ export interface OrderDetailDrawerProps {
     replaceDriverId?: number,
   ) => Promise<void>;
   onCancel: (order: DeliveryOrder) => void;
+  /** Marks an order that left the kitchen as failed. */
+  onFail?: (order: DeliveryOrder) => void;
+  /** False when the server would refuse this person's cancellation. */
+  canCancel?: (order: DeliveryOrder) => boolean;
   tString: (key: string, vars?: Record<string, string>) => string;
   currency?: string;
   locale?: string;
@@ -58,9 +64,10 @@ export interface OrderDetailDrawerProps {
   onRelease?: (order: ClaimableOrder) => void | Promise<void>;
   /**
    * The parent's live copy of this order. It is refreshed on claim, release and
-   * realtime events, so the holder shown here cannot go stale.
+   * realtime events, so the holder, status and amounts here cannot go stale.
    */
-  liveClaim?: ClaimableOrder;
+  liveClaim?: ClaimableOrder &
+    Partial<Pick<DeliveryOrder, "status" | "amount_due" | "paid_amount">>;
   /** Current operator staff id (null for owner principal). */
   myStaffId?: number | null;
   /** When true, show take-over for claims held by someone else. */
@@ -80,6 +87,16 @@ function formatAddress(order: DeliveryOrder): string {
     .join(", ");
 }
 
+/** Who made a change. A stored id ("staff:13") is not for people. */
+function changedBy(entry: {
+  changed_by?: string;
+  changed_by_name?: string;
+}): string {
+  if (entry.changed_by_name) return entry.changed_by_name;
+  const raw = entry.changed_by ?? "";
+  return /^\w+:/.test(raw) ? "" : raw;
+}
+
 /**
  * Operator order detail drawer. Uses NextUI Drawer (focus trap, Esc/backdrop
  * dismiss) and disables animation under prefers-reduced-motion — same contract
@@ -94,6 +111,8 @@ export default function OrderDetailDrawer({
   onAdvance,
   onAssignDriver,
   onCancel,
+  onFail,
+  canCancel = () => true,
   tString,
   currency = "USD",
   locale = "en",
@@ -118,6 +137,11 @@ export default function OrderDetailDrawer({
   const [changingDriver, setChangingDriver] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // Back leaves the edit fields first, then the order.
+  useBackToClose(isOpen, () => {
+    if (editing) setEditing(false);
+    else onClose();
+  });
 
   useEffect(() => {
     setEditing(false);
@@ -146,6 +170,25 @@ export default function OrderDetailDrawer({
       cancelled = true;
     };
   }, [isOpen, orderId, businessId]);
+
+  // Only when the parent's copy changes: the order loaded here may be newer
+  // than a board that has not refreshed yet.
+  const liveId = liveClaim?.id;
+  const liveStatus = liveClaim?.status;
+  const liveDue = liveClaim?.amount_due;
+  const livePaid = liveClaim?.paid_amount;
+  useEffect(() => {
+    setDetail((current) =>
+      current && current.id === liveId
+        ? {
+            ...current,
+            status: liveStatus ?? current.status,
+            amount_due: liveDue ?? current.amount_due,
+            paid_amount: livePaid ?? current.paid_amount,
+          }
+        : current,
+    );
+  }, [liveId, liveStatus, liveDue, livePaid]);
 
   const nextStatus = detail ? getOperatorNextStatus(detail.status) : null;
   const isTerminal = ["delivered", "cancelled", "failed"].includes(
@@ -197,11 +240,11 @@ export default function OrderDetailDrawer({
       isOpen={isOpen}
       onClose={onClose}
       placement="right"
+      hideCloseButton
       size="lg"
       disableAnimation={prefersReducedMotion}
       classNames={{
         base: "bg-warm-50",
-        closeButton: "text-ink-500 hover:bg-warm-100",
       }}
     >
       <DrawerContent
@@ -341,6 +384,31 @@ export default function OrderDetailDrawer({
                       {formatCurrency(Number(detail.driver_tip ?? 0), currency)}
                     </p>
                   </div>
+                  {typeof detail.total === "number" && (
+                    <div
+                      className="col-span-2 rounded-xl border border-warm-200 bg-white p-3"
+                      data-testid="delivery-order-detail-total"
+                    >
+                      <p className="text-ink-500">
+                        {tString("dispatch.detail.orderTotal")}
+                      </p>
+                      <p className="mt-1 font-medium text-ink-900">
+                        {formatCurrency(detail.total, currency)}
+                      </p>
+                      {detail.payment_mode_stored === "cash_on_delivery" &&
+                        !isTerminal &&
+                        (detail.amount_due ?? 0) > 0 && (
+                          <p className="mt-1 text-sm font-medium text-amber-800">
+                            {tString("dispatch.detail.toCollect", {
+                              amount: formatCurrency(
+                                detail.amount_due ?? 0,
+                                currency,
+                              ),
+                            })}
+                          </p>
+                        )}
+                    </div>
+                  )}
                   <div className="col-span-2 rounded-xl border border-warm-200 bg-white p-3">
                     <p className="text-ink-500">
                       {tString("dispatch.detail.payment")}
@@ -455,13 +523,17 @@ export default function OrderDetailDrawer({
                                 minute: "2-digit",
                               },
                             )}
-                            {entry.changed_by
-                              ? ` · ${entry.changed_by}`
+                            {changedBy(entry)
+                              ? ` · ${changedBy(entry)}`
                               : ""}
                           </p>
-                          {entry.notes && (
-                            <p className="mt-0.5 text-ink-600">{entry.notes}</p>
-                          )}
+                          {/* "Status changed from ..." only repeats the line above. */}
+                          {entry.notes &&
+                          !entry.notes.startsWith("Status changed from ") ? (
+                            <p className="mt-0.5 text-ink-600">
+                              {storedText(entry.notes, locale)}
+                            </p>
+                          ) : null}
                         </li>
                       ))}
                     </ol>
@@ -595,14 +667,33 @@ export default function OrderDetailDrawer({
                         })}
                       </Button>
                     )}
-                    <Button
-                      color="danger"
-                      variant="flat"
-                      data-testid="delivery-order-detail-cancel"
-                      onPress={() => onCancel(detail)}
-                    >
-                      {tString("dispatch.actions.cancel")}
-                    </Button>
+                    {!canCancel(detail) && (
+                      <p className="self-center text-sm text-ink-500">
+                        {tString("dispatch.cancel.askManager")}
+                      </p>
+                    )}
+                    {canCancel(detail) &&
+                      onFail &&
+                      canFailDelivery(detail.status) && (
+                        <Button
+                          color="danger"
+                          variant="flat"
+                          data-testid="delivery-order-detail-fail"
+                          onPress={() => onFail(detail)}
+                        >
+                          {tString("dispatch.actions.markFailed")}
+                        </Button>
+                      )}
+                    {canCancel(detail) && (
+                      <Button
+                        color="danger"
+                        variant="flat"
+                        data-testid="delivery-order-detail-cancel"
+                        onPress={() => onCancel(detail)}
+                      >
+                        {tString("dispatch.actions.cancel")}
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>

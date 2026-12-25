@@ -1,7 +1,7 @@
-{{ define "subject" }}One step left to take your first order{{ end }}
+{{ define "subject" }}{{ if .several_steps }}{{ .missing_count }} quick steps left to take your first order{{ else }}One step left to take your first order{{ end }}{{ end }}
 {{ define "content" }}
 <h1 style="margin:0 0 14px 0; font-size:20px; line-height:1.3; color:#1c1917;">
-    One step left to take your first order
+    {{ if .several_steps }}{{ .missing_count }} quick steps left to take your first order{{ else }}One step left to take your first order{{ end }}
 </h1>
 
 <p style="margin:0 0 16px 0;">
@@ -14,13 +14,18 @@
     or add your first items in a couple of minutes.{{ else }}Your menu is still empty. Add your first items in a
     couple of minutes.{{ end }}
 </p>
+{{ if .tables_later }}
+<p style="margin:0 0 18px 0;">
+    After that, set up your tables so guests can scan a QR code and order.
+</p>
+{{ end }}
 {{ else if eq .missing_step "tables" }}
 <p style="margin:0 0 18px 0;">
-    Your menu is ready — now add your tables so guests can scan a QR and order.
+    Your menu is ready. Now add your tables so guests can scan a QR code and order.
 </p>
 {{ else }}
 <p style="margin:0 0 18px 0;">
-    Finish your business profile (name, address, currency) to go live.
+    Add your restaurant's name and currency so guests see the right prices.
 </p>
 {{ end }}
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { getSafeApiErrorMessage } from "@/utils/apiError";
+import { numberForInput } from "@/lib/amountForInput";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Switch } from "@nextui-org/react";
 import { useToast } from "@/contexts/ToastContext";
@@ -141,6 +142,9 @@ export default function LoyaltyTab({
   const [invalidLoadedTierSignature, setInvalidLoadedTierSignature] = useState<
     string | null
   >(null);
+  // Switching the language must not load the program again over typed edits.
+  const latestLocale = useRef(locale);
+  latestLocale.current = locale;
   const [currency, setCurrency] = useState<string>("USD");
   const [preview, setPreview] = useState<{
     distribution: Record<string, number>;
@@ -171,9 +175,9 @@ export default function LoyaltyTab({
             : 100;
         setEnabled(data.program.enabled);
         setEarnRate(earn);
-        setEarnRateText(String(earn));
+        setEarnRateText(numberForInput(earn, latestLocale.current));
         setRedeemRate(redeem);
-        setRedeemRateText(String(redeem));
+        setRedeemRateText(numberForInput(redeem, latestLocale.current));
         setTiers(loadedTiers);
         const loadedInvalid =
           data.valid === false || Boolean(data.validation_error);
@@ -314,9 +318,9 @@ export default function LoyaltyTab({
       return;
     }
     setEarnRate(parsedEarn);
-    setEarnRateText(String(parsedEarn));
+    setEarnRateText(numberForInput(parsedEarn, locale));
     setRedeemRate(parsedRedeem);
-    setRedeemRateText(String(parsedRedeem));
+    setRedeemRateText(numberForInput(parsedRedeem, locale));
     const generation = saveGeneration.current;
     setSaving(true);
     try {

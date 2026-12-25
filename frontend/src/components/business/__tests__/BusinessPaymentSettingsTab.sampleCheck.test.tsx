@@ -36,6 +36,38 @@ describe("BusinessPaymentSettingsTab — sample check preview (#266)", () => {
     expect(screen.getByText("$115.00")).toBeInTheDocument();
     expect(screen.getByText("$100.00")).toBeInTheDocument();
   });
+
+  it.each([
+    ["EUR", "€115.00"],
+    ["JPY", "¥115"],
+  ])("shows the sample check in %s", (currencyCode, total) => {
+    render(
+      <BusinessPaymentSettingsTab
+        profile={profile}
+        currencyCode={currencyCode}
+        handleInputChange={jest.fn()}
+      />,
+    );
+    const preview = screen.getByTestId("sample-check-preview");
+    expect(preview).toHaveTextContent(total);
+    expect(preview).not.toHaveTextContent("$");
+  });
+
+  it.each([true, false])(
+    "says the bill does not change when the inclusive switches are %s",
+    (on) => {
+      render(
+        <BusinessPaymentSettingsTab
+          profile={{ ...profile, tax_inclusive: on, service_inclusive: on }}
+          handleInputChange={jest.fn()}
+        />,
+      );
+      expect(screen.getByText("businessSettings.payment.taxInclusiveNote")).toBeVisible();
+      expect(
+        screen.getByText("businessSettings.payment.serviceFeeInclusiveNote"),
+      ).toBeVisible();
+    },
+  );
 });
 
 describe("BusinessPaymentSettingsTab rate fields", () => {

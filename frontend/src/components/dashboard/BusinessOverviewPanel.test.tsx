@@ -98,6 +98,13 @@ describe("BusinessOverviewPanel", () => {
     expect(await screen.findByText(/10\.0%/)).toBeInTheDocument();
   });
 
+  it("shows the tips of the same 7 days as the comparison, not of today", async () => {
+    (analyticsApi.getTimeseries as jest.Mock).mockResolvedValue(fifteenDaySeries());
+    render(<BusinessOverviewPanel business={biz(1)} summary={summary} isOpen t={t} />, { wrapper });
+    expect(await screen.findByText("$77.00")).toBeInTheDocument();
+    expect(screen.queryByText("$50.00")).not.toBeInTheDocument();
+  });
+
   it("shows paid bills today instead of currently open bills", async () => {
     (analyticsApi.getTimeseries as jest.Mock).mockResolvedValue(fifteenDaySeries());
     render(<BusinessOverviewPanel business={biz(42)} summary={summary} isOpen={true} t={t} />, {

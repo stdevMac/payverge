@@ -142,7 +142,8 @@ describe("BusinessSettings saves", () => {
   });
 
   it("keeps the other sub-tab's edits unsaved after a save", async () => {
-    render(<BusinessSettings businessId={1} />);
+    const onSaved = jest.fn();
+    render(<BusinessSettings businessId={1} onSaved={onSaved} />);
     fireEvent.change(await screen.findByDisplayValue("Demo"), {
       target: { value: "Renamed" },
     });
@@ -155,6 +156,8 @@ describe("BusinessSettings saves", () => {
     expect(updateBusiness.mock.calls[0][1]).toMatchObject({ tax_rate: 21 });
     expect(updateBusiness.mock.calls[0][1]).not.toHaveProperty("name");
     await waitFor(() => expect(saveButton()).toBeDisabled());
+    // The dashboard around it loads the venue again.
+    expect(onSaved).toHaveBeenCalledTimes(1);
 
     goTo("profile");
     expect(screen.getByDisplayValue("Renamed")).toBeInTheDocument();
@@ -198,12 +201,7 @@ describe("BusinessSettings saves", () => {
     fireEvent.click(await screen.findByText("tax 21"));
     fireEvent.click(saveButton());
     await waitFor(() => expect(updateBusiness).toHaveBeenCalledTimes(1));
-    expect(updateBusiness.mock.calls[0][1]).toEqual({
-      tax_rate: 21,
-      service_fee_rate: 0,
-      tax_inclusive: false,
-      service_inclusive: false,
-    });
+    expect(updateBusiness.mock.calls[0][1]).toEqual({ tax_rate: 21 });
     // The form then shows the wallets the server has.
     await waitFor(() =>
       expect(screen.getByLabelText("settlement_address")).toHaveValue(
@@ -217,10 +215,16 @@ describe("BusinessSettings saves", () => {
     });
     fireEvent.click(saveButton());
     await waitFor(() => expect(updateBusiness).toHaveBeenCalledTimes(2));
-    expect(updateBusiness.mock.calls[1][1]).toEqual({
-      name: "Renamed",
-      business_type: "other",
-    });
+    expect(updateBusiness.mock.calls[1][1]).toEqual({ name: "Renamed" });
+  });
+
+  it("does not present a missing business type as Other", async () => {
+    getBusiness.mockResolvedValue({ name: "Demo" });
+    render(<BusinessSettings businessId={1} />);
+    await screen.findByDisplayValue("Demo");
+    expect(
+      screen.getByRole("button", { name: /Business type/i }),
+    ).not.toHaveTextContent("Other");
   });
 
   it("offers Save for an invalid wallet and explains the refusal", async () => {

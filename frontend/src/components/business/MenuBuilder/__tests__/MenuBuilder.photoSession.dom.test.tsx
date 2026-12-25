@@ -38,7 +38,8 @@ jest.mock("../hooks/useMenuData", () => ({
     setError: mockSetError,
     defaultCurrency: "USD",
     loadMenu: jest.fn(),
-    tString: (k: string) => k,
+    tString: (k: string, params?: Record<string, unknown>) =>
+      params ? `${k} ${JSON.stringify(params)}` : k,
     supportedLanguages: [],
     businessLanguages: [],
     selectedLanguages: [],
@@ -111,7 +112,14 @@ jest.mock("../../modals/EditItemModal", () => ({
     return null;
   },
 }));
-jest.mock("../../modals/ConfirmationModal", () => ({ __esModule: true, default: () => null }));
+const mockConfirmProps = jest.fn();
+jest.mock("../../modals/ConfirmationModal", () => ({
+  __esModule: true,
+  default: (props: unknown) => {
+    mockConfirmProps(props);
+    return null;
+  },
+}));
 
 import MenuBuilder from "../index";
 
@@ -199,4 +207,17 @@ describe("uploaded photos", () => {
     expect(editModal().itemImages).toEqual(["a.jpg"]);
     expect(editModal().isUploading).toBe(false);
   });
+});
+
+it("names what is about to be deleted, with the number of dishes", async () => {
+  render(<MenuBuilder businessId={1} />);
+  await waitFor(() => expect(mockMenuListProps).toHaveBeenCalled());
+  const list = () => mockMenuListProps.mock.calls.at(-1)![0];
+  const question = () => JSON.stringify(mockConfirmProps.mock.calls.at(-1)![0]);
+  act(() => list().handleDeleteItem(0, 1));
+  await waitFor(() => expect(question()).toContain("Dish B"));
+  act(() => list().handleDeleteCategory(0));
+  await waitFor(() => expect(question()).toContain("confirmDelete_other"));
+  expect(question()).toContain("Mains");
+  expect(question()).toContain("2");
 });

@@ -14,6 +14,10 @@ choices you make while installing. The step-by-step reference stays in
   `docker compose version`.
 - `curl` and `openssl` (the installer uses both).
 
+Staff and guests need a current browser: Chrome, Edge or Firefox 111 or newer,
+or Safari 16.4 or newer (iOS and iPadOS 16.4). Older ones may work in part,
+but are not supported.
+
 ### DNS
 
 Create an `A` record for the host name you will use (for example
@@ -58,10 +62,14 @@ less install.sh
 bash install.sh
 ```
 
-It asks for the domain, the admin email and whether to load demo restaurants,
-then verifies the release files against `SHA256SUMS`, writes `.env` with new
-random secrets, starts the stack and waits until the backend is ready. It
-prints the admin password **once**; save it.
+It asks for the domain and the admin email, then verifies the release files
+against `SHA256SUMS`, writes `.env` with new random secrets, starts the stack
+and waits until the backend is ready. It
+prints the admin password **once**; save it, and save the `.env` file from the
+install directory in your password manager too.
+
+`bash install.sh --check`, in the install directory, tells you at any time
+whether everything works, and what to do if not. It changes nothing.
 
 To see what it would do first (run for these docs from a clone, with Docker
 stopped; it printed every copy, the `.env` keys it would write with secrets
@@ -80,8 +88,8 @@ Every option is a flag or an environment variable. The flags are explained in
 |---|---|---|
 | `--domain NAME` | `PAYVERGE_DOMAIN` | asked |
 | `--admin-email EMAIL` | `PAYVERGE_ADMIN_EMAIL` | asked |
-| `--acme-email EMAIL` | `PAYVERGE_ACME_EMAIL` | none |
-| `--demo` / `--no-demo` | `PAYVERGE_DEMO` | asked |
+| `--check` | – | checks an installed server and exits |
+| `--demo` | `PAYVERGE_DEMO` | off; `/admin/demo` can load them later |
 | `--dir DIR` | `PAYVERGE_DIR` | `/opt/payverge` as root, else `~/payverge`; in place when run from a clone |
 | `--version V` | `PAYVERGE_INSTALL_VERSION` | latest release, then pinned in `.env` |
 | `--http-port [ADDR:]N` | `PAYVERGE_HTTP_PORT` | `80` (`127.0.0.1:80` for a `localhost` trial) |
@@ -146,11 +154,15 @@ and sign-in links from the Team page yourself.
    A new restaurant's public page is live as soon as you create it, so `/`
    serves it to guests within about 90 seconds, even before the menu is
    ready. To take it offline while you set up, turn the page off in the
-   **Storefront** tab of its dashboard; its table QR codes stop working
-   until you turn it back on. With several
+   **Storefront** tab of its dashboard. Its table QR codes keep working,
+   but online delivery stops until you turn it back on. With several
    published venues `/` lists them; set `PRIMARY_VENUE` to pin one
    ([configuration.md](configuration.md)). Platform admin tools stay at
    `/admin`.
+   The setup card on the restaurant's Overview always names the next step:
+   menu, tables, QR codes, then a test order and its first payment. No AI,
+   card provider or printer is needed: paste your menu as a list
+   ([ai.md](ai.md#adding-a-menu-without-ai)) and take the payment in cash.
 3. Invite the people who will run restaurants. Sign-ups need an invite code
    by default (`REGISTRATION_MODE=invite`).
 4. Set up email ([email.md](email.md)) so invites, receipts and password

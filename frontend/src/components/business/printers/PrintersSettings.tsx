@@ -3,9 +3,20 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Button, Chip, useDisclosure } from "@nextui-org/react";
-import { Pencil, Plus, Power, PowerOff, Printer as PrinterIcon } from "lucide-react";
+import {
+  Pencil,
+  Plus,
+  Power,
+  PowerOff,
+  Printer as PrinterIcon,
+} from "lucide-react";
 
-import { deletePrinter, fetchPrinters, testPrint, updatePrinter } from "@/api/print";
+import {
+  deletePrinter,
+  fetchPrinters,
+  testPrint,
+  updatePrinter,
+} from "@/api/print";
 import type { Printer } from "@/api/print";
 import {
   useSimpleLocale,
@@ -16,6 +27,7 @@ import { getApiErrorCode, getApiErrorMessage } from "@/utils/apiError";
 import { resolveNumericBusinessId } from "@/utils/resolveBusinessId";
 import DashboardTabShell from "@/components/business/shared/DashboardTabShell";
 import ConfirmationModal from "@/components/business/modals/ConfirmationModal";
+import { btnPrimaryNextUI } from "@/components/ui/buttonStyles";
 import { EmptyState } from "@/components/ui/EmptyState";
 
 import AddPrinterWizard from "./AddPrinterWizard";
@@ -38,7 +50,8 @@ export default function PrintersSettings({
   slug,
   permissions = null,
 }: Props) {
-  const canWrite = permissions === null || permissions.includes("printers:write");
+  const canWrite =
+    permissions === null || permissions.includes("printers:write");
   const { locale } = useSimpleLocale();
 
   // The route param under /business/[businessId] can be a slug. Resolve it to a
@@ -81,8 +94,11 @@ export default function PrintersSettings({
   );
 
   const { print } = useIframePrint();
-  const { printerId: stationPrinterId, selectPrinter, stopStation } =
-    useBrowserPrintStation(resolvedId);
+  const {
+    printerId: stationPrinterId,
+    selectPrinter,
+    stopStation,
+  } = useBrowserPrintStation(resolvedId);
 
   const [printers, setPrinters] = useState<Printer[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -99,7 +115,9 @@ export default function PrintersSettings({
 
   // Soft-disable (backend deletePrinter sets enabled=false). Confirm first —
   // reversible, but it stops new jobs immediately.
-  const [printerToDisable, setPrinterToDisable] = useState<Printer | null>(null);
+  const [printerToDisable, setPrinterToDisable] = useState<Printer | null>(
+    null,
+  );
   const {
     isOpen: isDisableOpen,
     onOpen: onDisableOpen,
@@ -109,17 +127,20 @@ export default function PrintersSettings({
   const shellHeader = {
     title: t("navTitle"),
     subtitle: t("subtitle"),
-    actions: canWrite ? (
-      <Button
-        color="primary"
-        data-testid="printers-add-button"
-        startContent={<Plus className="h-4 w-4" aria-hidden="true" />}
-        onPress={() => setWizardOpen(true)}
-        isDisabled={resolvedId === null}
-      >
-        {t("addPrinter")}
-      </Button>
-    ) : undefined,
+    // The empty state carries its own button.
+    actions:
+      canWrite && printers?.length !== 0 ? (
+        <Button
+          radius="full"
+          className={`min-h-11 ${btnPrimaryNextUI}`}
+          data-testid="printers-add-button"
+          startContent={<Plus className="h-4 w-4" aria-hidden="true" />}
+          onPress={() => setWizardOpen(true)}
+          isDisabled={resolvedId === null}
+        >
+          {t("addPrinter")}
+        </Button>
+      ) : undefined,
   };
 
   const load = useCallback(async () => {
@@ -272,39 +293,6 @@ export default function PrintersSettings({
       </DashboardTabShell>
     );
   }
-  if (printers.length === 0) {
-    return (
-      <DashboardTabShell header={shellHeader}>
-        <EmptyState
-          icon={PrinterIcon}
-          title={t("empty")}
-          subtitle={t("subtitle")}
-          panel
-          action={
-            canWrite ? (
-              <Button
-                color="primary"
-                startContent={<Plus className="h-4 w-4" aria-hidden="true" />}
-                onPress={() => setWizardOpen(true)}
-              >
-                {t("addAPrinter")}
-              </Button>
-            ) : undefined
-          }
-        />
-        <AddPrinterWizard
-          businessId={resolvedId ?? 0}
-          open={wizardOpen}
-          onClose={() => setWizardOpen(false)}
-          onCreated={() => {
-            setWizardOpen(false);
-            void load();
-          }}
-        />
-      </DashboardTabShell>
-    );
-  }
-
   return (
     <DashboardTabShell header={shellHeader}>
       {actionError && (
@@ -315,143 +303,186 @@ export default function PrintersSettings({
           {t("actionError", { error: actionError })}
         </div>
       )}
-      <div className="rounded-lg border border-brand-200 bg-brand-50 px-4 py-3">
-        <p className="text-sm font-semibold text-ink-900">
-          {t("stationTitle")}
-        </p>
-        <p className="mt-1 text-sm text-ink-600">{t("stationHint")}</p>
-      </div>
-      <div className="overflow-hidden rounded-lg border border-warm-200 bg-white">
-        {printers.map((p, index) => (
-          <div
-            key={p.id}
-            className={`flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between ${
-              index > 0 ? "border-t border-warm-200" : ""
-            }`}
-          >
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="truncate font-semibold text-ink-900">{p.name}</div>
-                {!p.enabled && (
-                  <Chip size="sm" variant="flat" color="warning">
-                    {t("disabledBadge")}
-                  </Chip>
-                )}
-                {p.transport === "browser" &&
-                  p.enabled &&
-                  stationPrinterId === p.id && (
-                    <Chip
-                      size="sm"
-                      variant="flat"
-                      color="success"
-                      data-testid={`printer-active-${p.id}`}
-                    >
-                      {t("activeOnThisBrowser")}
-                    </Chip>
-                  )}
-              </div>
-              <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-500">
-                <Chip size="sm" variant="flat">
-                  {t(`roleLabels.${p.role}`)}
-                </Chip>
-                <Chip size="sm" variant="flat">
-                  {t(`transportLabels.${p.transport}`)}
-                </Chip>
-                <span>{p.paper_width_mm}mm</span>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2 sm:justify-end">
-              {p.transport === "browser" && p.enabled && (
-                stationPrinterId === p.id ? (
-                  <Button
-                    size="sm"
-                    variant="bordered"
-                    color="danger"
-                    onPress={stopStation}
-                  >
-                    {t("stopStation")}
-                  </Button>
-                ) : (
-                  <Button
-                    size="sm"
-                    variant="bordered"
-                    onPress={() => selectPrinter(p.id)}
-                  >
-                    {t("useOnThisBrowser")}
-                  </Button>
-                )
-              )}
-              {canWrite && (
-                <>
-                  <Button
-                    size="sm"
-                    variant="flat"
-                    onPress={() => void handleTestPrint(p)}
-                    isLoading={testingId === p.id}
-                    isDisabled={
-                      !p.enabled || (testingId !== null && testingId !== p.id)
-                    }
-                  >
-                    {t("testPrint")}
-                  </Button>
-                  <Button
-                    isIconOnly
-                    aria-label={`${t("edit.action")} ${p.name}`}
-                    size="sm"
-                    variant="light"
-                    onPress={() => setPrinterToEdit(p)}
-                  >
-                    <Pencil className="h-4 w-4" aria-hidden="true" />
-                  </Button>
-                  {p.enabled ? (
-                    <Button
-                      size="sm"
-                      variant="bordered"
-                      color="danger"
-                      aria-label={`${t("disable")} ${p.name}`}
-                      startContent={
-                        <PowerOff className="h-3.5 w-3.5" aria-hidden="true" />
-                      }
-                      onPress={() => handleDisableRequest(p)}
-                    >
-                      {t("disable")}
-                    </Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="bordered"
-                      aria-label={`${t("enable")} ${p.name}`}
-                      startContent={
-                        <Power className="h-3.5 w-3.5" aria-hidden="true" />
-                      }
-                      onPress={() => void handleEnable(p)}
-                      isLoading={enablingId === p.id}
-                      isDisabled={enablingId !== null && enablingId !== p.id}
-                    >
-                      {t("enable")}
-                    </Button>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-      {resolvedId !== null && (
-        <RecentPrintJobs
-          businessId={resolvedId}
-          printers={printers}
-          permissions={permissions}
+      {printers.length === 0 ? (
+        <EmptyState
+          icon={PrinterIcon}
+          title={t("empty")}
+          subtitle={t("emptyBody")}
+          panel
+          action={
+            canWrite ? (
+              <Button
+                radius="full"
+                className={`min-h-11 ${btnPrimaryNextUI}`}
+                startContent={<Plus className="h-4 w-4" aria-hidden="true" />}
+                onPress={() => setWizardOpen(true)}
+              >
+                {t("addAPrinter")}
+              </Button>
+            ) : undefined
+          }
         />
+      ) : (
+        <>
+          {stationPrinterId === null ? (
+            <div className="rounded-2xl border border-warm-200 bg-warm-50/70 px-4 py-3">
+              <p className="text-sm font-semibold text-ink-900">
+                {t("stationTitle")}
+              </p>
+              <p className="mt-1 text-sm text-ink-600">{t("stationHint")}</p>
+            </div>
+          ) : null}
+          <div className="overflow-hidden rounded-lg border border-warm-200 bg-white">
+            {printers.map((p, index) => (
+              <div
+                key={p.id}
+                className={`flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between ${
+                  index > 0 ? "border-t border-warm-200" : ""
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="truncate font-semibold text-ink-900">
+                      {p.name}
+                    </div>
+                    {!p.enabled && (
+                      <Chip size="sm" variant="flat" color="warning">
+                        {t("disabledBadge")}
+                      </Chip>
+                    )}
+                    {p.transport === "browser" &&
+                      p.enabled &&
+                      stationPrinterId === p.id && (
+                        <Chip
+                          size="sm"
+                          variant="flat"
+                          color="success"
+                          data-testid={`printer-active-${p.id}`}
+                        >
+                          {t("activeOnThisBrowser")}
+                        </Chip>
+                      )}
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-500">
+                    <Chip size="sm" variant="flat">
+                      {t(`roleLabels.${p.role}`)}
+                    </Chip>
+                    {p.transport === "browser" ? null : (
+                      <Chip size="sm" variant="flat">
+                        {t(`transportLabels.${p.transport}`)}
+                      </Chip>
+                    )}
+                    <span>{p.paper_width_mm}mm</span>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2 sm:justify-end">
+                  {p.transport === "browser" &&
+                    p.enabled &&
+                    (stationPrinterId === p.id ? (
+                      <Button
+                        size="sm"
+                        className="min-h-11"
+                        variant="bordered"
+                        color="danger"
+                        onPress={stopStation}
+                      >
+                        {t("stopStation")}
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        className="min-h-11"
+                        variant="bordered"
+                        onPress={() => selectPrinter(p.id)}
+                      >
+                        {t("useOnThisBrowser")}
+                      </Button>
+                    ))}
+                  {canWrite && (
+                    <>
+                      <Button
+                        size="sm"
+                        className="min-h-11"
+                        variant="flat"
+                        onPress={() => void handleTestPrint(p)}
+                        isLoading={testingId === p.id}
+                        isDisabled={
+                          !p.enabled ||
+                          (testingId !== null && testingId !== p.id)
+                        }
+                      >
+                        {t("testPrint")}
+                      </Button>
+                      <Button
+                        isIconOnly
+                        aria-label={`${t("edit.action")} ${p.name}`}
+                        size="sm"
+                        className="min-h-11 min-w-11"
+                        variant="light"
+                        onPress={() => setPrinterToEdit(p)}
+                      >
+                        <Pencil className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                      {p.enabled ? (
+                        <Button
+                          size="sm"
+                          className="min-h-11"
+                          variant="bordered"
+                          color="danger"
+                          aria-label={`${t("disable")} ${p.name}`}
+                          startContent={
+                            <PowerOff
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                          }
+                          onPress={() => handleDisableRequest(p)}
+                        >
+                          {t("disable")}
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          className="min-h-11"
+                          variant="bordered"
+                          aria-label={`${t("enable")} ${p.name}`}
+                          startContent={
+                            <Power className="h-3.5 w-3.5" aria-hidden="true" />
+                          }
+                          onPress={() => void handleEnable(p)}
+                          isLoading={enablingId === p.id}
+                          isDisabled={
+                            enablingId !== null && enablingId !== p.id
+                          }
+                        >
+                          {t("enable")}
+                        </Button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+          {resolvedId !== null && (
+            <RecentPrintJobs
+              businessId={resolvedId}
+              printers={printers}
+              permissions={permissions}
+            />
+          )}
+        </>
       )}
+      {/* Stays mounted while the first printer is added: its last step follows. */}
       <AddPrinterWizard
         businessId={resolvedId ?? 0}
         open={wizardOpen}
         onClose={() => setWizardOpen(false)}
-        onCreated={() => {
-          setWizardOpen(false);
-          void load();
-        }}
+        onCreated={(printer) =>
+          setPrinters((prev) => [...(prev ?? []), printer])
+        }
+        stationPrinterId={stationPrinterId}
+        onUseThisDevice={selectPrinter}
       />
       <EditPrinterModal
         businessId={resolvedId ?? 0}

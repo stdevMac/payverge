@@ -181,6 +181,46 @@ func TestGetGuestFiscalReceiptPrefersTheInvoiceOverItsCreditNote(t *testing.T) {
 	require.Equal(t, "nota_de_credito_b", receipt.ReceiptType)
 }
 
+// The paid screen asks again while the answer is "none". A venue without
+// invoicing says "disabled", so its guests' phones stop asking.
+func TestGetGuestFiscalReceiptSaysWhenTheVenueHasNoInvoicing(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := setupGuestFiscalReceiptTestDB(t)
+	require.NoError(t, db.AutoMigrate(&database.BusinessFiscalSettings{}))
+	bill := seedGuestFiscalBill(t, "tok-no-invoicing")
+	status := func() any {
+		c, w := guestFiscalReceiptRequest(t, "tok-no-invoicing")
+		GetGuestFiscalReceipt(c)
+		require.Equal(t, http.StatusOK, w.Code)
+		var body map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+		return body["status"]
+	}
+	assert.Equal(t, "disabled", status(), "invoicing is off on this server")
+	enableGuestFiscalRuntimeControl(t)
+	assert.Equal(t, "disabled", status(), "this venue has no invoicing settings")
+	require.NoError(t, db.Create(&database.BusinessFiscalSettings{
+		BusinessID: bill.BusinessID, Mode: database.FiscalModeAutomaticNonBlocking, Country: "AR", Provider: "arca",
+	}).Error)
+	var reads []string
+	require.NoError(t, db.Callback().Query().After("gorm:query").Register("fiscal_reads", func(tx *gorm.DB) {
+		if tx.Statement.Table == "business_fiscal_settings" {
+			reads = append(reads, tx.Statement.SQL.String())
+		}
+	}))
+	assert.Equal(t, "none", status(), "the receipt may still come")
+	require.NoError(t, db.Callback().Query().Remove("fiscal_reads"))
+	require.Len(t, reads, 1)
+	assert.Contains(t, reads[0], "SELECT `mode` FROM", "a guest route must not load the emitter's credentials")
+	require.NoError(t, db.Model(&database.BusinessFiscalSettings{}).Where("business_id = ?", bill.BusinessID).
+		Update("mode", database.FiscalModeOff).Error)
+	assert.Equal(t, "disabled", status(), "the venue switched invoicing off")
+
+	c, w := guestFiscalReceiptRequest(t, "tok-no-invoicing")
+	GetGuestFiscalReceiptPDF(c)
+	assert.Equal(t, http.StatusNotFound, w.Code)
+}
+
 func TestGetGuestFiscalReceiptPendingAndNone(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	setupGuestFiscalReceiptTestDB(t)

@@ -139,11 +139,11 @@ but the value is passed as-is to whichever endpoint is configured.
 
 | Variable | Default | Used by |
 |---|---|---|
-| `OPENROUTER_MODEL_CHAT` | `google/gemini-2.5-flash` | AI waiter (web and WhatsApp) |
-| `OPENROUTER_MODEL_MENU` | `google/gemini-2.5-flash` | Menu extraction, setup wizard |
+| `OPENROUTER_MODEL_CHAT` | `google/gemini-3.5-flash-lite` | AI waiter (web and WhatsApp) |
+| `OPENROUTER_MODEL_MENU` | `google/gemini-3.5-flash-lite` | Menu extraction, setup wizard |
 | `OPENROUTER_MODEL_IMAGE` | `google/gemini-2.5-flash-image` | Dish and marketing images |
-| `OPENROUTER_MODEL_DIRECTOR` | `google/gemini-2.5-flash` | Director, ops assistant |
-| `OPENROUTER_MODEL_GUARDRAIL` | `google/gemini-2.5-flash-lite` | Input classifier |
+| `OPENROUTER_MODEL_DIRECTOR` | `google/gemini-3.5-flash-lite` | Director, ops assistant |
+| `OPENROUTER_MODEL_GUARDRAIL` | `google/gemini-3.1-flash-lite` | Input classifier |
 
 Each has a comma-separated `OPENROUTER_<ROLE>_FALLBACKS` list, which only
 OpenRouter uses.

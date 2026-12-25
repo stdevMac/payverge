@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -480,6 +481,65 @@ func TestBuildRequestMaxTokensSerialization(t *testing.T) {
 			}
 			if tc.wantKey && val.(float64) != tc.wantVal {
 				t.Fatalf("max_tokens=%v, want %v", val, tc.wantVal)
+			}
+		})
+	}
+}
+
+// Gemini 3 and later answer 400 to the second request of a tool loop when the
+// thought signatures in reasoning_details are missing or changed.
+func TestGenerateReturnsReasoningDetailsUnchangedInToolLoop(t *testing.T) {
+	const details = `[{"type":"reasoning.encrypted","data":"c2ln/+==","id":"call_1","format":"google-gemini-v1","index":0}]`
+	for name, compat := range map[string]bool{"openrouter": false, "openai-compatible": true} {
+		t.Run(name, func(t *testing.T) {
+			var second map[string]json.RawMessage
+			calls := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if calls == 1 {
+					fmt.Fprintf(w, `{"choices":[{"message":{"content":"","reasoning_details":%s,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"sales","arguments":"{}"}}]}}]}`, details)
+					return
+				}
+				var body struct {
+					Messages []map[string]json.RawMessage `json:"messages"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				for i, m := range body.Messages {
+					if i != 1 && m["reasoning_details"] != nil {
+						t.Errorf("message %d must not carry reasoning_details", i)
+					}
+				}
+				second = body.Messages[1]
+				fmt.Fprint(w, `{"choices":[{"message":{"content":"done","reasoning_details":null}}]}`)
+			}))
+			defer srv.Close()
+			p, err := New(Config{APIKey: "k", BaseURL: srv.URL, OpenAICompatible: compat})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := llm.GenerateRequest{Feature: "test", Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Text: "sales?"}}}
+			resp, err := p.Generate(context.Background(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Messages = append(req.Messages,
+				llm.Message{Role: llm.RoleAssistant, ToolCalls: resp.ToolCalls, ReasoningDetails: resp.ReasoningDetails},
+				llm.Message{Role: llm.RoleTool, ToolCallID: "call_1", ToolName: "sales", Text: "{}"})
+			resp, err = p.Generate(context.Background(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.ReasoningDetails != nil {
+				t.Errorf("null reasoning_details must stay empty, got %s", resp.ReasoningDetails)
+			}
+			got := string(second["reasoning_details"])
+			if compat && got != "" {
+				t.Errorf("a plain OpenAI endpoint may refuse the extra field, got %s", got)
+			}
+			if !compat && got != details {
+				t.Errorf("reasoning_details = %s, want %s", got, details)
 			}
 		})
 	}

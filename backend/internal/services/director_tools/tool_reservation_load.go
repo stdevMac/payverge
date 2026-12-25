@@ -8,7 +8,11 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/llm"
+	"github.com/stdevmac/payverge/backend/internal/reporting"
 )
+
+// reservationLoadNow is replaced in tests.
+var reservationLoadNow = time.Now
 
 // ReservationLoadTool returns reservation volume bucketed by day across
 // a lookback/lookahead window. Each row carries date, reservation count,
@@ -76,13 +80,16 @@ func (t *ReservationLoadTool) Run(_ context.Context, args map[string]any, env To
 		return ToolResult{}, err
 	}
 
-	now := time.Now()
-	// Normalize the window to whole-day boundaries so callers seeding
-	// reservations "today" or "+N days" land predictably and the
-	// lookahead bound is inclusive of the last day requested.
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	since := today.AddDate(0, 0, -lookback)
-	until := today.AddDate(0, 0, lookahead+1)
+	// Whole days on the venue's calendar, including the last day requested. The
+	// server clock is UTC, where a late dinner can already be the next day.
+	loc := env.Location
+	if loc == nil {
+		loc = time.UTC
+	}
+	now := reservationLoadNow().In(loc)
+	today := reporting.DayStart(now, loc)
+	since := reporting.AddDays(today, -lookback).UTC()
+	until := reporting.AddDays(today, lookahead+1).UTC()
 
 	var rows []database.TableReservation
 	if err := env.DB.GetGorm().
@@ -97,7 +104,7 @@ func (t *ReservationLoadTool) Run(_ context.Context, args map[string]any, env To
 	}
 	buckets := make(map[string]*day, lookback+lookahead+1)
 	for _, r := range rows {
-		key := r.ReservationTime.Format("2006-01-02")
+		key := r.ReservationTime.In(loc).Format("2006-01-02")
 		b, ok := buckets[key]
 		if !ok {
 			b = &day{}

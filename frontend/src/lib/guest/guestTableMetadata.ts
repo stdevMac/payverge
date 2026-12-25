@@ -62,6 +62,8 @@ export async function guestTablePageMetadata(opts: {
   return {
     title,
     description,
+    // A guest who installs this page must not get the operator app.
+    manifest: null,
     robots: { index: false, follow: false },
     alternates: {
       canonical: url,

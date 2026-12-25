@@ -4,7 +4,7 @@
  * backend refused every change. The controls now follow the permission map.
  */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 let mockIsStaff = true;
 let mockPermissions: string[] = [];
@@ -34,7 +34,8 @@ const mockSetError = jest.fn();
 // useMenuData returns a populated `error` (as if a mutation just failed).
 jest.mock("../hooks/useMenuData", () => ({
   useMenuData: () => ({
-    menu: [],
+    // The other tabs only show once there is a menu.
+    menu: [{ name: "Mains", description: "", items: [{ id: "d1", name: "Feijoada" }] }],
     setMenu: jest.fn(),
     menuVersion: 1,
     setMenuVersion: jest.fn(),
@@ -43,7 +44,8 @@ jest.mock("../hooks/useMenuData", () => ({
     setError: mockSetError,
     defaultCurrency: "USD",
     loadMenu: jest.fn(),
-    tString: (k: string) => k,
+    tString: (k: string, params?: { names?: string }) =>
+      params?.names ? `${k} ${params.names}` : k,
     supportedLanguages: [],
     businessLanguages: [],
     selectedLanguages: [],
@@ -110,7 +112,16 @@ jest.mock("../../modals/AddCategoryModal", () => ({ __esModule: true, default: (
 jest.mock("../../modals/EditCategoryModal", () => ({ __esModule: true, default: () => null }));
 jest.mock("../../modals/AddItemModal", () => ({ __esModule: true, default: () => null }));
 jest.mock("../../modals/EditItemModal", () => ({ __esModule: true, default: () => null }));
-jest.mock("../../modals/ConfirmationModal", () => ({ __esModule: true, default: () => null }));
+jest.mock("../../modals/ConfirmationModal", () => ({
+  __esModule: true,
+  default: (props: { isOpen: boolean; description: string }) =>
+    props.isOpen ? <p>{props.description}</p> : null,
+}));
+const mockGetBundles = jest.fn();
+jest.mock("@/api/business", () => ({
+  ...jest.requireActual("@/api/business"),
+  businessApi: { getBundles: (...a: unknown[]) => mockGetBundles(...a) },
+}));
 
 import MenuBuilder from "../index";
 
@@ -159,6 +170,53 @@ it("leaves the owner's editor complete", async () => {
   await waitFor(() => expect(mockMenuListProps).toHaveBeenCalled());
   expect(flags()).toEqual([true, true, true]);
   expect(screen.getByText("add.label")).toBeInTheDocument();
+});
+
+const bundle = (name: string, dish: string, is_active = true) => ({
+  name,
+  is_active,
+  items: JSON.stringify([{ menu_item_id: dish, quantity: 1 }]),
+});
+
+it("names the active bundles that a deleted dish takes along", async () => {
+  mockIsStaff = false;
+  mockGetBundles.mockResolvedValue([
+    bundle("Family Sunday", "d1"),
+    bundle("Old lunch", "d1", false),
+    bundle("Drinks", "d2"),
+  ]);
+  render(<MenuBuilder businessId={1} />);
+  await waitFor(() => expect(mockMenuListProps).toHaveBeenCalled());
+  mockMenuListProps.mock.calls.at(-1)![0].handleDeleteItem(0, 0);
+  expect(
+    await screen.findByText("items.confirmDelete deleteAffectsBundles Family Sunday"),
+  ).toBeInTheDocument();
+});
+
+it("keeps the newest question when an older bundle read answers late", async () => {
+  mockIsStaff = false;
+  let answerFirst: (bundles: unknown[]) => void = () => undefined;
+  mockGetBundles
+    .mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)))
+    .mockResolvedValueOnce([bundle("Family Sunday", "d1")]);
+  render(<MenuBuilder businessId={1} />);
+  await waitFor(() => expect(mockMenuListProps).toHaveBeenCalled());
+  const props = mockMenuListProps.mock.calls.at(-1)![0];
+  props.handleDeleteItem(0, 0);
+  props.handleDeleteCategory(0);
+  const newest = /categories\.confirmDelete.* Family Sunday/;
+  expect(await screen.findByText(newest)).toBeInTheDocument();
+  await act(async () => answerFirst([]));
+  expect(screen.getByText(newest)).toBeInTheDocument();
+});
+
+it("still asks before a delete when the bundles cannot be read", async () => {
+  mockIsStaff = false;
+  mockGetBundles.mockRejectedValue(new Error("down"));
+  render(<MenuBuilder businessId={1} />);
+  await waitFor(() => expect(mockMenuListProps).toHaveBeenCalled());
+  mockMenuListProps.mock.calls.at(-1)![0].handleDeleteItem(0, 0);
+  expect(await screen.findByText("items.confirmDelete")).toBeInTheDocument();
 });
 
 it.each([

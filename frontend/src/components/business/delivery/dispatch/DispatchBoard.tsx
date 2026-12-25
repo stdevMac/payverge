@@ -44,6 +44,7 @@ interface DispatchBoardProps {
   orders: DispatchOrder[];
   onAdvance: (o: DispatchOrder) => void | Promise<void>;
   onCancel: (o: DispatchOrder) => void;
+  onFail?: (o: DispatchOrder) => void;
   onOpenDetail?: (o: DispatchOrder) => void;
   onAssignDriver?: (orderId: number, driverId: number) => Promise<void>;
   onClaim?: (o: DispatchOrder, opts?: { steal?: boolean }) => void | Promise<void>;
@@ -64,6 +65,7 @@ export default function DispatchBoard({
   orders,
   onAdvance,
   onCancel,
+  onFail,
   onOpenDetail,
   onAssignDriver,
   onClaim,
@@ -97,6 +99,7 @@ export default function DispatchBoard({
   const columnProps = {
     onAdvance,
     onCancel,
+    onFail,
     onOpenDetail,
     onAssignDriver,
     onClaim,

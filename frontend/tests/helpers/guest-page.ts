@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 /** Record an essential-only consent choice before the app hydrates. */
 export async function prepareGuestPage(page: Page): Promise<void> {
@@ -13,4 +13,14 @@ export async function prepareGuestPage(page: Page): Promise<void> {
       }),
     );
   });
+}
+
+/**
+ * The "Add" button of the first single dish on a table's menu ("Add, Citrus
+ * Avocado Toast" on a phone, "Add to Cart, Citrus Avocado Toast" on a wide
+ * screen). Bundles are listed first ("Add Core Lunch Combo bundle") and open a
+ * sheet of choices instead of going straight to the cart.
+ */
+export function firstDishAddButton(page: Page): Locator {
+  return page.getByRole("button", { name: /^add( to cart)?, /i }).first();
 }

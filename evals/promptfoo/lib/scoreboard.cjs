@@ -4,8 +4,8 @@
  * results/<surface>.json) into a single model × surface scoreboard.
  *
  * Each surface compares the production "gemini" model for that surface against
- * gpt-4o-mini. Guardrails' gemini contender is gemini-2.5-flash-lite (its
- * production model); all other surfaces use gemini-2.5-flash. We roll both up
+ * gpt-4o-mini. Guardrails' gemini contender is gemini-3.1-flash-lite (its
+ * production model); all other surfaces use gemini-3.5-flash-lite. We roll both up
  * under a single "gemini" column so the cross-surface pick is readable.
  */
 const fs = require('fs');

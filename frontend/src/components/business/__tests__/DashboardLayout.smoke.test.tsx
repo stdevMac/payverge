@@ -42,6 +42,11 @@ jest.mock("../DashboardSidebar", () => ({
   ),
 }));
 
+jest.mock("../sidebar/DrawerAccountLinks", () => ({
+  __esModule: true,
+  default: () => null,
+}));
+
 let mockAiOff = false;
 jest.mock("@/hooks/useInstance", () => ({
   useInstance: () => ({
@@ -115,6 +120,10 @@ jest.mock("@/contexts/ToastContext", () => ({
   }),
 }));
 
+jest.mock("@/components/ui/OfflineBanner", () => ({
+  OfflineBanner: () => <div data-testid="offline-banner" />,
+}));
+
 describe("DashboardLayout", () => {
   const mockUseBusinessAccess = useBusinessAccess as jest.Mock;
   const business = {
@@ -125,6 +134,30 @@ describe("DashboardLayout", () => {
 
   beforeEach(() => {
     mockUseBusinessAccess.mockClear();
+  });
+
+  it("shows the offline banner below the room for the fixed top menu", () => {
+    const { container, getByTestId } = renderShell(
+      <DashboardLayout
+        business={business}
+        loading={false}
+        authLoading={false}
+        error={null}
+        isConnected
+        activeTab="overview"
+        setActiveTab={() => {}}
+        sidebarOpen={false}
+        setSidebarOpen={() => {}}
+      >
+        <div />
+      </DashboardLayout>,
+    );
+    const spacer = container.querySelector(".hidden.h-16.lg\\:block");
+    expect(spacer).not.toBeNull();
+    expect(
+      spacer!.compareDocumentPosition(getByTestId("offline-banner")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("renders children and shell when business is present", () => {
@@ -242,6 +275,53 @@ describe("DashboardLayout", () => {
     expect(mockUseBusinessAccess).toHaveBeenCalledWith(undefined);
   });
 
+  it("on phones, opens the full navigation from the bottom bar", () => {
+    const setSidebarOpen = jest.fn();
+    sessionStorage.clear();
+    const bar = (onboarding_completed_at: string | null) => {
+      const view = renderShell(
+        <DashboardLayout
+          business={{ ...business, onboarding_completed_at }}
+          loading={false}
+          authLoading={false}
+          error={null}
+          activeTab="overview"
+          setActiveTab={() => {}}
+          sidebarOpen={false}
+          setSidebarOpen={setSidebarOpen}
+          isConnected
+        >
+          <div />
+        </DashboardLayout>,
+      );
+      const labels = within(
+        screen.getByRole("navigation", { name: /mobileNav\.label/ }),
+      )
+        .getAllByRole("button")
+        .map((button) => button.textContent!.replace("businessDashboard.", ""));
+      return { ...view, labels };
+    };
+
+    const service = bar("2026-01-01T00:00:00Z");
+    expect(service.labels).toEqual([
+      "tabs.overview",
+      "tabs.kitchen",
+      "tabs.reservations",
+      "mobileNav.more",
+    ]);
+    service.unmount();
+
+    const setup = bar(null);
+    expect(setup.labels).toEqual([
+      "tabs.overview",
+      "tabs.menu",
+      "tabs.tables",
+      "mobileNav.more",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: /mobileNav\.more/ }));
+    expect(setSidebarOpen).toHaveBeenCalledWith(true);
+  });
+
   describe("guided tour", () => {
     let rects: jest.SpyInstance;
     beforeEach(() => {
@@ -290,6 +370,20 @@ describe("DashboardLayout", () => {
         screen.getByRole("button", { name: "page action" }),
       ).toBeInTheDocument();
       expect(screen.getByTestId("sidebar-help-menu")).toHaveFocus();
+    });
+
+    it("walks from the menu to payments in that order, without pictures", () => {
+      startTour();
+      const dialog = screen.getByRole("dialog");
+      const seen: string[] = [];
+      while (!screen.queryByText(/tutorial\.supportTitle$/) && seen.length < 9) {
+        const step = within(dialog).getByText(/tutorial\.steps\./);
+        seen.push(step.textContent!.replace(/.*tutorial\.steps\./, ""));
+        expect(dialog.querySelector("img")).toBeNull();
+        const buttons = within(dialog).getAllByRole("button");
+        fireEvent.click(buttons[buttons.length - 1]);
+      }
+      expect(seen).toEqual(["menu", "tables", "kitchen", "bills", "plugins"]);
     });
 
     it.each([

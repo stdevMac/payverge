@@ -24,7 +24,7 @@ jest.mock("next/dynamic", () => ({
 // (The global jest.setup mock returns a fresh jest.fn() per useRouter() call,
 // which can't be spied across renders.)
 const mockReplace = jest.fn();
-let mockSearch = "sub=today";
+let mockSearch = "tab=analytics&sub=today";
 jest.mock("next/navigation", () => ({
   useRouter: () => ({
     replace: mockReplace,
@@ -55,7 +55,7 @@ const selectedTabCount = () =>
 describe("Dashboard tabs", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockSearch = "sub=today";
+    mockSearch = "tab=analytics&sub=today";
   });
 
   it("renders all five views in one tab row with the default Today/Live panel", () => {
@@ -96,7 +96,7 @@ describe("Dashboard tabs", () => {
   });
 
   it("honors a deep-linked ?sub= on first render", () => {
-    mockSearch = "sub=menu";
+    mockSearch = "tab=analytics&sub=menu";
     render(<Dashboard businessId="42" />);
     expect(screen.getByTestId("menu")).toBeInTheDocument();
     expect(
@@ -105,7 +105,7 @@ describe("Dashboard tabs", () => {
   });
 
   it("ignores a legacy ?view= param and keeps the default panel", () => {
-    mockSearch = "view=menu";
+    mockSearch = "tab=analytics&view=menu";
     render(<Dashboard businessId="42" />);
     expect(screen.getByTestId("today")).toBeInTheDocument();
     expect(screen.queryByTestId("menu")).not.toBeInTheDocument();
@@ -118,12 +118,12 @@ describe("Dashboard tabs", () => {
   // not just clicks. Previously activeTab seeded from the URL once and never
   // re-synced, so navigation left the panel stuck.
   it("syncs the active panel when ?sub= changes externally (back/forward)", async () => {
-    mockSearch = "sub=today";
+    mockSearch = "tab=analytics&sub=today";
     const { rerender } = render(<Dashboard businessId="42" />);
     expect(screen.getByTestId("today")).toBeInTheDocument();
 
     // Simulate a browser back/forward landing on a different sub.
-    mockSearch = "sub=service";
+    mockSearch = "tab=analytics&sub=service";
     rerender(<Dashboard businessId="42" />);
 
     expect(await screen.findByTestId("svc")).toBeInTheDocument();
@@ -139,7 +139,7 @@ describe("Dashboard tabs", () => {
   });
 
   it("renders a not-found state naming an unknown sub key (no silent redirect)", () => {
-    mockSearch = "sub=not-a-panel";
+    mockSearch = "tab=analytics&sub=not-a-panel";
     render(<Dashboard businessId="42" />);
     expect(screen.getByTestId("analytics-sub-not-found")).toBeInTheDocument();
     // Body must name the bad key so typos stay visible.

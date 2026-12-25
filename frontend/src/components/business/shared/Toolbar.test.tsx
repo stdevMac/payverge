@@ -56,6 +56,19 @@ describe("Toolbar", () => {
   });
 });
 
+it("gives the search its own line on a phone when there are filters", () => {
+  const search = { value: "", onChange: () => {}, placeholder: "Search" };
+  const box = () => screen.getByPlaceholderText("Search").parentElement;
+  const { rerender } = render(<Toolbar search={search} />);
+  expect(box()).not.toHaveClass("basis-full");
+  rerender(
+    <Toolbar search={search}>
+      <button type="button">Filter</button>
+    </Toolbar>,
+  );
+  expect(box()).toHaveClass("basis-full");
+});
+
 describe("ViewToggle", () => {
   it("marks the active option with the tinted treatment and aria-pressed", () => {
     render(<ViewToggle value="grid" onChange={() => {}} />);

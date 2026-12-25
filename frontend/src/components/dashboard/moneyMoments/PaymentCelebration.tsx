@@ -99,7 +99,9 @@ export default function PaymentCelebration({
       role="status"
       aria-live="polite"
       aria-atomic="false"
-      className="pointer-events-none fixed bottom-4 right-4 z-[120] flex w-[min(92vw,22rem)] flex-col gap-2"
+      // Windows keep their buttons at the bottom right: above them on a phone,
+      // next to them on a wider screen.
+      className="pointer-events-none fixed bottom-24 right-4 z-[120] sm:bottom-4 sm:left-4 sm:right-auto flex w-[min(92vw,22rem)] flex-col gap-2"
     >
       {moments.map((moment) => (
         <MoneyMomentCard

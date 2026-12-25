@@ -10,7 +10,7 @@ import (
 // Rotating the settlement wallet must move every still-payable bill to the
 // new recipient and expire quotes signed for the old one, atomically with the
 // business save. Terminal bills keep the wallet they settled to.
-func TestUpdateBusinessExceptDesignRotatingWallets_MovesOpenBillsAndExpiresQuotes(t *testing.T) {
+func TestUpdateBusinessChanges_MovesOpenBillsAndExpiresQuotes(t *testing.T) {
 	gdb := setupCryptoQuoteTestDB(t)
 	now := time.Now().UTC()
 
@@ -34,8 +34,9 @@ func TestUpdateBusinessExceptDesignRotatingWallets_MovesOpenBillsAndExpiresQuote
 	require.Equal(t, CryptoPaymentQuoteStatusActive, quote.Status)
 
 	const rotated = "0x2222222222222222222222222222222222222222"
+	before := business
 	business.SettlementAddr = rotated
-	require.NoError(t, UpdateBusinessExceptDesignRotatingWallets(&business, true, false))
+	require.NoError(t, UpdateBusinessChanges(&before, &business))
 
 	addrOf := func(id uint) (string, string) {
 		var row Bill
@@ -57,7 +58,7 @@ func TestUpdateBusinessExceptDesignRotatingWallets_MovesOpenBillsAndExpiresQuote
 }
 
 // A save that does not rotate a wallet leaves bills and quotes alone.
-func TestUpdateBusinessExceptDesign_NoRotationKeepsQuotesActive(t *testing.T) {
+func TestUpdateBusinessChanges_NoRotationKeepsQuotesActive(t *testing.T) {
 	gdb := setupCryptoQuoteTestDB(t)
 	open := createBillSplitBill(t, gdb, "norotate-open", 5000)
 	var business Business
@@ -66,8 +67,9 @@ func TestUpdateBusinessExceptDesign_NoRotationKeepsQuotesActive(t *testing.T) {
 	quote, err := IssueCryptoPaymentQuote(quoteInput(open, quoteTestWallet, 50_000_000, time.Now().UTC()))
 	require.NoError(t, err)
 
+	before := business
 	business.Name = "Renamed"
-	require.NoError(t, UpdateBusinessExceptDesign(&business))
+	require.NoError(t, UpdateBusinessChanges(&before, &business))
 
 	var reloaded CryptoPaymentQuote
 	require.NoError(t, gdb.GetGorm().First(&reloaded, quote.ID).Error)

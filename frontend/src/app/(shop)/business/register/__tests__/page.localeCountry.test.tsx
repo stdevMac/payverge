@@ -113,12 +113,20 @@ async function renderWizard() {
   return view;
 }
 
+// Neither the clock nor the browser gives a country away, so the page language
+// decides. __tests__/placeGuess.test.ts covers the other two.
 beforeEach(() => {
+  jest
+    .spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
+    .mockReturnValue({ timeZone: "UTC" } as Intl.ResolvedDateTimeFormatOptions);
+  jest.spyOn(window.navigator, "languages", "get").mockReturnValue(["en"]);
   mockReplace.mockClear();
   mockLocale = "en";
   mockSearchParamsValue = new URLSearchParams("step=business");
   localStorage.clear();
 });
+
+afterEach(() => jest.restoreAllMocks());
 
 describe("es-AR register country preselect (#912)", () => {
   it("preselects Argentina when the locale is es-AR from the first paint", async () => {

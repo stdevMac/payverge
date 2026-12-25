@@ -113,3 +113,34 @@ func TestReservationLoadTool_ValidatesBounds(t *testing.T) {
 	_, err := tool.Run(context.Background(), map[string]any{"lookback_days": float64(-1)}, env)
 	require.Error(t, err)
 }
+
+// 21:30 in Buenos Aires is already the next day in UTC, the server's clock.
+func TestReservationLoadToolCountsVenueDays(t *testing.T) {
+	db := newTestDB(t)
+	bizID := createTestBusiness(t, db, "Late Dinner Bistro")
+	loc, err := time.LoadLocation("America/Argentina/Buenos_Aires")
+	require.NoError(t, err)
+	reservationLoadNow = func() time.Time { return time.Date(2026, 12, 31, 22, 0, 0, 0, loc).UTC() }
+	t.Cleanup(func() { reservationLoadNow = time.Now })
+	for _, at := range []time.Time{
+		time.Date(2026, 12, 31, 21, 30, 0, 0, loc),
+		time.Date(2027, 1, 1, 21, 30, 0, 0, loc),
+		time.Date(2027, 1, 2, 0, 0, 0, 0, loc), // past the window
+	} {
+		require.NoError(t, db.GetGorm().Create(&database.TableReservation{
+			BusinessID: bizID, CustomerName: "Guest", PartySize: 2, ReservationTime: at.UTC(), Status: "confirmed",
+		}).Error)
+	}
+
+	result, err := (&ReservationLoadTool{}).Run(context.Background(), map[string]any{
+		"lookback_days": float64(0), "lookahead_days": float64(1),
+	}, ToolEnv{BusinessID: bizID, Locale: "en", DB: db, Location: loc})
+	require.NoError(t, err)
+	byDay := result.Data["by_day"].([]map[string]any)
+	require.Len(t, byDay, 2)
+	assert.Equal(t, "2026-12-31", byDay[0]["date"])
+	assert.Equal(t, 1, byDay[0]["reservations"])
+	assert.Equal(t, "2027-01-01", byDay[1]["date"])
+	assert.Equal(t, 1, byDay[1]["reservations"])
+	assert.Contains(t, result.Summary, "2 reservations")
+}

@@ -1,7 +1,7 @@
-{{ define "subject" }}Falta un paso para recibir tu primer pedido{{ end }}
+{{ define "subject" }}{{ if .several_steps }}Faltan {{ .missing_count }} pasos rápidos para recibir tu primer pedido{{ else }}Falta un paso para recibir tu primer pedido{{ end }}{{ end }}
 {{ define "content" }}
 <h1 style="margin:0 0 14px 0; font-size:20px; line-height:1.3; color:#1c1917;">
-    Falta un paso para recibir tu primer pedido
+    {{ if .several_steps }}Faltan {{ .missing_count }} pasos rápidos para recibir tu primer pedido{{ else }}Falta un paso para recibir tu primer pedido{{ end }}
 </h1>
 
 <p style="margin:0 0 16px 0;">
@@ -14,13 +14,18 @@
     arme</strong>, o agregá tus primeros productos en un par de minutos.{{ else }}Tu menú todavía está vacío.
     Agregá tus primeros productos en un par de minutos.{{ end }}
 </p>
+{{ if .tables_later }}
+<p style="margin:0 0 18px 0;">
+    Después, creá tus mesas para que los clientes puedan escanear un código QR y pedir.
+</p>
+{{ end }}
 {{ else if eq .missing_step "tables" }}
 <p style="margin:0 0 18px 0;">
-    Tu menú está listo — ahora agregá tus mesas para que los clientes puedan escanear un QR y pedir.
+    Tu menú está listo. Ahora agregá tus mesas para que los clientes puedan escanear un código QR y pedir.
 </p>
 {{ else }}
 <p style="margin:0 0 18px 0;">
-    Completá el perfil de tu negocio (nombre, dirección, moneda) para salir en vivo.
+    Agregá el nombre y la moneda de tu restaurante para que los clientes vean los precios correctos.
 </p>
 {{ end }}
 

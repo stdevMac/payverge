@@ -26,6 +26,7 @@ import {
   CheckCircle,
 } from "lucide-react";
 import { guestDeliveryApi, DeliveryQuoteDto } from "@/api/delivery";
+import { countryDisplayName } from "@/lib/isoCountries";
 import { asDollars } from "@/types/money";
 import { formatGuestCurrency } from "@/utils/guestCurrencyFormatter";
 import { useGuestTranslation } from "@/i18n/GuestTranslationProvider";
@@ -117,6 +118,16 @@ export default function GuestDeliveryOrder({
   const [formError, setFormError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<AddressField, string>>>({});
 
+  // The answer to "Check address" appears below the fields, out of sight on a
+  // phone, and the pressed button drops the focus while it loads.
+  const [answers, setAnswers] = useState(0);
+  const answerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (answers === 0) return;
+    answerRef.current?.scrollIntoView?.({ block: "start" });
+    answerRef.current?.focus({ preventScroll: true });
+  }, [answers]);
+
   const streetRef = useRef<HTMLInputElement>(null);
   const cityRef = useRef<HTMLInputElement>(null);
   const countryRef = useRef<HTMLInputElement>(null);
@@ -131,6 +142,8 @@ export default function GuestDeliveryOrder({
       .filter(Boolean)
       .join(", ");
   }, [street, apartment, city, state, postalCode, country]);
+
+  const savedCountry = initialContext?.delivery_address?.country || defaultCountry;
 
   const canContinue = quote ? quotableReasonCodes.has(quote.reason_code) : false;
   const minimumDelta = quote
@@ -255,6 +268,7 @@ export default function GuestDeliveryOrder({
       );
     } finally {
       setLoading(false);
+      setAnswers((count) => count + 1);
     }
   };
 
@@ -383,9 +397,19 @@ export default function GuestDeliveryOrder({
               ref={countryRef}
               id="guest-delivery-country"
               label={(t("businessPage.guestDelivery.country") as string) || "Country"}
-              value={country}
+              // The venue's country is a code; the guest reads and types a name.
+              value={
+                country === savedCountry
+                  ? countryDisplayName(country, currentLanguage)
+                  : country
+              }
               onChange={(e) => {
-                setCountry(e.target.value);
+                const typed = e.target.value;
+                setCountry(
+                  typed === countryDisplayName(savedCountry, currentLanguage)
+                    ? savedCountry
+                    : typed,
+                );
                 clearFieldError("country");
               }}
               autoComplete="country-name"
@@ -442,7 +466,9 @@ export default function GuestDeliveryOrder({
 
           {formError ? (
             <Card
-              className="border border-danger-200 bg-danger-50"
+              ref={answerRef}
+              tabIndex={-1}
+              className="border border-danger-200 bg-danger-50 outline-none"
               role="alert"
               aria-live="assertive"
               data-testid="delivery-form-error"
@@ -458,7 +484,11 @@ export default function GuestDeliveryOrder({
             <>
               <Divider />
               <Card
-                className={`border ${canContinue ? "border-success-200 bg-success-50" : "border-warning-200 bg-warning-50"}`}
+                ref={answerRef}
+                tabIndex={-1}
+                role="status"
+                data-testid="delivery-quote-result"
+                className={`outline-none border ${canContinue ? "border-success-200 bg-success-50" : "border-warning-200 bg-warning-50"}`}
               >
                 <CardBody className="space-y-4">
                   <div className="flex items-center justify-between gap-3">
@@ -582,16 +612,18 @@ export default function GuestDeliveryOrder({
         </ModalBody>
 
         <ModalFooter className="flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-end">
-          {quote && !canContinue ? (
+          {/* Another address helps only when this one is out of the area; the
+              answer above names any other reason. */}
+          {quote && !canContinue && quote.reason_code === "zone_unavailable" ? (
             <p
               className="text-xs text-warning-700 sm:mr-auto"
               data-testid="continue-disabled-help"
             >
-              {(t("businessPage.guestDelivery.continueDisabledHelp") as string) ||
-                "We can't deliver to this address yet, so the menu can't open in delivery mode. Try another address."}
+              {t("businessPage.guestDelivery.continueDisabledHelp") as string}
             </p>
           ) : null}
-          <Button variant="light" onPress={handleClose}>
+          {/* On a phone the X does the same, and the fields need the room. */}
+          <Button variant="light" onPress={handleClose} className="hidden sm:inline-flex">
             {(t("businessPage.guestDelivery.close") as string) || "Close"}
           </Button>
           <Button color="primary" variant="flat" onPress={handleQuote} isLoading={loading}>

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { storedText } from "@/lib/storedText";
 import { Button } from "@nextui-org/react";
 import { Clock, CheckCircle, XCircle, AlertCircle, Truck } from "lucide-react";
 import { Order, OrderItem, parseOrderItems } from "../../api/orders";
@@ -7,7 +8,26 @@ import OperationalAlertClaimStatus from "./operational-alerts/OperationalAlertCl
 import { useBillCapabilities } from "@/hooks/useBillCapabilities";
 import { DATE_TIME_SHORT, formatBusinessDateTime } from "@/utils/businessTime";
 import { formatCountdownLabel } from "@/utils/formatCountdownLabel";
-import { deliveryPaymentState } from "./deliveryPaymentState";
+import {
+  deliveryPaymentState,
+  waitsForGuestPayment,
+} from "./deliveryPaymentState";
+import { btnPrimaryNextUI } from "@/components/ui/buttonStyles";
+import { formatCurrency } from "@/api/currency";
+import { displayBillHistoryActor } from "@/lib/billHistoryActor";
+
+const cancelledBy = (order: Order) =>
+  order.cancelled_by_name || displayBillHistoryActor(order.cancelled_by);
+import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
+import {
+  kitchenNoteLabels,
+  visibleKitchenOrderNote,
+} from "@/utils/kitchenTicketCopy";
+import {
+  KITCHEN_TICKET_IDENTITY_SEP,
+  orderLocationLabel,
+} from "./kitchenTicketIdentity";
+import { OrderTicketLines } from "./OrderTicketLines";
 
 // Re-export for existing import sites / tests.
 export { formatCountdownLabel } from "@/utils/formatCountdownLabel";
@@ -21,7 +41,6 @@ const MAX_CANCELLED_CARDS = 20;
 const MAX_PENDING_CARDS_COLLAPSED = 6;
 const pendingOrderCardClass = "min-w-0 w-full rounded-xl bg-white p-4";
 const pendingOrderMetaClass = "text-xs text-ink-600";
-const pendingOrderItemClass = "text-sm text-ink-700";
 const cancelledOrderCardClass = "min-w-0 w-full rounded-xl bg-white p-4";
 // Auto-fit keeps a lone card full-width instead of a ~200px squeezed column
 // in a forced 3-col grid (#90 / #121).
@@ -78,11 +97,18 @@ interface PendingOrdersSectionProps {
   actionLoading: number | null;
   onApproveOrder: (orderId: number) => void;
   onRejectOrder: (orderId: number) => void;
+  /** The signed-in person may not cancel this order. */
+  needsManagerToCancel?: (order: Order) => boolean;
   tString: (key: string) => string;
   isPollingActive?: boolean;
   businessTimezone?: string | null;
   /** Strip layout so Active Bills stay on the first screen. */
   compact?: boolean;
+  /**
+   * "staff": what somebody has to answer. "guest": accepted deliveries that
+   * only wait for the guest to pay. Both when left out.
+   */
+  waitingFor?: "staff" | "guest";
 }
 
 export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
@@ -90,10 +116,12 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
   actionLoading,
   onApproveOrder,
   onRejectOrder,
+  needsManagerToCancel,
   tString,
   isPollingActive: _isPollingActive = false,
   businessTimezone = null,
   compact = false,
+  waitingFor,
 }) => {
   const { locale } = useSimpleLocale();
   const { canUpdateOrders } = useBillCapabilities();
@@ -113,14 +141,19 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
 
     // Pending queue: oldest first (FIFO) so staff work arrival order.
     const pending = uniqueOrders
-      .filter((order) => order.status === "pending")
+      .filter(
+        (order) =>
+          order.status === "pending" &&
+          (!waitingFor ||
+            waitsForGuestPayment(order) === (waitingFor === "guest")),
+      )
       .sort(
         (a, b) =>
           new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
       );
     const cancelled = uniqueOrders
       .filter((order) => {
-        if (order.status !== "cancelled") return false;
+        if (order.status !== "cancelled" || waitingFor === "guest") return false;
         const cancelledAtMs = new Date(
           order.cancelled_at || order.updated_at || order.created_at,
         ).getTime();
@@ -137,7 +170,7 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
       .slice(0, MAX_CANCELLED_CARDS);
 
     return { pendingOrders: pending, cancelledOrders: cancelled };
-  }, [orders]);
+  }, [orders, waitingFor]);
 
   if (pendingOrders.length === 0 && cancelledOrders.length === 0) {
     return null;
@@ -153,29 +186,24 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
     );
   };
 
-  const renderOrderItems = (order: Order) =>
-    foodOrderItems(order.items)
-      .slice(0, 3)
-      .map((item, index) => (
-        <div key={index} className={pendingOrderItemClass}>
-          <span className="font-medium">{item.quantity}×</span>{" "}
-          {item.menu_item_name}
-        </div>
-      ));
-
-  const renderAdditionalItemCount = (order: Order) => {
-    const items = foodOrderItems(order.items);
-    if (items.length <= 3) return null;
-
-    return (
-      <div className={pendingOrderMetaClass}>
-        {tString("additionalItems").replace(
-          "{count}",
-          String(items.length - 3),
-        )}
-      </div>
+  const orderNote = (order: Order) =>
+    visibleKitchenOrderNote(
+      order.notes,
+      kitchenNoteLabels(locale),
+      order.bill?.table?.name || order.bill?.table_name,
     );
-  };
+
+  const renderOrderItems = (order: Order) => (
+    <OrderTicketLines
+      items={foodOrderItems(order.items)}
+      locale={locale}
+      formatMoney={
+        order.currency
+          ? (amount) => formatCurrency(amount, order.currency, undefined, locale)
+          : undefined
+      }
+    />
+  );
 
   const uniquePendingOrders = pendingOrders;
   const pendingOverflow =
@@ -188,10 +216,20 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
     uniquePendingOrders.length - visiblePendingOrders.length;
 
   const renderOrderHeading = (order: Order & { billId: string }) => {
-    const heading = tString("orderNumber").replace(
+    const orderNumber = tString("orderNumber").replace(
       "{orderNumber}",
       order.order_number,
     );
+    const place = orderLocationLabel(order, {
+      table: tString("table"),
+      counter: tString("counter"),
+      delivery: tString("delivery"),
+    });
+    const billNumber = operatorBillDisplayNumber({
+      id: Number(order.billId),
+      bill_number: order.bill?.bill_number,
+    });
+    const heading = place ?? orderNumber;
     return (
       <div className="min-w-0 flex-1">
         <h4
@@ -202,7 +240,13 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
           {heading}
         </h4>
         <p className={pendingOrderMetaClass}>
-          {tString("billNumber")} #{order.billId}
+          {place ? (
+            <>
+              <span>{orderNumber}</span>
+              {KITCHEN_TICKET_IDENTITY_SEP}
+            </>
+          ) : null}
+          {tString("billNumber")} #{billNumber}
         </p>
       </div>
     );
@@ -251,7 +295,11 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
                     : "text-lg font-semibold text-ink-950"
                 }
               >
-                {tString("pendingOrdersTitle")}
+                {tString(
+                  waitingFor === "guest"
+                    ? "pendingOrders.guestPaymentTitle"
+                    : "pendingOrdersTitle",
+                )}
               </h3>
               <p
                 className={
@@ -307,32 +355,22 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
 
                 <div className={compact ? "mb-2 space-y-1" : "mb-4 space-y-2"}>
                   {renderOrderItems(order)}
-                  {renderAdditionalItemCount(order)}
                 </div>
 
-                {order.notes && (
+                {orderNote(order) && (
                   <div
                     className={
                       compact
-                        ? "mb-2 rounded-lg border border-brand/20 bg-brand/10 px-2 py-1.5"
-                        : "mb-4 rounded-lg border border-brand/20 bg-brand/10 p-3"
+                        ? "mb-2 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5"
+                        : "mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3"
                     }
                   >
-                    {compact ? (
-                      <p className="truncate text-xs text-brand">
-                        <span className="font-medium text-brand-dark">
-                          {tString("notesLabel")}:
-                        </span>{" "}
-                        {order.notes}
-                      </p>
-                    ) : (
-                      <>
-                        <p className="mb-1 text-xs font-medium text-brand-dark">
-                          {tString("notesLabel")}
-                        </p>
-                        <p className="text-sm text-brand">{order.notes}</p>
-                      </>
-                    )}
+                    <p className="whitespace-pre-wrap break-words text-sm text-amber-900">
+                      <span className="font-medium">
+                        {tString("notesLabel")}:
+                      </span>{" "}
+                      {orderNote(order)}
+                    </p>
                   </div>
                 )}
 
@@ -389,27 +427,32 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
                       <div className="flex gap-2">
                         {showApprove && (
                           <Button
-                            size="sm"
-                            color="success"
+                            radius="full"
                             startContent={<CheckCircle className="w-4 h-4" />}
                             onPress={() => onApproveOrder(order.id)}
                             isLoading={actionLoading === order.id}
-                            className="flex-1"
+                            className={`min-h-11 flex-1 ${btnPrimaryNextUI}`}
                           >
                             {tString("approve")}
                           </Button>
                         )}
-                        <Button
-                          size="sm"
-                          color="danger"
-                          variant="light"
-                          className={`!text-rose-700 dark:!text-rose-300 ${showApprove ? "" : "flex-1"}`}
-                          startContent={<XCircle className="w-4 h-4" />}
-                          onPress={() => onRejectOrder(order.id)}
-                          isLoading={actionLoading === order.id}
-                        >
-                          {tString("cancelOrder")}
-                        </Button>
+                        {needsManagerToCancel?.(order) ? (
+                          <p className="min-w-0 flex-1 self-center text-sm text-ink-600">
+                            {tString("pendingOrders.askManagerToCancel")}
+                          </p>
+                        ) : (
+                          <Button
+                            radius="full"
+                            color="danger"
+                            variant="light"
+                            className={`min-h-11 !text-rose-700 ${showApprove ? "" : "flex-1"}`}
+                            startContent={<XCircle className="w-4 h-4" />}
+                            onPress={() => onRejectOrder(order.id)}
+                            isLoading={actionLoading === order.id}
+                          >
+                            {tString("cancelOrder")}
+                          </Button>
+                        )}
                       </div>
                       ) : null}
                     </div>
@@ -468,15 +511,16 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
 
                 <div className="space-y-2 mb-4 opacity-70">
                   {renderOrderItems(order)}
-                  {renderAdditionalItemCount(order)}
                 </div>
 
-                {order.notes && (
+                {orderNote(order) && (
                   <div className="mb-3 rounded-2xl border border-rose-200 bg-rose-50 p-3">
                     <p className="mb-1 text-xs font-semibold text-rose-700">
                       {tString("notesLabel")}
                     </p>
-                    <p className="text-sm text-rose-700">{order.notes}</p>
+                    <p className="text-sm text-rose-700">
+                      {orderNote(order)}
+                    </p>
                   </div>
                 )}
 
@@ -486,7 +530,7 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
                       {tString("cancelReasonLabel")}
                     </p>
                     <p className="text-sm text-ink-700">
-                      {order.cancel_reason}
+                      {storedText(order.cancel_reason, locale)}
                     </p>
                   </div>
                 )}
@@ -501,11 +545,11 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
                     ),
                   )}
                 </p>
-                {order.cancelled_by && (
+                {cancelledBy(order) && (
                   <p className="mt-1 text-xs text-ink-600">
                     {tString("cancelledByLabel").replace(
                       "{actor}",
-                      order.cancelled_by,
+                      cancelledBy(order) ?? "",
                     )}
                   </p>
                 )}

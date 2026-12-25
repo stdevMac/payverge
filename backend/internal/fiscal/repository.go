@@ -43,6 +43,17 @@ func (r *Repository) GetActiveSettings(businessID uint) (*database.BusinessFisca
 	return settings, nil
 }
 
+// InvoicingIsOn reports whether the business issues invoices. It is asked on a
+// guest route, so it reads the mode only, never the emitter's credentials.
+func (r *Repository) InvoicingIsOn(businessID uint) (bool, error) {
+	var modes []database.FiscalMode
+	err := r.db.Model(&database.BusinessFiscalSettings{}).
+		Where("business_id = ?", businessID).
+		Order("updated_at DESC, id DESC").Limit(1).
+		Pluck("mode", &modes).Error
+	return err == nil && len(modes) == 1 && modes[0] != database.FiscalModeOff, err
+}
+
 func (r *Repository) GetSettings(businessID uint) (*database.BusinessFiscalSettings, error) {
 	var settings database.BusinessFiscalSettings
 	err := r.db.Where("business_id = ?", businessID).

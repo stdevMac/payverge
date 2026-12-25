@@ -5,7 +5,7 @@
  * every guest is refused.
  */
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
@@ -60,10 +60,12 @@ const mockGetSettings = jest.fn(() =>
   Promise.resolve({ ...settingsBody, enabled: true }),
 );
 const mockGetHours = jest.fn();
+const mockUpdateSettings = jest.fn();
 
 jest.mock("@/api/reservations", () => ({
   reservationAPI: {
     getSettings: () => mockGetSettings(),
+    updateSettings: (...args: unknown[]) => mockUpdateSettings(...args),
     getReservations: jest.fn(() =>
       Promise.resolve({
         reservations: [],
@@ -204,4 +206,26 @@ describe("ReservationManager opening-hours hint", () => {
     await screen.findByLabelText(/settings\.minPartySize$/);
     expect(screen.queryByTestId("reservation-hours-hint")).toBeNull();
   });
+});
+
+it("says reservations are off when a save finds them switched off elsewhere", async () => {
+  mockGetHours.mockResolvedValue([day(false)]);
+  render(<ReservationManager businessId={85} />);
+  const max = await screen.findByLabelText(/settings\.maxPartySize$/);
+  expect(
+    screen.getByText("businessDashboard.reservations.shell.enabled"),
+  ).toBeInTheDocument();
+
+  const stored = { ...settingsBody, max_party_size: 8, enabled: false };
+  mockUpdateSettings.mockResolvedValue(stored);
+  mockGetSettings.mockResolvedValue(stored);
+  fireEvent.change(max, { target: { value: "8" } });
+  fireEvent.click(screen.getByRole("button", { name: /saveBar\.save$/ }));
+
+  expect(
+    await screen.findByText("businessDashboard.reservations.shell.disabled"),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText("businessDashboard.reservations.shell.enabled"),
+  ).toBeNull();
 });

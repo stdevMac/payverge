@@ -5,9 +5,10 @@ import React, {
   useMemo,
   useRef,
 } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useSubTab } from "@/lib/subTabs";
+import { useSearchParams } from "next/navigation";
+import { useSectionAddress, useSubTab } from "@/lib/subTabs";
 import toast from "react-hot-toast";
+import { useInstance } from "@/hooks/useInstance";
 import {
   Input,
   Button,
@@ -45,7 +46,9 @@ import { ensureReservationClaim } from "./reservations/ensureReservationClaim";
 import {
   businessApi,
   getBusiness,
+  getBusinessOperatingExceptions,
   getBusinessOperatingHours,
+  type BusinessOperatingException,
   type BusinessOperatingHours,
   Table as TableType,
 } from "@/api/business";
@@ -72,7 +75,7 @@ import {
   formatBusinessTime,
   resolveBusinessTimeZone,
 } from "@/utils/businessTime";
-import { getTimezoneLabel } from "@/utils/timezones";
+import { readableTimezone } from "@/utils/timezones";
 import {
   instantToWallTime,
   nextBookableWallTime,
@@ -138,6 +141,7 @@ import {
 } from "./reservations/canPerformArrivalActions";
 import { normalizeReservationDateFilter } from "./reservationDateRange";
 import ConfirmationModal from "./modals/ConfirmationModal";
+import { useBackToClose } from "./modals/useBackToClose";
 import { resolveReservationEmptyKind } from "./reservations/reservationEmptyState";
 import { reservationCardTimeMode } from "./reservations/reservationCardTime";
 import DashboardTabShell from "./shared/DashboardTabShell";
@@ -344,8 +348,8 @@ export default function ReservationManager({
   }, [unknownSub, sub, reservationCaps.canManageSettings, setSub]);
 
   const searchParams = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
+  const { writeAddress } = useSectionAddress("reservations");
+  const emailOff = useInstance().isOff("email");
   // Persist Board/List in ?reservationsView= so closing the detail drawer
   // (or a soft remount) cannot silently bounce the host back to List.
   const reservationsViewParam = searchParams?.get("reservationsView") ?? null;
@@ -364,18 +368,12 @@ export default function ReservationManager({
   const setReservationView = useCallback(
     (view: ReservationView) => {
       setReservationViewState(view);
-      if (typeof window === "undefined") return;
-      const params = new URLSearchParams(searchParams?.toString() ?? "");
-      if (view === "list") {
-        params.delete("reservationsView");
-      } else {
-        params.set("reservationsView", "board");
-      }
-      const qs = params.toString();
-      const href = qs ? `${pathname}?${qs}` : pathname || "";
-      router.replace(href, { scroll: false });
+      writeAddress((params) => {
+        if (view === "list") params.delete("reservationsView");
+        else params.set("reservationsView", "board");
+      });
     },
-    [pathname, router, searchParams],
+    [writeAddress],
   );
   // Attention chips only (next2hours / needs_table / no_show_risk). Time window
   // is solely dateFilter — no second competing "Today" control.
@@ -403,6 +401,9 @@ export default function ReservationManager({
   const upcomingKpiRequestIdRef = useRef(0);
   const [tables, setTables] = useState<TableType[]>([]);
   // Business operating hours (for L1-17 default create slot clamp).
+  const [specialDates, setSpecialDates] = useState<
+    BusinessOperatingException[]
+  >([]);
   const [operatingHours, setOperatingHours] = useState<
     BusinessOperatingHours[]
   >([]);
@@ -1021,13 +1022,26 @@ export default function ReservationManager({
     }
   }, [businessId, canReadHours]);
 
+  // Only the suggested time needs these; the server checks every booking.
+  const loadSpecialDates = useCallback(async () => {
+    if (!canReadHours) return;
+    try {
+      const rows = await getBusinessOperatingExceptions(businessId);
+      setSpecialDates(Array.isArray(rows) ? rows : []);
+    } catch {
+      setSpecialDates([]);
+    }
+  }, [businessId, canReadHours]);
+
   useEffect(() => {
     if (!accessLoading && hasAccess && reservationsEnabled) {
+      void loadSpecialDates();
       loadTables().catch((err) => console.error("loadTables failed:", err));
     }
   }, [
     reservationsEnabled,
     loadTables,
+    loadSpecialDates,
     accessLoading,
     hasAccess,
     reservationsLoading,
@@ -1246,6 +1260,20 @@ export default function ReservationManager({
     restoreFocusRef: detailsTriggerRef,
   });
 
+  useBackToClose(isViewOpen, () => setIsViewOpen(false));
+  useBackToClose(isCancelOpen, () => setIsCancelOpen(false));
+  useBackToClose(declineTarget !== null, () => {
+    setDeclineTarget(null);
+    setDeclineReason("");
+  });
+
+  /**
+   * No email goes out. The venue's "confirmation emails" switch does not count
+   * here: the server sends the answer to a request whatever it says.
+   */
+  const guestGetsNoEmail = (reservation: Reservation | null | undefined) =>
+    emailOff || !reservation?.customer_email?.trim();
+
   const handleApproveReservation = async (reservationId: number) => {
     if (!reservationCaps.canEdit) return;
 
@@ -1263,14 +1291,19 @@ export default function ReservationManager({
       });
       if (!ok) return;
       scheduleReservationRefresh(reservationId);
+      const approved = t(
+        guestGetsNoEmail(pendingApprovals.find(({ id }) => id === reservationId))
+          ? "approvalQueue.approvedNoEmail"
+          : "approvalQueue.approved",
+      );
       if (onNavigateToTab) {
         showApprovedFollowUpToast({
-          message: t("approvalQueue.approved"),
+          message: approved,
           actionLabel: t("approvalQueue.viewTables"),
           onAction: () => onNavigateToTab("tables"),
         });
       } else {
-        toast.success(t("approvalQueue.approved"));
+        toast.success(approved);
       }
     } catch (error) {
       console.error("Failed to approve reservation request:", error);
@@ -1313,7 +1346,13 @@ export default function ReservationManager({
       setDeclineTarget(null);
       setDeclineReason("");
       scheduleReservationRefresh();
-      toast.success(t("approvalQueue.declined"));
+      toast.success(
+        t(
+          guestGetsNoEmail(declineTarget)
+            ? "approvalQueue.declinedNoEmail"
+            : "approvalQueue.declined",
+        ),
+      );
     } catch (error) {
       console.error("Failed to decline reservation request:", error);
       toastReservationClaimConflict(error, "toasts.statusError");
@@ -1792,10 +1831,10 @@ export default function ReservationManager({
       reservationSettings?.min_advance_minutes ?? 30,
       reservationSettings?.slot_interval_minutes ?? 30,
       tz,
-      operatingWindowResolver(operatingHours),
+      operatingWindowResolver(operatingHours, specialDates),
       { serviceMinutes: duration + buffer },
     );
-  }, [businessTimezone, operatingHours, reservationSettings]);
+  }, [businessTimezone, operatingHours, specialDates, reservationSettings]);
 
   const resetForm = () => {
     setTimeEntryMode("business");
@@ -2595,7 +2634,7 @@ export default function ReservationManager({
                           {tWithFallback("timesShownInTimezone").replace(
                             "{tz}",
                             // N-4: human label ("New York (EST/EDT)"), not raw IANA.
-                            getTimezoneLabel(businessTimezone),
+                            readableTimezone(businessTimezone),
                           )}
                         </p>
                       ) : null}
@@ -3243,6 +3282,7 @@ export default function ReservationManager({
               </PremiumPanel>
               <ReservationSettings
                 businessId={businessId}
+                onStatusChange={setReservationsEnabled}
                 openingHoursMissing={openingHoursMissing}
                 openingHoursHref={
                   !isStaffUser || hasPerm(permissions, "settings:write")
@@ -3262,6 +3302,7 @@ export default function ReservationManager({
           setIsCreateOpen(false);
           clearReservationFormBaseline();
         }}
+        isDirty={reservationFormDirty}
         title={t("modals.create.title")}
         subtitle={t("modals.create.subtitle")}
         cancelLabel={t("modals.create.cancel")}
@@ -3332,6 +3373,7 @@ export default function ReservationManager({
           setIsEditOpen(false);
           clearReservationFormBaseline();
         }}
+        isDirty={reservationFormDirty}
         title={t("modals.edit.title")}
         subtitle={t("modals.edit.subtitle")}
         cancelLabel={t("modals.edit.cancel")}
@@ -3538,7 +3580,11 @@ export default function ReservationManager({
                       </p>
                     </div>
                     <Textarea
-                      label={t("approvalQueue.declineReasonLabel")}
+                      label={t(
+                        guestGetsNoEmail(declineTarget)
+                          ? "approvalQueue.declineReasonLabelNoEmail"
+                          : "approvalQueue.declineReasonLabel",
+                      )}
                       value={declineReason}
                       onValueChange={setDeclineReason}
                       minRows={2}

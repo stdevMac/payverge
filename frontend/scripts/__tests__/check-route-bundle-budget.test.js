@@ -10,14 +10,37 @@ const {
   measureAllRoutes,
 } = require("../check-route-bundle-budget");
 
-function tmpNext(pages, fileSizes) {
+/** pages: route id -> client modules, each a list of its chunk files. */
+function tmpNext(pages, fileSizes, rootMainFiles = []) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "route-budget-"));
   const nextDir = path.join(dir, ".next");
   fs.mkdirSync(nextDir, { recursive: true });
   fs.writeFileSync(
-    path.join(nextDir, "app-build-manifest.json"),
-    JSON.stringify({ pages }, null, 2),
+    path.join(nextDir, "build-manifest.json"),
+    JSON.stringify({ rootMainFiles }),
   );
+  for (const [route, modules] of Object.entries(pages)) {
+    const clientModules = Object.fromEntries(
+      modules.map((files, i) => [
+        `module-${i}`,
+        {
+          chunks: files.flatMap((f, id) => [
+            String(id),
+            f.split("/").map(encodeURIComponent).join("/"),
+          ]),
+        },
+      ]),
+    );
+    const file = path.join(
+      nextDir,
+      `server/app${route}_client-reference-manifest.js`,
+    );
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(
+      file,
+      `globalThis.__RSC_MANIFEST=(globalThis.__RSC_MANIFEST||{});globalThis.__RSC_MANIFEST[${JSON.stringify(route)}]=${JSON.stringify({ clientModules })};`,
+    );
+  }
   for (const [rel, size] of Object.entries(fileSizes)) {
     const abs = path.join(nextDir, rel);
     fs.mkdirSync(path.dirname(abs), { recursive: true });
@@ -55,38 +78,42 @@ describe("measureRouteFiles", () => {
 });
 
 describe("measureAllRoutes", () => {
-  it("measures dashboard and median across page routes only", () => {
+  it("measures each page's own chunks plus the shared entry", () => {
+    const dashboardChunk = `static/chunks/app${DASHBOARD_ROUTE}-1a.js`;
+    const otherChunk = "static/chunks/app/(shop)/other/page-2b.js";
+    const layoutChunk = "static/chunks/app/(shop)/layout-3c.js";
     const nextDir = tmpNext(
       {
-        [DASHBOARD_ROUTE]: ["static/chunks/big.js", "static/chunks/shared.js"],
-        "/(shop)/other/page": ["static/chunks/small.js", "static/chunks/shared.js"],
-        "/(shop)/layout": ["static/chunks/layout-only.js"], // excluded from median
-        "/loading": ["static/chunks/loading.js"],
+        [DASHBOARD_ROUTE]: [
+          ["static/chunks/big.js", dashboardChunk],
+          ["static/chunks/layout-only.js", layoutChunk], // not the page's own
+        ],
+        "/(shop)/other/page": [[otherChunk]],
       },
       {
+        "static/chunks/main.js": 100 * 1024,
         "static/chunks/big.js": 5000 * 1024,
-        "static/chunks/shared.js": 100 * 1024,
-        "static/chunks/small.js": 200 * 1024,
         "static/chunks/layout-only.js": 50 * 1024,
-        "static/chunks/loading.js": 10 * 1024,
+        [dashboardChunk]: 1024,
+        [otherChunk]: 200 * 1024,
+        [layoutChunk]: 1024,
       },
+      ["static/chunks/main.js"],
     );
     const m = measureAllRoutes(nextDir);
     expect(m.pageRouteCount).toBe(2);
-    expect(m.dashboard).not.toBeNull();
     expect(m.dashboard.route).toBe(DASHBOARD_ROUTE);
-    expect(m.dashboard.chunkCount).toBe(2);
-    // 5100 KiB
-    expect(m.dashboard.totalKiB).toBe(5100);
-    // sizes: 5100 KiB and 300 KiB → median is the higher of the two when n=2 floor(1)=1 → 5100
-    // actually floor(2/2)=1 → sorted [300, 5100][1] = 5100
-    expect(m.medianPageKiB).toBe(5100);
+    expect(m.dashboard.chunkCount).toBe(3);
+    expect(m.dashboard.missing).toBe(0);
+    expect(m.dashboard.totalKiB).toBe(5101);
+    // Two routes: the median is the larger one.
+    expect(m.medianPageKiB).toBe(5101);
   });
 
-  it("throws when manifest is missing", () => {
+  it("throws when there is no build", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "route-budget-empty-"));
     expect(() => measureAllRoutes(path.join(dir, ".next"))).toThrow(
-      /app-build-manifest/,
+      /npm run build/,
     );
   });
 });

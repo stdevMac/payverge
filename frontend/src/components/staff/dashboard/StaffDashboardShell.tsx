@@ -16,11 +16,8 @@ import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
-import {
-  clearStaffSession,
-  redirectToStaffLogin,
-  type StaffData,
-} from "@/utils/staffAuth";
+import { useStaffSignOut } from "@/hooks/useStaffSignOut";
+import type { StaffData } from "@/utils/staffAuth";
 import { PUSH_DISMISSED_KEY } from "@/utils/releasePushSubscription";
 import { coverageApi, type CancelKind } from "@/api/coverage";
 import { engagementBadgesApi } from "@/api/engagementBadges";
@@ -86,7 +83,6 @@ export default function StaffDashboardShell() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [tab, moreSection]);
-  const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -286,15 +282,15 @@ export default function StaffDashboardShell() {
   // Abort in-flight reads before the cookie goes, then leave with a full page
   // load: a router navigation kept the auth refresh timer and dashboard
   // polling alive long enough to fire 401s against the cleared session.
-  const handleSignOut = useCallback(async () => {
-    setSigningOut(true);
-    try {
-      await queryClient.cancelQueries();
-      await clearStaffSession();
-    } finally {
-      redirectToStaffLogin();
-    }
-  }, [queryClient]);
+  const cancelReads = useCallback(
+    () => queryClient.cancelQueries(),
+    [queryClient],
+  );
+  const {
+    signOut: handleSignOut,
+    signingOut,
+    signOutDialog,
+  } = useStaffSignOut(cancelReads);
 
   if (!isInitialized || isLoading || !staffData) {
     return (
@@ -540,9 +536,10 @@ export default function StaffDashboardShell() {
             }}
             renderProfile={() => (
               <div className="space-y-4">
+                {signOutDialog}
                 <StaffProfile
                   staff={staffData}
-                  onSignOut={handleSignOut}
+                  onSignOut={() => void handleSignOut()}
                   signingOut={signingOut}
                   labels={{
                     title: t("profile.title"),

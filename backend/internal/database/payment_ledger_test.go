@@ -40,6 +40,7 @@ func setupPaymentLedgerTestDBWithLogger(t *testing.T, gormLogger logger.Interfac
 		&Bill{},
 		&Payment{},
 		&AlternativePayment{},
+		&BillHistoryEvent{},
 		&BillSplitShare{},
 		&BusinessMilestoneEvent{},
 		&BusinessRevenueAggregate{},

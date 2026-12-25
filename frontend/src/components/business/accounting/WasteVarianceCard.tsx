@@ -4,6 +4,7 @@ import React from "react";
 import type { WasteVarianceReport, WasteReason } from "@/api/wasteVariance";
 import { PremiumPanel } from "../premium";
 import PeriodTabs from "../shared/PeriodTabs";
+import { formatQuantity } from "./format";
 
 export type WasteVariancePeriod = "day" | "week" | "month";
 
@@ -24,6 +25,8 @@ export interface WasteVarianceCardProps {
   error?: boolean;
   onRetry?: () => void;
   currency: string;
+  /** Of the reader, for the quantities. */
+  locale?: string;
   selectedPeriod: WasteVariancePeriod;
   onPeriodChange: (period: WasteVariancePeriod) => void;
   formatMoney: (value: number, currency: string) => string;
@@ -61,6 +64,7 @@ export default function WasteVarianceCard({
   error = false,
   onRetry,
   currency,
+  locale = "en",
   selectedPeriod,
   onPeriodChange,
   formatMoney,
@@ -213,11 +217,11 @@ export default function WasteVarianceCard({
                   </td>
                   <td className="px-4 py-2 text-right text-ink-700">
                     {ing.has_recipe
-                      ? `${ing.theoretical_usage.toFixed(2)} ${ing.unit}`
+                      ? `${formatQuantity(ing.theoretical_usage, locale)} ${ing.unit}`
                       : "—"}
                   </td>
                   <td className="px-4 py-2 text-right text-ink-700">
-                    {`${ing.actual_usage.toFixed(2)} ${ing.unit}`}
+                    {`${formatQuantity(ing.actual_usage, locale)} ${ing.unit}`}
                   </td>
                   <td
                     className={`px-4 py-2 text-right font-medium ${
@@ -225,7 +229,7 @@ export default function WasteVarianceCard({
                     }`}
                   >
                     {ing.has_recipe
-                      ? `${ing.variance.toFixed(2)} ${ing.unit}`
+                      ? `${formatQuantity(ing.variance, locale)} ${ing.unit}`
                       : "—"}
                   </td>
                   <td

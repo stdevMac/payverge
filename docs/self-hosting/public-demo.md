@@ -33,8 +33,7 @@ session to anyone who asks.
   and it links to GitHub and to the install guide. Its "Try as a guest"
   panel lists the demo venues' storefronts and table links, with a QR code
   for each table, so a visitor can order from a phone with no login.
-- **Sign-in buttons** in the sign-in dialog, which `/dashboard` opens on its
-  own in demo mode: **Enter demo as Owner**,
+- **Sign-in buttons** in the sign-in form on `/dashboard`: **Enter demo as Owner**,
   **Enter demo as Staff (kitchen)** and **Enter demo as Staff (waiter)**.
   They call `POST /api/v1/auth/demo/login`, which answers 404 unless
   `DEMO_MODE` is on. No password is published, and none exists.
@@ -345,7 +344,7 @@ works, because the backend migrates it forward on boot, but it repeats that
 migration every night.
 
 A demo installed from before the first public release runs PostgreSQL 15.
-Upgrade it as in [upgrades.md](upgrades.md#postgresql-18), and before
+Upgrade it as in [postgresql-15.md](postgresql-15.md), and before
 re-taking the snapshot on PostgreSQL 18, copy `demo/pristine/` aside (for
 example `cp -a demo/pristine demo/pristine.pg15`). PostgreSQL 15's
 `pg_restore` cannot read a dump taken by 18, so a rollback to 15 needs the

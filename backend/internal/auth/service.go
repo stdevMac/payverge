@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/config"
+	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/structs"
 	"github.com/stdevmac/payverge/backend/internal/verification"
 
 	"golang.org/x/crypto/bcrypt"
@@ -24,6 +26,7 @@ var (
 	ErrTokenInvalid        = errors.New("invalid token")
 	ErrEmailNotVerified    = errors.New("email not verified")
 	ErrWalletAlreadyLinked = errors.New("wallet already linked to another account")
+	ErrTooManyCorrections  = errors.New("too many email corrections")
 	ErrProviderNotLinked   = errors.New("this provider is not linked to your account")
 	// ErrUnverifiedOAuthEmail is returned when an OAuth provider reports the
 	// account's email as unverified and the requested operation would merge that
@@ -53,6 +56,7 @@ type AuthService struct {
 	db                   *gorm.DB
 	verificationLimiter  *RateLimiter
 	passwordResetLimiter *RateLimiter
+	correctionLimiter    *RateLimiter
 }
 
 // NewAuthService creates a new auth service
@@ -61,6 +65,7 @@ func NewAuthService(db *gorm.DB) *AuthService {
 		db:                   db,
 		verificationLimiter:  NewRateLimiter(time.Hour, 3),
 		passwordResetLimiter: NewRateLimiter(time.Hour, 3),
+		correctionLimiter:    NewRateLimiter(time.Hour, 5),
 	}
 }
 
@@ -214,6 +219,13 @@ func (s *AuthService) RotateVerificationToken(email string) (string, error) {
 	if auth.EmailVerified {
 		return "", nil
 	}
+	// A link to a corrected address is waiting in the right inbox. Anyone can
+	// ask for a resend, so it must not replace that link with one to the old
+	// address. The correction form can always send another.
+	if verification.IsCorrectedAddressToken(auth.VerificationToken) &&
+		auth.VerificationExpiry != nil && time.Now().Before(*auth.VerificationExpiry) {
+		return "", nil
+	}
 
 	verificationToken, err := GenerateToken(32)
 	if err != nil {
@@ -247,6 +259,54 @@ func (s *AuthService) ResendVerification(email string) (string, error) {
 			return "", nil
 		}
 		return "", err
+	}
+	return token, nil
+}
+
+// CorrectUnverifiedEmail issues a link that proves newEmail and, once opened,
+// moves the still unverified account to it. The caller has checked the
+// account's password. Nothing about the account changes until then, so whether
+// newEmail already belongs to someone cannot be observed: in that case the
+// token is rotated all the same and the returned token is "".
+func (s *AuthService) CorrectUnverifiedEmail(email, newEmail string) (string, error) {
+	// Separate budgets for the account and for the inbox that gets the mail.
+	if !s.correctionLimiter.Allow("from:"+email) || !s.correctionLimiter.Allow("to:"+newEmail) {
+		return "", ErrTooManyCorrections
+	}
+	var auth UserAuth
+	if err := s.db.Select("id", "user_id").
+		Where("provider = ? AND LOWER(provider_user_id) = LOWER(?) AND email_verified = ?", "email", email, false).
+		First(&auth).Error; err != nil {
+		return "", err
+	}
+	verifications := verification.NewService(s.db)
+	// An abandoned sign-up does not hold the address, as at registration.
+	if !strings.EqualFold(email, newEmail) {
+		if _, err := verifications.ReleaseExpiredEmailReservation(newEmail, time.Now()); err != nil {
+			return "", err
+		}
+	}
+	taken, err := verifications.AddressTaken(newEmail, auth.UserID)
+	if err != nil {
+		return "", err
+	}
+	token, err := GenerateToken(32)
+	if err != nil {
+		return "", err
+	}
+	now := time.Now()
+	update := s.db.Model(&UserAuth{}).
+		Where("id = ? AND email_verified = ?", auth.ID, false).
+		Updates(map[string]interface{}{
+			"verification_token":  verification.CorrectedAddressToken(HashToken(token), newEmail),
+			"verification_expiry": now.Add(24 * time.Hour),
+			"updated_at":          now,
+		})
+	if update.Error != nil {
+		return "", update.Error
+	}
+	if update.RowsAffected != 1 || taken {
+		return "", nil
 	}
 	return token, nil
 }
@@ -402,7 +462,7 @@ func (s *AuthService) ResetPassword(token, newPassword string) (uint, error) {
 	// paying for bcrypt. It decides nothing on the success path: the
 	// conditional UPDATE below is the only thing that consumes the token.
 	var pending UserAuth
-	if err := s.db.Select("id", "reset_expiry").Where("reset_token = ?", tokenHash).First(&pending).Error; err != nil {
+	if err := s.db.Select("id", "user_id", "reset_expiry").Where("reset_token = ?", tokenHash).First(&pending).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return 0, ErrTokenInvalid
 		}
@@ -410,6 +470,10 @@ func (s *AuthService) ResetPassword(token, newPassword string) (uint, error) {
 	}
 	if pending.ResetExpiry != nil && time.Now().After(*pending.ResetExpiry) {
 		return 0, ErrTokenExpired
+	}
+	// Before the token is used up, so the same link works for a better password.
+	if err := s.checkAdminPassword(pending.UserID, newPassword); err != nil {
+		return 0, err
 	}
 
 	hashedPassword, err := HashPassword(newPassword)
@@ -426,12 +490,15 @@ func (s *AuthService) ResetPassword(token, newPassword string) (uint, error) {
 	// rewrote every column of the row from a stale read.
 	now := time.Now()
 	var claimed []struct{ UserID uint }
+	// A link to a corrected address was asked for with the old password, so it
+	// ends here: opened later, it would confirm the password set from this inbox.
 	if err := s.db.Raw(
 		`UPDATE user_auths
-		    SET password_hash = ?, reset_token = '', reset_expiry = NULL, updated_at = ?
+		    SET password_hash = ?, reset_token = '', reset_expiry = NULL, updated_at = ?,
+		        verification_token = CASE WHEN verification_token LIKE ? THEN '' ELSE verification_token END
 		  WHERE id = ? AND reset_token = ? AND (reset_expiry IS NULL OR reset_expiry > ?)
 		RETURNING user_id`,
-		hashedPassword, now, pending.ID, tokenHash, now,
+		hashedPassword, now, verification.AnyCorrectedAddressToken, pending.ID, tokenHash, now,
 	).Scan(&claimed).Error; err != nil {
 		return 0, err
 	}
@@ -440,6 +507,75 @@ func (s *AuthService) ResetPassword(token, newPassword string) (uint, error) {
 		return 0, ErrTokenInvalid
 	}
 	return claimed[0].UserID, nil
+}
+
+// ErrNoPassword is returned when an account signs in with a wallet or Google only.
+var ErrNoPassword = errors.New("this account has no password")
+
+// PasswordIdentity returns the email identity that holds userID's password, or
+// ErrNoPassword.
+func (s *AuthService) PasswordIdentity(userID uint) (*UserAuth, error) {
+	var auth UserAuth
+	err := s.db.Select("id", "user_id", "provider_user_id", "password_hash").
+		Where("user_id = ? AND provider = ? AND password_hash <> ''", userID, "email").First(&auth).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNoPassword
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &auth, nil
+}
+
+// checkAdminPassword holds a platform admin to the password rule of the setup
+// and the admin commands. Everybody else passes: the ordinary rule is checked
+// where the request arrives.
+func (s *AuthService) checkAdminPassword(userID uint, password string) error {
+	var user database.User
+	err := s.db.Select("id", "role").Where("id = ?", userID).First(&user).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if user.Role != string(structs.RoleAdmin) {
+		return nil
+	}
+	return ValidateAdminPassword(password)
+}
+
+// isAdminPasswordError tells a refusal of ValidateAdminPassword from a fault.
+func isAdminPasswordError(err error) bool {
+	return errors.Is(err, ErrAdminPasswordTooShort) || errors.Is(err, ErrAdminPasswordTooLong) || errors.Is(err, ErrAdminPasswordWeak)
+}
+
+// ChangePassword sets a new password on identity, whose current password the
+// caller has checked. The checked hash is part of the condition, so a password
+// reset or another change that happened meanwhile wins and this one returns
+// ErrInvalidCredentials. Outstanding reset links and links to a corrected
+// address were asked for under the old password and end here.
+func (s *AuthService) ChangePassword(identity *UserAuth, newPassword string) error {
+	if err := s.checkAdminPassword(identity.UserID, newPassword); err != nil {
+		return err
+	}
+	hashedPassword, err := HashPassword(newPassword)
+	if err != nil {
+		return err
+	}
+	result := s.db.Exec(
+		`UPDATE user_auths
+		    SET password_hash = ?, reset_token = '', reset_expiry = NULL, updated_at = ?,
+		        verification_token = CASE WHEN verification_token LIKE ? THEN '' ELSE verification_token END
+		  WHERE id = ? AND password_hash = ?`,
+		hashedPassword, time.Now(), verification.AnyCorrectedAddressToken, identity.ID, identity.PasswordHash)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrInvalidCredentials
+	}
+	return nil
 }
 
 // resetPasswordAfterLookupHook is a test seam that runs between the token

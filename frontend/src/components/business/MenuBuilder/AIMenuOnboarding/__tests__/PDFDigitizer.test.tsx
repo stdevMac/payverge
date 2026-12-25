@@ -1016,3 +1016,59 @@ describe("PDFDigitizer when status checks fail", () => {
         expect(mockJob).toHaveBeenCalledTimes(1);
     });
 });
+
+describe("photos of a menu", () => {
+    const photos = (count: number) =>
+        Array.from({ length: count }, (_, i) =>
+            new File([`photo ${i + 1}`], `page-${i + 1}.jpg`, { type: "image/jpeg" }),
+        );
+    const choose = async (files: File[]) => {
+        await act(async () => {
+            fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files } });
+        });
+        await screen.findByText(/pdfDigitizer\.extractButton/);
+    };
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+        mockStart.mockResolvedValue({ job_id: 5 });
+        mockUpload.mockResolvedValue({ image_id: 1 });
+        mockProcess.mockReturnValue(new Promise(() => {}));
+    });
+
+    it("sends every photo as a page, in the order on screen", async () => {
+        renderDigitizer();
+        await choose(photos(2));
+        await choose([new File(["last"], "last.jpg", { type: "image/jpeg" })]);
+        fireEvent.click(screen.getByRole("button", { name: /movePage\|number=2/ }));
+        fireEvent.click(screen.getByRole("button", { name: /removeFile\|name=last\.jpg/ }));
+        await act(async () => {
+            fireEvent.click(screen.getByText(/pdfDigitizer\.extractButton/));
+        });
+        await waitFor(() => expect(mockUpload).toHaveBeenCalledTimes(2));
+        const text = (blob: Blob) =>
+            new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.readAsText(blob);
+            });
+        const sent = await Promise.all(
+            mockUpload.mock.calls.map(async ([, , blob, page]) => [page, await text(blob)]),
+        );
+        expect(sent).toEqual([[1, "photo 2"], [2, "photo 1"]]);
+    });
+
+    it("keeps 12 photos and says that the rest were left out", async () => {
+        renderDigitizer();
+        await choose(photos(14));
+        expect(screen.getAllByRole("listitem")).toHaveLength(12);
+        expect(screen.getByRole("alert")).toHaveTextContent("tooManyPhotos|max=12");
+    });
+
+    it("names the file field for screen readers", () => {
+        renderDigitizer();
+        expect(
+            screen.getByLabelText(/pdfDigitizer\.dropzone\.title/),
+        ).toHaveAccessibleDescription(/dropzone\.subtitle/);
+    });
+});

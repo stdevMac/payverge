@@ -15,10 +15,9 @@ import (
 )
 
 // guestTableStreamsPerIP is generous on purpose: venue Wi-Fi NATs every diner
-// behind one address. It matches the table hub's own per-IP cap
-// (events.publicTableMaxPerIP) so neither guard is tighter than the other.
-// Guests that hit it fall back to polling.
-const guestTableStreamsPerIP = 60
+// behind one address. It is the table hub's own per-IP cap, so neither guard is
+// tighter than the other. Guests that hit it fall back to polling.
+const guestTableStreamsPerIP = events.PublicTableMaxPerIP
 
 // streamIPLimiter caps concurrent live streams per client IP so one client
 // cannot hold the whole global pool. Venue Wi-Fi NATs every diner behind one

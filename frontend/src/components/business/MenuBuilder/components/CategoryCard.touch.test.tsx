@@ -73,3 +73,12 @@ it("exposes delete only via the overflow menu (#116)", async () => {
   fireEvent.click(del);
   expect(baseProps.handleDeleteCategory).toHaveBeenCalledWith(0);
 });
+
+it("gives both Add item buttons a 44px touch target", () => {
+  render(<CategoryCard {...baseProps} viewMode="grid" />);
+  const buttons = screen
+    .getAllByText("buttons.addItem")
+    .map((label) => label.closest("button")!);
+  expect(buttons.length).toBeGreaterThan(0);
+  for (const button of buttons) expect(button).toHaveClass("h-11");
+});

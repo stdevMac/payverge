@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import {
   Button,
   Input,
@@ -56,6 +57,7 @@ export default function StaffPinModal({
   requireCurrentPin = false,
   onSaved,
 }: StaffPinModalProps) {
+  useBackToClose(isOpen, onClose);
   const { locale } = useSimpleLocale();
   const queryClient = useQueryClient();
   const [currentPin, setCurrentPin] = useState("");

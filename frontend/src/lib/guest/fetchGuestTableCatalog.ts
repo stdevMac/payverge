@@ -1,3 +1,4 @@
+import { SsrLastKnownGoodCache } from "@/lib/guest/ssrLastKnownGood";
 import { getServerApiUrl } from "@/lib/serverApiUrl";
 import { fetchWithTransientRetry } from "@/lib/guest/fetchWithTransientRetry";
 
@@ -35,6 +36,12 @@ function collectDishNames(payload: unknown): string[] {
   return names;
 }
 
+/** For crawlers and pages without scripts, so a minute-old list is fine. */
+const catalogs = new SsrLastKnownGoodCache<GuestTableCatalog>({
+  ttlMs: 60_000,
+  maxEntries: 200,
+});
+
 /** SSR catalog for the first HTML paint of /t/:code/menu (no-JS + crawlers). */
 export async function fetchGuestTableCatalog(
   tableCode: string,
@@ -43,6 +50,9 @@ export async function fetchGuestTableCatalog(
 ): Promise<GuestTableCatalog> {
   const apiUrl = getServerApiUrl();
   if (!apiUrl) return { businessName: null, dishes: [] };
+  const key = `${apiUrl}|${tableCode}`;
+  const recent = catalogs.get(key);
+  if (recent) return recent;
   try {
     const res = await fetchWithTransientRetry(
       `${apiUrl}/guest/table/${encodeURIComponent(tableCode)}`,
@@ -59,7 +69,9 @@ export async function fetchGuestTableCatalog(
         "string"
         ? (data as { business: { name: string } }).business.name
         : null;
-    return { businessName, dishes: collectDishNames(data) };
+    const catalog = { businessName, dishes: collectDishNames(data) };
+    if (catalog.dishes.length > 0) catalogs.set(key, catalog);
+    return catalog;
   } catch {
     return { businessName: null, dishes: [] };
   }

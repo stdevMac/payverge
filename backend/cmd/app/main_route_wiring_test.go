@@ -37,8 +37,7 @@ func TestGuestTableLookupUsesReadLimiterNotOrderLimiter(t *testing.T) {
 		t.Fatalf("read main.go: %v", err)
 	}
 	src := string(source)
-	if !strings.Contains(src, `guestTableReadLimiter := middleware.NewSimpleRateLimiter(context.Background(),
-			intEnv("GUEST_TABLE_READ_RATE_LIMIT_REQUESTS_PER_MINUTE", middleware.GuestTableReadRequestsPerMinute))`) {
+	if !strings.Contains(src, `guestTableReadLimiter := middleware.NewGuestReadLimiter(context.Background(), guestTableReadsPerMinute,`) {
 		t.Fatalf("guest table GET lookup must use the shared read limiter (middleware.GuestTableReadRequestsPerMinute) distinct from guest order writes")
 	}
 	required := []string{

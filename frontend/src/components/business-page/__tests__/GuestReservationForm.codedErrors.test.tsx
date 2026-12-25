@@ -8,6 +8,7 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import toast from "react-hot-toast";
+import { setInstanceForTests } from "@/hooks/useInstance";
 import GuestReservationForm from "../GuestReservationForm";
 import { guestReservationAPI } from "@/api/reservations";
 
@@ -158,6 +159,25 @@ describe("GuestReservationForm coded backend errors", () => {
       },
       WAIT,
     );
+  });
+
+  it("does not promise a confirmation by email when this server sends none", async () => {
+    setInstanceForTests({ demo: {}, features: { email: false } } as never);
+    try {
+      (guestReservationAPI.createReservation as jest.Mock).mockRejectedValue(
+        codedApiError(
+          "reservation_email_required",
+          "a valid email address is required to book online",
+        ),
+      );
+      await renderAndSubmit();
+      await waitFor(
+        () => expect(toast.error).toHaveBeenCalledWith("invalidEmail"),
+        WAIT,
+      );
+    } finally {
+      setInstanceForTests(null);
+    }
   });
 
   it("falls back to the backend string when the error carries no code", async () => {

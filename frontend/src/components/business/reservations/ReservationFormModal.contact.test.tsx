@@ -72,6 +72,7 @@ function DualModalHarness({
     | "formData"
     | "onFormDataChange"
     | "fieldLabels"
+    | "isDirty"
     | "timeEntryMode"
     | "onTimeEntryModeChange"
     | "businessTimeZone"
@@ -80,6 +81,7 @@ function DualModalHarness({
     | "occupancyOverrideAcknowledged"
     | "onOccupancyOverrideChange"
     | "isSubmitting"
+  | "isDirty"
     | "onSubmit"
     | "onClose"
   > = {
@@ -96,6 +98,7 @@ function DualModalHarness({
     isSubmitting: false,
     onSubmit: jest.fn(),
     onClose: jest.fn(),
+    isDirty: false,
   };
 
   return (

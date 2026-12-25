@@ -5,6 +5,21 @@
     "confirmation": "¿Estás seguro de que querés continuar?"
   },
   "activationCard": {
-    "noPermission": "Pedile a la persona propietaria o a un gerente con acceso a la configuración que active el CRM."
+    "noPermission": "Pedile a la persona propietaria o a un gerente con acceso a la configuración que active el CRM.",
+    "hint": "Mantené perfiles, recompensas, visitas y campañas en un solo espacio.",
+    "features": {
+      "customers": {
+        "description": "Gestioná información de clientes y detalles de contacto"
+      },
+      "loyalty": {
+        "description": "Seguí puntos y recompensas para clientes recurrentes"
+      },
+      "visits": {
+        "description": "Registrá visitas de clientes e historial de gastos"
+      },
+      "marketing": {
+        "description": "Enviá promociones y comunicaciones dirigidas"
+      }
+    }
   }
 }

@@ -21,6 +21,8 @@ import toast from "react-hot-toast";
 import { MenuItem, MenuItemOption } from "../../api/business";
 import { formatCurrency as formatCurrencyIntl } from "../../api/currency";
 import { roundDollars } from "@/types/money";
+import { touchIconBtn } from "@/components/ui/buttonStyles";
+import { useBackToClose } from "./modals/useBackToClose";
 import {
   useSimpleLocale,
   getTranslation,
@@ -136,6 +138,8 @@ export const ItemCustomizer: React.FC<ItemCustomizerProps> = ({
     onClose();
   };
 
+  useBackToClose(isOpen, handleClose);
+
   const totalPrice = calculateTotalPrice();
   const hasOptions = item.options && item.options.length > 0;
 
@@ -153,7 +157,7 @@ export const ItemCustomizer: React.FC<ItemCustomizerProps> = ({
 
         <ModalBody>
           {/* Item Details */}
-          <Card>
+          <Card className="shrink-0">
             <CardBody className="p-4">
               <div className="flex gap-4">
                 {item.image && (
@@ -177,14 +181,14 @@ export const ItemCustomizer: React.FC<ItemCustomizerProps> = ({
           </Card>
 
           {/* Quantity Selector */}
-          <Card>
+          <Card className="shrink-0">
             <CardBody className="p-4">
               <h5 className="font-medium mb-3">{tString("quantity")}</h5>
               <div className="flex items-center gap-3">
                 <Button
                   isIconOnly
-                  size="sm"
                   variant="flat"
+                  className={touchIconBtn}
                   aria-label={tString("decreaseQuantity") || "Decrease quantity"}
                   onPress={() => setQuantity(Math.max(1, quantity - 1))}
                   isDisabled={quantity <= 1}
@@ -203,8 +207,8 @@ export const ItemCustomizer: React.FC<ItemCustomizerProps> = ({
                 />
                 <Button
                   isIconOnly
-                  size="sm"
                   variant="flat"
+                  className={touchIconBtn}
                   aria-label={tString("increaseQuantity") || "Increase quantity"}
                   onPress={() => setQuantity(quantity + 1)}
                 >
@@ -216,7 +220,7 @@ export const ItemCustomizer: React.FC<ItemCustomizerProps> = ({
 
           {/* Add-ons/Options */}
           {hasOptions && (
-            <Card>
+            <Card className="shrink-0">
               <CardBody className="p-4">
                 <h5 className="font-medium mb-3">{tString("addOnsOptions")}</h5>
                 <div className="space-y-3">
@@ -266,7 +270,7 @@ export const ItemCustomizer: React.FC<ItemCustomizerProps> = ({
 
           {/* Special Requests */}
           {allowSpecialRequests && (
-            <Card>
+            <Card className="shrink-0">
               <CardBody className="p-4">
                 <h5 className="font-medium mb-3">{tString("specialRequests")}</h5>
                 <Input
@@ -286,7 +290,7 @@ export const ItemCustomizer: React.FC<ItemCustomizerProps> = ({
           <Divider />
 
           {/* Price Summary */}
-          <Card className="bg-primary-50 border-primary-200">
+          <Card className="shrink-0 bg-primary-50 border-primary-200">
             <CardBody className="p-4">
               <div className="space-y-2">
                 <div className="flex justify-between text-sm">

@@ -69,8 +69,9 @@ ownership can both hang off that wallet, so the backend will not clear it, and
 it will not leave it attached to an admin. Once an account is an admin, later
 boots leave it alone (first row of the table).
 
-**Password policy** (the same for `ADMIN_PASSWORD`, `admin create` and
-`admin reset-password`):
+**Password policy** (the same for `ADMIN_PASSWORD`, `admin create`,
+`admin reset-password`, the "Change password" form and the reset link of an
+admin account):
 
 - at least 12 characters, at most 72 bytes (the bcrypt limit);
 - not a known default such as `password123`, `adminadmin` or `payverge123`.
@@ -164,6 +165,7 @@ someone else first.
 /app/server invite create         [--uses N] [--days D] [--name TEXT]
 /app/server demo seed             [--owner-email EMAIL]
 /app/server demo reset            (--owner-email EMAIL | --all)
+/app/server demo remove           (--owner-email EMAIL | --all) [--yes]
 /app/server settings image-limits [--daily N] [--monthly-alert N]
 /app/server <group> --help
 ```
@@ -270,13 +272,23 @@ docker compose exec -T backend /app/server demo seed --owner-email you@example.c
 # Wipe and re-seed the demo restaurants: one owner, or every demo instance
 docker compose exec -T backend /app/server demo reset --owner-email you@example.com
 docker compose exec -T backend /app/server demo reset --all
+
+# Remove them for good. Without --yes it only lists what it would delete.
+docker compose exec -T backend /app/server demo remove --all
+docker compose exec -T backend /app/server demo remove --all --yes
 ```
+
+If `.env` has `DEMO_DATA=true`, delete that line (and `PRIMARY_VENUE` when it
+names a demo restaurant) and run `docker compose up -d`; otherwise the next start
+loads the demo restaurants again. `demo remove` prints the lines to delete.
 
 Some limits apply to the demo commands:
 
-- The demo owner must be a platform admin.
-- `demo reset` only removes rows that the demo seeder created, so your real
-  restaurants are never touched.
+- The demo owner must be a platform admin to seed or reset. `demo remove` also
+  works for someone who no longer is one.
+- `demo reset` and `demo remove` only delete rows that the demo seeder created,
+  so your real restaurants are never touched. The removal is all or nothing, and
+  running it again is safe.
 - The seeder currently creates two demo restaurants per owner.
 - Demo menu photos ship inside the server and are served from your public
   storage. The server uploads any missing photo when it starts with
@@ -292,8 +304,9 @@ venue; without one the API answers `409 cash_session_required` ("Open a cash
 register session before recording cash"). Card and other manual methods are
 not gated.
 
-From the dashboard: open the cash-register tab and start a session (enter the
-opening float), then record the cash payment on the bill.
+From the dashboard: record the cash payment on the bill. If the drawer is
+closed, the payment window asks how much cash is in it and opens it. You can also
+open it beforehand in the cash-register tab.
 
 From the API (owner or a staff role with `cash_register:operate`):
 

@@ -6,9 +6,9 @@
     "activeMode": "Canal de clientes listo",
     "service": "IA en mesa",
     "serviceOn": "Chat de clientes activo",
-    "serviceOnDetail": "Los clientes pueden chatear y pedir desde el menú QR; sugiere acompañamientos y nunca empuja platos 86 o sin datos de alérgenos.",
+    "serviceOnDetail": "Los clientes pueden chatear y pedir desde el menú QR; sugiere acompañamientos y nunca empuja platos agotados o sin datos de alérgenos.",
     "serviceOnIdle": "Chat de clientes activo — aún no hay conversaciones",
-    "serviceOnIdleDetail": "Los clientes pueden chatear y pedir desde el menú QR; sugiere acompañamientos y nunca empuja platos 86 o sin datos de alérgenos. Aún no ocurre nada: no hay datos suficientes para mostrar.",
+    "serviceOnIdleDetail": "Los clientes pueden chatear y pedir desde el menú QR; sugiere acompañamientos y nunca empuja platos agotados o sin datos de alérgenos. Aún no ocurre nada: no hay datos suficientes para mostrar.",
     "idleBanner": "El chat de clientes está activo, pero ningún cliente ha hablado con la IA. Usa el chat de prueba abajo para previsualizarlo antes del servicio.",
     "serviceOff": "Servicio pausado",
     "channel": "Página pública",
@@ -18,10 +18,10 @@
     "priority": "Prioridad"
   },
   "businessPageRedirect": {
-    "title": "Activar Página de Negocio",
-    "description": "El Camarero IA ya está activo en el chat por QR y en mesa. Para ofrecerlo también en tu Página de Negocio, primero debes activarla. ¿Ir a la configuración ahora?",
+    "title": "Activar tu página pública",
+    "description": "El Camarero IA ya está activo en el chat por QR y en mesa. Para ofrecerlo también en tu página pública, primero debes activarla. ¿Abrir Página del local ahora?",
     "cancel": "Ahora no",
-    "confirm": "Abrir configuración"
+    "confirm": "Abrir Página del local"
   },
   "tabs": {
     "overview": "Resumen y Configuración",
@@ -62,10 +62,10 @@
     "specialInstructionsPlaceholder": "ej. Siempre sugerir el especial del día. No mencionar alcohol. Ser extra educado.",
     "specialInstructionsDescription": "Reglas solo para las respuestas de WhatsApp. El chat de la mesa y de la página no las usa.",
     "specialInstructionsWarning": "Los clientes pueden ver cualquier cosa que escribas aquí. No incluyas secretos, notas internas ni políticas solo para el personal.",
-    "allergenGuardrail": "La IA se niega a inventar seguridad de alérgenos y no recomienda platos 86 o sin stock. Nunca prometas platos sin alérgenos, sin frutos secos, sin gluten o saludables a menos que el personal lo confirme siempre.",
-    "upsellingGuardrail": "La venta sugestiva sigue omitiendo platos 86 y sin stock, y nunca inventa que algo es seguro para alérgenos.",
+    "allergenGuardrail": "La IA se niega a inventar seguridad de alérgenos y no recomienda platos agotados. Nunca prometas platos sin alérgenos, sin frutos secos, sin gluten o saludables a menos que el personal lo confirme siempre.",
+    "upsellingGuardrail": "La venta sugestiva sigue omitiendo platos agotados, y nunca inventa que algo es seguro para alérgenos.",
     "upsellingConfirmTitle": "¿Cambiar a venta sugestiva?",
-    "upsellingConfirmDescription": "En WhatsApp, este modo promociona con más agresividad los artículos de alto margen. Sigue omitiendo platos 86 y sin stock, y nunca inventa que algo es seguro para alérgenos ni afirmaciones de salud.",
+    "upsellingConfirmDescription": "En WhatsApp, este modo promociona con más agresividad los artículos de alto margen. Sigue omitiendo platos agotados, y nunca inventa que algo es seguro para alérgenos ni afirmaciones de salud.",
     "upsellingConfirmConfirm": "Usar venta sugestiva",
     "upsellingConfirmCancel": "Mantener el modo actual",
     "testChat": {
@@ -187,9 +187,9 @@
   "visibility": {
     "title": "Visibilidad de Canales",
     "subtitle": "Elige dónde está activo el Camarero IA.",
-    "publicBusinessPage": "Página de Negocio Pública",
+    "publicBusinessPage": "Página pública",
     "publicBusinessPageDesc": "Activa el Conserje IA en tu página de aterrizaje pública",
-    "businessPageDisabled": "La página de negocio está deshabilitada. Actívala en la configuración de Diseño para usar esta función.",
+    "businessPageDisabled": "Tu página pública está apagada. Actívala en Página del local para usar esta función.",
     "enableAIWaiterFirst": "Activa el Camarero IA para configurar la visibilidad de canales."
   },
   "whatsapp": {

@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Button,
   Chip,
@@ -36,7 +42,10 @@ import {
   getTranslation,
   useSimpleLocale,
 } from "@/i18n/SimpleTranslationProvider";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import { DecimalInput } from "@/components/ui/DecimalInput";
+import { amountForInput } from "@/lib/amountForInput";
+import { PriceSuggestion } from "../modals/moneyField";
 import { normalizeMoneyInput } from "@/types/alternativePayments";
 import { asDollars, dollarsToCents } from "@/types/money";
 
@@ -103,6 +112,8 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
   );
 
   const { isOpen, onOpen, onClose } = useDisclosure();
+  // Over the payment dialog: Back closes this one first; a charge goes on.
+  useBackToClose(isOpen, onClose);
   const [amount, setAmount] = useState("");
   const [orderId, setOrderId] = useState<string | null>(null);
   const [qrPngBase64, setQrPngBase64] = useState<string | null>(null);
@@ -136,11 +147,22 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
     );
   }, [enabledQuery.data]);
 
-  // Prefill amount when the modal opens (form reset only if not mid-poll).
+  // Prefill amount when the modal opens (form reset only if not mid-poll). Later
+  // it follows the balance until staff type an amount of their own.
+  const prefilledRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      prefilledRef.current = null;
+      return;
+    }
     if (phase === "polling") return;
-    setAmount(remaining > 0 ? remaining.toFixed(2) : "");
+    const balance =
+      remaining > 0 ? amountForInput(remaining, currency, locale) : "";
+    const before = phase === "done" ? null : prefilledRef.current;
+    prefilledRef.current = balance;
+    setAmount((typed) =>
+      before === null || typed === before ? balance : typed,
+    );
     if (phase === "form") {
       setOrderId(null);
       setQrPngBase64(null);
@@ -151,7 +173,7 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
       setCharging(false);
       setCancelling(false);
     }
-  }, [isOpen, remaining, phase]);
+  }, [isOpen, remaining, phase, currency, locale]);
 
   // Countdown tick while showing a live QR.
   useEffect(() => {
@@ -274,7 +296,7 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
       toast.error(mercadoPagoChargeError(err, locale, t("toasts.chargeFailed")));
       const balance = mercadoPagoFreshBalance(err);
       if (balance !== null) {
-        setAmount(balance > 0 ? balance.toFixed(2) : "");
+        setAmount(balance > 0 ? amountForInput(balance, currency, locale) : "");
         onPaymentSettled?.(); // reloads the bill
       }
     } finally {
@@ -370,6 +392,7 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
           </ModalHeader>
           <ModalBody className="gap-4 py-5">
             {phase === "form" ? (
+              <div>
               <DecimalInput
                 label={t("amountLabel")}
                 min={0}
@@ -398,6 +421,12 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
                 }
                 data-testid="mp-qr-amount"
               />
+              <PriceSuggestion
+                value={amount}
+                currency={currency}
+                onAccept={setAmount}
+              />
+              </div>
             ) : null}
 
             {phase === "polling" || phase === "done" ? (

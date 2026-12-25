@@ -16,6 +16,26 @@ export function keepNewerEdits<T extends object>(sent: T, current: T, saved: T):
 }
 
 /**
+ * The fields to send in a save: those that differ from what was loaded or last
+ * saved, so a window left open cannot undo a change made in another one.
+ * `resend` names fields of a save that failed: it may have reached the server,
+ * so they go along again, even if put back since.
+ */
+export function changedFields<T extends object>(
+  current: T,
+  saved: T,
+  resend: readonly string[] = [],
+): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(current).filter(
+      ([field, value]) =>
+        resend.includes(field) ||
+        JSON.stringify(value) !== JSON.stringify(saved[field as keyof T]),
+    ),
+  ) as Partial<T>;
+}
+
+/**
  * Deep-compare form state against a loaded baseline.
  *
  * Not dirty until a baseline has been captured — mirrors the

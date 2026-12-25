@@ -1011,6 +1011,44 @@ func TestUpdateOrderStatus_Cancel(t *testing.T) {
 	assert.Equal(t, "Guest changed mind", resp.Order.CancelReason)
 }
 
+// The bills screen cancels here: the answer names the person at once, not only
+// the next list, and says what has to go back.
+func TestUpdateOrderStatus_CancelOnAPaidBill(t *testing.T) {
+	setupHandlerTestDB(t)
+	db := database.GetDB()
+	require.NoError(t, db.AutoMigrate(&database.Staff{}, &database.User{}))
+	biz := createTestBusiness(t)
+	bill := createTestBill(t, biz.ID)
+	require.NoError(t, db.Create(&database.Staff{BusinessID: biz.ID, Name: "Marta", Email: "marta@resto.test"}).Error)
+	order := &database.Order{
+		BillID: bill.ID, BusinessID: biz.ID, OrderNumber: "O-paid", Status: database.OrderStatusPending, CreatedBy: "guest",
+		Items: `[{"id":"i1","menu_item_name":"Soup","quantity":1,"price":7,"subtotal":7}]`,
+	}
+	require.NoError(t, db.Create(order).Error)
+	require.NoError(t, database.UpdateOrderStatus(order.ID, database.OrderStatusApproved, "s", ""))
+	require.NoError(t, db.First(bill, bill.ID).Error)
+	require.NoError(t, db.Model(bill).Updates(map[string]any{"paid_amount": bill.TotalAmount, "status": database.BillStatusPaid}).Error)
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Params = gin.Params{{Key: "id", Value: fmt.Sprint(biz.ID)}, {Key: "orderId", Value: fmt.Sprint(order.ID)}}
+	c.Request = httptest.NewRequest("PUT", "/", bytes.NewBufferString(`{"status":"cancelled","reason":"sold out"}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set("staff_email", "marta@resto.test")
+	UpdateOrderStatus(c)
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var answer struct {
+		Order struct {
+			CancelledByName string `json:"cancelled_by_name"`
+		} `json:"order"`
+		RefundDue float64 `json:"refund_due"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &answer))
+	assert.Equal(t, "Marta", answer.Order.CancelledByName)
+	assert.GreaterOrEqual(t, answer.RefundDue, 7.0)
+}
+
 func TestUpdateOrderStatus_AlreadyApproved(t *testing.T) {
 	setupHandlerTestDB(t)
 	biz := createTestBusiness(t)
@@ -1127,7 +1165,8 @@ func TestUpdateOrderStatus_ClosedBillApprovalReturnsConflict(t *testing.T) {
 	UpdateOrderStatus(c)
 
 	assert.Equal(t, http.StatusConflict, w.Code)
-	assert.Contains(t, w.Body.String(), "bill is no longer open")
+	assert.Contains(t, w.Body.String(), "Cancel this order and enter it on a new bill")
+	assert.Contains(t, w.Body.String(), `"code":"order_bill_not_open"`)
 }
 
 func TestGetOrders_ActiveBillsOnlyExcludesClosedBills(t *testing.T) {

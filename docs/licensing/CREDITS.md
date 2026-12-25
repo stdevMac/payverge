@@ -58,7 +58,7 @@ Payverge's own plugins: `cross-chain*`, `cross_chain_payment-logo`,
 | Files | Source |
 | --- | --- |
 | `frontend/public/marketing-examples/*.jpg` (2) | Generated with Google Gemini (the files carry C2PA `trainedAlgorithmicMedia` metadata). |
-| `frontend/public/onboarding/*.webp` (5) | Screenshots of the Payverge UI. |
+| `frontend/public/onboarding/analytics.webp` (1) | Screenshot of the Payverge UI. |
 | `backend/internal/demo/assets/{carta,promos,venues}/*.jpg` (17) | Illustrations drawn from SVG primitives by `tools/demo-art/art.mjs` and rendered with `tools/demo-art/render.mjs`. No photographs or generated images. They replaced the earlier demo photos, whose source was never recorded. |
 | `frontend/public/images/allergens/*.svg` (14 EU allergen icons) | Hand-written SVG in this repository (a coloured disc with a simple white glyph), Apache-2.0. They replaced earlier icons exported from Adobe Illustrator whose source was never recorded. `scripts/licenses/allergen-icons.test.mjs` keeps them free of editor exports and embedded rasters. |
 | `docs/assets/screenshots/*`, `site/assets/screenshots/*` | Screenshots of a local `--demo` install, captured by `tools/screenshots/capture.mjs`. |

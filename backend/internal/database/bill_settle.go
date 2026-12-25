@@ -300,6 +300,34 @@ func (b *Bill) RemainingCents() int64 {
 	return BillRemainingCents(b.Status, b.SettledAt, b.TotalAmount, b.PaidAmount)
 }
 
+// BillRefundDueCents is what has to go back to the guests of a bill: what is
+// collected above what it owes without its cancelled orders. A bill that was
+// paid in full keeps those lines until the refund, so its total does not show
+// it. It only reads, and an unpaid bill costs no query.
+func BillRefundDueCents(conn *gorm.DB, bill *Bill) (int64, error) {
+	if bill.PaidAmount <= billPaymentAmountTolerance || bill.Status == BillStatusVoided {
+		return 0, nil
+	}
+	owed := bill.TotalAmount
+	if bill.Status != BillStatusAbandoned {
+		cancelled, err := cancelledOrdersOfBillTx(conn, bill, bill.PaidAmount, changeRefund)
+		if err != nil {
+			return 0, err
+		}
+		if len(cancelled) > 0 {
+			without, _, err := billWithoutOrdersTx(conn, bill, cancelled)
+			if err != nil {
+				return 0, err
+			}
+			owed = without.TotalAmount
+		}
+	}
+	if due := bill.PaidAmount - owed; due > billPaymentAmountTolerance {
+		return due, nil
+	}
+	return 0, nil
+}
+
 // billCanBeOfDelivery is false for bills at a table or counter; those of guest
 // deliveries have neither.
 func billCanBeOfDelivery(bill *Bill) bool {

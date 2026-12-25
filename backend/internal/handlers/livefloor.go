@@ -16,7 +16,7 @@ import (
 // now, and who should be?" for a business's day. All money-free.
 const (
 	liveFloorOnClock   = "on_clock"  // has an open punch (working)
-	liveFloorDone      = "done"      // punched in and out already today (came and went)
+	liveFloorDone      = "done"      // worked this shift and left (came and went)
 	liveFloorScheduled = "scheduled" // shift hasn't started (or within grace), no punch yet
 	liveFloorLate      = "late"      // shift started (past grace), still no punch
 	liveFloorNoShow    = "no_show"   // shift ended, never punched in
@@ -55,50 +55,41 @@ type liveFloorSummary struct {
 // computeLiveFloor derives the live-floor rows from a day's assigned shifts and
 // time entries. Pure (no DB, no wall clock) and driven by an explicit now so it
 // is deterministic under test. lateGrace is how long past a shift's start a
-// no-punch staffer stays "scheduled" before "late". One row per assigned shift
-// plus one row per staffer clocked in WITHOUT a scheduled shift today. Rows are
+// no-punch staffer stays "scheduled" before "late". A punch counts for a shift
+// only when their times meet, so a night that runs past midnight never marks the
+// next evening. One row per assigned shift plus one row per staffer clocked in
+// WITHOUT a shift on the board. Rows are
 // ordered deterministically: scheduled shifts by (start, staff), then the
 // unscheduled on-clock extras by staff. Money-free.
 func computeLiveFloor(shifts []database.Shift, entries []database.TimeEntry, now time.Time, lateGrace time.Duration) []liveFloorRow {
-	// Per-staff punch aggregation: the current open punch (if any) and whether
-	// any punch was closed today. Open wins for "are they here now".
-	type agg struct {
-		open   *database.TimeEntry
-		closed bool
-	}
-	byStaff := map[uint]*agg{}
+	open := map[uint]*database.TimeEntry{}     // each person's open punch
+	punches := map[uint][]database.TimeEntry{} // all of them
 	for i := range entries {
-		e := entries[i]
-		a := byStaff[e.StaffID]
-		if a == nil {
-			a = &agg{}
-			byStaff[e.StaffID] = a
-		}
+		e := &entries[i]
+		punches[e.StaffID] = append(punches[e.StaffID], *e)
 		if e.ClockOutAt == nil || e.Status == database.TimeEntryStatusOpen {
-			ec := e
-			a.open = &ec
-		} else {
-			a.closed = true
+			open[e.StaffID] = e
 		}
+	}
+	current := map[uint]*database.Shift{} // the shift each open punch belongs to
+	for staffID, e := range open {
+		current[staffID] = shiftForOpenPunch(shifts, staffID, e.ClockInAt, now)
 	}
 
 	rows := make([]liveFloorRow, 0, len(shifts))
-	scheduled := map[uint]bool{}
 	for i := range shifts {
-		sh := shifts[i]
+		sh := &shifts[i]
 		if sh.StaffID == nil {
 			continue // open (unassigned) shift — nobody on the floor
 		}
 		staffID := *sh.StaffID
-		scheduled[staffID] = true
 		shiftID := sh.ID
 		row := liveFloorRow{StaffID: staffID, ShiftID: &shiftID, ShiftStart: &sh.StartsAt, ShiftEnd: &sh.EndsAt}
-		a := byStaff[staffID]
 		switch {
-		case a != nil && a.open != nil:
+		case current[staffID] == sh:
 			row.Status = liveFloorOnClock
-			row.ClockInAt = &a.open.ClockInAt
-		case a != nil && a.closed:
+			row.ClockInAt = &open[staffID].ClockInAt
+		case workedDuring(punches[staffID], sh, now, lateGrace):
 			row.Status = liveFloorDone
 		case now.Before(sh.StartsAt):
 			row.Status = liveFloorScheduled
@@ -113,22 +104,74 @@ func computeLiveFloor(shifts []database.Shift, entries []database.TimeEntry, now
 		rows = append(rows, row)
 	}
 
-	// Anyone clocked in without a scheduled shift today is still on the floor —
+	// Anyone clocked in without a shift on the board is still on the floor —
 	// surface them so the manager's headcount is complete. Collect + sort by
 	// staff id for deterministic ordering (map iteration is unordered).
 	var extras []uint
-	for staffID, a := range byStaff {
-		if scheduled[staffID] || a.open == nil {
-			continue
+	for staffID := range open {
+		if current[staffID] == nil {
+			extras = append(extras, staffID)
 		}
-		extras = append(extras, staffID)
 	}
 	sort.Slice(extras, func(i, j int) bool { return extras[i] < extras[j] })
 	for _, staffID := range extras {
-		a := byStaff[staffID]
-		rows = append(rows, liveFloorRow{StaffID: staffID, Status: liveFloorOnClock, ClockInAt: &a.open.ClockInAt})
+		rows = append(rows, liveFloorRow{StaffID: staffID, Status: liveFloorOnClock, ClockInAt: &open[staffID].ClockInAt})
 	}
 	return rows
+}
+
+// liveFloorEarlyClockIn is how long before a shift someone may clock in and
+// still be counted on it.
+const liveFloorEarlyClockIn = 4 * time.Hour
+
+// shiftForOpenPunch picks the one shift an open punch belongs to: the latest one
+// that has started, otherwise the next one that starts soon. nil means the
+// person is working without a shift on the board.
+func shiftForOpenPunch(shifts []database.Shift, staffID uint, clockIn, now time.Time) *database.Shift {
+	if now.Before(clockIn) {
+		now = clockIn
+	}
+	var started, next *database.Shift
+	for i := range shifts {
+		sh := &shifts[i]
+		if sh.StaffID == nil || *sh.StaffID != staffID || !sh.EndsAt.After(clockIn) {
+			continue
+		}
+		if !sh.StartsAt.After(now) {
+			if started == nil || sh.StartsAt.After(started.StartsAt) {
+				started = sh
+			}
+		} else if sh.StartsAt.Sub(clockIn) <= liveFloorEarlyClockIn && (next == nil || sh.StartsAt.Before(next.StartsAt)) {
+			next = sh
+		}
+	}
+	if started != nil {
+		return started
+	}
+	return next
+}
+
+// workedDuring reports whether any punch belongs to the shift. One that began with
+// it counts however short it was. One from earlier must cover more than slack of
+// it, so a few minutes of overrun never count for the next shift.
+func workedDuring(punches []database.TimeEntry, sh *database.Shift, now time.Time, slack time.Duration) bool {
+	for _, p := range punches {
+		from, to := p.ClockInAt, now
+		if p.ClockOutAt != nil {
+			to = *p.ClockOutAt
+		}
+		if from.Before(sh.StartsAt) {
+			from = sh.StartsAt
+		}
+		if to.After(sh.EndsAt) {
+			to = sh.EndsAt
+		}
+		worked := to.Sub(from)
+		if worked > slack || worked > 0 && !p.ClockInAt.Before(sh.StartsAt.Add(-slack)) {
+			return true
+		}
+	}
+	return false
 }
 
 // summarizeLiveFloor tallies the rows by status for the board badge.
@@ -239,21 +282,47 @@ func shiftOverlapsDay(sh database.Shift, dayStart, dayEnd time.Time) bool {
 }
 
 // publishedShiftsForLiveFloor returns assigned, published, filled shifts from
-// THIS week's published schedule that overlap [dayStart, dayEnd). An empty or
-// draft week yields no scheduled rows (open punches still surface as extras).
+// THIS week's published schedule that overlap [dayStart, dayEnd). On the first
+// day of the week, last week's shifts that run past midnight count too. An empty
+// or draft week yields no scheduled rows (open punches still surface as extras).
 func (h *TimeclockHandler) publishedShiftsForLiveFloor(businessID uint, dayStart, dayEnd time.Time) ([]database.Shift, error) {
 	weekStartDay := 1
 	if settings, err := h.db.GetOrCreateBusinessScheduleSettings(businessID); err == nil && settings != nil {
 		weekStartDay = settings.WeekStartDay
 	}
 	weekStart := weekStartUTCMidnight(dayStart, weekStartDay)
-	sched, weekShifts, err := h.db.GetScheduleForWeek(businessID, weekStart)
+	shifts, err := h.publishedWeekShifts(businessID, weekStart)
 	if err != nil {
 		return nil, err
 	}
-	if sched == nil || sched.Status != database.ScheduleStatusPublished {
-		return nil, nil
+	if dayStart.Weekday() == weekStart.Weekday() {
+		lastWeek, err := h.publishedWeekShifts(businessID, weekStart.AddDate(0, 0, -7))
+		if err != nil {
+			return nil, err
+		}
+		overnight := make([]database.Shift, 0, len(shifts)+1)
+		for _, sh := range lastWeek {
+			// Only the evening before; anything later is a leftover of that week.
+			if sh.StartsAt.Before(dayStart) {
+				overnight = append(overnight, sh)
+			}
+		}
+		shifts = append(overnight, shifts...)
 	}
+	return shiftsOnFloor(shifts, dayStart, dayEnd), nil
+}
+
+// publishedWeekShifts returns a week's shifts, none unless the week is published.
+func (h *TimeclockHandler) publishedWeekShifts(businessID uint, weekStart time.Time) ([]database.Shift, error) {
+	sched, shifts, err := h.db.GetScheduleForWeek(businessID, weekStart)
+	if err != nil || sched == nil || sched.Status != database.ScheduleStatusPublished {
+		return nil, err
+	}
+	return shifts, nil
+}
+
+// shiftsOnFloor keeps the published, filled shifts that overlap the day.
+func shiftsOnFloor(weekShifts []database.Shift, dayStart, dayEnd time.Time) []database.Shift {
 	out := make([]database.Shift, 0, len(weekShifts))
 	for _, sh := range weekShifts {
 		if !sh.Published || sh.StaffID == nil || sh.Status != database.ShiftStatusFilled {
@@ -264,5 +333,5 @@ func (h *TimeclockHandler) publishedShiftsForLiveFloor(businessID uint, dayStart
 		}
 		out = append(out, sh)
 	}
-	return out, nil
+	return out
 }

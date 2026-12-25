@@ -1,8 +1,5 @@
 // eslint-config-next >= 16 ships native flat configs (ESLint 10 dropped eslintrc).
-// The app runs Next 15 (package.json "next"), so this is a version skew taken
-// on purpose: eslint-config-next 15 only ships eslintrc configs. Its rules
-// target Next 16, so one may flag a pattern that is fine on 15. Bump "next" to
-// 16 to close the skew, and recheck the rules turned off below when doing so.
+// Keep it on the same version as "next" in package.json.
 import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
 
 const OFF_PALETTE =
@@ -68,6 +65,15 @@ const browserFloorRules = [
   },
 ];
 
+// NextUI's Button passes onClick a synthetic press event on iOS and Android, so
+// a handler that treats it as a mouse event throws and the button looks dead.
+const nextuiPressRule = {
+  selector:
+    "Program:has(ImportDeclaration[source.value=/^@nextui-org\\//] > ImportSpecifier[imported.name='Button'][local.name='Button']) JSXOpeningElement[name.name='Button'] > JSXAttribute[name.name='onClick']",
+  message:
+    "NextUI Button: use onPress. On phones onClick gets a press event without stopPropagation or preventDefault.",
+};
+
 const eslintConfig = [
   ...nextCoreWebVitals,
   {
@@ -99,6 +105,7 @@ const eslintConfig = [
         "error",
         ...paletteRules,
         hexColorRule,
+        nextuiPressRule,
         ...runtimePublicEnvRules,
         ...browserFloorRules,
       ],

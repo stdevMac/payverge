@@ -139,6 +139,11 @@ export function presentGuestOrderError(
     };
   }
 
+  // The server asked this phone, or everybody behind its address, to slow down.
+  if (info.status === 429) {
+    return { ...base, messageKey: "menu.orderErrorBusy" };
+  }
+
   switch (info.code) {
     // A server administrator suspended or closed the venue.
     case "business_unavailable":
@@ -152,6 +157,9 @@ export function presentGuestOrderError(
     // Someone at the table is paying the whole balance at this moment.
     case "bill_payment_in_progress":
       return { ...base, messageKey: "menu.orderErrorPaymentInProgress" };
+    // The order costs more than the total this phone last showed.
+    case "price_changed":
+      return { ...base, messageKey: "menu.orderErrorPriceChanged" };
     case "item_unavailable":
     case "item_not_found":
     case "bundle_not_found":
@@ -179,6 +187,9 @@ export function presentGuestOrderError(
     }
     case "option_not_found":
       return { ...base, messageKey: "menu.orderErrorOptionNotFound" };
+    // The caller names the dishes: { name }.
+    case "option_required":
+      return { ...base, messageKey: "menu.orderErrorOptionRequired" };
     case "quantity_exceeded":
       return {
         ...base,

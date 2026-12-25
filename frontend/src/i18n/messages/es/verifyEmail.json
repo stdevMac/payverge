@@ -2,31 +2,59 @@
   "labels": {
     "loading": "Verificando",
     "success": "Listo",
-    "error": "Error"
+    "error": "Confirmación de correo",
+    "inbox": "Un paso más"
   },
   "headings": {
     "loading": "Verificando tu correo",
     "success": "Correo verificado",
-    "error": "No se pudo verificar"
+    "error": "Este enlace no funcionó",
+    "unreachable": "No pudimos revisar este enlace",
+    "inbox": "Revisa tu correo",
+    "tooManyTries": "Espera un momento"
   },
   "messages": {
     "verifying": "Verificando tu correo...",
-    "missingToken": "Falta el token de verificación.",
-    "successDefault": "Correo verificado correctamente. Ya puedes iniciar sesión.",
-    "failed": "No se pudo verificar el correo.",
-    "alreadyVerified": "Este correo ya está verificado. Ya puedes iniciar sesión."
+    "successDefault": "Tu correo está confirmado y ya iniciaste sesión.",
+    "failed": "Este enlace venció o ya fue reemplazado por uno más nuevo. Podemos enviarte otro.",
+    "unreachable": "No pudimos conectar con el servidor para revisar este enlace. Puede que todavía funcione.",
+    "alreadyVerified": "Este correo ya está verificado. Ya puedes iniciar sesión.",
+    "inbox": "Te enviamos un enlace para confirmar tu correo. Ábrelo para terminar de crear tu cuenta.",
+    "inboxSentTo": "Enviamos un enlace a {{email}}. Ábrelo para terminar de crear tu cuenta.",
+    "inboxCorrected": "Enviamos un enlace a {{email}}. Ábrelo para terminar de crear tu cuenta. Si ese correo ya tiene una cuenta, no llegará ningún enlace: inicia sesión.",
+    "tooManyTries": "Demasiados intentos en poco tiempo. Puede que tu enlace todavía funcione. Espera un momento e inténtalo de nuevo."
   },
   "actions": {
-    "returnHome": "Volver al inicio",
     "contactSupport": "Contactar con soporte",
-    "continueToDashboard": "Ir al panel"
+    "tryAgain": "Intentar de nuevo",
+    "continueToDashboard": "Ir al panel",
+    "setUpRestaurant": "Configurar tu restaurante",
+    "goToSignIn": "Ir a iniciar sesión",
+    "wrongAddress": "¿Correo equivocado? Corrígelo"
   },
   "resend": {
     "sent": "Si tu cuenta no está verificada, te enviaremos un nuevo enlace.",
     "error": "No pudimos solicitar un nuevo enlace. Espera un momento e inténtalo de nuevo.",
-    "prompt": "¿No recibiste el correo?",
     "emailLabel": "Correo electrónico",
     "emailPlaceholder": "tu@ejemplo.com",
-    "submit": "Reenviar correo de verificación"
+    "submit": "Reenviar correo de verificación",
+    "nothingYetWait": "¿No llegó? Mira en spam o vuelve a enviarlo en {{seconds}} s.",
+    "nothingYet": "¿No llegó? Mira en spam o vuelve a enviarlo.",
+    "sendAgain": "Volver a enviar"
+  },
+  "correct": {
+    "emailLabel": "Correo correcto",
+    "passwordLabel": "Tu contraseña",
+    "passwordHint": "La que elegiste al registrarte",
+    "showPassword": "Mostrar contraseña",
+    "hidePassword": "Ocultar contraseña",
+    "submit": "Enviar el enlace aquí",
+    "cancel": "Volver",
+    "emailInvalid": "Escribe un correo válido, como tu@ejemplo.com.",
+    "passwordRequired": "Escribe tu contraseña.",
+    "wrongPassword": "Esta contraseña no coincide con tu cuenta.",
+    "tooManyTries": "Demasiados intentos. Espera un rato e inténtalo de nuevo.",
+    "notNeeded": "Esta cuenta ya está confirmada. Puedes iniciar sesión.",
+    "failed": "No pudimos enviar el enlace. Revisa tu conexión e inténtalo de nuevo."
   }
 }

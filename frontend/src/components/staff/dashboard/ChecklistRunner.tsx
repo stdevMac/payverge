@@ -82,6 +82,7 @@ export default function ChecklistRunner({
         <button
           type="button"
           onClick={onBack}
+          data-inner-back
           className="inline-flex items-center gap-1 text-sm font-medium text-brand transition hover:text-brand-800"
         >
           <ChevronLeft className="h-4 w-4" aria-hidden="true" />

@@ -26,8 +26,6 @@ const ES: Record<string, string> = {
     "Solicitud para lista de espera",
   "businessPage.info.reservationForm.summaryStatusPending":
     "Confirmación pendiente",
-  "businessPage.info.reservationForm.summaryStatusChooseSlot":
-    "Elige un horario para ver el estado",
   "businessPage.info.reservationForm.arriveTime":
     "Llega dentro de los 15 minutos de tu horario de reserva",
   "businessPage.info.reservationForm.cancellationPolicy":
@@ -140,10 +138,6 @@ function slotButtons() {
   ).filter((button) => !button.closest('[aria-labelledby="reservation-quick-dates-label"]'));
 }
 
-function recommendedBadges() {
-  return screen.queryAllByText("Recommended");
-}
-
 function primeSettings(overrides: Partial<typeof defaultSettings> = {}) {
   (guestReservationAPI.getSettings as jest.Mock).mockResolvedValue({
     ...defaultSettings,
@@ -156,7 +150,8 @@ async function renderForm() {
     <GuestReservationForm
       customUrl="demo-kitchen"
       businessName="Core Demo Kitchen"
-      timezone="UTC"
+      // The dates below are this computer's, so the venue is in the same zone.
+      timezone={Intl.DateTimeFormat().resolvedOptions().timeZone}
     />,
   );
   await screen.findByText("Tomorrow", {}, WAIT);
@@ -198,60 +193,51 @@ describe("GuestReservationForm availability UX", () => {
     );
   });
 
-  describe("#397 recommended badge is sparse", () => {
-    it("shows no Recommended badge when every open slot has the same capacity", async () => {
-      const slots = [11, 12, 13, 17, 18, 19, 20, 21].map((hour) =>
-        openSlot(isoAt(hour), 9, true),
-      );
+  describe("time buttons", () => {
+    it("shows only the hour on a free time and says why others differ", async () => {
       (guestReservationAPI.getAvailability as jest.Mock).mockResolvedValue(
-        availabilityPayload(slots, { waitlist: false }),
+        availabilityPayload(
+          [openSlot(isoAt(17), 9, true), waitlistSlot(isoAt(12))],
+          { waitlist: true },
+        ),
       );
 
       await renderForm();
       await chooseTomorrow();
-      await waitFor(() => expect(slotButtons().length).toBe(slots.length), WAIT);
+      await waitFor(() => expect(slotButtons().length).toBe(2), WAIT);
 
-      expect(recommendedBadges()).toHaveLength(0);
+      const [waitlist, free] = slotButtons();
+      expect(free.textContent).toMatch(/^\d{1,2}:\d{2}(\s?[AP]M)?$/i);
+      expect(waitlist).toHaveTextContent("Waitlist available");
+      expect(document.body).not.toHaveTextContent(/tables ready/i);
     });
 
-    it("badges only the soonest higher-capacity slot when capacities differ", async () => {
-      const soonerHigh = isoAt(17, 30);
-      const laterHigh = isoAt(18, 0);
-      const slots = [
-        openSlot(isoAt(17, 0), 9, true),
-        openSlot(soonerHigh, 10, true),
-        openSlot(laterHigh, 10, true),
-        openSlot(isoAt(18, 30), 9, true),
-      ];
-      (guestReservationAPI.getAvailability as jest.Mock).mockResolvedValue(
-        availabilityPayload(slots, { waitlist: false }),
-      );
-
-      await renderForm();
+    it("asks for contact details only after a time is chosen, and keeps them", async () => {
+      const { container } = await renderForm();
       await chooseTomorrow();
-      await waitFor(() => expect(slotButtons().length).toBe(4), WAIT);
+      await waitFor(() => expect(slotButtons().length).toBe(1), WAIT);
+      expect(screen.queryByPlaceholderText("John Doe")).toBeNull();
+      expect(screen.queryByText("Final review")).toBeNull();
 
-      expect(recommendedBadges()).toHaveLength(1);
-      const recommendedCard = recommendedBadges()[0].closest("button");
-      expect(recommendedCard).not.toBeNull();
-      expect(recommendedCard?.textContent).toMatch(/10 tables ready/i);
-    });
+      fireEvent.click(slotButtons()[0]);
+      fireEvent.change(screen.getByPlaceholderText("John Doe"), {
+        target: { value: "Ada Guest" },
+      });
+      expect(screen.getByText("Final review")).toBeInTheDocument();
 
-    it("does not badge waitlist-only or fully equivalent constrained windows", async () => {
-      const slots = [
-        waitlistSlot(isoAt(11)),
-        waitlistSlot(isoAt(12)),
-        waitlistSlot(isoAt(13)),
-      ];
+      // Another party size clears the time: no empty review, no lost name.
       (guestReservationAPI.getAvailability as jest.Mock).mockResolvedValue(
-        availabilityPayload(slots, { next: null, waitlist: true }),
+        availabilityPayload([waitlistSlot(isoAt(11))], {
+          next: null,
+          waitlist: true,
+        }),
       );
-
-      await renderForm();
-      await chooseTomorrow();
-      await waitFor(() => expect(slotButtons().length).toBe(3), WAIT);
-
-      expect(recommendedBadges()).toHaveLength(0);
+      setPartySize(container, 12);
+      await waitFor(
+        () => expect(screen.queryByText("Final review")).toBeNull(),
+        WAIT,
+      );
+      expect(screen.getByPlaceholderText("John Doe")).toHaveValue("Ada Guest");
     });
   });
 
@@ -322,7 +308,7 @@ describe("GuestReservationForm availability UX", () => {
     });
   });
 
-  describe("#414 status stays neutral until a slot is chosen", () => {
+  describe("#414 no status before a slot is chosen", () => {
     it("does not promise Confirmed booking on a waitlist-only day before a time is selected", async () => {
       const slots = Array.from({ length: 4 }, (_, index) => waitlistSlot(isoAt(11 + index)));
       (guestReservationAPI.getAvailability as jest.Mock).mockResolvedValue(
@@ -333,7 +319,7 @@ describe("GuestReservationForm availability UX", () => {
       await chooseTomorrow();
       await waitFor(() => expect(slotButtons().length).toBe(4), WAIT);
 
-      expect(statusLine()).toMatch(/Choose a slot to see status/i);
+      expect(screen.queryByText(/Status on submit:/)).toBeNull();
       expect(screen.queryByText("Confirmed booking")).toBeNull();
 
       fireEvent.click(slotButtons()[0]);
@@ -350,12 +336,12 @@ describe("GuestReservationForm availability UX", () => {
       await chooseTomorrow();
       await waitFor(() => expect(slotButtons().length).toBe(1), WAIT);
 
-      expect(statusLine()).toMatch(/Choose a slot to see status/i);
+      expect(screen.queryByText(/Status on submit:/)).toBeNull();
       fireEvent.click(slotButtons()[0]);
       expect(statusLine()).toMatch(/Pending confirmation/i);
     });
 
-    it("returns to the Spanish neutral status when party size clears the slot", async () => {
+    it("drops the status when party size clears the slot", async () => {
       translationState.locale = "es";
       let partySeen = 2;
       (guestReservationAPI.getAvailability as jest.Mock).mockImplementation(
@@ -380,7 +366,6 @@ describe("GuestReservationForm availability UX", () => {
 
       setPartySize(container, 12);
       await waitFor(() => expect(partySeen).toBe(12), WAIT);
-      expect(statusLine()).toMatch(/Elige un horario para ver el estado/i);
       expect(screen.queryByText("Reserva confirmada")).toBeNull();
     });
   });
@@ -407,11 +392,11 @@ describe("GuestReservationForm availability UX", () => {
       const { container } = await renderForm();
       expect(guestReservationAPI.getSettings).toHaveBeenCalledTimes(1);
 
-      const name = await screen.findByPlaceholderText("John Doe", {}, WAIT);
-      fireEvent.change(name, { target: { value: "Ada Guest" } });
-
       await chooseTomorrow();
       await waitFor(() => expect(slotButtons().length).toBe(1), WAIT);
+      fireEvent.click(slotButtons()[0]);
+      const name = await screen.findByPlaceholderText("John Doe", {}, WAIT);
+      fireEvent.change(name, { target: { value: "Ada Guest" } });
 
       const select = container.querySelector("select") as HTMLSelectElement;
       select.focus();

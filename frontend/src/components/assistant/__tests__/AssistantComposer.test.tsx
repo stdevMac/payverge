@@ -98,6 +98,12 @@ describe("AssistantComposer", () => {
     expect(textarea).toHaveValue("Hola");
   });
 
+  it("leaves the width to the text: the named send button is only an icon", () => {
+    const { sendButton } = renderComposer();
+    expect(sendButton).toHaveClass("h-11", "w-11");
+    expect(sendButton).toHaveTextContent("");
+  });
+
   it("sends from the explicit localized button", async () => {
     const { onSend, textarea, sendButton } = renderComposer();
     fireEvent.change(textarea, { target: { value: "Pregunta" } });

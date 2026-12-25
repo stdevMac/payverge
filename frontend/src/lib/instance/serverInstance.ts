@@ -1,5 +1,5 @@
 /**
- * Server-side read of GET /api/v1/instance for middleware, the root layout
+ * Server-side read of GET /api/v1/instance for proxy.ts, the root layout
  * and server components. Uses fetch() (axios is unsafe on the server) against
  * the private backend URL from getServerApiUrl().
  *

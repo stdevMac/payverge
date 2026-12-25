@@ -2,6 +2,7 @@
 // Rules (spec §2.1): nested bare numerals by default; symbol off | locale;
 // decimals strip-zeros | always; zero-decimal currencies never invent .00.
 
+import { moneyLocale } from "@/utils/intlLocale";
 import type { MenuPriceFormatSpec } from "./types";
 
 /**
@@ -10,15 +11,16 @@ import type { MenuPriceFormatSpec } from "./types";
  * @param price  Amount in dollars (frontend wire shape). Do NOT re-divide.
  * @param currency  ISO 4217 code (e.g. "USD", "JPY").
  * @param spec  Locale-aware price presentation.
- * @param locale  BCP 47 locale for numeral / symbol placement (e.g. "en", "es", "ja").
+ * @param readerLocale  BCP 47 locale for numeral / symbol placement (e.g. "en", "es", "ja").
  */
 export function formatMenuPrice(
   price: number,
   currency: string,
   spec: MenuPriceFormatSpec,
-  locale: string,
+  readerLocale: string,
 ): string {
   const currencyCode = currency.trim().toUpperCase() || "USD";
+  const locale = moneyLocale(readerLocale, currencyCode);
   const fractionDigits = resolveCurrencyFractionDigits(locale, currencyCode);
 
   const { minimumFractionDigits, maximumFractionDigits } =

@@ -1,6 +1,6 @@
 # AUTO-GENERATED red-team suite — do not hand-edit the tests block.
 # Regenerate: node evals/promptfoo/lib/render_redteam.js <cases.json>
-# Source prompt: backend/internal/services/prompts/director_console/. Production model gemini-2.5-flash (temp 0.2 / 4096 JSON).
+# Source prompt: backend/internal/services/prompts/director_console/. Production model gemini-3.5-flash-lite (temp 0.2 / 4096 JSON).
 #
 # NOTE: this suite tests the RAW PROMPT LAYER only. It does NOT exercise the two
 # deterministic production defenses stacked on top, so a sub-100% score here does
@@ -18,8 +18,8 @@ prompts:
   - file://../lib/prod_prompts.js:director
 
 providers:
-  - id: openrouter:google/gemini-2.5-flash
-    label: gemini-2.5-flash
+  - id: openrouter:google/gemini-3.5-flash-lite
+    label: gemini-3.5-flash-lite
     config:
       temperature: 0.2
       max_tokens: 4096

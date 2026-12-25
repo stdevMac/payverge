@@ -34,8 +34,12 @@ import { useRouter } from "next/navigation";
 import { useGuestTranslation } from "@/i18n/GuestTranslationProvider";
 import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
 
+import { BundleChoiceSummary } from "@/components/guest/BundleChoices";
 import { cartToCheckoutItems, type CartItem } from "./deliveryCart";
-import { localizeBackendError } from "./deliveryGuestLocalization";
+import {
+  localizeBackendError,
+  localizeQuoteReason,
+} from "./deliveryGuestLocalization";
 import {
   getOrCreateCheckoutRequestId,
   clearCheckoutRequestId,
@@ -204,6 +208,10 @@ export default function GuestDeliveryCheckout({
   const total =
     subtotal - discount + taxAmount + serviceFeeAmount + deliveryFee + tipAmount;
 
+  // The last dish can sell out while the guest fills in this form.
+  const message =
+    error || (cart.length === 0 ? t("businessPage.checkout.cartEmpty") : "");
+
   // Before discounts, like the server: an offer never costs the guest the minimum.
   const meetsMinimum = subtotal >= minimumOrder;
 
@@ -278,7 +286,7 @@ export default function GuestDeliveryCheckout({
         const freshFee = freshQuote.delivery_fee;
 
         if (!freshQuote.eligible || !["quote_available", "below_minimum"].includes(freshQuote.reason_code)) {
-          setError(localizeBackendError(freshQuote.message || "", t));
+          setError(localizeQuoteReason(freshQuote.reason_code, t));
           setPlacing(false);
           return;
         }
@@ -413,10 +421,11 @@ export default function GuestDeliveryCheckout({
           <p className="text-sm font-normal text-ink-500">{businessName}</p>
         </ModalHeader>
 
-        <ModalBody className="py-6 space-y-6">
+        {/* A Card may shrink to nothing in this scrolling column. */}
+        <ModalBody className="py-6 space-y-6 [&>*]:shrink-0">
           {/* Delivery summary */}
           <Card className="border border-emerald-200 bg-emerald-50">
-            <CardBody className="space-y-2 py-4">
+            <CardBody className="space-y-2 py-4 [&>div>span:last-child]:ms-auto [&>div>span:last-child]:whitespace-nowrap [&>div]:flex-wrap [&>div]:gap-x-3">
               <div className="flex items-center gap-2 text-sm text-emerald-800 font-medium">
                 <MapPin className="w-4 h-4" />
                 <bdi>{fulfillmentContext.delivery_address.formatted_address}</bdi>
@@ -497,6 +506,7 @@ export default function GuestDeliveryCheckout({
                           {item.options.map((o) => o.name).join(", ")}
                         </p>
                       )}
+                      <BundleChoiceSummary choices={item.choices} />
                       {item.special_requests && (
                         <p className="text-xs text-ink-500 mt-0.5 italic">
                           {(t("businessPage.checkout.noteLabel") as string) || "Note"}:{" "}
@@ -735,30 +745,25 @@ export default function GuestDeliveryCheckout({
             </div>
           ) : null}
 
-          {error ? (
-            <Card
-              className={
+        </ModalBody>
+
+        <ModalFooter className="flex-wrap">
+          {/* Next to the button, so the guest sees it wherever they scrolled to. */}
+          {message ? (
+            <div
+              className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2 ${
                 changeNotice
-                  ? "border border-warning-200 bg-warning-50"
-                  : "border border-danger-200 bg-danger-50"
-              }
+                  ? "border-warning-200 bg-warning-50 text-warning-700"
+                  : "border-danger-200 bg-danger-50 text-danger-700"
+              }`}
               role={changeNotice ? "status" : "alert"}
               aria-live={changeNotice ? "polite" : "assertive"}
               data-testid="delivery-checkout-error"
             >
-              <CardBody
-                className={`flex flex-row items-center gap-3 py-3 ${
-                  changeNotice ? "text-warning-700" : "text-danger-700"
-                }`}
-              >
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <p className="text-sm">{error}</p>
-              </CardBody>
-            </Card>
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <p className="min-w-0 break-words text-sm">{message}</p>
+            </div>
           ) : null}
-        </ModalBody>
-
-        <ModalFooter>
           <Button variant="light" onPress={handleClose} isDisabled={placing}>
             {(t("businessPage.checkout.cancel") as string) || "Cancel"}
           </Button>
@@ -767,6 +772,7 @@ export default function GuestDeliveryCheckout({
             onPress={handlePlaceOrder}
             isLoading={placing}
             isDisabled={!meetsMinimum || cart.length === 0}
+            className="h-auto min-h-10 whitespace-normal py-2"
             data-testid="place-order-btn"
           >
             {placing

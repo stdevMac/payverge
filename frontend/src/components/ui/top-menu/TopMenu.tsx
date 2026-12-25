@@ -18,6 +18,7 @@ import {
   DropdownSection,
 } from "@nextui-org/react";
 import {
+  Clock,
   House,
   LogOut,
   Shield,
@@ -40,11 +41,9 @@ import {
 } from "@/i18n/SimpleTranslationProvider";
 import { localizedPublicHref } from "@/i18n/publicPageRoutes";
 import { useAuth } from "@/providers/HybridAuthProvider";
-import {
-  clearStaffSession,
-  getRoleColor,
-  redirectToStaffLogin,
-} from "@/utils/staffAuth";
+import { getRoleColor } from "@/utils/staffAuth";
+import { useStaffSignOut } from "@/hooks/useStaffSignOut";
+import { staffHomeHref } from "@/app/(shop)/staff/login/staffHomeHref";
 import { AuthModal } from "@/components/auth/AuthModal";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -189,15 +188,7 @@ export const TopMenu = ({ onReady }: { onReady?: () => void }) => {
     }
   }, [pwaInstall]);
 
-  // clearStaffSession owns the single POST /staff/logout (and never throws);
-  // a second call would always 401 because the first cleared the cookie.
-  const handleStaffLogout = async () => {
-    try {
-      await clearStaffSession();
-    } finally {
-      redirectToStaffLogin();
-    }
-  };
+  const { signOut: handleStaffLogout, signOutDialog } = useStaffSignOut();
 
   useEffect(() => {
     setCurrentLocale(locale);
@@ -208,6 +199,12 @@ export const TopMenu = ({ onReady }: { onReady?: () => void }) => {
     const result = getTranslation(fullKey, currentLocale);
     return Array.isArray(result) ? result[0] || key : (result as string);
   };
+
+  // A role this build has no name for falls back to "Account".
+  const staffRoleLabel = (role?: string): string =>
+    ["manager", "server", "host", "kitchen"].includes(role ?? "")
+      ? tString(`staffRoles.${role}`)
+      : tString("account");
 
   const labels = {
     home: tString("home"),
@@ -258,6 +255,13 @@ export const TopMenu = ({ onReady }: { onReady?: () => void }) => {
           ? getOperatorDashboardPath(String(staffData.business_slug || staffData.business_id))
           : "#",
       icon: <UtensilsCrossed size={18} />,
+      visible: isStaffUser,
+    },
+    {
+      // Clock in, next shifts and hours.
+      name: tString("myShift"),
+      href: staffHomeHref(locale),
+      icon: <Clock size={18} />,
       visible: isStaffUser,
     },
   ];
@@ -417,12 +421,15 @@ export const TopMenu = ({ onReady }: { onReady?: () => void }) => {
                 className="h-auto py-3 gap-2 opacity-100 cursor-default"
                 textValue="Profile Info"
               >
-                <div className="font-semibold text-ink-950 text-base">
-                  {oauthUserName || staffData?.name || "User"}
-                </div>
+                {/* A wallet account may have no name: its address stands alone. */}
+                {(oauthUserName || staffData?.name) && (
+                  <div className="font-semibold text-ink-950 text-base">
+                    {oauthUserName || staffData?.name}
+                  </div>
+                )}
                 <div className="text-xs text-ink-500 truncate max-w-[180px]">
                   {isStaffUser
-                    ? `Staff - ${staffData?.role}`
+                    ? staffRoleLabel(staffData?.role)
                     : oauthUserEmail || address}
                 </div>
               </DropdownItem>
@@ -560,12 +567,14 @@ export const TopMenu = ({ onReady }: { onReady?: () => void }) => {
                       )}
                       <div>
                         <span className="font-bold text-ink-950 block">
-                          {oauthUserName || staffData?.name || "User"}
+                          {oauthUserName || staffData?.name || tString("account")}
                         </span>
-                        <span className="text-xs text-ink-500">
+                        <span className="block max-w-[180px] truncate text-xs text-ink-500">
                           {isStaffUser
-                            ? `Staff - ${staffData?.role}`
-                            : "Account"}
+                            ? staffRoleLabel(staffData?.role)
+                            : oauthUserName
+                              ? tString("account")
+                              : oauthUserEmail || address}
                         </span>
                       </div>
                     </>
@@ -578,7 +587,7 @@ export const TopMenu = ({ onReady }: { onReady?: () => void }) => {
                 <button
                   type="button"
                   onClick={() => setIsMenuOpen(false)}
-                  className="p-2 rounded-full hover:bg-warm-100 text-ink-500 transition-colors"
+                  className="flex h-11 w-11 flex-none items-center justify-center rounded-full hover:bg-warm-100 text-ink-500 transition-colors"
                   aria-label={labels.toggleMenuAria}
                 >
                   <X size={24} />
@@ -746,6 +755,7 @@ export const TopMenu = ({ onReady }: { onReady?: () => void }) => {
         onClose={() => setIsAuthModalOpen(false)}
         defaultTab={authModalTab}
       />
+      {signOutDialog}
     </>
   );
 };

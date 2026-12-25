@@ -767,7 +767,7 @@ func TestWaiterEntityPriceLabel_NeverRendersOfferDiscountAsPrice(t *testing.T) {
 		ID: "10", Type: waiterMenuEntityTypeOffer, DisplayName: "Happy Hour",
 		Price: 10, Currency: "USD", Available: true,
 	}
-	assert.Empty(t, waiterEntityPriceLabel(offer))
+	assert.Empty(t, waiterEntityPriceLabel(offer, "en"))
 	assert.NotContains(t, waiterEntityLine(offer, waiterFinalizerCopy("en")), "$10.00")
 	assert.NotContains(t, waiterSpecificItemAnswer(offer, waiterFinalizerCopy("en")), "$10.00")
 
@@ -775,7 +775,7 @@ func TestWaiterEntityPriceLabel_NeverRendersOfferDiscountAsPrice(t *testing.T) {
 		ID: "harvest-bowl", Type: waiterMenuEntityTypeMenuItem, DisplayName: "Harvest Bowl",
 		Price: 14, Currency: "USD", Available: true,
 	}
-	assert.Equal(t, "$14.00", waiterEntityPriceLabel(item))
+	assert.Equal(t, "$14.00", waiterEntityPriceLabel(item, "en"))
 }
 
 func TestFinalizeWaiterV2_CartActionsUseStableTargetsWithoutPreclaimingSuccess(t *testing.T) {

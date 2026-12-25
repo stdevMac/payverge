@@ -33,7 +33,10 @@ import {
   getTranslation,
   useSimpleLocale,
 } from "@/i18n/SimpleTranslationProvider";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import { DecimalInput } from "@/components/ui/DecimalInput";
+import { amountForInput } from "@/lib/amountForInput";
+import { PriceSuggestion } from "../modals/moneyField";
 import {
   normalizeMoneyInput,
 } from "@/types/alternativePayments";
@@ -114,6 +117,8 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
   );
 
   const { isOpen, onOpen, onClose } = useDisclosure();
+  // Over the payment dialog: Back closes this one first; a charge goes on.
+  useBackToClose(isOpen, onClose);
   const [selectedTerminalId, setSelectedTerminalId] = useState("");
   const [amount, setAmount] = useState("");
   const [orderId, setOrderId] = useState<string | null>(null);
@@ -171,7 +176,7 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
   // the modal is open never drops the order being tracked.
   const handleOpen = () => {
     if (phase !== "polling") {
-      setAmount(remaining > 0 ? remaining.toFixed(2) : "");
+      setAmount(remaining > 0 ? amountForInput(remaining, currency, locale) : "");
       setOrderId(null);
       setPhase("form");
       setForceCancelled(false);
@@ -274,7 +279,7 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
       );
       const balance = mercadoPagoFreshBalance(err);
       if (balance !== null) {
-        setAmount(balance > 0 ? balance.toFixed(2) : "");
+        setAmount(balance > 0 ? amountForInput(balance, currency, locale) : "");
         onPaymentSettled?.(); // reloads the bill
       }
     } finally {
@@ -468,6 +473,11 @@ export const MercadoPagoPointCharge: React.FC<MercadoPagoPointChargeProps> = ({
                     </span>
                   }
                   data-testid="mp-point-amount"
+                />
+                <PriceSuggestion
+                  value={amount}
+                  currency={currency}
+                  onAccept={setAmount}
                 />
               </>
             ) : null}

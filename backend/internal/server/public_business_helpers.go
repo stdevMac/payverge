@@ -133,6 +133,9 @@ func staffBusinessProjection(business *database.Business) gin.H {
 	result["tax_inclusive"] = business.TaxInclusive
 	result["service_inclusive"] = business.ServiceInclusive
 	result["timezone"] = business.Timezone
+	// Managers edit these two in Settings, so the form has to load them.
+	result["service_day_start_minute"] = business.ServiceDayStartMinute
+	result["business_type"] = business.BusinessType
 	result["counter_enabled"] = business.CounterEnabled
 	result["counter_count"] = business.CounterCount
 	result["counter_prefix"] = business.CounterPrefix

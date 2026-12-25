@@ -186,6 +186,11 @@ func captureAutoRefundedOnAlert(t *testing.T) bool {
 		AutoRefunded bool `json:"auto_refunded"`
 	}
 	require.NoError(t, json.Unmarshal(alerts[0].Metadata, &metadata))
+	if metadata.AutoRefunded {
+		require.Contains(t, alerts[0].Body, "do not refund it again")
+	} else {
+		require.Contains(t, alerts[0].Body, "the automatic refund failed")
+	}
 	return metadata.AutoRefunded
 }
 

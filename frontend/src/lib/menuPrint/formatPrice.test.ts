@@ -84,7 +84,7 @@ describe("formatMenuPrice", () => {
           priceSpec({ decimals: "strip-zeros", symbol: "off" }),
           "es",
         ),
-      ).toBe("1500");
+      ).toBe("1.500");
       const frac = formatMenuPrice(
         1500.5,
         "ARS",

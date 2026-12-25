@@ -82,10 +82,25 @@ describe("payerMethodKey", () => {
   });
 
   it("is crypto when a real (non-synthetic) tx hash is present", () => {
-    expect(payerMethodKey({ payer_address: "0xguest", tx_hash: "0xabc" })).toBe(
-      "crypto",
-    );
+    expect(
+      payerMethodKey({
+        payer_address: "0xguest",
+        tx_hash: `0x${"ab".repeat(32)}`,
+      }),
+    ).toBe("crypto");
   });
+
+  it.each([
+    ["counter", "mark-alt-1b9d6bcd-9a26", "manual"],
+    ["Ana", "mark-alt-1b9d6bcd-9a26", "manual"],
+    ["counter", "any other key", "manual"],
+    ["0xguest", "guest-alt-1b9d6bcd-9a26", "guest"],
+  ])(
+    "never calls cash or card crypto: %s, %s",
+    (payer_address, tx_hash, key) => {
+      expect(payerMethodKey({ payer_address, tx_hash })).toBe(key);
+    },
+  );
 
   it("is crypto for a real wallet address with no tx hash", () => {
     expect(payerMethodKey({ payer_address: WALLET_40 })).toBe("crypto");

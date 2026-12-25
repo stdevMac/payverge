@@ -4,6 +4,7 @@ import type {
 } from "@/api/operationalAlerts";
 import type { Locale } from "@/i18n/localeRegistry";
 import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
+import { guestTableName } from "@/lib/tableLabel";
 
 /**
  * Render-time localization for operational alert titles/bodies.
@@ -107,8 +108,8 @@ function paymentBody(prefix: string, v: Params): string {
 /**
  * payment_refund_review is shared by several backend producers. The crypto
  * ones (operational_alerts.CryptoReviewReason*), a cancelled order on a paid
- * bill, a provider refund that is already recorded, an interrupted refund and
- * a removed payment whose bill could not be reopened set metadata.reason. A
+ * bill, a provider refund that is already recorded, an interrupted refund, an online
+ * payment that came too late for its bill and a removed payment whose bill could not be reopened set metadata.reason. A
  * delivery that was called off sets metadata.delivery_id and how it ended. Any
  * other reason keeps the partial-refund copy.
  */
@@ -119,6 +120,8 @@ type ReviewReason =
   | "cancelled_order_refund"
   | "provider_change_recorded"
   | "refund_interrupted"
+  | "late_payment_refunded"
+  | "late_payment_refund_failed"
   | "undo_table_taken"
   | "delivery_called_off";
 
@@ -130,6 +133,8 @@ function reviewReason(v: Params): ReviewReason | null {
     case "cancelled_order_refund":
     case "provider_change_recorded":
     case "refund_interrupted":
+    case "late_payment_refunded":
+    case "late_payment_refund_failed":
     case "undo_table_taken":
       return v.reason;
     case "cancelled":
@@ -216,6 +221,16 @@ const REVIEW_EN: Record<ReviewReason, AlertCopy> = {
     body: (v) =>
       `A refund on bill${billRef(v)} was interrupted, so the guest may not have the money back yet. Refund the payment again from the bill: Payverge asks the provider first, so the guest is not refunded twice. If that does not work, check the payment in the provider's dashboard and refund it there.`,
   },
+  late_payment_refunded: {
+    title: () => "Late online payment refunded",
+    body: (v) =>
+      `An online payment could not be added to bill${billRef(v)}, for example because the bill was already paid. The guest was refunded automatically, so do not refund it again.`,
+  },
+  late_payment_refund_failed: {
+    title: () => "Refund a late online payment",
+    body: (v) =>
+      `An online payment could not be added to bill${billRef(v)}, for example because the bill was already paid, and the automatic refund failed. Check the payment in the provider's dashboard and refund it there if it is not refunded yet.`,
+  },
   undo_table_taken: {
     title: () => "Payment removed from a closed bill",
     body: (v) =>
@@ -270,6 +285,16 @@ const REVIEW_ES: Record<ReviewReason, AlertCopy> = {
     body: (v) =>
       `Un reembolso de la cuenta${billRef(v)} se interrumpió, así que puede que el cliente aún no tenga su dinero. Reembolsa el pago otra vez desde la cuenta: Payverge pregunta primero al proveedor, así que no se reembolsa dos veces. Si no funciona, revisa el pago en el panel del proveedor y reembólsalo allí.`,
   },
+  late_payment_refunded: {
+    title: () => "Pago en línea tardío reembolsado",
+    body: (v) =>
+      `Un pago en línea no se pudo sumar a la cuenta${billRef(v)}, por ejemplo porque ya estaba pagada. El dinero se le devolvió al cliente automáticamente: no hace falta reembolsar otra vez.`,
+  },
+  late_payment_refund_failed: {
+    title: () => "Hay que reembolsar un pago en línea tardío",
+    body: (v) =>
+      `Un pago en línea no se pudo sumar a la cuenta${billRef(v)}, por ejemplo porque ya estaba pagada, y el reembolso automático falló. Revisa el pago en el panel del proveedor y reembólsalo allí si todavía no está reembolsado.`,
+  },
   undo_table_taken: {
     title: () => "Se quitó un pago de una cuenta cerrada",
     body: (v) =>
@@ -312,6 +337,12 @@ const REVIEW_ES_AR: Record<ReviewReason, AlertCopy> = {
     title: REVIEW_ES.refund_interrupted.title,
     body: (v) =>
       `Un reembolso de la cuenta${billRef(v)} se interrumpió, así que puede que el cliente todavía no tenga su plata. Reembolsá el pago otra vez desde la cuenta: Payverge le pregunta primero al proveedor, así que no se reembolsa dos veces. Si no funciona, revisá el pago en el panel del proveedor y reembolsalo ahí.`,
+  },
+  late_payment_refunded: REVIEW_ES.late_payment_refunded,
+  late_payment_refund_failed: {
+    title: REVIEW_ES.late_payment_refund_failed.title,
+    body: (v) =>
+      `Un pago en línea no se pudo sumar a la cuenta${billRef(v)}, por ejemplo porque ya estaba pagada, y el reembolso automático falló. Revisá el pago en el panel del proveedor y reembolsalo ahí si todavía no está reembolsado.`,
   },
   undo_table_taken: REVIEW_ES.undo_table_taken,
   delivery_called_off: REVIEW_ES.delivery_called_off,
@@ -494,12 +525,19 @@ const REORG_ES: AlertCopy = {
 // an override is present.
 const EN: Partial<Record<OperationalAlertType, AlertCopy>> = {
   order_new: {
-    title: (v) => `New order #${v.order_number ?? ""}`.trim(),
+    // table_name is absent for counter and delivery orders, and on old alerts.
+    title: (v) =>
+      v.table_name
+        ? `New order, ${guestTableName("Table", String(v.table_name))}`
+        : `New order #${v.order_number ?? ""}`.trim(),
     body: (v) => `Order #${v.order_number ?? ""} needs review`,
   },
   kitchen_order_ready: {
-    title: (v) => `Kitchen order #${v.order_number ?? ""}`.trim(),
-    body: (v) => `Order #${v.order_number ?? ""} is ready for kitchen`,
+    title: (v) =>
+      v.table_name
+        ? `${guestTableName("Table", String(v.table_name))}: order approved`
+        : `Order #${v.order_number ?? ""} approved`,
+    body: () => "The kitchen can start cooking.",
   },
   reservation_new: {
     title: () => "New reservation",
@@ -580,12 +618,18 @@ const EN: Partial<Record<OperationalAlertType, AlertCopy>> = {
 
 const ES: Partial<Record<OperationalAlertType, AlertCopy>> = {
   order_new: {
-    title: (v) => `Nuevo pedido #${v.order_number ?? ""}`.trim(),
+    title: (v) =>
+      v.table_name
+        ? `Nuevo pedido, ${guestTableName("Mesa", String(v.table_name))}`
+        : `Nuevo pedido #${v.order_number ?? ""}`.trim(),
     body: (v) => `El pedido #${v.order_number ?? ""} necesita revisión`,
   },
   kitchen_order_ready: {
-    title: (v) => `Pedido de cocina #${v.order_number ?? ""}`.trim(),
-    body: (v) => `El pedido #${v.order_number ?? ""} está listo para cocina`,
+    title: (v) =>
+      v.table_name
+        ? `${guestTableName("Mesa", String(v.table_name))}: pedido aprobado`
+        : `Pedido #${v.order_number ?? ""} aprobado`,
+    body: () => "La cocina ya puede empezar.",
   },
   reservation_new: {
     title: () => "Nueva reserva",
@@ -718,6 +762,16 @@ export function localizeAlert(
   }
 
   return { title, body: body ?? "" };
+}
+
+/** Buttons of the new-order toast, kept here with its title. */
+export function orderAlertActions(locale: Locale): {
+  review: string;
+  dismiss: string;
+} {
+  return locale === "es" || locale === "es-AR"
+    ? { review: "Revisar", dismiss: "Cerrar aviso" }
+    : { review: "Review", dismiss: "Dismiss" };
 }
 
 /**

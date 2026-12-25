@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 /** A stray click or Esc threw away a menu that took minutes to import. */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AIMenuOnboardingModal } from "../AIMenuOnboardingModal";
 
@@ -154,4 +154,17 @@ it("does not ask on the next import when this one finished under the question", 
   expect(
     screen.queryByText("aiOnboarding.discardTitle"),
   ).not.toBeInTheDocument();
+});
+
+it("asks on the browser's Back button too, instead of leaving the page", async () => {
+  const back = () =>
+    act(async () => {
+      window.history.back();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+  const user = setup();
+  await user.click(await screen.findByText("extracted"));
+  await back();
+  expect(await screen.findByText("aiOnboarding.discardTitle")).toBeInTheDocument();
+  expect(onClose).not.toHaveBeenCalled();
 });

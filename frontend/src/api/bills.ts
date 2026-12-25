@@ -116,11 +116,15 @@ export interface Bill {
   business_id: number;
   table_id: number;
   counter_id?: number;
+  /** The counter's own name, so two takeaway bills can be told apart. */
+  counter_name?: string;
   bill_number: string;
   /** Unguessable guest capability for /guest/bill routes (backend ≥ mig 000128). */
   public_token?: string;
   /** Guest bill detail only, once settled: an email receipt can be sent. */
   receipt_email_available?: boolean;
+  /** On a settled bill: what went back to the guests. Absent without a refund. */
+  refunded_amount?: Dollars;
   notes: string;
   /**
    * Line array on the wire (#771). Empty snapshots are omitted. Legacy
@@ -214,6 +218,7 @@ export interface BillHistoryEvent {
     | "bill.closed"
     | "bill.voided"
     | "bill.abandoned"
+    | "payment.recorded"
     | "payment.refunded"
     | "bill_item.added"
     | "bill_item.removed"
@@ -223,6 +228,8 @@ export interface BillHistoryEvent {
     | "order.cancelled"
     | string;
   actor?: string;
+  /** The staff member's name, when the actor is one. */
+  actor_name?: string;
   reason?: string;
   order_id?: number;
   order_number?: string;
@@ -302,6 +309,11 @@ export interface BillResponse {
 export interface BillWithItemsResponse {
   bill: Bill;
   items: BillItem[];
+  /** Part of a delivery bill's total that no line shows. Absent otherwise. */
+  delivery_fee?: Dollars;
+  driver_tip?: Dollars;
+  /** Collected above what the bill owes without its cancelled orders. */
+  refund_due?: Dollars;
   history?: BillHistoryEvent[];
   /** Total history events on this bill (present when the server bounded the
    * `history` list via history_limit). Lets the modal show "N of total" and a
@@ -913,10 +925,51 @@ export const getTableByCode = async (
   return response.data;
 };
 
-// Get business info with languages by table code (for guest language selection)
-export const getBusinessByTableCode = async (code: string) => {
-  const response = await axiosInstance.get(`/guest/table/${code}/business`);
-  return response.data;
+const RECENT_BUSINESS_MS = 5 * 60 * 1000;
+const recentBusinessByTable = new Map<
+  string,
+  { at: number; pending: boolean; answer: Promise<any> }
+>();
+/** Parts of one page that ask at the same moment share one request. */
+const SAME_MOMENT_MS = 2000;
+
+/**
+ * Get business info with languages by table code.
+ *
+ * `recent` accepts an answer read in the last minutes. Only for data that
+ * hardly changes, like the venue's languages: every phone at a table shares one
+ * budget of requests.
+ */
+export const getBusinessByTableCode = async (
+  code: string,
+  options?: { recent?: boolean },
+) => {
+  const recent = recentBusinessByTable.get(code);
+  const age = recent ? Date.now() - recent.at : Infinity;
+  if (
+    recent &&
+    ((options?.recent && age < RECENT_BUSINESS_MS) ||
+      (recent.pending && age < SAME_MOMENT_MS))
+  ) {
+    return recent.answer;
+  }
+  const answer = axiosInstance
+    .get(`/guest/table/${code}/business`)
+    .then((response) => response.data);
+  const entry = { at: Date.now(), pending: true, answer };
+  recentBusinessByTable.set(code, entry);
+  answer.then(
+    () => {
+      entry.pending = false;
+    },
+    () => {
+      // A failed read must not be handed to the next caller.
+      if (recentBusinessByTable.get(code) === entry) {
+        recentBusinessByTable.delete(code);
+      }
+    },
+  );
+  return answer;
 };
 
 // Get open bill by table code (Public route for guests)
@@ -1033,6 +1086,8 @@ function getRetryAfterHeaderSeconds(error: unknown): number | null {
 export type ServiceCallSnapshot = {
   status: ServiceCallStatus;
   reason: ServiceCallReason | null;
+  /** When the table asked, by the server's clock. */
+  askedAt?: string | null;
 };
 
 const SERVICE_CALL_REASONS: readonly ServiceCallReason[] = [
@@ -1055,6 +1110,7 @@ export const createServiceCall = async (
   tableCode: string,
   reason: ServiceCallReason,
 ): Promise<ServiceCallStatus> => {
+  recentServiceCall = null;
   try {
     const response = await axiosInstance.post(
       `/guest/table/${tableCode}/service-call`,
@@ -1066,6 +1122,8 @@ export const createServiceCall = async (
       throw new ServiceCallCooldownError(parseRetryAfterSeconds(error, 0));
     }
     throw error;
+  } finally {
+    recentServiceCall = null;
   }
 };
 
@@ -1073,7 +1131,38 @@ export const createServiceCall = async (
 // getOpenBillByTableCode since this backs a real-time acknowledge loop.
 // Reason is the last guest-selected enum (water/order/check) so the open/acked
 // UI can echo it after a reload (#82).
-export const getServiceCallStatus = async (
+//
+// The bill page has two parts that ask, at nearly the same moment: they share
+// one answer. A call made from this phone ends that.
+let recentServiceCall: {
+  tableCode: string;
+  at: number;
+  answer: Promise<ServiceCallSnapshot>;
+} | null = null;
+
+export const getServiceCallStatus = (
+  tableCode: string,
+): Promise<ServiceCallSnapshot> => {
+  const recent = recentServiceCall;
+  if (
+    recent?.tableCode === tableCode &&
+    Date.now() - recent.at < SAME_MOMENT_MS
+  ) {
+    return recent.answer;
+  }
+  const entry = {
+    tableCode,
+    at: Date.now(),
+    answer: readServiceCallStatus(tableCode),
+  };
+  recentServiceCall = entry;
+  entry.answer.catch(() => {
+    if (recentServiceCall === entry) recentServiceCall = null;
+  });
+  return entry.answer;
+};
+
+const readServiceCallStatus = async (
   tableCode: string,
 ): Promise<ServiceCallSnapshot> => {
   const config: any = { _useCache: false, params: { _t: Date.now() } };
@@ -1084,6 +1173,10 @@ export const getServiceCallStatus = async (
   return {
     status: response.data?.status ?? "none",
     reason: parseServiceCallReason(response.data?.reason),
+    askedAt:
+      typeof response.data?.asked_at === "string"
+        ? response.data.asked_at
+        : null,
   };
 };
 
@@ -1161,7 +1254,8 @@ export const setBillFiscalCustomerByNumber = async (
 // Guest factura status for a settled bill (public_token capability). Issuance
 // is async (outbox worker) — callers poll while status is "none"/"pending".
 export interface GuestFiscalReceipt {
-  status: "none" | "pending" | "authorized";
+  /** "disabled": this business issues no invoices, so none will come. */
+  status: "none" | "pending" | "authorized" | "disabled";
   receipt_type?: string;
   receipt_number?: string;
   auth_code?: string;

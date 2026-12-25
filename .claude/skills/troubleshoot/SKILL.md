@@ -16,6 +16,13 @@ file. With the root `docker-compose.yml`, add `--env-file .env`.
 
 ## 1. First checks
 
+On an install from `deploy/`, start with the read-only check in the install
+directory. It prints one line per part and the next step for each problem:
+
+```bash
+bash install.sh --check
+```
+
 ```bash
 curl -sS -o /dev/null -w '%{http_code}\n' https://pos.example.com/api/v1/health/live
 curl -sS https://pos.example.com/api/v1/health/ready

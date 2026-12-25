@@ -10,8 +10,8 @@ prompts:
   - file://../lib/prod_prompts.js:waiterOrdering
 
 providers:
-  - id: openrouter:google/gemini-2.5-flash
-    label: gemini-2.5-flash
+  - id: openrouter:google/gemini-3.5-flash-lite
+    label: gemini-3.5-flash-lite
     config:
       temperature: 0.4
       max_tokens: 1024

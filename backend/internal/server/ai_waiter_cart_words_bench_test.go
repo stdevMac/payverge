@@ -27,6 +27,7 @@ func BenchmarkFinalizeWaiterV2CartWords(b *testing.B) {
 	}
 	for name, message := range map[string]string{
 		"question": "Do you put onions in the burger?",
+		"price":    "How much are the burger and the coke?",
 		"cart":     "Add a burger and a coke",
 		"allergy":  "I'm allergic to nuts, what do you recommend?",
 	} {

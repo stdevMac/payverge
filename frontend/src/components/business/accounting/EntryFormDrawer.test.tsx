@@ -43,12 +43,18 @@ jest.mock("../shared/DetailDrawer", () => ({
   default: (props: {
     open: boolean;
     title: string;
-    footer?: React.ReactNode;
+    footer?:
+      | React.ReactNode
+      | ((requestClose: () => void) => React.ReactNode);
     children: React.ReactNode;
     [key: string]: unknown;
   }) => {
     detailDrawerProps.push(props);
-    const { open, title, footer, children } = props;
+    const { open, title, children } = props;
+    const footer =
+      typeof props.footer === "function"
+        ? props.footer(props.onClose as () => void)
+        : props.footer;
     return open ? (
       <div data-testid="entry-form-drawer">
         <h2>{title}</h2>
@@ -163,6 +169,26 @@ function fillValidForm() {
     target: { value: "INV-9" },
   });
 }
+
+it("keeps typed text when the currency loads", () => {
+  const drawer = (currency: string) => (
+    <EntryFormDrawer
+      open
+      onClose={jest.fn()}
+      businessId="42"
+      locale="en"
+      currency={currency}
+      initial={null}
+      t={t}
+    />
+  );
+  const { rerender } = render(drawer(""));
+  fireEvent.change(getFieldInput("entryForm.description"), {
+    target: { value: "Produce restock" },
+  });
+  rerender(drawer("ARS"));
+  expect(getFieldInput("entryForm.description")).toHaveValue("Produce restock");
+});
 
 describe("EntryFormDrawer", () => {
   beforeEach(() => {

@@ -166,13 +166,28 @@ describe("dashboard auth states", () => {
 
   it("shows the empty state only after a successful empty fetch", async () => {
     mockGetMyBusinesses.mockResolvedValue([]);
+    mockSearchParams = new URLSearchParams("venues=all");
 
     renderDashboard();
 
     expect(await screen.findByText(EMPTY_STATE_TITLE)).toBeInTheDocument();
+    // Nothing about venue cards while there is no venue.
+    expect(screen.queryByText("dashboard.subtitle")).toBeNull();
+    expect(mockRouterReplace).not.toHaveBeenCalled();
     expect(screen.getByText(EMPTY_STATE_CTA)).toBeInTheDocument();
     // The sign-in UI must NOT appear on a successful (if empty) load.
     expect(screen.queryByText(SIGN_IN_CTA)).toBeNull();
+  });
+
+  it("takes an owner without a restaurant straight to the form", async () => {
+    mockGetMyBusinesses.mockResolvedValue([]);
+
+    renderDashboard();
+
+    await waitFor(() =>
+      expect(mockRouterReplace).toHaveBeenCalledWith("/business/register"),
+    );
+    expect(screen.queryByText(EMPTY_STATE_TITLE)).toBeNull();
   });
 
   it("Open business navigates via router.push through the slug-aware helper (audit L2)", async () => {
@@ -237,7 +252,7 @@ describe("dashboard auth states", () => {
       await screen.findByText("dashboard.overview.grainToday"),
     ).toBeInTheDocument();
     expect(
-      await screen.findByText("dashboard.overview.noActivityToday"),
+      await screen.findByText("dashboard.overview.noActivityPeriod"),
     ).toBeInTheDocument();
     expect(screen.getByText("dashboard.overview.weekRevenue")).toBeInTheDocument();
     expect(

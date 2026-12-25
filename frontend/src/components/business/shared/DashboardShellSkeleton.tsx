@@ -50,7 +50,11 @@ export default function DashboardShellSkeleton() {
         <div className="pointer-events-none absolute inset-0 opacity-[0.32] [background-image:linear-gradient(rgba(255,255,255,0.32)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.32)_1px,transparent_1px)] [background-size:28px_28px]" />
 
         <div className="relative z-[1] flex h-full flex-col">
-          <div className="h-14 flex-shrink-0 md:h-16" aria-hidden="true" />
+          {/* The site header's room, as in DashboardLayout: phones have none. */}
+          <div
+            className="hidden h-16 flex-shrink-0 lg:block"
+            data-testid="skeleton-header-space"
+          />
 
           <div className="flex flex-1 overflow-hidden">
             <aside

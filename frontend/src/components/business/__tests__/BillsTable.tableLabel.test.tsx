@@ -77,7 +77,7 @@ function renderTable(bills: Bill[]) {
 describe("BillsTable — table label", () => {
   it("renders the flat projection table_name (Window 1), not 'Table <id>'", () => {
     renderTable([makeBill({ table_id: 36, table_name: "Window 1" })]);
-    expect(screen.getByText("Table Window 1")).toBeInTheDocument();
+    expect(screen.getByText("Window 1")).toBeInTheDocument();
     expect(screen.queryByText("Table 36")).toBeNull();
   });
 
@@ -88,7 +88,7 @@ describe("BillsTable — table label", () => {
         table: { id: 36, name: "Bar 2", table_code: "CORE-T09" },
       }),
     ]);
-    expect(screen.getByText("Table Bar 2")).toBeInTheDocument();
+    expect(screen.getByText("Bar 2")).toBeInTheDocument();
     expect(screen.queryByText("Table 36")).toBeNull();
   });
 

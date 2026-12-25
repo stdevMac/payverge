@@ -7,6 +7,7 @@ import React from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+const mockMarkPayment = jest.fn();
 const mockLocale = { current: "en" };
 
 jest.mock("react-hot-toast", () => ({
@@ -20,7 +21,7 @@ jest.mock("@/hooks/useAlternativePayments", () => ({
   useBusinessAlternativePayments: () => ({
     pendingPayments: [],
     loading: false,
-    markPayment: jest.fn(),
+    markPayment: mockMarkPayment,
     rejectPayment: jest.fn(),
     refresh: jest.fn(),
   }),
@@ -136,4 +137,77 @@ describe("BillDisplayMode tenders (#649)", () => {
     expect(labels).toMatch(/Mercado Pago/i);
     expect(labels).not.toMatch(/Venmo/i);
   });
+});
+
+it("shows a refunded bill in the refunded tone, not as paid", async () => {
+  const refunded = {
+    ...mockOpenBill,
+    status: "paid",
+    paid_amount: 0,
+  } as Bill;
+  (getBill as jest.Mock).mockResolvedValue({
+    bill: refunded,
+    items: [],
+    history: [],
+  });
+  render(
+    <BillDisplayMode
+      bills={[refunded]}
+      orders={{}}
+      onExit={jest.fn()}
+      onCloseBill={jest.fn()}
+      onCreateBill={jest.fn()}
+      onBillUpdated={jest.fn()}
+      businessId={86}
+      tString={(key: string) => key}
+      currency="USD"
+    />,
+  );
+  // The card in the list, then the open bill next to it.
+  fireEvent.click(await screen.findByText("billStatuses.refunded"));
+  await waitFor(() =>
+    expect(screen.getAllByText("billStatuses.refunded")).toHaveLength(2),
+  );
+  const chips = screen.getAllByText("billStatuses.refunded");
+  for (const chip of chips) {
+    expect(chip.closest("[class*=emerald],[class*=green]")).toBeNull();
+  }
+});
+
+it("leaves the change on the screen after the payment settled the bill", async () => {
+  (getBill as jest.Mock).mockResolvedValue({
+    bill: mockOpenBill,
+    items: [],
+    history: [],
+  });
+  const paid = { ...mockOpenBill, status: "paid", paid_amount: 18.04 } as Bill;
+  const display = (bill: Bill) => (
+    <BillDisplayMode
+      bills={[bill]}
+      orders={{}}
+      onExit={jest.fn()}
+      onCloseBill={jest.fn()}
+      onCreateBill={jest.fn()}
+      onBillUpdated={jest.fn()}
+      businessId={86}
+      tString={(key: string) => key}
+      currency="USD"
+    />
+  );
+  const { rerender } = render(display(mockOpenBill));
+  fireEvent.click(await screen.findByTestId("bill-record-payment-open"));
+  const submit = () =>
+    screen.getByRole("button", { name: "recordPayment.modal.submit" });
+  await waitFor(() => expect(submit()).toBeEnabled());
+  fireEvent.change(screen.getByLabelText("recordPayment.modal.cashReceived"), {
+    target: { value: "20" },
+  });
+  mockMarkPayment.mockResolvedValue({ success: true });
+  (getBill as jest.Mock).mockResolvedValue({ bill: paid, items: [], history: [] });
+  fireEvent.click(submit());
+  await screen.findByTestId("record-payment-settled-change");
+  rerender(display(paid));
+  expect(
+    await screen.findByTestId("record-payment-settled-change"),
+  ).toBeInTheDocument();
 });

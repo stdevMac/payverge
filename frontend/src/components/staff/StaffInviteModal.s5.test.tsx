@@ -60,6 +60,15 @@ describe("L5-16 StaffInviteModal validation", () => {
     expect(screen.getByTestId("invite-calls")).toHaveTextContent("0");
   });
 
+  it("keeps the role when the chosen one is picked again", async () => {
+    render(<Harness />);
+    const trigger = screen.getAllByRole("button", { name: /server/ })[0];
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole("option", { name: /server/ }));
+    // The list closes over a moment; behind it the role must still be there.
+    expect(trigger).toHaveTextContent("server");
+  });
+
   it("requires name with localized inline error (not dual toast system)", async () => {
     render(<Harness />);
     fireEvent.change(screen.getByTestId("staff-invite-email"), {

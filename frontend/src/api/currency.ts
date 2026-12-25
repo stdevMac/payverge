@@ -1,4 +1,5 @@
 import { axiosInstance } from './tools/instance';
+import { moneyLocale } from "@/utils/intlLocale";
 
 // Types for currency and language management
 export interface SupportedCurrency {
@@ -32,15 +33,15 @@ export interface BusinessLanguage {
 }
 
 // API Response types
-export interface CurrenciesResponse {
+interface CurrenciesResponse {
   currencies: SupportedCurrency[];
 }
 
-export interface LanguagesResponse {
+interface LanguagesResponse {
   languages: SupportedLanguage[];
 }
 
-export interface BusinessLanguagesResponse {
+interface BusinessLanguagesResponse {
   languages: BusinessLanguage[];
 }
 
@@ -136,7 +137,7 @@ export const getGuestMenuTranslations = async (
 };
 
 // Batch translation interfaces
-export interface TranslateMenuRequest {
+interface TranslateMenuRequest {
   language_codes: string[];
 }
 
@@ -244,7 +245,7 @@ export const formatCurrency = (
   }
 
   try {
-    const formatter = new Intl.NumberFormat(locale, {
+    const formatter = new Intl.NumberFormat(moneyLocale(locale, currencyCode), {
       style: 'currency',
       currency: currencyCode,
       ...(options?.maximumFractionDigits !== undefined

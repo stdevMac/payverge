@@ -127,7 +127,7 @@ it("does not flash the disabled empty state while kitchen status is unknown", as
       ),
     ).toBeInTheDocument(),
   );
-  expect(screen.queryByTestId("kitchen-owner-empty-state")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("kitchen-activation-toggle")).not.toBeInTheDocument();
   expect(
     screen.queryByText("Kitchen and orders are off"),
   ).not.toBeInTheDocument();
@@ -143,7 +143,7 @@ it("does not flash kitchen-off when the flag is false but status is still loadin
   expect(
     screen.getByText("businessDashboard.dashboard.kitchenManager.title"),
   ).toBeInTheDocument();
-  expect(screen.queryByTestId("kitchen-owner-empty-state")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("kitchen-activation-toggle")).not.toBeInTheDocument();
   expect(
     screen.queryByText("Kitchen and orders are off"),
   ).not.toBeInTheDocument();
@@ -152,19 +152,21 @@ it("does not flash kitchen-off when the flag is false but status is still loadin
   // Flush getBusiness / getMenu so the first-paint assertion stays honest
   // without leaving an act() warning after the status fetch is still pending.
   await waitFor(() => expect(screen.getByRole("status")).toBeInTheDocument());
-  expect(screen.queryByTestId("kitchen-owner-empty-state")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("kitchen-activation-toggle")).not.toBeInTheDocument();
 });
 
-it("shows the disabled empty state only after status has settled off", async () => {
+it("offers the switch in place only after status has settled off", async () => {
   renderKitchen({
     kitchenEnabled: false,
     kitchenStatusLoading: false,
     businessTimezone: "America/New_York",
   });
   expect(
-    await screen.findByTestId("kitchen-owner-empty-state"),
+    await screen.findByTestId("kitchen-activation-toggle"),
   ).toBeInTheDocument();
-  expect(screen.getByText("Kitchen and orders are off")).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: /kitchenOrdersToggle/ }),
+  ).toBeInTheDocument();
 });
 
 it("promotes a false+loading parent flag to the live board once getBusiness says on", async () => {
@@ -208,7 +210,7 @@ it("promotes a false+loading parent flag to the live board once getBusiness says
       <Harness />
     </QueryClientProvider>,
   );
-  expect(screen.queryByTestId("kitchen-owner-empty-state")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("kitchen-activation-toggle")).not.toBeInTheDocument();
   expect(await screen.findByText("#K-SEED")).toBeInTheDocument();
 });
 
@@ -231,7 +233,7 @@ it("shows the live board when kitchen is known-on even while status is refetchin
     globalOrdersLoaded: true,
   });
   expect(await screen.findByText("#K-LIVE")).toBeInTheDocument();
-  expect(screen.queryByTestId("kitchen-owner-empty-state")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("kitchen-activation-toggle")).not.toBeInTheDocument();
   expect(
     screen.queryByText("Kitchen and orders are off"),
   ).not.toBeInTheDocument();

@@ -10,6 +10,7 @@ import { PaymentMethod } from "@/types/alternativePayments";
 import fs from "fs";
 import path from "path";
 
+let mockFreshSplittingApi = false;
 jest.mock("@/api/splitting", () => ({
   __esModule: true,
   ...(() => {
@@ -18,11 +19,13 @@ jest.mock("@/api/splitting", () => ({
       executeHeldShare: jest.fn(),
       getSplitShareReceipt: jest.fn(),
       getMySplitShares: jest.fn(),
+      getSplitState: jest.fn(() => new Promise(() => {})),
       releaseHeldShare: jest.fn(),
     };
     return {
       SplittingAPI: api,
-      useSplittingAPI: () => api,
+      // Another object on demand: the panel must not depend on its identity.
+      useSplittingAPI: () => (mockFreshSplittingApi ? { ...api } : api),
       getSplitEventsURL: (billToken: string) => `/split-events/${billToken}`,
     };
   })(),
@@ -42,6 +45,8 @@ jest.mock("../guest/PaymentSection", () => function MockPaymentSection(props: {
   amount: number;
   tipBaseAmount?: number;
   onCashierPayment?: (paymentDetails: { tipAmount: number }) => void;
+  noTenderMessage?: React.ReactNode;
+  onNoTenderChange?: (noTender: boolean) => void;
   onPaymentComplete: (paymentDetails: {
     totalPaid: number;
     tipAmount: number;
@@ -75,6 +80,10 @@ jest.mock("../guest/PaymentSection", () => function MockPaymentSection(props: {
       >
         Cashier
       </button>
+      <button type="button" onClick={() => props.onNoTenderChange?.(true)}>
+        No way to pay here
+      </button>
+      <p data-testid="no-tender-message">{props.noTenderMessage}</p>
     </div>
   );
 });
@@ -88,15 +97,13 @@ jest.mock("../../i18n/GuestTranslationProvider", () => ({
     t: (key: string, values?: Record<string, unknown>) => {
       const map: Record<string, string> = {
         "bill.splitBill": "Split Bill",
-        "bill.splitChooseMethod": "Choose how to split",
+        "bill.splitQuestion": "What are you paying?",
         "bill.splitEqually": "Split equally",
-        "bill.splitEquallyDescription": "Divide the remaining balance into equal shares.",
         "bill.splitPeopleCount": "People",
         "bill.splitSharesCovered": "Shares you cover",
         "bill.splitPeopleOutOfRange": "Enter between {min} and {max} people.",
         "bill.splitSharesOutOfRange": "You can cover between {min} and {max} shares.",
         "bill.splitItems": "Pay for my items",
-        "bill.splitItemsDescription": "Claim the lines you ate.",
         "bill.splitItemFraction": "Share",
         "bill.splitCustomFraction": "Custom fraction",
         "bill.splitCustomFractionPlaceholder": "2/5",
@@ -109,7 +116,6 @@ jest.mock("../../i18n/GuestTranslationProvider", () => ({
           "Previous payments of {amount} have already been applied proportionally.",
         "bill.splitSelectedItemsTotal": "Selected items",
         "bill.splitCustom": "Pay a custom amount",
-        "bill.splitCustomDescription": "Choose exactly what you want to cover.",
         "bill.splitAmountLabel": "Amount",
         "bill.splitAmountOverRemaining":
           "That’s more than the remaining balance — your share is capped to what’s left.",
@@ -119,6 +125,7 @@ jest.mock("../../i18n/GuestTranslationProvider", () => ({
         "bill.splitDisplayNamePlaceholder": "Sara",
         "bill.splitPayRemaining": "Pay the remaining balance",
         "bill.splitHoldShare": "Hold my share",
+        "bill.splitTellServer": "Your share: {amount}. Tell your server.",
         "bill.splitReleaseShare": "Release my share",
         "bill.splitShareReleased": "Your share was released.",
         "bill.splitShareReady": "Your share is ready",
@@ -149,6 +156,19 @@ jest.mock("../../i18n/GuestTranslationProvider", () => ({
     currentLanguage: mockSplitLocale,
   }),
 }));
+
+/** jsdom has no EventSource, and Node 18 keeps a global that was once set to
+ *  undefined stuck there, so take it away instead. */
+function restoreEventSource(original: typeof EventSource | undefined) {
+  if (original) {
+    Object.defineProperty(globalThis, "EventSource", {
+      configurable: true,
+      value: original,
+    });
+  } else {
+    delete (globalThis as { EventSource?: unknown }).EventSource;
+  }
+}
 
 describe("GuestBillSplitPanel", () => {
   it("formats the live split progress in the diner's locale", async () => {
@@ -245,10 +265,7 @@ describe("GuestBillSplitPanel", () => {
       expect(await screen.findByText(/50,00/)).toBeInTheDocument();
       expect(screen.getByText(/20,00/)).toBeInTheDocument();
     } finally {
-      Object.defineProperty(globalThis, "EventSource", {
-        configurable: true,
-        value: originalEventSource,
-      });
+      restoreEventSource(originalEventSource);
     }
   });
 
@@ -364,13 +381,50 @@ describe("GuestBillSplitPanel", () => {
         expect.objectContaining({ mode: "custom", amount: asDollars(12.5) }),
       );
     });
-    expect(await screen.findByText("Your share is ready")).toBeInTheDocument();
+    // The button that was pressed is gone; the keyboard goes on from here.
+    expect(await screen.findByText("Your share is ready")).toHaveFocus();
     expect(screen.getByTestId("share-payment")).toHaveTextContent("12.50");
     // Remaining after you = total - paid - share (50 - 0 - 12.50), NOT
     // available - share (which double-counts and shows $0).
     expect(
       screen.getByText((content) => content.includes("Remaining after you")),
     ).toHaveTextContent(/37\.50|37,50/);
+  });
+
+  it("finds a reserved share again when the page renders while it is asking", async () => {
+    let answer: (shares: unknown[]) => void = () => {};
+    (SplittingAPI.getMySplitShares as jest.Mock).mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    const panel = (onBillRefresh: () => void) => (
+      <GuestBillSplitPanel
+        billId={1}
+        billToken="B-reload"
+        businessId={2}
+        businessName="Test Resto"
+        businessAddress="0xsettlement"
+        tipAddress="0xtip"
+        tableCode="T1"
+        remainingAmount={asDollars(50)}
+        defaultCurrency="USD"
+        displayCurrency="USD"
+        items={[]}
+        onPaymentComplete={jest.fn()}
+        onBillRefresh={onBillRefresh}
+      />
+    );
+    const { rerender } = render(panel(jest.fn()));
+    await waitFor(() => expect(SplittingAPI.getMySplitShares).toHaveBeenCalledWith("B-reload"));
+    mockFreshSplittingApi = true;
+    rerender(panel(jest.fn()));
+    await act(async () =>
+      answer([
+        { id: 9, mode: "custom", amount: asDollars(12.5), amount_cents: 1250, status: "held" },
+      ]),
+    );
+    mockFreshSplittingApi = false;
+    // Found, but the guest did not press anything: the focus stays.
+    expect(await screen.findByText("Your share is ready")).not.toHaveFocus();
   });
 
   it("passes the pre-tax share amount as the payment sheet tip base", async () => {
@@ -476,8 +530,8 @@ describe("GuestBillSplitPanel", () => {
 
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Split Bill" }));
-    await user.type(screen.getByLabelText("Name for this share (optional)"), "Sara");
     await user.click(screen.getByRole("button", { name: "Pay a custom amount" }));
+    await user.type(screen.getByLabelText("Name for this share (optional)"), "Sara");
     await user.type(screen.getByLabelText("Amount"), "12.50");
     await user.click(screen.getByRole("button", { name: "Hold my share" }));
 
@@ -637,6 +691,7 @@ describe("GuestBillSplitPanel", () => {
 
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Split Bill" }));
+    await user.click(screen.getByRole("button", { name: "Split equally" }));
     await user.clear(screen.getByLabelText("People"));
     await user.type(screen.getByLabelText("People"), "150");
     await user.clear(screen.getByLabelText("Shares you cover"));
@@ -715,6 +770,88 @@ describe("GuestBillSplitPanel", () => {
       });
       expect(screen.getByRole("button", { name: "Hold my share" })).toBeInTheDocument();
       expect(onBillRefresh).toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("keeps the share when a started payment has extended it on the server", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date("2026-06-13T12:00:00Z"));
+    const onBillRefresh = jest.fn();
+    (SplittingAPI.createSplitHold as jest.Mock).mockResolvedValue({
+      success: true,
+      share: {
+        id: 4,
+        mode: "custom",
+        amount: asDollars(12.5),
+        amount_cents: 1250,
+        status: "held",
+        hold_expires_at: "2026-06-13T12:02:00Z",
+      },
+      state: {
+        bill_number: "B42",
+        status: "open",
+        total_amount: asDollars(50),
+        total_cents: 5000,
+        paid_amount: asDollars(0),
+        paid_cents: 0,
+        held_amount: asDollars(12.5),
+        held_cents: 1250,
+        available_amount: asDollars(37.5),
+        available_cents: 3750,
+        updated_at: "2026-06-13T12:00:00Z",
+        shares: [],
+      },
+    });
+
+    try {
+      render(
+        <GuestBillSplitPanel
+          billId={1}
+          billToken="B42"
+          businessId={2}
+          businessName="Test Resto"
+          businessAddress="0xsettlement"
+          tipAddress="0xtip"
+          tableCode="T1"
+          remainingAmount={asDollars(50)}
+          defaultCurrency="USD"
+          displayCurrency="USD"
+          items={[]}
+          onPaymentComplete={jest.fn()}
+          onBillRefresh={onBillRefresh}
+        />,
+      );
+
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+      await user.click(screen.getByRole("button", { name: "Split Bill" }));
+      await user.click(screen.getByRole("button", { name: "Pay a custom amount" }));
+      await user.type(screen.getByLabelText("Amount"), "12.50");
+      await user.click(screen.getByRole("button", { name: "Hold my share" }));
+
+      expect(
+        await screen.findByText("Still there? This hold releases in 2:00."),
+      ).toBeInTheDocument();
+
+      (SplittingAPI.getMySplitShares as jest.Mock).mockResolvedValue([
+        {
+          id: 4,
+          mode: "custom",
+          amount: asDollars(12.5),
+          amount_cents: 1250,
+          status: "held",
+          hold_expires_at: "2026-06-13T12:10:00Z",
+        },
+      ]);
+      await act(async () => {
+        jest.advanceTimersByTime(120_000);
+      });
+
+      expect(
+        await screen.findByText("Still there? This hold releases in 8:00."),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Your share is ready")).toBeInTheDocument();
     } finally {
       jest.useRealTimers();
     }
@@ -1073,10 +1210,7 @@ describe("GuestBillSplitPanel", () => {
         );
       });
     } finally {
-      Object.defineProperty(globalThis, "EventSource", {
-        configurable: true,
-        value: originalEventSource,
-      });
+      restoreEventSource(originalEventSource);
     }
   });
 
@@ -1146,7 +1280,7 @@ describe("GuestBillSplitPanel", () => {
       items: [],
     });
 
-    render(
+    const panel = (liveRevision: number) => (
       <GuestBillSplitPanel
         billId={1}
         billToken="B42"
@@ -1161,8 +1295,10 @@ describe("GuestBillSplitPanel", () => {
         items={[]}
         onPaymentComplete={onPaymentComplete}
         onBillRefresh={onBillRefresh}
-      />,
+        liveRevision={liveRevision}
+      />
     );
+    const { rerender } = render(panel(1));
 
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Split Bill" }));
@@ -1188,6 +1324,22 @@ describe("GuestBillSplitPanel", () => {
     expect(screen.getByText("Tender")).toBeInTheDocument();
     expect(onPaymentComplete).not.toHaveBeenCalled();
     expect(onBillRefresh).toHaveBeenCalled();
+
+    // Another change of the bill leaves it, a refund by the staff does not.
+    (SplittingAPI.getMySplitShares as jest.Mock).mockResolvedValue([
+      { id: 4, status: "settled" },
+    ]);
+    rerender(panel(2));
+    await waitFor(() => expect(SplittingAPI.getMySplitShares).toHaveBeenCalled());
+    expect(screen.getByText("This share is paid.")).toBeInTheDocument();
+    (SplittingAPI.getMySplitShares as jest.Mock).mockResolvedValue([
+      { id: 4, status: "released" },
+    ]);
+    rerender(panel(3));
+    expect(
+      await screen.findByText("bill.billStatus.refunded"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("This share is paid.")).toBeNull();
   });
 
   it("keeps a held share local when settlement confirmation fails", async () => {
@@ -1390,6 +1542,13 @@ describe("GuestBillSplitPanel", () => {
     expect(screen.getByText("bill.cashierRequestSentNote")).toBeInTheDocument();
     // 12.50 share plus the 1.25 tip the guest chose.
     expect(screen.getByText(/13\.75/)).toBeInTheDocument();
+
+    // The phone's Back button closes the message, not the bill.
+    act(() => window.history.back());
+    await waitFor(() =>
+      expect(screen.queryByText("bill.pleasePayAtCashier")).toBeNull(),
+    );
+    expect(screen.getByTestId("share-cashier")).toBeInTheDocument();
   });
 
   it("loads the share receipt when a live update settles the held cashier share", async () => {
@@ -1523,6 +1682,10 @@ describe("GuestBillSplitPanel", () => {
       fireEvent.click(screen.getByRole("button", { name: "Hold my share" }));
 
       await screen.findByText("Your share is ready");
+      (requestAlternativePayment as jest.Mock).mockResolvedValue({ success: true });
+      fireEvent.click(await screen.findByTestId("share-cashier"));
+      await screen.findByText("bill.pleasePayAtCashier");
+      expect(window.history.state?.payvergeModal).toBe(true);
       act(() => {
         sources[0].emit("bill.split.updated", {
           data: {
@@ -1556,11 +1719,10 @@ describe("GuestBillSplitPanel", () => {
         expect(SplittingAPI.getSplitShareReceipt).toHaveBeenCalledWith("B42", 12);
       });
       expect(await screen.findByText("Your receipt")).toBeInTheDocument();
+      // The cashier message went with the share, and so did its Back press.
+      await waitFor(() => expect(window.history.state?.payvergeModal).toBeUndefined());
     } finally {
-      Object.defineProperty(globalThis, "EventSource", {
-        configurable: true,
-        value: originalEventSource,
-      });
+      restoreEventSource(originalEventSource);
     }
   });
 
@@ -1836,10 +1998,7 @@ describe("GuestBillSplitPanel", () => {
       expect(progressFill).not.toBeNull();
       expect(progressFill?.className).toContain("motion-reduce:transition-none");
     } finally {
-      Object.defineProperty(globalThis, "EventSource", {
-        configurable: true,
-        value: originalEventSource,
-      });
+      restoreEventSource(originalEventSource);
     }
   });
 });
@@ -1875,6 +2034,7 @@ describe("split panel small fixes (Wave 5)", () => {
     );
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Split Bill" }));
+    await user.click(screen.getByRole("button", { name: "Split equally" }));
     await user.click(screen.getByRole("button", { name: "Split equally" }));
 
     const peopleInput = screen.getByLabelText("People") as HTMLInputElement;
@@ -2013,10 +2173,7 @@ describe("PG-23 equal seats exhausted", () => {
       });
       expect(screen.getByRole("button", { name: "Hold my share" })).toBeDisabled();
     } finally {
-      Object.defineProperty(globalThis, "EventSource", {
-        configurable: true,
-        value: originalEventSource,
-      });
+      restoreEventSource(originalEventSource);
     }
   });
 
@@ -2197,10 +2354,7 @@ describe("PG-23 equal seats exhausted", () => {
       });
       expect(screen.getByRole("button", { name: "Hold my share" })).toBeEnabled();
     } finally {
-      Object.defineProperty(globalThis, "EventSource", {
-        configurable: true,
-        value: originalEventSource,
-      });
+      restoreEventSource(originalEventSource);
       jest.useRealTimers();
     }
   });
@@ -2251,6 +2405,145 @@ describe("PG-30 PERSONAS min/max bounds", () => {
     fireEvent.change(peopleInput, { target: { value: "4" } });
     expect(peopleInput.value).toBe("4");
     expect(screen.queryByTestId("split-people-range-reason")).not.toBeInTheDocument();
+  });
+});
+
+describe("What a guest pays and how they are told", () => {
+  const dish = (id: string, subtotal: number) => ({
+    id,
+    menu_item_id: id,
+    name: id,
+    price: asDollars(subtotal),
+    quantity: 1,
+    subtotal: asDollars(subtotal),
+    options: [],
+  });
+  const base = {
+    billId: 1,
+    billToken: "B42",
+    businessId: 2,
+    businessName: "Test Resto",
+    businessAddress: "0xsettlement",
+    tipAddress: "0xtip",
+    tableCode: "T1",
+    defaultCurrency: "USD",
+    displayCurrency: "USD",
+    onPaymentComplete: jest.fn(),
+    onBillRefresh: jest.fn(),
+    defaultExpanded: true,
+  };
+  // 58.08 = 50.50 + 10 % service and 5 % tax. Somebody holds an equal half.
+  const halfHeld = {
+    ...base,
+    remainingAmount: asDollars(29.04),
+    billSubtotal: asDollars(50.5),
+    billTaxAmount: asDollars(2.53),
+    billServiceFeeAmount: asDollars(5.05),
+    items: [dish("Pasta", 18.5), dish("Steak", 32)] as any,
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (SplittingAPI.getMySplitShares as jest.Mock).mockResolvedValue([]);
+  });
+
+  it("asks one question first and shows the rest after the answer", async () => {
+    render(<GuestBillSplitPanel {...halfHeld} />);
+    expect(
+      screen.getByRole("group", { name: "What are you paying?" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("People")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Hold my share" })).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Split equally" }));
+    expect(screen.getByLabelText("People")).toBeInTheDocument();
+    // Rarely needed: present, but folded away.
+    expect(
+      screen.getByLabelText("Name for this share (optional)").closest("details"),
+    ).not.toHaveAttribute("open");
+  });
+
+  it("shows the price the server takes for a dish while an equal share is held", async () => {
+    render(<GuestBillSplitPanel {...halfHeld} />);
+    await userEvent.click(screen.getByRole("button", { name: "Pay for my items" }));
+    await userEvent.click(screen.getByRole("button", { name: /Pasta/ }));
+    // 18.50 + 0.93 tax + 1.85 service, not half of it.
+    expect(screen.getByTestId("split-your-share-amount")).toHaveTextContent("21.28");
+    expect(screen.queryByTestId("split-items-over-remaining")).toBeNull();
+  });
+
+  it("shows more than is left as it is and says so", async () => {
+    render(<GuestBillSplitPanel {...halfHeld} />);
+    await userEvent.click(screen.getByRole("button", { name: "Pay for my items" }));
+    await userEvent.click(screen.getByRole("button", { name: /Steak/ }));
+    expect(screen.getByTestId("split-your-share-amount")).toHaveTextContent("36.80");
+    expect(screen.getByTestId("split-items-over-remaining")).toBeInTheDocument();
+  });
+
+  it("takes the tip from what is paid, not from the price before an offer", async () => {
+    // 10 off a dish of 40; no tax. The guest pays 30 for it.
+    (SplittingAPI.createSplitHold as jest.Mock).mockResolvedValue({
+      success: true,
+      share: {
+        id: 4,
+        mode: "items",
+        amount: asDollars(30),
+        amount_cents: 3000,
+        status: "held",
+        claimed_item_ids: ["Steak"],
+        claimed_fractions: { Steak: "1" },
+      },
+      state: null,
+    });
+    render(
+      <GuestBillSplitPanel
+        {...base}
+        remainingAmount={asDollars(30)}
+        billSubtotal={asDollars(30)}
+        items={[dish("Steak", 40)] as any}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Pay for my items" }));
+    await userEvent.click(screen.getByRole("button", { name: /Steak/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Hold my share" }));
+    expect(await screen.findByTestId("share-tip-base")).toHaveTextContent("30.00");
+  });
+
+  it("keeps the share on screen, without a countdown, when only the staff can take it", async () => {
+    (SplittingAPI.createSplitHold as jest.Mock).mockResolvedValue({
+      success: true,
+      share: {
+        id: 4,
+        mode: "custom",
+        amount: asDollars(12.5),
+        amount_cents: 1250,
+        status: "held",
+        hold_expires_at: new Date(Date.now() + 90_000).toISOString(),
+      },
+      state: null,
+    });
+    render(<GuestBillSplitPanel {...halfHeld} />);
+    await userEvent.click(screen.getByRole("button", { name: "Pay a custom amount" }));
+    await userEvent.type(screen.getByLabelText("Amount"), "12.50");
+    await userEvent.click(screen.getByRole("button", { name: "Hold my share" }));
+    expect(await screen.findByText(/This hold releases in/)).toBeInTheDocument();
+    expect(screen.getByTestId("no-tender-message")).toHaveTextContent(
+      "Your share: $12.50. Tell your server.",
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "No way to pay here" }));
+    expect(screen.queryByText(/This hold releases in/)).toBeNull();
+
+    const later = jest.spyOn(Date, "now").mockReturnValue(Date.now() + 600_000);
+    try {
+      expect(screen.getByTestId("no-tender-message")).toBeInTheDocument();
+      // The share is long free on the server: put away without asking it.
+      await userEvent.click(screen.getByRole("button", { name: "Release my share" }));
+      expect(SplittingAPI.releaseHeldShare).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("no-tender-message")).toBeNull();
+    } finally {
+      later.mockRestore();
+    }
   });
 });
 

@@ -194,15 +194,44 @@ it("labels sellable item quantity and excludes bundle children and discounts", (
     </ManagerPinProvider>,
   );
 
-  // Two sellable LINES (burger + combo). Quantity 2 on the burger must not
-  // make the header say 3 — #683.
-  expect(screen.getByText("2 items")).toBeInTheDocument();
-  expect(screen.queryByText("3 items")).toBeNull();
+  // Two burgers and a combo: portions, as on the tables and the bill display.
+  expect(screen.getByText("3 items")).toBeInTheDocument();
   expect(screen.getByText("Included")).toBeInTheDocument();
   expect(screen.queryByText(/tableColumns\.items \(4\)/)).toBeNull();
 });
 
-it("counts bill header items as lines, not units (#683)", () => {
+it("lists paid extras under the item they belong to", () => {
+  const bill = fakeBill();
+  (bill as any).items = [
+    {
+      id: "menu",
+      name: "Burger",
+      price: 12.5,
+      quantity: 1,
+      subtotal: 14.5,
+      options: [{ id: "x", name: "Extra cheese", price_change: 2 }],
+    },
+  ];
+  renderWithClient(
+    <ManagerPinProvider>
+      <BillDetailsModal
+        isOpen
+        onClose={() => {}}
+        bill={bill}
+        onCloseBill={() => {}}
+        onBillUpdated={() => {}}
+        businessId={42}
+        tString={(key) => key}
+        currency="USD"
+      />
+    </ManagerPinProvider>,
+  );
+  expect(screen.getByText(/Extra cheese/)).toHaveTextContent(
+    "+ Extra cheese (+$2.00)",
+  );
+});
+
+it("counts bill header items as portions, like the other screens", () => {
   const bill = fakeBill();
   (bill as any).items = [
     {
@@ -243,11 +272,10 @@ it("counts bill header items as lines, not units (#683)", () => {
     </ManagerPinProvider>,
   );
 
-  expect(screen.getByText("2 items")).toBeInTheDocument();
-  expect(screen.queryByText("3 items")).toBeNull();
+  expect(screen.getByText("3 items")).toBeInTheDocument();
 });
 
-it("counts Spanish bill header as lines, not units (#683)", () => {
+it("counts the Spanish bill header as portions", () => {
   const bill = fakeBill();
   (bill as any).items = [
     {
@@ -288,8 +316,7 @@ it("counts Spanish bill header as lines, not units (#683)", () => {
     </ManagerPinProvider>,
   );
 
-  expect(screen.getByText("2 ÍTEMS")).toBeInTheDocument();
-  expect(screen.queryByText("3 ÍTEMS")).toBeNull();
+  expect(screen.getByText("3 ÍTEMS")).toBeInTheDocument();
 });
 
 // A bill carrying a loyalty discount (baked into total_amount by the backend)
@@ -1320,10 +1347,12 @@ it("stacks footer actions so every money label is fully visible", () => {
     expect(button.className).toMatch(/sm:w-auto/);
   }
 
-  // Related to issue 373: in-card Record payment sat under the stacked
-  // footer at 390. Keep the trigger for the footer click, hide it visually.
-  const inCard = screen.getByTestId("bill-record-payment-open");
-  expect(inCard.className).toMatch(/max-sm:hidden/);
+  // Related to issue 373: the footer owns the button, the payments card does
+  // not repeat it at any width.
+  expect(screen.queryByTestId("bill-record-payment-open")).toBeNull();
+  expect(screen.getAllByRole("button", { name: "Record payment" })).toHaveLength(
+    1,
+  );
 });
 
 it("closes on Escape so the bill detail is not stuck in the URL (#106)", () => {
@@ -1464,6 +1493,38 @@ describe("bill actions by permission", () => {
     ).toBeInTheDocument();
   });
 
+  it("ends editing with the bill it was started on", () => {
+    const bill = (id: number, status: string) => {
+      const data = fakeBill();
+      Object.assign(data!.bill, { id, status, total_amount: 20 });
+      return data;
+    };
+    const modal = (data: ReturnType<typeof fakeBill>) => (
+      <QueryClientProvider client={client}>
+        <ManagerPinProvider>
+          <BillDetailsModal
+            isOpen
+            onClose={() => {}}
+            bill={data}
+            onCloseBill={() => {}}
+            onBillUpdated={() => {}}
+            businessId={42}
+            tString={(key) => key}
+            currency="USD"
+          />
+        </ManagerPinProvider>
+      </QueryClientProvider>
+    );
+    const client = new QueryClient();
+    const { rerender } = render(modal(bill(1, "open")));
+    fireEvent.click(screen.getByText("buttons.editItems"));
+    expect(screen.queryByText("buttons.editItems")).toBeNull();
+    // Paid meanwhile, then another bill.
+    rerender(modal(bill(1, "paid")));
+    rerender(modal(bill(2, "open")));
+    expect(screen.getByText("buttons.editItems")).toBeInTheDocument();
+  });
+
   it.each([
     ["unpaid", 20, 0, false],
     ["partly paid", 20, 5, false],
@@ -1562,6 +1623,35 @@ describe("bill dialog on top of other bills", () => {
   });
 });
 
+describe("orders that wait for approval while a payment is taken", () => {
+  it("counts only the ones whose dishes are not on the bill", async () => {
+    const bill = fakeBill();
+    (bill as any).items = [
+      { id: "tacos", name: "Tacos", price: 12, quantity: 1, subtotal: 12, order_id: 5 },
+    ];
+    mockGetAllActiveOrders.mockReset().mockResolvedValue({
+      items: [5, 6, 7].map((id) => ({ id, bill_id: 99, status: "pending" })),
+    });
+    renderWithClient(
+      <ManagerPinProvider>
+        <BillDetailsModal
+          isOpen
+          onClose={() => {}}
+          bill={bill}
+          onCloseBill={() => {}}
+          onBillUpdated={() => {}}
+          businessId={42}
+          tString={(key) =>
+            key === "recordPayment.waitingOrders.other" ? "{count} waiting" : key
+          }
+          currency="USD"
+        />
+      </ManagerPinProvider>,
+    );
+    expect(await screen.findByText("2 waiting")).toBeInTheDocument();
+  });
+});
+
 describe("item + for orders that wait for approval", () => {
   const renderEditing = async (waitingOrderIds?: number[]) => {
     const bill = fakeBill();
@@ -1625,5 +1715,269 @@ describe("item + for orders that wait for approval", () => {
     const plus = await renderEditing([5]);
     expect(plus).toBeEnabled();
     expect(mockGetAllActiveOrders).not.toHaveBeenCalled();
+  });
+});
+
+describe("ordering more on a bill", () => {
+  const renderBill = (over: object) => {
+    const bill = fakeBill();
+    Object.assign(bill!.bill, over);
+    const onAddDishes = jest.fn();
+    renderWithClient(
+      <ManagerPinProvider>
+        <BillDetailsModal
+          isOpen
+          onClose={() => {}}
+          bill={bill}
+          onCloseBill={() => {}}
+          onBillUpdated={() => {}}
+          onAddDishes={onAddDishes}
+          businessId={42}
+          tString={(key) => key}
+          currency="USD"
+        />
+      </ManagerPinProvider>,
+    );
+    return onAddDishes;
+  };
+
+  it.each([
+    ["an open table", {}],
+    ["a partly paid table", { status: "partial" }],
+    ["a counter", { table_id: null, counter_id: 4 }],
+  ])("offers it for %s", (_name, over) => {
+    const onAddDishes = renderBill(over);
+    fireEvent.click(screen.getByText("buttons.addDishes"));
+    expect(onAddDishes).toHaveBeenCalledWith(expect.objectContaining({ id: 99 }));
+  });
+
+  it.each([
+    ["a paid bill", { status: "paid" }],
+    ["a delivery", { table_id: null, counter_id: null }],
+  ])("does not offer it for %s", (_name, over) => {
+    renderBill(over);
+    expect(screen.queryByText("buttons.addDishes")).toBeNull();
+  });
+
+  it("says Refunded when the whole payment was given back", () => {
+    renderBill({ status: "paid", total_amount: 290, paid_amount: 0 });
+    expect(screen.getByText("billStatuses.refunded")).toBeInTheDocument();
+    expect(screen.queryByText("billStatuses.paid")).toBeNull();
+  });
+});
+
+describe("the reserved shares of a split bill", () => {
+  const partialBill = () => {
+    const bill = fakeBill();
+    Object.assign((bill as any).bill, {
+      status: "partial",
+      total_amount: 100,
+      paid_amount: 40,
+    });
+    return bill;
+  };
+  const splitState = {
+    bill_number: "B-1",
+    status: "partial",
+    total_amount: 100,
+    total_cents: 10000,
+    paid_amount: 40,
+    paid_cents: 4000,
+    held_amount: 25,
+    held_cents: 2500,
+    available_amount: 35,
+    available_cents: 3500,
+    updated_at: new Date().toISOString(),
+    shares: [
+      {
+        id: 3104,
+        guest_number: 2,
+        display_name: "",
+        mode: "equal",
+        amount: 25,
+        amount_cents: 2500,
+        status: "held",
+      },
+    ],
+  };
+
+  it("numbers the guest within the bill and takes the payment of the share", async () => {
+    (SplittingAPI.getSplitState as jest.Mock).mockResolvedValueOnce(splitState);
+    const texts: Record<string, string> = {
+      "splitSummary.guestFallback": "Guest {id}",
+      "recordPayment.modal.shareDescription": "{name}: {amount}",
+    };
+    renderWithClient(
+      <ManagerPinProvider>
+        <BillDetailsModal
+          isOpen
+          onClose={() => {}}
+          bill={partialBill()}
+          onCloseBill={() => {}}
+          onBillUpdated={() => {}}
+          businessId={42}
+          tString={(k) => texts[k] ?? k}
+          currency="USD"
+        />
+      </ManagerPinProvider>,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: /splitSummary.takePayment/ }),
+    );
+    expect(screen.queryByText(/3104/)).toBeNull();
+    expect(await screen.findByText("Guest 2: $25.00")).toBeInTheDocument();
+    expect(screen.getByTestId("record-payment-amount")).toHaveValue("25.00");
+  });
+
+  it("forgets the share when another bill opens with its payment form", async () => {
+    (SplittingAPI.getSplitState as jest.Mock).mockResolvedValueOnce(splitState);
+    const client = new QueryClient();
+    const modal = (id: number, isOpen: boolean, autoOpen: boolean) => {
+      const bill = partialBill();
+      (bill as any).bill.id = id;
+      return (
+        <QueryClientProvider client={client}>
+          <ManagerPinProvider>
+            <BillDetailsModal
+              isOpen={isOpen}
+              onClose={() => {}}
+              bill={bill}
+              onCloseBill={() => {}}
+              onBillUpdated={() => {}}
+              businessId={42}
+              tString={(k) => k}
+              currency="USD"
+              autoOpenRecordPayment={autoOpen}
+            />
+          </ManagerPinProvider>
+        </QueryClientProvider>
+      );
+    };
+    const { rerender } = render(modal(1, true, false));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /splitSummary.takePayment/ }),
+    );
+    expect(await screen.findByTestId("record-payment-amount")).toHaveValue("25.00");
+    rerender(modal(1, false, false));
+    await waitFor(() =>
+      expect(screen.queryByTestId("record-payment-amount")).toBeNull(),
+    );
+    rerender(modal(2, true, true));
+    expect(await screen.findByTestId("record-payment-amount")).toHaveValue("60.00");
+  });
+
+  it("says why dishes stay on a bill with a payment", () => {
+    renderWithClient(
+      <ManagerPinProvider>
+        <BillDetailsModal
+          isOpen
+          onClose={() => {}}
+          bill={partialBill()}
+          onCloseBill={() => {}}
+          onBillUpdated={() => {}}
+          businessId={42}
+          tString={(k) => k}
+          currency="USD"
+        />
+      </ManagerPinProvider>,
+    );
+    expect(screen.getByText("editItems.lockedByPayment")).toBeInTheDocument();
+  });
+});
+
+describe("money and splits that change while the bill is open", () => {
+  type ModalBill = NonNullable<Parameters<typeof BillDetailsModal>[0]["bill"]>;
+  const client = () => new QueryClient();
+  const modal = (bill: ModalBill, queryClient: QueryClient) => (
+    <QueryClientProvider client={queryClient}>
+      <ManagerPinProvider>
+        <BillDetailsModal
+          isOpen
+          onClose={() => {}}
+          bill={bill}
+          onCloseBill={() => {}}
+          onBillUpdated={() => {}}
+          businessId={42}
+          tString={(key) => key}
+          currency="USD"
+        />
+      </ManagerPinProvider>
+    </QueryClientProvider>
+  );
+  const withMoney = (total: number, paid: number, extra = {}): ModalBill => {
+    const bill = fakeBill() as ModalBill;
+    Object.assign(bill.bill, { total_amount: total, paid_amount: paid });
+    return Object.assign(bill, extra);
+  };
+  const split = (heldShares: object[]) => ({
+    bill_number: "B-1",
+    status: "partial",
+    total_amount: 100,
+    paid_amount: 0,
+    held_amount: heldShares.length * 25,
+    available_amount: 75,
+    updated_at: new Date().toISOString(),
+    shares: [
+      { id: 9, display_name: "Leo", mode: "items", amount: 5, status: "settled" },
+      ...heldShares,
+    ],
+  });
+  const getSplitState = SplittingAPI.getSplitState as jest.Mock;
+
+  afterEach(() => {
+    jest.useRealTimers();
+    getSplitState.mockReset().mockImplementation(() => new Promise(() => {}));
+  });
+
+  it("says what has to go back, also without any dish left", () => {
+    render(modal(withMoney(100, 100, { refund_due: 40 }), client()));
+    expect(screen.getByTestId("refund-due")).toHaveTextContent(
+      "billManager.cancelRefund.due",
+    );
+  });
+
+  it("shows no refund on a bill that owes none", () => {
+    render(modal(withMoney(100, 60), client()));
+    expect(screen.queryByTestId("refund-due")).toBeNull();
+  });
+
+  it("reads the split again when the total changes", async () => {
+    getSplitState.mockResolvedValue(split([]));
+    const queryClient = client();
+    const { rerender } = render(modal(withMoney(77, 0), queryClient));
+    await screen.findByText("Leo");
+    rerender(modal(withMoney(77, 0), queryClient));
+    expect(getSplitState).toHaveBeenCalledTimes(1);
+    rerender(modal(withMoney(81, 0), queryClient));
+    await waitFor(() => expect(getSplitState).toHaveBeenCalledTimes(2));
+  });
+
+  it("drops a reserved share when it runs out", async () => {
+    jest.useFakeTimers();
+    getSplitState
+      .mockResolvedValueOnce(
+        split([
+          {
+            id: 1,
+            display_name: "Sara",
+            mode: "items",
+            amount: 25,
+            status: "held",
+            hold_expires_at: new Date(Date.now() + 30_000).toISOString(),
+          },
+        ]),
+      )
+      .mockResolvedValue(split([]));
+    render(modal(withMoney(100, 0), client()));
+    await act(async () => {});
+    expect(screen.getByText("Sara")).toBeInTheDocument();
+    await act(async () => {
+      jest.advanceTimersByTime(32_000);
+    });
+    expect(screen.queryByText("Sara")).toBeNull();
+    await act(async () => {
+      jest.advanceTimersByTime(120_000);
+    });
+    expect(getSplitState).toHaveBeenCalledTimes(2);
   });
 });

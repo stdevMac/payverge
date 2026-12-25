@@ -29,14 +29,14 @@ export function MetricStat({ label, value, period, delta, sparklineData, ariaLab
   return (
     <div className="rounded-2xl border border-warm-200 bg-white p-4">
       <div className="flex items-start justify-between gap-2">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-500">{label}</p>
+        <p className="min-w-0 break-words text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-500">{label}</p>
         {period && (
-          <span className="rounded-full bg-warm-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-500">
+          <span className="shrink-0 whitespace-nowrap rounded-full bg-warm-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-500">
             {period}
           </span>
         )}
       </div>
-      <p className="mt-1 text-2xl font-semibold tracking-tight text-ink-900 tabular-nums">{value}</p>
+      <p className="mt-1 break-words text-2xl font-semibold tracking-tight text-ink-900 tabular-nums">{value}</p>
       {subtext && (
         <p data-testid="metric-subtext" className="mt-0.5 text-xs text-ink-500">
           {subtext}

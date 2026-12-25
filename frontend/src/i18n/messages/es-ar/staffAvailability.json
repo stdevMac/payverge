@@ -5,9 +5,9 @@
     "timeOffHint": "Pedí tu franco y seguí tus solicitudes"
   },
   "availability": {
-    "subtitle": "Avisale a tu encargado cuándo podés trabajar",
+    "subtitle": "Avisale a tu gerente cuándo podés trabajar",
     "error": "No pudimos cargar tu disponibilidad. Actualizá o volvé a intentarlo en un momento.",
-    "emptySubtitle": "Agregá las franjas en las que preferís trabajar, o marcá los horarios en que no podés. Tu encargado lo ve al armar el horario."
+    "emptySubtitle": "Agregá las franjas en las que preferís trabajar, o marcá los horarios en que no podés. Tu gerente lo ve al armar el horario."
   },
   "timeOff": {
     "title": "Franco",

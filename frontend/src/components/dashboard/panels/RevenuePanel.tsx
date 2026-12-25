@@ -29,6 +29,7 @@ import { RankedBarList } from "@/components/dashboard/charts/RankedBarList";
 import { useAnalyticsTimeseries } from "@/hooks/useAnalyticsTimeseries";
 import PanelLoadError, { TrendState } from "./PanelLoadError";
 import { billingCurrency } from "@/utils/billingCurrency";
+import { saveBlob } from "@/lib/saveBlob";
 
 interface RevenuePanelProps {
   businessId: string;
@@ -166,14 +167,7 @@ export default function RevenuePanel({
           "csv",
           locale,
         );
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `sales-analytics-${period}-${localDateKey()}.csv`;
-        document.body.appendChild(a);
-        a.click();
-        window.URL.revokeObjectURL(url);
-        document.body.removeChild(a);
+        saveBlob(blob, `sales-analytics-${period}-${localDateKey()}.csv`);
         return blob;
       },
       locale: locale as Locale,
@@ -376,7 +370,7 @@ function RevenueBody({
             size="sm"
             variant="bordered"
             radius="full"
-            onClick={handleExportData}
+            onPress={() => handleExportData()}
             className={btnSecondaryNextUI}
             startContent={<Download className="w-4 h-4" />}
           >
@@ -385,7 +379,7 @@ function RevenueBody({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-4">
         <MetricStat
           label={tString("metrics.totalRevenue")}
           value={formatCurrency(salesData.total_revenue as number || 0)}
@@ -420,6 +414,9 @@ function RevenueBody({
         <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-500">
           {tString("trend.title")}
         </h3>
+        <p className="-mt-2 mb-3 text-xs text-ink-500">
+          {tString("trend.fullDays")}
+        </p>
         <TrendState
           loading={trendLoading}
           error={trendError}
@@ -431,7 +428,7 @@ function RevenueBody({
             points={revenuePoints}
             formatValue={(n) => formatCurrency(n)}
             ariaLabel={tString("trend.title")}
-            emptyLabel={tString("noData")}
+            emptyLabel={tString("trend.empty")}
             locale={locale}
           />
         </TrendState>

@@ -9,7 +9,7 @@ const COMPOSE_FILE = path.resolve(__dirname, "..", "..", "..", "docker-compose.y
 const POSTGRES_USER = "payverge";
 const POSTGRES_DB = "payverge";
 
-const FIXED_OTP = "424242";
+export const FIXED_OTP = "424242";
 
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 
@@ -23,7 +23,7 @@ const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
  *
  * Requires `docker compose` access — designed for local dev runs, not CI.
  */
-function seedStaffLoginCode(email: string): string {
+export function seedStaffLoginCode(email: string): string {
   if (!EMAIL_RE.test(email)) {
     throw new Error(`refusing to seed login code for non-email value: ${email}`);
   }

@@ -109,6 +109,46 @@ func TestGuestCheckoutCreatesBillOrderAndItemsAtomically(t *testing.T) {
 	assert.EqualValues(t, 1, billItems)
 }
 
+func TestGuestCheckoutRefusesATotalAboveTheOneShown(t *testing.T) {
+	service, table := setupGuestCheckoutTest(t)
+	input := checkoutInput(table.TableCode, "price-raised")
+	shown := int64(1098) // the burger costs 1099 with tax
+	input.ExpectedTotalCents = &shown
+
+	_, err := service.Checkout(context.Background(), input)
+	var changed *OrderPriceChangedError
+	require.ErrorAs(t, err, &changed)
+	assert.EqualValues(t, 1099, changed.Quote.FinalTotalCents)
+	var bills, orders int64
+	require.NoError(t, service.db.Model(&database.Bill{}).Count(&bills).Error)
+	require.NoError(t, service.db.Model(&database.Order{}).Count(&orders).Error)
+	assert.Zero(t, bills, "a refused order must not leave a bill behind")
+	assert.Zero(t, orders)
+
+	// The guest agrees to the new total; the same request id still works.
+	agreed := changed.Quote.FinalTotalCents
+	input.ExpectedTotalCents = &agreed
+	placed, err := service.Checkout(context.Background(), input)
+	require.NoError(t, err)
+
+	// A retry of an order that was saved is a replay, whatever it costs now.
+	input.ExpectedTotalCents = &shown
+	replay, err := service.Checkout(context.Background(), input)
+	require.NoError(t, err)
+	assert.True(t, replay.Replay)
+	assert.Equal(t, placed.Order.ID, replay.Order.ID)
+}
+
+func TestGuestCheckoutAcceptsATotalBelowTheOneShown(t *testing.T) {
+	service, table := setupGuestCheckoutTest(t)
+	input := checkoutInput(table.TableCode, "price-lowered")
+	shown := int64(2000)
+	input.ExpectedTotalCents = &shown
+	result, err := service.Checkout(context.Background(), input)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1099, result.Bill.TotalAmount)
+}
+
 func TestGuestCheckoutDateNightChildrenCarryCatalogPriceAndTimestamps(t *testing.T) {
 	service, table := setupGuestCheckoutTest(t)
 	categories := []database.MenuCategory{

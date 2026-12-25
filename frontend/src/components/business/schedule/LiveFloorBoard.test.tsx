@@ -12,7 +12,7 @@ const COPY: Record<string, string> = {
   "dashboardLiveFloor.chipLate": "late",
   "dashboardLiveFloor.chipNoShow": "no-show",
   "dashboardLiveFloor.since": "Since {time}",
-  "dashboardLiveFloor.minLate": "{minutes} min late",
+  "dashboardLiveFloor.lateBy": "{duration} late",
   "dashboardLiveFloor.footerScheduled": "{count} scheduled",
   "dashboardLiveFloor.footerDone": "{count} done",
   "dashboardLiveFloor.unknownStaff": "Team member",
@@ -107,7 +107,7 @@ test("surfaces on-clock / late / no-show rows with counts, collapses scheduled+d
   expect(screen.getByText("Dana")).toBeInTheDocument();
   expect(screen.getByText("Sam")).toBeInTheDocument();
   expect(screen.getByText("Alex")).toBeInTheDocument();
-  expect(screen.getByText("15 min late")).toBeInTheDocument();
+  expect(screen.getByText("15m late")).toBeInTheDocument();
 
   // ...scheduled/done are NOT rows, only footer counts.
   expect(screen.queryByText("Robin")).toBeNull();

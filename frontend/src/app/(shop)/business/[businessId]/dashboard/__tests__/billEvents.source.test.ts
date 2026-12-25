@@ -22,7 +22,7 @@ describe("dashboard bill events", () => {
     (type) => {
       const start = SOURCE.indexOf(`case "${type}": {`);
       const body = SOURCE.slice(start, SOURCE.indexOf("break;", start));
-      expect(body).toMatch(/dropSettledBillOrders\(prev, \w+\)/);
+      expect(body).toMatch(/dropSettledBillOrders\(prev, \w+(, paid)?,?\)/);
       expect(body).toMatch(
         /loadFloorOccupancyRef\.current\(\);[^;]*scheduleGlobalBillsReconcile\(\);/,
       );
@@ -38,6 +38,13 @@ describe("dashboard bill events", () => {
   it("reloads the bill list when a reservation is seated", () => {
     expect(SOURCE).toMatch(
       /reservation\.status === "seated"\) scheduleGlobalBillsReconcile\(\)/,
+    );
+  });
+
+  it.each(["order.created", "bill.created"])("%s names the table", (type) => {
+    const start = SOURCE.indexOf(`case "${type}": {`);
+    expect(SOURCE.slice(start, SOURCE.indexOf("break;", start))).toMatch(
+      /withTableName\([^;]*tableNamesRef\.current/,
     );
   });
 

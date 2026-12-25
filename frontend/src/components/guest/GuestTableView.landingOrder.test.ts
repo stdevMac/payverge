@@ -12,9 +12,8 @@ describe("GuestTableView landing task priority", () => {
     expect(source).toContain("filterGuestSellableBundles");
   });
 
-  it("opens /scan with a full page load so its camera policy applies", () => {
-    expect(source).toMatch(/<a\s+href="\/scan"/);
-    expect(source).not.toMatch(/<Link\s+href="\/scan"/);
+  it("does not ask a guest who is at the table to scan a code again", () => {
+    expect(source).not.toContain("/scan");
   });
 
   it("mirrors every forward chevron in right-to-left languages", () => {
@@ -38,11 +37,13 @@ describe("GuestTableView landing task priority", () => {
     // Service stack comes first; rewards after.
     expect(serviceIdx).toBeLessThan(crmIdx);
     expect(menuIdx).toBeLessThan(crmIdx);
-    // Promo teaser sits above the tall service stack so it never rests under
-    // the sticky dock on short phones (issue 83).
-    expect(promoIdx).toBeGreaterThan(-1);
-    expect(promoIdx).toBeLessThan(serviceIdx);
-    expect(serviceIdx).toBeLessThan(crmIdx);
+    // "See the menu" is the first action. The promo teaser follows, above the
+    // waiter call, so it never rests under the sticky dock on short phones
+    // (issue 83).
+    const billIdx = source.indexOf('data-testid="landing-current-bill"');
+    expect(menuIdx).toBeLessThan(billIdx);
+    expect(promoIdx).toBeGreaterThan(menuIdx);
+    expect(promoIdx).toBeLessThan(source.indexOf("<CallWaiterButton"));
   });
 
   it("uses logical start alignment for the sm+ landing header (RTL wrap)", () => {

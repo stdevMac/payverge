@@ -31,9 +31,11 @@ const (
 	OrderErrCodeItemNotFound     = "item_not_found"
 	OrderErrCodeBundleNotFound   = "bundle_not_found"
 	OrderErrCodeOptionNotFound   = "option_not_found"
+	OrderErrCodeOptionRequired   = "option_required"
 	OrderErrCodeQuantityExceeded = "quantity_exceeded"
 	OrderErrCodeTooManyItems     = "too_many_items"
 	OrderErrCodeTextTooLong      = "text_too_long"
+	OrderErrCodePriceChanged     = "price_changed"
 )
 
 // OrderValidationError is a typed sentinel carrying a machine-readable code

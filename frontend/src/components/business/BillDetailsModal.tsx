@@ -1,5 +1,6 @@
 "use client";
 
+import { storedText } from "@/lib/storedText";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Modal,
@@ -11,9 +12,10 @@ import {
   Chip,
   Divider,
 } from "@nextui-org/react";
-import { DollarSign, ChefHat, Plus, History } from "lucide-react";
+import { DollarSign, ChefHat, Pencil, Plus, History } from "lucide-react";
 import toast from "react-hot-toast";
 import {
+  Bill,
   BillHistoryEvent,
   BillItem,
   BillWithItemsResponse,
@@ -38,11 +40,18 @@ import { formatCurrency as formatCurrencyIntl } from "../../api/currency";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import { useSSEEvents, type SSEEvent } from "@/hooks/useSSEEvents";
 import { BillItemEditor } from "./BillItemEditor";
+import { useReloadOnHoldExpiry } from "@/hooks/useReloadOnHoldExpiry";
+import { billUpdatedCopy } from "./billUpdatedCopy";
+import { RefundDueNotice } from "./cancelRefund";
 import { createBillPrintJob } from "@/api/print";
 import { BillVoidRefundActions } from "./BillVoidRefundActions";
+import { OrderLineExtras } from "./OrderTicketLines";
 import { BillRecordPayment } from "./BillRecordPayment";
+import { useBackToClose } from "./modals/useBackToClose";
+import { btnPrimaryNextUI, btnSecondaryNextUI } from "../ui/buttonStyles";
 import { useBillCapabilities } from "@/hooks/useBillCapabilities";
 import { useWaitingOrderIds } from "@/hooks/useWaitingOrderIds";
+import { waitingOrderCounts } from "@/utils/waitingOrderIds";
 import { OperatorBillNumber } from "./OperatorBillNumber";
 import { StatusChip } from "../ui/StatusChip";
 import {
@@ -51,6 +60,7 @@ import {
   formatBusinessDateTime,
 } from "@/utils/businessTime";
 import { isBillClosable } from "@/lib/billClosable";
+import { billDisplayStatus } from "@/lib/billDisplayStatus";
 import { getBillLocationLabel } from "@/lib/tableLabel";
 import { hasPerm } from "@/constants/permissions";
 import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
@@ -60,6 +70,7 @@ import {
   buildBundleGroupKeys,
   getBillItemType as getSharedBillItemType,
   isDiscountBillLine,
+  countBillPortions,
   isOperatorFoodBillLine,
   resolveBundleGroupKey,
 } from "@/lib/billBundleGrouping";
@@ -82,6 +93,8 @@ interface BillDetailsModalProps {
    * currency between the bills list and the bill detail modal.
    */
   currency?: string;
+  /** Opens the order form for this bill. Left out where orders cannot start. */
+  onAddDishes?: (bill: Bill) => void;
   /** Overrides the signed-in operator's bills:payment permission. */
   canRecordPayment?: boolean;
   businessTimezone?: string | null;
@@ -112,6 +125,10 @@ interface BillSplitOperatorSummaryProps {
   currency: string;
   locale: string;
   tString: (key: string) => string;
+  /** Changes with the bill's money: the split amounts follow from it. */
+  billVersion: string;
+  /** Given when the viewer may take the money of a reserved share. */
+  onTakePayment?: (share: { id: number; amount: number; name: string }) => void;
 }
 
 const getBillItemType = getSharedBillItemType;
@@ -140,6 +157,8 @@ function BillSplitOperatorSummary({
   currency,
   locale,
   tString,
+  billVersion,
+  onTakePayment,
 }: BillSplitOperatorSummaryProps) {
   const [splitState, setSplitState] = useState<SplitState | null>(null);
   const mountedRef = useRef(false);
@@ -176,6 +195,14 @@ function BillSplitOperatorSummary({
       splitStateRequestRef.current += 1;
     };
   }, [billNumber, refreshSplitState]);
+
+  const billVersionRef = useRef(billVersion);
+  useEffect(() => {
+    if (billVersionRef.current === billVersion) return;
+    billVersionRef.current = billVersion;
+    void refreshSplitState();
+  }, [billVersion, refreshSplitState]);
+  useReloadOnHoldExpiry(splitState?.shares, () => void refreshSplitState());
 
   const handleSSEEvent = useCallback(
     (event: SSEEvent) => {
@@ -233,7 +260,15 @@ function BillSplitOperatorSummary({
 
   const shareName = (share: SplitShare) =>
     share.display_name?.trim() ||
-    tString("splitSummary.guestFallback").replace("{id}", String(share.id));
+    tString("splitSummary.guestFallback").replace(
+      "{id}",
+      String(share.guest_number || share.id),
+    );
+  const tenderName = (tender: string) => {
+    const key = `recordPayment.methods.${tender.trim().toLowerCase()}`;
+    const name = tString(key);
+    return name === key ? tender : name;
+  };
 
   return (
     <section
@@ -251,7 +286,12 @@ function BillSplitOperatorSummary({
         </div>
         <div className="flex flex-shrink-0 items-center gap-2">
           <span className="rounded-full border border-brand/20 bg-brand/10 px-3 py-1 text-xs font-semibold text-brand-dark">
-            {splitState.shares.length} {tString("splitSummary.shares")}
+            {splitState.shares.length}{" "}
+            {tString(
+              splitState.shares.length === 1
+                ? "splitSummary.shareOne"
+                : "splitSummary.shares",
+            )}
           </span>
           <a
             href={`/business/${businessId}/bills/${billId}/alternative-payments`}
@@ -307,7 +347,7 @@ function BillSplitOperatorSummary({
         {splitState.shares.map((share) => (
           <li
             key={share.id}
-            className="flex items-center justify-between gap-3 px-3 py-2"
+            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2"
           >
             <div className="min-w-0">
               <p className="truncate text-sm font-medium text-ink-950">
@@ -315,7 +355,7 @@ function BillSplitOperatorSummary({
               </p>
               <p className="mt-0.5 text-xs text-warm-600">
                 {tString(`splitSummary.mode.${share.mode}`)}
-                {share.tender ? ` · ${share.tender}` : ""}
+                {share.tender ? ` · ${tenderName(share.tender)}` : ""}
               </p>
             </div>
             <div className="flex flex-shrink-0 items-center gap-2">
@@ -328,6 +368,22 @@ function BillSplitOperatorSummary({
                 {formatCurrency(share.amount)}
               </span>
             </div>
+            {share.status === "held" && onTakePayment ? (
+              <Button
+                variant="bordered"
+                className={`h-auto min-h-11 w-full whitespace-normal rounded-xl py-2 ${btnSecondaryNextUI}`}
+                aria-label={`${tString("splitSummary.takePayment")}: ${shareName(share)}`}
+                onPress={() =>
+                  onTakePayment({
+                    id: share.id,
+                    amount: share.amount,
+                    name: shareName(share),
+                  })
+                }
+              >
+                {tString("splitSummary.takePayment")}
+              </Button>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -345,6 +401,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
   businessId,
   tString,
   currency = "USD",
+  onAddDishes,
   canRecordPayment: canRecordPaymentProp,
   businessTimezone = null,
   autoOpenRecordPayment = false,
@@ -358,7 +415,15 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
     country,
     fiscalCountry,
   });
-  const [isEditing, setIsEditing] = useState(false);
+  const [editingRequested, setIsEditing] = useState(false);
+  const openBillId = isOpen ? bill?.bill.id : undefined;
+  // Editing, and the share to collect, belong to one bill and one visit. Editing
+  // also ends when a payment locks the bill.
+  useEffect(() => {
+    setIsEditing(false);
+    setSharePayment(null);
+  }, [openBillId]);
+  const isEditing = editingRequested && bill?.bill.status === "open";
   const [printing, setPrinting] = useState(false);
   const [loadingFullHistory, setLoadingFullHistory] = useState(false);
   const { locale } = useSimpleLocale();
@@ -369,6 +434,14 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
   const [settledStepOpen, setSettledStepOpen] = useState(false);
   // Counts footer presses; each one opens this dialog's own payment form.
   const [recordPaymentRequest, setRecordPaymentRequest] = useState(0);
+  // The reserved share the payment form is for, if any.
+  const [sharePayment, setSharePayment] = useState<{
+    id: number;
+    amount: number;
+    name: string;
+  } | null>(null);
+  // While a guest waits for "Confirm received", that is the main button.
+  const [waitingRequests, setWaitingRequests] = useState(0);
   const { isStaffUser } = useAuth();
   const { permissions: staffPermissions } = useStaffPermissionsContext();
   const canPrint = !isStaffUser || hasPerm(staffPermissions, "print:bill");
@@ -377,8 +450,8 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
     bill,
     waitingOrderIds === undefined &&
       isOpen &&
-      isEditing &&
-      bill?.bill.status === "open" &&
+      (isEditing || canRecordPayment) &&
+      isActiveBillStatus(bill?.bill.status) &&
       (!isStaffUser || hasPerm(staffPermissions, "orders:read")),
   );
 
@@ -499,6 +572,14 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isOpen, onClose]);
 
+  useBackToClose(isOpen && bill !== null, () => {
+    if (isEditing) {
+      setIsEditing(false);
+      return;
+    }
+    onClose();
+  });
+
   if (!bill) return null;
 
   const formatCurrency = (amount: number) =>
@@ -571,7 +652,25 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
   // drilldowns) still shows identity read-only when present.
   const canWriteFiscal = isEditableBill && capabilities.canEditBill;
   const isPayableBill = isActiveBillStatus(bill.bill.status);
+  // A partly paid bill takes more orders too. Delivery bills do not.
+  const addDishes =
+    onAddDishes &&
+    isPayableBill &&
+    Boolean(bill.bill.table_id || bill.bill.counter_id)
+      ? () => {
+          setIsEditing(false);
+          onAddDishes(bill.bill);
+        }
+      : undefined;
   const remainingAmount = bill.bill.total_amount - bill.bill.paid_amount;
+  // A closed bill still says how it was paid.
+  const hasConfirmedPayments = [
+    ...(bill.bill.payments ?? []),
+    ...(bill.bill.alternative_payments ?? []),
+  ].some(
+    (payment) =>
+      payment.status === "confirmed" || payment.status === "refunded",
+  );
 
   const getNumericDetail = (entry: BillHistoryEvent, key: string) => {
     const value = entry.details?.[key];
@@ -583,7 +682,11 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
     return null;
   };
 
-  const getHistoryCopy = (entry: BillHistoryEvent) => {
+  const getHistoryCopy = (stored: BillHistoryEvent) => {
+    const entry = {
+      ...stored,
+      reason: storedText(stored.reason?.trim() ?? "", locale),
+    };
     const withReason = (body: string) =>
       entry.reason?.trim()
         ? `${body} ${tString("history.reasonLabel").replace(
@@ -607,18 +710,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
             ),
         };
       case "bill.updated":
-        return {
-          title: tString("history.events.billUpdated"),
-          body: tString("history.events.billUpdatedDescription")
-            .replace(
-              "{before}",
-              String(getNumericDetail(entry, "items_before") ?? 0),
-            )
-            .replace(
-              "{after}",
-              String(getNumericDetail(entry, "items_after") ?? 0),
-            ),
-        };
+        return billUpdatedCopy(entry, tString);
       case "bill.closed":
         return {
           title: tString("history.events.billClosed"),
@@ -701,15 +793,15 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
             "{orderNumber}",
             entry.order_number || "",
           ),
-          // Guest-checkout orders are billed atomically at checkout, so the
-          // backend logs items_added: 0 + already_billed on approval.
+          // Guest checkout and delivery orders are billed before they are
+          // approved, so their approval adds nothing.
           body:
-            entry.details?.already_billed === true
-              ? tString("history.events.orderApprovedAlreadyBilledDescription")
-              : tString("history.events.orderApprovedDescription").replace(
+            (getNumericDetail(entry, "items_added") ?? 0) > 0
+              ? tString("history.events.orderApprovedDescription").replace(
                   "{count}",
-                  String(getNumericDetail(entry, "items_added") ?? 0),
-                ),
+                  String(getNumericDetail(entry, "items_added")),
+                )
+              : tString("history.events.orderApprovedAlreadyBilledDescription"),
         };
       case "order.cancelled":
         return {
@@ -744,20 +836,22 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
       size={isEditing ? "5xl" : "2xl"}
       scrollBehavior="inside"
       classNames={{
-        base: "max-h-[90vh] rounded-3xl border border-warm-200 bg-white shadow-2xl shadow-warm-900/15",
-        body: "py-6",
+        base: "max-h-[90vh] overflow-hidden rounded-3xl border border-warm-200 bg-white shadow-2xl shadow-warm-900/15",
+        // The close button sits in the header's right corner.
+        header: "px-4 pr-14 sm:pl-6",
+        body: "px-4 py-6 sm:px-6",
       }}
     >
       <ModalContent>
         {/* Header area — bill number, status, metadata */}
-        <ModalHeader className="flex flex-col gap-1 pb-4 border-b border-warm-200 bg-warm-50/70">
+        <ModalHeader className="flex flex-col gap-1 border-b border-warm-200 bg-warm-50/70">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-brand/10 rounded-2xl flex items-center justify-center border border-brand/20 shadow-sm shadow-brand/10">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="w-10 h-10 shrink-0 bg-brand/10 rounded-2xl flex items-center justify-center border border-brand/20 shadow-sm shadow-brand/10">
                 <DollarSign className="w-5 h-5 text-brand" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <h2 className="text-lg font-semibold text-ink-950">
                     <OperatorBillNumber
                       id={bill.bill.id}
@@ -769,11 +863,13 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                   </h2>
                   <StatusChip
                     kind="bill"
-                    status={bill.bill.status}
-                    labelOverride={tString(`billStatuses.${bill.bill.status}`)}
+                    status={billDisplayStatus(bill.bill)}
+                    labelOverride={tString(
+                      `billStatuses.${billDisplayStatus(bill.bill)}`,
+                    )}
                   />
                 </div>
-                <div className="flex items-center gap-3 text-sm text-warm-700 mt-0.5">
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-sm text-warm-700">
                   <span>
                     {locationLabel}
                   </span>
@@ -787,7 +883,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
             <div className="mt-3 bg-brand/10 border border-brand/20 rounded-2xl p-3 shadow-sm shadow-brand/10">
               <p className="text-sm text-brand-dark">
                 <span className="font-medium">{tString("orderNotes")}:</span>{" "}
-                <span className="whitespace-pre-wrap">{bill.bill.notes}</span>
+                <span className="whitespace-pre-wrap">{storedText(bill.bill.notes, locale)}</span>
               </p>
             </div>
           )}
@@ -804,7 +900,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
             {/* Items header */}
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-ink-950 uppercase tracking-wider">
-                {formatPreparedUnits(visibleItems.length, tString)}
+                {formatPreparedUnits(countBillPortions(visibleItems), tString)}
               </h3>
               {isEditableBill && isEditing && (
                 <Button
@@ -839,9 +935,9 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
 
                   return (
                     <div key={index} className="space-y-1">
-                      <div className="flex justify-between items-center gap-3">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-sm text-ink-950 font-medium truncate">
+                      <div className="flex justify-between items-start gap-3">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <span className="min-w-0 break-words text-sm text-ink-950 font-medium">
                             {item.name || tString("unknownItem")}
                           </span>
                           {getItemType(item) !== "menu_item" && (
@@ -855,16 +951,22 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                             </Chip>
                           )}
                         </div>
-                        <div className="flex items-center gap-3 text-sm flex-shrink-0 whitespace-nowrap">
+                        <div className="flex flex-col-reverse items-end gap-x-3 text-sm tabular-nums flex-shrink-0 whitespace-nowrap sm:flex-row sm:items-center">
                           <span className="text-warm-700">
                             {item.quantity || 1} &times;{" "}
                             {formatCurrency(item.price)}
                           </span>
-                          <span className="font-semibold text-ink-950 text-right">
+                          <span className="min-w-20 font-semibold text-ink-950 text-right">
                             {formatCurrency(item.subtotal)}
                           </span>
                         </div>
                       </div>
+
+                      {/* Paid extras explain why the line costs more than the dish. */}
+                      <OrderLineExtras
+                        options={item.options}
+                        formatMoney={formatCurrency}
+                      />
 
                       {bundleChildren.length > 0 && (
                         <div className="pl-4 border-l-2 border-brand/10 space-y-0.5">
@@ -874,9 +976,13 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                                 key={`${index}-child-${childIndex}`}
                                 className="flex justify-between text-xs text-warm-700"
                               >
-                                <span>
+                                <div className="min-w-0">
                                   {child.quantity || 1} &times; {child.name}
-                                </span>
+                                  <OrderLineExtras
+                                    options={child.options}
+                                    formatMoney={formatCurrency}
+                                  />
+                                </div>
                                 <span>
                                   {/* Bundle components are priced on the parent —
                                       $0.00 reads like a pricing bug to operators. */}
@@ -944,19 +1050,42 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                   tString={tString}
                   currency={currency}
                   locale={locale}
+                  onAddDishes={addDishes}
                 />
               </div>
             )}
 
-            {/* Prominent Edit / Add button for open bills (when not editing) */}
+            {/* The way to order more: it reaches the kitchen and this bill. */}
+            {addDishes && !isEditing && (
+              <Button
+                radius="full"
+                className={`min-h-11 w-full ${btnPrimaryNextUI}`}
+                startContent={<Plus className="h-4 w-4" aria-hidden="true" />}
+                onPress={addDishes}
+              >
+                {tString("buttons.addDishes")}
+              </Button>
+            )}
+
+            {/* Corrections of an open bill (when not editing) */}
             {isEditableBill && capabilities.canEditItems && !isEditing && (
               <button
                 onClick={() => setIsEditing(true)}
                 className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-brand/30 bg-brand/10 hover:bg-brand/15 hover:border-brand transition text-brand-dark font-semibold text-sm"
               >
-                <Plus className="w-4 h-4" />
+                <Pencil className="w-4 h-4" aria-hidden="true" />
                 {tString("buttons.editItems")}
               </button>
+            )}
+
+            {bill.bill.status === "partial" && capabilities.canEditItems && (
+              <p className="text-sm text-ink-600">
+                {tString(
+                  capabilities.canVoidOrRefund
+                    ? "editItems.lockedByPayment"
+                    : "editItems.lockedByPaymentStaff",
+                )}
+              </p>
             )}
 
             {/* Summary totals (always visible when items exist) */}
@@ -983,6 +1112,26 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                       </span>
                       <span className="font-medium">
                         {formatCurrency(bill.bill.service_fee_amount)}
+                      </span>
+                    </div>
+                  )}
+                  {(bill.delivery_fee ?? 0) > 0 && (
+                    <div className="flex justify-between text-sm">
+                      <span className="text-warm-700">
+                        {tString("deliveryFee")}
+                      </span>
+                      <span className="font-medium">
+                        {formatCurrency(bill.delivery_fee ?? 0)}
+                      </span>
+                    </div>
+                  )}
+                  {(bill.driver_tip ?? 0) > 0 && (
+                    <div className="flex justify-between text-sm">
+                      <span className="text-warm-700">
+                        {tString("driverTip")}
+                      </span>
+                      <span className="font-medium">
+                        {formatCurrency(bill.driver_tip ?? 0)}
                       </span>
                     </div>
                   )}
@@ -1028,15 +1177,6 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                               </span>
                             </div>
                           );
-                        } else if (remainingAmount < 0) {
-                          return (
-                            <div className="flex justify-between text-sm text-emerald-700">
-                              <span>{tString("overpaid")}</span>
-                              <span className="font-medium">
-                                {formatCurrency(Math.abs(remainingAmount))}
-                              </span>
-                            </div>
-                          );
                         }
                         return null;
                       })()}
@@ -1047,13 +1187,28 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
             )}
           </div>
 
-          {billId != null && (isPayableBill || settledStepOpen) ? (
+          {/* Also on a bill whose only order was cancelled. An older backend does
+              not send it, and then only a total below the payments shows it. */}
+          <RefundDueNotice
+            due={
+              bill.refund_due ??
+              (bill.bill.status === "voided" ? 0 : Math.max(0, -remainingAmount))
+            }
+            currency={currency}
+          />
+
+          {billId != null && (isPayableBill || settledStepOpen || hasConfirmedPayments) ? (
             <BillRecordPayment
               billId={billId}
               billNumber={bill.bill.bill_number}
               locationLabel={locationLabel}
               openRequest={recordPaymentRequest}
+              share={sharePayment}
               billStatus={bill.bill.status}
+              {...waitingOrderCounts(
+                waitingOrderIds ?? loadedWaitingOrderIds,
+                bill.items ?? [],
+              )}
               currency={currency}
               remainingAmount={remainingAmount}
               payments={bill.bill.payments}
@@ -1066,6 +1221,8 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
               canPrint={canPrint}
               onPrintReceipt={handlePrintBill}
               onSettledStepChange={setSettledStepOpen}
+              onWaitingRequestsChange={setWaitingRequests}
+              businessTimezone={businessTimezone}
               country={fiscalCountry ?? country}
             />
           ) : null}
@@ -1112,6 +1269,15 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
             currency={currency}
             locale={locale}
             tString={tString}
+            billVersion={`${bill.bill.total_amount}:${bill.bill.paid_amount}`}
+            onTakePayment={
+              isPayableBill && canRecordPayment
+                ? (share) => {
+                    setSharePayment(share);
+                    setRecordPaymentRequest((n) => n + 1);
+                  }
+                : undefined
+            }
           />
 
           <div className="bg-white/90 border border-warm-200/80 rounded-2xl p-4 space-y-4 shadow-sm shadow-warm-900/5">
@@ -1133,7 +1299,9 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
               <div className="space-y-3">
                 {historyEntries.map((entry) => {
                   const copy = getHistoryCopy(entry);
-                  const actorLabel = displayBillHistoryActor(entry.actor);
+                  const actorLabel = displayBillHistoryActor(
+                    entry.actor_name || entry.actor,
+                  );
                   return (
                     <div
                       key={entry.id}
@@ -1254,9 +1422,19 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
             )}
             {isPayableBill && canRecordPayment && remainingAmount > 0 && (
               <Button
-                color="primary"
-                className={`${BILL_DETAILS_FOOTER_BUTTON_CLASS} bg-brand font-semibold text-white`}
-                onPress={() => setRecordPaymentRequest((n) => n + 1)}
+                {...(waitingRequests > 0
+                  ? {
+                      variant: "bordered" as const,
+                      className: `${BILL_DETAILS_FOOTER_BUTTON_CLASS} ${btnSecondaryNextUI}`,
+                    }
+                  : {
+                      color: "primary" as const,
+                      className: `${BILL_DETAILS_FOOTER_BUTTON_CLASS} bg-brand font-semibold text-white`,
+                    })}
+                onPress={() => {
+                  setSharePayment(null);
+                  setRecordPaymentRequest((n) => n + 1);
+                }}
               >
                 {tString("recordPayment.actions.record")}
               </Button>

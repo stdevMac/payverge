@@ -1,12 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { numberForInput } from "@/lib/amountForInput";
 import { DecimalInput, type DecimalInputProps } from "@/components/ui/DecimalInput";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
-import { Button, Input, Chip, Switch, Divider } from "@nextui-org/react";
+import { Button, Input, Switch, Divider } from "@nextui-org/react";
 import { CreditCard, Copy, Percent, Receipt } from "lucide-react";
 import { useToast } from "@/contexts/ToastContext";
 import { useSimpleLocale, getTranslation } from "@/i18n/SimpleTranslationProvider";
+import { touchIconBtn } from "@/components/ui/buttonStyles";
 import IconTile from "@/components/ui/IconTile";
 import { formatRatePercent } from "@/utils/formatRatePercent";
 import {
@@ -48,6 +50,8 @@ interface BusinessPaymentSettingsTabProps {
       | "service_inclusive",
     value: string | number | boolean,
   ) => void;
+  /** The venue's currency, for the sample check. */
+  currencyCode?: string;
   // P1-12: staff sessions cannot move the owner's payout wallets — render
   // those two inputs read-only with an explanatory description.
   walletFieldsDisabled?: boolean;
@@ -65,14 +69,18 @@ const parseRate = (text: string) =>
 function RateInput({
   rate,
   onRate,
+  currency,
   ...props
-}: Omit<DecimalInputProps, "value" | "onValueChange"> & {
+}: Omit<DecimalInputProps, "value" | "onValueChange" | "currency"> & {
   rate: number;
   onRate: (rate: number) => void;
+  /** Only decides the decimal sign of the filled rate. */
+  currency: string;
 }) {
+  const { locale } = useSimpleLocale();
   const [typed, setTyped] = useState("");
   // The typed text wins until the rate changes elsewhere (load, reset).
-  const text = Object.is(parseRate(typed), rate) ? typed : String(rate);
+  const text = Object.is(parseRate(typed), rate) ? typed : numberForInput(rate, locale, currency);
   return (
     <DecimalInput
       {...props}
@@ -90,6 +98,7 @@ function RateInput({
 export default function BusinessPaymentSettingsTab({
   profile,
   handleInputChange,
+  currencyCode = "USD",
   walletFieldsDisabled,
 }: BusinessPaymentSettingsTabProps) {
   const { locale: currentLocale } = useSimpleLocale();
@@ -100,6 +109,9 @@ export default function BusinessPaymentSettingsTab({
     const result = getTranslation(fullKey, currentLocale);
     return Array.isArray(result) ? result[0] || key : (result as string);
   };
+
+  const sampleMoney = (amount: number) =>
+    formatSampleCheckMoney(amount, currencyCode, currentLocale);
 
   const samplePreview = useMemo(
     () =>
@@ -209,6 +221,7 @@ export default function BusinessPaymentSettingsTab({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <RateInput
+            currency={currencyCode}
             label={tString("payment.serviceFeeRateLabel")}
             placeholder={tString("payment.serviceFeeRatePlaceholder")}
             rate={profile.service_fee_rate}
@@ -223,6 +236,7 @@ export default function BusinessPaymentSettingsTab({
           />
 
           <RateInput
+            currency={currencyCode}
             label={tString("payment.taxRateLabel")}
             placeholder={tString("payment.taxRatePlaceholder")}
             rate={profile.tax_rate}
@@ -243,8 +257,8 @@ export default function BusinessPaymentSettingsTab({
               <p className="text-sm font-semibold text-ink-950">
                 {tString("payment.taxInclusiveTitle")}
               </p>
-              <p className="text-xs text-ink-600">
-                {tString("payment.taxInclusiveDescription")}
+              <p className="text-sm text-ink-600">
+                {tString("payment.taxInclusiveNote")}
               </p>
             </div>
             <Switch
@@ -261,8 +275,8 @@ export default function BusinessPaymentSettingsTab({
               <p className="text-sm font-semibold text-ink-950">
                 {tString("payment.serviceFeeInclusiveTitle")}
               </p>
-              <p className="text-xs text-ink-600">
-                {tString("payment.serviceFeeInclusiveDescription")}
+              <p className="text-sm text-ink-600">
+                {tString("payment.serviceFeeInclusiveNote")}
               </p>
             </div>
             <Switch
@@ -287,16 +301,16 @@ export default function BusinessPaymentSettingsTab({
                 <p className="text-xs text-ink-600 mt-0.5">
                   {tString("payment.sampleCheckDescription").replace(
                     "{{amount}}",
-                    formatSampleCheckMoney(SAMPLE_CHECK_SUBTOTAL),
+                    sampleMoney(SAMPLE_CHECK_SUBTOTAL),
                   )}
                 </p>
               </div>
 
               <div
-                className="rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-2"
+                className="rounded-xl border border-warm-200 bg-warm-50/70 px-3 py-2"
                 data-testid="fee-effective-date"
               >
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800">
+                <p className="text-xs font-semibold text-ink-600">
                   {tString("payment.effectiveDateLabel")}
                 </p>
                 <p className="mt-1 text-sm font-medium text-ink-950">
@@ -319,7 +333,7 @@ export default function BusinessPaymentSettingsTab({
                     {tString("payment.sampleCheckSubtotal")}
                   </dt>
                   <dd className="font-title text-base font-semibold text-ink-950">
-                    {formatSampleCheckMoney(samplePreview.subtotal)}
+                    {sampleMoney(samplePreview.subtotal)}
                   </dd>
                 </div>
                 <div className="space-y-0.5">
@@ -330,7 +344,7 @@ export default function BusinessPaymentSettingsTab({
                     </span>
                   </dt>
                   <dd className="font-title text-base font-semibold text-ink-950">
-                    {formatSampleCheckMoney(samplePreview.tax)}
+                    {sampleMoney(samplePreview.tax)}
                   </dd>
                 </div>
                 <div className="space-y-0.5">
@@ -341,7 +355,7 @@ export default function BusinessPaymentSettingsTab({
                     </span>
                   </dt>
                   <dd className="font-title text-base font-semibold text-ink-950">
-                    {formatSampleCheckMoney(samplePreview.serviceFee)}
+                    {sampleMoney(samplePreview.serviceFee)}
                   </dd>
                 </div>
                 <div className="space-y-0.5">
@@ -349,72 +363,14 @@ export default function BusinessPaymentSettingsTab({
                     {tString("payment.sampleCheckTotal")}
                   </dt>
                   <dd className="font-title text-base font-semibold text-brand">
-                    {formatSampleCheckMoney(samplePreview.total)}
+                    {sampleMoney(samplePreview.total)}
                   </dd>
                 </div>
               </dl>
 
-              {(profile.tax_inclusive || profile.service_inclusive) && (
-                <p className="text-xs text-ink-500">
-                  {tString("payment.sampleCheckInclusiveNote")}
-                </p>
-              )}
-
               <p className="text-xs text-ink-500">
                 {tString("payment.effectiveDateOpenBillsNote")}
               </p>
-            </div>
-          </div>
-
-          <div className="border-t border-warm-200 pt-3">
-            <p className="mb-3 text-xs font-semibold uppercase tracking-[0.16em] text-ink-500">
-              {tString("payment.feeSummaryTitle")}
-            </p>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
-              <div className="space-y-0.5">
-                <p className="text-xs text-ink-600">
-                  {tString("payment.serviceFeeRate")}
-                </p>
-                <p className="font-title text-base font-semibold tracking-0 text-ink-950">
-                  {formatRatePercent(profile.service_fee_rate)}
-                </p>
-              </div>
-              <div className="space-y-0.5">
-                <p className="text-xs text-ink-600">
-                  {tString("payment.taxRate")}
-                </p>
-                <p className="font-title text-base font-semibold tracking-0 text-ink-950">
-                  {formatRatePercent(profile.tax_rate)}
-                </p>
-              </div>
-              <div className="space-y-0.5">
-                <p className="text-xs text-ink-600">
-                  {tString("payment.taxInclusive")}
-                </p>
-                <Chip
-                  size="sm"
-                  variant="flat"
-                  color={profile.tax_inclusive ? "success" : "default"}
-                >
-                  {profile.tax_inclusive
-                    ? getTranslation("common.yes", currentLocale)
-                    : getTranslation("common.no", currentLocale)}
-                </Chip>
-              </div>
-              <div className="space-y-0.5">
-                <p className="text-xs text-ink-600">
-                  {tString("payment.serviceInclusive")}
-                </p>
-                <Chip
-                  size="sm"
-                  variant="flat"
-                  color={profile.service_inclusive ? "success" : "default"}
-                >
-                  {profile.service_inclusive
-                    ? getTranslation("common.yes", currentLocale)
-                    : getTranslation("common.no", currentLocale)}
-                </Chip>
-              </div>
             </div>
           </div>
         </div>
@@ -472,7 +428,7 @@ export default function BusinessPaymentSettingsTab({
               isIconOnly
               size="sm"
               variant="light"
-              className="h-8 min-w-8 w-8 rounded-full text-ink-600 hover:bg-brand/10 hover:text-brand"
+              className={`${touchIconBtn} rounded-full text-ink-600 hover:bg-brand/10 hover:text-brand`}
               aria-label={tString("payment.copySettlementAddress")}
               isDisabled={!profile.settlement_address}
               onPress={() =>
@@ -512,7 +468,7 @@ export default function BusinessPaymentSettingsTab({
               isIconOnly
               size="sm"
               variant="light"
-              className="h-8 min-w-8 w-8 rounded-full text-ink-600 hover:bg-brand/10 hover:text-brand"
+              className={`${touchIconBtn} rounded-full text-ink-600 hover:bg-brand/10 hover:text-brand`}
               aria-label={tString("payment.copyTippingAddress")}
               isDisabled={!profile.tipping_address}
               onPress={() =>

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { numberForInput } from "@/lib/amountForInput";
 import { Button, Input } from "@nextui-org/react";
 import { Plus, Trash2 } from "lucide-react";
 import type { LoyaltyTier } from "@/api/loyalty";
@@ -10,6 +11,7 @@ import {
 import { formatMoneyAmount } from "@/lib/moneyFormat";
 import { DecimalInput } from "@/components/ui/DecimalInput";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { moneyLocale } from "@/utils/intlLocale";
 import ConfirmationModal from "../../modals/ConfirmationModal";
 
 interface TierEditorProps {
@@ -23,7 +25,7 @@ interface TierEditorProps {
 /** Currency glyph/code for the threshold prefix (locale-aware, not bare "USD"). */
 function thresholdCurrencyLabel(currency: string, locale: string): string {
   try {
-    const part = new Intl.NumberFormat(locale, {
+    const part = new Intl.NumberFormat(moneyLocale(locale, currency), {
       style: "currency",
       currency,
     })
@@ -108,12 +110,16 @@ export default function TierEditor({
   // Deleting a tier is destructive (customers drop a rung), so confirm first.
   const [pendingDelete, setPendingDelete] = useState<number | null>(null);
   // A3b: threshold string state so "250." / "1,5" survive mid-keystroke.
+  const fieldText = useCallback(
+    (amount?: number) => numberForInput(amount ?? 0, locale, currency),
+    [locale, currency],
+  );
   const [thresholdTexts, setThresholdTexts] = useState<string[]>(() =>
-    tiers.map((t) => String(t.min_lifetime_spent ?? 0)),
+    tiers.map((t) => fieldText(t.min_lifetime_spent)),
   );
   useEffect(() => {
-    setThresholdTexts(tiers.map((t) => String(t.min_lifetime_spent ?? 0)));
-  }, [tiers]);
+    setThresholdTexts(tiers.map((t) => fieldText(t.min_lifetime_spent)));
+  }, [tiers, fieldText]);
 
   const thresholdInvalid = (text = "") =>
     text.trim() !== "" &&
@@ -197,7 +203,7 @@ export default function TierEditor({
             allowDecimals
             label={t("tierThreshold")}
             labelPlacement="outside"
-            value={thresholdTexts[i] ?? String(tier.min_lifetime_spent ?? 0)}
+            value={thresholdTexts[i] ?? fieldText(tier.min_lifetime_spent)}
             onValueChange={(v) => {
               setThresholdTexts((prev) => {
                 const next = prev.slice();

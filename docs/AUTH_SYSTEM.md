@@ -63,6 +63,7 @@ with one refresh shared across tabs (`frontend/src/utils/refreshAuth.ts`).
 | Event | Sessions revoked |
 |---|---|
 | Sign-out | That session |
+| Password changed on the account page (`POST /api/v1/auth/password/change`) | Every other operator session of the account; the current one stays |
 | Password reset by email, or `admin reset-password` on the server | Every operator session of the account |
 | `ADMIN_EMAIL` or `admin create` taking over an existing account | Every operator session of the account |
 | Operator requests deletion of their account | Every operator session of the account |
@@ -94,6 +95,12 @@ hours earlier.
   `off`; see [email.md](self-hosting/email.md#verification-modes)). When it is
   required, login answers `403 requires_email_verification` until the address
   is verified.
+- `POST /api/v1/auth/password/change` changes the password of the signed-in
+  account. It needs the current password, counts wrong ones towards the login
+  lock, and voids outstanding reset links.
+- When sign-up needs an invite code, the code is checked before the email
+  address, so a caller without a valid code cannot learn which addresses have
+  an account.
 - Verification links last 24 hours and password-reset links 1 hour. Both are
   single use, stored only as SHA-256 hashes in `user_auths`, and limited to 3
   per hour per email.
@@ -174,16 +181,19 @@ are covered in
   with it. At most 3 codes are sent per hour per address. Five wrong codes from
   one client for one email within 15 minutes block that client. Twenty failures
   for one email lock all of that email's staff memberships for 15 minutes and
-  void the outstanding codes.
+  void the outstanding codes. The sign-in page hides this form when the instance
+  reports email as off (`features.email`).
 - **Sign-in link.** For a venue without email, the owner or a staff member with
   `staff:invite` creates a link for one active member
   (`POST /api/v1/inside/businesses/:id/staff/:staffId/sign-in-link`) and hands
   it over. A manager can do this only for lower roles, and not for a member
   who holds a permission the manager lacks or was denied. The link
-  (`/staff/login#staff_sign_in=…`) is valid for 10 minutes, works once
+  (`/staff/login#staff_sign_in=…`) is valid for 1 hour, works once
   (`POST /api/v1/staff/redeem-sign-in-link`), signs in to that business only,
   and stops working when a newer link is made or the member's access changes.
   The token is stored hashed, and each link is recorded in the staff audit log.
+  When neither email nor Google sign-in is available, logging out asks first,
+  because the person then needs a new link.
 - **Trusted origin.** These sign-in requests are refused with 403
   `origin_not_allowed` when they come from another website: the `Origin` (or
   `Referer`) must be `PUBLIC_URL` or listed in `ALLOWED_ORIGINS`. API clients
@@ -198,7 +208,12 @@ are covered in
   `authz_version`. Every request reloads the staff row and rejects the token
   with 401 if the member was removed or deactivated, or if `authz_version`
   changed. Removing a member, deactivating them, or changing their role or
-  permissions increments it.
+  permissions increments it. Removing or deactivating a member also closes an
+  open shift on the time clock, with a note that says why.
+- **Sold out.** `menu:availability` lets a person mark a dish sold out or back
+  on the menu (`PUT /api/v1/inside/businesses/:id/menu/item-availability/:item_id`)
+  and nothing else about it. The kitchen role has it. `menu:items` includes it,
+  so roles and custom permissions set up earlier keep working.
 
 `GET /api/v1/staff/profile` and `POST /api/v1/staff/logout` are the
 staff-only routes.

@@ -68,7 +68,8 @@ export function SidebarNavRow({
       disabled={disabled}
       aria-current={active ? "page" : undefined}
       className={[
-        "group relative isolate flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand",
+        // The scroll margins keep the row clear of the fades of the menu.
+        "group relative isolate flex w-full scroll-mb-14 scroll-mt-4 items-center justify-between gap-3 rounded-xl px-3 py-2 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand",
         collapsed ? "lg:justify-center lg:gap-0 lg:px-0" : "",
         active
           ? "font-medium text-brand-dark"

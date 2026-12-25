@@ -13,7 +13,7 @@ import (
 func billMathTestFacts() services.WaiterVisitFacts {
 	return services.WaiterVisitFacts{
 		HasOpenBill: true,
-		BillSummary: "- 1x Ojo de bife (ARS 39500.00)\nTotal: ARS 39500.00",
+		BillSummary: "- 1x Ojo de bife ($\u00a039.500,00)\nTotal: $\u00a039.500,00",
 	}
 }
 
@@ -63,7 +63,7 @@ func TestFinalizeWaiterV2_SplitsAndTipsTheOpenBill(t *testing.T) {
 		require.NoError(t, err)
 		requireValidWaiterV2(t, response)
 		assert.Equal(t, assistantcontract.StatusComplete, response.Status)
-		assert.Contains(t, response.Answer.Content, "ARS 19750.00")
+		assert.Contains(t, response.Answer.Content, "$\u00a019.750,00")
 		assert.Empty(t, response.Actions)
 	})
 
@@ -76,8 +76,8 @@ func TestFinalizeWaiterV2_SplitsAndTipsTheOpenBill(t *testing.T) {
 		require.NoError(t, err)
 		requireValidWaiterV2(t, response)
 		assert.NotContains(t, response.Answer.Content, "No encontré eso en el menú")
-		assert.Contains(t, response.Answer.Content, "ARS 3950.00")
-		assert.Contains(t, response.Answer.Content, "ARS 43450.00")
+		assert.Contains(t, response.Answer.Content, "$\u00a03.950,00")
+		assert.Contains(t, response.Answer.Content, "$\u00a043.450,00")
 		assert.Equal(t, assistantcontract.StatusComplete, response.Status)
 	})
 
@@ -89,8 +89,8 @@ func TestFinalizeWaiterV2_SplitsAndTipsTheOpenBill(t *testing.T) {
 		})
 		require.NoError(t, err)
 		requireValidWaiterV2(t, response)
-		assert.Contains(t, response.Answer.Content, "ARS 43450.00")
-		assert.Contains(t, response.Answer.Content, "ARS 21725.00")
+		assert.Contains(t, response.Answer.Content, "ARS\u00a043,450.00")
+		assert.Contains(t, response.Answer.Content, "ARS\u00a021,725.00")
 	})
 }
 

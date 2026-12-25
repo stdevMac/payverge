@@ -43,3 +43,6 @@ export function guestPaymentToastMessage(
   const presentation = presentGuestPaymentError(infoFromUnknown(err));
   return t(presentation.messageKey, presentation.params);
 }
+
+/** One id, so the bill page and the bill do not both announce a cancellation. */
+export const ORDER_CANCELLED_TOAST_ID = "guest-order-cancelled";

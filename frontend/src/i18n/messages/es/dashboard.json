@@ -12,15 +12,13 @@
     "unreachable": "No pudimos contactar a Payverge. Revisa tu conexión y vuelve a intentarlo."
   },
   "authentication": {
-    "title": "Autenticación Requerida",
+    "title": "Inicia sesión para gestionar tu restaurante",
     "subtitle": "Inicia sesión con Google o tu correo electrónico para abrir tu panel de Payverge.",
     "subtitleEmail": "Inicia sesión con tu correo electrónico para abrir tu panel de Payverge.",
     "welcomeBack": "Bienvenido de nuevo, {email}",
-    "signInSignUp": "Iniciar Sesión / Registrarse",
-    "signInOnly": "Iniciar Sesión",
     "connectMessage": "Inicia sesión con Google o tu correo electrónico para acceder al panel de negocios.",
     "signMessage": "Completa el inicio de sesión para autenticarte.",
-    "tryAgain": "Intentar de Nuevo",
+    "tryAgain": "Intentar de nuevo",
     "backToHome": "Volver al Inicio",
     "retryLoadingUser": "Reintentar Cargar Usuario",
     "valueProp": {
@@ -37,8 +35,8 @@
           "feature": "ai"
         },
         {
-          "title": "Los pagos van directo a ti",
-          "description": "Los clientes pagan por los medios que conectes; no hay intermediarios."
+          "title": "Los pagos te llegan directo",
+          "description": "Tus clientes pagan directo a tu cuenta, sin intermediarios."
         }
       ],
       "imageAlt": "Panel de analítica de Payverge con ventas, propinas y mix de pagos"
@@ -46,9 +44,9 @@
   },
   "businesses": {
     "title": "Negocios",
-    "noneTitle": "Aún no tienes negocios",
-    "noneDescription": "Crea tu primer negocio para empezar a tomar pedidos, pagos y reservas desde un solo panel.",
-    "createFirst": "Crear Tu Primer Negocio",
+    "noneTitle": "Configuremos tu restaurante",
+    "noneDescription": "Toma un minuto. Después agregas tu menú y tus mesas.",
+    "createFirst": "Crear mi restaurante",
     "createNew": "Crear Nuevo Negocio",
     "createNewDescription": "Configura otro local — POS, KDS, reservas y delivery en minutos.",
     "create": "Crear Negocio",
@@ -145,13 +143,15 @@
       "loadError": "No se pudo cargar la tendencia.",
       "missingVenues": "Faltan en este gráfico porque no se pudieron cargar: {venues}.",
       "retry": "Reintentar",
-      "noData": "Aún no hay datos"
+      "noData": "Sin ventas en los días anteriores a hoy. Las de hoy se suman a este gráfico mañana.",
+      "fullDays": "Solo días completos, hasta ayer."
     },
     "grainToday": "hoy",
     "grainWeek": "esta semana",
     "weekRevenue": "Ingresos de esta semana",
     "weekPaidBills": "Cuentas cobradas esta semana",
-    "noActivityToday": "No hay actividad hoy"
+    "noActivityToday": "No hay actividad hoy",
+    "noActivityPeriod": "No hay actividad en este período"
   },
   "engagement": {
     "title": "Participación",
@@ -167,7 +167,7 @@
       "roleGroup": "Por rol",
       "deptGroup": "Por departamento",
       "roles": {
-        "manager": "Encargados",
+        "manager": "Gerentes",
         "server": "Camareros",
         "host": "Anfitriones",
         "kitchen": "Cocina"

@@ -108,7 +108,11 @@ export default function StaffSearchFilter({
           <strong className="font-semibold text-ink-900">
             {filteredStaff.length}
           </strong>{" "}
-          {tString("search.staffMembers")}
+          {tString(
+            filteredStaff.length === 1
+              ? "search.staffMember"
+              : "search.staffMembers",
+          )}
           {filteredInvitations.length > 0 && (
             <>
               {" "}
@@ -116,7 +120,11 @@ export default function StaffSearchFilter({
               <strong className="font-semibold text-ink-900">
                 {filteredInvitations.length}
               </strong>{" "}
-              {tString("search.pendingInvitations")}
+              {tString(
+                filteredInvitations.length === 1
+                  ? "search.pendingInvitation"
+                  : "search.pendingInvitations",
+              )}
             </>
           )}
           {roleFilter !== "all" && (

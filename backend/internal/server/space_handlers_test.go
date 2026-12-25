@@ -38,6 +38,8 @@ func setupSpaceHandlerTestDB(t *testing.T) *gorm.DB {
 		&database.Staff{},
 		&database.StaffPermissionDeny{},
 		&database.Table{},
+		&database.Bill{},
+		&database.Order{},
 		&database.RestaurantSpace{},
 		&database.SpaceRegion{},
 		&database.SpaceLayoutElement{},

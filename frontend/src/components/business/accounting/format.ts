@@ -1,4 +1,17 @@
-import { intlLocaleFor } from "@/utils/intlLocale";
+import { intlLocaleFor, moneyLocale } from "@/utils/intlLocale";
+
+/** An amount that rounds to zero is shown as 0.00, never as -0.00. */
+function withoutMinusZero(value: number): number {
+  return Number.isFinite(value) && Math.abs(value) >= 0.005 ? value : 0;
+}
+
+/** A stock quantity with two decimals, in the reader's number format. */
+export function formatQuantity(value: number, locale = "en"): string {
+  return new Intl.NumberFormat(intlLocaleFor(locale), {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(withoutMinusZero(value));
+}
 
 /**
  * Locale-aware currency formatter for accounting views.
@@ -10,9 +23,9 @@ export function formatMoney(
   currency: string,
   locale = "en",
 ): string {
-  const value = Number.isFinite(amount) ? amount : 0;
+  const value = withoutMinusZero(amount);
   const normalizedCurrency = currency.trim().toUpperCase();
-  const intlLocale = intlLocaleFor(locale);
+  const intlLocale = moneyLocale(intlLocaleFor(locale), normalizedCurrency);
 
   try {
     return new Intl.NumberFormat(intlLocale, {

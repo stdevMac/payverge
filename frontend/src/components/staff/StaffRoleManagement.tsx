@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import {
   Modal,
   ModalContent,
@@ -20,7 +21,7 @@ import {
   useDisclosure,
 } from "@nextui-org/react";
 import { LabelledSelect } from "@/components/ui/LabelledSelect";
-import { Shield, UserCheck, UserX, History, KeyRound, Plus, Minus } from "lucide-react";
+import { ChevronDown, Shield, UserCheck, UserX, History, KeyRound, Plus, Minus } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -55,7 +56,12 @@ interface StaffRoleManagementProps {
     is_active?: boolean;
   };
   businessId: string;
+  currency?: string;
   onStaffUpdated: () => void;
+  /** The role was saved, which signed the person out. */
+  onRoleChanged?: () => void;
+  /** Staff here can only come back with a sign-in link from the team. */
+  needsSignInLink?: boolean;
   isOwner?: boolean;
   /** When true, show custom grant/revoke UI (staff:permissions actors). */
   canEditPermissions?: boolean;
@@ -91,7 +97,10 @@ export default function StaffRoleManagement({
   onClose,
   staffMember,
   businessId,
+  currency,
   onStaffUpdated,
+  onRoleChanged,
+  needsSignInLink = false,
   isOwner = false,
   canEditPermissions = false,
   canChangeRole = true,
@@ -104,6 +113,7 @@ export default function StaffRoleManagement({
   ownerAddresses = [],
   ownerLabel = null,
 }: StaffRoleManagementProps) {
+  useBackToClose(isOpen, onClose);
   // Translation setup
   const { locale } = useSimpleLocale();
   const [currentLocale, setCurrentLocale] = useState(locale);
@@ -139,6 +149,19 @@ export default function StaffRoleManagement({
   } | null>(null);
 
   const canManageCustomPerms = isOwner || canEditPermissions;
+  const canChangeStatus =
+    staffMember.is_active !== false ? canDeactivate : canReactivate;
+
+  // Role and status first; permissions, positions, pay and activity on demand,
+  // unless they are all this viewer has.
+  const [showMore, setShowMore] = useState(false);
+  const nothingAbove = !canChangeRole && !canChangeStatus;
+  const hasMore =
+    canManageCustomPerms ||
+    canAssignPositions ||
+    isOwner ||
+    auditLogs.length > 0;
+  const moreOpen = showMore || nothingAbove;
 
   // Update translations when locale changes
   useEffect(() => {
@@ -163,6 +186,12 @@ export default function StaffRoleManagement({
       return result;
     },
     [currentLocale],
+  );
+
+  // Every access change ends the person's session, so say it beforehand.
+  const signOutNote = tString(
+    needsSignInLink ? "changeRole.signOutNoteLink" : "changeRole.signOutNote",
+    { name: staffMember.name },
   );
 
   // Translated, human-readable role label (e.g. 'Kitchen Staff' / 'Manager')
@@ -268,6 +297,7 @@ export default function StaffRoleManagement({
       void loadPermissions();
     } else {
       setPermState(null);
+      setShowMore(false);
     }
   }, [isOpen, staffMember.role, canViewAudit, loadAuditLog, loadPermissions]);
 
@@ -478,6 +508,7 @@ export default function StaffRoleManagement({
       toast.success(tString("success.roleUpdated"));
       onStaffUpdated();
       onClose();
+      onRoleChanged?.();
     } catch (error) {
       console.error("Failed to change role:", error);
       toast.error(
@@ -665,9 +696,12 @@ export default function StaffRoleManagement({
                       <LabelledSelect
                         label={tString("changeRole.label")}
                         selectedKeys={new Set([newRole])}
-                        onSelectionChange={(keys) =>
-                          setNewRole(Array.from(keys)[0] as any)
-                        }
+                        onSelectionChange={(keys) => {
+                          const role = Array.from(keys)[0] as
+                            | typeof newRole
+                            | undefined;
+                          if (role) setNewRole(role);
+                        }}
                         className="w-full"
                         placeholder={tString("changeRole.placeholder")}
                         disallowEmptySelection
@@ -740,6 +774,11 @@ export default function StaffRoleManagement({
                             </strong>{" "}
                             {roleLabel(newRole)}
                           </p>
+                          {staffMember.is_active !== false ? (
+                            <p className="mt-1 text-sm text-brand-dark">
+                              {signOutNote}
+                            </p>
+                          ) : null}
                         </div>
                       )}
 
@@ -767,8 +806,80 @@ export default function StaffRoleManagement({
                 </Card>
               )}
 
+              {/* Staff Status Management */}
+              {canChangeStatus && (
+                <Card>
+                  <CardHeader>
+                    <h4 className="text-lg font-semibold">
+                      {tString("staffStatus.title")}
+                    </h4>
+                  </CardHeader>
+                  <CardBody>
+                    <div className="space-y-4">
+                      {staffMember.is_active !== false ? (
+                        <div className="space-y-3">
+                          <p className="text-sm text-gray-600">
+                            {tString("staffStatus.deactivate.description")}
+                          </p>
+                          <Textarea
+                            label={tString("staffStatus.deactivate.reason")}
+                            placeholder={tString(
+                              "staffStatus.deactivate.reasonPlaceholder",
+                            )}
+                            value={deactivateReason}
+                            onValueChange={setDeactivateReason}
+                            className="w-full"
+                            minRows={2}
+                            maxRows={4}
+                          />
+                          <Button
+                            color="danger"
+                            onPress={requestDeactivateStaff}
+                            isLoading={loading}
+                            startContent={<UserX className="w-4 h-4" />}
+                          >
+                            {tString("staffStatus.deactivate.button")}
+                          </Button>
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          <p className="text-sm text-gray-600">
+                            {tString("staffStatus.reactivate.description")}
+                          </p>
+                          <Button
+                            color="success"
+                            onPress={handleReactivateStaff}
+                            isLoading={loading}
+                            startContent={<UserCheck className="w-4 h-4" />}
+                          >
+                            {tString("staffStatus.reactivate.button")}
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  </CardBody>
+                </Card>
+              )}
+
+              {hasMore && !nothingAbove ? (
+                <Button
+                  variant="light"
+                  aria-expanded={showMore}
+                  onPress={() => setShowMore((open) => !open)}
+                  endContent={
+                    <ChevronDown
+                      aria-hidden="true"
+                      className={`h-4 w-4 transition-transform motion-reduce:transition-none ${showMore ? "rotate-180" : ""}`}
+                    />
+                  }
+                  className="min-h-11 font-medium text-brand"
+                >
+                  {tString(showMore ? "fewerOptions" : "moreOptions")}
+                </Button>
+              ) : null}
+
               {/* Custom permission grants (owner or staff:permissions) */}
-              {canManageCustomPerms && (
+              {moreOpen && canManageCustomPerms && (
                 <Card>
                   <CardHeader>
                     <div className="flex items-center gap-2">
@@ -785,6 +896,9 @@ export default function StaffRoleManagement({
                       </div>
                     ) : (
                       <div className="space-y-5">
+                        {staffMember.is_active !== false ? (
+                          <p className="text-sm text-ink-600">{signOutNote}</p>
+                        ) : null}
                         {/* Active custom grants */}
                         <div className="space-y-2">
                           <p className="text-sm font-medium text-ink-800">
@@ -1108,63 +1222,8 @@ export default function StaffRoleManagement({
                 </Card>
               )}
 
-              {/* Staff Status Management */}
-              {(staffMember.is_active !== false ? canDeactivate : canReactivate) && (
-                <Card>
-                  <CardHeader>
-                    <h4 className="text-lg font-semibold">
-                      {tString("staffStatus.title")}
-                    </h4>
-                  </CardHeader>
-                  <CardBody>
-                    <div className="space-y-4">
-                      {staffMember.is_active !== false ? (
-                        <div className="space-y-3">
-                          <p className="text-sm text-gray-600">
-                            {tString("staffStatus.deactivate.description")}
-                          </p>
-                          <Textarea
-                            label={tString("staffStatus.deactivate.reason")}
-                            placeholder={tString(
-                              "staffStatus.deactivate.reasonPlaceholder",
-                            )}
-                            value={deactivateReason}
-                            onValueChange={setDeactivateReason}
-                            className="w-full"
-                            minRows={2}
-                            maxRows={4}
-                          />
-                          <Button
-                            color="danger"
-                            onPress={requestDeactivateStaff}
-                            isLoading={loading}
-                            startContent={<UserX className="w-4 h-4" />}
-                          >
-                            {tString("staffStatus.deactivate.button")}
-                          </Button>
-                        </div>
-                      ) : (
-                        <div className="space-y-3">
-                          <p className="text-sm text-gray-600">
-                            {tString("staffStatus.reactivate.description")}
-                          </p>
-                          <Button
-                            color="success"
-                            onPress={handleReactivateStaff}
-                            isLoading={loading}
-                            startContent={<UserCheck className="w-4 h-4" />}
-                          >
-                            {tString("staffStatus.reactivate.button")}
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  </CardBody>
-                </Card>
-              )}
-
               {/* Recent Activity */}
-              {auditLogs.length > 0 && (
+              {moreOpen && auditLogs.length > 0 && (
                 <Card>
                   <CardHeader>
                     <div className="flex items-center gap-2">
@@ -1252,11 +1311,12 @@ export default function StaffRoleManagement({
             </div>
           )}
 
-          {canAssignPositions ? (
+          {moreOpen && canAssignPositions ? (
             <StaffPositionsSection
               businessId={businessId}
               staffId={staffMember.id}
               canSetRate={isOwner}
+              currency={currency}
               labels={{
                 title: tString("staffPositions.title"),
                 subtitle: tString("staffPositions.subtitle"),
@@ -1277,8 +1337,9 @@ export default function StaffRoleManagement({
             />
           ) : null}
 
-          {isOwner ? (
+          {moreOpen && isOwner ? (
             <StaffCompensationSection
+              currency={currency}
               businessId={businessId}
               staffId={staffMember.id}
               labels={{

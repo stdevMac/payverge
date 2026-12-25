@@ -84,5 +84,7 @@
   "cash_session_required": "Abra o caixa antes de receber dinheiro e tente novamente.",
   "payment_request_expired": "Este pedido de pagamento expirou e não pode ser confirmado.",
   "image_dimensions_too_large": "Esta imagem tem pixels demais. Use uma de até {max_side} pixels por lado e {max_megapixels} megapixels.",
-  "STAFF_ROLE_EXCEEDS_ACCESS": "Esta função inclui permissões que não tem. Peça ao proprietário para o fazer."
+  "STAFF_ROLE_EXCEEDS_ACCESS": "Esta função inclui permissões que não tem. Peça ao proprietário para o fazer.",
+  "manager_required": "Peça a um gerente para remover isto",
+  "order_bill_not_open": "A conta já está paga ou fechada. Cancele este pedido e lance-o em uma nova conta."
 }

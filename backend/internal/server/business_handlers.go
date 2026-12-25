@@ -209,9 +209,10 @@ type billListResponseBill struct {
 	CounterID  *uint `json:"counter_id"`
 	// TableName carries the joined tables.name from the BillListRow projection.
 	// Dropping it here regresses list UIs to the raw-ID fallback ("Table 237").
-	TableName  string `json:"table_name,omitempty"`
-	BillNumber string `json:"bill_number"`
-	Notes      string `json:"notes"`
+	TableName   string `json:"table_name,omitempty"`
+	CounterName string `json:"counter_name,omitempty"`
+	BillNumber  string `json:"bill_number"`
+	Notes       string `json:"notes"`
 	// Items is the legacy JSON snapshot as a line array (never a string; #771).
 	// Omitted when empty/"[]" so list polls do not invent blank carts beside
 	// item_count (FIND-057). Non-empty snapshots still ship for pre-bill_items
@@ -263,6 +264,7 @@ func newBillListResponseBill(row database.BillListRow, currency string) billList
 		TableID:              row.TableID,
 		CounterID:            row.CounterID,
 		TableName:            row.TableName,
+		CounterName:          row.CounterName,
 		BillNumber:           row.BillNumber,
 		Notes:                row.Notes,
 		Items:                database.JSONItemsArrayWire(billListItemsSnapshot(row.Items)),
@@ -328,7 +330,6 @@ func determineBusinessOwnerLanguage(business *database.Business) string {
 // create/update handler paths.
 var (
 	businessEthAddressRegex = regexp.MustCompile("^0x[0-9a-fA-F]{40}$")
-	businessSlugStripRegex  = regexp.MustCompile(`[^a-z0-9-]`)
 )
 
 // payoutWalletsMustDiffer reports whether both payout wallets are set and equal
@@ -472,13 +473,13 @@ type GenerateBusinessIdResponse struct {
 
 // generateUniqueBusinessId generates a unique business ID based on name and random bytes
 func generateUniqueBusinessId(name string) (string, error) {
-	// Create a base from the business name (lowercase, replace spaces with hyphens)
-	nameBase := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(name), " ", "-"))
-	// Remove any non-alphanumeric characters except hyphens
-	nameBase = businessSlugStripRegex.ReplaceAllString(nameBase, "")
-	// Limit to 20 characters
+	// Same folding as the public address, so the two read alike.
+	nameBase := database.SlugifyDisplayName(name)
 	if len(nameBase) > 20 {
-		nameBase = nameBase[:20]
+		nameBase = strings.Trim(nameBase[:20], "-")
+	}
+	if nameBase == "" {
+		nameBase = "venue"
 	}
 
 	// Generate 4 random bytes for uniqueness
@@ -958,6 +959,29 @@ func (req *UpdateBusinessRequest) foldClearFlags() bool {
 	return true
 }
 
+func respondPayoutWalletsMatch(c *gin.Context) {
+	c.JSON(http.StatusBadRequest, gin.H{
+		"error": "Tip wallet must be different from the sales settlement wallet so tips can be paid out separately",
+	})
+}
+
+// respondPricingCurrencyInUse names what still counts in the old currency.
+func respondPricingCurrencyInUse(c *gin.Context, inUse *database.PricingCurrencyInUseError) {
+	message := "Close the cash drawer before you change the pricing currency"
+	if inUse.OpenBills > 0 {
+		message = "Settle or void the open bills before you change the pricing currency"
+		if inUse.DrawerOpen {
+			message = "Settle or void the open bills and close the cash drawer before you change the pricing currency"
+		}
+	}
+	c.JSON(http.StatusConflict, gin.H{
+		"error":       message,
+		"code":        "pricing_currency_in_use",
+		"open_bills":  inUse.OpenBills,
+		"drawer_open": inUse.DrawerOpen,
+	})
+}
+
 // UpdateBusiness updates an existing business
 func UpdateBusiness(c *gin.Context) {
 	business, ok := requireBusinessAccess(c, "id")
@@ -1008,6 +1032,8 @@ func UpdateBusiness(c *gin.Context) {
 		}
 	}
 
+	before := *business
+
 	// Update business fields
 	if req.Name != nil {
 		business.Name = strings.TrimSpace(*req.Name)
@@ -1019,12 +1045,8 @@ func UpdateBusiness(c *gin.Context) {
 		business.Address = *req.Address
 	}
 
-	// Track if wallet addresses changed for email notification. The two
-	// rotation flags are separate: a settlement change must not rewrite
-	// tipping_addr on open bills, and the reverse.
+	// Track if wallet addresses changed for email notification.
 	walletChanged := false
-	settlementChanged := false
-	tippingChanged := false
 
 	// "" clears a wallet (see foldClearFlags). Open and partial bills follow, so guests are
 	// refused crypto on them instead of paying a wallet the owner removed.
@@ -1036,7 +1058,6 @@ func UpdateBusiness(c *gin.Context) {
 				return
 			}
 			walletChanged = true
-			settlementChanged = true
 		}
 		business.SettlementAddr = settlement
 	}
@@ -1048,7 +1069,6 @@ func UpdateBusiness(c *gin.Context) {
 				return
 			}
 			walletChanged = true
-			tippingChanged = true
 		}
 		business.TippingAddr = tipping
 	}
@@ -1056,9 +1076,7 @@ func UpdateBusiness(c *gin.Context) {
 	// rows may already share one USDC address; profile-only saves must not
 	// lock those venues out of UpdateBusiness.
 	if walletChanged && payoutWalletsMustDiffer(business.SettlementAddr, business.TippingAddr) {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "Tip wallet must be different from the sales settlement wallet so tips can be paid out separately",
-		})
+		respondPayoutWalletsMatch(c)
 		return
 	}
 	if req.TaxRate != nil {
@@ -1222,8 +1240,16 @@ func UpdateBusiness(c *gin.Context) {
 
 	business.UpdatedAt = time.Now()
 
-	if err := database.UpdateBusinessExceptDesignRotatingWallets(business, settlementChanged, tippingChanged); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update business"})
+	if err := database.UpdateBusinessChanges(&before, business); err != nil {
+		var inUse *database.PricingCurrencyInUseError
+		switch {
+		case errors.As(err, &inUse):
+			respondPricingCurrencyInUse(c, inUse)
+		case errors.Is(err, database.ErrPayoutWalletsMatch):
+			respondPayoutWalletsMatch(c)
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update business"})
+		}
 		return
 	}
 
@@ -1487,7 +1513,7 @@ func CreateBill(c *gin.Context) {
 			EventType:  database.BillHistoryEventBillCreated,
 			Actor:      getBusinessActionActor(c),
 			Details: map[string]interface{}{
-				"items_count":   len(billItems),
+				"items_count":   database.CountDishLines(billItems),
 				"subtotal":      float64(bill.Subtotal) / 100.0,
 				"total_amount":  float64(bill.TotalAmount) / 100.0,
 				"table_id":      bill.TableID,
@@ -1552,6 +1578,7 @@ func CreateBill(c *gin.Context) {
 		log.Printf("bill.created snapshot hydrate failed: bill_id=%d error=%v", bill.ID, err)
 		bill.Items = ""
 	}
+	database.LabelBillCounters(database.GetDB(), bill)
 	events.GetHub().PublishJSON(uint(businessID), "bill.created", bill)
 	_ = events.NotifyTableBillChangedByBillID(database.GetDB(), bill.ID)
 	if err := operational_alerts.NewService(database.GetDB()).CreateBillNewAlert(c.Request.Context(), *bill); err != nil {
@@ -1705,13 +1732,34 @@ func GetBill(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load bill history"})
 		return
 	}
+	if err := database.NameBillHistoryActors(bill.BusinessID, history); err != nil {
+		// The bill matters more than who is named in its history.
+		log.Printf("bill history: naming actors of bill %d: %v", bill.ID, err)
+	}
+	database.LabelBillCounters(database.GetDB(), bill)
 
-	c.JSON(http.StatusOK, gin.H{
+	response := gin.H{
 		"bill":          bill,
 		"items":         items,
 		"history":       history,
 		"history_total": historyTotal,
-	})
+	}
+	deliveryFee, driverTip, err := database.BillDeliveryChargeLines(database.GetDB(), bill)
+	if err != nil {
+		log.Printf("delivery charges of bill %d: %v", bill.ID, err)
+	}
+	if deliveryFee > 0 || driverTip > 0 {
+		response["delivery_fee"] = float64(deliveryFee) / 100
+		response["driver_tip"] = float64(driverTip) / 100
+	}
+	refundDue, err := database.BillRefundDueCents(database.GetDB(), bill)
+	if err != nil {
+		log.Printf("refund due on bill %d: %v", bill.ID, err)
+	}
+	if refundDue > 0 {
+		response["refund_due"] = float64(refundDue) / 100
+	}
+	c.JSON(http.StatusOK, response)
 }
 
 // copyBillItemsWrite keeps the preloaded relations of a response bill and takes
@@ -1803,12 +1851,16 @@ func UpdateBill(c *gin.Context) {
 		database.NormalizeBillItemLineMoney(&req.Items[i])
 	}
 	actor := getBusinessActionActor(c)
+	limit := BillReductionLimitFor(c)
 
 	// The totals come from the locked row: a payment, a loyalty redemption or a
 	// delivery fee that landed since the read above must not be overwritten.
 	updatedBill, items, err := database.ReplaceBillItemsWithHistoryFn(bill, func(tx *gorm.DB, locked *database.Bill, current []database.BillItem) ([]database.BillItem, []database.BillHistoryEvent, error) {
 		if locked.Status != database.BillStatusOpen {
 			return nil, nil, database.ErrBillNotPayable
+		}
+		if err := limit.CheckLinesReplaced(tx, locked, current, req.Items); err != nil {
+			return nil, nil, err
 		}
 		beforeSubtotal := locked.Subtotal
 		beforeTotal := locked.TotalAmount
@@ -1822,8 +1874,8 @@ func UpdateBill(c *gin.Context) {
 				EventType:  database.BillHistoryEventBillUpdated,
 				Actor:      actor,
 				Details: map[string]interface{}{
-					"items_before": len(current),
-					"items_after":  len(req.Items),
+					"items_before": database.CountDishLines(current),
+					"items_after":  database.CountDishLines(req.Items),
 					// Money keys are dollars (same contract as CreateBill/CloseBill).
 					"subtotal_before": float64(beforeSubtotal) / 100.0,
 					"subtotal_after":  money.MajorFromCents(locked.Subtotal),
@@ -1836,6 +1888,10 @@ func UpdateBill(c *gin.Context) {
 	if err != nil {
 		if errors.Is(err, database.ErrBillNotPayable) {
 			RespondWithError(c, http.StatusConflict, ErrCodeConflict, "Bill is no longer open; refresh to load the latest bill")
+			return
+		}
+		if errors.Is(err, database.ErrReductionNeedsManager) {
+			RespondManagerRequired(c)
 			return
 		}
 		if errors.Is(err, database.ErrBillStale) {
@@ -1939,6 +1995,10 @@ func AddBillItem(c *gin.Context) {
 		Options:    req.Options,
 	}
 	database.NormalizeBillItemLineMoney(&newItem)
+	if newItem.Subtotal < 0 && BillReductionLimitFor(c) != database.ReductionUnlimited {
+		RespondManagerRequired(c)
+		return
+	}
 	actor := getBusinessActionActor(c)
 
 	// Append under the row lock against the bill's current items so a
@@ -2053,9 +2113,12 @@ func AdjustBillItem(c *gin.Context) {
 		req.Quantity,
 		req.Void,
 		req.Reason,
+		BillReductionLimitFor(c),
 	)
 	if err != nil {
 		switch {
+		case errors.Is(err, database.ErrReductionNeedsManager):
+			RespondManagerRequired(c)
 		case errors.Is(err, database.ErrBillNotPayable):
 			c.JSON(http.StatusConflict, gin.H{"error": "Cannot modify closed bill"})
 		case strings.Contains(err.Error(), "not found"):

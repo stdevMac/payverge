@@ -5,15 +5,15 @@
 # language anchor go in the USER turn. (The production analytics tool-loop is not
 # replayable in promptfoo; this is the first-iteration request, which is what we
 # compare models on: JSON validity + language fidelity + grounded analysis.)
-# Production model OPENROUTER_MODEL_DIRECTOR (gemini-2.5-flash); strict JSON.
+# Production model OPENROUTER_MODEL_DIRECTOR (gemini-3.5-flash-lite); strict JSON.
 description: "Director Console — JSON schema, language fidelity & data-grounded analysis"
 
 prompts:
   - file://../lib/prod_prompts.js:director
 
 providers:
-  - id: openrouter:google/gemini-2.5-flash
-    label: gemini-2.5-flash
+  - id: openrouter:google/gemini-3.5-flash-lite
+    label: gemini-3.5-flash-lite
     config:
       temperature: 0.2
       max_tokens: 4096

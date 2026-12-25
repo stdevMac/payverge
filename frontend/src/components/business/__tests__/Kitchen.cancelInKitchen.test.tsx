@@ -4,7 +4,7 @@
  * offered Cancel on approved/ready. KDS stays action-minimal by design.
  */
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
@@ -56,6 +56,14 @@ jest.mock("@/providers/HybridAuthProvider", () => ({
   }),
 }));
 
+let mockStaffContext: Record<string, unknown> = {
+  isStaff: false,
+  permissions: [],
+};
+jest.mock("@/contexts/StaffPermissionsContext", () => ({
+  useStaffPermissionsContext: () => mockStaffContext,
+}));
+
 import Kitchen from "@/components/business/Kitchen";
 import type { Order } from "@/api/orders";
 
@@ -81,7 +89,7 @@ const inKitchenOrder: Order = {
   updated_at: new Date().toISOString(),
 } as Order;
 
-it("offers Cancel on an in_kitchen order in list view", async () => {
+const renderInKitchen = async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -105,8 +113,50 @@ it("offers Cancel on an in_kitchen order in list view", async () => {
   fireEvent.click(inKitchenTab);
 
   await waitFor(() => expect(screen.getByText("#K-3")).toBeInTheDocument());
+};
 
-  expect(
-    screen.getByText("businessDashboard.dashboard.kitchenManager.cancelOrder"),
-  ).toBeInTheDocument();
+const cancelButton = () =>
+  screen.queryByRole("button", {
+    name: "businessDashboard.dashboard.kitchenManager.cancelOrder",
+  });
+
+describe("who may cancel an order that is being cooked", () => {
+  afterEach(() => {
+    mockStaffContext = { isStaff: false, permissions: [] };
+  });
+
+  it("does not offer it to a waiter, whom the server refuses", async () => {
+    mockStaffContext = {
+      isStaff: true,
+      permissions: ["orders:status", "orders:write", "bills:payment"],
+    };
+    await renderInKitchen();
+    expect(cancelButton()).toBeNull();
+  });
+
+  it.each([
+    ["a manager", { isManager: true, permissions: ["orders:status"] }],
+    ["a cook", { permissions: ["orders:status", "orders:kitchen"] }],
+  ])("offers it to %s", async (_who, context) => {
+    mockStaffContext = { isStaff: true, ...context };
+    await renderInKitchen();
+    expect(cancelButton()).toBeInTheDocument();
+  });
+});
+
+it("offers Cancel on an in_kitchen order in list view", async () => {
+  await renderInKitchen();
+  const cancel = screen.getByText(
+    "businessDashboard.dashboard.kitchenManager.cancelOrder",
+  );
+  expect(cancel).toBeInTheDocument();
+
+  // The phone's Back button closes the question and stays on the board.
+  fireEvent.click(cancel);
+  expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  act(() => {
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByText("#K-3")).toBeInTheDocument();
 });

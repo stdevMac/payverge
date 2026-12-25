@@ -126,6 +126,7 @@ func llmStartupChecks(models llm.ModelConfig, productionMode bool, endpoint llmE
 		return r
 	}
 
+	r.Warnings = append(r.Warnings, llm.RetiredModelWarnings(models)...)
 	if err := llm.ValidateConfiguredModelsPriced(models); err != nil {
 		if productionMode {
 			r.Fatal = append(r.Fatal, fmt.Sprintf("AI model pricing validation failed: %v", err))

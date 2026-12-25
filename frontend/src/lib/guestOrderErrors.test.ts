@@ -159,6 +159,12 @@ describe("presentGuestOrderError mapping table", () => {
       messageKey: "menu.orderErrorPaymentInProgress",
     },
     {
+      name: "409 price_changed says why and keeps the cart",
+      err: axiosError(409, { error: "x", code: "price_changed" }),
+      context: ctx("add-items"),
+      messageKey: "menu.orderErrorPriceChanged",
+    },
+    {
       name: "400 item_unavailable offers tap-to-remove",
       err: axiosError(400, {
         error: "Item 'Burger' is unavailable",
@@ -271,6 +277,19 @@ describe("presentGuestOrderError mapping table", () => {
       if (params) expect(p.params).toEqual(params);
     },
   );
+});
+
+it("tells a guest behind a busy address to wait, not that something broke", () => {
+  const presentation = presentGuestOrderError(
+    guestOrderErrorInfo(axiosError(429, { error: "Rate limit exceeded" })),
+    { path: "add-items", orderRequestSent: true },
+  );
+  expect(presentation).toMatchObject({
+    messageKey: "menu.orderErrorBusy",
+    preserveCart: true,
+    maybePlaced: false,
+  });
+  expect(enMessages.menu.orderErrorBusy).toContain("Try again in a minute");
 });
 
 describe("isOpenBillConflict (G-2 detection)", () => {

@@ -329,9 +329,11 @@ func TransferActiveBill(input TransferBillInput) (*Bill, error) {
 			Actor:      input.Actor,
 			Reason:     "Transferred from Live View",
 			Details: map[string]interface{}{
-				"source":        "live_view_transfer",
-				"from_table_id": fromTableID,
-				"to_table_id":   target.ID,
+				"source":          "live_view_transfer",
+				"from_table_id":   fromTableID,
+				"from_table_name": source.Name,
+				"to_table_id":     target.ID,
+				"to_table_name":   target.Name,
 			},
 		}
 		if err := tx.Create(&event).Error; err != nil {
@@ -394,7 +396,7 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 			if err := refuseUnfinishedTableServiceTx(tx, target.ID); err != nil {
 				return err
 			}
-			moved, transferErr := transferBillTx(tx, srcBill, source.ID, target.ID, input.Actor)
+			moved, transferErr := transferBillTx(tx, srcBill, source, target, input.Actor)
 			if transferErr != nil {
 				return transferErr
 			}
@@ -587,11 +589,12 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 		}
 
 		targetDetails := map[string]interface{}{
-			"source":            "live_view_merge",
-			"merged_from_bill":  srcBill.ID,
-			"merged_from_table": source.ID,
-			"items_moved":       len(srcItems),
-			"orders_moved":      ordersMoved.RowsAffected,
+			"source":                 "live_view_merge",
+			"merged_from_bill":       srcBill.ID,
+			"merged_from_table":      source.ID,
+			"merged_from_table_name": source.Name,
+			"items_moved":            len(srcItems),
+			"orders_moved":           ordersMoved.RowsAffected,
 		}
 		for key, value := range customerDetails {
 			targetDetails[key] = value
@@ -702,7 +705,8 @@ func mergedBillCustomer(source, target *Bill) (columns, details map[string]inter
 	return columns, details
 }
 
-func transferBillTx(tx *gorm.DB, bill *Bill, fromTableID, toTableID uint, actor string) (*Bill, error) {
+func transferBillTx(tx *gorm.DB, bill *Bill, from, to *Table, actor string) (*Bill, error) {
+	fromTableID, toTableID := from.ID, to.ID
 	now := time.Now()
 	if err := tx.Model(&Bill{}).Where("id = ?", bill.ID).Updates(map[string]interface{}{
 		"table_id":   toTableID,
@@ -720,9 +724,11 @@ func transferBillTx(tx *gorm.DB, bill *Bill, fromTableID, toTableID uint, actor 
 		Actor:      actor,
 		Reason:     "Transferred from Live View (merge)",
 		Details: map[string]interface{}{
-			"source":        "live_view_merge_transfer",
-			"from_table_id": fromTableID,
-			"to_table_id":   toTableID,
+			"source":          "live_view_merge_transfer",
+			"from_table_id":   fromTableID,
+			"from_table_name": from.Name,
+			"to_table_id":     toTableID,
+			"to_table_name":   to.Name,
 		},
 	}
 	if err := tx.Create(&event).Error; err != nil {
@@ -869,4 +875,53 @@ func liveBillItemCount(items []BillItem) int {
 		count++
 	}
 	return count
+}
+
+// CountDishLines is how many dishes a person sees on a bill: discounts and the
+// parts of a bundle do not count.
+func CountDishLines(items []BillItem) int {
+	count := 0
+	for _, item := range items {
+		itemType := strings.TrimSpace(item.ItemType)
+		if !strings.EqualFold(itemType, "discount") && !money.IsInformationalBillLine(itemType) {
+			count++
+		}
+	}
+	return count
+}
+
+// TableLiveService is what still has to be finished at a table before it can go.
+type TableLiveService struct {
+	// OpenBill is set while a bill takes payments; UnpaidCents is its balance.
+	OpenBill    bool
+	UnpaidCents int64
+	// Orders counts what the kitchen or the approval queue still shows.
+	Orders int64
+}
+
+// GetTableLiveService reads the unfinished service of one table. Old orders of
+// finished bills (see paidPendingOrderMaxAge) do not count: a forgotten one would
+// keep the table for ever, and with the kitchen switched off nobody can end it.
+func GetTableLiveService(tableID uint) (TableLiveService, error) {
+	var service TableLiveService
+	var bills []Bill
+	if err := db.Select("id", "total_amount", "paid_amount").
+		Where("table_id = ? AND status IN ?", tableID, activeBillStatusStrings()).
+		Find(&bills).Error; err != nil {
+		return service, fmt.Errorf("failed to check the bills of the table: %w", err)
+	}
+	for _, bill := range bills {
+		service.OpenBill = true
+		service.UnpaidCents += openBillRemainingCents(bill)
+	}
+	if err := db.Model(&Order{}).
+		Joins("JOIN bills ON bills.id = orders.bill_id").
+		Where("bills.table_id = ?", tableID).
+		Where("orders.created_at > ?", time.Now().Add(-paidPendingOrderMaxAge)).
+		Where("orders.status IN ? OR (orders.status = ? AND bills.status = ?)",
+			KitchenLiveOrderStatuses(), OrderStatusPending, BillStatusPaid).
+		Count(&service.Orders).Error; err != nil {
+		return service, fmt.Errorf("failed to check the orders of the table: %w", err)
+	}
+	return service, nil
 }

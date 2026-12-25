@@ -318,6 +318,10 @@ func (h *DeliveryHandler) GetDeliveryOrder(c *gin.Context) {
 		return
 	}
 
+	if err := database.NameDeliveryHistoryActors(businessID, deliveryOrder.StatusHistory); err != nil {
+		log.Printf("delivery history: naming actors of delivery %d: %v", deliveryOrder.ID, err)
+	}
+
 	c.JSON(http.StatusOK, deliveryOrder)
 }
 
@@ -531,8 +535,10 @@ func (h *DeliveryHandler) UpdateDeliveryStatus(c *gin.Context) {
 
 	changedBy := deliveryActor(c)
 
-	if err := h.deliveryService.UpdateDeliveryStatusByBusiness(businessID, uint(deliveryID), req.Status, req.Location, changedBy); err != nil {
+	if err := h.deliveryService.UpdateDeliveryStatusByBusiness(businessID, uint(deliveryID), req.Status, req.Location, changedBy, serverhelpers.BillReductionLimitFor(c)); err != nil {
 		switch {
+		case errors.Is(err, database.ErrReductionNeedsManager):
+			serverhelpers.RespondManagerRequired(c)
 		case errors.Is(err, services.ErrInvalidDeliveryStatus):
 			serverhelpers.RespondWithError(c, http.StatusBadRequest, serverhelpers.ErrCodeInvalidInput, "Invalid delivery status")
 		case errors.Is(err, services.ErrDeliveryStatusTerminal):
@@ -558,9 +564,10 @@ func (h *DeliveryHandler) UpdateDeliveryStatus(c *gin.Context) {
 	// alert still needs resolving.
 	if req.Status == database.DeliveryStatusCancelled || req.Status == database.DeliveryStatusFailed {
 		h.resolveDeliveryAlert(c, businessID, uint(deliveryID))
-	} else {
-		h.publishDeliveryEvent(c, businessID, uint(deliveryID), "delivery.updated")
+		c.JSON(http.StatusOK, calledOffDeliveryResponse(businessID, uint(deliveryID), "Delivery status updated successfully"))
+		return
 	}
+	h.publishDeliveryEvent(c, businessID, uint(deliveryID), "delivery.updated")
 	c.JSON(http.StatusOK, gin.H{"message": "Delivery status updated successfully"})
 }
 
@@ -640,8 +647,10 @@ func (h *DeliveryHandler) CancelDeliveryOrder(c *gin.Context) {
 		return
 	}
 
-	if err := h.deliveryService.CancelDeliveryOrderByBusiness(businessID, uint(deliveryID), req.Reason, deliveryActor(c)); err != nil {
+	if err := h.deliveryService.CancelDeliveryOrderByBusiness(businessID, uint(deliveryID), req.Reason, deliveryActor(c), serverhelpers.BillReductionLimitFor(c)); err != nil {
 		switch {
+		case errors.Is(err, database.ErrReductionNeedsManager):
+			serverhelpers.RespondManagerRequired(c)
 		case errors.Is(err, services.ErrDeliveryStatusTerminal):
 			// Cancelling an already-terminal delivery is a conflict, not a server
 			// error. (The lifecycle path is idempotent for already-cancelled, but a
@@ -660,7 +669,24 @@ func (h *DeliveryHandler) CancelDeliveryOrder(c *gin.Context) {
 	// delivery.cancelled at the state change — emitting again here doubled
 	// the event. Only the operational alert remains for the handler.
 	h.resolveDeliveryAlert(c, businessID, uint(deliveryID))
-	c.JSON(http.StatusOK, gin.H{"message": "Delivery order cancelled successfully"})
+	c.JSON(http.StatusOK, calledOffDeliveryResponse(businessID, uint(deliveryID), "Delivery order cancelled successfully"))
+}
+
+// calledOffDeliveryResponse tells the dashboard what the bill of a cancelled or
+// failed delivery comes to now, and the caller what has to go back to the guest.
+func calledOffDeliveryResponse(businessID, deliveryID uint, message string) gin.H {
+	response := gin.H{"message": message}
+	var delivery database.DeliveryOrder
+	if err := database.GetDB().Select("id", "bill_id").
+		Where("id = ? AND business_id = ?", deliveryID, businessID).First(&delivery).Error; err != nil {
+		log.Printf("load bill of called-off delivery %d: %v", deliveryID, err)
+		return response
+	}
+	serverhelpers.PublishBillAfterCancel(delivery.BillID)
+	if due := serverhelpers.RefundDueAfterCancel(delivery.BillID); due > 0 {
+		response["refund_due"] = due
+	}
+	return response
 }
 
 // ClaimDeliveryOrder assigns the delivery to the acting operator. Pass
@@ -1333,7 +1359,7 @@ func (h *DeliveryHandler) GuestDeliveryCheckout(c *gin.Context) {
 			log.Printf("delivery order.created snapshot hydrate failed: order_id=%d error=%v", checkout.Order.ID, herr)
 			checkout.Order.Items = ""
 		}
-		events.GetHub().PublishJSON(delivery.BusinessID, "order.created", checkout.Order)
+		events.GetHub().PublishJSON(delivery.BusinessID, "order.created", deliveryOrderForStaff(checkout))
 	}
 	if err := operational_alerts.NewService(database.GetDB()).CreateDeliveryNewAlert(c.Request.Context(), *delivery); err != nil {
 		log.Printf("failed to create delivery operational alert: business_id=%d delivery_id=%d error=%v", delivery.BusinessID, delivery.ID, err)
@@ -1342,6 +1368,26 @@ func (h *DeliveryHandler) GuestDeliveryCheckout(c *gin.Context) {
 	notifyGuestDeliveryOrderCreated(checkout)
 
 	c.JSON(http.StatusCreated, checkout)
+}
+
+// deliveryOrderForStaff is the new order as staff screens list it: with its
+// bill and its delivery, so the live card says "Delivery" from the start.
+func deliveryOrderForStaff(checkout *services.GuestDeliveryCheckoutDTO) *database.Order {
+	order, delivery := *checkout.Order, checkout.DeliveryOrder
+	if checkout.Bill != nil {
+		order.Bill = *checkout.Bill
+	}
+	order.Delivery = &database.OrderDeliveryMeta{
+		DeliveryID:       delivery.ID,
+		DeliveryNumber:   delivery.DeliveryNumber,
+		DeliveryStatus:   string(delivery.Status),
+		CustomerName:     delivery.CustomerName,
+		CustomerPhone:    delivery.CustomerPhone,
+		Street:           delivery.DeliveryAddress.Street,
+		City:             delivery.DeliveryAddress.City,
+		PaymentExpiresAt: delivery.PaymentExpiresAt,
+	}
+	return &order
 }
 
 // notifyGuestDeliveryOrderCreated mirrors the dine-in order.created web-push

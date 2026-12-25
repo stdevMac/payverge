@@ -4,8 +4,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"gorm.io/gorm/clause"
 )
 
 var (
@@ -160,8 +158,8 @@ func GetOfferByID(id uint) (*Offer, error) {
 }
 
 // UpdateOffer updates an existing offer
-func UpdateOffer(offer *Offer) error {
-	return db.Omit(clause.Associations).Save(offer).Error
+func UpdateOffer(before, offer *Offer) error {
+	return SaveChangedColumns(db, before, offer)
 }
 
 // DeleteOffer deletes an offer

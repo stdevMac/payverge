@@ -84,7 +84,7 @@ export default function ManageCategoriesPanel({
 
   return (
     <div className="rounded-xl border border-warm-200 bg-white p-3" data-testid="manage-categories">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="text-sm font-semibold text-ink-900">
           {t("categories.title")}
         </h4>

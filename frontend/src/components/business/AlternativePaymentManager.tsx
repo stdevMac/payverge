@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import { sectionHeadingClass } from "@/components/ui/headingStyles";
 import {
   Card,
@@ -20,6 +21,7 @@ import {
 } from "@nextui-org/react";
 import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { DecimalInput } from "@/components/ui/DecimalInput";
+import { PriceSuggestion } from "./modals/moneyField";
 import {
   PaymentMethod,
   amountMicroToDollars,
@@ -43,6 +45,7 @@ import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
+import { getApiErrorCode } from "@/utils/apiError";
 import { translatedErrorOr } from "@/utils/localizedError";
 import {
   alternativePaymentRequestIsExpired,
@@ -56,6 +59,8 @@ interface AlternativePaymentManagerProps {
   currency?: string;
   /** Business address / fiscal country — used to hide US-only tenders. */
   country?: string | null;
+  /** Request times are shown in the venue's time zone. */
+  businessTimezone?: string | null;
   /**
    * Fired after a payment is marked/confirmed. `isComplete` reflects the fresh
    * breakdown so callers can redirect only once the bill is fully settled
@@ -70,6 +75,7 @@ const AlternativePaymentManager = React.memo(
     billTotal,
     currency = "USD",
     country = null,
+    businessTimezone = null,
     onPaymentMarked,
   }: AlternativePaymentManagerProps) {
     const { locale } = useSimpleLocale();
@@ -130,14 +136,29 @@ const AlternativePaymentManager = React.memo(
       PaymentMethod.CASH,
     );
 
+    // Why the payment was refused while guests hold shares of the bill.
+    const [heldShares, setHeldShares] = useState<
+      "held" | "payingOnline" | null
+    >(null);
+    const heldText = (key: string) =>
+      String(
+        getTranslation(
+          `billManager.recordPayment.heldShares.${key}`,
+          currentLocale,
+        ),
+      );
+
     const { canRecordPayment } = useBillCapabilities();
     const { isOpen, onOpen, onClose } = useDisclosure();
+    useEffect(() => setHeldShares(null), [isOpen, amount]);
+    useBackToClose(isOpen, onClose);
 
     const handleMarkPayment = async (
       paymentAmount: string,
       method: PaymentMethod,
       requestId?: string,
       name?: string,
+      releaseHeldShares = false,
     ) => {
       if (requestId) {
         const pending = pendingPayments.find((row) => row.id === requestId);
@@ -155,8 +176,14 @@ const AlternativePaymentManager = React.memo(
           asMoneyString(paymentAmount),
           method,
           requestId,
-          { participantName: name?.trim() || billId },
+          {
+            participantName: name?.trim() || billId,
+            ...(releaseHeldShares ? { releaseHeldShares: true } : {}),
+          },
         );
+        const code = response.success
+          ? undefined
+          : getApiErrorCode(response.error);
 
         if (response.success) {
           toast.success(tString("messages.success"));
@@ -167,6 +194,10 @@ const AlternativePaymentManager = React.memo(
             setAmount("");
             onClose();
           }
+        } else if (!requestId && code === "split_share_conflict") {
+          setHeldShares("held");
+        } else if (!requestId && code === "online_checkout_in_progress") {
+          setHeldShares("payingOnline");
         } else {
           toast.error(
             translatedErrorOr(
@@ -188,7 +219,7 @@ const AlternativePaymentManager = React.memo(
       }
     };
 
-    const handleManualPaymentSubmit = () => {
+    const handleManualPaymentSubmit = (releaseHeldShares = false) => {
       if (!amount.trim()) {
         toast.error(tString("messages.validation.amountRequired"));
         return;
@@ -214,7 +245,13 @@ const AlternativePaymentManager = React.memo(
         return;
       }
 
-      handleMarkPayment(normalized, selectedMethod, undefined, participantName);
+      handleMarkPayment(
+        normalized,
+        selectedMethod,
+        undefined,
+        participantName,
+        releaseHeldShares,
+      );
     };
 
     const handleRejectPayment = async (requestId: string) => {
@@ -365,6 +402,7 @@ const AlternativePaymentManager = React.memo(
                   const requestedAt = formatAlternativePaymentRequestedAt(
                     payment.timestamp,
                     locale,
+                    businessTimezone,
                   );
                   const age = formatAlternativePaymentRequestAge(
                     payment.timestamp,
@@ -391,7 +429,13 @@ const AlternativePaymentManager = React.memo(
                       <div>
                         <p className="font-medium text-ink-900">
                           {payment.participantName ||
-                            `${payment.participantAddress.slice(0, 6)}...${payment.participantAddress.slice(-4)}`}
+                            // Anything but a wallet is our own reference.
+                            (/^0x[0-9a-f]{40}$/i.test(payment.participantAddress)
+                              ? `${payment.participantAddress.slice(0, 6)}...${payment.participantAddress.slice(-4)}`
+                              : getTranslation(
+                                  "billManager.recordPayment.pending.guest",
+                                  currentLocale,
+                                ))}
                         </p>
                         <p className="text-sm text-ink-600">
                           {formatDollars(total)}{" "}
@@ -542,6 +586,11 @@ const AlternativePaymentManager = React.memo(
                   }
                   data-testid="alt-payment-amount"
                 />
+                <PriceSuggestion
+                  value={amount}
+                  currency={currency}
+                  onAccept={setAmount}
+                />
 
                 <LabelledSelect
                   label={tString("fields.paymentMethod.label")}
@@ -577,6 +626,23 @@ const AlternativePaymentManager = React.memo(
                 </div>
               </div>
             </ModalBody>
+            {heldShares ? (
+              <div
+                role="alert"
+                className="shrink-0 border-t border-amber-200 bg-amber-50 px-6 py-3 text-sm text-amber-900"
+              >
+                <p>{heldText(heldShares)}</p>
+                <Button
+                  radius="full"
+                  variant="bordered"
+                  className="mt-2 h-auto min-h-11 whitespace-normal py-2"
+                  isLoading={markingPayment}
+                  onPress={() => handleManualPaymentSubmit(true)}
+                >
+                  {heldText(heldShares === "held" ? "release" : "retry")}
+                </Button>
+              </div>
+            ) : null}
             <ModalFooter>
               <Button variant="light" onPress={onClose}>
                 {tString("buttons.cancel")}
@@ -584,7 +650,7 @@ const AlternativePaymentManager = React.memo(
               <Button
                 color="primary"
                 isLoading={markingPayment}
-                onPress={handleManualPaymentSubmit}
+                onPress={() => handleManualPaymentSubmit()}
               >
                 {tString("buttons.markPaid")}
               </Button>

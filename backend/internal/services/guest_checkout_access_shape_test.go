@@ -50,12 +50,14 @@ func TestGuestCheckoutLoadsBusinessOnce(t *testing.T) {
 }
 
 func BenchmarkGuestCheckout(b *testing.B) {
+	request, hangUp := context.WithCancel(context.Background()) // as in production
+	defer hangUp()
 	service, table := setupGuestCheckoutTest(b)
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		res, err := service.Checkout(context.Background(), checkoutInput(table.TableCode, fmt.Sprintf("bench-%d", i)))
+		res, err := service.Checkout(request, checkoutInput(table.TableCode, fmt.Sprintf("bench-%d", i)))
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -72,6 +74,8 @@ func BenchmarkGuestCheckout(b *testing.B) {
 
 // BenchmarkGuestCheckoutOnStaffBill orders onto a ten-line bill.
 func BenchmarkGuestCheckoutOnStaffBill(b *testing.B) {
+	request, hangUp := context.WithCancel(context.Background())
+	defer hangUp()
 	for _, withBundles := range []bool{false, true} {
 		b.Run(fmt.Sprintf("bundles=%t", withBundles), func(b *testing.B) {
 			service, table := setupGuestCheckoutTest(b)
@@ -95,7 +99,7 @@ func BenchmarkGuestCheckoutOnStaffBill(b *testing.B) {
 					b.Fatal(err)
 				}
 				b.StartTimer()
-				if _, err := service.Checkout(context.Background(), checkoutInput(table.TableCode, fmt.Sprintf("bench-%d", i))); err != nil {
+				if _, err := service.Checkout(request, checkoutInput(table.TableCode, fmt.Sprintf("bench-%d", i))); err != nil {
 					b.Fatal(err)
 				}
 				b.StopTimer()

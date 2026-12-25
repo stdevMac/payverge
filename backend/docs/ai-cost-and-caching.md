@@ -2,7 +2,7 @@
 
 ## Decision record: implicit vs explicit caching (verified 2026-06-06)
 - Gemini **2.5 Flash/Pro** on OpenRouter support **implicit (automatic) caching** — no `cache_control` required. Minimum **1024 tokens** (2.5 Flash) to be cache-eligible; cached input billed at **0.25x**; TTL ~3–5 min. Maximize hits by keeping the **front** of the message array identical across turns (the per-business system prompt + menu) and pushing variation to the end. Lane B's static-first prompt ordering does exactly this; `TestWaiterStaticPrefixExceedsCacheMinimum` guards the 1024-token floor and `TestWaiterStaticContentPrecedesVariableContent` guards that per-request variable content (bill context) follows the stable menu region so the cacheable prefix is identical across turns.
-- Gemini **2.0 Flash** (current `OPENROUTER_MODEL_CHAT` default) is **not** an implicit-cache model. Real savings land once Lane H1 eval-gates the bump to `google/gemini-2.5-flash`.
+- The default text model is now `google/gemini-3.5-flash-lite` (`docs/self-hosting/ai.md`); OpenRouter stopped serving `google/gemini-2.5-flash`. The numbers on this page were taken with 2.5 Flash and have not been measured again.
 - We also ship an **explicit** `cache_control: {type:"ephemeral"}` breakpoint on the waiter system message (`GenerateRequest.CacheControl=true`). It is a no-op on models that ignore it and marks the static prefix cacheable on models that honor explicit breakpoints — belt-and-suspenders so the win is captured the moment the model flips.
 
 ## Cache usage reporting
@@ -29,7 +29,7 @@ Run a scripted 10-turn conversation against a fixture business and read `cached_
 ```bash
 # 1. Point chat at an implicit-cache model:
 export OPENROUTER_API_KEY=sk-...           # real key
-export OPENROUTER_MODEL_CHAT=google/gemini-2.5-flash
+export OPENROUTER_MODEL_CHAT=google/gemini-3.5-flash-lite
 
 # 2. Send 10 turns to the same session against a seeded fixture business and a
 #    large menu; the static prefix (system prompt + menu) must exceed 1024 tokens.

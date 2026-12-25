@@ -110,7 +110,7 @@ Production self-hosting is a separate compose file under `deploy/` (Caddy, relea
 - **Admin CLI**: the backend binary has `admin`, `demo` and `invite` subcommands (`cmd/app/cli.go` and `cli_*.go`); see `docs/self-hosting/admin.md`.
 
 ### Frontend (`frontend/src/`)
-- **Next.js 15 App Router** with route groups: `(home)` (the instance root), `(shop)` (operator sign-in at `/dashboard`, account, legal pages), `admin/`, `business/`, `b/`, `t/`.
+- **Next.js 16 App Router** with route groups: `(home)` (the instance root), `(shop)` (operator sign-in at `/dashboard`, account, legal pages), `admin/`, `business/`, `b/`, `t/`.
 - **URL map**: `/` serves the published venue (`PRIMARY_VENUE`, else the only published one, else a directory of `/b/<slug>` links, else a redirect to `/dashboard`; see `docs/api/home.md`). `/b/<slug>` is a venue page, `/t/<code>` a table (with `/menu`, `/bill`, `/signin`, `/profile`), `/dashboard` the operator sign-in and venue list, `/business/<id>/dashboard` a venue's dashboard, `/admin` the platform admin. The project's landing page (payverge.io) is the separate static site in `site/`, not part of the app.
 - **API client layer**: Typed API functions in `src/api/` (one file per domain, paired `*.test.ts`).
 - **State**: Zustand stores (`src/store/`) for global state, React Query for server state.
@@ -139,8 +139,8 @@ Backend routes are organized under `/api/v1/`:
 
 GitHub Actions under `.github/workflows/`:
 - `ci.yml` — the PR and main gate: repository contracts (hygiene, workflow, docs links), backend build/vet/tests (sharded), Postgres integration tests, WhatsApp-tag compile, frontend lint/typecheck/Jest/build, offline AI evals, dependency and secret audits; `ci-ok` aggregates every job.
-- `e2e.yml` — Playwright against the compose stack (labelled PRs and nightly).
-- `acceptance.yml` — weekly (and manual) one-click self-host acceptance: builds the images, boots `deploy/` with zero third-party accounts, runs a restaurant end to end and proves restarts keep data (`scripts/acceptance/README.md`).
+- `e2e.yml` — Playwright against the compose stack: all journeys in Chromium, whole visits also in WebKit and Firefox (labelled PRs and nightly).
+- `acceptance.yml` — weekly (and manual) one-click self-host acceptance: builds the images, boots `deploy/` with zero third-party accounts, runs a restaurant end to end and proves restarts keep data; two more jobs upgrade the published 1.2.0 to this checkout and back, and play a busy night on 2 CPUs and 4 GB (`scripts/acceptance/README.md`).
 - `codeql.yml`, `scorecard.yml` — static analysis and OpenSSF Scorecard.
 - `release.yml` — release-please, multi-arch images, SBOM and the `install.sh` release assets. A published image is not a deployment.
 

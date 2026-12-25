@@ -96,11 +96,12 @@ const permFixture: RBACAPI.StaffPermissions = {
 
 function renderModal(
   props: Partial<React.ComponentProps<typeof StaffRoleManagement>> = {},
+  { openMore = true } = {},
 ) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={qc}>
       <StaffRoleManagement
         isOpen
@@ -114,6 +115,10 @@ function renderModal(
       />
     </QueryClientProvider>,
   );
+  // Permissions, positions and pay wait behind "More options".
+  const more = screen.queryByRole("button", { name: "moreOptions" });
+  if (openMore && more) fireEvent.click(more);
+  return view;
 }
 
 // The permissions request resolving and the modal committing the loaded
@@ -166,6 +171,52 @@ describe("StaffRoleManagement custom permissions", () => {
     expect(mockAudit).not.toHaveBeenCalled();
   });
 
+  it("shows role and status first, and the rest on demand", async () => {
+    renderModal({ canAssignPositions: true }, { openMore: false });
+    expect(await screen.findByText("changeRole.title")).toBeInTheDocument();
+    expect(screen.getByText("staffStatus.title")).toBeInTheDocument();
+    expect(screen.queryByText("customPermissions.title")).toBeNull();
+    expect(screen.queryByText(/positions of/)).toBeNull();
+
+    const more = screen.getByRole("button", { name: "moreOptions" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(more);
+    expect(await screen.findByText("customPermissions.title")).toBeInTheDocument();
+    expect(screen.getByText(/positions of 7/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "fewerOptions" }),
+    ).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("needs no extra press when permissions are all the viewer may change", async () => {
+    renderModal(
+      { canChangeRole: false, canDeactivate: false },
+      { openMore: false },
+    );
+    expect(await screen.findByText("customPermissions.title")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "moreOptions" })).toBeNull();
+  });
+
+  it("says that a new role signs the person out, and reports the change", async () => {
+    (RBACAPI.changeStaffRole as jest.Mock).mockResolvedValue({ message: "ok" });
+    const onRoleChanged = jest.fn();
+    const { baseElement } = renderModal(
+      { needsSignInLink: true, onRoleChanged },
+      { openMore: false },
+    );
+    expect(screen.queryByText("changeRole.signOutNoteLink")).toBeNull();
+    const nativeSelect = Array.from(baseElement.querySelectorAll("select")).find(
+      (el) => el.querySelector('option[value="host"]'),
+    ) as HTMLSelectElement;
+    fireEvent.change(nativeSelect, { target: { value: "host" } });
+    expect(
+      await screen.findByText("changeRole.signOutNoteLink"),
+    ).toBeInTheDocument();
+    expect(onRoleChanged).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "changeRole.button" }));
+    await waitFor(() => expect(onRoleChanged).toHaveBeenCalledTimes(1));
+  });
+
   it("offers positions to whoever may assign them, and the rate to the owner", async () => {
     const { unmount } = renderModal({ canAssignPositions: true });
     expect(
@@ -192,7 +243,8 @@ describe("StaffRoleManagement custom permissions", () => {
         data: { code: "STAFF_ROLE_EXCEEDS_ACCESS", error: "raw" },
       },
     });
-    const { baseElement } = renderModal({ canChangeRole: true });
+    const onRoleChanged = jest.fn();
+    const { baseElement } = renderModal({ canChangeRole: true, onRoleChanged });
     await waitForPermissionsLoaded();
     const nativeSelect = Array.from(baseElement.querySelectorAll("select")).find(
       (el) => el.querySelector('option[value="host"]'),
@@ -206,6 +258,7 @@ describe("StaffRoleManagement custom permissions", () => {
         "This role includes permissions you do not have. Ask the owner to do this.",
       ),
     );
+    expect(onRoleChanged).not.toHaveBeenCalled();
   });
 
   it("grants a permission not already in the effective set", async () => {

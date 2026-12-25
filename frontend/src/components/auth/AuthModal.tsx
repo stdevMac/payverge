@@ -1,5 +1,6 @@
 "use client";
 
+import { rememberVerificationEmail } from "@/lib/verificationEmail";
 import { useState, useEffect, useRef } from "react";
 import {
   Modal,
@@ -10,10 +11,11 @@ import {
   Divider,
 } from "@nextui-org/react";
 import { AccessibleInput } from "@/components/ui/AccessibleInput";
-import { KeyRound, Mail, User, Loader2, Wallet } from "lucide-react";
+import { flushSync } from "react-dom";
+import { KeyRound, Mail, User, Loader2, Wallet, X } from "lucide-react";
 import { authAPI } from "@/api/auth";
 import { apiErrorDetail, getApiErrorData, getLocalizedApiError } from "@/utils/apiError";
-import { isPasswordTooLong } from "@/lib/fieldValidation";
+import { isPasswordTooLong, isValidEmail } from "@/lib/fieldValidation";
 import { mapLoginRequestError } from "@/utils/loginRequestError";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
@@ -31,6 +33,9 @@ import { useRegistrationMode } from "./useRegistrationMode";
 import { isRegistrationClosedError } from "@/api/registrationMode";
 import { useInstance } from "@/hooks/useInstance";
 import { isPublicDemo } from "@/lib/instance/instanceInfo";
+import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
+import { LanguageLink } from "./LanguageLink";
+import { useResendCooldown } from "./useResendCooldown";
 import DemoLoginButtons from "@/components/demo/DemoLoginButtons";
 import type { DemoStaff } from "@/api/demo";
 import { setStaffData } from "@/utils/staffAuth";
@@ -44,9 +49,15 @@ interface AuthModalProps {
   onSuccess?: () => void;
   redirectUrl?: string;
   initialEmail?: string;
+  /** Open on the sign-up form with its invite field, for "I have an invite code". */
+  revealInvite?: boolean;
   /** Shown until the first attempt, e.g. why a Google sign-in came back. */
   initialError?: string;
+  /** Show the form as part of the page, for a page that is only for signing in. */
+  inline?: boolean;
 }
+
+type FieldErrors = Partial<Record<"name" | "email" | "password", string>>;
 
 export function readVerificationError(data: any): {
   requiresVerification: boolean;
@@ -78,6 +89,18 @@ function walletErrorKey(err: unknown): string | null {
   return null;
 }
 
+// params.reason of a refused invite code (backend RespondSignUpRefused).
+const INVITE_REASON_KEYS: Record<string, string> = {
+  invite_required: "inviteErrors.required",
+  invite_expired: "inviteErrors.expired",
+  invite_already_claimed: "inviteErrors.alreadyClaimed",
+  invite_full: "inviteErrors.full",
+};
+
+function inviteErrorKey(data: any): string | null {
+  return INVITE_REASON_KEYS[data?.params?.reason] ?? null;
+}
+
 function navigateToVerification(
   router: ReturnType<typeof useRouter>,
   url: string | undefined,
@@ -93,7 +116,10 @@ function navigateToVerification(
   router.push(url);
 }
 
-export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, redirectUrl, initialEmail, initialError }: AuthModalProps) {
+export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, redirectUrl, initialEmail, initialError, revealInvite = false, inline = false }: AuthModalProps) {
+  // The banner sits outside the dialog, so tapping it would close the dialog
+  // and lose what was typed.
+  useSuppressCookieBanner(isOpen && !inline);
   // Open-redirect hygiene (#296): never navigate/persist absolute or
   // protocol-relative redirectUrl values from callers or query params.
   const safeRedirectUrl =
@@ -113,6 +139,8 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
   // nudge with a "Resend verification email" action instead of a dead-end error.
   const [needsVerification, setNeedsVerification] = useState(false);
   const [resending, setResending] = useState(false);
+  const { secondsLeft: resendIn, start: startResendCooldown } =
+    useResendCooldown();
   // Instance REGISTRATION_MODE: open hides the invite field, invite requires
   // it, closed replaces the signup form with a sign-in-only notice. Unknown
   // (null: loading or unreachable) keeps the invite field optional and lets
@@ -130,7 +158,7 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
   // Invite mode: no public sign-up form. An invite link (?invite_code=)
   // or "I have an invite code" opens it; otherwise the sign-up tab says to ask
   // the administrator, and sign-in offers no sign-up tab at all.
-  const [inviteRevealed, setInviteRevealed] = useState(false);
+  const [inviteRevealed, setInviteRevealed] = useState(revealInvite);
   // No Google button when the instance has no Google OAuth client.
   const showGoogle = !isOff("google_oauth");
   // The public demo refuses wallet sign-in; routes without a wallet stack
@@ -159,29 +187,62 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [inviteCode, setInviteCode] = useState("");
+  const [inviteError, setInviteError] = useState("");
+  // The code came by link, so there is nothing to type: say so instead of
+  // showing the field, until the person or a refusal asks for it.
+  const [inviteFromLink, setInviteFromLink] = useState(false);
   const inviteOnly = registrationMode === "invite";
   const signupFormAvailable =
     !inviteOnly || inviteRevealed || inviteCode.trim() !== "";
   const showInviteOnlyNotice =
     activeTab === "signup" && inviteOnly && !signupFormAvailable;
   const showTabSwitcher = !signupClosed && signupFormAvailable;
+  // Errors of the name, email and password fields; the invite has its own.
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const clearFieldError = (field: keyof FieldErrors) =>
+    setFieldErrors((current) => ({ ...current, [field]: undefined }));
+  const nameRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
+  const inviteRef = useRef<HTMLInputElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
 
+  const inviteErrorFromServer = useRef(false);
+  useEffect(() => {
+    // The form's own check already focused the first bad field.
+    if (inviteError && inviteErrorFromServer.current) inviteRef.current?.focus();
+    inviteErrorFromServer.current = false;
+  }, [inviteError]);
+
+  // The message sits above the form, which may be scrolled down to its button.
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [error]);
 
   // Reset form when modal opens/closes or tab changes
   useEffect(() => {
     if (isOpen) {
       setActiveTab(defaultTab);
       setError("");
+      setInviteError("");
+      setFieldErrors({});
       setNeedsVerification(false);
+      if (revealInvite) setInviteRevealed(true);
       const params = new URLSearchParams(window.location.search);
-      const linkedInvite = params.get("invite_code") ?? "";
-      if (linkedInvite) setInviteCode(linkedInvite);
+      const linkedInvite = params.get("invite_code")?.trim() ?? "";
+      if (linkedInvite) {
+        setInviteCode(linkedInvite);
+        setInviteFromLink(true);
+        // Emptying the field to correct the code must not take the form away.
+        setInviteRevealed(true);
+      }
     }
-  }, [isOpen, defaultTab]);
+  }, [isOpen, defaultTab, revealInvite]);
 
   useEffect(() => {
     setError("");
+    setInviteError("");
+    setFieldErrors({});
     setNeedsVerification(false);
   }, [activeTab]);
 
@@ -190,6 +251,19 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
       setEmail(initialEmail);
     }
   }, [initialEmail]);
+
+  /** Shows a refused invite code on its field. False when that is not the cause. */
+  const showInviteRefusal = (err: unknown): boolean => {
+    const key = inviteErrorKey(getApiErrorData(err));
+    if (!key) return false;
+    if (activeTab === "signup" && showInviteField) {
+      inviteErrorFromServer.current = true;
+      setInviteFromLink(false);
+      setInviteError(t(key));
+    }
+    else setError(t(key));
+    return true;
+  };
 
   const hydrateAfterEmailAuth = async (): Promise<boolean> => {
     try {
@@ -204,28 +278,47 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
     }
   };
 
+  /**
+   * Checks the form in the page's language (the browser's own messages follow
+   * the browser), marks every bad field and focuses the first one.
+   */
+  const validateFields = (): boolean => {
+    const signingUp = activeTab === "signup";
+    const errors: FieldErrors = {};
+    if (signingUp && !name.trim()) errors.name = t("fieldErrors.name");
+    if (!email.trim()) errors.email = t("fieldErrors.email");
+    else if (!isValidEmail(email)) errors.email = t("fieldErrors.emailInvalid");
+    if (!password) errors.password = t("fieldErrors.password");
+    else if (signingUp && password.length < 8)
+      errors.password = t("passwordTooShort");
+    else if (signingUp && isPasswordTooLong(password))
+      errors.password = t("passwordTooLong");
+    const inviteMissing = signingUp && inviteRequired && !inviteCode.trim();
+
+    setFieldErrors(errors);
+    setInviteError(inviteMissing ? t("inviteErrors.required") : "");
+    const firstBad = errors.name
+      ? nameRef
+      : inviteMissing
+        ? inviteRef
+        : errors.email
+          ? emailRef
+          : errors.password
+            ? passwordRef
+            : null;
+    firstBad?.current?.focus();
+    return firstBad === null;
+  };
+
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     setNeedsVerification(false);
+    if (!validateFields()) return;
     setIsLoading(true);
 
     try {
       if (activeTab === "signup") {
-        // Validation
-        const passwordProblem =
-          password.length < 8
-            ? "passwordTooShort"
-            : isPasswordTooLong(password)
-              ? "passwordTooLong"
-              : null;
-        if (passwordProblem) {
-          setError(t(passwordProblem));
-          passwordRef.current?.focus();
-          setIsLoading(false);
-          return;
-        }
-
         const response = await authAPI.register({
           email,
           password,
@@ -267,11 +360,11 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
           return;
         }
         if (response.verification_required) {
-          // Legacy fallback: a backend that still withholds the token on an
-          // unverified signup — keep the old verify-email hand-off.
-          toast.success(response.message || t("accountCreatedVerify"));
+          // Email verification is on: the account can sign in once the link in
+          // the mail was opened. /verify-email says to check the inbox.
           setPassword("");
           onClose();
+          rememberVerificationEmail(email);
           navigateToVerification(router, response.verification_url);
           return;
         }
@@ -309,12 +402,11 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
         markRegistrationClosed();
         return;
       }
+      if (showInviteRefusal(err)) return;
       const verification = readVerificationError(responseData);
       if (verification.requiresVerification) {
-        // Verification flow carries a specific backend message; surface it with
-        // an inline "Resend verification email" action instead of collapsing to
-        // a generic failure or bouncing the operator off to another page.
-        setError(verification.message);
+        // An inline "Resend verification email" action, not a generic failure
+        // and not a trip to another page.
         setNeedsVerification(true);
         return;
       }
@@ -414,6 +506,7 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
     if (!signInWithWallet) return;
     setIsLoading(true);
     setError("");
+    setInviteError("");
     try {
       await signInWithWallet(
         activeTab === "signup" ? inviteCode.trim() || undefined : undefined,
@@ -427,6 +520,7 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
         router.refresh();
       }
     } catch (err: unknown) {
+      if (showInviteRefusal(err)) return;
       const walletError = walletErrorKey(err);
       setError(
         walletError
@@ -445,11 +539,12 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
   };
 
   const handleResendVerification = async () => {
-    if (!email || resending) return;
+    if (!email || resending || resendIn > 0) return;
     setResending(true);
     try {
-      const res = await authAPI.resendVerification(email);
-      toast.success(res.message || t("verificationResent"));
+      await authAPI.resendVerification(email);
+      startResendCooldown();
+      toast.success(t("verificationResent"));
     } catch {
       toast.error(t("verificationResendError"));
     } finally {
@@ -464,66 +559,44 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
       ? t("closeSignUpDialog")
       : t("closeStaffDialog");
 
-  return (
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      size="md"
-      placement="center"
-      aria-label={closeLabel}
-      classNames={{
-        backdrop: "bg-black/50 backdrop-blur-sm",
-        base: "border border-gray-200 bg-white",
-        header: "border-b border-gray-200",
-        body: "py-6",
-        closeButton: "hover:bg-gray-100 active:bg-gray-200",
-      }}
-      closeButton={
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label={closeLabel}
-          className="absolute right-3 top-3 z-10 rounded-full p-1 hover:bg-gray-100"
-        >
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
-        </button>
-      }
-    >
-      <ModalContent>
-        {() => (
+  // Part of a page there is nothing to close and no dialog to be labelled.
+  const Header = inline ? "div" : ModalHeader;
+  const Body = inline ? "div" : ModalBody;
+  const content = (
           <>
-            <ModalHeader className="flex flex-col gap-1">
-              <h2 className="text-xl tracking-wide text-gray-900">
+            {inline ? null : (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={closeLabel}
+              className="absolute right-1.5 top-1.5 z-10 flex h-11 w-11 items-center justify-center rounded-full text-gray-600 hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            >
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
+            )}
+            <Header className={`flex flex-col gap-1 ${inline ? "pb-4" : ""}`}>
+              <h2 className="pr-8 text-xl tracking-wide text-gray-900">
                 {activeTab === "signin" ? t("welcomeBack")
                  : showSignupClosedNotice ? t("registrationClosedTitle")
                  : showInviteOnlyNotice ? t("inviteOnlyTitle")
                  : activeTab === "signup" ? t("getStarted")
                  : ""}
               </h2>
-              <p className="text-sm text-gray-700">
-                {activeTab === "signin"
-                  ? t("signInSubtitle")
-                  : showSignupClosedNotice || showInviteOnlyNotice
-                  ? ""
-                  : activeTab === "signup"
-                  ? t("signUpSubtitle")
-                  : ""}
-              </p>
-            </ModalHeader>
-            <ModalBody>
+              <div className="flex flex-wrap items-center justify-between gap-x-3">
+                <p className="text-sm text-gray-700">
+                  {activeTab === "signin"
+                    ? // The page around an inline form already says it.
+                      inline ? "" : t("signInSubtitle")
+                    : showSignupClosedNotice || showInviteOnlyNotice
+                    ? ""
+                    : activeTab === "signup"
+                    ? t("signUpSubtitle")
+                    : ""}
+                </p>
+                <LanguageLink className="-ml-2 sm:ml-0" />
+              </div>
+            </Header>
+            <Body className={inline ? "flex flex-col gap-3" : undefined}>
               {activeTab === "signin" && isPublicDemo(instance) ? (
                 <DemoLoginButtons
                   onOwnerSignedIn={handleDemoOwnerSignedIn}
@@ -539,7 +612,7 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
               <div className="flex gap-2 mb-4">
                 <Button
                   variant={activeTab === "signin" ? "flat" : "light"}
-                  className={`flex-1 ${
+                  className={`min-h-11 flex-1 ${
                     activeTab === "signin"
                       ? "!bg-gray-900 !text-white"
                       : "text-gray-700"
@@ -550,7 +623,7 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
                 </Button>
                 <Button
                   variant={activeTab === "signup" ? "flat" : "light"}
-                  className={`flex-1 ${
+                  className={`min-h-11 flex-1 ${
                     activeTab === "signup"
                       ? "!bg-gray-900 !text-white"
                       : "text-gray-700"
@@ -596,82 +669,50 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
               ) : (
               <>
 
-              {/* OAuth Buttons */}
-              {(showGoogle || showWallet) && (
-              <>
-              <div className="space-y-3 mb-4">
-                {showGoogle && (
-                <Button
-                  className="w-full bg-white border-2 border-gray-200 hover:border-gray-300 hover:bg-gray-50 text-gray-700 font-medium"
-                  size="lg"
-                  onPress={handleGoogleAuth}
-                  isDisabled={isLoading}
-                  aria-describedby={showGoogleExistingOnly ? "auth-google-existing-only" : undefined}
-                >
-                  <GoogleG />
-                  {t("continueWithGoogle")}
-                </Button>
-                )}
-                {showGoogleExistingOnly && (
-                  <p id="auth-google-existing-only" className="text-xs text-gray-500 text-center">
-                    {t("googleExistingAccountsOnly")}
-                  </p>
-                )}
-                {showWallet && (
-                  <Button
-                    className="w-full bg-white border-2 border-warm-200 hover:border-warm-300 hover:bg-warm-50 text-ink-700 font-medium"
-                    size="lg"
-                    onPress={handleWalletAuth}
-                    isDisabled={isLoading}
-                  >
-                    <Wallet className="h-5 w-5" aria-hidden="true" />
-                    {t("continueWithWallet")}
-                  </Button>
-                )}
-              </div>
-
-              <div className="flex items-center gap-4 my-4">
-                <Divider className="flex-1" />
-                <span className="text-gray-400 text-sm">{t("or")}</span>
-                <Divider className="flex-1" />
-              </div>
-              </>
-              )}
-
               {/* Error Message */}
               {(error || (initialError && !isLoading)) && !needsVerification && (
-                <div role="alert" className="bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-xl text-sm mb-4">
+                <div ref={errorRef} role="alert" className="scroll-m-6 bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-xl text-sm mb-4">
                   {error || initialError}
                 </div>
               )}
 
               {/* Email-not-verified nudge — specific message + resend action */}
               {needsVerification && (
-                <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                  <p>{error || t("emailNotVerified")}</p>
+                <div role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                  <p>{t("emailNotVerified")}</p>
                   <Button
                     type="button"
-                    size="sm"
                     variant="flat"
-                    className="mt-2 bg-amber-100 text-amber-900 hover:bg-amber-200"
+                    className="mt-2 min-h-11 bg-amber-100 text-amber-900 hover:bg-amber-200"
                     isLoading={resending}
+                    isDisabled={resendIn > 0}
                     onPress={handleResendVerification}
                   >
-                    {resending ? t("resendingVerification") : t("resendVerification")}
+                    {resending
+                      ? t("resendingVerification")
+                      : resendIn > 0
+                      ? t("resendIn").replace("{{seconds}}", String(resendIn))
+                      : t("resendVerification")}
                   </Button>
                 </div>
               )}
 
               {/* Email/Password Form */}
-              <form onSubmit={handleEmailAuth} className="space-y-4">
+              <form onSubmit={handleEmailAuth} noValidate className="space-y-4">
                 {activeTab === "signup" && (
                   <>
                     <AccessibleInput
                       type="text"
                       label={t("fullName")}
                       placeholder={t("enterName")}
+                      ref={nameRef}
                       value={name}
-                      onChange={(e) => setName(e.target.value)}
+                      onChange={(e) => {
+                        setName(e.target.value);
+                        clearFieldError("name");
+                      }}
+                      isInvalid={Boolean(fieldErrors.name)}
+                      errorMessage={fieldErrors.name}
                       startContent={<User className="w-5 h-5 text-gray-400" />}
                       autoComplete="name"
                       classNames={{
@@ -679,14 +720,39 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
                       }}
                       required
                     />
-                    {showInviteField && (
+                    {showInviteField && inviteFromLink && (
+                      <div className="flex items-center justify-between gap-3 rounded-xl border border-warm-200 bg-warm-50 pl-4 pr-1 text-sm text-ink-800">
+                        <span className="flex items-center gap-2 font-medium">
+                          <Mail className="h-4 w-4" aria-hidden="true" />
+                          {t("inviteAdded")}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={t("inviteChangeAria")}
+                          onClick={() => {
+                            flushSync(() => setInviteFromLink(false));
+                            inviteRef.current?.focus();
+                          }}
+                          className="inline-flex min-h-11 items-center rounded-md px-3 font-medium underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                        >
+                          {t("inviteChange")}
+                        </button>
+                      </div>
+                    )}
+                    {showInviteField && !inviteFromLink && (
                       <AccessibleInput
                         type="text"
                         label={t("inviteCode")}
                         placeholder={t("enterInviteCode")}
                         description={inviteRequired ? t("inviteCodeHint") : undefined}
+                        ref={inviteRef}
                         value={inviteCode}
-                        onChange={(e) => setInviteCode(e.target.value)}
+                        onChange={(e) => {
+                          setInviteCode(e.target.value);
+                          setInviteError("");
+                        }}
+                        isInvalid={Boolean(inviteError)}
+                        errorMessage={inviteError || undefined}
                         startContent={<KeyRound className="w-5 h-5 text-gray-400" />}
                         autoComplete="off"
                         classNames={{
@@ -702,8 +768,14 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
                   type="email"
                   label={t("email")}
                   placeholder={t("enterEmail")}
+                  ref={emailRef}
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    clearFieldError("email");
+                  }}
+                  isInvalid={Boolean(fieldErrors.email)}
+                  errorMessage={fieldErrors.email}
                   startContent={<Mail className="w-5 h-5 text-gray-400" />}
                   autoComplete="email"
                   classNames={{
@@ -720,7 +792,12 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
                       : t("enterPassword")
                   }
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    clearFieldError("password");
+                  }}
+                  isInvalid={Boolean(fieldErrors.password)}
+                  errorMessage={fieldErrors.password}
                   autoComplete={activeTab === "signup" ? "new-password" : "current-password"}
                   showLabel={t("showPassword")}
                   hideLabel={t("hidePassword")}
@@ -731,8 +808,8 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
                   }
                 />
 
-                {/* Password reset is delivered by email: no email, no promise. */}
-                {activeTab === "signin" && !isOff("email") && (
+                {/* With email off, that page says who can reset the password. */}
+                {activeTab === "signin" && (
                   <div className="flex justify-end">
                     <button
                       type="button"
@@ -740,7 +817,7 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
                         onClose();
                         router.push(buildForgotPasswordHref(safeRedirectUrl));
                       }}
-                      className="text-sm text-gray-700 hover:text-gray-700"
+                      className="inline-flex min-h-11 items-center rounded-md text-sm text-gray-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                     >
                       {t("forgotPassword")}
                     </button>
@@ -763,12 +840,52 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
                 </Button>
               </form>
 
+              {(showGoogle || showWallet) && (
+              <>
+              <div className="flex items-center gap-4 my-4">
+                <Divider className="flex-1" />
+                <span className="text-gray-500 text-sm">{t("or")}</span>
+                <Divider className="flex-1" />
+              </div>
+              <div className="flex flex-col items-center gap-2">
+                {showGoogle && (
+                <Button
+                  className="w-full bg-white border-2 border-gray-200 hover:border-gray-300 hover:bg-gray-50 text-gray-700 font-medium"
+                  size="lg"
+                  onPress={handleGoogleAuth}
+                  isDisabled={isLoading}
+                  aria-describedby={showGoogleExistingOnly ? "auth-google-existing-only" : undefined}
+                >
+                  <GoogleG />
+                  {t("continueWithGoogle")}
+                </Button>
+                )}
+                {showGoogleExistingOnly && (
+                  <p id="auth-google-existing-only" className="text-xs text-gray-500 text-center">
+                    {t("googleExistingAccountsOnly")}
+                  </p>
+                )}
+                {showWallet && (
+                  <button
+                    type="button"
+                    className="inline-flex min-h-11 items-center gap-2 rounded-md px-2 text-sm font-medium text-ink-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-50"
+                    onClick={handleWalletAuth}
+                    disabled={isLoading}
+                  >
+                    <Wallet className="h-4 w-4" aria-hidden="true" />
+                    {t("continueWithWallet")}
+                  </button>
+                )}
+              </div>
+              </>
+              )}
+
               {activeTab === "signin" && inviteOnly && !signupFormAvailable && (
                 <p className="mt-3 text-sm text-center text-gray-700">
                   {t("inviteOnlySignInHint")}{" "}
                   <button
                     type="button"
-                    className="font-medium text-brand hover:underline"
+                    className="inline-flex min-h-11 items-center font-medium text-brand hover:underline"
                     onClick={() => {
                       setInviteRevealed(true);
                       setActiveTab("signup");
@@ -796,9 +913,42 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
               )}
                 </>
               )}
-            </ModalBody>
+            </Body>
           </>
-        )}
+  );
+
+  if (inline) {
+    return (
+      <section
+        aria-label={activeTab === "signup" ? t("signUp") : t("signIn")}
+        className="w-full rounded-2xl border border-warm-200 bg-white p-5 text-left shadow-sm sm:p-6"
+      >
+        {content}
+      </section>
+    );
+  }
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="md"
+      placement="center"
+      // The body scrolls, so title, close button and language link stay in
+      // reach on a short screen.
+      scrollBehavior="inside"
+      aria-label={closeLabel}
+      classNames={{
+        backdrop: "bg-black/50 backdrop-blur-sm",
+        base: "my-2 max-h-[calc(100%-1rem)] border border-gray-200 bg-white sm:my-2",
+        header: "border-b border-gray-200",
+        body: "py-6",
+      }}
+      // NextUI replaces the class and label of a `closeButton` element.
+      hideCloseButton
+    >
+      <ModalContent>
+        {() => content}
       </ModalContent>
     </Modal>
   );

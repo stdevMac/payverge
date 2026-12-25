@@ -1,3 +1,4 @@
+import type { Dollars } from "@/types/money";
 import {
   getAllActiveOrders,
   keepOrdersOfFailedStatuses,
@@ -75,9 +76,26 @@ export async function fetchActiveOrdersFeed(
 }
 
 /**
+ * A bill of a live event names its table only by database id. This adds the
+ * name the dashboard already knows, so nobody has to approve a bare number.
+ */
+export function withTableName<
+  T extends {
+    table_id?: number;
+    table_name?: string;
+    table?: { name?: string | null } | null;
+  },
+>(bill: T, names: ReadonlyMap<number, string>): T {
+  const name = bill.table_id ? names.get(bill.table_id) : undefined;
+  return name && !bill.table?.name && !bill.table_name
+    ? { ...bill, table_name: name }
+    : bill;
+}
+
+/**
  * The board after an `order.updated` event. An older backend sends the bill
- * without its table, which would show the table's database id: keep the known
- * table while the bill is still there.
+ * without its table, which would show the table's database id, or without the
+ * counter's name: keep the known place while the bill is still there.
  */
 export function applyOrderUpdate(
   orders: Record<number, Order[]>,
@@ -89,10 +107,18 @@ export function applyOrderUpdate(
 
   const { bill } = order;
   const table = known.bill?.table;
-  const next =
-    bill && !bill.table && table && bill.table_id === known.bill?.table_id
-      ? { ...order, bill: { ...bill, table } }
-      : order;
+  const counterName = known.bill?.counter_name;
+  let next = order;
+  if (bill && !bill.table && table && bill.table_id === known.bill?.table_id) {
+    next = { ...order, bill: { ...bill, table } };
+  } else if (
+    bill &&
+    counterName &&
+    !bill.counter_name &&
+    bill.counter_id === known.bill?.counter_id
+  ) {
+    next = { ...order, bill: { ...bill, counter_name: counterName } };
+  }
   return {
     ...orders,
     [order.bill_id]: existing.map((o) => (o.id === order.id ? next : o)),
@@ -100,19 +126,57 @@ export function applyOrderUpdate(
 }
 
 /**
+ * Takes back a status change that was shown before the server refused it or
+ * could not be reached. A newer copy of the order that arrived meanwhile stays.
+ */
+export function restoreOrder(
+  orders: Record<number, Order[]>,
+  previous: Order,
+  shownAt: string,
+): Record<number, Order[]> {
+  const list = orders[previous.bill_id];
+  if (!list?.some((o) => o.id === previous.id && o.updated_at === shownAt))
+    return orders;
+  return {
+    ...orders,
+    [previous.bill_id]: list.map((o) => (o.id === previous.id ? previous : o)),
+  };
+}
+
+/** The board after a bill's paid amount changed: its orders carry the bill. */
+export function applyBillPaid(
+  orders: Record<number, Order[]>,
+  billId: number,
+  paid: Dollars,
+): Record<number, Order[]> {
+  const list = orders[billId];
+  if (!list?.some((o) => o.bill && o.bill.paid_amount !== paid)) return orders;
+  return {
+    ...orders,
+    [billId]: list.map((o) =>
+      o.bill ? { ...o, bill: { ...o.bill, paid_amount: paid } } : o,
+    ),
+  };
+}
+
+/**
  * The board after a bill was paid or closed. Food that is still being made
- * stays, as in the backend feed: guests often pay before it is served.
+ * stays, as in the backend feed: guests often pay before it is served. On a paid
+ * bill, so does an order that still waits for approval: nobody has cooked it.
  */
 export function dropSettledBillOrders(
   orders: Record<number, Order[]>,
   billId: number,
+  paid = false,
 ): Record<number, Order[]> {
   if (!orders[billId]) return orders;
   const { [billId]: settled, ...rest } = orders;
-  const cooking = settled.filter((order) =>
-    ["approved", "in_kitchen", "ready"].includes(order.status),
+  const unfinished = settled.filter(
+    (order) =>
+      ["approved", "in_kitchen", "ready"].includes(order.status) ||
+      (paid && order.status === "pending"),
   );
-  return cooking.length ? { ...rest, [billId]: cooking } : rest;
+  return unfinished.length ? { ...rest, [billId]: unfinished } : rest;
 }
 
 /** Orders by bill id; orders of failed statuses stay as last known. */

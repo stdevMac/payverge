@@ -169,6 +169,9 @@ type UpdateOrderStatusRequest struct {
 // OrderResponse represents the response for orders
 type OrderResponse struct {
 	Order database.Order `json:"order"`
+	// RefundDue is what has to go back to the guests, in dollars, after an order
+	// on a bill with payments was cancelled.
+	RefundDue float64 `json:"refund_due,omitempty"`
 }
 
 // OrdersResponse represents the response for multiple orders
@@ -208,6 +211,9 @@ func staffSafeOrderStatus(err error) (status int, code string, message string) {
 	if err == nil {
 		return http.StatusInternalServerError, "", "Failed to update order status"
 	}
+	if errors.Is(err, database.ErrReductionNeedsManager) {
+		return server.MapDeliveryActionError(err)
+	}
 	if errors.Is(err, database.ErrInvalidStatusTransition) {
 		return http.StatusConflict, server.ErrCodeConflict, "Failed to update order status. This status change is not allowed."
 	}
@@ -219,7 +225,7 @@ func staffSafeOrderStatus(err error) (status int, code string, message string) {
 	case strings.Contains(lower, "inventory hard block"):
 		return http.StatusConflict, server.ErrCodeInventoryInsufficientStock, "Insufficient stock to approve this order"
 	case strings.Contains(lower, "bill is not open"):
-		return http.StatusConflict, server.ErrCodeConflict, "Failed to update order status. The bill is no longer open."
+		return http.StatusConflict, server.ErrCodeOrderBillNotOpen, "The bill is already paid or closed. Cancel this order and enter it on a new bill."
 	case strings.Contains(lower, "bill") && strings.Contains(lower, "relation"):
 		return http.StatusInternalServerError, "", "Failed to update order status. Could not sync bill items. Please refresh and try again."
 	case strings.Contains(lower, "bill") && strings.Contains(lower, "update"):
@@ -423,9 +429,16 @@ func (oh *OrderHandler) CreateOrder(c *gin.Context) {
 	// between the order commit and a separate enqueue can no longer lose it.
 	notifyTelegram := services.ShouldEnqueueTelegramNotification(order.BusinessID, services.PluginEventOrderCreated)
 	placeName := ""
-	if notifyTelegram {
+	if notifyTelegram || bill.TableID != 0 || bill.CounterID != nil {
 		// Outside the transaction: a failed lookup must not lose the order.
 		placeName = orderNotificationPlaceName(db, bill)
+	}
+	if bill.TableID != 0 {
+		// The kitchen has no access to the table list, so the live event has to
+		// name the table.
+		bill.Table = database.Table{ID: bill.TableID, Name: placeName}
+	} else {
+		bill.CounterName = placeName
 	}
 
 	// Create order with items (+ atomic outbox row when Telegram is wired).
@@ -677,6 +690,11 @@ func GetOrders(c *gin.Context) {
 		return
 	}
 
+	if err := database.NameOrderCancelActors(uint(businessID), result.Data); err != nil {
+		// The list still says who by email.
+		log.Printf("name who cancelled orders of business %d: %v", businessID, err)
+	}
+
 	c.JSON(http.StatusOK, PaginatedOrdersResponse{
 		Orders:     result.Data,
 		Total:      result.Total,
@@ -760,6 +778,9 @@ func UpdateOrderStatus(c *gin.Context) {
 		return
 	}
 
+	// What follows a saved change (alerts, the kitchen ticket) happens also when
+	// the tablet hangs up: both services detach themselves from this context.
+	ctx := c.Request.Context()
 	actor := getOrderActor(c)
 	if req.Status == database.OrderStatusApproved && actor == "" {
 		server.RespondWithError(c, http.StatusUnauthorized, server.ErrCodeTokenInvalid, "Missing authenticated approver")
@@ -795,14 +816,14 @@ func UpdateOrderStatus(c *gin.Context) {
 				}
 				deliveryAlertSvc := operational_alerts.NewService(database.GetDB())
 				deliveryAlertActor := operational_alerts.Actor{Name: actor}
-				if err := deliveryAlertSvc.ResolveAlertForResource(c.Request.Context(), updatedOrder.BusinessID, database.OperationalAlertResourceTypeOrder, updatedOrder.ID, deliveryAlertActor, string(updatedOrder.Status)); err != nil {
+				if err := deliveryAlertSvc.ResolveAlertForResource(ctx, updatedOrder.BusinessID, database.OperationalAlertResourceTypeOrder, updatedOrder.ID, deliveryAlertActor, string(updatedOrder.Status)); err != nil {
 					log.Printf("failed to resolve order operational alert on delivery approve: business_id=%d order_id=%d error=%v", updatedOrder.BusinessID, updatedOrder.ID, err)
 				}
 				if !result.AwaitingPayment {
-					if err := deliveryAlertSvc.CreateKitchenReadyAlert(c.Request.Context(), *updatedOrder); err != nil {
+					if err := deliveryAlertSvc.CreateKitchenReadyAlert(ctx, *updatedOrder); err != nil {
 						log.Printf("failed to create kitchen alert for delivery order %d: %v", updatedOrder.ID, err)
 					}
-					enqueueKitchenTicketForApprovedOrder(c.Request.Context(), updatedOrder)
+					enqueueKitchenTicketForApprovedOrder(ctx, updatedOrder)
 				}
 				if herr := database.HydrateOrderSnapshotForWire(updatedOrder); herr != nil {
 					log.Printf("order.updated snapshot hydrate failed: order_id=%d error=%v", updatedOrder.ID, herr)
@@ -817,7 +838,7 @@ func UpdateOrderStatus(c *gin.Context) {
 				return
 			}
 			// Cancel path.
-			if rerr := sharedDeliveryService.RejectDeliveryByOrder(uint(businessID), uint(orderID), actor, req.Reason); rerr != nil {
+			if rerr := sharedDeliveryService.RejectDeliveryByOrder(uint(businessID), uint(orderID), actor, req.Reason, server.BillReductionLimitFor(c)); rerr != nil {
 				status, code, msg := server.MapDeliveryActionError(rerr)
 				if status == http.StatusInternalServerError {
 					log.Printf("RejectDeliveryByOrder failed: business_id=%d order_id=%d error=%v", businessID, orderID, rerr)
@@ -830,7 +851,10 @@ func UpdateOrderStatus(c *gin.Context) {
 				server.RespondWithError(c, http.StatusInternalServerError, "", "Failed to retrieve updated order")
 				return
 			}
-			c.JSON(http.StatusOK, OrderResponse{Order: *updatedOrder})
+			server.PublishBillAfterCancel(updatedOrder.BillID)
+			c.JSON(http.StatusOK, OrderResponse{
+				Order: *updatedOrder, RefundDue: server.RefundDueAfterCancel(updatedOrder.BillID),
+			})
 			return
 		} else if derr != nil && !errors.Is(derr, services.ErrDeliveryOrderNotFound) {
 			server.RespondWithError(c, http.StatusInternalServerError, "", "Failed to check delivery linkage")
@@ -838,8 +862,10 @@ func UpdateOrderStatus(c *gin.Context) {
 		}
 	}
 
+	statusBefore := orderStatusBefore(uint(orderID), req.Status)
+
 	// Update order status
-	if err := database.UpdateOrderStatus(uint(orderID), req.Status, actor, req.Reason); err != nil {
+	if err := database.UpdateOrderStatus(uint(orderID), req.Status, actor, req.Reason, server.BillReductionLimitFor(c)); err != nil {
 		log.Printf("UpdateOrderStatus failed: business_id=%d order_id=%d requested_status=%s error=%v", businessID, orderID, req.Status, err)
 		status, code, msg := staffSafeOrderStatus(err)
 		server.RespondWithError(c, status, code, msg)
@@ -852,6 +878,11 @@ func UpdateOrderStatus(c *gin.Context) {
 		server.RespondWithError(c, http.StatusInternalServerError, "", "Failed to retrieve updated order")
 		return
 	}
+	named := []database.Order{*updatedOrder}
+	if err := database.NameOrderCancelActors(updatedOrder.BusinessID, named); err != nil {
+		log.Printf("name who cancelled order %d: %v", updatedOrder.ID, err)
+	}
+	updatedOrder.CancelledByName = named[0].CancelledByName
 
 	// Push SSE event for order status update
 	if herr := database.HydrateOrderSnapshotForWire(updatedOrder); herr != nil {
@@ -862,13 +893,19 @@ func UpdateOrderStatus(c *gin.Context) {
 		server.RecordVisitIfBillPaid(updatedOrder.BillID)
 	}
 	events.GetHub().PublishJSON(updatedOrder.BusinessID, "order.updated", updatedOrder)
+	if updatedOrder.Status == database.OrderStatusOrderCancelled {
+		server.PublishBillAfterCancel(updatedOrder.BillID)
+	} else {
+		// The table's guests follow their order: accepted, in the kitchen, ready.
+		_ = events.NotifyTableBillChangedByBillID(database.GetDB(), updatedOrder.BillID)
+	}
 	alertSvc := operational_alerts.NewService(database.GetDB())
 	alertActor := operational_alerts.Actor{Name: actor}
 	if updatedOrder.Status == database.OrderStatusApproved {
-		if err := alertSvc.ResolveAlertForResource(c.Request.Context(), updatedOrder.BusinessID, database.OperationalAlertResourceTypeOrder, updatedOrder.ID, alertActor, string(updatedOrder.Status)); err != nil {
+		if err := alertSvc.ResolveAlertForResource(ctx, updatedOrder.BusinessID, database.OperationalAlertResourceTypeOrder, updatedOrder.ID, alertActor, string(updatedOrder.Status)); err != nil {
 			log.Printf("failed to resolve order operational alert: business_id=%d order_id=%d error=%v", updatedOrder.BusinessID, updatedOrder.ID, err)
 		}
-		if err := alertSvc.CreateKitchenReadyAlert(c.Request.Context(), *updatedOrder); err != nil {
+		if err := alertSvc.CreateKitchenReadyAlert(ctx, *updatedOrder); err != nil {
 			log.Printf("failed to create kitchen operational alert: business_id=%d order_id=%d error=%v", updatedOrder.BusinessID, updatedOrder.ID, err)
 		}
 	}
@@ -876,14 +913,15 @@ func UpdateOrderStatus(c *gin.Context) {
 		updatedOrder.Status == database.OrderStatusOrderReady ||
 		updatedOrder.Status == database.OrderStatusOrderDelivered ||
 		updatedOrder.Status == database.OrderStatusOrderCancelled {
-		if err := alertSvc.ResolveAlertForResource(c.Request.Context(), updatedOrder.BusinessID, database.OperationalAlertResourceTypeOrder, updatedOrder.ID, alertActor, string(updatedOrder.Status)); err != nil {
+		if err := alertSvc.ResolveAlertForResource(ctx, updatedOrder.BusinessID, database.OperationalAlertResourceTypeOrder, updatedOrder.ID, alertActor, string(updatedOrder.Status)); err != nil {
 			log.Printf("failed to resolve order operational alert: business_id=%d order_id=%d status=%s error=%v", updatedOrder.BusinessID, updatedOrder.ID, updatedOrder.Status, err)
 		}
 	}
 	if updatedOrder.Status == database.OrderStatusApproved {
 		enqueueTelegramInventoryLowStockAlerts(updatedOrder.BusinessID)
-		enqueueKitchenTicketForApprovedOrder(c.Request.Context(), updatedOrder)
+		enqueueKitchenTicketForApprovedOrder(ctx, updatedOrder)
 	}
+	noticeReadyFood(ctx, updatedOrder, statusBefore, actor)
 
 	// Kitchen progress propagates to the delivery leg: order ready means the
 	// delivery enters Dispatch's Ready column for driver assignment.
@@ -905,7 +943,11 @@ func UpdateOrderStatus(c *gin.Context) {
 		}
 	}
 
-	c.JSON(http.StatusOK, OrderResponse{Order: *updatedOrder})
+	response := OrderResponse{Order: *updatedOrder}
+	if updatedOrder.Status == database.OrderStatusOrderCancelled {
+		response.RefundDue = server.RefundDueAfterCancel(updatedOrder.BillID)
+	}
+	c.JSON(http.StatusOK, response)
 }
 
 func enqueueTelegramInventoryLowStockAlerts(businessID uint) {

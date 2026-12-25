@@ -216,12 +216,44 @@ html[data-cookie-banner="1"] body {
   padding-bottom: var(--cookie-banner-height, 7rem);
 }
 
+/* A small phone on a first visit: the banner and the guest navigation leave so
+   little room that a dish would not fit with its Add button. */
+@media (max-width: 639px) and (max-height: 700px) {
+  html[data-cookie-banner="1"] [data-menu-category-heading] {
+    margin-bottom: 0.75rem;
+  }
+  html[data-cookie-banner="1"] [data-menu-category-heading] > p {
+    display: none;
+  }
+}
+
+/* What gets the keyboard focus on a guest page must not end up behind the bars
+   fixed to the bottom: cookie banner, navigation and order bar. */
+html:has([data-testid="persistent-guest-nav"]) {
+  scroll-padding-bottom: calc(
+    var(--guest-nav-height, 88px) + var(--cookie-banner-height, 0px) +
+      var(--guest-order-bar-height, 0px) + env(safe-area-inset-bottom, 0px) +
+      0.5rem
+  );
+}
+
 /* iPhone browsers zoom the page when a focused field has text under 16px, and
    stay zoomed. The @supports test matches iOS only. */
 @supports (-webkit-touch-callout: none) {
   @media (max-width: 767px), (max-height: 500px) {
-    :is(input, textarea, select):is(.text-xs, .text-sm, .text-tiny, .text-small) {
+    :is(input, textarea, select):is(
+        .text-xs,
+        .text-sm,
+        .text-body-sm,
+        .text-tiny,
+        .text-small
+      ) {
       font-size: 1rem;
     }
   }
+}
+
+/* A click that opens a Select must not also choose from it: SelectOpeningPressGuard. */
+html[data-select-opening] [role="listbox"] {
+  pointer-events: none;
 }

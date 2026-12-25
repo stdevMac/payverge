@@ -307,6 +307,36 @@ var clarifyItemMessages = map[string]string{
 // ClarifyItemMessage returns the localized menu-clarification prompt.
 func ClarifyItemMessage(code string) string { return allergenCopy(clarifyItemMessages, code) }
 
+// dietNotLabelledMessages answers a vegetarian or vegan question when no dish on
+// offer carries that label. Labels are optional, so it neither says there is
+// nothing to eat nor suggests that any dish is suitable.
+var dietNotLabelledMessages = map[string]string{
+	"en":    "I don't see an available dish labelled for that diet. The menu may simply not be labelled yet, so please ask our staff.",
+	"es":    "No veo ningún plato disponible marcado para esa dieta. Puede que el menú aún no tenga esas etiquetas, así que pregunta a nuestro personal.",
+	"es-AR": "No veo ningún plato disponible marcado para esa dieta. Puede que el menú todavía no tenga esas etiquetas, así que preguntale a nuestro personal.",
+	"fr":    "Je ne vois aucun plat disponible indiqué pour ce régime. Le menu n'est peut-être pas encore étiqueté, alors demandez à notre personnel.",
+	"de":    "Ich sehe kein verfügbares Gericht, das für diese Ernährung gekennzeichnet ist. Vielleicht ist die Speisekarte noch nicht gekennzeichnet, bitte fragen Sie unser Personal.",
+	"it":    "Non vedo piatti disponibili indicati per questa dieta. Forse il menu non è ancora etichettato, quindi chiedi al nostro personale.",
+	"pt":    "Não vejo nenhum prato disponível marcado para essa dieta. Talvez o cardápio ainda não tenha essas marcações, então pergunte à nossa equipe.",
+	"nl":    "Ik zie geen beschikbaar gerecht dat voor dat dieet is gemarkeerd. Misschien is het menu nog niet gelabeld, dus vraag het aan ons personeel.",
+	"da":    "Jeg kan ikke se en tilgængelig ret, der er mærket til den kost. Menuen er måske ikke mærket endnu, så spørg vores personale.",
+	"no":    "Jeg ser ingen tilgjengelig rett som er merket for det kostholdet. Menyen er kanskje ikke merket ennå, så spør personalet vårt.",
+	"sv":    "Jag ser ingen tillgänglig rätt som är märkt för den kosten. Menyn kanske inte är märkt än, så fråga vår personal.",
+	"pl":    "Nie widzę dostępnego dania oznaczonego dla tej diety. Być może menu nie ma jeszcze oznaczeń, więc zapytaj nasz personel.",
+	"ru":    "Я не вижу доступных блюд с отметкой для такого питания. Возможно, в меню ещё нет таких отметок, поэтому спросите наш персонал.",
+	"tr":    "Bu beslenme biçimi için etiketlenmiş mevcut bir yemek göremiyorum. Menü henüz etiketlenmemiş olabilir, lütfen personelimize sorun.",
+	"ar":    "لا أرى طبقًا متاحًا مصنّفًا لهذا النظام الغذائي. قد لا تكون القائمة مصنّفة بعد، لذا يرجى سؤال موظفينا.",
+	"hi":    "मुझे इस आहार के लिए चिह्नित कोई उपलब्ध डिश नहीं दिख रही। हो सकता है कि मेनू पर अभी ये लेबल न हों, इसलिए कृपया हमारे स्टाफ से पूछें।",
+	"ja":    "その食事制限に対応と表示された、ご提供中の料理は見当たりません。メニューにまだ表示がないだけかもしれませんので、スタッフにお尋ねください。",
+	"ko":    "해당 식단으로 표시된 주문 가능한 메뉴가 보이지 않습니다. 아직 메뉴에 표시가 없을 수 있으니 직원에게 문의해 주세요.",
+	"th":    "ฉันไม่เห็นเมนูที่มีอยู่ซึ่งระบุว่าเหมาะกับอาหารแบบนั้น เมนูอาจยังไม่ได้ติดป้ายกำกับ โปรดสอบถามพนักงานของเรา",
+	"vi":    "Tôi không thấy món nào đang phục vụ được ghi nhãn cho chế độ ăn đó. Có thể thực đơn chưa được ghi nhãn, vui lòng hỏi nhân viên của chúng tôi.",
+	"zh":    "我没有看到标注适合该饮食的可点菜品。菜单可能还没有标注，请询问我们的工作人员。",
+}
+
+// DietNotLabelledMessage returns the localized "not labelled, ask the staff" answer.
+func DietNotLabelledMessage(code string) string { return allergenCopy(dietNotLabelledMessages, code) }
+
 // orderingPausedMessages: guest-facing reply when the model tries to add to cart
 // while the venue is closed or guest ordering is off (Closed Mode).
 var orderingPausedMessages = map[string]string{

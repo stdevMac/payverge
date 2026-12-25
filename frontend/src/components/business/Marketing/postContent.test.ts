@@ -19,12 +19,12 @@ import {
   downloadBlob,
   downloadPostPack,
   downloadPostVideo,
-  DOWNLOAD_OBJECT_URL_TTL_MS,
 } from "./postContent";
 import { renderPostToBlob } from "./templates/renderPost";
 import { EDITORIAL } from "./templates/templates";
 import type { CampaignSuggestion } from "@/api/marketing";
 import type { Business } from "@/api/business";
+import { DOWNLOAD_OBJECT_URL_TTL_MS } from "@/lib/saveBlob";
 
 jest.mock("./templates/renderPost", () => ({
   ...jest.requireActual("./templates/renderPost"),

@@ -36,6 +36,27 @@ describe("useUrlState", () => {
     expect(mockReplace).not.toHaveBeenCalled();
   });
 
+  it("writes a value chosen before the section's own address arrived", () => {
+    mockSearch = new URLSearchParams("tab=settings");
+    const { result, rerender } = renderHook(() =>
+      useUrlState({
+        key: "period",
+        valid: ["today", "week"] as const,
+        fallback: "today",
+        activeWhen: { key: "tab", values: ["analytics"] },
+      }),
+    );
+    act(() => result.current[1]("week"));
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
+
+    mockSearch = new URLSearchParams("tab=analytics");
+    rerender();
+    const writes = [...mockReplace.mock.calls, ...mockPush.mock.calls];
+    expect(writes).toHaveLength(1);
+    expect(writes[0][0]).toMatch(/tab=analytics&period=week/);
+  });
+
   it("falls back when the param is missing", () => {
     mockSearch = new URLSearchParams("tab=settings");
     const { result } = renderHook(() =>

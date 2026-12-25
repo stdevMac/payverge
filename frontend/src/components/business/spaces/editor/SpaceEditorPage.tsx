@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import { Button, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, useDisclosure } from "@nextui-org/react";
 import toast from "react-hot-toast";
 import {
@@ -104,6 +105,7 @@ export default function SpaceEditorPage({
   const [conflictOpen, setConflictOpen] = useState(false);
 
   const roomModal = useDisclosure();
+  useBackToClose(roomModal.isOpen, roomModal.onClose);
   const [roomW, setRoomW] = useState("12");
   const [roomH, setRoomH] = useState("8");
   const discardModal = useDisclosure();

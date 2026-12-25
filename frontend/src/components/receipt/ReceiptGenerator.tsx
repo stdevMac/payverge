@@ -16,13 +16,21 @@ import {
   formatBusinessDateTime,
 } from "@/utils/businessTime";
 import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
+import { useInstance } from "@/hooks/useInstance";
 import { emailBillReceipt, getBillByNumber } from "@/api/bills";
 import { getApiErrorCode } from "@/utils/apiError";
+import { saveBlob } from "@/lib/saveBlob";
 
 interface ReceiptItem {
   name: string;
   quantity: number;
   subtotal: number;
+  /** Chosen extras with their price per dish, in dollars. */
+  options?: { name: string; price_change: number }[] | null;
+  /** An offer: money off, not a dish with a quantity. */
+  isDiscount?: boolean;
+  /** Part of a bundle, paid with the bundle's own line. */
+  isIncluded?: boolean;
 }
 
 interface ReceiptData {
@@ -58,6 +66,10 @@ interface ReceiptData {
     // total. Optional/absent or 0 when no points were redeemed.
     loyalty_discount?: number;
     total_amount: number;
+    /** Returned to the guest after paying, in dollars. */
+    refunded_amount?: number;
+    /** The tip on the bill, for a payment this phone did not make. */
+    tip_amount?: number;
   };
   table: {
     name: string;
@@ -107,7 +119,9 @@ export default function ReceiptGenerator({
   // A settled bill without an email on it refuses every address, so the form
   // is offered only when it can work. If the check itself fails, offer it and
   // let the server answer.
-  const billToken = emailReceipt?.billToken;
+  // Without an email provider nothing is sent, whatever the bill holds.
+  const emailOff = useInstance().isOff("email");
+  const billToken = emailOff ? undefined : emailReceipt?.billToken;
   useEffect(() => {
     if (!billToken) return;
     const controller = new AbortController();
@@ -163,7 +177,8 @@ export default function ReceiptGenerator({
       backgroundColor: "#ffffff",
     });
 
-    const imgData = canvas.toDataURL("image/png");
+    // A PNG of the same receipt is close to 3 MB, too much for a phone to send.
+    const imgData = canvas.toDataURL("image/jpeg", 0.85);
     const pdf = new jsPDF("p", "mm", "a4");
 
     // Calculate dimensions to fit on single page with margins
@@ -188,7 +203,7 @@ export default function ReceiptGenerator({
     const xPosition = (pageWidth - imgWidth) / 2;
     const yPosition = (pageHeight - imgHeight) / 2;
 
-    pdf.addImage(imgData, "PNG", xPosition, yPosition, imgWidth, imgHeight);
+    pdf.addImage(imgData, "JPEG", xPosition, yPosition, imgWidth, imgHeight);
 
     return pdf.output("blob");
   };
@@ -199,21 +214,18 @@ export default function ReceiptGenerator({
       if (onDownloadReceipt) {
         onDownloadReceipt(pdfBlob);
       } else {
-        // Fallback: create download link
-        const url = URL.createObjectURL(pdfBlob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `receipt-${data.bill.bill_number}.pdf`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+        saveBlob(pdfBlob, `receipt-${data.bill.bill_number}.pdf`);
       }
     } catch (error) {
       console.error("Error generating PDF:", error);
       toast.error(t("receipt.generateError") || "Error generating receipt. Please try again.");
     }
   };
+
+  const tip = data.paymentDetails?.tipAmount ?? data.bill.tip_amount ?? 0;
+  const totalPaid =
+    data.paymentDetails?.totalPaid ?? data.bill.total_amount + tip;
+  const refunded = data.bill.refunded_amount ?? 0;
 
   const formatDate = (dateString: string) => {
     // Guest language for month/hour names; venue timezone for wall-clock so a
@@ -327,12 +339,24 @@ export default function ReceiptGenerator({
             >
               <div className="flex-1">
                 <div className="font-medium text-sm">{item.name}</div>
-                <div className="text-xs text-gray-600">
-                  {t("receipt.qty")}: {item.quantity}
-                </div>
+                {!item.isDiscount && (
+                  <div className="text-xs text-gray-600">
+                    {t("receipt.qty")}: {item.quantity}
+                  </div>
+                )}
+                {item.options?.map((option, optionIndex) => (
+                  <div key={optionIndex} className="text-xs text-gray-600">
+                    {option.name}
+                    {option.price_change
+                      ? ` ${option.price_change > 0 ? "+" : "-"}${fmtCurrency(Math.abs(option.price_change), currency)}`
+                      : ""}
+                  </div>
+                ))}
               </div>
               <div className="font-medium text-sm">
-                {fmtCurrency(item.subtotal, currency)}
+                {item.isIncluded
+                  ? t("bill.includedInBundle")
+                  : fmtCurrency(item.subtotal, currency)}
               </div>
             </div>
           ))}
@@ -378,22 +402,34 @@ export default function ReceiptGenerator({
               </span>
             </div>
           )}
-          {data.paymentDetails?.tipAmount &&
-            data.paymentDetails.tipAmount > 0 && (
+          {tip > 0 && (
               <div className="flex justify-between text-green-700 text-sm">
                 <span>{t("receipt.tip")}:</span>
-                <span>{fmtCurrency(data.paymentDetails.tipAmount, currency)}</span>
+                <span>{fmtCurrency(tip, currency)}</span>
               </div>
             )}
-          <div className="flex justify-between font-bold border-t border-gray-300 pt-2">
+          {/* The space keeps the line clear of the row above: html2canvas draws
+              text a little lower than the browser does. */}
+          <div className="!mt-3 flex justify-between border-t border-gray-300 pt-3 font-bold">
             <span>{t("receipt.totalPaid")}:</span>
             <span>
-              {fmtCurrency(
-                data.paymentDetails?.totalPaid ?? data.bill.total_amount,
-                currency,
-              )}
+              {fmtCurrency(totalPaid, currency)}
             </span>
           </div>
+          {refunded > 0 && (
+            <>
+              <div className="flex justify-between text-sm">
+                <span>{t("bill.billStatus.refunded")}:</span>
+                <span>{fmtCurrency(-refunded, currency)}</span>
+              </div>
+              {refunded < totalPaid && (
+                <div className="flex justify-between text-sm">
+                  <span>{t("receipt.afterRefund")}:</span>
+                  <span>{fmtCurrency(totalPaid - refunded, currency)}</span>
+                </div>
+              )}
+            </>
+          )}
         </div>
 
         {/* Payment Method */}
@@ -478,7 +514,7 @@ export default function ReceiptGenerator({
           {t("receipt.downloadReceipt")}
         </Button>
       </div>
-      {emailReceipt && emailOffered && !emailSent && (
+      {billToken && emailOffered && !emailSent && (
         <div className="mt-4 flex flex-col items-center gap-2 sm:flex-row sm:justify-center">
           <input
             type="email"

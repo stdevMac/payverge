@@ -201,9 +201,15 @@ test.describe("Owner onboarding journey", () => {
         },
       ]);
       await page.goto(`/dashboard`);
-      // A logged-in owner lands on /dashboard (never redirected to Stripe).
-      await expect(page).not.toHaveURL(/stripe\.com/);
-      await expect(page).toHaveURL(/\/dashboard/, { timeout: 30_000 });
+      // An owner with one venue goes straight to its dashboard. The address
+      // /dashboard alone proves nothing: it also shows the sign-in form.
+      await expect(page).toHaveURL(
+        new RegExp(`/business/${businessSlug}/dashboard`),
+        { timeout: 30_000 },
+      );
+      await expect(page.getByTestId("dashboard-shell")).toBeVisible({
+        timeout: 30_000,
+      });
 
       // 6. HARD STOP: no Stripe was ever contacted.
       expect(page.url()).not.toContain("stripe.com");

@@ -148,3 +148,12 @@ describe("ChecklistRunner — run detail ticker", () => {
     expect(screen.getByText("No tasks on this checklist")).toBeInTheDocument();
   });
 });
+
+it("marks its own way back, so that the page hides the second one", () => {
+  render(
+    <ChecklistRunner runs={runs} {...baseProps} selectedRunId={1} detail={detail} />,
+  );
+  expect(screen.getByRole("button", { name: "Back" })).toHaveAttribute(
+    "data-inner-back",
+  );
+});
