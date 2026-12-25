@@ -60,6 +60,19 @@ describe("alertTabSpec", () => {
     ).toBe("bills");
   });
 
+  it("opens the bill of a payment that is only at the provider", () => {
+    expect(
+      alertTabSpec(
+        alert({
+          alert_type: "payment_refund_review",
+          resource_type: "provider_payment",
+          resource_id: 4503599627370497,
+          metadata: { bill_id: 57 },
+        }),
+      ),
+    ).toBe("bills?billId=57");
+  });
+
   // F-cand-11: record-specific deep links when resource_id is present
   it("deep-links reservation alerts to reservationId", () => {
     expect(

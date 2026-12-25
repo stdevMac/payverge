@@ -136,14 +136,14 @@ func createPaymentRefundReviewOperationalAlert(ctx context.Context, bill *databa
 		metadata = map[string]any{}
 	}
 	metadata["transaction_hash"] = strings.TrimSpace(txHash)
-	resourceID := bill.ID
+	var paymentID uint
 	if payment, err := database.GetPaymentByTxHash(txHash); err != nil {
 		log.Printf("failed to load payment for refund-review alert: business_id=%d bill_id=%d tx_hash=%s error=%v", bill.BusinessID, bill.ID, txHash, err)
 	} else if payment != nil {
 		metadata["payment_id"] = payment.ID
-		resourceID = payment.ID
+		paymentID = payment.ID
 	}
-	if err := operational_alerts.NewService(database.GetDB()).CreatePaymentRefundReviewAlert(ctx, *bill, resourceID, metadata); err != nil {
+	if err := operational_alerts.NewService(database.GetDB()).CreatePaymentRefundReviewAlert(ctx, *bill, paymentID, metadata); err != nil {
 		log.Printf("failed to create refund-review operational alert: business_id=%d bill_id=%d tx_hash=%s error=%v", bill.BusinessID, bill.ID, txHash, err)
 	}
 }
