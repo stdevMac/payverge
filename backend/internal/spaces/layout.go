@@ -4,11 +4,16 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/spaces/geometry"
 )
 
 // LayoutSchemaVersion is the canonical layout document version.
 const LayoutSchemaVersion = 1
+
+// MaxTableSeats is the most seats one table can have, banquet tables included.
+// The dashboard has the same limit (MAX_TABLE_SEATS).
+const MaxTableSeats = database.MaxLayoutSeats
 
 // ValidationMode selects draft (candidates allowed, soft geometry) vs publish
 // (linked table IDs required for every table).
@@ -230,15 +235,15 @@ func ValidateLayoutDocumentMode(doc *LayoutDocument, mode ValidationMode) Valida
 			capacityIssue = res.warn
 		}
 		if tbl.MaxCapacity != nil {
-			if *tbl.MaxCapacity < 1 || *tbl.MaxCapacity > 99 {
+			if *tbl.MaxCapacity < 1 || *tbl.MaxCapacity > MaxTableSeats {
 				capacityIssue("table_capacity", path+".max_capacity",
-					"max_capacity must be between 1 and 99")
+					fmt.Sprintf("max_capacity must be between 1 and %d", MaxTableSeats))
 			}
 		}
 		if tbl.MinCapacity != nil {
-			if *tbl.MinCapacity < 1 || *tbl.MinCapacity > 99 {
+			if *tbl.MinCapacity < 1 || *tbl.MinCapacity > MaxTableSeats {
 				capacityIssue("table_capacity", path+".min_capacity",
-					"min_capacity must be between 1 and 99")
+					fmt.Sprintf("min_capacity must be between 1 and %d", MaxTableSeats))
 			}
 		}
 		if tbl.MinCapacity != nil && tbl.MaxCapacity != nil &&

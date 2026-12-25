@@ -117,7 +117,7 @@ func TestCreateTablesBulk_Limits(t *testing.T) {
 		"blank name":     {Names: []string{"Table 1", "  "}},
 		"long name":      {Names: []string{strings.Repeat("x", 65)}},
 		"negative seats": {Names: []string{"Table 1"}, Capacity: -1},
-		"100 seats":      {Names: []string{"Table 1"}, Capacity: 100},
+		"1000 seats":     {Names: []string{"Table 1"}, Capacity: 1000},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := performTableHandlerRequest(t, router, http.MethodPost, bulkTablesPath(business), req)
@@ -127,7 +127,7 @@ func TestCreateTablesBulk_Limits(t *testing.T) {
 	require.Zero(t, countBusinessTables(t, business.ID))
 
 	w := performTableHandlerRequest(t, router, http.MethodPost, bulkTablesPath(business),
-		CreateTablesBulkRequest{Names: numberedTableNames(100), Capacity: 99})
+		CreateTablesBulkRequest{Names: numberedTableNames(100), Capacity: 999})
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	require.EqualValues(t, 100, countBusinessTables(t, business.ID))
 }
