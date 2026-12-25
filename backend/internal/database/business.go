@@ -3359,8 +3359,16 @@ func CloseBillWithHistory(billID uint, historyEvents []BillHistoryEvent) error {
 		tx.Rollback()
 		return ErrBillHasUnpaidRemaining
 	} else if current.TotalAmount == 0 && !billCoveredByPoints(&current) {
-		// Empty $0 walk-ins are voids, not closed service (#712/#704).
-		terminalStatus = BillStatusVoided
+		// Empty $0 walk-ins are voids, not closed service (#712/#704). Dishes that
+		// an offer covers in full were served, so that check closes.
+		lines, err := allBillLinesTx(tx, &current)
+		if err != nil {
+			tx.Rollback()
+			return err
+		}
+		if CountDishLines(lines) == 0 {
+			terminalStatus = BillStatusVoided
+		}
 	}
 
 	closeUpdates := map[string]interface{}{

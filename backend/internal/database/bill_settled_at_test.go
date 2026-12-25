@@ -70,3 +70,19 @@ func TestAbandonUnpaidOpenBill_NeverStampsSettledAt(t *testing.T) {
 	assert.Nil(t, reloaded.SettledAt,
 		"an abandoned unpaid check settled no money — settled_at must stay NULL (#798)")
 }
+
+// Dishes that an offer covers in full were served: the check is closed service,
+// not a void. One with nothing but a leftover discount is still an empty check.
+func TestCloseBillCoveredByAnOfferIsNotAVoid(t *testing.T) {
+	setupOrderTestDB(t)
+	require.NoError(t, GetDB().AutoMigrate(&AlternativePayment{}, &BillSplitShare{}))
+	biz := helperBusiness(t, 0, 0)
+	offer := helperOffer(t, biz.ID, "percentage", 100)
+	discount := offerDiscountLine(editedOfferDiscount, offer.ID, nil, 20)
+	bill := helperBill(t, biz, []BillItem{drinksLine(editedOfferDrink, nil, 10, 2), discount}, 0)
+	require.NoError(t, CloseBillWithHistory(bill.ID, nil))
+	var closed Bill
+	require.NoError(t, GetDB().First(&closed, bill.ID).Error)
+	require.Equal(t, BillStatusClosed, closed.Status)
+	require.NotNil(t, closed.SettledAt)
+}
