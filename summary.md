@@ -26,6 +26,24 @@ go test ./internal/analytics -short -run '^$' -bench 'GetPaymentWindowSummary|Ge
 go test ./internal/database -run '^$' -bench ProviderRefund -benchmem -benchtime=500x
 ```
 
+# Payment history shows what was refunded in part (2026-12-25)
+
+The list and its export read one column more from `payment_events`. The status "Refunded" also asks
+that column, for payments of the same venue and dates the query already read. There is no new query.
+
+macOS arm64, 8 threads (Apple M3), in-memory SQLite, 500 payments, before and after in turns, three
+runs of `-benchtime=100x` on a busy shared machine; median (fastest).
+
+| Benchmark | before | after |
+|---|---|---|
+| `LoadPaymentHistoryItemsPaginatedSQLite` | 1.57 (1.16) ms, 49 KB, 1,106 allocs | 1.93 (1.76) ms, 50 KB, 1,127 allocs |
+| `LoadPaymentHistoryItemsSQLite` | 4.86 (3.80) ms, 857 KB, 21,592 allocs | 5.17 (4.41) ms, 878 KB, 22,093 allocs |
+
+```bash
+cd backend
+go test ./internal/server -short -run '^$' -bench LoadPaymentHistoryItems -benchmem -benchtime=100x
+```
+
 # The Print button gives a receipt, with or without a printer (2026-12-25)
 
 The Print button of a bill first reads whether the bill is paid and which printer it has: two small

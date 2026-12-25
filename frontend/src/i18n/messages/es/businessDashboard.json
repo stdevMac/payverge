@@ -1679,6 +1679,7 @@
         "pageOf": "Página {current} de {total}"
       },
       "tipSuffix": "+{amount} de propina",
+      "refundedSuffix": "{amount} reembolsados",
       "notAvailable": "N/D",
       "viewOnExplorer": "Ver en el explorador de bloques",
       "loading": "Cargando historial de pagos...",

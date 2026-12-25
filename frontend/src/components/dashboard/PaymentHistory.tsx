@@ -856,6 +856,17 @@ export default function PaymentHistory({
                           )}
                         </div>
                       )}
+                      {(payment.refunded_amount ?? 0) > 0 && (
+                        <div className="text-xs text-ink-600">
+                          {tString("refundedSuffix").replace(
+                            "{amount}",
+                            formatCurrency(
+                              payment.refunded_amount ?? 0,
+                              payment.currency,
+                            ),
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td className={`${tableBodyCell} font-semibold text-ink-900`}>
                       {formatCurrency(

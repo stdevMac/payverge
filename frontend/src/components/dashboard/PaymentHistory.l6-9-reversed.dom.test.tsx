@@ -63,6 +63,7 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
     if (key === "businessDashboard.dateRange.endDate") return "End date";
     if (key === "businessDashboard.dateRange.presetsAriaLabel") return "Period";
     if (key.endsWith(".error")) return "Error";
+    if (key.endsWith(".refundedSuffix")) return "{amount} refunded";
     return key;
   },
 }));
@@ -137,6 +138,21 @@ describe("PaymentHistory L6-9 reversed custom range DOM (D1)", () => {
     expect(exportButton()).toBeEnabled();
     expect(mockPage.mock.lastCall[1]).toMatchObject({ startDate: "2026-08-01" });
     expect(mockPage.mock.lastCall[1].period).toBeUndefined();
+  });
+
+  it("shows what was refunded in part on a confirmed payment", async () => {
+    const payment = {
+      id: 1, source: "payments", bill_id: 7, bill_number: "7", table_name: "4",
+      payer_address: "plugin", amount: 30, tip_amount: 0, refunded_amount: 20,
+      currency: "USD", tx_hash: "plugin_pi_1", status: "confirmed",
+      method: "card", created_at: "2026-08-10T12:00:00Z", updated_at: "2026-08-10T12:00:00Z",
+    };
+    mockPage.mockResolvedValue({
+      items: [payment, { ...payment, id: 2, refunded_amount: undefined }],
+      total: 2, page: 1, page_size: 20, available_methods: ["card"],
+    });
+    render(<PaymentHistory businessId="48" currency="USD" period="month" />);
+    expect(await screen.findAllByText("$20.00 refunded")).toHaveLength(1);
   });
 
   it("reports a failed export and locks the button while it runs", async () => {
