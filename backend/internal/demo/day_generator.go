@@ -139,6 +139,8 @@ func (s *Service) generateBill(ctx context.Context, tx *gorm.DB, adminUserID, bu
 		BusinessID:                 businessID,
 		TableID:                    tableID,
 		BillNumber:                 billNumber,
+		TaxRate:                    new(float64),
+		ServiceFeeRate:             &p.ServiceFeeRate,
 		Notes:                      "Cuenta de salón (demo)",
 		Items:                      string(itemsJSON),
 		Subtotal:                   total.SubtotalCents,

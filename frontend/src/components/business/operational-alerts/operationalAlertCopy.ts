@@ -108,7 +108,7 @@ function paymentBody(prefix: string, v: Params): string {
 /**
  * payment_refund_review is shared by several backend producers. The crypto
  * ones (operational_alerts.CryptoReviewReason*), a cancelled order on a paid
- * bill, a provider refund that is already recorded, an interrupted refund, an online
+ * bill, a bill that repricing left below what is paid, a provider refund that is already recorded, an interrupted refund, an online
  * payment that came too late for its bill and a removed payment whose bill could not be reopened set metadata.reason. A
  * delivery that was called off sets metadata.delivery_id and how it ended. Any
  * other reason keeps the partial-refund copy.
@@ -118,6 +118,7 @@ type ReviewReason =
   | "tx_hash_conflict"
   | "amount_mismatch"
   | "cancelled_order_refund"
+  | "bill_overpaid"
   | "provider_change_recorded"
   | "refund_interrupted"
   | "late_payment_refunded"
@@ -131,6 +132,7 @@ function reviewReason(v: Params): ReviewReason | null {
     case "tx_hash_conflict":
     case "amount_mismatch":
     case "cancelled_order_refund":
+    case "bill_overpaid":
     case "provider_change_recorded":
     case "refund_interrupted":
     case "late_payment_refunded":
@@ -211,6 +213,11 @@ const REVIEW_EN: Record<ReviewReason, AlertCopy> = {
     body: (v) =>
       `An order on bill${billRef(v)} was cancelled after the guest paid. Refund ${refundAmount(v)}.`,
   },
+  bill_overpaid: {
+    title: () => "Bill paid above its total: refund the guest",
+    body: (v) =>
+      `The total of bill${billRef(v)} is now lower than what guests paid. Refund ${refundAmount(v)}.`,
+  },
   provider_change_recorded: {
     title: () => "Provider refund or dispute recorded",
     body: (v) =>
@@ -275,6 +282,11 @@ const REVIEW_ES: Record<ReviewReason, AlertCopy> = {
     body: (v) =>
       `Un pedido de la cuenta${billRef(v)} se canceló después de que el cliente pagara. Hay que reembolsar ${refundAmount(v)}.`,
   },
+  bill_overpaid: {
+    title: () => "Cuenta pagada de más: hay que reembolsar al cliente",
+    body: (v) =>
+      `El total de la cuenta${billRef(v)} ahora es menor que lo que pagaron los clientes. Hay que reembolsar ${refundAmount(v)}.`,
+  },
   provider_change_recorded: {
     title: () => "Reembolso o disputa del proveedor registrado",
     body: (v) =>
@@ -332,6 +344,7 @@ const REVIEW_ES_AR: Record<ReviewReason, AlertCopy> = {
       `Una transferencia USDC para la cuenta${billRef(v)} no tenía el monto cotizado, así que no se registró. Puede ser de otro cliente. Antes de saldar o reembolsar algo a mano, revisá que la haya enviado la billetera del propio cliente y que ninguna otra cuenta la tenga registrada.`,
   },
   cancelled_order_refund: REVIEW_ES.cancelled_order_refund,
+  bill_overpaid: REVIEW_ES.bill_overpaid,
   provider_change_recorded: REVIEW_ES.provider_change_recorded,
   refund_interrupted: {
     title: REVIEW_ES.refund_interrupted.title,

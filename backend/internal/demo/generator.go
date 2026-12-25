@@ -1288,6 +1288,8 @@ func (s *Service) ensurePendingAlternativePaymentBill(ctx context.Context, tx *g
 			BusinessID:       businessID,
 			TableID:          tableID,
 			BillNumber:       billNumber,
+			TaxRate:          new(float64),
+			ServiceFeeRate:   &p.ServiceFeeRate,
 			Notes:            "Cuenta parcial — tarjeta pendiente de confirmación",
 			Items:            string(raw),
 			Subtotal:         total.SubtotalCents,
@@ -1782,7 +1784,7 @@ func (s *Service) purgeStaleDeliveryPayFixtures(ctx context.Context, tx *gorm.DB
 	return tx.WithContext(ctx).Where("id IN ?", billIDs).Delete(&database.Bill{}).Error
 }
 
-func (s *Service) loadOrMintUnpaidDeliveryPayBill(ctx context.Context, tx *gorm.DB, businessID uint, billNumber string, staffID uint, total totals, itemsJSON string, createdAt, now time.Time) (database.Bill, error) {
+func (s *Service) loadOrMintUnpaidDeliveryPayBill(ctx context.Context, tx *gorm.DB, businessID uint, billNumber string, staffID uint, serviceFeeRate float64, total totals, itemsJSON string, createdAt, now time.Time) (database.Bill, error) {
 	// #855: retire dead/superseded predecessors BEFORE looking for a fixture
 	// to reuse. This frees the canonical bill number again, so the hourly
 	// re-arm recycles one identity instead of stacking a new unpaid ARS
@@ -1838,6 +1840,8 @@ func (s *Service) loadOrMintUnpaidDeliveryPayBill(ctx context.Context, tx *gorm.
 		fresh := database.Bill{
 			BusinessID:       businessID,
 			BillNumber:       candidate,
+			TaxRate:          new(float64),
+			ServiceFeeRate:   &serviceFeeRate,
 			Notes:            deliveryPayFixtureNote,
 			Items:            itemsJSON,
 			Subtotal:         total.SubtotalCents,
@@ -1892,7 +1896,7 @@ func (s *Service) ensureAwaitingPaymentDelivery(ctx context.Context, tx *gorm.DB
 		return err
 	}
 	billNumber := demoBillNumber(businessID, "delivery-pay")
-	bill, err := s.loadOrMintUnpaidDeliveryPayBill(ctx, tx, businessID, billNumber, staffID, total, string(rawLines), createdAt, now)
+	bill, err := s.loadOrMintUnpaidDeliveryPayBill(ctx, tx, businessID, billNumber, staffID, p.ServiceFeeRate, total, string(rawLines), createdAt, now)
 	if err != nil {
 		return err
 	}

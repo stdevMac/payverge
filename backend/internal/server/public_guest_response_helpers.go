@@ -143,10 +143,14 @@ func buildPublicGuestBillResponse(bill *database.Bill) gin.H {
 		"subtotal":           float64(bill.Subtotal) / 100.0,
 		"tax_amount":         float64(bill.TaxAmount) / 100.0,
 		"service_fee_amount": float64(bill.ServiceFeeAmount) / 100.0,
-		"total_amount":       float64(bill.TotalAmount) / 100.0,
-		"paid_amount":        float64(bill.PaidAmount) / 100.0,
-		"remaining":          publicGuestBillRemainingDollars(bill),
-		"tip_amount":         float64(bill.TipAmount) / 100.0,
+		// The percentages this bill is priced with, null when none are stored.
+		// The venue's may have changed since, so a page must not show those.
+		"tax_rate":         bill.TaxRate,
+		"service_fee_rate": bill.ServiceFeeRate,
+		"total_amount":     float64(bill.TotalAmount) / 100.0,
+		"paid_amount":      float64(bill.PaidAmount) / 100.0,
+		"remaining":        publicGuestBillRemainingDollars(bill),
+		"tip_amount":       float64(bill.TipAmount) / 100.0,
 		// Same cents→dollars contract as the other money fields above and as
 		// operator Bill.MarshalJSON. Always present (0 when none) so the guest
 		// breakdown reconciles after a loyalty redemption and reload.

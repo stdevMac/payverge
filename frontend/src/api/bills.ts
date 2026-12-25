@@ -141,6 +141,12 @@ export interface Bill {
   subtotal: Dollars;
   tax_amount: Dollars;
   service_fee_amount: Dollars;
+  /**
+   * The percentages this bill is priced with. Absent or null on bills from
+   * before they were stored: then show none, the venue's may have changed.
+   */
+  tax_rate?: number | null;
+  service_fee_rate?: number | null;
   total_amount: Dollars;
   paid_amount: Dollars;
   remaining?: Dollars;

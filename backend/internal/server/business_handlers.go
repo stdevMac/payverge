@@ -1501,6 +1501,7 @@ func CreateBill(c *gin.Context) {
 		TippingAddr:      business.TippingAddr,
 		CreatedByStaffID: staffIDFromContext(c),
 	}
+	bill.KeepRates(business)
 
 	// Set TableID if provided
 	if req.TableID != nil {

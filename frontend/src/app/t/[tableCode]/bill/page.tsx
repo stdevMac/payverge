@@ -1195,12 +1195,14 @@ function GuestBillPageContent() {
               {paidBill.bill.tax_amount > 0 && (
                 <div className="flex justify-between">
                   <dt className="text-ink-600">
-                    {t("bill.tax", {
-                      rate: formatGuestRate(
-                        enhancedBusiness.tax_rate,
-                        moneyLocale,
-                      ),
-                    })}
+                    {paidBill.bill.tax_rate
+                      ? t("bill.tax", {
+                          rate: formatGuestRate(
+                            paidBill.bill.tax_rate,
+                            moneyLocale,
+                          ),
+                        })
+                      : t("receipt.tax")}
                   </dt>
                   <dd className="font-mono tabular-nums text-ink-900">
                     <CurrencyPrice
@@ -1215,12 +1217,14 @@ function GuestBillPageContent() {
               {paidBill.bill.service_fee_amount > 0 && (
                 <div className="flex justify-between">
                   <dt className="text-ink-600">
-                    {t("bill.serviceFee", {
-                      rate: formatGuestRate(
-                        enhancedBusiness.service_fee_rate,
-                        moneyLocale,
-                      ),
-                    })}
+                    {paidBill.bill.service_fee_rate
+                      ? t("bill.serviceFee", {
+                          rate: formatGuestRate(
+                            paidBill.bill.service_fee_rate,
+                            moneyLocale,
+                          ),
+                        })
+                      : t("receipt.serviceFee")}
                   </dt>
                   <dd className="font-mono tabular-nums text-ink-900">
                     <CurrencyPrice
@@ -1325,8 +1329,6 @@ function GuestBillPageContent() {
                   logo: enhancedBusiness.logo,
                   address: enhancedBusiness.address,
                   phone: enhancedBusiness.phone,
-                  tax_rate: enhancedBusiness.tax_rate,
-                  service_fee_rate: enhancedBusiness.service_fee_rate,
                   timezone: enhancedBusiness.timezone,
                   google_reviews_enabled:
                     enhancedBusiness.google_reviews_enabled,
@@ -1340,6 +1342,8 @@ function GuestBillPageContent() {
                   subtotal: paidBill.bill.subtotal,
                   tax_amount: paidBill.bill.tax_amount,
                   service_fee_amount: paidBill.bill.service_fee_amount,
+                  tax_rate: paidBill.bill.tax_rate,
+                  service_fee_rate: paidBill.bill.service_fee_rate,
                   // Baked into total_amount by the backend; surfaced as a line
                   // so the printed receipt's items reconcile with the total.
                   loyalty_discount: paidBill.bill.loyalty_discount,

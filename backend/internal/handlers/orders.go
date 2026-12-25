@@ -571,8 +571,7 @@ func enqueueTelegramOrderCreatedNotificationTx(tx *gorm.DB, order database.Order
 	var taxRate, serviceFeeRate float64
 	if business != nil {
 		currency = database.BusinessBillingCurrency(business)
-		taxRate = business.TaxRate
-		serviceFeeRate = business.ServiceFeeRate
+		taxRate, serviceFeeRate = bill.PriceRates(business)
 		billingCurrency = business.DefaultCurrency
 	}
 	_, _, totalCents := services.BillTotalsCents(subtotalCents, taxRate, serviceFeeRate, billingCurrency)

@@ -212,7 +212,7 @@ func (r *Repository) LoadJobContext(job database.FiscalJob) (*JobContext, error)
 // identity, money (cents), status, and the fiscal-customer identity columns
 // (Task 21). Wide JSON/text columns (items, notes) are intentionally excluded.
 var billProjectionColumns = []string{
-	"id", "business_id", "bill_number", "subtotal", "tax_amount",
+	"id", "business_id", "bill_number", "subtotal", "tax_rate", "tax_amount",
 	"service_fee_amount", "loyalty_discount_cents", "total_amount", "paid_amount", "tip_amount",
 	"status", "fiscal_customer_doc_type", "fiscal_customer_doc_number",
 	"fiscal_customer_tax_condition", "fiscal_customer_name",

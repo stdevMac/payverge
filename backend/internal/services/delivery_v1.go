@@ -768,6 +768,7 @@ func (s *DeliveryService) GuestDeliveryCheckout(businessID uint, request GuestDe
 			SettlementAddr:   business.SettlementAddr,
 			TippingAddr:      business.TippingAddr,
 		}
+		bill.KeepRates(business)
 		itemsJSON, marshalErr := json.Marshal(billItems)
 		if marshalErr != nil {
 			return marshalErr
