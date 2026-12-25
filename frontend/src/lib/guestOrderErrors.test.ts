@@ -252,12 +252,34 @@ describe("presentGuestOrderError mapping table", () => {
       messageKey: "menu.orderErrorTextTooLong",
       params: { max: GUEST_ORDER_TEXT_CAP },
     },
+    // The proxy lost the server after it passed the order on.
+    ...[500, 502, 504].map((status) => ({
+      name: `${status} without a code may have been placed`,
+      err: axiosError(status, { error: "Bad gateway" }),
+      context: ctx("create-bill"),
+      messageKey: "menu.orderApprovalWarning",
+      maybePlaced: true,
+    })),
     {
-      name: "500 with no code is generic and truthful",
-      err: axiosError(500, { error: "internal" }),
+      name: "502 without a code (add-items)",
+      err: axiosError(502, { error: "Bad gateway" }),
+      context: ctx("add-items"),
+      messageKey: "menu.additionalApprovalWarning",
+      maybePlaced: true,
+    },
+    ...["order_unconfirmed", "INTERNAL"].map((code) => ({
+      name: `5xx ${code} may have been placed`,
+      err: axiosError(503, { error: "x", code }),
+      context: ctx("create-bill"),
+      messageKey: "menu.orderApprovalWarning",
+      maybePlaced: true,
+    })),
+    ...["RUNTIME_CONTROL_DISABLED", "SERVICE_UNAVAILABLE"].map((code) => ({
+      name: `503 ${code} was refused before anything was stored`,
+      err: axiosError(503, { error: "x", code }),
       context: ctx("create-bill"),
       messageKey: "menu.orderErrorGeneric",
-    },
+    })),
     {
       name: "non-axios throw is generic",
       err: new Error("boom"),
