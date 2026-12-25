@@ -37,6 +37,7 @@ func TestWorker_CreditsOnlyWhatAnInvoiceAfterACancelledOrderCharged(t *testing.T
 			require.NoError(t, db.Exec(`CREATE TABLE IF NOT EXISTS bill_items (id TEXT PRIMARY KEY, bill_id INTEGER NOT NULL,
 				menu_item_id TEXT DEFAULT '', name TEXT NOT NULL, price REAL NOT NULL, quantity INTEGER NOT NULL, options TEXT,
 				item_type TEXT DEFAULT 'menu_item', bundle_id INTEGER, parent_bundle_id INTEGER, source_offer_id INTEGER,
+				discount_terms TEXT,
 				order_id INTEGER, subtotal REAL NOT NULL, created_at DATETIME)`).Error)
 
 			biz := &database.Business{Name: "R", SettlementAddr: "0x1111111111111111111111111111111111111111"}

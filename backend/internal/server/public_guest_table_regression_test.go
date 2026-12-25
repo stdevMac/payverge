@@ -86,6 +86,7 @@ CREATE TABLE IF NOT EXISTS bill_items (
 	bundle_id integer,
 	parent_bundle_id integer,
 	source_offer_id integer,
+	discount_terms text,
 	order_id INTEGER,
 	subtotal real NOT NULL,
 	created_at datetime

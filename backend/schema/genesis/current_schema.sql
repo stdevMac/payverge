@@ -903,7 +903,8 @@ CREATE TABLE public.bill_items (
     bundle_id bigint,
     parent_bundle_id bigint,
     source_offer_id bigint,
-    order_id bigint
+    order_id bigint,
+    discount_terms jsonb
 );
 
 
@@ -995,6 +996,10 @@ CREATE TABLE public.bills (
     settled_at timestamp with time zone,
     fiscal_customer_email text,
     fiscal_customer_guest_session character varying(64),
+    display_number bigint,
+    tax_rate numeric,
+    service_fee_rate numeric,
+    loyalty_points_returned bigint DEFAULT 0 NOT NULL,
     CONSTRAINT bills_public_token_not_blank CHECK ((btrim(public_token) <> ''::text))
 );
 
@@ -1526,6 +1531,17 @@ ALTER SEQUENCE public.business_schedule_settings_id_seq OWNED BY public.business
 
 
 --
+-- Name: business_sequences; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.business_sequences (
+    business_id bigint NOT NULL,
+    name character varying(32) NOT NULL,
+    last_value bigint DEFAULT 0 NOT NULL
+);
+
+
+--
 -- Name: business_special_features; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1663,6 +1679,8 @@ CREATE TABLE public.businesses (
     kind text DEFAULT 'real'::text NOT NULL,
     qr_previewed_at timestamp with time zone,
     service_day_start_minute integer DEFAULT 0 NOT NULL,
+    print_language character varying(16),
+    daily_briefing_enabled boolean DEFAULT true NOT NULL,
     CONSTRAINT businesses_kind_check CHECK ((kind = ANY (ARRAY['real'::text, 'demo'::text, 'test'::text]))),
     CONSTRAINT businesses_service_day_start_minute_range CHECK (((service_day_start_minute >= 0) AND (service_day_start_minute < 1440)))
 );
@@ -2161,6 +2179,7 @@ CREATE TABLE public.crypto_payment_quotes (
     client_key character varying(64),
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    submitted_at timestamp with time zone,
     CONSTRAINT crypto_payment_quotes_address_chk CHECK (((settlement_address)::text ~ '^0x[0-9a-f]{40}$'::text)),
     CONSTRAINT crypto_payment_quotes_amount_chk CHECK (((base_microunits > 0) AND (exact_microunits = (base_microunits + offset_microunits)))),
     CONSTRAINT crypto_payment_quotes_client_key_chk CHECK (((client_key IS NULL) OR ((client_key)::text ~ '^[0-9a-f]{32}$'::text))),
@@ -2266,7 +2285,8 @@ CREATE TABLE public.customer_businesses (
     tags text,
     is_active boolean DEFAULT true,
     created_at timestamp with time zone,
-    updated_at timestamp with time zone
+    updated_at timestamp with time zone,
+    contact_phone text
 );
 
 
@@ -2387,7 +2407,10 @@ CREATE TABLE public.customer_visits (
     visit_duration bigint,
     rating bigint,
     feedback text,
-    created_at timestamp with time zone
+    created_at timestamp with time zone,
+    reversed_amount_cents bigint DEFAULT 0 NOT NULL,
+    reversed_points bigint DEFAULT 0 NOT NULL,
+    refund_baseline_cents bigint DEFAULT 0 NOT NULL
 );
 
 
@@ -3457,7 +3480,8 @@ CREATE TABLE public.fiscal_jobs (
     updated_at timestamp with time zone,
     attempted_environment character varying(16),
     attempted_issuer_tax_id character varying(64),
-    reissue_of_receipt_id bigint
+    reissue_of_receipt_id bigint,
+    environment character varying(16)
 );
 
 
@@ -4573,7 +4597,8 @@ CREATE TABLE public.orders (
     approved_at timestamp with time zone,
     cancelled_at timestamp with time zone,
     kitchen_acked_at timestamp with time zone,
-    quote_snapshot jsonb
+    quote_snapshot jsonb,
+    announced_at timestamp with time zone
 );
 
 
@@ -4647,6 +4672,49 @@ ALTER SEQUENCE public.page_views_id_seq OWNED BY public.page_views.id;
 
 
 --
+-- Name: payment_adjustments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payment_adjustments (
+    id bigint NOT NULL,
+    business_id bigint NOT NULL,
+    bill_id bigint NOT NULL,
+    payment_id bigint NOT NULL,
+    kind character varying(32) NOT NULL,
+    amount_cents bigint DEFAULT 0 NOT NULL,
+    tip_cents bigint DEFAULT 0 NOT NULL,
+    provider_reference character varying(255),
+    occurred_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT payment_adjustments_kind_check CHECK (((kind)::text = ANY ((ARRAY['refund'::character varying, 'dispute'::character varying, 'dispute_won'::character varying])::text[]))),
+    CONSTRAINT payment_adjustments_sign_check CHECK ((((amount_cents <> 0) OR (tip_cents <> 0)) AND
+CASE
+    WHEN ((kind)::text = 'dispute_won'::text) THEN ((amount_cents >= 0) AND (tip_cents >= 0))
+    ELSE ((amount_cents <= 0) AND (tip_cents <= 0))
+END))
+);
+
+
+--
+-- Name: payment_adjustments_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.payment_adjustments_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: payment_adjustments_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.payment_adjustments_id_seq OWNED BY public.payment_adjustments.id;
+
+
+--
 -- Name: payments; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4697,7 +4765,8 @@ CREATE VIEW public.payment_events AS
     COALESCE(p.payer_addr, ''::text) AS payer_ref,
     COALESCE(p.tx_hash, ''::text) AS external_ref,
     p.created_at,
-    p.updated_at
+    p.updated_at,
+    p.provider_refunded_cents
    FROM (public.payments p
      JOIN public.bills b ON ((b.id = p.bill_id)))
 UNION ALL
@@ -4713,7 +4782,8 @@ UNION ALL
     COALESCE(NULLIF(ap.participant_name, ''::text), ap.participant_addr, ''::text) AS payer_ref,
     COALESCE(ap.idempotency_key, ''::text) AS external_ref,
     ap.created_at,
-    ap.updated_at
+    ap.updated_at,
+    (0)::bigint AS provider_refunded_cents
    FROM (public.alternative_payments ap
      JOIN public.bills b ON ((b.id = ap.bill_id)));
 
@@ -7013,7 +7083,8 @@ CREATE TABLE public.time_entries (
     approved_by_staff_id bigint,
     note text,
     created_at timestamp with time zone,
-    updated_at timestamp with time zone
+    updated_at timestamp with time zone,
+    pay_rate_cents bigint
 );
 
 
@@ -8121,6 +8192,13 @@ ALTER TABLE ONLY public.page_views ALTER COLUMN id SET DEFAULT nextval('public.p
 
 
 --
+-- Name: payment_adjustments id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_adjustments ALTER COLUMN id SET DEFAULT nextval('public.payment_adjustments_id_seq'::regclass);
+
+
+--
 -- Name: payment_refund_destinations id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -8863,6 +8941,14 @@ ALTER TABLE ONLY public.business_schedule_settings
 
 
 --
+-- Name: business_sequences business_sequences_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.business_sequences
+    ADD CONSTRAINT business_sequences_pkey PRIMARY KEY (business_id, name);
+
+
+--
 -- Name: business_special_features business_special_features_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9492,6 +9578,14 @@ ALTER TABLE ONLY public.orders
 
 ALTER TABLE ONLY public.page_views
     ADD CONSTRAINT page_views_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: payment_adjustments payment_adjustments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_adjustments
+    ADD CONSTRAINT payment_adjustments_pkey PRIMARY KEY (id);
 
 
 --
@@ -10654,6 +10748,13 @@ CREATE INDEX idx_bills_business_created_at ON public.bills USING btree (business
 --
 
 CREATE INDEX idx_bills_business_created_id ON public.bills USING btree (business_id, created_at DESC, id DESC);
+
+
+--
+-- Name: idx_bills_business_display_number; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_bills_business_display_number ON public.bills USING btree (business_id, display_number);
 
 
 --
@@ -12235,7 +12336,7 @@ CREATE INDEX idx_fiscal_jobs_bill_id ON public.fiscal_jobs USING btree (bill_id)
 -- Name: idx_fiscal_jobs_bill_issue_unique; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX idx_fiscal_jobs_bill_issue_unique ON public.fiscal_jobs USING btree (bill_id, action, COALESCE(reissue_of_receipt_id, (0)::bigint)) WHERE ((action)::text = 'issue_receipt'::text);
+CREATE UNIQUE INDEX idx_fiscal_jobs_bill_issue_unique ON public.fiscal_jobs USING btree (bill_id, action, COALESCE(reissue_of_receipt_id, (0)::bigint), (((COALESCE(environment, ''::character varying))::text = 'sandbox'::text))) WHERE ((action)::text = 'issue_receipt'::text);
 
 
 --
@@ -13118,6 +13219,27 @@ CREATE INDEX idx_page_views_session_id ON public.page_views USING btree (session
 --
 
 CREATE INDEX idx_page_views_timestamp ON public.page_views USING btree ("timestamp");
+
+
+--
+-- Name: idx_payment_adjustments_bill_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_payment_adjustments_bill_id ON public.payment_adjustments USING btree (bill_id);
+
+
+--
+-- Name: idx_payment_adjustments_business_occurred; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_payment_adjustments_business_occurred ON public.payment_adjustments USING btree (business_id, occurred_at);
+
+
+--
+-- Name: idx_payment_adjustments_payment_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_payment_adjustments_payment_id ON public.payment_adjustments USING btree (payment_id);
 
 
 --
@@ -14743,6 +14865,14 @@ ALTER TABLE ONLY public.business_operating_exceptions
 
 
 --
+-- Name: business_sequences business_sequences_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.business_sequences
+    ADD CONSTRAINT business_sequences_business_id_fkey FOREIGN KEY (business_id) REFERENCES public.businesses(id) ON DELETE CASCADE;
+
+
+--
 -- Name: crypto_payment_quotes crypto_payment_quotes_bill_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -15740,6 +15870,30 @@ ALTER TABLE ONLY public.ops_assistant_requests
 
 ALTER TABLE ONLY public.ops_assistant_requests
     ADD CONSTRAINT ops_assistant_requests_thread_id_fkey FOREIGN KEY (thread_id) REFERENCES public.ops_assistant_threads(id) ON DELETE SET NULL;
+
+
+--
+-- Name: payment_adjustments payment_adjustments_bill_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_adjustments
+    ADD CONSTRAINT payment_adjustments_bill_id_fkey FOREIGN KEY (bill_id) REFERENCES public.bills(id) ON DELETE CASCADE;
+
+
+--
+-- Name: payment_adjustments payment_adjustments_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_adjustments
+    ADD CONSTRAINT payment_adjustments_business_id_fkey FOREIGN KEY (business_id) REFERENCES public.businesses(id) ON DELETE CASCADE;
+
+
+--
+-- Name: payment_adjustments payment_adjustments_payment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_adjustments
+    ADD CONSTRAINT payment_adjustments_payment_id_fkey FOREIGN KEY (payment_id) REFERENCES public.payments(id) ON DELETE CASCADE;
 
 
 --

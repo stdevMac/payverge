@@ -128,6 +128,6 @@ func TestPaymentEventsTestViewMatchesGenesisColumns(t *testing.T) {
 	start := strings.Index(genesis.SchemaSQL, "CREATE VIEW public.payment_events AS")
 	require.GreaterOrEqual(t, start, 0)
 	want := columns(genesis.SchemaSQL[start:])
-	require.Len(t, want, 13)
+	require.Len(t, want, 14)
 	require.Equal(t, want, columns(dbtest.PaymentEventsViewSQL))
 }

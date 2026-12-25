@@ -27,6 +27,9 @@ type PaymentEvent struct {
 	ExternalRef string    `gorm:"column:external_ref" json:"external_ref"`
 	CreatedAt   time.Time `gorm:"column:created_at" json:"created_at"`
 	UpdatedAt   time.Time `gorm:"column:updated_at" json:"updated_at"`
+	// ProviderRefundedCents is Payment.ProviderRefundedCents, 0 for the others.
+	// A partly refunded payment stays confirmed, so its status does not show it.
+	ProviderRefundedCents int64 `gorm:"column:provider_refunded_cents" json:"-"`
 }
 
 // TableName pins GORM to the payment_events view.

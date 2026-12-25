@@ -11,6 +11,9 @@ const (
 	InventoryMovementTypeWaste            = "waste"
 	InventoryMovementTypeRestock          = "restock"
 	InventoryMovementTypeCorrection       = "correction"
+	// InventoryMovementTypeOpening is the stock an item was created with. It is
+	// neither usage nor a purchase, and staff cannot record it by hand.
+	InventoryMovementTypeOpening          = "opening"
 	InventoryMovementTypeOrderConsumption = "order_consumption"
 	InventoryMovementTypeOrderRestoration = "order_restoration"
 )

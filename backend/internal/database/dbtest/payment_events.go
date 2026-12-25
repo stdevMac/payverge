@@ -22,7 +22,8 @@ SELECT
     COALESCE(p.payer_addr, '') AS payer_ref,
     COALESCE(p.tx_hash, '') AS external_ref,
     p.created_at AS created_at,
-    p.updated_at AS updated_at
+    p.updated_at AS updated_at,
+    p.provider_refunded_cents AS provider_refunded_cents
 FROM payments p
 INNER JOIN bills b ON b.id = p.bill_id
 UNION ALL
@@ -39,7 +40,8 @@ SELECT
     COALESCE(NULLIF(ap.participant_name, ''), ap.participant_addr, '') AS payer_ref,
     COALESCE(ap.idempotency_key, '') AS external_ref,
     ap.created_at AS created_at,
-    ap.updated_at AS updated_at
+    ap.updated_at AS updated_at,
+    0 AS provider_refunded_cents
 FROM alternative_payments ap
 INNER JOIN bills b ON b.id = ap.bill_id
 `

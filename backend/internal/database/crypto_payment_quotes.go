@@ -113,9 +113,11 @@ type CryptoPaymentQuote struct {
 	Status            CryptoPaymentQuoteStatus `gorm:"size:16;not null;default:active;index:idx_crypto_payment_quotes_bill_status,priority:2" json:"status"`
 	IssuedAt          time.Time                `gorm:"not null" json:"issued_at"`
 	ExpiresAt         time.Time                `gorm:"not null;index:idx_crypto_payment_quotes_wallet_amount,priority:4" json:"expires_at"`
-	ConsumedAt        *time.Time               `json:"consumed_at,omitempty"`
-	ConsumedTxHash    *string                  `gorm:"size:66" json:"consumed_tx_hash,omitempty"`
-	PaymentID         *uint                    `gorm:"index:idx_crypto_payment_quotes_payment_id,where:payment_id IS NOT NULL" json:"payment_id,omitempty"`
+	// SubmittedAt is when the guest's page opened the wallet to pay this quote.
+	SubmittedAt    *time.Time `json:"-"`
+	ConsumedAt     *time.Time `json:"consumed_at,omitempty"`
+	ConsumedTxHash *string    `gorm:"size:66" json:"consumed_tx_hash,omitempty"`
+	PaymentID      *uint      `gorm:"index:idx_crypto_payment_quotes_payment_id,where:payment_id IS NOT NULL" json:"payment_id,omitempty"`
 	// ClientKey is an opaque keyed hash of the requesting client (never a raw
 	// IP), held only while the quote is active; see CryptoQuoteMaxActivePerClient.
 	ClientKey *string   `gorm:"size:64" json:"-"`

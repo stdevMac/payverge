@@ -35,9 +35,12 @@ type TimeEntry struct {
 	Source            string     `gorm:"not null;default:'staff_punch'" json:"source"`                                       // staff_punch|manager_manual
 	Status            string     `gorm:"not null;default:'open';index:idx_time_entries_biz_status,priority:2" json:"status"` // open|pending_review|approved
 	ApprovedByStaffID *uint      `json:"approved_by_staff_id"`
-	Note              string     `json:"note"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
+	// PayRateCents is the hourly rate when the entry was approved. Nil without
+	// one: the current rate then applies. Owner-only, never serialized.
+	PayRateCents *int64    `json:"-"`
+	Note         string    `json:"note"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 func (TimeEntry) TableName() string { return "time_entries" }
@@ -309,7 +312,7 @@ func (d *DB) getTimeEntry(businessID, entryID uint) (*TimeEntry, error) {
 
 // timeEntryColumns is the explicit projection the timesheet/review reads use —
 // every display column, selected explicitly to keep the reads off SELECT *
-// (access-shape gate). No money columns exist on this row.
+// (access-shape gate). pay_rate_cents is left out: it is owner-only.
 var timeEntryColumns = []string{
 	"id", "business_id", "staff_id", "shift_id", "clock_in_at", "clock_out_at",
 	"break_minutes", "source", "status", "approved_by_staff_id", "note",

@@ -636,7 +636,7 @@ func TestCancelledOrdersAndRefundsInAnyOrder(t *testing.T) {
 	require.NoError(t, db.Exec(`
 		CREATE TABLE IF NOT EXISTS bill_items (id TEXT PRIMARY KEY, bill_id INTEGER NOT NULL, menu_item_id TEXT DEFAULT '', name TEXT NOT NULL,
 			price REAL NOT NULL, quantity INTEGER NOT NULL, options TEXT, item_type TEXT DEFAULT 'menu_item', bundle_id INTEGER,
-			parent_bundle_id INTEGER, source_offer_id INTEGER, order_id INTEGER, subtotal REAL NOT NULL, created_at DATETIME);
+			parent_bundle_id INTEGER, source_offer_id INTEGER, discount_terms TEXT, order_id INTEGER, subtotal REAL NOT NULL, created_at DATETIME);
 		CREATE UNIQUE INDEX walk_active_table ON bills (table_id) WHERE table_id IS NOT NULL AND table_id <> 0 AND status IN ('open', 'partial');
 		CREATE UNIQUE INDEX walk_active_counter ON bills (counter_id) WHERE counter_id IS NOT NULL AND status IN ('open', 'partial');
 		CREATE UNIQUE INDEX walk_active_alert ON operational_alerts (business_id, alert_type, resource_type, resource_id) WHERE status IN ('open', 'claimed');
