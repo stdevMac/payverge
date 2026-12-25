@@ -4811,6 +4811,7 @@
         "waste": "waste",
         "restock": "restock",
         "correction": "correction",
+        "opening": "opening stock",
         "orderConsumption": "order consumption",
         "orderRestoration": "order restoration"
       },

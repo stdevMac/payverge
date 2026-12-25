@@ -4811,6 +4811,7 @@
         "waste": "desperdicio",
         "restock": "reposición",
         "correction": "corrección",
+        "opening": "stock inicial",
         "orderConsumption": "consumo por pedido",
         "orderRestoration": "reposición por cancelación"
       },
