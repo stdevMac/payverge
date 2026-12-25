@@ -946,13 +946,13 @@ func overlappingPayrollRuns(db *gorm.DB, businessID uint, start, end time.Time) 
 func (s *Service) CreatePayrollRun(input CreatePayrollRunInput) (*database.PayrollRun, error) {
 	start, end, err := normalizeRange(input.PeriodStart, input.PeriodEnd)
 	if err != nil {
-		return nil, err
+		return nil, InvalidPayrollError(err.Error())
 	}
 	if input.BusinessID == 0 {
-		return nil, fmt.Errorf("business_id is required")
+		return nil, InvalidPayrollError("business_id is required")
 	}
 	if len(input.LineItems) == 0 {
-		return nil, fmt.Errorf("at least one payroll line item is required")
+		return nil, InvalidPayrollError("at least one payroll line item is required")
 	}
 
 	// Reject a period that overlaps any non-void run (a retried/double-submitted
@@ -1005,23 +1005,21 @@ func (s *Service) CreatePayrollRun(input CreatePayrollRunInput) (*database.Payro
 		if err := s.db.GetGorm().
 			Select("id", "name").
 			Where("id IN ? AND business_id = ?", staffIDsToLoad, input.BusinessID).
-			Find(&staffRows).Error; err == nil {
-			for _, sr := range staffRows {
-				staffByID[sr.ID] = sr.Name
-			}
+			Find(&staffRows).Error; err != nil {
+			return nil, fmt.Errorf("failed to load payroll staff: %w", err)
+		}
+		for _, sr := range staffRows {
+			staffByID[sr.ID] = sr.Name
 		}
 	}
 
 	for idx, item := range input.LineItems {
 		payeeType := database.PayrollPayeeType(strings.ToLower(strings.TrimSpace(string(item.PayeeType))))
 		if payeeType != database.PayrollPayeeTypeStaff && payeeType != database.PayrollPayeeTypeContractor {
-			return nil, fmt.Errorf("line_items[%d].payee_type is invalid", idx)
+			return nil, InvalidPayrollError(fmt.Sprintf("line_items[%d].payee_type is invalid", idx))
 		}
-		if item.GrossAmount <= 0 {
-			return nil, fmt.Errorf("line_items[%d].gross_amount must be greater than zero", idx)
-		}
-		if item.BonusAmount < 0 || item.DeductionAmount < 0 {
-			return nil, fmt.Errorf("line_items[%d] amounts cannot be negative", idx)
+		if item.GrossAmount < 0 || item.BonusAmount < 0 || item.DeductionAmount < 0 {
+			return nil, InvalidPayrollError(fmt.Sprintf("line_items[%d] amounts cannot be negative", idx))
 		}
 
 		lineItem := database.PayrollLineItem{
@@ -1032,32 +1030,36 @@ func (s *Service) CreatePayrollRun(input CreatePayrollRunInput) (*database.Payro
 			DeductionAmount: int64(math.Round(item.DeductionAmount * 100)),
 			Notes:           strings.TrimSpace(item.Notes),
 		}
+		// A tip share or a bonus can be paid without wages.
+		if lineItem.GrossAmount+lineItem.BonusAmount <= 0 {
+			return nil, InvalidPayrollError(fmt.Sprintf("line_items[%d] needs a gross_amount or bonus_amount greater than zero", idx))
+		}
 
 		switch payeeType {
 		case database.PayrollPayeeTypeStaff:
 			if item.StaffID == nil || *item.StaffID == 0 {
-				return nil, fmt.Errorf("line_items[%d].staff_id is required for staff payees", idx)
+				return nil, InvalidPayrollError(fmt.Sprintf("line_items[%d].staff_id is required for staff payees", idx))
 			}
 			name, ok := staffByID[*item.StaffID]
 			if !ok {
-				return nil, fmt.Errorf("line_items[%d].staff_id is invalid", idx)
+				return nil, InvalidPayrollError(fmt.Sprintf("line_items[%d].staff_id is invalid", idx))
 			}
 			lineItem.StaffID = item.StaffID
 			lineItem.PayeeName = name
 
 		case database.PayrollPayeeTypeContractor:
 			if item.StaffID != nil {
-				return nil, fmt.Errorf("line_items[%d].staff_id is not allowed for contractor payees", idx)
+				return nil, InvalidPayrollError(fmt.Sprintf("line_items[%d].staff_id is not allowed for contractor payees", idx))
 			}
 			if strings.TrimSpace(item.PayeeName) == "" {
-				return nil, fmt.Errorf("line_items[%d].payee_name is required for contractor payees", idx)
+				return nil, InvalidPayrollError(fmt.Sprintf("line_items[%d].payee_name is required for contractor payees", idx))
 			}
 			lineItem.PayeeName = strings.TrimSpace(item.PayeeName)
 		}
 
 		lineItem.NetAmount = lineItem.GrossAmount + lineItem.BonusAmount - lineItem.DeductionAmount
 		if lineItem.NetAmount < 0 {
-			return nil, fmt.Errorf("line_items[%d].net_amount cannot be negative", idx)
+			return nil, InvalidPayrollError(fmt.Sprintf("line_items[%d].net_amount cannot be negative", idx))
 		}
 
 		run.GrossTotal += lineItem.GrossAmount
@@ -1297,7 +1299,7 @@ func (s *Service) GetPayrollRun(businessID, runID uint) (*database.PayrollRun, e
 		Where("id = ? AND business_id = ?", runID, businessID).
 		First(&run).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
-			return nil, fmt.Errorf("payroll run not found")
+			return nil, ErrPayrollRunNotFound
 		}
 		return nil, fmt.Errorf("failed to load payroll run: %w", err)
 	}
@@ -1323,7 +1325,7 @@ func (s *Service) MarkPayrollRunPaid(businessID, runID uint, paidAt time.Time, p
 		var run database.PayrollRun
 		if err := tx.Where("id = ? AND business_id = ?", runID, businessID).First(&run).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("payroll run not found")
+				return ErrPayrollRunNotFound
 			}
 			return fmt.Errorf("failed to load payroll run: %w", err)
 		}
@@ -1363,9 +1365,9 @@ func (s *Service) MarkPayrollRunPaid(businessID, runID uint, paidAt time.Time, p
 		case database.PayrollRunStatusPaid:
 			return run, nil
 		case database.PayrollRunStatusVoid:
-			return nil, fmt.Errorf("cannot mark a voided payroll run paid")
+			return nil, InvalidPayrollError("cannot mark a voided payroll run paid")
 		default:
-			return nil, fmt.Errorf("payroll run is not in a payable state")
+			return nil, InvalidPayrollError("payroll run is not in a payable state")
 		}
 	}
 
@@ -1388,12 +1390,12 @@ func (s *Service) DeletePayrollRun(businessID, runID uint) error {
 			Where("id = ? AND business_id = ?", runID, businessID).
 			First(&run).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("payroll run not found")
+				return ErrPayrollRunNotFound
 			}
 			return fmt.Errorf("failed to lock payroll run: %w", err)
 		}
 		if run.Status != database.PayrollRunStatusDraft {
-			return fmt.Errorf("only draft payroll runs can be deleted; void a paid run instead")
+			return InvalidPayrollError("only draft payroll runs can be deleted; void a paid run instead")
 		}
 		if err := checkPayrollRunPeriodTx(tx, businessID, &run); err != nil {
 			return err
@@ -1412,7 +1414,7 @@ func (s *Service) DeletePayrollRun(businessID, runID uint) error {
 			return fmt.Errorf("failed to delete payroll run: %w", res.Error)
 		}
 		if res.RowsAffected == 0 {
-			return fmt.Errorf("only draft payroll runs can be deleted; void a paid run instead")
+			return InvalidPayrollError("only draft payroll runs can be deleted; void a paid run instead")
 		}
 		return nil
 	})
@@ -1436,7 +1438,7 @@ func (s *Service) VoidPayrollRun(businessID, runID uint, voidedAt time.Time, voi
 		var run database.PayrollRun
 		if err := tx.Where("id = ? AND business_id = ?", runID, businessID).First(&run).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("payroll run not found")
+				return ErrPayrollRunNotFound
 			}
 			return fmt.Errorf("failed to load payroll run: %w", err)
 		}
@@ -1474,9 +1476,9 @@ func (s *Service) VoidPayrollRun(businessID, runID uint, voidedAt time.Time, voi
 		case database.PayrollRunStatusVoid:
 			return run, nil // idempotent
 		case database.PayrollRunStatusDraft:
-			return nil, fmt.Errorf("only paid payroll runs can be voided; delete the draft instead")
+			return nil, InvalidPayrollError("only paid payroll runs can be voided; delete the draft instead")
 		default:
-			return nil, fmt.Errorf("payroll run cannot be voided")
+			return nil, InvalidPayrollError("payroll run cannot be voided")
 		}
 	}
 

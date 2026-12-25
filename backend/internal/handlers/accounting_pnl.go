@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/csv"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -107,13 +108,13 @@ func (h *AccountingHandler) buildProfitLossPeriod(business *database.Business, s
 	if err != nil {
 		return ProfitLossPeriod{}, err
 	}
-	cogs := 0.0
 	calc := foodcost.NewCalculator(h.db, h.businessAnalytics(business))
-	if report, ferr := calc.AnalyzeWindow(businessID, start, end); ferr == nil {
-		cogs = report.EstimatedCOGS
+	report, err := calc.AnalyzeWindow(businessID, start, end)
+	if err != nil {
+		// A cost of goods of 0 would overstate the result without a word.
+		return ProfitLossPeriod{}, fmt.Errorf("cost of goods: %w", err)
 	}
-	// Food-cost failure is non-fatal for the statement: COGS stays 0 and net still computes.
-	return ComposeProfitLoss(summary, cogs), nil
+	return ComposeProfitLoss(summary, report.EstimatedCOGS), nil
 }
 
 // GetProfitLoss handles GET /accounting/profit-loss?start&end[&compare=prev].
@@ -129,6 +130,7 @@ func (h *AccountingHandler) GetProfitLoss(c *gin.Context) {
 
 	current, err := h.buildProfitLossPeriod(business, start, end)
 	if err != nil {
+		log.Printf("accounting: profit & loss of business %d failed: %v", business.ID, err)
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to compute profit & loss")
 		return
 	}
@@ -138,6 +140,7 @@ func (h *AccountingHandler) GetProfitLoss(c *gin.Context) {
 		prevStart, prevEnd := previousPeriodWindow(start, end, resolveBusinessLocation(business))
 		prev, perr := h.buildProfitLossPeriod(business, prevStart, prevEnd)
 		if perr != nil {
+			log.Printf("accounting: profit & loss of business %d failed: %v", business.ID, perr)
 			server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to compute prior-period profit & loss")
 			return
 		}
@@ -167,6 +170,7 @@ func (h *AccountingHandler) ExportProfitLossCSV(c *gin.Context) {
 	}
 	current, err := h.buildProfitLossPeriod(business, start, end)
 	if err != nil {
+		log.Printf("accounting: profit & loss of business %d failed: %v", business.ID, err)
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to export profit & loss")
 		return
 	}

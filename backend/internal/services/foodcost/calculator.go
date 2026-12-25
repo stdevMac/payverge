@@ -60,8 +60,11 @@ type Report struct {
 	BlendedFoodCostPct float64      `json:"blended_food_cost_pct"`
 	EstimatedCOGS      float64      `json:"estimated_cogs"`
 	TotalRevenue       float64      `json:"total_revenue"`
-	ItemsMissingCost   int          `json:"items_missing_cost"`
-	ItemsWithoutRecipe int          `json:"items_without_recipe"`
+	// CostedRevenue is the part of TotalRevenue whose food cost is known. Only
+	// coverage uses it; BlendedFoodCostPct is over TotalRevenue.
+	CostedRevenue      float64 `json:"-"`
+	ItemsMissingCost   int     `json:"items_missing_cost"`
+	ItemsWithoutRecipe int     `json:"items_without_recipe"`
 	// HasSales is true when the analytics window recorded recognized quantity
 	// above zero, including zero-price bundle components. When false, per-item
 	// sale figures (avg_price, qty_sold, margin) are structurally zero —
@@ -217,7 +220,8 @@ func (c *Calculator) analyzeWithStats(businessID uint, period string, stats []an
 			break
 		}
 	}
-	var weightedCost, weightedRevenue float64
+	var weightedCost, weightedRevenue, costedRevenue float64
+	costedStats := make(map[string]bool, len(perItem))
 	// Iterate MenuItemIDs in a stable order so the single-claim of a shared
 	// name-keyed stat is deterministic (map order is randomized in Go).
 	itemIDs := make([]string, 0, len(perItem))
@@ -256,13 +260,18 @@ func (c *Calculator) analyzeWithStats(businessID uint, period string, stats []an
 		if a.complete && recognizedQty > 0 {
 			weightedCost += a.unitCost * recognizedQty
 			weightedRevenue += s.Revenue
+			if a.unitCost > 0 {
+				costedStats[s.ItemID] = true
+				costedRevenue += s.Revenue
+			}
 		}
 	}
 
 	// Items that sold but have no recipe at all → coverage gap. They still
 	// belong in total_revenue so the headline % is of all sales, not the
 	// recipe-mapped slice (regression of #181 / #490).
-	var grossRevenue, discounts float64
+	var grossRevenue, discounts, bundleRevenue float64
+	bundlesCosted := true
 	for _, s := range stats {
 		// Offer discounts (negative) and combos count in revenue but are not
 		// dishes: a combo's cost comes from the dishes inside it.
@@ -271,6 +280,13 @@ func (c *Calculator) analyzeWithStats(businessID uint, period string, stats []an
 			continue
 		}
 		grossRevenue += s.Revenue
+		if s.ItemType == analytics.ItemTypeBundle {
+			bundleRevenue += s.Revenue
+		} else if s.RecognizedQuantity-s.PricedQuantity > 0.0001 && !costedStats[s.ItemID] {
+			// Sold inside a combo without a known cost. The sales do not say in
+			// which combo, so no combo counts as costed.
+			bundlesCosted = false
+		}
 		if matchedStatKeys[s.ItemID] {
 			continue
 		}
@@ -299,8 +315,12 @@ func (c *Calculator) analyzeWithStats(businessID uint, period string, stats []an
 	}
 	// Dishes with an incomplete recipe are in neither cost nor revenue, so only
 	// the counted sales' share of the discounts comes off.
+	if bundlesCosted && len(costedStats) > 0 {
+		costedRevenue += bundleRevenue
+	}
 	if grossRevenue > 0 {
 		weightedRevenue = max(weightedRevenue+discounts*weightedRevenue/grossRevenue, 0)
+		costedRevenue = max(costedRevenue+discounts*costedRevenue/grossRevenue, 0)
 	}
 
 	// Sold SKUs with unit cost 0 or unknown: incomplete recipe, no recipe,
@@ -314,6 +334,7 @@ func (c *Calculator) analyzeWithStats(businessID uint, period string, stats []an
 
 	report.EstimatedCOGS = weightedCost
 	report.TotalRevenue = weightedRevenue
+	report.CostedRevenue = costedRevenue
 	if weightedRevenue > 0 {
 		report.BlendedFoodCostPct = weightedCost / weightedRevenue
 	}

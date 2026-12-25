@@ -60,8 +60,9 @@ type CreatePayrollLineItemRequest struct {
 	// Net = Gross + Bonus - Deduction (accounting/service.go), so all three are
 	// positive magnitudes. Without these bounds a negative DeductionAmount would
 	// INFLATE net pay (- (-x) = +x) and a negative Gross/Bonus would corrupt the
-	// total — so enforce non-negative (Gross strictly positive) + a sanity cap.
-	GrossAmount     float64 `json:"gross_amount" binding:"required,gt=0,lte=100000000000"`
+	// total — so enforce non-negative + a sanity cap. The service asks for a gross
+	// or a bonus above zero.
+	GrossAmount     float64 `json:"gross_amount" binding:"gte=0,lte=100000000000"`
 	BonusAmount     float64 `json:"bonus_amount" binding:"gte=0,lte=100000000000"`
 	DeductionAmount float64 `json:"deduction_amount" binding:"gte=0,lte=100000000000"`
 	Notes           string  `json:"notes"`
@@ -496,13 +497,16 @@ func (h *AccountingHandler) GetLaborCost(c *gin.Context) {
 	}
 
 	// Food-cost COGS for the same window. Failure is non-fatal: labor must not
-	// depend on recipe coverage. On error, COGS/mapped sales are 0.
+	// depend on recipe coverage. On error, COGS/mapped sales are 0 and
+	// has_food_cost is false.
 	var fc foodcost.Report
 	fcOK := false
 	fcCalc := foodcost.NewCalculator(h.db, an)
 	if fcr, ferr := fcCalc.AnalyzeWindow(businessID, win.Start, win.End); ferr == nil {
 		fc = fcr
 		fcOK = true
+	} else {
+		log.Printf("accounting: food cost of business %d failed: %v", businessID, ferr)
 	}
 
 	if basis == "actual" {
@@ -562,7 +566,7 @@ func (h *AccountingHandler) GetLaborCost(c *gin.Context) {
 			"staff_contributions":          staffContribs,
 			"payroll_basis_labor_cost_pct": chPayroll.LaborCostPct,
 		}
-		mergeCostHealthFields(data, ch)
+		mergeCostHealthFields(data, ch, hasFoodCost(fc, fcOK), actualRep.HasData)
 		if canSeeDollars {
 			data["labor_cost"] = actualRep.LaborCost
 			data["net_sales"] = actualRep.NetSales
@@ -590,7 +594,7 @@ func (h *AccountingHandler) GetLaborCost(c *gin.Context) {
 		// GetSummary().PayrollTotal (cash) is never silently equated with it.
 		reporting.LabelLaborAccruedProrated: rep.LaborCost,
 	}
-	mergeCostHealthFields(data, ch)
+	mergeCostHealthFields(data, ch, hasFoodCost(fc, fcOK), rep.HasData)
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": data})
 }
 
@@ -602,7 +606,7 @@ func composeCostHealth(netSales, laborCost float64, fc foodcost.Report, fcOK boo
 	cogs, mapped := 0.0, 0.0
 	if fcOK {
 		cogs = fc.EstimatedCOGS
-		mapped = fc.TotalRevenue
+		mapped = fc.CostedRevenue
 	}
 	if mapped > netSales {
 		mapped = netSales
@@ -619,9 +623,17 @@ func composeCostHealth(netSales, laborCost float64, fc foodcost.Report, fcOK boo
 	return reporting.Compute(basis, laborCost, cogs)
 }
 
+// hasFoodCost tells whether any sold dish had a cost. Without one the food cost
+// is not known, which is not the same as 0%.
+func hasFoodCost(fc foodcost.Report, fcOK bool) bool {
+	return fcOK && fc.EstimatedCOGS > 0
+}
+
 // mergeCostHealthFields writes reporting.Report fields into a labor-cost
-// response. prime_cost_pct is omitted when status is implausible/insufficient.
-func mergeCostHealthFields(data gin.H, ch reporting.Report) {
+// response. prime_cost_pct is omitted when status is implausible/insufficient,
+// or when one of its two parts is not known.
+func mergeCostHealthFields(data gin.H, ch reporting.Report, hasFood, hasLabor bool) {
+	data["has_food_cost"] = hasFood
 	data["status"] = ch.Status
 	data["food_cost_pct"] = ch.FoodCostPct
 	data["labor_cost_pct"] = ch.LaborCostPct
@@ -630,7 +642,7 @@ func mergeCostHealthFields(data gin.H, ch reporting.Report) {
 	if ch.Reason != "" {
 		data["reason"] = ch.Reason
 	}
-	if ch.PrimeCostPct != nil {
+	if ch.PrimeCostPct != nil && hasFood && hasLabor {
 		data["prime_cost_pct"] = *ch.PrimeCostPct
 	}
 }
@@ -900,7 +912,7 @@ func (h *AccountingHandler) CreatePayrollRun(c *gin.Context) {
 			server.RespondWithError(c, http.StatusConflict, server.ErrCodePayrollPeriodOverlap, err.Error())
 			return
 		}
-		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, err.Error())
+		respondPayrollError(c, businessID, "save", err)
 		return
 	}
 
@@ -921,7 +933,7 @@ func (h *AccountingHandler) GetPayrollRun(c *gin.Context) {
 
 	run, err := h.accounting.GetPayrollRun(businessID, uint(runID))
 	if err != nil {
-		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeBusinessNotFound, err.Error())
+		respondPayrollError(c, businessID, "load", err)
 		return
 	}
 
@@ -943,18 +955,14 @@ func (h *AccountingHandler) MarkPayrollRunPaid(c *gin.Context) {
 	// in P&L (cash basis), so the new paid_at must be in an open period too.
 	paidAt := time.Now().UTC()
 	if err := h.checkPayrollRunPeriodUnlocked(businessID, uint(runID), paidAt); err != nil {
-		if respondPeriodLocked(c, err) {
-			return
-		}
+		respondPayrollError(c, businessID, "mark as paid", err)
+		return
 	}
 
 	userID, staffID := actorIDs(c)
 	run, err := h.accounting.MarkPayrollRunPaid(businessID, uint(runID), paidAt, userID, staffID)
 	if err != nil {
-		if errors.Is(err, accounting.ErrPeriodLocked) && respondPeriodLocked(c, err) {
-			return
-		}
-		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, err.Error())
+		respondPayrollError(c, businessID, "mark as paid", err)
 		return
 	}
 
@@ -974,16 +982,12 @@ func (h *AccountingHandler) DeletePayrollRun(c *gin.Context) {
 		return
 	}
 	if err := h.checkPayrollRunPeriodUnlocked(businessID, uint(runID)); err != nil {
-		if respondPeriodLocked(c, err) {
-			return
-		}
+		respondPayrollError(c, businessID, "delete", err)
+		return
 	}
 
 	if err := h.accounting.DeletePayrollRun(businessID, uint(runID)); err != nil {
-		if errors.Is(err, accounting.ErrPeriodLocked) && respondPeriodLocked(c, err) {
-			return
-		}
-		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, err.Error())
+		respondPayrollError(c, businessID, "delete", err)
 		return
 	}
 
@@ -1004,22 +1008,35 @@ func (h *AccountingHandler) VoidPayrollRun(c *gin.Context) {
 		return
 	}
 	if err := h.checkPayrollRunPeriodUnlocked(businessID, uint(runID)); err != nil {
-		if respondPeriodLocked(c, err) {
-			return
-		}
+		respondPayrollError(c, businessID, "void", err)
+		return
 	}
 
 	userID, staffID := actorIDs(c)
 	run, err := h.accounting.VoidPayrollRun(businessID, uint(runID), time.Now().UTC(), userID, staffID)
 	if err != nil {
-		if errors.Is(err, accounting.ErrPeriodLocked) && respondPeriodLocked(c, err) {
-			return
-		}
-		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, err.Error())
+		respondPayrollError(c, businessID, "void", err)
 		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": run})
+}
+
+// respondPayrollError answers a failed payroll request. Only the text of errors
+// the operator can act on leaves the server.
+func respondPayrollError(c *gin.Context, businessID uint, action string, err error) {
+	var invalid accounting.InvalidPayrollError
+	switch {
+	case errors.Is(err, accounting.ErrPeriodLocked):
+		respondPeriodLocked(c, err)
+	case errors.As(err, &invalid):
+		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, invalid.Error())
+	case errors.Is(err, accounting.ErrPayrollRunNotFound):
+		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeBusinessNotFound, accounting.ErrPayrollRunNotFound.Error())
+	default:
+		log.Printf("[accounting] failed to %s payroll run business_id=%d: %v", action, businessID, err)
+		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to "+action+" payroll run")
+	}
 }
 
 // checkPayrollRunPeriodUnlocked loads the run and gates on its PeriodEnd, on
