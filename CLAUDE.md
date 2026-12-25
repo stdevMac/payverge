@@ -140,7 +140,7 @@ Backend routes are organized under `/api/v1/`:
 GitHub Actions under `.github/workflows/`:
 - `ci.yml` — the PR and main gate: repository contracts (hygiene, workflow, docs links), backend build/vet/tests (sharded), Postgres integration tests, WhatsApp-tag compile, frontend lint/typecheck/Jest/build, offline AI evals, dependency and secret audits; `ci-ok` aggregates every job.
 - `e2e.yml` — Playwright against the compose stack (labelled PRs and nightly).
-- `acceptance.yml` — weekly (and manual) one-click self-host acceptance: builds the images, boots `deploy/` with zero third-party accounts, runs a restaurant end to end and proves restarts keep data (`scripts/acceptance/README.md`).
+- `acceptance.yml` — weekly (and manual) one-click self-host acceptance: builds the images, boots `deploy/` with zero third-party accounts, runs a restaurant end to end and proves restarts keep data; two more jobs upgrade the published 1.2.0 to this checkout and back, and play a busy night on 2 CPUs and 4 GB (`scripts/acceptance/README.md`).
 - `codeql.yml`, `scorecard.yml` — static analysis and OpenSSF Scorecard.
 - `release.yml` — release-please, multi-arch images, SBOM and the `install.sh` release assets. A published image is not a deployment.
 

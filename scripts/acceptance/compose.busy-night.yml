@@ -1,0 +1,32 @@
+# Overlay used only by scripts/acceptance/busy-night.sh, on top of
+# deploy/docker-compose.yml, deploy/docker-compose.build.yml and
+# compose.acceptance.yml: the small server that Payverge is sized for, 2 CPUs
+# and 4 GB.
+#
+# - CPU: every container may run on CPUs 0 and 1 only, so together they share
+#   two CPUs, as on a two-CPU server. (A `cpus:` limit would give each container
+#   its own share instead of one for all.)
+# - Memory: the mem_limit values of deploy/docker-compose.yml already add up to
+#   4 GB (postgres 1500m, backend 1500m, frontend 768m, caddy 256m).
+#   memswap_limit equal to mem_limit keeps them out of swap.
+#   busy-night.sh reads both back from Docker before it starts.
+services:
+  postgres:
+    cpuset: "0,1"
+    mem_limit: 1500m
+    memswap_limit: 1500m
+
+  backend:
+    cpuset: "0,1"
+    mem_limit: 1500m
+    memswap_limit: 1500m
+
+  frontend:
+    cpuset: "0,1"
+    mem_limit: 768m
+    memswap_limit: 768m
+
+  caddy:
+    cpuset: "0,1"
+    mem_limit: 256m
+    memswap_limit: 256m

@@ -3,7 +3,13 @@
 # restaurant end to end (admin login, menu with a photo, table, guest order
 # seen live over SSE, cash settlement, email to the log provider), checks the
 # frontend's runtime config, then proves `docker compose up -d` and a restart
-# keep every row and the photo. See scripts/acceptance/README.md.
+# keep every row and the photo.
+#
+# Two more jobs run next to it. upgrade-rollback installs the published 1.2.0,
+# fills it with a restaurant's data, upgrades it to this checkout, goes back
+# without a restore and upgrades again. busy-night plays an evening with 120
+# guest phones and 6 staff dashboards on 2 CPUs and 4 GB, with a restart of the
+# backend in the middle. See scripts/acceptance/README.md.
 #
 # Hardening follows the rules at the top of ci.yml (enforced by
 # scripts/ci/d10_hygiene_contract.test.mjs and scripts/ci/workflowcontract).
@@ -37,12 +43,42 @@ jobs:
           ACCEPTANCE_READY_TIMEOUT: "2400"
         run: scripts/acceptance/zero-accounts.sh
 
+  upgrade-rollback:
+    name: Upgrade from 1.2.0 and back
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the release, upgrade, go back, upgrade again
+        run: scripts/acceptance/upgrade-rollback.sh
+
+  busy-night:
+    # About 20 minutes: the image build, then 8 minutes of service.
+    name: Busy night on 2 CPUs and 4 GB
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Play the night
+        run: scripts/acceptance/busy-night.sh
+
   scheduled-alert:
     # Nobody watches a scheduled run, so a red one opens (or comments on) one
     # tracking issue and the next green one closes it.
     name: Report scheduled run
     if: ${{ !cancelled() && github.event_name == 'schedule' }}
-    needs: [zero-accounts]
+    needs: [zero-accounts, upgrade-rollback, busy-night]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
