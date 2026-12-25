@@ -34,6 +34,8 @@
   "delivery_requires_zone_or_partner": "Ative pelo menos uma zona ativa ou uma ligação de parceiro externo para este modo de cumprimento.",
   "delivery_zone_priority_invalid": "A prioridade da zona deve ser 1 ou superior.",
   "delivery_zone_priority_duplicate": "Duas zonas ativas partilham a mesma prioridade. Dê a cada zona uma prioridade única.",
+  "delivery_zone_removed": "Uma zona que alterou foi eliminada noutra janela. Remova-a também aqui ou recarregue a página.",
+  "partner_links_too_many": "Foi adicionada uma ligação de parceiro noutra janela e o máximo é 5. Remova uma aqui ou recarregue a página.",
   "delivery_zone_estimated_time_invalid": "O tempo estimado de entrega da zona deve ser superior a zero.",
   "delivery_hours_invalid": "Os horários de entrega devem usar o formato de 24 horas HH:MM.",
   "PAYMENT_FAILED": "Não foi possível concluir o pagamento. Tente novamente.",

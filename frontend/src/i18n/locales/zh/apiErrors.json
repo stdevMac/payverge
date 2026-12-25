@@ -34,6 +34,8 @@
   "delivery_requires_zone_or_partner": "请为此履约模式启用至少一个有效区域或外部合作伙伴链接。",
   "delivery_zone_priority_invalid": "区域优先级必须为 1 或更高。",
   "delivery_zone_priority_duplicate": "两个有效区域共享相同优先级。请为每个区域设置唯一优先级。",
+  "delivery_zone_removed": "您更改的区域已在另一个窗口中删除。请在此处也将其移除，或重新加载页面。",
+  "partner_links_too_many": "另一个窗口中添加了合作伙伴链接，最多只能有 5 个。请在此处移除一个，或重新加载页面。",
   "delivery_zone_estimated_time_invalid": "区域预计送达时间必须大于零。",
   "delivery_hours_invalid": "配送时间必须使用 24 小时 HH:MM 格式。",
   "PAYMENT_FAILED": "无法完成付款。请重试。",

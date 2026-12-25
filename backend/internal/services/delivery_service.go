@@ -28,6 +28,8 @@ type DeliveryService struct {
 var (
 	ErrDeliveryValidation     = errors.New("delivery validation failed")
 	ErrDeliveryScopedNotFound = errors.New("delivery scoped resource not found")
+	// ErrDeliveryZoneRemoved: a save changes a zone that no longer exists.
+	ErrDeliveryZoneRemoved = errors.New("delivery zone was deleted")
 )
 
 func NewDeliveryService(db *gorm.DB, notificationManager *notifications.NotificationManager) *DeliveryService {

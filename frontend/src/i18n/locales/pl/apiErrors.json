@@ -34,6 +34,8 @@
   "delivery_requires_zone_or_partner": "Włącz co najmniej jedną aktywną strefę lub link partnera zewnętrznego dla tego trybu realizacji.",
   "delivery_zone_priority_invalid": "Priorytet strefy musi wynosić 1 lub więcej.",
   "delivery_zone_priority_duplicate": "Dwie aktywne strefy mają ten sam priorytet. Nadaj każdej strefie unikalny priorytet.",
+  "delivery_zone_removed": "Zmieniona strefa została usunięta w innym oknie. Usuń ją także tutaj lub odśwież stronę.",
+  "partner_links_too_many": "W innym oknie dodano link partnera, a może ich być najwyżej 5. Usuń jeden tutaj lub odśwież stronę.",
   "delivery_zone_estimated_time_invalid": "Szacowany czas dostawy strefy musi być większy od zera.",
   "delivery_hours_invalid": "Godziny dostawy muszą używać 24-godzinnego formatu HH:MM.",
   "PAYMENT_FAILED": "Nie udało się sfinalizować płatności. Spróbuj ponownie.",

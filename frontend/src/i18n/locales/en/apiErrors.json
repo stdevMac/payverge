@@ -34,6 +34,8 @@
   "delivery_requires_zone_or_partner": "Enable at least one active zone or external partner link for this fulfillment mode.",
   "delivery_zone_priority_invalid": "Zone priority must be 1 or higher.",
   "delivery_zone_priority_duplicate": "Two active zones share the same priority. Give each zone a unique priority.",
+  "delivery_zone_removed": "A zone you changed was deleted in another window. Remove it here too, or reload the page.",
+  "partner_links_too_many": "A partner link was added in another window, and there can be 5 at most. Remove one here, or reload the page.",
   "delivery_zone_estimated_time_invalid": "Zone estimated delivery time must be greater than zero.",
   "delivery_hours_invalid": "Delivery hours must use 24-hour HH:MM format.",
   "PAYMENT_FAILED": "The payment could not be completed. Please try again.",

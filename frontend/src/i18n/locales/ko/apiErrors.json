@@ -34,6 +34,8 @@
   "delivery_requires_zone_or_partner": "이 처리 모드에서는 활성 구역 또는 외부 파트너 링크를 하나 이상 활성화하세요.",
   "delivery_zone_priority_invalid": "구역 우선순위는 1 이상이어야 합니다.",
   "delivery_zone_priority_duplicate": "두 활성 구역이 같은 우선순위를 공유합니다. 각 구역에 고유한 우선순위를 지정하세요.",
+  "delivery_zone_removed": "변경한 구역이 다른 창에서 삭제되었습니다. 여기에서도 삭제하거나 페이지를 새로 고치세요.",
+  "partner_links_too_many": "다른 창에서 파트너 링크가 추가되었으며 최대 5개까지 가능합니다. 여기에서 하나를 삭제하거나 페이지를 새로 고치세요.",
   "delivery_zone_estimated_time_invalid": "구역 예상 배달 시간은 0보다 커야 합니다.",
   "delivery_hours_invalid": "배달 시간은 24시간 HH:MM 형식을 사용해야 합니다.",
   "PAYMENT_FAILED": "결제를 완료할 수 없습니다. 다시 시도해 주세요.",

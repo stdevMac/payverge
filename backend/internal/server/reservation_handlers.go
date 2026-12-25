@@ -297,7 +297,13 @@ func UpdateReservationSettings(c *gin.Context) {
 				RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not load reservation settings")
 				return
 			}
-			changed, cmpErr := ExternalPartnerLinksChanged(current.ExternalPartnerLinks, normalizedLinks, nil)
+			next := normalizedLinks
+			if input.ExternalPartnerLinksBase != nil {
+				if merged, mergeErr := services.MergeExternalPartnerLinks(*input.ExternalPartnerLinksBase, current.ExternalPartnerLinks, next); mergeErr == nil {
+					next = merged
+				}
+			}
+			changed, cmpErr := ExternalPartnerLinksChanged(current.ExternalPartnerLinks, next, nil)
 			if cmpErr != nil {
 				log.Printf("demo reservation partner link compare failed for business %d: %v", businessID, cmpErr)
 			}
@@ -313,6 +319,10 @@ func UpdateReservationSettings(c *gin.Context) {
 		var validationErr *services.ReservationSettingsValidationError
 		if errors.As(err, &validationErr) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": validationErr.Error()})
+			return
+		}
+		if errors.Is(err, services.ErrTooManyPartnerLinks) {
+			RespondWithError(c, http.StatusConflict, ErrCodePartnerLinksTooMany, "A partner link was added in another window, and there can be 5 at most. Remove one or reload the page.")
 			return
 		}
 		// Get/update/serialize failures are server faults. Log the driver text

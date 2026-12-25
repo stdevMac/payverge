@@ -312,7 +312,10 @@ export const reservationAPI = {
 
   updateSettings: async (
     businessId: number,
-    settings: Partial<ReservationSettingsDto>
+    settings: Partial<ReservationSettingsDto> & {
+      /** The links this window loaded; the server merges against them. */
+      external_partner_links_base?: ReservationSettingsDto["external_partner_links"];
+    }
   ): Promise<ReservationSettingsDto> => {
     const response = await axiosInstance.put(
       `/inside/businesses/${businessId}/reservations/settings`,

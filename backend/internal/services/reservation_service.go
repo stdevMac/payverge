@@ -121,6 +121,9 @@ type UpdateReservationSettingsInput struct {
 	SendReminderEmail     *bool            `json:"send_reminder_email"`
 	ReminderHoursBefore   *int             `json:"reminder_hours_before"`
 	ExternalPartnerLinks  *json.RawMessage `json:"external_partner_links"`
+	// ExternalPartnerLinksBase is the list this change started from. With it
+	// the links are merged, see MergeExternalPartnerLinks.
+	ExternalPartnerLinksBase *json.RawMessage `json:"external_partner_links_base"`
 }
 
 type ReservationAvailabilitySlotDTO struct {
@@ -307,6 +310,15 @@ func (s *ReservationService) GetPublicSettingsForBusiness(business *database.Bus
 
 func (s *ReservationService) UpdateSettings(businessID uint, input UpdateReservationSettingsInput) (*ReservationSettingsDTO, error) {
 	settings, err := database.ChangeReservationSettings(businessID, func(settings *database.ReservationSettings) error {
+		if input.ExternalPartnerLinks != nil && input.ExternalPartnerLinksBase != nil {
+			merged, err := MergeExternalPartnerLinks(*input.ExternalPartnerLinksBase, json.RawMessage(settings.ExternalPartnerLinks), *input.ExternalPartnerLinks)
+			if errors.Is(err, ErrTooManyPartnerLinks) {
+				return err
+			} else if err != nil {
+				return &ReservationSettingsValidationError{msg: err.Error()}
+			}
+			input.ExternalPartnerLinks = &merged
+		}
 		input.applyTo(settings)
 		if err := s.validateReservationSettings(settings); err != nil {
 			return &ReservationSettingsValidationError{msg: err.Error()}

@@ -34,6 +34,8 @@
   "delivery_requires_zone_or_partner": "Aktivér mindst én aktiv zone eller et eksternt partnerlink for denne opfyldelsesform.",
   "delivery_zone_priority_invalid": "Zoneprioritet skal være 1 eller højere.",
   "delivery_zone_priority_duplicate": "To aktive zoner deler samme prioritet. Giv hver zone en unik prioritet.",
+  "delivery_zone_removed": "En zone, du ændrede, blev slettet i et andet vindue. Fjern den også her, eller genindlæs siden.",
+  "partner_links_too_many": "Et partnerlink blev tilføjet i et andet vindue, og der kan højst være 5. Fjern et her, eller genindlæs siden.",
   "delivery_zone_estimated_time_invalid": "Zonens estimerede leveringstid skal være større end nul.",
   "delivery_hours_invalid": "Leveringstider skal bruge 24-timers HH:MM-format.",
   "PAYMENT_FAILED": "Betalingen kunne ikke gennemføres. Prøv igen.",

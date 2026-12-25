@@ -34,6 +34,8 @@
   "delivery_requires_zone_or_partner": "この配送モードでは、有効なゾーンまたは外部パートナーリンクを少なくとも 1 つ有効にしてください。",
   "delivery_zone_priority_invalid": "ゾーンの優先度は 1 以上である必要があります。",
   "delivery_zone_priority_duplicate": "2 つの有効なゾーンが同じ優先度を共有しています。各ゾーンに一意の優先度を設定してください。",
+  "delivery_zone_removed": "変更したゾーンは別のウィンドウで削除されました。ここでも削除するか、ページを再読み込みしてください。",
+  "partner_links_too_many": "別のウィンドウでパートナーリンクが追加されました。登録できるのは最大 5 件です。ここで 1 件削除するか、ページを再読み込みしてください。",
   "delivery_zone_estimated_time_invalid": "ゾーンの推定配達時間は 0 より大きい必要があります。",
   "delivery_hours_invalid": "配達時間は 24 時間形式の HH:MM を使用する必要があります。",
   "PAYMENT_FAILED": "支払いを完了できませんでした。もう一度お試しください。",

@@ -76,6 +76,8 @@ const (
 	ErrCodeDeliveryZoneNameRequired         = "delivery_zone_name_required"
 	ErrCodeDeliveryRequiresZoneOrPartner    = "delivery_requires_zone_or_partner"
 	ErrCodeDeliveryZonePriorityInvalid      = "delivery_zone_priority_invalid"
+	ErrCodePartnerLinksTooMany              = "partner_links_too_many"
+	ErrCodeDeliveryZoneRemoved              = "delivery_zone_removed"
 	ErrCodeDeliveryZonePriorityDuplicate    = "delivery_zone_priority_duplicate"
 	ErrCodeDeliveryZoneEstimatedTimeInvalid = "delivery_zone_estimated_time_invalid"
 	ErrCodeDeliveryHoursInvalid             = "delivery_hours_invalid"
