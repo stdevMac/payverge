@@ -296,4 +296,47 @@ describe("MyScheduleView", () => {
     expect(screen.getByText("Nothing published yet")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/\$\d/);
   });
+
+  it("shows the shift of the evening before after midnight on the first day of the week", async () => {
+    // Monday 2 June 2025, 00:30. The shift began on Sunday at 22:00.
+    jest.useFakeTimers({
+      now: new Date("2025-06-02T00:30:00Z"),
+      doNotFake: [
+        "nextTick",
+        "queueMicrotask",
+        "setImmediate",
+        "clearImmediate",
+        "setInterval",
+        "clearInterval",
+        "setTimeout",
+        "clearTimeout",
+      ],
+    });
+    try {
+      mockedSettings.get.mockResolvedValue({ week_start_day: 1, timezone: "UTC" });
+      const night = futureShift({
+        id: 31,
+        starts_at: "2025-06-01T22:00:00Z",
+        ends_at: "2025-06-02T02:00:00Z",
+      });
+      const finished = futureShift({
+        id: 32,
+        starts_at: "2025-06-01T09:00:00Z",
+        ends_at: "2025-06-01T15:00:00Z",
+      });
+      mockedSchedule.get.mockImplementation((_id: string, week: string) =>
+        Promise.resolve({
+          shifts: week === "2025-05-26" ? [finished, night] : [],
+        }),
+      );
+      renderView();
+      expect(await screen.findByText(/10:00\sPM/)).toBeInTheDocument();
+      expect(screen.queryByText(/9:00\sAM/)).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Next week" }));
+      expect(await screen.findByText("No shifts this week")).toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
