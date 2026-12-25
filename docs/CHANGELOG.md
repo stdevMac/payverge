@@ -6,6 +6,13 @@ and versioning rules are described in
 [docs/governance/RELEASING.md](governance/RELEASING.md), and the project
 follows [Semantic Versioning](https://semver.org/).
 
+## [1.3.1](https://github.com/stdevMac/payverge/compare/v1.3.0...v1.3.1) (2026-12-25)
+
+
+### Fixes
+
+* **printing:** print receipts from the browser when there is no bill printer ([#132](https://github.com/stdevMac/payverge/issues/132)) ([42d1f1d](https://github.com/stdevMac/payverge/commit/42d1f1db53777b17f5908247ca4168335f4ee4ca))
+
 ## [1.3.0](https://github.com/stdevMac/payverge/compare/v1.2.0...v1.3.0) (2026-12-25)
 
 This release makes the first week with Payverge work well for everyone: the person
