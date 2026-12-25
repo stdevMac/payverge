@@ -17,6 +17,7 @@
   "approve": "Approve",
   "approveSuccess": "Hours approved",
   "approveError": "Couldn't approve those hours",
+  "ownHours": "The owner or another manager approves your own hours",
   "staffFallback": "Staff #{id}",
   "manualTitle": "Add a manual entry",
   "manualHint": "Record hours for a teammate who forgot to punch.",

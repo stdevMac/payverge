@@ -3086,7 +3086,9 @@
           "joined": "JOINED",
           "actions": "ACTIONS"
         },
-        "setPinNamed": "Set or reset the PIN for {name}"
+        "setPinNamed": "Set or reset the PIN for {name}",
+        "noPin": "No PIN",
+        "noPinHint": "Cannot void or refund until a PIN is set"
       },
       "invitations": {
         "title": "Waiting to join",
@@ -3147,7 +3149,7 @@
       "roles": {
         "manager": {
           "label": "Manager",
-          "description": "Runs the day to day: menu, tables, bills, cash drawer, schedule and team chat. Also settings, taxes and payment apps, but not payroll or payout wallets."
+          "description": "Runs the day to day: menu, tables, bills, cash drawer, schedule and team chat. Also settings and taxes, but not payroll, payment providers or payout wallets."
         },
         "server": {
           "label": "Server",
@@ -3271,7 +3273,7 @@
           "kitchen": "Can view orders and mark items as ready. Limited access to kitchen operations.",
           "host": "Can manage table seating and view basic information. Access to front-of-house operations.",
           "server": "Can take orders, manage bills, work the cash drawer, and handle customer service. Full service operations.",
-          "manager": "Runs the restaurant: menu, team, cash drawer, analytics, settings, taxes and payment apps. Cannot change payroll or payout wallets."
+          "manager": "Runs the restaurant: menu, team, cash drawer, analytics, settings and taxes. Cannot change payroll, payment providers or payout wallets."
         },
         "labels": {
           "currentRole": "Current Role:"
@@ -4570,6 +4572,7 @@
         "error": "Couldn't reach the payment provider. Please try again."
       },
       "howToTurnOn": "How to turn it on",
+      "ownerOnly": "Only the owner can change this",
       "cardsNotOffered": "Card payments are not switched on for this server. You can take cash."
     }
   },

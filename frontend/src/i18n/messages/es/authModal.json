@@ -72,6 +72,7 @@
     "cancelled": "Se canceló el acceso con Google. Inténtalo de nuevo o usa tu correo y contraseña.",
     "stateExpired": "El acceso con Google tardó demasiado o se abrió en otro navegador. Inténtalo de nuevo.",
     "providerError": "Google no pudo completar el inicio de sesión. Inténtalo de nuevo.",
+    "writesPaused": "Ahora no se pueden crear cuentas con Google: el servidor está en mantenimiento. Inténtalo más tarde.",
     "registrationClosed": "No hay una cuenta con ese correo de Google y este sitio no acepta cuentas nuevas. Pide acceso a quien administra este sitio.",
     "inviteRequired": "No hay una cuenta con ese correo de Google. Las cuentas nuevas necesitan un enlace de invitación válido: pídelo a quien administra este sitio.",
     "inviteUnavailable": "Esa invitación ya se usó o no tiene lugares disponibles. Pide una nueva a quien administra este sitio.",

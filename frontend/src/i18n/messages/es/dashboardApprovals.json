@@ -11,6 +11,7 @@
   "approveSuccess": "Solicitud aprobada",
   "denySuccess": "Solicitud rechazada",
   "decisionError": "No se pudo actualizar la solicitud",
+  "ownRequest": "Tus propias solicitudes las aprueba el dueño u otro gerente",
   "reasonNone": "Sin motivo",
   "staffFallback": "Personal n.º {id}",
   "coverageTitle": "Cobertura de turnos",

@@ -11,6 +11,7 @@
   "approveSuccess": "Request approved",
   "denySuccess": "Request denied",
   "decisionError": "Couldn't update the request",
+  "ownRequest": "The owner or another manager approves your own requests",
   "reasonNone": "No reason given",
   "staffFallback": "Staff #{id}",
   "coverageTitle": "Shift coverage",

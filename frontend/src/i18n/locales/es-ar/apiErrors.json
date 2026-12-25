@@ -86,5 +86,8 @@
   "image_dimensions_too_large": "Esta imagen tiene demasiados píxeles. Usá una de hasta {max_side} píxeles por lado y {max_megapixels} megapíxeles.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Este rol incluye permisos que vos no tenés. Pedile al propietario que lo haga.",
   "manager_required": "Pedile a un gerente que lo quite",
+  "pin_not_set": "Primero creá tu propio PIN",
+  "owner_required": "Solo el dueño puede hacer esto",
+  "own_request": "Lo tiene que aprobar el dueño u otro gerente",
   "order_bill_not_open": "La cuenta ya está pagada o cerrada. Cancelá este pedido y cargalo en una cuenta nueva."
 }

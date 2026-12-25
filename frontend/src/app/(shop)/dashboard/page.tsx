@@ -46,6 +46,7 @@ const GOOGLE_ERROR_KEYS: Record<string, string> = {
   cancelled: "cancelled",
   state_expired: "stateExpired",
   provider_error: "providerError",
+  writes_paused: "writesPaused",
   registration_closed: "registrationClosed",
   invite_required: "inviteRequired",
   invite_unavailable: "inviteUnavailable",

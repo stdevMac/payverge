@@ -25,6 +25,7 @@ import {
   getTranslation,
   useSimpleLocale,
 } from "@/i18n/SimpleTranslationProvider";
+import { getApiErrorCode } from "@/utils/apiError";
 import { useToast } from "@/contexts/ToastContext";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { btnTonalSuccess, btnQuietDanger } from "@/components/ui/buttonStyles";
@@ -200,7 +201,10 @@ export default function ApprovalsPanel({
       invalidateTimeOff();
       toast.showSuccess(vars.approve ? t("approveSuccess") : t("denySuccess"));
     },
-    onError: () => toast.showError(t("decisionError")),
+    onError: (err) =>
+      toast.showError(
+        t(getApiErrorCode(err) === "own_request" ? "ownRequest" : "decisionError"),
+      ),
   });
 
   // The single locked decision route is polymorphic — pass the `kind`
@@ -221,7 +225,10 @@ export default function ApprovalsPanel({
       invalidateCoverageDecided();
       toast.showSuccess(vars.approve ? t("approveSuccess") : t("denySuccess"));
     },
-    onError: () => toast.showError(t("decisionError")),
+    onError: (err) =>
+      toast.showError(
+        t(getApiErrorCode(err) === "own_request" ? "ownRequest" : "decisionError"),
+      ),
   });
 
   const requests = useMemo<TimeOffRequest[]>(

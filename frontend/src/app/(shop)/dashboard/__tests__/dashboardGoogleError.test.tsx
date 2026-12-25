@@ -109,6 +109,7 @@ describe("dashboard ?auth_error=", () => {
   it.each([
     ["registration_closed", "registrationClosed"],
     ["email_unproven", "emailUnproven"],
+    ["writes_paused", "writesPaused"],
     ["something_new", "serverError"],
   ])("opens the sign-in dialog explaining %s", async (code, key) => {
     mockSearch = `auth_error=${code}&lang=es`;

@@ -181,6 +181,34 @@ describe("ApprovalsPanel", () => {
     expect(document.body.textContent).not.toMatch(/\$\d/);
   });
 
+  it("says who approves a manager's own time off", async () => {
+    mocked.listTimeOff.mockResolvedValue([
+      {
+        id: 9,
+        business_id: 42,
+        staff_id: 7,
+        starts_at: futureIso(24),
+        ends_at: futureIso(48),
+        reason: "Family trip",
+        status: "pending",
+        decided_by_staff_id: null,
+        decided_at: null,
+        created_at: "",
+        updated_at: "",
+      },
+    ]);
+    mocked.decide.mockRejectedValue({
+      response: { status: 403, data: { code: "own_request" } },
+    });
+    renderPanel();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /dashboardApprovals\.approve/ }),
+    );
+    await waitFor(() =>
+      expect(mockShowError).toHaveBeenCalledWith("dashboardApprovals.ownRequest"),
+    );
+  });
+
   it("shows one consolidated empty state when nothing needs approval", async () => {
     mocked.listTimeOff.mockResolvedValue([]);
     renderPanel();

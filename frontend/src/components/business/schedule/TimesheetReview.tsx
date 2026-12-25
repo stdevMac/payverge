@@ -89,13 +89,15 @@ function formatRange(
   return `${start} – ${end}`;
 }
 
-/** The message for hours the server refused because of another entry. */
+/** The message for a refusal the manager can do something about. */
 function conflictKey(err: unknown): string | undefined {
   switch (getApiErrorCode(err)) {
     case "time_entry_open_punch":
       return "conflictOpenPunch";
     case "time_entry_overlap":
       return "conflictOverlap";
+    case "own_request":
+      return "ownHours";
   }
 }
 
@@ -236,7 +238,7 @@ export default function TimesheetReview({
       invalidate();
       toast.showSuccess(t("approveSuccess"));
     },
-    onError: () => toast.showError(t("approveError")),
+    onError: (err) => toast.showError(t(conflictKey(err) ?? "approveError")),
   });
 
   // --- Reject (with confirm) ---

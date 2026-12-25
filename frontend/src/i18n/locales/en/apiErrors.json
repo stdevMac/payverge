@@ -86,5 +86,8 @@
   "image_dimensions_too_large": "This image has too many pixels. Use one up to {max_side} pixels per side and {max_megapixels} megapixels.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "This role includes permissions you do not have. Ask the owner to do this.",
   "manager_required": "Ask a manager to remove this",
+  "pin_not_set": "Set your own PIN first",
+  "owner_required": "Only the owner can do this",
+  "own_request": "The owner or another manager has to approve this",
   "order_bill_not_open": "The bill is already paid or closed. Cancel this order and enter it on a new bill."
 }

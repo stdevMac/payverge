@@ -86,5 +86,8 @@
   "image_dimensions_too_large": "Bildet har for mange piksler. Bruk et på høyst {max_side} piksler per side og {max_megapixels} megapiksler.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Denne rollen har tillatelser du ikke har. Be eieren om å gjøre dette.",
   "manager_required": "Be en leder om å fjerne dette",
+  "pin_not_set": "Velg din egen PIN-kode først",
+  "owner_required": "Bare eieren kan gjøre dette",
+  "own_request": "Eieren eller en annen leder må godkjenne dette",
   "order_bill_not_open": "Regningen er allerede betalt eller lukket. Avbryt denne bestillingen og legg den inn på en ny regning."
 }
