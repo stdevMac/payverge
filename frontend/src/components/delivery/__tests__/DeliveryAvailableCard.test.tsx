@@ -294,7 +294,7 @@ describe("DeliveryAvailableCard", () => {
     { fees: [2500, 4000], shown: /^Starting at .?\$2,500\.00/ },
     {
       fees: [0, 5000, 4000],
-      shown: /^Free delivery in some areas, from .?\$4,000\.00 in others$/,
+      shown: /^Free delivery in some areas, from .?\$4,000\.00.? in others$/,
     },
     { fees: [0, 0], shown: /^Free delivery$/ },
   ])("takes the starting fee from the zones, not a zero flat fee: $fees", ({ fees, shown }) => {

@@ -371,15 +371,15 @@ export default function DeliveryAvailableCard({
                           amount: fmtCurrency(lowestPaidZoneFee, currency),
                         }) ||
                         `Free delivery in some areas, from ${fmtCurrency(lowestPaidZoneFee, currency)} in others`
-                    : hasLiveQuote
-                      ? t("businessPage.delivery.feeWithAmount", {
-                          amount: fmtCurrency(deliveryFee, currency),
-                        }) ||
-                        `${fmtCurrency(deliveryFee, currency)} delivery fee`
-                      : t("businessPage.delivery.startingFeeLabel", {
-                          amount: fmtCurrency(deliveryFee, currency),
-                        }) ||
-                        `Starting at ${fmtCurrency(deliveryFee, currency)} delivery fee`}
+                      : hasLiveQuote
+                        ? t("businessPage.delivery.feeWithAmount", {
+                            amount: fmtCurrency(deliveryFee, currency),
+                          }) ||
+                          `${fmtCurrency(deliveryFee, currency)} delivery fee`
+                        : t("businessPage.delivery.startingFeeLabel", {
+                            amount: fmtCurrency(deliveryFee, currency),
+                          }) ||
+                          `Starting at ${fmtCurrency(deliveryFee, currency)} delivery fee`}
                 </p>
                 {!hasLiveQuote ? (
                   <p className="text-xs text-gray-600">
@@ -444,12 +444,12 @@ export default function DeliveryAvailableCard({
                 ? t("businessPage.delivery.closedToday") ||
                   "Delivery is closed today."
                 : deliveryHours
-                ? t("businessPage.delivery.outsideHoursNotice", {
-                    time: deliveryHours.start,
-                  }) ||
-                  `Delivery is closed right now — it opens at ${deliveryHours.start}.`
-                : t("businessPage.deliveryQuote.outsideHours") ||
-                  "Delivery is not available at this time."}
+                  ? t("businessPage.delivery.outsideHoursNotice", {
+                      time: deliveryHours.start,
+                    }) ||
+                    `Delivery is closed right now — it opens at ${deliveryHours.start}.`
+                  : t("businessPage.deliveryQuote.outsideHours") ||
+                    "Delivery is not available at this time."}
             </p>
           ) : null}
 
@@ -480,7 +480,9 @@ export default function DeliveryAvailableCard({
             style={{
               background: `linear-gradient(135deg, ${designSettings.primary_color}, ${designSettings.secondary_color})`,
             }}
-            endContent={<ChevronRight className="w-5 h-5 shrink-0 rtl:rotate-180" />}
+            endContent={
+              <ChevronRight className="w-5 h-5 shrink-0 rtl:rotate-180" />
+            }
             onPress={() => setShowOrderModal(true)}
           >
             <span className="max-w-full whitespace-normal break-words text-center leading-snug line-clamp-2">

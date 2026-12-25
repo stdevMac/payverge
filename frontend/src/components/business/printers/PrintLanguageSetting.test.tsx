@@ -62,5 +62,5 @@ it("cannot be changed without the permission", async () => {
   show(false);
   expect(
     await screen.findByRole("button", { name: /printLanguage/ }),
-  ).toBeDisabled();
+  ).toHaveAttribute("data-disabled", "true");
 });

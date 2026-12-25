@@ -7,7 +7,7 @@ import { PrintStationTray } from "./PrintStationTray";
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   ...jest.requireActual("@/i18n/SimpleTranslationProvider"),
-  useSimpleLocale: () => ({ locale: "es-ar", setLocale: jest.fn() }),
+  useSimpleLocale: () => ({ locale: "es-AR", setLocale: jest.fn() }),
 }));
 
 it("names the current ticket in the language of the dashboard", () => {
