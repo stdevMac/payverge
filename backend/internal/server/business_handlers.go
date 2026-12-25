@@ -1611,6 +1611,7 @@ func promotionLinesToBillItems(lines []database.OrderItem) ([]database.BillItem,
 			ParentBundleID:     line.ParentBundleID,
 			BundleOccurrenceID: line.BundleOccurrenceID,
 			SourceOfferID:      line.SourceOfferID,
+			DiscountTerms:      line.DiscountTerms,
 			Subtotal:           money.MajorFromCents(lineSubtotalCents),
 			CreatedAt:          stamp,
 		})
@@ -1863,6 +1864,7 @@ func UpdateBill(c *gin.Context) {
 		if err := limit.CheckLinesReplaced(tx, locked, current, req.Items); err != nil {
 			return nil, nil, err
 		}
+		database.KeepStoredDiscountTerms(req.Items, current)
 		beforeSubtotal := locked.Subtotal
 		beforeTotal := locked.TotalAmount
 		if err := database.ApplyBillTotals(tx, locked, req.Items, business); err != nil {

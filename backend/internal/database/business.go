@@ -4948,6 +4948,7 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 					ParentBundleID:     orderItem.ParentBundleID,
 					BundleOccurrenceID: orderItem.BundleOccurrenceID,
 					SourceOfferID:      orderItem.SourceOfferID,
+					DiscountTerms:      orderItem.DiscountTerms,
 					OrderID:            &approvedOrderID,
 					Subtotal:           orderItem.Subtotal,
 					CreatedAt:          itemStamp,

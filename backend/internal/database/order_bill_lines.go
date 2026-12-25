@@ -129,6 +129,7 @@ func claimBillLines(items []OrderItem, billItems []BillItem) (out []OrderItem, c
 			ID: line.ID, ItemType: line.ItemType, MenuItemID: line.MenuItemID,
 			MenuItemName: line.Name, Quantity: line.Quantity, Price: line.Price,
 			Options: line.Options, Subtotal: line.Subtotal, SourceOfferID: line.SourceOfferID,
+			DiscountTerms: line.DiscountTerms,
 		})
 	}
 	return out, claimed, missing

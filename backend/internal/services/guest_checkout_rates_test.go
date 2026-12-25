@@ -50,3 +50,18 @@ func TestGuestCheckoutKeepsTheRatesOfTheBill(t *testing.T) {
 	require.EqualValues(t, 999, third.Bill.TotalAmount)
 	require.Equal(t, 0.0, *third.Bill.TaxRate)
 }
+
+func TestGuestCheckoutStoresTheTermsOfItsOffer(t *testing.T) {
+	ctx := context.Background()
+	service, table := setupGuestCheckoutTest(t)
+	offer := &database.Offer{BusinessID: table.BusinessID, Name: "Half", DiscountType: "percentage", DiscountValue: 50, ApplicableTo: "all", IsActive: true}
+	require.NoError(t, service.db.Create(offer).Error)
+	result, err := service.Checkout(ctx, checkoutInput(table.TableCode, "terms-1"))
+	require.NoError(t, err)
+
+	want := database.DiscountTerms{DiscountType: "percentage", DiscountValue: 50, ApplicableTo: "all"}
+	var line database.BillItem
+	require.NoError(t, service.db.Where("bill_id = ? AND item_type = ?", result.Bill.ID, "discount").First(&line).Error)
+	require.Equal(t, &want, line.DiscountTerms)
+	require.Contains(t, result.Order.Items, `"discount_terms":{"discount_type":"percentage","discount_value":50`)
+}
