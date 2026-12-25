@@ -6,18 +6,11 @@ import (
 	"fmt"
 	"log"
 	"strings"
-	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
-	"github.com/stdevmac/payverge/backend/internal/events"
+	"github.com/stdevmac/payverge/backend/internal/server"
 	"github.com/stdevmac/payverge/backend/internal/services"
 	"github.com/stdevmac/payverge/backend/internal/services/operational_alerts"
-)
-
-const (
-	orderReadyNoticeKind = "order.ready"
-	// orderReadyNoticeMaxAge removes what nobody marked as served.
-	orderReadyNoticeMaxAge = 12 * time.Hour
 )
 
 // orderStatusBefore reads the status an order has before it changes. Only the
@@ -73,12 +66,7 @@ func noticeReadyFood(ctx context.Context, order *database.Order, before database
 		url += fmt.Sprintf("&tableId=%d", place.TableID)
 	}
 
-	gone, err := db.DeleteStaffNotifications(order.BusinessID, orderReadyNoticeKind, url, time.Now().Add(-orderReadyNoticeMaxAge))
-	if err != nil {
-		log.Printf("ready food notice: removal failed: order_id=%d error=%v", order.ID, err)
-	} else if len(gone) > 0 {
-		events.GetHub().PublishJSON(order.BusinessID, "notification.new", map[string]interface{}{"staff_ids": gone})
-	}
+	server.RemoveReadyFoodNotice(order.BusinessID, order.ID)
 	if order.Status != database.OrderStatusOrderReady {
 		return
 	}
@@ -96,14 +84,15 @@ func noticeReadyFood(ctx context.Context, order *database.Order, before database
 		log.Printf("ready food notice: staff lookup failed: order_id=%d error=%v", order.ID, err)
 		return
 	}
-	notifyStaff(db, order.BusinessID, targets, orderReadyNoticeKind, services.PushKeyOrderReady, services.PushArgs{
+	notifyStaff(db, order.BusinessID, targets, server.OrderReadyNoticeKind, services.PushKeyOrderReady, services.PushArgs{
 		OrderNumber: order.OrderNumber, TableName: place.TableName, Dishes: orderDishes(order.Items),
 	}, url)
 }
 
-// readyFoodTargets is the person who took the order, else the servers: those on
-// the clock, or all of them at a venue where nobody clocks in. Never whoever
-// marked the order as ready.
+// readyFoodTargets is the person who took the order, joined by the servers on
+// the clock when that person is not on it. Without such a person it is the
+// servers: those on the clock, or all of them at a venue where nobody clocks in.
+// Never whoever marked the order as ready.
 func readyFoodTargets(ctx context.Context, db *database.DB, order *database.Order, actor string) ([]uint, error) {
 	taker := strings.ToLower(strings.TrimSpace(order.CreatedBy))
 	var staff []struct {
@@ -120,36 +109,40 @@ func readyFoodTargets(ctx context.Context, db *database.DB, order *database.Orde
 		return nil, err
 	}
 	actor = strings.ToLower(strings.TrimSpace(actor))
-	var all, onClock []uint
+	var all, onClock, takers []uint
+	takerOnClock, serverOnClock := false, false
 	for _, person := range staff {
 		if taker != "" && person.Email == taker && person.Role != database.StaffRoleKitchen {
 			if person.Email == actor {
 				return nil, nil // They have the food in front of them.
 			}
-			return []uint{person.ID}, nil
+			takers = append(takers, person.ID)
+			takerOnClock = person.OnClock
+			continue
 		}
 		if person.Role != database.StaffRoleServer {
 			continue
 		}
+		serverOnClock = serverOnClock || person.OnClock
+		if person.Email == actor {
+			continue
+		}
+		all = append(all, person.ID)
 		if person.OnClock {
 			onClock = append(onClock, person.ID)
 		}
-		if person.Email != actor {
-			all = append(all, person.ID)
-		}
 	}
-	if len(onClock) == 0 {
+	switch {
+	case takerOnClock:
+		return takers, nil
+	case len(takers) > 0:
+		// They may have gone home, or be a manager who never clocks in.
+		return append(takers, onClock...), nil
+	case serverOnClock:
+		return onClock, nil
+	default:
 		return all, nil
 	}
-	targets := onClock[:0]
-	for _, id := range onClock {
-		for _, other := range all {
-			if id == other {
-				targets = append(targets, id)
-			}
-		}
-	}
-	return targets, nil
 }
 
 // orderDishes lists an order as "2x Fries, 1x Soup". A bundle is named by its

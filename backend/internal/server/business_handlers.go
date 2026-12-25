@@ -2135,8 +2135,12 @@ func AdjustBillItem(c *gin.Context) {
 	}
 
 	publishBillUpdatedEvent(updatedBill)
-	if orderChange != nil && orderChange.OrderCancelled {
-		publishOrderCancelledEvent(updatedBill.BusinessID, orderChange.OrderID, updatedBill.ID, req.Reason, orderChange.Actor)
+	switch {
+	case orderChange == nil:
+	case orderChange.OrderCancelled:
+		afterOrderCancelled(c.Request.Context(), updatedBill.BusinessID, orderChange.OrderID, updatedBill.ID, req.Reason, orderChange.Actor)
+	default:
+		publishOrderUpdated(orderChange.OrderID)
 	}
 
 	c.JSON(http.StatusOK, gin.H{
