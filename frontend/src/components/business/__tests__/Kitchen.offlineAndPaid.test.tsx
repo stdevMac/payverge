@@ -187,7 +187,8 @@ describe("cancelling when the bill has a payment", () => {
     await waitFor(() =>
       expect(mockToast).toHaveBeenCalledWith(
         "billManager.cancelRefund.due",
-        expect.anything(),
+        // One message per bill, so that the newest total replaces the last one.
+        expect.objectContaining({ id: "refund-due-10" }),
       ),
     );
   });

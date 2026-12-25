@@ -4614,3 +4614,22 @@ macOS arm64, in-memory SQLite, `-count=3`, on a busy shared machine.
 cd backend
 go test ./internal/database -run '^$' -bench 'BillRefundDue|NameOrderCancelActors' -benchmem -count=3
 ```
+
+## A refunded bill on the delivery board, 2026-12-25
+
+The delivery board reads the status and the settlement time of the bill in the join it already
+made, so a paid and refunded order is not collected again
+(`TestDispatchShowsWhatIsStillDueAndTheTicket`). The guest limiter looks once, on every request,
+whether a table code is known (`TestGuestLimiterRefusedCodeStaysUnknown`). SQLite, old and new code
+in turns, seven runs each, on a very busy machine, so compare the bytes and allocations.
+
+| Benchmark | ns/op before | ns/op after | Bytes/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `GetBusinessDeliveriesSQLite` | 2,502,908–13,970,084 | 4,040,742–10,410,972 | 3.14 → 3.16 MB | 12,084 → 12,492 |
+| `GuestTableReadLimit/after_per_table` | 439–3,334 | 413–932 | about 0.3 KB, unchanged | 3 → 3 |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'GetBusinessDeliveriesSQLite' -benchmem -count=3
+go test ./internal/middleware -run '^$' -bench 'GuestTableReadLimit' -benchmem -count=3
+```

@@ -31,6 +31,7 @@ import {
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
+import { useSSEEvents, type SSEEvent } from "@/hooks/useSSEEvents";
 import DashboardLockedTabView from "./DashboardLockedTabView";
 
 import { useOptionalOperationalAlerts } from "./operational-alerts/useOperationalAlerts";
@@ -909,7 +910,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
     if (!showBillDetails || !selectedBill) return;
     const openId = selectedBill.bill.id;
     const liveRow = globalBills?.find((b) => b.id === openId);
-    if (!liveRow) return; // bill left the active set (closed/paid) — leave as-is
+    if (!liveRow) return; // bill left the active set: see the events below
     const current = selectedBill.bill;
     const changed =
       liveRow.updated_at !== current.updated_at ||
@@ -928,6 +929,31 @@ export const BillManager: React.FC<BillManagerProps> = ({
       }
     })();
   }, [globalBills, showBillDetails, selectedBill, refreshOpenBill]);
+
+  // A paid or closed bill is not in globalBills any more, but a refund or a
+  // cancelled order still changes what has to go back to the guest.
+  const settledOpenBillId =
+    showBillDetails &&
+    selectedBill &&
+    !globalBills?.some((bill) => bill.id === selectedBill.bill.id)
+      ? selectedBill.bill.id
+      : null;
+  useSSEEvents({
+    businessId,
+    enabled: settledOpenBillId !== null,
+    onEvent: (event: SSEEvent) => {
+      if (
+        settledOpenBillId !== null &&
+        (event.type === "bill.updated" || event.type === "payment.received") &&
+        Number(event.data.bill_id) === settledOpenBillId
+      ) {
+        void refreshOpenBill(settledOpenBillId);
+      }
+    },
+    onReconnect: () => {
+      if (settledOpenBillId !== null) void refreshOpenBill(settledOpenBillId);
+    },
+  });
 
   const handleRecordPayment = (billId: number) => {
     setRecordPaymentBillId(billId);
@@ -1053,7 +1079,11 @@ export const BillManager: React.FC<BillManagerProps> = ({
         ),
       );
       if (cancelled) {
-        showRefundDue(cancelled.refund_due, matchingOrder?.currency);
+        showRefundDue(
+          cancelled.refund_due,
+          matchingOrder?.currency,
+          matchingOrder?.bill_id,
+        );
       }
       void loadBills();
     } catch (error) {

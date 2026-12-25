@@ -24,6 +24,8 @@ func TestPaymentHistoryCSVIsReadable(t *testing.T) {
 			PayerAddress: "guest_split_share:14", TxHash: "guest-alt-1", CreatedAt: at},
 		{BillID: 404, BillNumber: "DEMO-9", Method: "crypto", Status: "refunded", PayerAddress: wallet, TxHash: hash, CreatedAt: at},
 		{BillID: 405, BillNumber: "8", TableName: "4", Method: "other", Status: "new_status", PayerAddress: "Ana", CreatedAt: at},
+		{BillID: 406, BillNumber: "9", TableName: "4", Method: "card", Status: "confirmed", PayerAddress: "plugin", TxHash: "plugin_pi_3NxABC", CreatedAt: at},
+		{BillID: 407, BillNumber: "10", TableName: "4", Method: "card", Status: "confirmed", PayerAddress: "plugin", TxHash: "plugin_=1+1", CreatedAt: at},
 	}
 	read := func(lang string) [][]string {
 		content, err := exportPaymentHistoryCSV(items, lang)
@@ -44,6 +46,8 @@ func TestPaymentHistoryCSVIsReadable(t *testing.T) {
 	require.Equal(t, []string{"Caja 2", "Reembolso sin terminar", "", "", "Tarjeta", "A-7"}, pick(es[2]))
 	require.Equal(t, []string{"Delivery", "Reembolsado", wallet, hash, "Cripto", "9"}, pick(es[3]))
 	require.Equal(t, []string{"4", "new_status", "Ana", "", "Otro", "8"}, pick(es[4]))
+	require.Equal(t, "pi_3NxABC", es[5][8], "the provider's id, to match with their payout list")
+	require.Equal(t, "'=1+1", es[6][8], "never a formula")
 	en := read("en")
 	require.Equal(t, "Cash", en[1][9])
 	require.Equal(t, "confirmed", en[1][6], "a saved import matches on the stored word")

@@ -320,6 +320,8 @@ export interface DeliveryOrder {
   total?: Dollars;
   /** What the bill still owes (list/detail projection). */
   amount_due?: Dollars;
+  /** What the venue holds for the bill; a refund lowers it (same projection). */
+  paid_amount?: Dollars;
   /** Status of the kitchen ticket (list/detail projection). */
   kitchen_status?: string;
   /** Business default currency on list/detail rows. */

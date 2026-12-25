@@ -130,6 +130,54 @@ func TestGuessedCodesDoNotStopPayments(t *testing.T) {
 	require.Equal(t, http.StatusOK, do(http.MethodPost, "/guest/bill/new/pay"))
 }
 
+// A code that the address budget refused was never looked up, so it is still a
+// guess afterwards. A table that was open before stays known.
+func TestGuestLimiterRefusedCodeStaysUnknown(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	limiter := NewGuestReadLimiter(t.Context(), 1000, UnknownGuestCodesPerMinute+1)
+	r := gin.New()
+	r.GET("/guest/table/:code", limiter.RateLimit(), func(c *gin.Context) {
+		if c.Param("code") != "SEATED" {
+			MarkUnknownGuestCode(c)
+			c.Status(http.StatusNotFound)
+			return
+		}
+		c.Status(http.StatusOK)
+	})
+	get := func(code string) int {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/guest/table/"+code, nil))
+		return w.Code
+	}
+	require.Equal(t, http.StatusOK, get("SEATED"))
+	for i := range UnknownGuestCodesPerMinute {
+		require.Equal(t, http.StatusNotFound, get("x"+strconv.Itoa(i)))
+	}
+	// Guesses while only the address budget is used up.
+	for _, visitor := range limiter.unknown.visitors {
+		visitor.requests = nil
+	}
+	require.Equal(t, http.StatusTooManyRequests, get("SEATED"))
+	for i := range UnknownGuestCodesPerMinute + 5 {
+		require.Equal(t, http.StatusTooManyRequests, get("y"+strconv.Itoa(i)))
+	}
+	require.Len(t, limiter.perScope.visitors, 1, "only the seated table is known")
+
+	// A minute later the address may ask again, for the usual number of guesses.
+	for _, visitor := range limiter.perIP.visitors {
+		visitor.requests = nil
+	}
+	require.Equal(t, http.StatusOK, get("SEATED"))
+	for i := range UnknownGuestCodesPerMinute {
+		require.Equal(t, http.StatusNotFound, get("y"+strconv.Itoa(i)))
+	}
+	for _, visitor := range limiter.perIP.visitors {
+		visitor.requests = nil
+	}
+	require.Equal(t, http.StatusTooManyRequests, get("y"+strconv.Itoa(UnknownGuestCodesPerMinute)))
+	require.Equal(t, http.StatusOK, get("SEATED"))
+}
+
 // "t1" and "T1" open the same table, so they share its budget.
 func TestGuestTableBudgetIgnoresLetterCase(t *testing.T) {
 	gin.SetMode(gin.TestMode)

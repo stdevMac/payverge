@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -113,6 +114,20 @@ func TestReadyFoodTellsWhoTookTheOrder(t *testing.T) {
 	v.set(t, order, database.OrderStatusOrderDelivered, "ana")
 	names, _ = v.inbox(t)
 	require.Empty(t, names)
+}
+
+// The kitchen tablet often sleeps right after the tap on ready. The dishes are
+// marked by then, so whoever carries them still has to hear of it.
+func TestReadyFoodNoticeWhenTheTabletHangsUp(t *testing.T) {
+	v := newReadyFoodVenue(t)
+	order, _, err := database.GetOrderByID(v.order(t, "ana@resto.test"))
+	require.NoError(t, err)
+	order.Status = database.OrderStatusOrderReady
+	gone, hangUp := context.WithCancel(context.Background())
+	hangUp()
+	noticeReadyFood(gone, order, database.OrderStatusInKitchen, "cook@resto.test")
+	names, _ := v.inbox(t)
+	require.Equal(t, []string{"ana"}, names)
 }
 
 func TestReadyFoodTargets(t *testing.T) {

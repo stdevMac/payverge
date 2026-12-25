@@ -1,4 +1,11 @@
-import React, { useState, useEffect, useCallback, useMemo, useId } from "react";
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useId,
+  useRef,
+} from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import {
@@ -25,7 +32,7 @@ import { parseIntegerInput } from "./reservationSettingsParsers";
 import { reservationErrorMessage } from "./reservationFormHelpers";
 import { PremiumPanel } from "./premium";
 import SaveBar from "./SaveBar";
-import { keepNewerEdits } from "@/hooks/useDirtyForm";
+import { changedFields, keepNewerEdits } from "@/hooks/useDirtyForm";
 import { useInstance } from "@/hooks/useInstance";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 
@@ -76,6 +83,8 @@ export default function ReservationSettings({
   // Serialized baseline of the last loaded/saved settings; drives the dirty
   // flag so the Save bar mirrors DeliverySettings (audit L6 #19).
   const [baseline, setBaseline] = useState<string | null>(null);
+  // Fields of a failed save, sent again with the next one.
+  const resendRef = useRef<string[]>([]);
   const settingsA11yId = useId();
 
   const hasChanges = useMemo(() => {
@@ -131,6 +140,7 @@ export default function ReservationSettings({
       };
       setSettings(normalized);
       setBaseline(JSON.stringify(normalized));
+      resendRef.current = [];
     } catch (error) {
       console.error("[ReservationSettings] Failed to load settings:", error);
       // Surface a retryable error instead of an indefinite "Loading…" spinner.
@@ -145,7 +155,7 @@ export default function ReservationSettings({
   }, [loadSettings]);
 
   const handleSave = async () => {
-    if (!settings) return;
+    if (!settings || baseline === null) return;
 
     // Reject contradictory cross-field bounds before hitting the server so the
     // operator gets a precise, local message instead of a generic 400.
@@ -167,8 +177,16 @@ export default function ReservationSettings({
     setShowLinkErrors(false);
 
     setSaving(true);
+    // Never the whole form: another window may have changed the rest, or
+    // switched reservations off.
+    const changed = changedFields(
+      settings,
+      JSON.parse(baseline) as ReservationSettingsType,
+      resendRef.current,
+    );
     try {
-      const savedSettings = await reservationAPI.updateSettings(businessId, settings);
+      const savedSettings = await reservationAPI.updateSettings(businessId, changed);
+      resendRef.current = [];
       const normalized = {
         ...savedSettings,
         external_partner_links: savedSettings.external_partner_links || [],
@@ -180,6 +198,7 @@ export default function ReservationSettings({
       toast.success(t("saveSuccess"));
     } catch (error) {
       console.error("Failed to save settings:", error);
+      resendRef.current = Object.keys(changed);
       // Preserve the backend's reason (e.g. a validation detail) rather than a
       // generic "couldn't save" that hides why.
       toast.error(reservationErrorMessage(error, t("saveError")));

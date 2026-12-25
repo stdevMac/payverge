@@ -33,6 +33,7 @@ import {
     getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
+import { changedFields } from "@/hooks/useDirtyForm";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import BannerImageUploader from "./BannerImageUploader";
 import SimpleImageUpload from "./SimpleImageUpload";
@@ -656,6 +657,13 @@ export default function BusinessPageEditor({ businessId, onSaved }: BusinessPage
                             JSON.stringify(value) !== JSON.stringify(saved[field]),
                     ),
                 );
+                // All links are stored as one value, so the edited ones are put
+                // into what is stored now: another window may have changed the rest.
+                const savedLinks = parseSocialMedia(saved.social_media);
+                const changedLinks =
+                    "social_media" in changed
+                        ? changedFields(profile.social_media ?? {}, savedLinks)
+                        : null;
                 const updateData: UpdateBusinessRequest = {
                     ...clearableBusinessField("logo", profile.logo, savedLogoRef.current),
                     ...changed,
@@ -666,11 +674,27 @@ export default function BusinessPageEditor({ businessId, onSaved }: BusinessPage
                     run: async () => {
                         if (Object.keys(updateData).length === 0) return;
                         try {
+                            if (changedLinks) {
+                                const stored = await businessApi.getBusiness(businessId);
+                                updateData.social_media = JSON.stringify({
+                                    ...parseSocialMedia(stored.social_media),
+                                    ...changedLinks,
+                                });
+                            }
                             await businessApi.updateBusiness(businessId, updateData);
                         } catch (error) {
                             // The request may have reached the server, so send
                             // these fields again next time, even if reverted.
                             for (const field of Object.keys(changed)) delete saved[field];
+                            if (changedLinks) {
+                                saved.social_media = JSON.stringify(
+                                    Object.fromEntries(
+                                        Object.entries(savedLinks).filter(
+                                            ([network]) => !(network in changedLinks),
+                                        ),
+                                    ),
+                                );
+                            }
                             throw error;
                         }
                         savedLogoRef.current = profile.logo ?? "";

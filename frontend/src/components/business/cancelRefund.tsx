@@ -49,13 +49,19 @@ export function PaidCancelNotice({
   );
 }
 
-/** Tells what has to go back to the guest. Stays longer than other toasts. */
+/**
+ * Tells what has to go back to the guest. Stays longer than other toasts. The
+ * amount is the total of the bill, so a newer one takes the older one's place.
+ */
 export function useRefundDueToast() {
   const text = useCancelRefundText();
   return useCallback(
-    (due: number | undefined, currency?: string) => {
+    (due: number | undefined, currency?: string, billId?: number) => {
       if (due && due > 0) {
-        toast(text("due", due, currency), { duration: 15_000 });
+        toast(text("due", due, currency), {
+          duration: 15_000,
+          ...(billId ? { id: `refund-due-${billId}` } : {}),
+        });
       }
     },
     [text],

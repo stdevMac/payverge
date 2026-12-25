@@ -200,15 +200,23 @@ describe("CostAnalyticsSection", () => {
     expect(screen.queryByText("0%")).toBeNull();
   });
 
-  it("shows a dash, not 0%, when sales exist but no dish has a recipe", async () => {
+  // The API lists the sold dishes also without a recipe.
+  const noRecipe = [
+    { ...foodCostReport().items[0], unit_cost: asDollars(0), food_cost_pct: 0, has_complete_cost: false },
+  ];
+  it.each([
+    ["no dish", []],
+    ["a dish without a recipe", noRecipe],
+  ])("shows a dash, not 0%%, when sales exist but the report lists %s", async (_, items) => {
     (accountingApi.getFoodCost as jest.Mock).mockResolvedValue(
-      foodCostReport({ items: [], blended_food_cost_pct: 0, estimated_cogs: asDollars(0) }),
+      foodCostReport({ items, blended_food_cost_pct: 0, estimated_cogs: asDollars(0) }),
     );
     render(<CostAnalyticsSection businessId="42" currency="USD" />);
     await waitFor(() =>
       expect(screen.getByTestId("food-cost-kpi-value")).toHaveTextContent("—"),
     );
     expect(screen.queryByText("0%")).toBeNull();
+    expect(screen.queryByText("$0.00")).toBeNull();
     expect(screen.getByText("$456.78")).toBeTruthy();
   });
 

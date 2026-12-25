@@ -248,7 +248,7 @@
     "closeBillConfirm": "Sí, Cerrar Cuenta",
     "closeBillCancel": "Cancelar",
     "cancelOrderTitle": "¿Cancelar este pedido?",
-    "cancelOrderDescription": "El pedido #{orderNumber} se marcará como cancelado. Sus artículos no se cobrarán en la cuenta y seguirá visible abajo como referencia para el personal.",
+    "cancelOrderDescription": "El pedido #{orderNumber} se marcará como cancelado. Sus artículos no se cobrarán en la cuenta.",
     "cancelOrderConfirm": "Sí, cancelar pedido",
     "cancelOrderCancel": "Mantener pedido",
     "cancelOrderReasonLabel": "Motivo de cancelación",

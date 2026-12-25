@@ -364,14 +364,16 @@ func (s *DeliveryService) GetBusinessDeliveries(businessID uint, params Delivery
 }
 
 type deliveryMoneyGeoRow struct {
-	ID              uint     `gorm:"column:id"`
-	BillTotalCents  *int64   `gorm:"column:bill_total_cents"`
-	BillPaidCents   *int64   `gorm:"column:bill_paid_cents"`
-	KitchenStatus   *string  `gorm:"column:kitchen_status"`
-	DisplayCurrency string   `gorm:"column:list_display_currency"`
-	DefaultCurrency string   `gorm:"column:list_default_currency"`
-	BizLatitude     *float64 `gorm:"column:biz_latitude"`
-	BizLongitude    *float64 `gorm:"column:biz_longitude"`
+	ID              uint       `gorm:"column:id"`
+	BillTotalCents  *int64     `gorm:"column:bill_total_cents"`
+	BillPaidCents   *int64     `gorm:"column:bill_paid_cents"`
+	BillStatus      *string    `gorm:"column:bill_status"`
+	BillSettledAt   *time.Time `gorm:"column:bill_settled_at"`
+	KitchenStatus   *string    `gorm:"column:kitchen_status"`
+	DisplayCurrency string     `gorm:"column:list_display_currency"`
+	DefaultCurrency string     `gorm:"column:list_default_currency"`
+	BizLatitude     *float64   `gorm:"column:biz_latitude"`
+	BizLongitude    *float64   `gorm:"column:biz_longitude"`
 }
 
 // hydrateDeliveryMoneyAndGeo attaches the bill total (in CENTS — DeliveryOrder.
@@ -411,6 +413,8 @@ func (s *DeliveryService) hydrateDeliveryMoneyAndGeo(orders []*database.Delivery
 			"delivery_orders.id",
 			"bills.total_amount as bill_total_cents",
 			"bills.paid_amount as bill_paid_cents",
+			"bills.status as bill_status",
+			"bills.settled_at as bill_settled_at",
 			"orders.status as kitchen_status",
 			"businesses.display_currency as list_display_currency",
 			"businesses.default_currency as list_default_currency",
@@ -439,14 +443,17 @@ func (s *DeliveryService) hydrateDeliveryMoneyAndGeo(orders []*database.Delivery
 		if row.BillTotalCents != nil {
 			cents := *row.BillTotalCents
 			order.DispatchTotalCents = &cents
-			due := cents
+			var paid int64
 			if row.BillPaidCents != nil {
-				due -= *row.BillPaidCents
+				paid = *row.BillPaidCents
 			}
-			if due < 0 {
-				due = 0
+			var status database.BillStatus
+			if row.BillStatus != nil {
+				status = database.BillStatus(*row.BillStatus)
 			}
+			due := database.BillRemainingCents(status, row.BillSettledAt, cents, paid)
 			order.DispatchDueCents = &due
+			order.DispatchPaidCents = &paid
 		}
 		if row.KitchenStatus != nil {
 			order.KitchenStatus = database.OrderStatus(*row.KitchenStatus)

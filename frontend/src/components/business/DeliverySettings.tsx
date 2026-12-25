@@ -3,7 +3,7 @@ import { Card, CardBody } from "@nextui-org/react";
 import { AlertCircle, Truck } from "lucide-react";
 import { useToast } from "@/contexts/ToastContext";
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
-import { keepNewerEdits, useDirtyForm } from "@/hooks/useDirtyForm";
+import { changedFields, keepNewerEdits, useDirtyForm } from "@/hooks/useDirtyForm";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import {
   useSimpleLocale,
@@ -100,19 +100,17 @@ function filterInFlightDeliveries(
 }
 
 /**
- * Pure helper that constructs the save payload from the local settings state.
+ * Pure helper that constructs the save payload from the local settings state:
+ * only what differs from `saved`, so a window left open cannot undo a change
+ * made in another one. Never delivery_enabled, which the on/off control saves.
  * Extracted so tests can import and exercise it directly rather than
  * duplicating the logic.
  */
 export function buildDeliverySettingsPayload(
   settings: DeliverySettingsDto,
+  saved?: DeliverySettingsDto | null,
+  resend: readonly string[] = [],
 ): UpdateDeliverySettingsInput {
-  // L3-38: _client_key is a client-only expansion identity — strip it here so
-  // it never reaches the wire.
-  const zonesPayload = settings.zones.map(
-    ({ id, _client_key: _clientKey, ...zone }) =>
-      id != null && id > 0 ? { id, ...zone } : zone,
-  );
   // Strip read-only DTO fields so the update payload carries only settings.
   const {
     business_id: _businessID,
@@ -120,14 +118,30 @@ export function buildDeliverySettingsPayload(
     live_order_count: _liveCount,
     partner_fallback_available: _partnerFallback,
     estimated_delivery_minutes: _estimatedMinutes,
+    delivery_enabled: _deliveryEnabled,
+    in_house_delivery_enabled: _inHouse,
+    third_party_enabled: _thirdParty,
+    zones,
     ...editableSettings
-  } = settings;
-  const payload: UpdateDeliverySettingsInput = {
-    ...editableSettings,
-    zones: zonesPayload,
-    in_house_delivery_enabled: settings.zones.some((z) => z.is_active),
-    third_party_enabled: settings.external_partner_links.length > 0,
-  };
+  }: Partial<DeliverySettingsDto> = saved
+    ? changedFields(settings, saved, resend)
+    : settings;
+  const payload: UpdateDeliverySettingsInput = { ...editableSettings };
+  // Each flag follows from its list, so it goes along only with that list.
+  if (zones) {
+    // L3-38: _client_key is a client-only expansion identity — strip it here
+    // so it never reaches the wire.
+    payload.zones = zones.map(({ id, _client_key: _clientKey, ...zone }) =>
+      id != null && id > 0 ? { id, ...zone } : zone,
+    );
+    payload.in_house_delivery_enabled =
+      settings.delivery_enabled && zones.some((z) => z.is_active);
+  }
+  if (editableSettings.external_partner_links) {
+    payload.third_party_enabled =
+      settings.delivery_enabled &&
+      editableSettings.external_partner_links.length > 0;
+  }
   // DEL-OP-2: the GET DTO carries the RESOLVED payment mode — the backend maps
   // a stored 'online' preference to 'cash_on_delivery' whenever online payments
   // are unavailable (plugin disabled, no settlement address, …). Round-tripping
@@ -219,6 +233,8 @@ export default function DeliverySettings({
   // "I touched a field" flag) so reverting an edit clears dirty.
   const { dirty: hasChanges, markClean } = useDirtyForm(settings);
   const savedSettingsRef = useRef<DeliverySettingsDto | null>(null);
+  // Fields of a failed save, sent again with the next one.
+  const resendRef = useRef<string[]>([]);
 
   // H2a: prompt before leaving (tab close / reload / in-app tab switch) while
   // there are unsaved delivery-settings edits.
@@ -265,6 +281,7 @@ export default function DeliverySettings({
       setSettings(next);
       markClean(next);
       savedSettingsRef.current = next;
+      resendRef.current = [];
       setLoadError(false);
       onStatusChangeRef.current?.(next.delivery_enabled);
     } catch (err) {
@@ -325,9 +342,13 @@ export default function DeliverySettings({
       return;
     }
     setShowLinkErrors(false);
+    const payload = buildDeliverySettingsPayload(
+      settings,
+      savedSettingsRef.current,
+      resendRef.current,
+    );
     try {
       setIsSaving(true);
-      const payload = buildDeliverySettingsPayload(settings);
       const saved = await deliveryApi.updateDeliverySettings(businessId, payload);
       // L3-38: the response is re-sorted and brand-new zones only get their
       // real id here — carry the client keys over so the card the operator was
@@ -339,9 +360,13 @@ export default function DeliverySettings({
       setSettings((current) => mergeSavedDeliverySettings(settings, current, next));
       markClean(next);
       savedSettingsRef.current = next;
+      resendRef.current = [];
+      // Delivery may have been switched on or off elsewhere meanwhile.
+      onStatusChangeRef.current?.(next.delivery_enabled);
       onSave?.(next);
       showSuccess(tString("focused.toasts.saved"));
     } catch (err) {
+      resendRef.current = Object.keys(payload);
       // Surface the backend's specific validation message (zone priority /
       // name / boundaries) instead of a generic failure (DEL-OP-3).
       showError(

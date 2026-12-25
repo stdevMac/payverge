@@ -72,8 +72,8 @@ describe("InventoryItemModal – edit mode dirty-tracking", () => {
 
     const [, , payload] = mockUpdateItem.mock.calls[0] as [number, number, Record<string, unknown>];
     expect(payload.current_quantity).toBeUndefined();
-    // Other fields are still sent
-    expect(payload.name).toBe("Cherry Tomatoes");
+    // Nor is any other field that was left alone.
+    expect(JSON.parse(JSON.stringify(payload))).toEqual({ name: "Cherry Tomatoes" });
   });
 
   it("sends current_quantity when the operator explicitly changes it", async () => {
@@ -209,6 +209,7 @@ describe("InventoryItemModal – precision, oversold stock and clearing", () => 
     for (const [id, value] of [
       ["inventory-current-quantity", "1,375"],
       ["inventory-reorder-threshold", "0.125"],
+      ["inventory-cost-per-unit", "0.0045"],
     ]) {
       const input = screen.getByTestId(id);
       fireEvent.change(input, { target: { value } });
@@ -218,7 +219,7 @@ describe("InventoryItemModal – precision, oversold stock and clearing", () => 
     expect(await save()).toMatchObject({
       current_quantity: 1.375,
       reorder_threshold: 0.125,
-      cost_per_unit: 0.0035,
+      cost_per_unit: 0.0045,
     });
   });
 
@@ -241,6 +242,25 @@ describe("InventoryItemModal – precision, oversold stock and clearing", () => 
     fireEvent.change(screen.getByDisplayValue("TOM-01"), { target: { value: "" } });
     fireEvent.change(screen.getByDisplayValue("Produce"), { target: { value: "" } });
     expect(await save()).toMatchObject({ sku: "", category: "" });
+  });
+
+  it("sends a zero, and after a failed save its fields again", async () => {
+    jest.spyOn(console, "error").mockImplementationOnce(() => {});
+    mockUpdateItem.mockRejectedValueOnce(new Error("timeout"));
+    setup();
+    const threshold = screen.getByTestId("inventory-reorder-threshold");
+    fireEvent.change(threshold, { target: { value: "0" } });
+    expect(JSON.parse(JSON.stringify(await save()))).toEqual({ reorder_threshold: 0 });
+    await screen.findByText("timeout");
+
+    fireEvent.change(threshold, { target: { value: "5" } });
+    fireEvent.change(screen.getByDisplayValue("Tomatoes"), { target: { value: "Plum" } });
+    fireEvent.click(screen.getByText("itemForm.updateButton"));
+    await waitFor(() => expect(mockUpdateItem).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(JSON.stringify(mockUpdateItem.mock.calls[1][2]))).toEqual({
+      name: "Plum",
+      reorder_threshold: 5,
+    });
   });
 
   it("has no Active switch: Delete is the one way to retire an item", async () => {

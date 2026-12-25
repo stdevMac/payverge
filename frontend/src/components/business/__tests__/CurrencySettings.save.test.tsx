@@ -7,6 +7,7 @@ import CurrencySettings, {
   type CurrencySettingsHandle,
 } from "@/components/business/CurrencySettings";
 import { businessApi } from "@/api/business";
+import { getBusinessLanguages } from "@/api/currency";
 
 const mockUpdateLanguages = jest.fn();
 jest.mock("@/api/business", () => ({
@@ -21,6 +22,7 @@ jest.mock("@/api/currency", () => ({
   getSupportedLanguages: jest.fn().mockResolvedValue([
     { code: "en", name: "English", native_name: "English" },
     { code: "es", name: "Spanish", native_name: "Español" },
+    { code: "pt", name: "Portuguese", native_name: "Português" },
   ]),
   getBusinessLanguages: jest
     .fn()
@@ -79,6 +81,25 @@ describe("CurrencySettings load and save", () => {
       await screen.findByRole("button", { name: "Retry loading" }),
     );
     expect(await screen.findByText(/Spanish/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["es", "es"],
+    ["xx", "en"], // a language we do not offer could not be saved
+  ])("a new venue in %s keeps %s as default when one is added", async (created, kept) => {
+    getBusiness.mockResolvedValue({ default_language: created });
+    (getBusinessLanguages as jest.Mock).mockResolvedValueOnce([]);
+    mockUpdateLanguages.mockResolvedValue(undefined);
+    const ref = React.createRef<CurrencySettingsHandle>();
+    render(<CurrencySettings ref={ref} businessId={1} />);
+    await userEvent.click(await screen.findByText("Portuguese"));
+    await act(async () => {
+      await ref.current?.save();
+    });
+    expect(mockUpdateLanguages).toHaveBeenCalledWith(1, {
+      language_codes: [kept, "pt"],
+      default_code: kept,
+    });
   });
 
   it("keeps the edit and its error on screen when the save fails", async () => {

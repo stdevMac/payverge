@@ -48,7 +48,8 @@ bash install.sh --check
 It says whether every part works and names the next step if one does not.
 
 Then reload every open dashboard, kitchen and staff tab, so that none keeps
-running the old version.
+running the old version. A dashboard left open from 1.2.0, for example, cannot
+take the full amount of a bill while guests hold shares of it.
 
 ## Rolling back
 

@@ -624,6 +624,7 @@ func TestDispatchShowsWhatIsStillDueAndTheTicket(t *testing.T) {
 		require.NoError(t, json.Unmarshal(raw, &body))
 		require.EqualValues(t, 25, body["total"])
 		require.EqualValues(t, 15, body["amount_due"])
+		require.EqualValues(t, 10, body["paid_amount"])
 		require.Equal(t, "in_kitchen", body["kitchen_status"])
 	}
 	svc := NewDeliveryService(db, nil)
@@ -641,4 +642,17 @@ func TestDispatchShowsWhatIsStillDueAndTheTicket(t *testing.T) {
 	list, err = svc.GetBusinessDeliveries(businessID, DeliveryListParams{Limit: 20})
 	require.NoError(t, err)
 	require.Zero(t, *list.Deliveries[0].DispatchDueCents)
+
+	// Nor does one that was settled and then refunded: the driver must not ask
+	// for the money again, and the board must not call it paid.
+	for status, settledAt := range map[database.BillStatus]any{
+		database.BillStatusPaid: nil, database.BillStatusClosed: time.Now(),
+	} {
+		require.NoError(t, db.Model(&database.Bill{}).Where("business_id = ?", businessID).
+			Updates(map[string]any{"status": status, "settled_at": settledAt, "paid_amount": 1500}).Error)
+		list, err = svc.GetBusinessDeliveries(businessID, DeliveryListParams{Limit: 20})
+		require.NoError(t, err)
+		require.Zero(t, *list.Deliveries[0].DispatchDueCents, status)
+		require.EqualValues(t, 1500, *list.Deliveries[0].DispatchPaidCents, status)
+	}
 }

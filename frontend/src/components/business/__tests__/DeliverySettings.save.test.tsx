@@ -237,6 +237,65 @@ describe("deliverySaveErrorMessage", () => {
   });
 });
 
+describe("a window left open while another one changed the settings", () => {
+  const zone = {
+    id: 3,
+    _client_key: "k3",
+    name: "Centre",
+    delivery_fee: asDollars(4),
+    minimum_order_amount: asDollars(15),
+    estimated_time: 30,
+    priority: 1,
+    cutoff_buffer_minutes: 0,
+    is_active: true,
+    boundaries: {},
+  };
+  const link = { name: "Rappi", url: "https://rappi.com", provider_key: "rappi" };
+  const saved = {
+    ...baseSettings,
+    delivery_instructions: "Ring twice",
+    zones: [zone],
+    external_partner_links: [link],
+  };
+  const payload = (edit: Partial<DeliverySettingsDto>, resend?: string[]) =>
+    buildDeliverySettingsPayload({ ...saved, ...edit }, saved, resend);
+
+  it("sends only what was edited, zero, false and empty included", () => {
+    expect(payload({})).toEqual({});
+    expect(
+      payload({
+        flat_delivery_fee: asDollars(0),
+        delivery_hours_same_as_business: false,
+        delivery_instructions: "",
+      }),
+    ).toEqual({
+      flat_delivery_fee: 0,
+      delivery_hours_same_as_business: false,
+      delivery_instructions: "",
+    });
+  });
+
+  it("sends each delivery kind only with its own list, and never the on/off state", () => {
+    expect(payload({ zones: [{ ...zone, is_active: false }] })).toEqual({
+      zones: [expect.objectContaining({ id: 3, is_active: false })],
+      in_house_delivery_enabled: false,
+    });
+    expect(payload({ external_partner_links: [] })).toEqual({
+      external_partner_links: [],
+      third_party_enabled: false,
+    });
+    expect(buildDeliverySettingsPayload(saved)).not.toHaveProperty(
+      "delivery_enabled",
+    );
+  });
+
+  it("sends the fields of a failed save again", () => {
+    expect(payload({}, ["flat_delivery_fee"])).toEqual({
+      flat_delivery_fee: 3.99,
+    });
+  });
+});
+
 describe("edits made while a save runs", () => {
   const zone = {
     id: -1,

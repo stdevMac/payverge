@@ -20,6 +20,16 @@ let mockStaff = { isStaff: false, permissions: [] as string[] };
 jest.mock("@/contexts/StaffPermissionsContext", () => ({
   useStaffPermissionsContext: () => mockStaff,
 }));
+let mockSSE: {
+  enabled: boolean;
+  onEvent: (event: { type: string; data: object }) => void;
+} | null = null;
+jest.mock("@/hooks/useSSEEvents", () => ({
+  useSSEEvents: (options: typeof mockSSE) => {
+    mockSSE = options;
+    return {};
+  },
+}));
 jest.mock("react-hot-toast", () => ({
   __esModule: true,
   default: { success: jest.fn(), error: jest.fn() },
@@ -198,6 +208,36 @@ it("still refreshes an open bill after an edit", async () => {
   mockGetBill.mockResolvedValue({ bill: bill({ total_amount: 25 }), items: [] });
   fireEvent.click(screen.getByText("edited"));
   expect(await screen.findByText(/total:25/)).toBeInTheDocument();
+});
+
+it("shows what a refund elsewhere changed on an open paid bill", async () => {
+  mockGetBill.mockResolvedValue({
+    bill: bill({ status: "paid", total_amount: 10 }),
+    items: [],
+  });
+  renderManager();
+  expect(mockSSE?.enabled).toBe(false);
+  fireEvent.click(await screen.findByText("view"));
+  await screen.findByText(/total:10/);
+  expect(mockSSE?.enabled).toBe(true);
+
+  mockGetBill.mockClear();
+  mockGetBill.mockResolvedValue({
+    bill: bill({ status: "paid", total_amount: 6 }),
+    items: [],
+  });
+  act(() => mockSSE?.onEvent({ type: "bill.updated", data: { bill_id: 8 } }));
+  expect(mockGetBill).not.toHaveBeenCalled();
+  act(() => mockSSE?.onEvent({ type: "bill.updated", data: { bill_id: 7 } }));
+  expect(await screen.findByText(/total:6/)).toBeInTheDocument();
+  expect(mockGetBill).toHaveBeenCalledTimes(1);
+});
+
+it("leaves an open bill in the live list to that list", async () => {
+  renderManager({ globalBills: [bill()] });
+  fireEvent.click(await screen.findByText("view"));
+  await screen.findByTestId("details");
+  expect(mockSSE?.enabled).toBe(false);
 });
 
 it("opens the payment form only for the press that asked for it", async () => {

@@ -83,10 +83,7 @@ const emptyDispatchStops = [
 ];
 
 /** What the guest already paid; 0 when the backend does not say. */
-const paidOn = (order: DeliveryOrder | null): number =>
-  order?.amount_due == null
-    ? 0
-    : Math.max(0, (order.total ?? 0) - order.amount_due);
+const paidOn = (order: DeliveryOrder | null): number => order?.paid_amount ?? 0;
 
 /** Kitchen ticket states in which the food is not ready yet. */
 const KITCHEN_STILL_WORKING = new Set(["pending", "approved", "in_kitchen"]);
@@ -301,7 +298,7 @@ export default function DispatchConsole({
       reductionLimit === "none" ||
       ((reductionLimit === "kitchen" || o.status === "pending") &&
         // Nothing paid yet. Unknown with an older backend: it decides then.
-        (o.amount_due == null || o.amount_due >= (o.total ?? 0))),
+        paidOn(o) <= 0),
     [reductionLimit],
   );
 
@@ -752,7 +749,7 @@ export default function DispatchConsole({
           reason,
         );
         showSuccess(tString("dispatch.toasts.cancelled"));
-        showRefundDue(refund_due, businessCurrency);
+        showRefundDue(refund_due, businessCurrency, cancelTarget.bill_id);
         autoClaimedRef.current = null;
         setCancelTarget(null);
         setDetailOrderId(null);
@@ -826,7 +823,7 @@ export default function DispatchConsole({
       );
       autoClaimedRef.current = null;
       showSuccess(tString("dispatch.toasts.failed"));
-      showRefundDue(refund_due, businessCurrency);
+      showRefundDue(refund_due, businessCurrency, target.bill_id);
       setDetailOrderId(null);
       await load(true);
     } catch (err) {

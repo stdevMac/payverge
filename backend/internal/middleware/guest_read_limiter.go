@@ -96,8 +96,9 @@ func (l *GuestReadLimiter) RateLimit() gin.HandlerFunc {
 		}
 		key := ip + "|" + limiterKeyPart(scope)
 
-		// Before the table budget, which would remember this code.
-		if code != "" && l.unknown.isFull(ip) && !l.knows(key) {
+		// Before the table budget, which remembers this code.
+		known := l.knows(key)
+		if code != "" && l.unknown.isFull(ip) && !known {
 			refuseGuest(c, l.unknown.retryAfter(ip))
 			return
 		}
@@ -107,6 +108,10 @@ func (l *GuestReadLimiter) RateLimit() gin.HandlerFunc {
 			return
 		}
 		if !l.perIP.isAllowed(ip) {
+			if !known {
+				// Nobody looked this code up, so it still counts as a guess.
+				l.perScope.forget(key)
+			}
 			refuseGuest(c, l.perIP.retryAfter(ip))
 			return
 		}

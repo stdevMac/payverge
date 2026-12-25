@@ -46,6 +46,10 @@ func noticeReadyFood(ctx context.Context, order *database.Order, before database
 		(before != database.OrderStatusOrderReady && order.Status != database.OrderStatusOrderReady) {
 		return
 	}
+	// The order is saved already, so a kitchen tablet that hangs up must not cost
+	// the servers their notice.
+	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
+	defer cancel()
 	db := database.GetDBWrapper()
 	var place struct {
 		TableID    uint

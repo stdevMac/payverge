@@ -29,6 +29,7 @@ import {
 import { isWhitespaceOnly } from "@/lib/fieldValidation";
 import { DecimalInput } from "@/components/ui/DecimalInput";
 import { useDiscardGuard } from "../modals/useDiscardGuard";
+import { changedFields } from "@/hooks/useDirtyForm";
 
 /**
  * Form state for the inventory item modal. Fields stay as strings so the
@@ -178,6 +179,8 @@ export default function InventoryItemModal({
   // payload so that concurrent order-deductions made after the modal was opened
   // are not silently overwritten.
   const [quantityDirty, setQuantityDirty] = useState(false);
+  // Fields of a failed save, sent again with the next one.
+  const resendRef = useRef<string[]>([]);
   // An untouched quantity is not sent, so it is not validated either: an
   // oversold item (negative stock) stays editable.
   const includeQuantity = mode === "create" || quantityDirty;
@@ -191,6 +194,7 @@ export default function InventoryItemModal({
       setFieldError(null);
       setSaving(false);
       setQuantityDirty(false);
+      resendRef.current = [];
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a new language must not clear the form
   }, [isOpen, hydrate]);
@@ -278,14 +282,23 @@ export default function InventoryItemModal({
     const sku = form.sku.trim();
     const category = form.category.trim();
 
+    // The other fields of an existing item are sent only when edited too.
+    const changed =
+      mode === "edit" ? changedFields(form, hydrate(), resendRef.current) : form;
+    const ifChanged = <T,>(field: keyof InventoryItemFormState, value: T) =>
+      field in changed ? value : undefined;
+
     const payload = {
-      name,
-      sku: mode === "edit" ? sku : sku || undefined,
-      category: mode === "edit" ? category : category || undefined,
-      unit: form.unit.trim() || undefined,
+      name: ifChanged("name", name),
+      sku: ifChanged("sku", mode === "edit" ? sku : sku || undefined),
+      category: ifChanged(
+        "category",
+        mode === "edit" ? category : category || undefined,
+      ),
+      unit: ifChanged("unit", form.unit.trim() || undefined),
       current_quantity: includeQuantity ? currentQuantity : undefined,
-      reorder_threshold: reorderThreshold,
-      cost_per_unit: costPerUnit,
+      reorder_threshold: ifChanged("reorderThreshold", reorderThreshold),
+      cost_per_unit: ifChanged("costPerUnit", costPerUnit),
     };
 
     try {
@@ -293,11 +306,12 @@ export default function InventoryItemModal({
       const saved =
         mode === "edit" && initial?.id
           ? await inventoryApi.updateItem(businessId, initial.id, payload)
-          : await inventoryApi.createItem(businessId, payload);
+          : await inventoryApi.createItem(businessId, { ...payload, name });
       await onSaved({ item: saved, mode });
       handleClose();
     } catch (err) {
       console.error("Failed to save inventory item:", err);
+      resendRef.current = Object.keys(changed);
       const message = getSafeApiErrorMessage(err, t("errors.saveItem"));
       setFieldError(message);
       onError?.(message);
@@ -317,6 +331,7 @@ export default function InventoryItemModal({
     includeQuantity,
     currency,
     costError,
+    hydrate,
   ]);
 
   return (

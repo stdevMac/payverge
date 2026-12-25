@@ -37,6 +37,7 @@ jest.mock("@/api/business", () => ({
   checkCustomURLAvailability: jest.fn().mockResolvedValue({ available: true }),
 }));
 
+import { resetTestUrl } from "@/test/nextNavigationMock";
 import BusinessPageEditor from "@/components/business/BusinessPageEditor";
 import { businessApi } from "@/api/business";
 import { hasUnsavedChanges } from "@/hooks/unsavedChangesRegistry";
@@ -98,4 +99,46 @@ it("keeps text typed while saving as unsaved, and sends it next time", async () 
   await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
   expect(update.mock.calls[1][1]).toEqual({ welcome_message: "Hi there" });
   await waitFor(() => expect(hasUnsavedChanges()).toBe(false));
+});
+
+describe("social links, stored as one value", () => {
+  const { getBusiness } = businessApi as unknown as Record<string, jest.Mock>;
+  const link = (name: RegExp) => screen.findByLabelText(name);
+  const sent = (call: number) => {
+    const body = update.mock.calls[call][1];
+    expect(Object.keys(body)).toEqual(["social_media"]);
+    return JSON.parse(body.social_media);
+  };
+
+  it("keeps a link changed in another window, also after a failed save", async () => {
+    const loaded = await getBusiness();
+    resetTestUrl("/business/1/dashboard?tab=business-page&section=contact");
+    render(<BusinessPageEditor businessId={1} />);
+    const tiktok = await link(/tiktok/i);
+    getBusiness.mockResolvedValue({
+      ...loaded,
+      social_media: '{"facebook":"newfb","instagram":"ig"}',
+    });
+    try {
+      update.mockRejectedValueOnce(new Error("timeout"));
+      fireEvent.change(tiktok, { target: { value: "venue" } });
+      save();
+      await waitFor(() => expect(mockToast.showError).toHaveBeenCalled());
+      expect(sent(0)).toEqual({ facebook: "newfb", instagram: "ig", tiktok: "venue" });
+
+      // Cleared again: the failed save may have stored it.
+      fireEvent.change(tiktok, { target: { value: "" } });
+      save();
+      await waitFor(() => expect(mockToast.showSuccess).toHaveBeenCalledTimes(1));
+      expect(sent(1)).toEqual({ facebook: "newfb", instagram: "ig", tiktok: "" });
+
+      fireEvent.change(await link(/instagram/i), { target: { value: "" } });
+      save();
+      await waitFor(() => expect(mockToast.showSuccess).toHaveBeenCalledTimes(2));
+      expect(sent(2)).toEqual({ facebook: "newfb", instagram: "" });
+    } finally {
+      resetTestUrl("/");
+      getBusiness.mockResolvedValue(loaded);
+    }
+  });
 });

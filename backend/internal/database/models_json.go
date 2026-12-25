@@ -697,6 +697,7 @@ func (do DeliveryOrder) MarshalJSON() ([]byte, error) {
 		PlatformFee float64             `json:"platform_fee"`
 		Total       *float64            `json:"total"`
 		AmountDue   *float64            `json:"amount_due,omitempty"`
+		PaidAmount  *float64            `json:"paid_amount,omitempty"`
 		Currency    string              `json:"currency,omitempty"`
 	}{
 		doAlias:     doAlias(do),
@@ -713,6 +714,10 @@ func (do DeliveryOrder) MarshalJSON() ([]byte, error) {
 		if do.DispatchDueCents != nil {
 			due := centsToDollars(*do.DispatchDueCents)
 			out.AmountDue = &due
+		}
+		if do.DispatchPaidCents != nil {
+			paid := centsToDollars(*do.DispatchPaidCents)
+			out.PaidAmount = &paid
 		}
 	} else if do.Bill.ID != 0 {
 		total := centsToDollars(do.Bill.TotalAmount)

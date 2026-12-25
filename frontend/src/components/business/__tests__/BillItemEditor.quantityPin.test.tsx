@@ -135,7 +135,10 @@ describe("an offer line", () => {
   it("sends a waiter to a manager", async () => {
     mockStaff = { isStaff: true, permissions: ["bills:items"] };
     show();
-    expect(await screen.findByText("editItems.askManager")).toBeInTheDocument();
+    const hint = await screen.findByText("editItems.askManager");
+    // Below the name, where it can wrap: the amount's column cannot shrink.
+    expect(hint.closest(".shrink-0")).toBeNull();
+    expect(hint.parentElement).toHaveTextContent("Promo");
     expect(
       screen.queryByRole("button", { name: "editItems.voidItem: Promo" }),
     ).toBeNull();

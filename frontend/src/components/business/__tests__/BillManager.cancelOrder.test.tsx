@@ -128,7 +128,8 @@ it("warns about the payment, reloads the bills and says what is due", async () =
   await waitFor(() =>
     expect(mockToast).toHaveBeenCalledWith(
       "billManager.cancelRefund.due",
-      expect.anything(),
+      // One message per bill, so that the newest total replaces the last one.
+      expect.objectContaining({ id: "refund-due-7" }),
     ),
   );
   expect(mockGetBusinessBills.mock.calls.length).toBeGreaterThan(loads);

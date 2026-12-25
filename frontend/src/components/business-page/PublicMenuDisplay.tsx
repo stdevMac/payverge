@@ -1926,13 +1926,16 @@ export default function PublicMenuDisplay({
                 <ModalBody className="min-h-32 px-6 py-4" tabIndex={0}>
                   {selectedItem && (
                     <div className="space-y-6">
-                      {/* Item Image with Carousel */}
-                      <MenuCarousel
-                        key={selectedItem.id}
-                        images={selectedItem.images || []}
-                        alt={selectedItem.name}
-                        className="aspect-square rounded-xl bg-gray-100"
-                      />
+                      {/* Item photos: none without one, and low on a phone, so
+                          that the choices below are in sight. */}
+                      {(selectedItem.images?.length ?? 0) > 0 && (
+                        <MenuCarousel
+                          key={selectedItem.id}
+                          images={selectedItem.images ?? []}
+                          alt={selectedItem.name}
+                          className="h-56 rounded-xl bg-gray-100 md:aspect-square md:h-auto"
+                        />
+                      )}
 
                       {/* Price */}
                       <div className="flex items-center justify-between">

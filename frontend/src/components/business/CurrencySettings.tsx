@@ -240,13 +240,18 @@ const CurrencySettings = forwardRef<
         setLoadedTimezone(venue.timezone);
       }
 
-      // Set language selections and treat English as the default fallback.
+      // A new venue has no language rows yet, only the language it was created
+      // in. English is for a venue without a language we offer.
+      const venueLanguage =
+        languages.find((l) => l.code === business?.default_language)?.code ??
+        "en";
       const langCodes = businessLang.map((l) => l.language_code);
-      const fallbackLanguages = langCodes.length > 0 ? langCodes : ["en"];
+      const fallbackLanguages =
+        langCodes.length > 0 ? langCodes : [venueLanguage];
       const fallbackDefaultLanguage =
         businessLang.find((l) => l.is_default)?.language_code ||
-        fallbackLanguages[0] ||
-        "en";
+        fallbackLanguages.find((code) => code === venueLanguage) ||
+        fallbackLanguages[0];
 
       setOriginalLanguages(fallbackLanguages);
       setOriginalDefaultLanguage(fallbackDefaultLanguage);

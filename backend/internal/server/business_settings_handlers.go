@@ -500,9 +500,12 @@ func exportPaymentHistoryCSV(items []PaymentHistoryItem, lang string) ([]byte, e
 		if payerSentinelPattern.MatchString(payer) || payer == item.BillNumber {
 			payer = ""
 		}
-		// The column also holds request keys of cash and card payments.
+		// The column also holds request keys of cash and card payments. An online
+		// payment has the provider's own id, to match it with their payout list.
 		hash := item.TxHash
-		if !onChainHashPattern.MatchString(hash) {
+		if providerID, ok := strings.CutPrefix(hash, "plugin_"); ok {
+			hash = utils.SanitizeCSVField(providerID)
+		} else if !onChainHashPattern.MatchString(hash) {
 			hash = ""
 		}
 		// The place (staff/owner-set) and PayerAddress (free-form on some payment

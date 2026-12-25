@@ -245,7 +245,13 @@ describe("cancelling a delivery", () => {
       "a cook while nothing is paid",
       { id: 5, role: "kitchen" },
       ["orders:kitchen"],
-      { total: 20, amount_due: 20 },
+      { total: 20, amount_due: 20, paid_amount: 0 },
+    ],
+    [
+      "a cook after all of it was refunded",
+      { id: 5, role: "kitchen" },
+      ["orders:kitchen"],
+      { total: 20, amount_due: 0, paid_amount: 0 },
     ],
   ])("is offered to %s", async (_who, staff, perms, extra) => {
     mockStaff = staff;
@@ -261,7 +267,12 @@ describe("cancelling a delivery", () => {
   ] as const)("is not offered to %s once money is paid", async (_who, role, perms, status) => {
     mockStaff = { id: 5, role };
     mockPermissions = [...perms];
-    show({ status, total: 20 as Dollars, amount_due: 5 as Dollars });
+    show({
+      status,
+      total: 20 as Dollars,
+      amount_due: 5 as Dollars,
+      paid_amount: 15 as Dollars,
+    });
     expect(
       await screen.findByText(T + "cancel.askManager"),
     ).toBeInTheDocument();
@@ -402,7 +413,12 @@ describe("moving a delivery on while the kitchen still cooks", () => {
 });
 
 describe("a delivery that is already paid", () => {
-  const paid = { total: 20 as Dollars, amount_due: 0 as Dollars };
+  const paid = {
+    bill_id: 70,
+    total: 20 as Dollars,
+    amount_due: 0 as Dollars,
+    paid_amount: 20 as Dollars,
+  };
 
   it("says so before cancelling, and afterwards what is due", async () => {
     api.cancelDeliveryOrder.mockResolvedValue({ refund_due: 20 as Dollars });
@@ -418,9 +434,17 @@ describe("a delivery that is already paid", () => {
     await waitFor(() =>
       expect(toast).toHaveBeenCalledWith(
         expect.stringMatching(/cancelRefund\.due/),
-        expect.anything(),
+        // A second cancel on the bill replaces the amount on screen.
+        expect.objectContaining({ id: "refund-due-70" }),
       ),
     );
+  });
+
+  it("does not call a refunded order paid", async () => {
+    show({ ...paid, paid_amount: 0 as Dollars });
+    await press("actions.cancel");
+    await screen.findByText(T + "cancel.title");
+    expect(screen.queryByTestId("paid-cancel-notice")).toBeNull();
   });
 
   it("says so before it is marked as failed", async () => {
@@ -437,6 +461,7 @@ describe("a delivery that is already paid", () => {
       payment_mode_stored: "online",
       total: 20 as Dollars,
       amount_due: 20 as Dollars,
+      paid_amount: 0 as Dollars,
     });
     await press("actions.cancel");
     await screen.findByText(T + "cancel.title");

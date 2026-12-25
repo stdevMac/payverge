@@ -565,6 +565,11 @@ export const BillItemEditor = React.memo(function BillItemEditor({
                                 )}
                               </span>
                             ) : null}
+                            {canReduce(discount) ? null : (
+                              <span className="block text-xs text-ink-600">
+                                {tString("editItems.askManager")}
+                              </span>
+                            )}
                           </div>
                           <div className="flex shrink-0 items-center gap-2">
                             <span className="font-medium tabular-nums">
@@ -586,11 +591,7 @@ export const BillItemEditor = React.memo(function BillItemEditor({
                               >
                                 {tString("editItems.voidItem")}
                               </Button>
-                            ) : (
-                              <span className="text-xs text-ink-600">
-                                {tString("editItems.askManager")}
-                              </span>
-                            )}
+                            ) : null}
                           </div>
                         </div>
                       );

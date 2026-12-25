@@ -258,6 +258,9 @@ type DeliveryOrder struct {
 	DispatchCurrency   string `gorm:"-" json:"-"`
 	// DispatchDueCents is what is not paid yet on the bill, in CENTS too.
 	DispatchDueCents *int64 `gorm:"-" json:"-"`
+	// DispatchPaidCents is what the venue holds for the bill, in CENTS too.
+	// After a refund it is not the total minus what is due.
+	DispatchPaidCents *int64 `gorm:"-" json:"-"`
 	// KitchenStatus is the status of the kitchen ticket (list/detail projection).
 	KitchenStatus OrderStatus `gorm:"-" json:"kitchen_status,omitempty"`
 

@@ -808,7 +808,11 @@ const Kitchen: React.FC<KitchenProps> = ({
         cancelModalOrder.id,
         cancelReason,
       );
-      showRefundDue(refund_due, cancelModalOrder.currency);
+      showRefundDue(
+        refund_due,
+        cancelModalOrder.currency,
+        cancelModalOrder.bill_id,
+      );
       // Optimistically update local state
       setOrders((prev) =>
         prev.map((o) =>

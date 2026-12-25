@@ -248,7 +248,7 @@
     "closeBillConfirm": "Yes, Close Bill",
     "closeBillCancel": "Cancel",
     "cancelOrderTitle": "Cancel this order?",
-    "cancelOrderDescription": "Order #{orderNumber} will be marked as cancelled. Its items will not be charged on the bill, and it will remain visible below for staff reference.",
+    "cancelOrderDescription": "Order #{orderNumber} will be marked as cancelled. Its items will not be charged on the bill.",
     "cancelOrderConfirm": "Yes, cancel order",
     "cancelOrderCancel": "Keep order",
     "cancelOrderReasonLabel": "Reason for cancellation",

@@ -636,7 +636,7 @@ export default function MenuReviewEditor({
                                                                 })}
                                                                 variant="bordered"
                                                                 size="sm"
-                                                                className="w-32"
+                                                                className="w-40"
                                                                 startContent={
                                                                     <span className="text-sm font-bold text-ink-500">
                                                                         {deriveCurrencyPrefix(currency, "symbol")}

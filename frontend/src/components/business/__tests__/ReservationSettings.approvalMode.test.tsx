@@ -41,7 +41,7 @@ const baseSettings = {
 
 const mockGetSettings = jest.fn(() => Promise.resolve({ ...baseSettings }));
 const mockUpdateSettings = jest.fn((_businessId: number, settings: unknown) =>
-  Promise.resolve({ ...(settings as object) }),
+  Promise.resolve({ ...baseSettings, ...(settings as object) }),
 );
 
 jest.mock("@/api/reservations", () => ({
@@ -102,7 +102,7 @@ describe("ReservationSettings approval mode", () => {
     await waitFor(() => expect(mockUpdateSettings).toHaveBeenCalledTimes(1));
     expect(mockUpdateSettings).toHaveBeenCalledWith(
       7,
-      expect.objectContaining({ approval_mode: "manual" }),
+      { approval_mode: "manual" },
     );
   });
 
