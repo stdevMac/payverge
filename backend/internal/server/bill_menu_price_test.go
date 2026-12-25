@@ -114,3 +114,31 @@ func TestAWaiterCannotSaveLinesBelowTheMenuPrice(t *testing.T) {
 		})
 	}
 }
+
+// BenchmarkMenuPriceCheck is the step that a dish added by staff gained: it
+// reads the menu once. The owner skips it.
+func BenchmarkMenuPriceCheck(b *testing.B) {
+	db := setupStaffHandlerTestDBForTB(b)
+	require.NoError(b, db.AutoMigrate(&database.Menu{}))
+	menu := make([]database.MenuCategory, 10)
+	for i := range menu {
+		menu[i] = database.MenuCategory{ID: fmt.Sprintf("c%d", i), Name: "Mains"}
+		for j := range 20 {
+			menu[i].Items = append(menu[i].Items, database.MenuItem{
+				ID: fmt.Sprintf("dish-%d-%d", i, j), Name: "Dish", Description: "Grilled, with a side of the day", Price: 10, IsAvailable: true,
+				Options: []database.MenuItemOption{{ID: "xl", Name: "XL", PriceChange: 4}},
+			})
+		}
+	}
+	raw, err := json.Marshal(menu)
+	require.NoError(b, err)
+	require.NoError(b, db.Create(&database.Menu{BusinessID: 1, Categories: string(raw), IsActive: true, Version: 1}).Error)
+	line := database.BillItem{MenuItemID: "dish-9-19", Price: 10, Quantity: 2, Subtotal: 20}
+	b.ReportAllocs()
+	for b.Loop() {
+		dishes, err := loadMenuPrices(1)
+		if err != nil || dishes.lowers(line) {
+			b.Fatal("the menu price must pass", err)
+		}
+	}
+}
