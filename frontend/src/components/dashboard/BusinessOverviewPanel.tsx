@@ -144,7 +144,7 @@ export function BusinessOverviewPanel({ business, summary, isOpen, t }: Business
         <div data-testid="business-today-bills">
           <MetricStat
             label={t("overview.todayPaidBills")}
-            value={summary ? summary.today.bills : 0}
+            value={summary ? summary.today.closed_bills : 0}
           />
         </div>
       </div>

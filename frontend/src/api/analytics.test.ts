@@ -87,7 +87,7 @@ describe("analytics api", () => {
     (axiosInstance.get as jest.Mock).mockResolvedValue({
       data: {
         data: {
-          today: { revenue: 10, tips: 1, transactions: 1, bills: 1 },
+          today: { revenue: 10, tips: 1, transactions: 1, bills: 2, closed_bills: 1 },
           week: {
             revenue: 10,
             tips: 1,
@@ -115,6 +115,7 @@ describe("analytics api", () => {
 
     const summary = await analyticsApi.getDashboardSummary("42");
 
+    expect(summary.today).toMatchObject({ bills: 2, closed_bills: 1 });
     expect(summary.top_items).toEqual([
       expect.objectContaining({
         item_id: "fries",

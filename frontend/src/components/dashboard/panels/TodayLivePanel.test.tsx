@@ -43,7 +43,7 @@ describe("TodayLivePanel", () => {
 
   it("compares against the days finished since Monday, in the venue's day", async () => {
     (analyticsApi.getDashboardSummary as jest.Mock).mockResolvedValue({
-      today: { revenue: 300, tips: 30, transactions: 3, bills: 3 },
+      today: { revenue: 300, tips: 30, transactions: 4, bills: 4, closed_bills: 3 },
       week: { revenue: 1300, tips: 130, transactions: 13, bills: 13 },
       live: { active_bills: 0 },
       top_items: [],
