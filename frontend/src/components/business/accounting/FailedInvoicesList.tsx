@@ -45,7 +45,7 @@ export default function FailedInvoicesList({
 }: FailedInvoicesListProps) {
   const [resolving, setResolving] = useState<FailedFiscalJob | null>(null);
   const billLabel = (job: FailedFiscalJob) =>
-    operatorBillDisplayNumber({ id: job.bill_id, bill_number: job.bill_number });
+    operatorBillDisplayNumber({ ...job, id: job.bill_id });
   return (
     <section
       className="mb-4 rounded-xl border border-rose-200 bg-rose-50/60 p-3"

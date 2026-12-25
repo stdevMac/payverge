@@ -1,8 +1,10 @@
 package fiscal
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
@@ -214,9 +216,10 @@ func (w *FiscalWorker) createFailedPermanentAlert(job database.FiscalJob, outcom
 	}
 	// Best effort: without the number the dashboard names the bill by its id.
 	var bill database.Bill
-	if err := w.db.Select("id", "bill_number").Limit(1).Find(&bill, job.BillID).Error; err != nil {
+	if err := w.db.Select("id", "bill_number", "display_number").Limit(1).Find(&bill, job.BillID).Error; err != nil {
 		logger.Logger.Warnf("fiscal worker: bill number for job %d alert: %v", job.ID, err)
 	}
+	number := cmp.Or(bill.Label(), strconv.FormatUint(uint64(job.BillID), 10))
 	svc := operational_alerts.NewService(w.db)
 	if _, err := svc.UpsertAlert(context.Background(), operational_alerts.UpsertAlertInput{
 		BusinessID:   job.BusinessID,
@@ -225,16 +228,17 @@ func (w *FiscalWorker) createFailedPermanentAlert(job database.FiscalJob, outcom
 		ResourceID:   job.BillID,
 		Priority:     database.OperationalAlertPriorityUrgent,
 		Title:        "Fiscal receipt permanently failed",
-		Body: fmt.Sprintf("Fiscal job %d (%s) for bill %d failed permanently: %s %s. %s",
-			job.ID, job.Action, job.BillID, outcome.ErrorCode, outcome.ErrorMessage, failedJobAdvice(job, outcome)),
+		Body: fmt.Sprintf("Fiscal job %d (%s) for bill %s failed permanently: %s %s. %s",
+			job.ID, job.Action, number, outcome.ErrorCode, outcome.ErrorMessage, failedJobAdvice(job, outcome)),
 		Metadata: map[string]any{
-			"fiscal_job_id": job.ID,
-			"action":        job.Action,
-			"error_code":    outcome.ErrorCode,
-			"error_message": outcome.ErrorMessage,
-			"voucher":       attemptedProviderReceiptID(job),
-			"bill_id":       job.BillID,
-			"bill_number":   bill.BillNumber,
+			"fiscal_job_id":  job.ID,
+			"action":         job.Action,
+			"error_code":     outcome.ErrorCode,
+			"error_message":  outcome.ErrorMessage,
+			"voucher":        attemptedProviderReceiptID(job),
+			"bill_id":        job.BillID,
+			"bill_number":    bill.BillNumber,
+			"display_number": bill.DisplayNumber,
 		},
 	}); err != nil {
 		logger.Logger.Errorf("fiscal worker: failed to raise failed_permanent alert for job %d: %v", job.ID, err)

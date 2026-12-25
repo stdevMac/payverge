@@ -52,6 +52,8 @@ export interface FiscalReceipt {
   business_id: number;
   settings_id: number;
   bill_id: number;
+  /** The number staff know the bill by. */
+  bill_display_number?: number | null;
   payment_id: number | null;
   alternative_payment_id: number | null;
   country: string;
@@ -100,6 +102,8 @@ export interface FailedFiscalJob {
   id: number;
   bill_id: number;
   bill_number: string;
+  /** The venue's own number for this bill, the one to show. */
+  display_number?: number | null;
   table_label?: string;
   action: "issue_receipt" | "credit_note";
   amount: Dollars;
@@ -152,6 +156,8 @@ export interface ResolveReceiptTypeResult {
 export interface IssuableBill {
   bill_id: number;
   bill_number: string;
+  /** The venue's own number for this bill, the one to show. */
+  display_number?: number | null;
   table_label?: string;
   closed_at?: string | null;
   total_amount: Dollars;
@@ -277,12 +283,16 @@ export async function listIssuableBills(
 
 export async function issueReceipt(
   businessID: number | string,
-  billID: number,
+  /** The bill's id, or the number staff read on it when they typed it in. */
+  bill: number | { displayNumber: number },
   receiver?: IssueReceiverOverride,
   /** The invoice, credited in full, that this one replaces. */
   reissueOf?: number,
 ): Promise<FiscalActionResponse> {
-  const body: Record<string, unknown> = { bill_id: billID };
+  const body: Record<string, unknown> =
+    typeof bill === "number"
+      ? { bill_id: bill }
+      : { bill_display_number: bill.displayNumber };
   if (reissueOf) body.reissue_of_receipt_id = reissueOf;
   if (receiver) {
     if (receiver.customer_doc_type)

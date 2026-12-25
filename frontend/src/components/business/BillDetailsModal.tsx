@@ -76,6 +76,7 @@ import {
 } from "@/lib/billBundleGrouping";
 import { displayBillHistoryActor } from "@/lib/billHistoryActor";
 import { moneyHistoryCopy } from "@/lib/billMoneyHistory";
+import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 
 interface BillDetailsModalProps {
   isOpen: boolean;
@@ -844,6 +845,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                   <h2 className="text-lg font-semibold text-ink-950">
                     <OperatorBillNumber
                       id={bill.bill.id}
+                      display_number={bill.bill.display_number}
                       bill_number={bill.bill.bill_number}
                       label={tString("billNumber")}
                       copyLabel={tString("copyBillNumber")}
@@ -880,7 +882,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
 
         <ModalBody
           role="region"
-          aria-label={bill.bill.bill_number}
+          aria-label={`${tString("billNumber")} #${operatorBillDisplayNumber(bill.bill)}`}
           tabIndex={0}
           className="space-y-4 bg-gradient-to-br from-white via-warm-50/45 to-brand/5"
         >
@@ -1189,7 +1191,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
           {billId != null && (isPayableBill || settledStepOpen || hasConfirmedPayments) ? (
             <BillRecordPayment
               billId={billId}
-              billNumber={bill.bill.bill_number}
+              billNumber={operatorBillDisplayNumber(bill.bill)}
               locationLabel={locationLabel}
               openRequest={recordPaymentRequest}
               share={sharePayment}

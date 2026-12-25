@@ -119,6 +119,7 @@ func GetTablesWithStatus(businessID uint, includeInactive bool) ([]map[string]in
 		"table_id",
 		"counter_id",
 		"bill_number",
+		"display_number",
 		"notes",
 		"subtotal",
 		"tax_amount",

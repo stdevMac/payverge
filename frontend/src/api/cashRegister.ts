@@ -74,6 +74,8 @@ interface CashRegisterUnassignedItem {
   kind: "sale" | "refund";
   bill_id: number;
   bill_number: string;
+  /** The venue's own number for this bill, the one to show. */
+  display_number?: number | null;
   table_name: string;
   participant_name: string;
   /** Cash value in dollars (wire contract); negative for a refund. */

@@ -724,10 +724,11 @@ func publishStaffPaymentSSE(bill *database.Bill, requestID uint, amountCents, ti
 		return
 	}
 	received := gin.H{
-		"bill_id":    bill.ID,
-		"amount":     centsToDollars(amountCents),
-		"tip_amount": centsToDollars(tipCents),
-		"method":     method,
+		"bill_id":        bill.ID,
+		"display_number": bill.DisplayNumber,
+		"amount":         centsToDollars(amountCents),
+		"tip_amount":     centsToDollars(tipCents),
+		"method":         method,
 	}
 	if requestID != 0 {
 		received["request_id"] = requestID
@@ -1444,7 +1445,7 @@ func (h *PaymentHandler) getBillPaymentBreakdown(billID uint) (*database.Payment
 func (h *PaymentHandler) getBillPaymentSummaryByID(billID uint) (*database.Bill, error) {
 	var bill database.Bill
 	if err := h.db.GetGorm().
-		Select("id", "business_id", "bill_number", "total_amount", "paid_amount", "status").
+		Select("id", "business_id", "bill_number", "display_number", "total_amount", "paid_amount", "status").
 		First(&bill, billID).Error; err != nil {
 		return nil, err
 	}
@@ -1639,7 +1640,7 @@ func firstNonEmptyString(values ...string) string {
 var errInvalidBillIdentifier = errors.New("invalid bill identifier")
 
 func (h *PaymentHandler) resolveBillPaymentSummary(c *gin.Context, fallback string) (*database.Bill, error) {
-	query := h.db.GetGorm().Select("id", "business_id", "bill_number", "total_amount", "paid_amount", "status", "settled_at", "closed_at")
+	query := h.db.GetGorm().Select("id", "business_id", "bill_number", "display_number", "total_amount", "paid_amount", "status", "settled_at", "closed_at")
 	var bill database.Bill
 	// Public guest routes bind :bill_token (public_token capability only).
 	if token := strings.TrimSpace(c.Param("bill_token")); token != "" {
@@ -1735,6 +1736,7 @@ func (h *PaymentHandler) getGuestBillByToken(c *gin.Context) (*database.Bill, er
 			"table_id",
 			"counter_id",
 			"bill_number",
+			"display_number",
 			"total_amount",
 			"paid_amount",
 			"status",
@@ -2504,6 +2506,7 @@ func (h *PaymentHandler) ProcessCryptoPayment(c *gin.Context) {
 		"success":          true,
 		"message":          map[bool]string{true: "Payment processed successfully", false: "Payment already processed"}[applied],
 		"bill_number":      bill.BillNumber,
+		"display_number":   bill.DisplayNumber,
 		"transaction_hash": req.TransactionHash,
 		"amount_paid":      centsToDollars(amountCents),
 		"tip_amount":       req.TipAmount,
@@ -2783,6 +2786,7 @@ func (h *PaymentHandler) ProcessCrossChainPayment(c *gin.Context) {
 		"success":          true,
 		"message":          map[bool]string{true: "Cross-chain payment processed successfully", false: "Cross-chain payment already processed"}[applied],
 		"bill_number":      bill.BillNumber,
+		"display_number":   bill.DisplayNumber,
 		"transaction_hash": req.TransactionHash,
 		"amount_paid":      centsToDollars(amountCents),
 		"tip_amount":       req.TipAmount,
@@ -2858,8 +2862,8 @@ func enqueueFiscalJobForPaidBillWithAlternativePayment(bill *database.Bill, paym
 			Priority:     database.OperationalAlertPriorityHigh,
 			Title:        "Fiscal receipt was not queued",
 			Body: fmt.Sprintf("Bill %s is paid but its fiscal receipt could not be queued: %v. Issue it manually from the bill.",
-				bill.BillNumber, err),
-			Metadata: map[string]any{"error": err.Error(), "bill_id": bill.ID, "bill_number": bill.BillNumber},
+				bill.Label(), err),
+			Metadata: map[string]any{"error": err.Error(), "bill_id": bill.ID, "bill_number": bill.BillNumber, "display_number": bill.DisplayNumber},
 		}); alertErr != nil {
 			log.Printf("failed to raise fiscal-enqueue alert for bill %d: %v", bill.ID, alertErr)
 		}

@@ -227,7 +227,7 @@ func otherActiveBillOfSlotTx(tx *gorm.DB, bill *Bill) (*Bill, error) {
 		return nil, nil
 	}
 	var others []Bill
-	if err := q.Select("id", "bill_number").Limit(1).Find(&others).Error; err != nil {
+	if err := q.Select("id", "bill_number", "display_number").Limit(1).Find(&others).Error; err != nil {
 		return nil, fmt.Errorf("failed to check active check on bill %d slot: %w", bill.ID, err)
 	}
 	if len(others) == 0 {

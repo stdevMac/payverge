@@ -73,7 +73,7 @@ func renderTelegramPaymentReceived(payload map[string]interface{}, currency, lan
 	method := formatters.PaymentMethodLabel(language, telegramStringValue(payload, "payment_method", "unknown"))
 	return strings.Join([]string{
 		t.paymentTitle,
-		t.paymentBillLabel + escapeTelegramHTML(telegramStringValue(payload, "bill_number", "unknown")),
+		t.paymentBillLabel + escapeTelegramHTML(telegramStringValue(payload, "display_number", telegramStringValue(payload, "bill_number", "unknown"))),
 		t.paymentAmountLabel + formatTelegramMoney(telegramInt64Value(payload, "amount_cents", 0), telegramStringValue(payload, "currency", currency)),
 		t.paymentTipLabel + formatTelegramMoney(telegramInt64Value(payload, "tip_cents", 0), telegramStringValue(payload, "currency", currency)),
 		t.paymentMethodLabel + escapeTelegramHTML(method),

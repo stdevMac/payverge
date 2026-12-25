@@ -268,6 +268,7 @@ export interface DeliveryCheckoutDto {
     id: number;
     business_id: number;
     bill_number: string;
+    display_number?: number | null;
     subtotal: Dollars;
     tax_amount: Dollars;
     service_fee_amount: Dollars;
@@ -294,6 +295,8 @@ export interface DeliveryOrder {
   id: number;
   business_id: number;
   bill_id?: number;
+  /** The number on the bill, counted per venue. */
+  bill_display_number?: number | null;
   order_id?: number;
   customer_id?: number;
   zone_id?: number | null;
@@ -423,6 +426,7 @@ export interface PublicDeliveryTrackingDto {
   bill?: {
     id: number;
     bill_number: string;
+    display_number?: number | null;
     /** Unguessable guest capability for /guest/bill routes when present. */
     public_token?: string;
     status: string;

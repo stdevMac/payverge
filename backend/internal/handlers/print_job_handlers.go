@@ -116,8 +116,10 @@ func (h *PrintJobHandlers) Service() *print.Service { return h.svc }
 // bill/table/order labels operators need mid-shift (dinner QA #158).
 type printJobListItem struct {
 	database.PrintJob
-	BillNumber string `json:"bill_number,omitempty"`
-	TableName  string `json:"table_name,omitempty"`
+	BillNumber    string `json:"bill_number,omitempty"`
+	DisplayNumber *int64 `json:"display_number,omitempty"`
+	OrderNumber   string `json:"order_number,omitempty"`
+	TableName     string `json:"table_name,omitempty"`
 }
 
 // ListJobs returns the operator's queue for a business, filtered by status and/or
@@ -234,21 +236,24 @@ func enrichPrintJobsWithSourceLabels(db *gorm.DB, businessID uint, jobs []databa
 		}
 	}
 	type billRow struct {
-		ID         uint
-		BillNumber string
-		TableName  string
+		ID            uint
+		BillNumber    string
+		DisplayNumber *int64
+		TableName     string
 	}
 	type orderRow struct {
-		ID         uint
-		TableName  string
-		BillID     uint
-		BillNumber string
+		ID            uint
+		TableName     string
+		BillID        uint
+		OrderNumber   string
+		BillNumber    string
+		DisplayNumber *int64
 	}
 	orderByID := map[uint]orderRow{}
 	if len(orderIDs) > 0 {
 		var rows []orderRow
 		_ = db.Table("orders").
-			Select("orders.id, orders.bill_id, COALESCE(bills.bill_number, '') AS bill_number, COALESCE(tables.name, '') AS table_name").
+			Select("orders.id, orders.bill_id, orders.order_number, COALESCE(bills.bill_number, '') AS bill_number, bills.display_number, COALESCE(tables.name, '') AS table_name").
 			Joins("LEFT JOIN bills ON bills.id = orders.bill_id").
 			Joins("LEFT JOIN tables ON tables.id = bills.table_id").
 			Where("orders.business_id = ? AND orders.id IN ?", businessID, orderIDs).
@@ -264,7 +269,7 @@ func enrichPrintJobsWithSourceLabels(db *gorm.DB, businessID uint, jobs []databa
 	if len(billIDs) > 0 {
 		var rows []billRow
 		_ = db.Table("bills").
-			Select("bills.id, bills.bill_number, COALESCE(tables.name, '') AS table_name").
+			Select("bills.id, bills.bill_number, bills.display_number, COALESCE(tables.name, '') AS table_name").
 			Joins("LEFT JOIN tables ON tables.id = bills.table_id").
 			Where("bills.business_id = ? AND bills.id IN ?", businessID, billIDs).
 			Scan(&rows).Error
@@ -277,20 +282,25 @@ func enrichPrintJobsWithSourceLabels(db *gorm.DB, businessID uint, jobs []databa
 		switch job.SourceType {
 		case "bill", "reprint", database.PrintSourceFiscalReceipt:
 			if row, ok := billByID[job.SourceID]; ok {
-				out[i].BillNumber = row.BillNumber
+				out[i].BillNumber, out[i].DisplayNumber = row.BillNumber, row.DisplayNumber
 				out[i].TableName = row.TableName
 			}
 		case "order":
 			if row, ok := orderByID[job.SourceID]; ok {
 				out[i].TableName = row.TableName
-				out[i].BillNumber = row.BillNumber
+				out[i].BillNumber, out[i].DisplayNumber = row.BillNumber, row.DisplayNumber
 			}
+		}
+		if job.OrderID != nil {
+			out[i].OrderNumber = orderByID[*job.OrderID].OrderNumber
+		} else if job.SourceType == "order" {
+			out[i].OrderNumber = orderByID[job.SourceID].OrderNumber
 		}
 		if out[i].TableName == "" && job.OrderID != nil {
 			if row, ok := orderByID[*job.OrderID]; ok {
 				out[i].TableName = row.TableName
 				if out[i].BillNumber == "" {
-					out[i].BillNumber = row.BillNumber
+					out[i].BillNumber, out[i].DisplayNumber = row.BillNumber, row.DisplayNumber
 				}
 			}
 		}

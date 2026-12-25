@@ -245,12 +245,13 @@ type ReceiptsPage struct {
 // often already invoiced tonight's paid bills — empty "waiting" lists blocked dinner).
 // TotalAmount is dollars (float64) to match the FE money wire contract.
 type IssuableBill struct {
-	BillID      uint       `json:"bill_id"`
-	BillNumber  string     `json:"bill_number"`
-	TableLabel  string     `json:"table_label,omitempty"`
-	ClosedAt    *time.Time `json:"closed_at,omitempty"`
-	TotalAmount float64    `json:"total_amount"`
-	Currency    string     `json:"currency"`
+	BillID        uint       `json:"bill_id"`
+	BillNumber    string     `json:"bill_number"`
+	DisplayNumber *int64     `json:"display_number,omitempty"`
+	TableLabel    string     `json:"table_label,omitempty"`
+	ClosedAt      *time.Time `json:"closed_at,omitempty"`
+	TotalAmount   float64    `json:"total_amount"`
+	Currency      string     `json:"currency"`
 	// Optional fiscal receptor defaults for the issue drawer (from bill).
 	CustomerDocType      string `json:"customer_doc_type,omitempty"`
 	CustomerDocNumber    string `json:"customer_doc_number,omitempty"`

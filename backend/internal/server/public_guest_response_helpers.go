@@ -134,8 +134,9 @@ func publicGuestBillRemainingDollars(bill *database.Bill) float64 {
 
 func buildPublicGuestBillResponse(bill *database.Bill) gin.H {
 	return gin.H{
-		"id":          bill.ID,
-		"bill_number": bill.BillNumber,
+		"id":             bill.ID,
+		"bill_number":    bill.BillNumber,
+		"display_number": bill.DisplayNumber,
 		// The table code is already a guest capability. Return the independent,
 		// unguessable bill capability so subsequent payment/split/detail routes
 		// never fall back to the human-readable bill number.

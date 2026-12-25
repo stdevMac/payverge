@@ -123,6 +123,7 @@ type BillSplitReceiptItem struct {
 type BillSplitShareReceipt struct {
 	ShareID              uint                   `json:"share_id"`
 	BillNumber           string                 `json:"bill_number"`
+	DisplayNumber        *int64                 `json:"display_number,omitempty"`
 	DisplayName          string                 `json:"display_name"`
 	Mode                 BillSplitMode          `json:"mode"`
 	Status               BillSplitShareStatus   `json:"status"`
@@ -944,6 +945,7 @@ func loadProjectedBillForSplitTx(tx *gorm.DB, billID uint, lock bool) (Bill, err
 		"id",
 		"business_id",
 		"bill_number",
+		"display_number",
 		"subtotal",
 		"tax_amount",
 		"service_fee_amount",
@@ -978,6 +980,7 @@ func loadProjectedBillsForSplitTx(tx *gorm.DB, billIDs []uint) (map[uint]Bill, e
 		"id",
 		"business_id",
 		"bill_number",
+		"display_number",
 		"subtotal",
 		"tax_amount",
 		"service_fee_amount",
@@ -1433,7 +1436,7 @@ func GetBillSplitStateByNumber(token string, now time.Time) (*BillSplitState, er
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var bill Bill
 		if err := tx.Model(&Bill{}).
-			Select("bills.id", "bills.business_id", "bills.bill_number", "bills.total_amount", "bills.paid_amount", "bills.status", "bills.updated_at").
+			Select("bills.id", "bills.business_id", "bills.bill_number", "bills.display_number", "bills.total_amount", "bills.paid_amount", "bills.status", "bills.updated_at").
 			Joins("JOIN businesses ON businesses.id = bills.business_id").
 			Where(PublicBillTokenWhere+" AND businesses.is_active = ?", token, true).
 			Take(&bill).Error; err != nil {
@@ -1463,7 +1466,7 @@ func GetBillSplitStateByBillID(billID uint, now time.Time) (*BillSplitState, err
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var bill Bill
 		if err := tx.Model(&Bill{}).
-			Select("bills.id", "bills.business_id", "bills.bill_number", "bills.total_amount", "bills.paid_amount", "bills.status", "bills.updated_at").
+			Select("bills.id", "bills.business_id", "bills.bill_number", "bills.display_number", "bills.total_amount", "bills.paid_amount", "bills.status", "bills.updated_at").
 			Joins("JOIN businesses ON businesses.id = bills.business_id").
 			Where("bills.id = ? AND businesses.is_active = ?", billID, true).
 			Take(&bill).Error; err != nil {
@@ -1622,6 +1625,7 @@ func buildBillSplitShareReceipt(bill Bill, items []BillItem, share BillSplitShar
 	return &BillSplitShareReceipt{
 		ShareID:              share.ID,
 		BillNumber:           bill.BillNumber,
+		DisplayNumber:        bill.DisplayNumber,
 		DisplayName:          share.DisplayName,
 		Mode:                 share.Mode,
 		Status:               share.Status,

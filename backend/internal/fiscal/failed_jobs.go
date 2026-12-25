@@ -16,11 +16,12 @@ import (
 // be tried again by itself. No fiscal_receipts row exists for it, because the
 // tax authority authorized nothing.
 type FailedJob struct {
-	ID         uint   `json:"id"`
-	BillID     uint   `json:"bill_id"`
-	BillNumber string `json:"bill_number"`
-	TableLabel string `json:"table_label,omitempty"`
-	Action     string `json:"action"`
+	ID            uint   `json:"id"`
+	BillID        uint   `json:"bill_id"`
+	BillNumber    string `json:"bill_number"`
+	DisplayNumber *int64 `json:"display_number,omitempty"`
+	TableLabel    string `json:"table_label,omitempty"`
+	Action        string `json:"action"`
 	// Amount is dollars (float64), as for IssuableBill.
 	Amount       float64 `json:"amount"`
 	ErrorCode    string  `json:"error_code"`
@@ -94,13 +95,14 @@ func (r *Repository) listFailedJobs(params ListReceiptsParams, limit, offset int
 	}
 	if q := strings.TrimSpace(params.Q); q != "" {
 		pattern := "%" + strings.ToLower(q) + "%"
-		query = query.Where(`(CAST(j.bill_id AS TEXT) LIKE ? OR EXISTS (
+		query = query.Where(`EXISTS (
 				SELECT 1 FROM bills b
 				LEFT JOIN tables t ON t.id = b.table_id AND t.business_id = b.business_id
 				WHERE b.id = j.bill_id AND (
-					LOWER(COALESCE(b.bill_number, '')) LIKE ?
+					CAST(b.display_number AS TEXT) LIKE ?
+					OR LOWER(COALESCE(b.bill_number, '')) LIKE ?
 					OR LOWER(COALESCE(t.name, '')) LIKE ?
-					OR LOWER(COALESCE(b.fiscal_customer_name, '')) LIKE ?)))`,
+					OR LOWER(COALESCE(b.fiscal_customer_name, '')) LIKE ?))`,
 			pattern, pattern, pattern, pattern)
 	}
 	query = query.Session(&gorm.Session{})
@@ -117,7 +119,7 @@ func (r *Repository) listFailedJobs(params ListReceiptsParams, limit, offset int
 		AmountCents int64
 	}
 	err := query.
-		Select(`j.id, j.bill_id, COALESCE(bills.bill_number, '') AS bill_number,
+		Select(`j.id, j.bill_id, COALESCE(bills.bill_number, '') AS bill_number, bills.display_number,
 			COALESCE(tables.name, '') AS table_label, j.action,
 			COALESCE(j.credit_amount_cents, original.total_amount_cents, bills.total_amount, 0) AS amount_cents,
 			COALESCE(j.last_error_code, '') AS error_code,

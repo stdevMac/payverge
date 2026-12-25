@@ -227,6 +227,7 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
     });
     const billNumber = operatorBillDisplayNumber({
       id: Number(order.billId),
+      display_number: order.bill?.display_number,
       bill_number: order.bill?.bill_number,
     });
     const heading = place ?? orderNumber;

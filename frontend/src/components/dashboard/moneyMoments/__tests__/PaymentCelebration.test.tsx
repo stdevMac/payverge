@@ -18,7 +18,7 @@ beforeAll(() => {
 
 const t = (key: string) => key.split(".").pop() as string;
 
-const moment: MoneyMoment = { id: "m1", amount: 25.5, method: "card", billId: 3 };
+const moment: MoneyMoment = { id: "m1", amount: 25.5, method: "card", billNumber: 3 };
 
 describe("PaymentCelebration", () => {
   it("renders nothing with no moments", () => {
@@ -49,7 +49,7 @@ describe("PaymentCelebration", () => {
   it("stacks multiple celebrations", () => {
     const moments: MoneyMoment[] = [
       moment,
-      { id: "m2", amount: 8, method: "crypto", billId: null },
+      { id: "m2", amount: 8, method: "crypto", billNumber: null },
     ];
     render(<PaymentCelebration moments={moments} currency="USD" t={t} onDismiss={jest.fn()} />);
     expect(screen.getAllByTestId("money-moment-amount")).toHaveLength(2);

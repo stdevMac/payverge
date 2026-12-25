@@ -190,10 +190,11 @@ const (
 func alertUndoneBillStaysClosedTx(tx *gorm.DB, bill, open *Bill, missing int64) error {
 	body := fmt.Sprintf("A payment on bill %s was removed because it should not have counted, so %d¢ is missing. "+
 		"Bill %s is already open at the same place. If the guest still owes the money, add it to a bill that is open. %s",
-		bill.BillNumber, missing, open.BillNumber, undoneBillAlertEnd)
+		bill.Label(), missing, open.Label(), undoneBillAlertEnd)
 	metadata := map[string]interface{}{
 		"reason": "undo_table_taken", "missing_cents": missing, "bill_id": bill.ID, "bill_number": bill.BillNumber,
 		"open_bill_id": open.ID, "open_bill_number": open.BillNumber,
+		"display_number": bill.DisplayNumber, "open_display_number": open.DisplayNumber,
 	}
 	var active []OperationalAlert
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -464,12 +465,12 @@ func syncCancelledOrderRefundAlertTx(tx *gorm.DB, bill *Bill, paid, owed int64, 
 	}
 	body := fmt.Sprintf(
 		cancelledOrderRefundAlertLead+" %s bill %s. %d¢ is owed without them, but %d¢ is collected. Refund the guest %d¢.",
-		where, bill.BillNumber, owed, paid, overpaid,
+		where, bill.Label(), owed, paid, overpaid,
 	)
 	// The dashboard writes its own text from reason, amount and bill.
 	metadata := map[string]interface{}{
 		"reason": "cancelled_order_refund", "overpaid_cents": overpaid,
-		"bill_id": bill.ID, "bill_number": bill.BillNumber,
+		"bill_id": bill.ID, "bill_number": bill.BillNumber, "display_number": bill.DisplayNumber,
 	}
 	if len(active) > 0 {
 		alert := &active[0]

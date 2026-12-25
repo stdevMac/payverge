@@ -89,7 +89,7 @@ async function newTableCode(label: string): Promise<string> {
 async function seatOrderedBill(
   code: string,
   quantity = 2,
-): Promise<{ billId: number; token: string; number: string; orderId: number }> {
+): Promise<{ billId: number; token: string; number: string; reference: string; orderId: number }> {
   const billRes = await api.post(`${API_BASE}/guest/table/${code}/bill`, {
     headers: guestHeaders(),
     data: {},
@@ -110,7 +110,8 @@ async function seatOrderedBill(
   return {
     billId: Number(bill.id),
     token: String(bill.public_token),
-    number: String(bill.bill_number),
+    number: String(bill.display_number),
+    reference: String(bill.bill_number),
     orderId,
   };
 }
@@ -235,7 +236,7 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
     // (#374), so this seed must not go through the silent unassigned-cash path.
     const saleCode = await newTableCode("Seed-Sale");
     const sale = await seatOrderedBill(saleCode, 2);
-    seededBillNumber = sale.number;
+    seededBillNumber = sale.reference;
     const settle = await api.post(
       `${API_BASE}/inside/bills/${sale.billId}/alternative-payment`,
       {
@@ -1780,7 +1781,7 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
     expect(Number(job.printer_id)).toBe(printerId);
     const html = String(job.payload_html);
     expect(html).toContain("Burger");
-    expect(html).toContain(seat.number);
+    expect(html).toContain(`>${seat.number}<`);
     expect(html).toContain("Print-Station");
     expect(html).toContain(`>${billTotal.toFixed(2)}<`);
 
@@ -1869,7 +1870,7 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
     expect(Number(reJob.id)).not.toBe(jobId);
     expect(reJob.status).toBe("routed");
     expect(Number(reJob.printer_id)).toBe(printerId);
-    expect(String(reJob.payload_html)).toContain(seat.number);
+    expect(String(reJob.payload_html)).toContain(`>${seat.number}<`);
     const cancel = await api.post(
       `${API_BASE}/inside/businesses/${businessId}/print/jobs/${reJob.id}/cancel`,
       { headers: authHeaders(), data: {} },

@@ -46,6 +46,7 @@ import {
   accountingPrimaryButtonClass,
   accountingSecondaryButtonClass,
 } from "./accountingShared";
+import { receiptBillNumber } from "@/lib/operatorBillNumber";
 
 export type ReceiptDetailDrawerProps = {
   open: boolean;
@@ -491,7 +492,7 @@ export default function ReceiptDetailDrawer({
             {/* Definition list */}
             <dl className="space-y-3 rounded-2xl border border-warm-200/80 bg-white px-4 py-4 shadow-sm shadow-warm-900/5">
               <DefinitionRow label={t("receiptDetail.bill")}>
-                #{receipt.bill_id}
+                #{receiptBillNumber(receipt)}
               </DefinitionRow>
               <DefinitionRow label={t("receiptDetail.receiptNumber")}>
                 {receipt.receipt_number || t("invoices.unnumbered")}
@@ -666,7 +667,7 @@ export default function ReceiptDetailDrawer({
                   <p className="text-sm text-ink-700">
                     {receipt
                       ? interpolate("receiptDetail.confirmCreditBody", {
-                          bill: receipt.bill_id,
+                          bill: receiptBillNumber(receipt),
                         })
                       : ""}
                   </p>

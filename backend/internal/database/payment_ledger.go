@@ -37,6 +37,7 @@ type RecognizedPaymentEvent struct {
 	Source         string     `json:"source"`
 	RecognizedAt   time.Time  `json:"recognized_at"`
 	BillNumber     string     `json:"bill_number"`
+	DisplayNumber  *int64     `json:"display_number,omitempty"`
 	BillStatus     BillStatus `json:"bill_status"`
 	BillTotalCents int64      `json:"bill_total_cents"`
 	BillCreatedAt  time.Time  `json:"bill_created_at"`
@@ -108,6 +109,7 @@ type paymentLedgerQueryRow struct {
 	Source         string
 	RecognizedAt   time.Time
 	BillNumber     string
+	DisplayNumber  *int64
 	BillStatus     BillStatus
 	BillTotalCents int64
 	BillCreatedAt  time.Time
@@ -149,6 +151,7 @@ func (row paymentLedgerQueryRow) event() RecognizedPaymentEvent {
 		Source:         row.Source,
 		RecognizedAt:   row.RecognizedAt,
 		BillNumber:     row.BillNumber,
+		DisplayNumber:  row.DisplayNumber,
 		BillStatus:     row.BillStatus,
 		BillTotalCents: row.BillTotalCents,
 		BillCreatedAt:  row.BillCreatedAt,
@@ -409,6 +412,7 @@ func paymentEventSelect(recognizedAtColumn, source string, reverse bool) string 
 		'%s' AS source,
 		%s AS recognized_at,
 		COALESCE(bills.bill_number, '') AS bill_number,
+		bills.display_number AS display_number,
 		bills.status AS bill_status,
 		COALESCE(bills.total_amount, 0) AS bill_total_cents,
 		bills.created_at AS bill_created_at,
@@ -437,6 +441,7 @@ func alternativePaymentEventSelect(recognizedAtColumn string, reverse bool) stri
 		'%s' AS source,
 		%s AS recognized_at,
 		COALESCE(bills.bill_number, '') AS bill_number,
+		bills.display_number AS display_number,
 		bills.status AS bill_status,
 		COALESCE(bills.total_amount, 0) AS bill_total_cents,
 		bills.created_at AS bill_created_at,
@@ -459,6 +464,7 @@ func legacyBillFallbackEventSelect(recognizedAtColumn string) string {
 		'%s' AS source,
 		%s AS recognized_at,
 		COALESCE(bills.bill_number, '') AS bill_number,
+		bills.display_number AS display_number,
 		bills.status AS bill_status,
 		COALESCE(bills.total_amount, 0) AS bill_total_cents,
 		bills.created_at AS bill_created_at,

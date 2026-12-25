@@ -10,6 +10,7 @@ import { ArrowLeft, Menu, ScrollText } from "lucide-react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import PersistentGuestNav from "../../../../components/navigation/PersistentGuestNav";
+import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 
 // Lazy load heavy components
 const GuestBill = dynamic(
@@ -1126,7 +1127,7 @@ function GuestBillPageContent() {
                   {t("bill.orderSummary")}
                 </p>
                 <p className="font-mono text-xs tabular-nums text-ink-500">
-                  #{paidBill.bill.bill_number}
+                  #{operatorBillDisplayNumber(paidBill.bill)}
                 </p>
               </div>
               <div className="text-end">
@@ -1335,7 +1336,7 @@ function GuestBillPageContent() {
                   trustpilot_review_url: enhancedBusiness.trustpilot_review_url,
                 },
                 bill: {
-                  bill_number: paidBill.bill.bill_number,
+                  bill_number: operatorBillDisplayNumber(paidBill.bill),
                   created_at: paidBill.bill.created_at,
                   subtotal: paidBill.bill.subtotal,
                   tax_amount: paidBill.bill.tax_amount,
@@ -1374,7 +1375,7 @@ function GuestBillPageContent() {
                 return token ? { billToken: token } : undefined;
               })()}
               onDownloadReceipt={(pdfBlob) =>
-                saveBlob(pdfBlob, `receipt-${paidBill.bill.bill_number}.pdf`)
+                saveBlob(pdfBlob, `receipt-${operatorBillDisplayNumber(paidBill.bill)}.pdf`)
               }
               currency={businessCurrencies.default_currency}
             />
@@ -1736,7 +1737,7 @@ function GuestBillPageContent() {
           <CallWaiterButton tableCode={tableCode} hideBillRequest={isPayable} />
         </div>
         <p className="mt-5 break-all text-center font-mono text-xs text-ink-500">
-          {t("bill.billNumber", { number: currentBill.bill.bill_number })}
+          {t("bill.billNumber", { number: operatorBillDisplayNumber(currentBill.bill) })}
         </p>
       </div>
 

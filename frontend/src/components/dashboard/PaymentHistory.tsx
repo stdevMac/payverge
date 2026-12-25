@@ -60,6 +60,7 @@ import {
   Eye,
 } from "lucide-react";
 import { saveBlob } from "@/lib/saveBlob";
+import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 
 // Task 8: drill every payment row into the existing BillDetailsModal (void/
 // refund already live there). Dynamic import keeps the history table light.
@@ -831,6 +832,7 @@ export default function PaymentHistory({
                     <td className={`${tableBodyCell} font-medium text-ink-900`}>
                       <OperatorBillNumber
                         id={payment.bill_id}
+                        display_number={payment.display_number}
                         bill_number={payment.bill_number}
                         copyLabel={tString("copyBillNumber")}
                         copiedLabel={tString("copiedBillNumber")}
@@ -920,7 +922,7 @@ export default function PaymentHistory({
                         startContent={<Eye className="h-4 w-4" />}
                         isLoading={detailsLoadingId === payment.bill_id}
                         onPress={() => void openBillDetails(payment.bill_id)}
-                        aria-label={`${tString("viewBill")} #${payment.bill_id}`}
+                        aria-label={`${tString("viewBill")} #${operatorBillDisplayNumber({ ...payment, id: payment.bill_id })}`}
                         className="font-medium text-ink-600 hover:bg-warm-50 hover:text-ink-900"
                       >
                         {tString("viewBill")}

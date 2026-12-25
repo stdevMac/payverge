@@ -248,7 +248,10 @@ func (h *FiscalHandlers) ListIssuableBills(c *gin.Context) {
 }
 
 type issueReceiptRequest struct {
-	BillID               uint   `json:"bill_id"`
+	BillID uint `json:"bill_id"`
+	// BillDisplayNumber names the bill by the number staff read on it, for a
+	// bill they type in by hand. BillID wins when both are sent.
+	BillDisplayNumber    int64  `json:"bill_display_number"`
 	CustomerDocType      string `json:"customer_doc_type"`
 	CustomerDocNumber    string `json:"customer_doc_number"`
 	CustomerTaxCondition string `json:"customer_tax_condition"`
@@ -269,6 +272,18 @@ func (h *FiscalHandlers) IssueReceipt(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		server.RespondBindError(c, err)
 		return
+	}
+	if req.BillID == 0 && req.BillDisplayNumber > 0 {
+		id, err := database.BillIDByDisplayNumber(businessID, req.BillDisplayNumber)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "bill not found"})
+			return
+		}
+		if err != nil {
+			server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Could not issue fiscal receipt")
+			return
+		}
+		req.BillID = id
 	}
 	if req.BillID == 0 {
 		// Decided here, ahead of any fiscal service or provider work: a request

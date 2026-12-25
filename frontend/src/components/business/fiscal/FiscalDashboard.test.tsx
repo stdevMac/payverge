@@ -607,7 +607,9 @@ describe("FiscalDashboard", () => {
     await user.click(screen.getByRole("button", { name: "Issue invoice" }));
 
     await waitFor(() => {
-      expect(fiscalApi.issueReceipt).toHaveBeenCalledWith(42, 321);
+      expect(fiscalApi.issueReceipt).toHaveBeenCalledWith(42, {
+        displayNumber: 321,
+      });
     });
     expect(await screen.findByText("#321")).toBeInTheDocument();
     expect(screen.getByText("Invoice issue queued")).toBeInTheDocument();

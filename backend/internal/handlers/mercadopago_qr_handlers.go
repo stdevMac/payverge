@@ -14,6 +14,7 @@ import (
 	qrcode "github.com/skip2/go-qrcode"
 
 	"github.com/stdevmac/payverge/backend/internal/config"
+	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/plugins/mercadopago"
 	"github.com/stdevmac/payverge/backend/internal/server"
 )
@@ -31,8 +32,8 @@ var mpQRCodeEncode = qrcode.Encode
 
 // mercadoPagoBillDescription is the order description Mercado Pago shows the
 // payer for a QR or Point charge, named after this instance (PRODUCT_NAME).
-func mercadoPagoBillDescription(billID uint) string {
-	return fmt.Sprintf("%s bill #%d", config.ProductName(), billID)
+func mercadoPagoBillDescription(bill *database.Bill) string {
+	return fmt.Sprintf("%s bill #%s", config.ProductName(), bill.Label())
 }
 
 // ChargeMercadoPagoQR POST /inside/businesses/:id/bills/:bill_id/mercadopago/qr/charge
@@ -141,7 +142,7 @@ func (ph *PluginHandlers) ChargeMercadoPagoQR(c *gin.Context) {
 			Type:              "qr",
 			ExternalReference: extRef,
 			ExpirationTime:    mpQRExpirationTime,
-			Description:       mercadoPagoBillDescription(bill.ID),
+			Description:       mercadoPagoBillDescription(bill),
 			Transactions: mercadopago.OrderTransactions{
 				Payments: []mercadopago.OrderPayment{{Amount: amountStr}},
 			},

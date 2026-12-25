@@ -237,12 +237,6 @@ func staffSafeOrderStatus(err error) (status int, code string, message string) {
 	}
 }
 
-// generateOrderNumber generates a unique order number for display
-func generateOrderNumber(businessID uint) string {
-	timestamp := time.Now().UnixNano()
-	return fmt.Sprintf("O%d-%d", businessID, timestamp%100000000)
-}
-
 func getOrderActor(c *gin.Context) string {
 	if staffEmail, exists := c.Get("staff_email"); exists {
 		if actor, ok := staffEmail.(string); ok && actor != "" {
@@ -369,14 +363,10 @@ func (oh *OrderHandler) CreateOrder(c *gin.Context) {
 		return
 	}
 
-	// Generate order number only after the replay-first path has missed.
-	orderNumber := generateOrderNumber(uint(businessID))
-
-	// Create the order
+	// Create the order. It gets its number when it is stored.
 	order := database.Order{
 		BillID:          req.BillID,
 		BusinessID:      uint(businessID),
-		OrderNumber:     orderNumber,
 		Status:          database.OrderStatusPending,
 		CreatedBy:       createdBy,
 		ClientRequestID: operatorOrderRequestPointer(requestID),
@@ -577,17 +567,18 @@ func enqueueTelegramOrderCreatedNotificationTx(tx *gorm.DB, order database.Order
 	}
 	_, _, totalCents := services.BillTotalsCents(subtotalCents, taxRate, serviceFeeRate, billingCurrency)
 	payload := map[string]interface{}{
-		"order_id":     order.ID,
-		"order_number": order.OrderNumber,
-		"bill_id":      order.BillID,
-		"bill_number":  bill.BillNumber,
-		"table_id":     bill.TableID,
-		"table_name":   placeName,
-		"item_count":   itemCount,
-		"total_cents":  totalCents,
-		"currency":     currency,
-		"notes":        order.Notes,
-		"source":       source,
+		"order_id":       order.ID,
+		"order_number":   order.OrderNumber,
+		"bill_id":        order.BillID,
+		"bill_number":    bill.BillNumber,
+		"display_number": bill.DisplayNumber,
+		"table_id":       bill.TableID,
+		"table_name":     placeName,
+		"item_count":     itemCount,
+		"total_cents":    totalCents,
+		"currency":       currency,
+		"notes":          order.Notes,
+		"source":         source,
 	}
 
 	if _, _, err := services.EnqueuePluginNotificationTx(tx, services.PluginNotificationEvent{

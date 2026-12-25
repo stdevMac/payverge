@@ -235,8 +235,7 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 		requestID := input.ClientRequestID
 		order := database.Order{
 			BillID: bill.ID, BusinessID: business.ID,
-			OrderNumber: fmt.Sprintf("G%d-%d", business.ID, now.UnixNano()%100000000),
-			Status:      database.OrderStatusPending, CreatedBy: "guest", ClientRequestID: &requestID,
+			Status: database.OrderStatusPending, CreatedBy: "guest", ClientRequestID: &requestID,
 			Notes: strings.TrimSpace(input.Notes), QuoteSnapshot: quoteSnapshot, CreatedAt: now, UpdatedAt: now,
 		}
 		if err := database.CreateOrderTx(tx, &order, priced.Lines); err != nil {
@@ -292,7 +291,7 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 				EventID:    fmt.Sprintf("order:%d", order.ID),
 				Payload: map[string]interface{}{
 					"order_id": order.ID, "order_number": order.OrderNumber,
-					"bill_id": bill.ID, "bill_number": bill.BillNumber,
+					"bill_id": bill.ID, "bill_number": bill.BillNumber, "display_number": bill.DisplayNumber,
 					"table_id": table.ID, "table_name": table.Name,
 					"item_count": itemCount, "total_cents": quote.FinalTotalCents,
 					"currency": currency, "notes": order.Notes, "source": "guest",

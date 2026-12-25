@@ -588,8 +588,9 @@ func (h *AnalyticsHandler) GetLiveBills(c *gin.Context) {
 		remainingAmount := bill.TotalAmount - bill.PaidAmount
 
 		liveBill := gin.H{
-			"id":          bill.ID,
-			"bill_number": bill.BillNumber,
+			"id":             bill.ID,
+			"bill_number":    bill.BillNumber,
+			"display_number": bill.DisplayNumber,
 			// table_id = 0 is the "no table" sentinel; counter_id lets the
 			// dashboard tell counter bills from delivery bills when labeling.
 			"table_id":         bill.TableID,

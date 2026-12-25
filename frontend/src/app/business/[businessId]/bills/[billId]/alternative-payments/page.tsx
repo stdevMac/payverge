@@ -23,6 +23,8 @@ import AlternativePaymentManager from "@/components/business/AlternativePaymentM
 import { StaffPermissionsProvider } from "@/contexts/StaffPermissionsContext";
 import { useAuth } from "@/providers/HybridAuthProvider";
 import { getBusiness } from "@/api/business";
+import { getBill } from "@/api/bills";
+import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 import { resolveNumericBusinessId } from "@/utils/resolveBusinessId";
 import { getRouteParam } from "@/utils/nextRouteParams";
 import { getOperatorDashboardPath } from "@/utils/businessUrl";
@@ -46,6 +48,21 @@ export default function AlternativePaymentsPage() {
   const [currency, setCurrency] = useState("USD");
   const [country, setCountry] = useState<string | null>(null);
   const [timezone, setTimezone] = useState<string | null>(null);
+  const [billNumber, setBillNumber] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    getBill(Number(billId))
+      .then(({ bill }) => {
+        if (!cancelled) setBillNumber(operatorBillDisplayNumber(bill));
+      })
+      .catch(() => {
+        // The payment form below reports a bill that cannot be loaded.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [billId]);
 
   useEffect(() => {
     // The route param may be a numeric id OR a slug (e.g. "demo-admin-1-ai-pro").
@@ -113,7 +130,7 @@ export default function AlternativePaymentsPage() {
                     <Link href={billsPath}>{t("breadcrumbs.bills")}</Link>
                   </BreadcrumbItem>
                   <BreadcrumbItem>
-                    {t("breadcrumbs.bill", { billId })}
+                    {t("breadcrumbs.bill", { billId: billNumber || "…" })}
                   </BreadcrumbItem>
                   <BreadcrumbItem>
                     {t("breadcrumbs.alternativePayments")}
@@ -154,6 +171,7 @@ export default function AlternativePaymentsPage() {
               >
               <AlternativePaymentManager
                 billId={billId}
+                billNumber={billNumber}
                 currency={currency}
                 country={country}
                 businessTimezone={timezone}

@@ -17,8 +17,9 @@ func TestPaymentHistoryCSVIsReadable(t *testing.T) {
 	hash := "0x" + strings.Repeat("ab", 32)
 	wallet := "0x" + strings.Repeat("cd", 20)
 	at := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	shown := int64(12)
 	items := []PaymentHistoryItem{
-		{BillID: 402, BillNumber: "B1-0d60c280-49f", TableName: "Patio 1", Method: "cash", Status: "confirmed",
+		{BillID: 402, BillNumber: "B1-0d60c280-49f", DisplayNumber: &shown, TableName: "Patio 1", Method: "cash", Status: "confirmed",
 			PayerAddress: "B1-0d60c280-49f", TxHash: "mark-alt-17", CreatedAt: at},
 		{BillID: 403, BillNumber: "A-7", CounterID: &counterID, CounterName: "Caja 2", Method: "card", Status: "refund_pending",
 			PayerAddress: "guest_split_share:14", TxHash: "guest-alt-1", CreatedAt: at},
@@ -42,7 +43,7 @@ func TestPaymentHistoryCSVIsReadable(t *testing.T) {
 	pick := func(row []string) []string {
 		return []string{row[2], row[6], row[7], row[8], row[9], row[10]}
 	}
-	require.Equal(t, []string{"Patio 1", "Confirmado", "", "", "Efectivo", "402"}, pick(es[1]))
+	require.Equal(t, []string{"Patio 1", "Confirmado", "", "", "Efectivo", "12"}, pick(es[1]))
 	require.Equal(t, []string{"Caja 2", "Reembolso sin terminar", "", "", "Tarjeta", "A-7"}, pick(es[2]))
 	require.Equal(t, []string{"Delivery", "Reembolsado", wallet, hash, "Cripto", "9"}, pick(es[3]))
 	require.Equal(t, []string{"4", "new_status", "Ana", "", "Otro", "8"}, pick(es[4]))

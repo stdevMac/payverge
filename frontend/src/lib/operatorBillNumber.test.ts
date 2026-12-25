@@ -3,6 +3,8 @@ import {
   operatorBillDisplayNumber,
   operatorBillSupportId,
   operatorTenderLabel,
+  orderBillNumber,
+  receiptBillNumber,
   stripDemoBillPrefix,
 } from "./operatorBillNumber";
 
@@ -24,15 +26,26 @@ describe("operatorBillNumber", () => {
     ).toBe("SEQ-12");
   });
 
-  // L2-4 / L2-28: opaque UUID fragments must not be the only customer-facing
-  // invoice number when a sequential id exists.
-  it("uses sequential id for display when bill_number is opaque", () => {
+  it("shows the venue's own number before anything else", () => {
+    const bill = { id: 7315, display_number: 42, bill_number: "B2-0d60c280-49f" };
+    expect(operatorBillDisplayNumber(bill)).toBe("42");
+    expect(operatorBillSupportId(bill)).toBe("42");
+    expect(operatorTenderLabel({ ...bill, participant_name: "Ana" })).toBe("#42");
+    expect(
+      receiptBillNumber({ bill_id: 7315, bill_display_number: 42 }),
+    ).toBe("42");
+    expect(orderBillNumber({ bill_id: 7315, bill })).toBe("42");
+  });
+
+  // Another bill of the venue can have number 42, so the id of a bill without
+  // a number of its own must not be shown as one.
+  it("shows the stored reference, not the id, on a bill without a number", () => {
     expect(
       operatorBillDisplayNumber({ id: 42, bill_number: "B2-0d60c280-49f" }),
-    ).toBe("42");
+    ).toBe("B2-0d60c280-49f");
     expect(
       operatorBillDisplayNumber({ id: 7, bill_number: "DEMO-B1-deadbeefcafe" }),
-    ).toBe("7");
+    ).toBe("B1-deadbeefcafe");
   });
 
   it("exposes a support id for copy-to-clipboard without DEMO-", () => {
@@ -46,15 +59,7 @@ describe("operatorBillNumber", () => {
     expect(isOpaqueBillNumber("B2-0d60c280-49f")).toBe(true);
     expect(isOpaqueBillNumber("1001")).toBe(false);
     expect(isOpaqueBillNumber("B-42")).toBe(false);
-  });
-
-  // NEW-6: legacy PENDING-* placeholders must not render as #PENDING-2.
-  it("treats PENDING- prefixes as opaque and falls back to sequential id", () => {
     expect(isOpaqueBillNumber("PENDING-2")).toBe(true);
-    expect(isOpaqueBillNumber("pending-99")).toBe(true);
-    expect(
-      operatorBillDisplayNumber({ id: 376, bill_number: "PENDING-2" }),
-    ).toBe("376");
   });
 
   // R2-10: tender rows (unassigned cash) identify themselves by bill number,

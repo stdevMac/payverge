@@ -110,6 +110,7 @@ import {
   kitchenBoardGate,
   kitchenEnabledFromBusiness,
 } from "./kitchenEnabled";
+import { orderBillNumber } from "@/lib/operatorBillNumber";
 
 /** The label is always whole: too narrow a card moves the button down. */
 const CARD_ACTION_CLASS = "min-h-11 min-w-fit flex-1";
@@ -1168,7 +1169,7 @@ const Kitchen: React.FC<KitchenProps> = ({
                       type="button"
                       aria-label={tString("order.viewBillAria").replace(
                         "{billId}",
-                        String(selectedOrder.bill_id),
+                        orderBillNumber(selectedOrder),
                       )}
                       onClick={() =>
                         router.push(
@@ -1177,7 +1178,7 @@ const Kitchen: React.FC<KitchenProps> = ({
                       }
                       className="rounded font-medium text-brand underline decoration-brand/40 underline-offset-2 hover:text-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                     >
-                      #{selectedOrder.bill_id}
+                      #{orderBillNumber(selectedOrder)}
                     </button>
                   </div>
                   <div>
@@ -1771,7 +1772,7 @@ const Kitchen: React.FC<KitchenProps> = ({
                         type="button"
                         aria-label={tString("order.viewBillAria").replace(
                           "{billId}",
-                          String(order.bill_id),
+                          orderBillNumber(order),
                         )}
                         onClick={(event) => {
                           event.stopPropagation();
@@ -1783,7 +1784,7 @@ const Kitchen: React.FC<KitchenProps> = ({
                       >
                         {tString("order.billPrefix").replace(
                           "{billId}",
-                          String(order.bill_id),
+                          orderBillNumber(order),
                         )}
                       </button>
                     </div>

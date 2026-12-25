@@ -212,7 +212,7 @@ func (r *Repository) LoadJobContext(job database.FiscalJob) (*JobContext, error)
 // identity, money (cents), status, and the fiscal-customer identity columns
 // (Task 21). Wide JSON/text columns (items, notes) are intentionally excluded.
 var billProjectionColumns = []string{
-	"id", "business_id", "bill_number", "subtotal", "tax_amount",
+	"id", "business_id", "bill_number", "display_number", "subtotal", "tax_amount",
 	"service_fee_amount", "loyalty_discount_cents", "total_amount", "paid_amount", "tip_amount",
 	"status", "fiscal_customer_doc_type", "fiscal_customer_doc_number",
 	"fiscal_customer_tax_condition", "fiscal_customer_name",
@@ -707,6 +707,29 @@ func splitStatusFilter(raw string) []string {
 	return out
 }
 
+// numberReceiptBills fills in the number staff know each bill by. Best-effort:
+// without it the dashboard falls back to the id.
+func (r *Repository) numberReceiptBills(receipts []database.FiscalReceipt) {
+	if len(receipts) == 0 {
+		return
+	}
+	ids := make([]uint, len(receipts))
+	for i := range receipts {
+		ids[i] = receipts[i].BillID
+	}
+	var bills []database.Bill
+	if err := r.db.Select("id", "display_number").Where("id IN ?", ids).Find(&bills).Error; err != nil {
+		return
+	}
+	numbers := make(map[uint]*int64, len(bills))
+	for _, bill := range bills {
+		numbers[bill.ID] = bill.DisplayNumber
+	}
+	for i := range receipts {
+		receipts[i].BillDisplayNumber = numbers[receipts[i].BillID]
+	}
+}
+
 func (r *Repository) ListReceipts(businessID uint, status string, limit int) ([]database.FiscalReceipt, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
@@ -722,6 +745,7 @@ func (r *Repository) ListReceipts(businessID uint, status string, limit int) ([]
 		return nil, err
 	}
 	normalizeReceiptTypes(receipts)
+	r.numberReceiptBills(receipts)
 	return receipts, nil
 }
 
@@ -745,6 +769,7 @@ const (
 type issuableRow struct {
 	BillID               uint
 	BillNumber           string
+	DisplayNumber        *int64
 	TableLabel           string
 	ClosedAt             *time.Time
 	TotalCents           int64
@@ -835,6 +860,7 @@ func (r *Repository) scanIssuableBills(businessID uint, q string, limit int, sco
 		Select(`
 			bills.id AS bill_id,
 			bills.bill_number AS bill_number,
+			bills.display_number AS display_number,
 			COALESCE(tables.name, '') AS table_label,
 			bills.closed_at AS closed_at,
 			bills.total_amount AS total_cents,
@@ -889,7 +915,7 @@ func (r *Repository) scanIssuableBills(businessID uint, q string, limit int, sco
 			`LOWER(bills.bill_number) LIKE ?
 			 OR LOWER(COALESCE(tables.name, '')) LIKE ?
 			 OR LOWER(COALESCE(bills.fiscal_customer_name, '')) LIKE ?
-			 OR CAST(bills.id AS TEXT) LIKE ?`,
+			 OR CAST(bills.display_number AS TEXT) LIKE ?`,
 			pattern, pattern, pattern, pattern,
 		)
 	}
@@ -917,6 +943,7 @@ func (r *Repository) scanIssuableBills(businessID uint, q string, limit int, sco
 		out[i] = IssuableBill{
 			BillID:               row.BillID,
 			BillNumber:           row.BillNumber,
+			DisplayNumber:        row.DisplayNumber,
 			TableLabel:           row.TableLabel,
 			ClosedAt:             row.ClosedAt,
 			TotalAmount:          float64(row.TotalCents) / 100.0,
@@ -1028,15 +1055,15 @@ func (r *Repository) ListReceiptsPage(params ListReceiptsParams) (*ReceiptsPage,
 	if q := strings.TrimSpace(params.Q); q != "" {
 		pattern := "%" + strings.ToLower(q) + "%"
 		query = query.Where(
-			`CAST(fiscal_receipts.bill_id AS TEXT) LIKE ?
-			 OR LOWER(COALESCE(fiscal_receipts.receipt_number, '')) LIKE ?
+			`LOWER(COALESCE(fiscal_receipts.receipt_number, '')) LIKE ?
 			 OR LOWER(COALESCE(fiscal_receipts.customer_name, '')) LIKE ?
 			 OR EXISTS (
 				SELECT 1 FROM bills b
 				LEFT JOIN tables t ON t.id = b.table_id AND t.business_id = b.business_id
 				WHERE b.id = fiscal_receipts.bill_id
 				  AND (
-					LOWER(COALESCE(b.bill_number, '')) LIKE ?
+					CAST(b.display_number AS TEXT) LIKE ?
+					OR LOWER(COALESCE(b.bill_number, '')) LIKE ?
 					OR LOWER(COALESCE(t.name, '')) LIKE ?
 					OR LOWER(COALESCE(b.fiscal_customer_name, '')) LIKE ?
 				  )
@@ -1062,6 +1089,7 @@ func (r *Repository) ListReceiptsPage(params ListReceiptsParams) (*ReceiptsPage,
 	// ONE query for all delivery tasks on this page — no per-row N+1.
 	deliveryByReceipt := make(map[uint][]ReceiptDeliveryBadge, len(receipts))
 	tableByBill := make(map[uint]string, len(receipts))
+	numberByBill := make(map[uint]*int64, len(receipts))
 	if len(receipts) > 0 {
 		ids := make([]uint, len(receipts))
 		billIDs := make([]uint, 0, len(receipts))
@@ -1089,19 +1117,21 @@ func (r *Repository) ListReceiptsPage(params ListReceiptsParams) (*ReceiptsPage,
 		}
 
 		type billTableRow struct {
-			BillID     uint
-			TableLabel string
+			BillID        uint
+			TableLabel    string
+			DisplayNumber *int64
 		}
 		var billTables []billTableRow
 		// Best-effort: thin test DBs may lack bills/tables. Never fail the
 		// receipts page over a dinner-service enrichment column.
 		if err := r.db.Table("bills").
-			Select("bills.id AS bill_id, COALESCE(tables.name, '') AS table_label").
+			Select("bills.id AS bill_id, COALESCE(tables.name, '') AS table_label, bills.display_number").
 			Joins("LEFT JOIN tables ON tables.id = bills.table_id AND tables.business_id = bills.business_id").
 			Where("bills.id IN ?", billIDs).
 			Scan(&billTables).Error; err == nil {
 			for _, row := range billTables {
 				tableByBill[row.BillID] = row.TableLabel
+				numberByBill[row.BillID] = row.DisplayNumber
 			}
 		}
 	}
@@ -1114,6 +1144,7 @@ func (r *Repository) ListReceiptsPage(params ListReceiptsParams) (*ReceiptsPage,
 		if badges == nil {
 			badges = []ReceiptDeliveryBadge{}
 		}
+		rec.BillDisplayNumber = numberByBill[rec.BillID]
 		out[i] = ReceiptRow{
 			FiscalReceipt:  rec,
 			Delivery:       badges,

@@ -704,11 +704,12 @@ func (s *Service) CreateBillNewAlert(ctx context.Context, bill database.Bill) er
 		ResourceType: database.OperationalAlertResourceTypeBill,
 		ResourceID:   bill.ID,
 		Priority:     database.OperationalAlertPriorityNormal,
-		Title:        fmt.Sprintf("New bill #%s", bill.BillNumber),
+		Title:        fmt.Sprintf("New bill #%s", bill.Label()),
 		Body:         "A new bill was created",
 		Metadata: map[string]any{
-			"bill_id":     bill.ID,
-			"bill_number": bill.BillNumber,
+			"bill_id":        bill.ID,
+			"bill_number":    bill.BillNumber,
+			"display_number": bill.DisplayNumber,
 		},
 	})
 	return err
@@ -726,6 +727,7 @@ func (s *Service) CreatePaymentRequestedAlertForResource(ctx context.Context, bi
 	}
 	metadata["bill_id"] = bill.ID
 	metadata["bill_number"] = bill.BillNumber
+	metadata["display_number"] = bill.DisplayNumber
 	_, err := s.UpsertAlert(ctx, UpsertAlertInput{
 		BusinessID:   bill.BusinessID,
 		AlertType:    database.OperationalAlertTypePaymentRequested,
@@ -733,7 +735,7 @@ func (s *Service) CreatePaymentRequestedAlertForResource(ctx context.Context, bi
 		ResourceID:   resourceID,
 		Priority:     database.OperationalAlertPriorityNormal,
 		Title:        "Payment requested",
-		Body:         fmt.Sprintf("Payment requested for bill #%s", bill.BillNumber),
+		Body:         fmt.Sprintf("Payment requested for bill #%s", bill.Label()),
 		Metadata:     metadata,
 	})
 	return err
@@ -751,6 +753,7 @@ func (s *Service) CreatePaymentReceivedAlertForResource(ctx context.Context, bil
 	}
 	metadata["bill_id"] = bill.ID
 	metadata["bill_number"] = bill.BillNumber
+	metadata["display_number"] = bill.DisplayNumber
 	_, err := s.UpsertAlert(ctx, UpsertAlertInput{
 		BusinessID:   bill.BusinessID,
 		AlertType:    database.OperationalAlertTypePaymentReceived,
@@ -758,7 +761,7 @@ func (s *Service) CreatePaymentReceivedAlertForResource(ctx context.Context, bil
 		ResourceID:   resourceID,
 		Priority:     database.OperationalAlertPriorityNormal,
 		Title:        "Payment received",
-		Body:         fmt.Sprintf("Payment received for bill #%s", bill.BillNumber),
+		Body:         fmt.Sprintf("Payment received for bill #%s", bill.Label()),
 		Metadata:     metadata,
 	})
 	return err
@@ -781,13 +784,14 @@ func (s *Service) CreatePaymentRefundReviewAlert(ctx context.Context, bill datab
 	}
 	metadata["bill_id"] = bill.ID
 	metadata["bill_number"] = bill.BillNumber
+	metadata["display_number"] = bill.DisplayNumber
 	title := "Partial refund needs manual reconciliation"
-	body := fmt.Sprintf("A partial provider refund was received for bill #%s. Reconcile it manually (manual ledger entry / PSP dashboard) — automatic reversal was skipped to avoid over-reversing the books.", bill.BillNumber)
+	body := fmt.Sprintf("A partial provider refund was received for bill #%s. Reconcile it manually (manual ledger entry / PSP dashboard) — automatic reversal was skipped to avoid over-reversing the books.", bill.Label())
 	if applied, _ := metadata["ledger_applied"].(bool); applied {
 		// Asking for a manual reversal here would get the guest refunded twice.
 		metadata["reason"] = "provider_change_recorded"
 		title = "Provider refund or dispute recorded"
-		body = fmt.Sprintf("A refund or dispute at the payment provider changed a payment on bill #%s. The bill is already up to date, so do not refund it again. If the bill was invoiced, check whether it needs a credit note.", bill.BillNumber)
+		body = fmt.Sprintf("A refund or dispute at the payment provider changed a payment on bill #%s. The bill is already up to date, so do not refund it again. If the bill was invoiced, check whether it needs a credit note.", bill.Label())
 	} else if refunded, late := metadata["auto_refunded"].(bool); late {
 		// An online payment the bill could not take, such as one that arrives
 		// after staff took the whole balance. Nothing partial happened.
@@ -799,11 +803,11 @@ func (s *Service) CreatePaymentRefundReviewAlert(ctx context.Context, bill datab
 			}
 			metadata["reason"] = "late_payment_refunded"
 			title = "Late online payment refunded"
-			body = fmt.Sprintf("An online payment could not be added to bill #%s, for example because the bill was already paid. The guest was refunded automatically, so do not refund it again.", bill.BillNumber)
+			body = fmt.Sprintf("An online payment could not be added to bill #%s, for example because the bill was already paid. The guest was refunded automatically, so do not refund it again.", bill.Label())
 		} else {
 			metadata["reason"] = "late_payment_refund_failed"
 			title = "Refund a late online payment"
-			body = fmt.Sprintf("An online payment could not be added to bill #%s, for example because the bill was already paid, and the automatic refund failed. Check the payment in the provider's dashboard and refund it there if it is not refunded yet.", bill.BillNumber)
+			body = fmt.Sprintf("An online payment could not be added to bill #%s, for example because the bill was already paid, and the automatic refund failed. Check the payment in the provider's dashboard and refund it there if it is not refunded yet.", bill.Label())
 		}
 	}
 	_, err := s.UpsertAlert(ctx, UpsertAlertInput{
@@ -842,6 +846,7 @@ func (s *Service) CreateInterruptedRefundAlert(ctx context.Context, bill databas
 	}
 	metadata["bill_id"] = bill.ID
 	metadata["bill_number"] = bill.BillNumber
+	metadata["display_number"] = bill.DisplayNumber
 	metadata["payment_id"] = paymentID
 	metadata["reason"] = "refund_interrupted"
 	_, err := s.UpsertAlert(ctx, UpsertAlertInput{
@@ -851,7 +856,7 @@ func (s *Service) CreateInterruptedRefundAlert(ctx context.Context, bill databas
 		ResourceID:   paymentID,
 		Priority:     database.OperationalAlertPriorityHigh,
 		Title:        "Refund was not finished",
-		Body:         fmt.Sprintf("A refund on bill #%s was interrupted, so the guest may not have the money back yet. Refund the payment again from the bill: Payverge asks the provider first, so the guest is not refunded twice. If that does not work, check the payment in the provider's dashboard and refund it there.", bill.BillNumber),
+		Body:         fmt.Sprintf("A refund on bill #%s was interrupted, so the guest may not have the money back yet. Refund the payment again from the bill: Payverge asks the provider first, so the guest is not refunded twice. If that does not work, check the payment in the provider's dashboard and refund it there.", bill.Label()),
 		Metadata:     metadata,
 	})
 	return err
@@ -906,6 +911,7 @@ func (s *Service) CreateCryptoSettlementReviewAlert(ctx context.Context, bill da
 	metadata["reason"] = CryptoReviewReasonSettlementFailed
 	metadata["bill_id"] = bill.ID
 	metadata["bill_number"] = bill.BillNumber
+	metadata["display_number"] = bill.DisplayNumber
 	metadata["transaction_hash"] = txHash
 	_, err := s.UpsertAlert(ctx, UpsertAlertInput{
 		BusinessID:   bill.BusinessID,
@@ -916,7 +922,7 @@ func (s *Service) CreateCryptoSettlementReviewAlert(ctx context.Context, bill da
 		Title:        "Verified crypto payment failed to settle",
 		Body: fmt.Sprintf(
 			"A verified on-chain USDC transfer for bill %s (tx %s) could not be recorded as a payment. Reconcile manually before closing the bill.",
-			bill.BillNumber, txHash,
+			bill.Label(), txHash,
 		),
 		Metadata: metadata,
 		MergeKey: cryptoReviewMergeKey(CryptoReviewReasonSettlementFailed, txHash),
@@ -944,27 +950,29 @@ func (s *Service) CreateCryptoTxHashConflictAlert(ctx context.Context, bill data
 	metadata["reason"] = CryptoReviewReasonTxHashConflict
 	metadata["bill_id"] = bill.ID
 	metadata["bill_number"] = bill.BillNumber
+	metadata["display_number"] = bill.DisplayNumber
 	metadata["transaction_hash"] = txHash
 
 	title := "Crypto payment reused on another bill"
 	body := fmt.Sprintf(
 		"Someone tried to settle bill %s with on-chain transfer %s, which is already recorded as a payment. The bill was not marked paid. Do not settle or refund anything by hand on the strength of this transfer; check who paid first.",
-		bill.BillNumber, txHash,
+		bill.Label(), txHash,
 	)
 	if holder != nil && holder.BusinessID != 0 && holder.BusinessID == bill.BusinessID {
 		metadata["recorded_bill_id"] = holder.BillID
 		metadata["recorded_bill_number"] = holder.BillNumber
+		metadata["recorded_display_number"] = holder.DisplayNumber
 		metadata["recorded_payment_id"] = holder.PaymentID
 		if holder.BillID == bill.ID {
 			title = "Crypto payment presented twice"
 			body = fmt.Sprintf(
 				"Someone presented on-chain transfer %s for bill %s again under a different payment quote. It is already recorded on this bill, so it was not counted a second time. Do not settle or refund anything by hand on the strength of this transfer.",
-				txHash, bill.BillNumber,
+				txHash, bill.Label(),
 			)
 		} else {
 			body = fmt.Sprintf(
 				"Someone tried to settle bill %s with on-chain transfer %s, which already paid bill %s. Bill %s was not marked paid. Do not settle or refund anything with this transfer: it belongs to bill %s.",
-				bill.BillNumber, txHash, holder.BillNumber, bill.BillNumber, holder.BillNumber,
+				bill.Label(), txHash, database.BillLabel(holder.DisplayNumber, holder.BillNumber), bill.Label(), database.BillLabel(holder.DisplayNumber, holder.BillNumber),
 			)
 		}
 	}
@@ -1001,6 +1009,7 @@ func (s *Service) CreateCryptoAmountMismatchAlert(ctx context.Context, bill data
 	metadata["reason"] = CryptoReviewReasonAmountMismatch
 	metadata["bill_id"] = bill.ID
 	metadata["bill_number"] = bill.BillNumber
+	metadata["display_number"] = bill.DisplayNumber
 	metadata["transaction_hash"] = txHash
 	_, err := s.UpsertAlert(ctx, UpsertAlertInput{
 		BusinessID:   bill.BusinessID,
@@ -1011,7 +1020,7 @@ func (s *Service) CreateCryptoAmountMismatchAlert(ctx context.Context, bill data
 		Title:        "Crypto transfer with the wrong amount",
 		Body: fmt.Sprintf(
 			"A guest presented on-chain transfer %s for bill %s. It went to the venue wallet but not for the quoted amount, so it was not recorded as a payment. It may belong to another guest. Before settling or refunding anything by hand, check on a block explorer that the guest's own wallet sent it, and check that no bill has since recorded it as a payment.",
-			txHash, bill.BillNumber,
+			txHash, bill.Label(),
 		),
 		Metadata: metadata,
 		MergeKey: cryptoReviewMergeKey(CryptoReviewReasonAmountMismatch, txHash),

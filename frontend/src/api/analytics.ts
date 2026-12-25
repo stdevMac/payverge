@@ -155,6 +155,8 @@ const normalizeTimeseries = (
 export interface LiveBill {
   id: number
   bill_number: string
+  /** The venue's own number for this bill, the one to show. */
+  display_number?: number | null;
   /** 0 is the "no table" sentinel (delivery/counter bills). */
   table_id?: number
   /** Set for counter bills; tableless bills without one are deliveries. */

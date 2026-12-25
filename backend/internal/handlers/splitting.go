@@ -136,6 +136,7 @@ func splitReceiptResponse(receipt *database.BillSplitShareReceipt) gin.H {
 	return gin.H{
 		"share_id":          receipt.ShareID,
 		"bill_number":       receipt.BillNumber,
+		"display_number":    receipt.DisplayNumber,
 		"display_name":      receipt.DisplayName,
 		"mode":              receipt.Mode,
 		"status":            receipt.Status,
@@ -506,6 +507,7 @@ func (h *SplittingHandler) GetBillSplitOptions(c *gin.Context) {
 		"success": true,
 		"bill": gin.H{
 			"bill_number":        bill.BillNumber,
+			"display_number":     bill.DisplayNumber,
 			"total_amount":       float64(bill.TotalAmount) / 100.0,
 			"paid_amount":        float64(bill.PaidAmount) / 100.0,
 			"remaining_amount":   float64(remainingAmount) / 100.0,

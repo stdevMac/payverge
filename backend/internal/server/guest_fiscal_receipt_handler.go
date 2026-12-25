@@ -127,7 +127,7 @@ func GetGuestFiscalReceiptPDF(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to load fiscal receipt PDF"})
 		return
 	}
-	filename := fmt.Sprintf("factura-%s.pdf", bill.BillNumber)
+	filename := fmt.Sprintf("factura-%s.pdf", bill.Label())
 	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
 	c.Data(http.StatusOK, "application/pdf", data)
 }

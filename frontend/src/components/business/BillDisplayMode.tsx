@@ -62,6 +62,7 @@ import {
 import { displayBillHistoryActor } from "@/lib/billHistoryActor";
 import { moneyHistoryCopy } from "@/lib/billMoneyHistory";
 import { canUseFullscreen } from "@/lib/fullscreen";
+import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 
 // ── Display-mode drift fixes + perf recipe (mirror of KitchenDisplayMode) ─────
 // The whole component ticks a 1s clock; previously every card was rebuilt
@@ -167,6 +168,7 @@ const DisplayBillCard = React.memo<DisplayBillCardProps>(
             <h3 className="mt-1 text-lg font-semibold text-ink-900">
               <OperatorBillNumber
                 id={entry.bill.id}
+                display_number={entry.bill.display_number}
                 bill_number={entry.bill.bill_number}
                 copyLabel={tString("bills.copyBillNumber")}
                 copiedLabel={tString("bills.copiedBillNumber")}
@@ -282,6 +284,7 @@ const DisplayBillCard = React.memo<DisplayBillCardProps>(
   (prev, next) =>
     prev.entry.bill.id === next.entry.bill.id &&
     prev.entry.bill.status === next.entry.bill.status &&
+    prev.entry.bill.display_number === next.entry.bill.display_number &&
     prev.entry.bill.bill_number === next.entry.bill.bill_number &&
     prev.entry.bill.total_amount === next.entry.bill.total_amount &&
     prev.entry.bill.paid_amount === next.entry.bill.paid_amount &&
@@ -430,6 +433,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
     if (!query) return true;
 
     return [
+      operatorBillDisplayNumber(bill),
       bill.bill_number,
       label,
       bill.notes,
@@ -1254,6 +1258,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                           <h2 className="text-xl font-semibold text-ink-900">
                             <OperatorBillNumber
                               id={selectedBillLive.id}
+                              display_number={selectedBillLive.display_number}
                               bill_number={selectedBillLive.bill_number}
                               copyLabel={tString("bills.copyBillNumber")}
                               copiedLabel={tString("bills.copiedBillNumber")}
@@ -1698,7 +1703,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                       paymentFormOpen) ? (
                     <BillRecordPayment
                       billId={selectedBill.bill.id}
-                      billNumber={selectedBill.bill.bill_number}
+                      billNumber={operatorBillDisplayNumber(selectedBill.bill)}
                       locationLabel={getBillLabel(selectedBillLive)}
                       billStatus={selectedBillLive.status}
                       {...waitingOrderCounts(

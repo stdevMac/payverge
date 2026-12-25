@@ -277,17 +277,18 @@ func (db *DB) CountOccupiedTablesByBusinessID(businessID uint) (int64, error) {
 }
 
 type ActiveBillSummary struct {
-	ID          uint       `json:"id"`
-	BusinessID  uint       `json:"business_id"`
-	TableID     uint       `json:"table_id"`
-	CounterID   *uint      `json:"counter_id"`
-	BillNumber  string     `json:"bill_number"`
-	TotalAmount int64      `json:"total_amount"`
-	PaidAmount  int64      `json:"paid_amount"`
-	TipAmount   int64      `json:"tip_amount"`
-	Status      BillStatus `json:"status"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	ID            uint       `json:"id"`
+	BusinessID    uint       `json:"business_id"`
+	TableID       uint       `json:"table_id"`
+	CounterID     *uint      `json:"counter_id"`
+	BillNumber    string     `json:"bill_number"`
+	DisplayNumber *int64     `json:"display_number,omitempty"`
+	TotalAmount   int64      `json:"total_amount"`
+	PaidAmount    int64      `json:"paid_amount"`
+	TipAmount     int64      `json:"tip_amount"`
+	Status        BillStatus `json:"status"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
 }
 
 // DefaultActiveBillSummaryLimit bounds the live-bills / dashboard summary surface
@@ -320,7 +321,7 @@ func (db *DB) GetActiveBillSummariesByBusinessIDBounded(businessID uint, limit i
 	// Over-fetch by one so a full page tells us capping happened without a
 	// separate COUNT.
 	err := db.conn.Model(&Bill{}).
-		Select("id", "business_id", "table_id", "counter_id", "bill_number", "total_amount", "paid_amount", "tip_amount", "status", "created_at", "updated_at").
+		Select("id", "business_id", "table_id", "counter_id", "bill_number", "display_number", "total_amount", "paid_amount", "tip_amount", "status", "created_at", "updated_at").
 		Where("business_id = ? AND status IN ?", businessID, activeBillStatusStrings()).
 		Order("created_at DESC, id DESC").
 		Limit(limit + 1).

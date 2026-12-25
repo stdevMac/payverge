@@ -321,10 +321,11 @@ func GetCryptoPaymentQuote(id uint) (*CryptoPaymentQuote, error) {
 // operators "this transfer already paid bill X" instead of filing the replay
 // as a wrong-amount payment someone might settle or refund by hand.
 type PaymentTxHashHolder struct {
-	PaymentID  uint
-	BillID     uint
-	BusinessID uint
-	BillNumber string
+	PaymentID     uint
+	BillID        uint
+	BusinessID    uint
+	BillNumber    string
+	DisplayNumber *int64
 }
 
 // FindPaymentTxHashHolder returns the payment already recorded under txHash
@@ -342,7 +343,7 @@ func FindPaymentTxHashHolder(txHash string) (*PaymentTxHashHolder, error) {
 	}
 	var rows []PaymentTxHashHolder
 	err := db.Table("payments").
-		Select("payments.id AS payment_id, payments.bill_id AS bill_id, COALESCE(bills.business_id, 0) AS business_id, COALESCE(bills.bill_number, '') AS bill_number").
+		Select("payments.id AS payment_id, payments.bill_id AS bill_id, COALESCE(bills.business_id, 0) AS business_id, COALESCE(bills.bill_number, '') AS bill_number, bills.display_number AS display_number").
 		Joins("LEFT JOIN bills ON bills.id = payments.bill_id").
 		Where("payments.tx_hash = ?", ref).
 		Limit(1).
