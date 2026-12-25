@@ -92,6 +92,7 @@ func setupAnalyticsLiveBillsPerfDB(t testing.TB, gormLogger logger.Interface) (*
 		&database.Table{},
 		&database.Bill{},
 		&database.Payment{},
+		&database.PaymentAdjustment{},
 		&database.AlternativePayment{},
 		&database.BusinessRevenueAggregate{},
 	))

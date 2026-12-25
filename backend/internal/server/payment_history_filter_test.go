@@ -233,6 +233,7 @@ func TestLoadPaymentHistoryUnionsBothPaymentTables(t *testing.T) {
 		&database.Table{},
 		&database.Bill{},
 		&database.Payment{},
+		&database.PaymentAdjustment{},
 		&database.AlternativePayment{},
 	))
 	require.NoError(t, dbtest.EnsurePaymentEventsView(gormDB))

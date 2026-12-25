@@ -247,15 +247,18 @@ func (s *AnalyticsService) GetDailySales(businessID uint, date time.Time) (*Sale
 	// fully-refunded bill emits a +X and a dated -X event; counting it (as the
 	// old raw event-set did) inflated BillCount and halved AverageTicket relative
 	// to the dashboard's GetPeriodReport for the identical day.
+	// Money back after a dispute is not one more bill.
 	billNet := make(map[uint]int64)
+	billSold := make(map[uint]bool)
 	hourlyBillEvents := make(map[int]map[uint]struct{})
 	for _, event := range events {
 		report.TotalRevenue += centsToDollars(event.AmountCents)
 		report.TotalTips += centsToDollars(event.TipCents)
 		// A refund is a negative event of its own, not one more payment.
-		if event.AmountCents >= 0 && event.TipCents >= 0 {
+		if !event.IsReversal() {
 			report.TransactionCount++
 			report.PaymentMethods[event.PaymentMethod]++
+			billSold[event.BillID] = billSold[event.BillID] || event.AmountCents > 0
 		}
 		billNet[event.BillID] += event.AmountCents
 
@@ -276,7 +279,7 @@ func (s *AnalyticsService) GetDailySales(businessID uint, date time.Time) (*Sale
 
 	positiveBills := make(map[uint]struct{}, len(billNet))
 	for billID, net := range billNet {
-		if net > 0 {
+		if net > 0 && billSold[billID] {
 			positiveBills[billID] = struct{}{}
 		}
 	}
@@ -318,14 +321,14 @@ func (s *AnalyticsService) GetPaymentWindowSummary(businessID uint, startDate, e
 			COALESCE(SUM(recognized_events.amount_cents), 0) AS total_revenue_cents,
 			COALESCE(SUM(recognized_events.tip_cents), 0) AS total_tip_cents,
 			-- A refund is a negative event, not one more payment.
-			COALESCE(SUM(CASE WHEN recognized_events.amount_cents >= 0 AND recognized_events.tip_cents >= 0 THEN 1 ELSE 0 END), 0) AS transaction_count,
+			COALESCE(SUM(CASE WHEN `+recognizedPaymentCountedSQL+` THEN 1 ELSE 0 END), 0) AS transaction_count,
 			(
 				SELECT COUNT(*)
 				FROM (
 					SELECT bill_id
 					FROM recognized_events
 					GROUP BY bill_id
-					HAVING SUM(amount_cents) > 0
+					HAVING `+recognizedBillCountedSQL+`
 				) AS recognized_positive_bills
 			) AS bill_count,
 			COUNT(DISTINCT CASE WHEN recognized_events.customer_id <> '' THEN recognized_events.customer_id END) AS unique_customers
@@ -469,7 +472,7 @@ func (s *AnalyticsService) GetPopularItemsInWindow(businessID uint, limit int, s
 					WHERE bill_items.bill_id = recognized_amounts.bill_id
 				)
 			GROUP BY recognized_amounts.bill_id, bills.total_amount
-			HAVING SUM(recognized_amounts.amount_cents) > 0
+			HAVING `+recognizedBillCountedSQL+`
 		),
 		eligible_bill_count AS (
 			SELECT COUNT(*) AS total_bills
@@ -891,14 +894,14 @@ func (s *AnalyticsService) aggregateRecognizedPaymentPeriodMetrics(
 			SELECT
 				COALESCE(SUM(recognized_events.amount_cents), 0) AS total_revenue_cents,
 				COALESCE(SUM(recognized_events.tip_cents), 0) AS total_tip_cents,
-				COALESCE(SUM(CASE WHEN recognized_events.amount_cents >= 0 AND recognized_events.tip_cents >= 0 THEN 1 ELSE 0 END), 0) AS transaction_count,
+				COALESCE(SUM(CASE WHEN `+recognizedPaymentCountedSQL+` THEN 1 ELSE 0 END), 0) AS transaction_count,
 				(
 					SELECT COUNT(*)
 					FROM (
 						SELECT bill_id
 						FROM recognized_events
 						GROUP BY bill_id
-						HAVING SUM(amount_cents) > 0
+						HAVING `+recognizedBillCountedSQL+`
 					) AS recognized_positive_bills
 				) AS bill_count,
 				COUNT(DISTINCT CASE WHEN recognized_events.customer_id <> '' THEN recognized_events.customer_id END) AS unique_customers
@@ -909,7 +912,7 @@ func (s *AnalyticsService) aggregateRecognizedPaymentPeriodMetrics(
 				hour_bill_totals.hour AS hour,
 				COALESCE(SUM(hour_bill_totals.revenue_cents), 0) AS revenue_cents,
 				COALESCE(SUM(hour_bill_totals.tip_cents), 0) AS tip_cents,
-				COALESCE(SUM(CASE WHEN hour_bill_totals.revenue_cents > 0 THEN 1 ELSE 0 END), 0) AS bill_count,
+				COALESCE(SUM(hour_bill_totals.bill_count), 0) AS bill_count,
 				COALESCE(SUM(hour_bill_totals.transaction_count), 0) AS transaction_count
 			FROM (
 				SELECT
@@ -917,7 +920,8 @@ func (s *AnalyticsService) aggregateRecognizedPaymentPeriodMetrics(
 					recognized_events.bill_id AS bill_id,
 					COALESCE(SUM(recognized_events.amount_cents), 0) AS revenue_cents,
 					COALESCE(SUM(recognized_events.tip_cents), 0) AS tip_cents,
-					COALESCE(SUM(CASE WHEN recognized_events.amount_cents >= 0 AND recognized_events.tip_cents >= 0 THEN 1 ELSE 0 END), 0) AS transaction_count
+					CASE WHEN `+recognizedBillCountedSQL+` THEN 1 ELSE 0 END AS bill_count,
+					COALESCE(SUM(CASE WHEN `+recognizedPaymentCountedSQL+` THEN 1 ELSE 0 END), 0) AS transaction_count
 				FROM recognized_events
 				GROUP BY %s, recognized_events.bill_id
 			) AS hour_bill_totals
@@ -929,7 +933,7 @@ func (s *AnalyticsService) aggregateRecognizedPaymentPeriodMetrics(
 				recognized_events.payment_method AS payment_method,
 				COUNT(*) AS transaction_count
 			FROM recognized_events
-			WHERE recognized_events.amount_cents >= 0 AND recognized_events.tip_cents >= 0
+			WHERE `+recognizedPaymentCountedSQL+`
 			GROUP BY recognized_events.payment_method
 		)
 		SELECT
@@ -1052,9 +1056,9 @@ func (s *AnalyticsService) aggregateRecognizedTipMetrics(
 		tip_totals AS (
 			SELECT
 				COALESCE(SUM(period_events.tip_cents), 0) AS total_tip_cents,
-				COALESCE(SUM(CASE WHEN period_events.tip_cents > 0 THEN period_events.tip_cents ELSE 0 END), 0) AS positive_tip_cents,
-				COALESCE(SUM(CASE WHEN period_events.tip_cents > 0 AND period_events.amount_cents > 0 THEN period_events.amount_cents ELSE 0 END), 0) AS positive_amount_cents,
-				COALESCE(SUM(CASE WHEN period_events.tip_cents > 0 THEN 1 ELSE 0 END), 0) AS positive_tip_count
+				COALESCE(SUM(CASE WHEN period_events.tip_cents > 0 AND period_events.source_table <> 'payment_adjustments' THEN period_events.tip_cents ELSE 0 END), 0) AS positive_tip_cents,
+				COALESCE(SUM(CASE WHEN period_events.tip_cents > 0 AND period_events.amount_cents > 0 AND period_events.source_table <> 'payment_adjustments' THEN period_events.amount_cents ELSE 0 END), 0) AS positive_amount_cents,
+				COALESCE(SUM(CASE WHEN period_events.tip_cents > 0 AND period_events.source_table <> 'payment_adjustments' THEN 1 ELSE 0 END), 0) AS positive_tip_count
 			FROM period_events
 			WHERE period_events.tip_cents <> 0
 		),
@@ -1077,7 +1081,7 @@ func (s *AnalyticsService) aggregateRecognizedTipMetrics(
 				END AS bucket,
 				COUNT(*) AS tip_count
 			FROM period_events
-			WHERE period_events.tip_cents > 0
+			WHERE period_events.tip_cents > 0 AND period_events.source_table <> 'payment_adjustments'
 			GROUP BY bucket
 		),
 		top_tippers AS (
@@ -1168,6 +1172,14 @@ func (s *AnalyticsService) recognizedPaymentBillAmountsSubquerySQL(businessID ui
 	return s.recognizedPaymentRowsSubquerySQL(businessID, startDate, endDate)
 }
 
+// recognizedPaymentCountedSQL picks the events of recognized_events that are a
+// payment. A refund, a dispute and a dispute that was won change an earlier one.
+const recognizedPaymentCountedSQL = "recognized_events.amount_cents >= 0 AND recognized_events.tip_cents >= 0 AND recognized_events.source_table <> 'payment_adjustments'"
+
+// recognizedBillCountedSQL is the HAVING condition for a bill that brought money
+// in during the window. Money back after a dispute is not one more bill.
+const recognizedBillCountedSQL = "SUM(amount_cents) > 0 AND MAX(CASE WHEN source_table <> 'payment_adjustments' THEN amount_cents ELSE 0 END) > 0"
+
 func (s *AnalyticsService) recognizedEventsCTE(recognizedSQL string) string {
 	if s.db.GetGorm().Name() == "postgres" {
 		return fmt.Sprintf("recognized_events AS MATERIALIZED (%s)", recognizedSQL)
@@ -1216,8 +1228,8 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 		fmt.Sprintf(`
 			SELECT
 				payments.bill_id AS bill_id,
-				COALESCE(payments.amount, 0) AS amount_cents,
-				COALESCE(payments.tip_amount, 0) AS tip_cents,
+				%s AS amount_cents,
+				%s AS tip_cents,
 				payments.confirmed_at AS recognized_at,
 				%s AS customer_id,
 				%s AS payment_method,
@@ -1228,12 +1240,12 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 				AND payments.status IN ?
 				AND payments.confirmed_at IS NOT NULL
 				AND payments.confirmed_at >= ? AND payments.confirmed_at < ?
-		`, analyticsPayerExpression, paymentMethodExpr),
+		`, database.PaymentSoldAmountSQL, database.PaymentSoldTipSQL, analyticsPayerExpression, paymentMethodExpr),
 		fmt.Sprintf(`
 			SELECT
 				payments.bill_id AS bill_id,
-				COALESCE(payments.amount, 0) AS amount_cents,
-				COALESCE(payments.tip_amount, 0) AS tip_cents,
+				%s AS amount_cents,
+				%s AS tip_cents,
 				payments.updated_at AS recognized_at,
 				%s AS customer_id,
 				%s AS payment_method,
@@ -1241,15 +1253,15 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 			FROM payments
 			JOIN bills ON payments.bill_id = bills.id
 			WHERE bills.business_id = ?
-				AND payments.status = ?
+				AND payments.status IN ?
 				AND payments.confirmed_at IS NULL
 				AND payments.updated_at >= ? AND payments.updated_at < ?
-		`, analyticsPayerExpression, paymentMethodExpr),
+		`, database.PaymentSoldAmountSQL, database.PaymentSoldTipSQL, analyticsPayerExpression, paymentMethodExpr),
 		fmt.Sprintf(`
 			SELECT
 				payments.bill_id AS bill_id,
-				COALESCE(payments.amount, 0) AS amount_cents,
-				COALESCE(payments.tip_amount, 0) AS tip_cents,
+				%s AS amount_cents,
+				%s AS tip_cents,
 				payments.created_at AS recognized_at,
 				%s AS customer_id,
 				%s AS payment_method,
@@ -1260,7 +1272,7 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 				AND payments.status IN ?
 				AND payments.confirmed_at IS NULL
 				AND payments.created_at >= ? AND payments.created_at < ?
-		`, analyticsPayerExpression, paymentMethodExpr),
+		`, database.PaymentSoldAmountSQL, database.PaymentSoldTipSQL, analyticsPayerExpression, paymentMethodExpr),
 		fmt.Sprintf(`
 			SELECT
 				payments.bill_id AS bill_id,
@@ -1274,6 +1286,7 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 			JOIN bills ON payments.bill_id = bills.id
 			WHERE bills.business_id = ?
 				AND payments.status IN ?
+				AND `+database.PaymentReversalLeftSQL+`
 				AND payments.reversed_at IS NOT NULL
 				AND payments.reversed_at >= ? AND payments.reversed_at < ?
 		`, analyticsPayerExpression, paymentMethodExpr),
@@ -1290,9 +1303,24 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 			JOIN bills ON payments.bill_id = bills.id
 			WHERE bills.business_id = ?
 				AND payments.status IN ?
+				AND `+database.PaymentReversalLeftSQL+`
 				AND payments.reversed_at IS NULL
 				AND payments.updated_at >= ? AND payments.updated_at < ?
 		`, analyticsPayerExpression, paymentMethodExpr),
+		fmt.Sprintf(`
+			SELECT
+				payment_adjustments.bill_id AS bill_id,
+				payment_adjustments.amount_cents AS amount_cents,
+				payment_adjustments.tip_cents AS tip_cents,
+				payment_adjustments.occurred_at AS recognized_at,
+				'' AS customer_id,
+				%s AS payment_method,
+				'payment_adjustments' AS source_table
+			FROM payment_adjustments
+			JOIN payments ON payments.id = payment_adjustments.payment_id
+			WHERE payment_adjustments.business_id = ?
+				AND payment_adjustments.occurred_at >= ? AND payment_adjustments.occurred_at < ?
+		`, paymentMethodExpr),
 		fmt.Sprintf(`
 			SELECT
 				alternative_payments.bill_id AS bill_id,
@@ -1375,10 +1403,11 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 
 	args := []interface{}{
 		businessID, recognizedPaymentStatuses, startDate, endDate,
-		businessID, database.PaymentStatusConfirmed, startDate, endDate,
+		businessID, database.UnreversedPaymentStatuses, startDate, endDate,
 		businessID, reversedOrRefundedStatuses, startDate, endDate,
 		businessID, reversedOrRefundedStatuses, startDate, endDate,
 		businessID, reversedOrRefundedStatuses, startDate, endDate,
+		businessID, startDate, endDate,
 		businessID, recognizedAltStatuses, confirmedAlternativePaymentMethods, startDate, endDate,
 		businessID, recognizedAltStatuses, confirmedAlternativePaymentMethods, startDate, endDate,
 		businessID, database.AltPaymentStatusRefunded, confirmedAlternativePaymentMethods, startDate, endDate,

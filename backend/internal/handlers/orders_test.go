@@ -52,6 +52,7 @@ func setupHandlerTestDB(t testing.TB) {
 		&database.Table{},
 		&database.Bill{},
 		&database.Payment{},
+		&database.PaymentAdjustment{},
 		&database.AlternativePayment{},
 		&database.BusinessMilestoneEvent{},
 		&database.BusinessRevenueAggregate{},

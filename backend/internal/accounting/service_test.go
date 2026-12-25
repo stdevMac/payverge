@@ -37,6 +37,7 @@ func setupAccountingTestDB(t *testing.T) *gorm.DB {
 		&database.Bill{},
 		&database.DeliveryOrder{},
 		&database.Payment{},
+		&database.PaymentAdjustment{},
 		&database.AlternativePayment{},
 		&database.WithdrawalHistory{},
 		&database.ExchangeRate{},

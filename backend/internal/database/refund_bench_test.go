@@ -14,7 +14,7 @@ import (
 func BenchmarkProviderRefund(b *testing.B) {
 	setupOrderTestDB(b)
 	db.Logger = logger.Discard
-	require.NoError(b, db.AutoMigrate(&Payment{}, &BusinessRevenueAggregate{}, &OperationalAlert{}, &OperationalAlertEvent{}))
+	require.NoError(b, db.AutoMigrate(&Payment{}, &PaymentAdjustment{}, &BusinessRevenueAggregate{}, &OperationalAlert{}, &OperationalAlertEvent{}))
 	business := helperBusiness(b, 0, 0)
 	bill := helperBill(b, business, nil, 0)
 	items := make([]OrderItem, 10)

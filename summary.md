@@ -1,5 +1,31 @@
 > Short commit SHAs in this log refer to pre-release private history. They do not resolve in the public repository.
 
+# Provider refunds and disputes count on their own day (2026-12-25)
+
+Every money report now adds what a payment lost to provider refunds and disputes back to the day of
+the sale, and reads `payment_adjustments` once more for the days those happened on. The sum per
+payment runs only for payments that have a provider refund or dispute. A provider refund writes one
+row more.
+
+macOS arm64, 8 threads (Apple M3), in-memory SQLite, before and after in turns, on a busy shared
+machine; median (fastest) of 5 runs, 3 for the refund. The times are within the noise; bytes and
+allocations grow with the longer SQL.
+
+| Benchmark | before | after |
+|---|---|---|
+| `GetDailySeries` | 207 (132) ms, 163 KB, 648 allocs | 215 (142) ms, 217 KB, 697 allocs |
+| `GetPaymentWindowSummary` | 235 (134) ms, 166 KB, 542 allocs | 247 (119) ms, 218 KB, 590 allocs |
+| `GetPeriodReport` | 11.1 (7.3) ms, 437 KB, 2,582 allocs | 10.6 (9.2) ms, 492 KB, 2,809 allocs |
+| `GetPopularItemsWindow/week` | 73 (53) ms, 214 KB, 1,547 allocs | 70 (56) ms, 276 KB, 1,603 allocs |
+| `GetTipAnalytics` | 38 (25) ms, 230 KB, 658 allocs | 32 (26) ms, 259 KB, 702 allocs |
+| `ProviderRefund` | 0.23 (0.22) ms, 112 KB, 1,004 allocs | 0.23 (0.19) ms, 120 KB, 1,092 allocs |
+
+```bash
+cd backend
+go test ./internal/analytics -short -run '^$' -bench 'GetPaymentWindowSummary|GetDailySeries$|GetPeriodReport|GetTipAnalytics$|GetPopularItemsWindow/week' -benchmem -benchtime=5x
+go test ./internal/database -run '^$' -bench ProviderRefund -benchmem -benchtime=500x
+```
+
 # The Print button gives a receipt, with or without a printer (2026-12-25)
 
 The Print button of a bill first reads whether the bill is paid and which printer it has: two small

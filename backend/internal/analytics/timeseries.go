@@ -48,7 +48,9 @@ func (s *AnalyticsService) GetDailySeries(businessID uint, from, to time.Time) (
 				recognized_events.bill_id,
 				SUM(recognized_events.amount_cents) AS amount_cents,
 				SUM(recognized_events.tip_cents) AS tip_cents,
-				COUNT(*) AS event_count
+				-- A refund is a negative event, not one more payment.
+				SUM(CASE WHEN `+recognizedPaymentCountedSQL+` THEN 1 ELSE 0 END) AS event_count,
+				CASE WHEN `+recognizedBillCountedSQL+` THEN 1 ELSE 0 END AS bill_count
 			FROM recognized_events
 			GROUP BY 1, recognized_events.bill_id
 		)
@@ -57,7 +59,7 @@ func (s *AnalyticsService) GetDailySeries(businessID uint, from, to time.Time) (
 			COALESCE(SUM(amount_cents), 0) AS revenue_cents,
 			COALESCE(SUM(tip_cents), 0) AS tip_cents,
 			SUM(event_count) AS transaction_count,
-			COALESCE(SUM(CASE WHEN amount_cents > 0 THEN 1 ELSE 0 END), 0) AS bill_count
+			COALESCE(SUM(bill_count), 0) AS bill_count
 		FROM bill_days
 		GROUP BY day
 		ORDER BY day

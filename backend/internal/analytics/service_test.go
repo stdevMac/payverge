@@ -41,6 +41,7 @@ func setupAnalyticsTestDBWithLogger(t testing.TB, gormLogger logger.Interface) *
 		&database.Business{},
 		&database.Bill{},
 		&database.Payment{},
+		&database.PaymentAdjustment{},
 		&database.AlternativePayment{},
 		&database.Menu{},
 		&database.Staff{},

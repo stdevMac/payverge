@@ -627,7 +627,7 @@ func walkCancelledBills(t *testing.T, db *gorm.DB) {
 func TestCancelledOrdersAndRefundsInAnyOrder(t *testing.T) {
 	db := testdb.OpenSQLite(t, &gorm.Config{Logger: logger.Discard, SkipDefaultTransaction: true})
 	require.NoError(t, db.AutoMigrate(&database.Business{}, &database.Table{}, &database.Counter{}, &database.Menu{}, &database.Offer{},
-		&database.Bill{}, &database.Order{}, &database.Payment{}, &database.AlternativePayment{}, &database.PaymentRefund{},
+		&database.Bill{}, &database.Order{}, &database.Payment{}, &database.PaymentAdjustment{}, &database.AlternativePayment{}, &database.PaymentRefund{},
 		&database.BillSplitShare{}, &database.BillHistoryEvent{}, &database.BusinessRevenueAggregate{}, &database.BusinessMilestoneEvent{},
 		&database.CustomerBusiness{}, &database.PrintJob{}, &database.CashRegisterSession{}, &database.CashRegisterMovement{},
 		&database.DeliverySettings{}, &database.DeliveryOrder{}, &database.DeliveryStatusHistory{}, &database.DeliveryDriver{},

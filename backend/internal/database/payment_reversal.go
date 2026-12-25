@@ -187,6 +187,9 @@ func PartialReversePluginPayment(txHash string, refundedCents int64) error {
 		if err := tx.Model(&Payment{}).Where("id = ?", payment.ID).Updates(paymentUpdates).Error; err != nil {
 			return fmt.Errorf("failed to update payment %d after partial refund: %w", payment.ID, err)
 		}
+		if err := recordPaymentAdjustmentTx(tx, &bill, payment.ID, PaymentAdjustmentRefund, -billPortion, -tipPortion, time.Now()); err != nil {
+			return err
+		}
 
 		recognizedBillDelta := int64(0)
 		if bill.PaidAmount > 0 && newPaid == 0 {
@@ -261,9 +264,9 @@ func lockBillAndPluginPaymentTx(tx *gorm.DB, txHash string) (bill Bill, payment 
 
 // reducePluginPaymentTx takes up to want cents out of payment (bill portion
 // first, then tip) and out of its bill, both already locked by the caller. It
-// returns the bill and tip portions actually taken. finalStatus is applied when
-// nothing of the payment remains.
-func reducePluginPaymentTx(tx *gorm.DB, bill *Bill, payment *Payment, want int64, paymentExtra map[string]interface{}, finalStatus PaymentStatus) (int64, int64, error) {
+// returns the bill and tip portions actually taken, which it dates as kind.
+// finalStatus is applied when nothing of the payment remains.
+func reducePluginPaymentTx(tx *gorm.DB, bill *Bill, payment *Payment, want int64, kind PaymentAdjustmentKind, paymentExtra map[string]interface{}, finalStatus PaymentStatus) (int64, int64, error) {
 	remaining := payment.Amount + payment.TipAmount
 	if want > remaining {
 		want = remaining
@@ -315,6 +318,9 @@ func reducePluginPaymentTx(tx *gorm.DB, bill *Bill, payment *Payment, want int64
 	if err := tx.Model(&Payment{}).Where("id = ?", payment.ID).Updates(updates).Error; err != nil {
 		return 0, 0, fmt.Errorf("failed to update payment %d after provider reversal: %w", payment.ID, err)
 	}
+	if err := recordPaymentAdjustmentTx(tx, bill, payment.ID, kind, -billPortion, -tipPortion, now); err != nil {
+		return 0, 0, err
+	}
 	return billPortion, tipPortion, nil
 }
 
@@ -354,7 +360,7 @@ func ApplyPluginRefundCumulative(txHash string, cumulativeCents int64) (int64, e
 		if payment.Status == PaymentStatusRefundPending {
 			return ErrPaymentRefundInProgress
 		}
-		billPortion, tipPortion, err := reducePluginPaymentTx(tx, &bill, &payment, delta,
+		billPortion, tipPortion, err := reducePluginPaymentTx(tx, &bill, &payment, delta, PaymentAdjustmentRefund,
 			map[string]interface{}{"provider_refunded_cents": cumulativeCents},
 			PaymentStatusRefunded)
 		applied = billPortion + tipPortion
@@ -396,17 +402,19 @@ func SetPluginDisputedCents(txHash string, targetCents int64) (int64, error) {
 			return nil
 		}
 		current := payment.ProviderDisputedCents
+		var refunded Payment // what a refund in Payverge took and the row still holds
 		if payment.Status == PaymentStatusReversed || payment.Status == PaymentStatusRefunded {
 			// Nothing of the payment is left on the bill. A staff refund keeps
 			// the refunded sum on the row, so it must not count again.
 			if targetCents > current {
 				return nil
 			}
+			refunded = payment
 			payment.Amount, payment.TipAmount = 0, 0
 		}
 		switch {
 		case targetCents > current:
-			billPortion, tipPortion, err := reducePluginPaymentTx(tx, &bill, &payment, targetCents-current, nil, PaymentStatusReversed)
+			billPortion, tipPortion, err := reducePluginPaymentTx(tx, &bill, &payment, targetCents-current, PaymentAdjustmentDispute, nil, PaymentStatusReversed)
 			if err != nil {
 				return err
 			}
@@ -452,9 +460,22 @@ func SetPluginDisputedCents(txHash string, targetCents int64) (int64, error) {
 			if payment.Status == PaymentStatusReversed || payment.Status == PaymentStatusRefunded {
 				paymentUpdates["status"] = PaymentStatusConfirmed
 				paymentUpdates["reversed_at"] = nil
+				// Adds up like a refund in steps from here on, so the provider's
+				// total for it does not take the returned money again.
+				paymentUpdates["provider_refunded_cents"] = payment.ProviderRefundedCents + refunded.Amount + refunded.TipAmount
+				refundedAt := refunded.UpdatedAt
+				if refunded.ReversedAt != nil {
+					refundedAt = *refunded.ReversedAt
+				}
+				if err := recordPaymentAdjustmentTx(tx, &bill, payment.ID, PaymentAdjustmentRefund, -refunded.Amount, -refunded.TipAmount, refundedAt); err != nil {
+					return err
+				}
 			}
 			if err := tx.Model(&Payment{}).Where("id = ?", payment.ID).Updates(paymentUpdates).Error; err != nil {
 				return fmt.Errorf("failed to update payment %d after dispute reinstatement: %w", payment.ID, err)
+			}
+			if err := recordPaymentAdjustmentTx(tx, &bill, payment.ID, PaymentAdjustmentDisputeWon, billRestore, tipRestore, time.Now()); err != nil {
+				return err
 			}
 			change = restore
 		}
