@@ -18,6 +18,7 @@ const namedSSEEventTypes = [
   "bill.created",
   "bill.updated",
   "bill.closed",
+  "bill.abandoned",
   "bill.stuck",
   "payment.received",
   // Guest initiated a payment (request/crypto flow); financial:read. Surfaces a
@@ -102,6 +103,11 @@ const REFRESH_AFTER_RETRIES = 2;
 // the browser still calls it open: a phone or laptop that slept loses the
 // connection without an `error`.
 const SILENT_STREAM_MS = 45_000;
+// How often a screen checks for that itself, and the most it waits on top, drawn
+// once per screen: when a server stalls, its screens must not all come back at
+// the same moment.
+const SILENCE_CHECK_MS = 5_000;
+const SILENCE_SPREAD_MS = 30_000;
 
 interface SSESubscriber {
   onEvent: (event: SSEEvent) => void;
@@ -143,6 +149,9 @@ class SharedSSEConnection {
   private refreshing = false;
   // Clock time of the last frame. Timers stand still during sleep; this does not.
   private lastFrameAt = 0;
+  // A wall screen never sleeps, so none of the wake events below reach it.
+  private silenceTimer: ReturnType<typeof setInterval> | null = null;
+  private readonly silenceSpread = Math.random() * SILENCE_SPREAD_MS;
   // Highest event id seen on this stream. Sent as last_event_id on reconnect so
   // the backend replays ONLY events missed during the drop — recovering lost
   // orders/payments while avoiding a full-buffer replay storm (duplicate sounds
@@ -201,6 +210,10 @@ class SharedSSEConnection {
 
   close(): void {
     this.closed = true;
+    if (this.silenceTimer) {
+      clearInterval(this.silenceTimer);
+      this.silenceTimer = null;
+    }
     if (typeof window !== "undefined") {
       window.removeEventListener("online", this.wake);
       window.removeEventListener("focus", this.wake);
@@ -232,8 +245,21 @@ class SharedSSEConnection {
     const isSilent = Date.now() - this.lastFrameAt > SILENT_STREAM_MS;
     if (!isDown && !isSilent) return;
     // What happened meanwhile was missed: the reconnect has to catch up.
-    if (isSilent) this.wasDisconnected = true;
+    if (isSilent) {
+      this.wasDisconnected = true;
+      this.notifyConnection(false);
+    }
     this.reconnectNow();
+  };
+
+  /**
+   * Replaces a stream that stays open but carries nothing. While a retry is
+   * already waiting its backoff stands: this must not turn it into a fixed beat.
+   */
+  private checkSilence = (): void => {
+    if (this.closed || this.blocked || !this.es) return;
+    const quiet = Date.now() - this.lastFrameAt;
+    if (quiet > SILENT_STREAM_MS + this.silenceSpread) this.wake();
   };
 
   private handleVisibilityChange = (): void => {
@@ -304,6 +330,7 @@ class SharedSSEConnection {
 
   private connect(): void {
     if (this.closed) return;
+    this.silenceTimer ??= setInterval(this.checkSilence, SILENCE_CHECK_MS);
 
     // On reconnect, resume from the last event we saw so the server replays
     // only what we missed (bounded), not its entire ring buffer.
