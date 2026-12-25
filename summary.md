@@ -1,5 +1,32 @@
 > Short commit SHAs in this log refer to pre-release private history. They do not resolve in the public repository.
 
+# Open bills keep their rates, and a quote waits for a void (2026-12-25)
+
+A cart quote now reads the tax and service rates of the table's open bill, by index, instead of
+those of the venue. A USDC quote is written in one transaction that first locks the bill by its
+primary key, with a savepoint around the insert. The guest's invoice status leaves out invoices
+from the tax authority's test system once the venue issues in production: one `EXISTS` on the
+venue's fiscal settings.
+
+macOS arm64, 8 threads, in-memory SQLite, `-benchtime=500x`, before and after in turns, six to nine
+runs each, on a busy shared machine. The times overlap, so only the memory tells the two apart.
+
+| Benchmark | before | after |
+|---|---|---|
+| `QuoteForTable` | 0.61–1.28 ms, 150 KB, 1,864 allocs | 0.56–1.07 ms, 160 KB, 1,957 allocs |
+| `GuestCheckout` | 1.41–4.30 ms, 295 KB, 2,942 allocs | 1.07–3.27 ms, 295 KB, 2,945 allocs |
+| `IssueCryptoQuoteSQLite` | 0.35–0.67 ms, 85 KB, 902 allocs | 0.28–0.69 ms, 96 KB, 1,014 allocs |
+| `GuestFiscalReceipt` (new) | 57 KB, 655 allocs | 59 KB, 668 allocs |
+
+No time is given for `GuestFiscalReceipt`: its setup lacks a table, and logging that dominates it.
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'QuoteForTable$|GuestCheckout$' -benchmem -count=3 -benchtime=500x
+go test ./internal/handlers -run '^$' -bench 'IssueCryptoQuoteSQLite$' -benchmem -count=3 -benchtime=500x
+go test ./internal/server -run '^$' -bench 'GuestFiscalReceipt$' -benchmem -count=3 -benchtime=500x
+```
+
 # The Print button gives a receipt, with or without a printer (2026-12-25)
 
 The Print button of a bill first reads whether the bill is paid and which printer it has: two small

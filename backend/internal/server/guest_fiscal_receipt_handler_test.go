@@ -19,7 +19,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func setupGuestFiscalReceiptTestDB(t *testing.T) *gorm.DB {
+func setupGuestFiscalReceiptTestDB(t testing.TB) *gorm.DB {
 	t.Helper()
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())
 	gormDB, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
@@ -40,7 +40,7 @@ func setupGuestFiscalReceiptTestDB(t *testing.T) *gorm.DB {
 	return gormDB
 }
 
-func enableGuestFiscalRuntimeControl(t *testing.T) {
+func enableGuestFiscalRuntimeControl(t testing.TB) {
 	t.Helper()
 	require.NoError(t, database.GetDB().Save(&runtimecontrol.Control{
 		Key:       runtimecontrol.ControlFiscal,
@@ -53,7 +53,7 @@ func enableGuestFiscalRuntimeControl(t *testing.T) {
 	}).Error)
 }
 
-func seedGuestFiscalBill(t *testing.T, token string) *database.Bill {
+func seedGuestFiscalBill(t testing.TB, token string) *database.Bill {
 	t.Helper()
 	return seedGuestFiscalBillFor(t, token, database.Business{
 		Name: "Guest Fiscal Resto", OwnerAddress: "0xowner",
@@ -61,7 +61,7 @@ func seedGuestFiscalBill(t *testing.T, token string) *database.Bill {
 	})
 }
 
-func seedGuestFiscalBillFor(t *testing.T, token string, business database.Business) *database.Bill {
+func seedGuestFiscalBillFor(t testing.TB, token string, business database.Business) *database.Bill {
 	t.Helper()
 	if business.Name == "" {
 		business.Name = "Guest Fiscal Resto"
@@ -86,7 +86,7 @@ func seedGuestFiscalBillFor(t *testing.T, token string, business database.Busine
 	return bill
 }
 
-func seedAuthorizedGuestFiscalReceipt(t *testing.T, bill *database.Bill, number, cae, qr string, pdf string) {
+func seedAuthorizedGuestFiscalReceipt(t testing.TB, bill *database.Bill, number, cae, qr string, pdf string) {
 	t.Helper()
 	receipt := database.FiscalReceipt{
 		BusinessID: bill.BusinessID, SettingsID: 1, BillID: bill.ID,
@@ -125,7 +125,7 @@ func assertGuestFiscalReceiptNotAuthorized(t *testing.T, w *httptest.ResponseRec
 	assert.Equal(t, http.StatusNotFound, w.Code)
 }
 
-func guestFiscalReceiptRequest(t *testing.T, token string) (*gin.Context, *httptest.ResponseRecorder) {
+func guestFiscalReceiptRequest(t testing.TB, token string) (*gin.Context, *httptest.ResponseRecorder) {
 	t.Helper()
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -406,5 +406,29 @@ func TestGetGuestFiscalReceiptHidesTestInvoiceInProduction(t *testing.T) {
 		c, w := guestFiscalReceiptRequest(t, "tok-test-invoice")
 		GetGuestFiscalReceipt(c)
 		require.Contains(t, w.Body.String(), `"status":"`+want+`"`)
+	}
+}
+
+// BenchmarkGuestFiscalReceipt is the status route a guest's phone polls after
+// paying.
+func BenchmarkGuestFiscalReceipt(b *testing.B) {
+	gin.SetMode(gin.TestMode)
+	db := setupGuestFiscalReceiptTestDB(b)
+	conn, err := db.DB()
+	require.NoError(b, err)
+	b.Cleanup(func() { _ = conn.Close() }) // each round starts on an empty database
+	enableGuestFiscalRuntimeControl(b)
+	bill := seedGuestFiscalBill(b, "tok-bench")
+	require.NoError(b, db.Create(&database.BusinessFiscalSettings{BusinessID: bill.BusinessID, Mode: database.FiscalModeManual,
+		Country: "AR", Provider: "arca", Environment: "production"}).Error)
+	seedAuthorizedGuestFiscalReceipt(b, bill, "00000042", "71234567890123", "https://www.arca.gob.ar/fe/qr/?p=abc", "")
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		c, w := guestFiscalReceiptRequest(b, "tok-bench")
+		GetGuestFiscalReceipt(c)
+		if w.Code != http.StatusOK {
+			b.Fatal(w.Body.String())
+		}
 	}
 }
