@@ -57,6 +57,10 @@ const PublicServerErrorRuntimeControl = "RUNTIME_CONTROL_DISABLED"
 // Guests see it too, so it names no control.
 const RuntimeControlDisabledMessage = "This operation is switched off on this server. Ask the server administrator to check the runtime controls."
 
+// PublicServerErrorOrderUnconfirmed is the 503 of a guest order that may have
+// been stored although the database did not say so.
+const PublicServerErrorOrderUnconfirmed = "order_unconfirmed"
+
 // ContextWritesPaused is set on a session route that passes while maintenance or
 // read-only mode is on: the handler may open a session but not create an account.
 const ContextWritesPaused = "runtime_control_writes_paused"
@@ -66,8 +70,9 @@ const ContextWritesPaused = "runtime_control_writes_paused"
 // from this table only (server-authored constants), never from the handler's
 // own bytes, so an allowlisted code cannot carry private detail out.
 var publicServerErrors = map[string]string{
-	PublicServerErrorAINotConfigured: AINotConfiguredMessage,
-	PublicServerErrorRuntimeControl:  RuntimeControlDisabledMessage,
+	PublicServerErrorAINotConfigured:  AINotConfiguredMessage,
+	PublicServerErrorRuntimeControl:   RuntimeControlDisabledMessage,
+	PublicServerErrorOrderUnconfirmed: "We could not confirm your order. It may have been placed.",
 }
 
 // AllowPublicServerError marks the current response as an allowlisted public
@@ -254,7 +259,7 @@ func isExpectedUnavailable(c *gin.Context, status int) bool {
 		return false
 	}
 	w, ok := c.Writer.(*publicErrorResponseWriter)
-	return ok && w.publicCode != ""
+	return ok && w.publicCode != "" && w.publicCode != PublicServerErrorOrderUnconfirmed
 }
 
 func sanitizePrivateLogDetail(detail string) string {
