@@ -73,6 +73,23 @@ describe("toCostHealthView", () => {
     expect(view.primePct).toBeNull();
   });
 
+  it("does not show 0% food cost or a prime cost when food cost is not known", () => {
+    const view = toCostHealthView(
+      report({ has_food_cost: false, food_cost_pct: 0, prime_cost_pct: 0.3 }),
+    );
+    expect(view.foodPct).toBeNull();
+    expect(view.laborPct).toBe(0.3);
+    expect(view.primePct).toBeNull();
+  });
+
+  it("omits prime when there is no labour data", () => {
+    const view = toCostHealthView(
+      report({ has_data: false, labor_cost_pct: 0, prime_cost_pct: 0.2 }),
+    );
+    expect(view.foodPct).toBe(0.2);
+    expect(view.primePct).toBeNull();
+  });
+
   it("infers implausible from legacy payloads with ratio > 1", () => {
     const view = toCostHealthView(
       report({

@@ -15,7 +15,8 @@ interface LaborRunContribution {
 /**
  * Labor-cost + shared-denominator cost health for a window.
  * food/labor/prime percents all divide by recognized net sales; recipe coverage
- * is separate. prime_cost_pct is omitted when status is implausible/insufficient.
+ * is separate. prime_cost_pct is omitted when status is implausible/insufficient
+ * or when food or labour is not known.
  */
 export interface LaborCostReport {
   period: string;
@@ -26,7 +27,9 @@ export interface LaborCostReport {
   has_data: boolean;
   contributions: LaborRunContribution[];
   food_cost_pct: number; // fraction — shared recognized-revenue denominator
-  /** Present only when status === "ok". */
+  /** False when no sold dish has a cost: food cost is not known, not 0%. */
+  has_food_cost?: boolean;
+  /** Present only when status === "ok" and food and labour are both known. */
   prime_cost_pct?: number;
   status?: CostHealthStatus;
   reason?: string;
@@ -56,6 +59,8 @@ export interface LaborActualReport {
   has_data: boolean;
   staff_contributions: LaborActualStaffContribution[];
   food_cost_pct: number;
+  /** See LaborCostReport. */
+  has_food_cost?: boolean;
   prime_cost_pct?: number;
   status?: CostHealthStatus;
   reason?: string;
