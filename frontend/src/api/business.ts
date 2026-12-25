@@ -191,7 +191,8 @@ export interface CreateBusinessOptions {
 export interface UpdateBusinessRequest {
   name?: string;
   logo?: string;
-  address?: BusinessAddress;
+  /** Only the changed parts; "" empties one. */
+  address?: Partial<BusinessAddress>;
   settlement_address?: string;
   tipping_address?: string;
   // A blank logo or wallet means "unchanged"; these flags empty the field.
@@ -208,6 +209,8 @@ export interface UpdateBusinessRequest {
   phone?: string;
   website?: string;
   social_media?: string;
+  /** Changed networks only; "" removes one. */
+  social_media_changes?: Record<string, string>;
   banner_images?: string;
   business_page_enabled?: boolean;
   show_reviews?: boolean;
@@ -1015,7 +1018,8 @@ export interface BusinessSpecialFeature {
 // Update business design settings
 export const updateBusinessDesignSettings = async (
   businessId: number,
-  designSettings: BusinessDesignSettings,
+  /** Only the changed fields; the others stay as they are stored. */
+  designSettings: Partial<BusinessDesignSettings>,
 ): Promise<void> => {
   await axiosInstance.put(
     `/inside/businesses/${businessId}/design-settings`,
@@ -1033,13 +1037,22 @@ export const getBusinessOperatingHours = async (
   return response.data;
 };
 
-// Update business operating hours
+/** Changed rows and the keys of removed ones; all other rows stay. */
+interface ListChanges<T, K> {
+  changes: T[];
+  removed: K[];
+}
+
+// Update business operating hours: the days in `changes` are replaced as a whole.
 export const updateBusinessOperatingHours = async (
   businessId: number,
-  hours: Omit<
-    BusinessOperatingHours,
-    "id" | "business_id" | "created_at" | "updated_at"
-  >[],
+  hours: ListChanges<
+    Omit<
+      BusinessOperatingHours,
+      "id" | "business_id" | "created_at" | "updated_at"
+    >,
+    number
+  >,
 ): Promise<{ message: string }> => {
   const response = await axiosInstance.put(
     `/inside/businesses/${businessId}/operating-hours`,
@@ -1059,10 +1072,13 @@ export const getBusinessOperatingExceptions = async (
 
 export const updateBusinessOperatingExceptions = async (
   businessId: number,
-  exceptions: Omit<
-    BusinessOperatingException,
-    "id" | "business_id" | "created_at" | "updated_at"
-  >[],
+  exceptions: ListChanges<
+    Omit<
+      BusinessOperatingException,
+      "id" | "business_id" | "created_at" | "updated_at"
+    >,
+    string
+  >,
 ): Promise<{ message: string }> => {
   const response = await axiosInstance.put(
     `/inside/businesses/${businessId}/operating-exceptions`,
@@ -1084,11 +1100,13 @@ export const getBusinessSpecialFeatures = async (
 // Update business special features
 export const updateBusinessSpecialFeatures = async (
   businessId: number,
-  features: Omit<
-    BusinessSpecialFeature,
-    "id" | "business_id" | "created_at" | "updated_at"
-  >[],
-): Promise<{ message: string }> => {
+  features: ListChanges<
+    Pick<BusinessSpecialFeature, "title" | "description" | "icon" | "is_active"> & {
+      id?: number;
+    },
+    number
+  >,
+): Promise<{ message: string; ids?: number[] | null }> => {
   const response = await axiosInstance.put(
     `/inside/businesses/${businessId}/special-features`,
     features,
@@ -1130,25 +1148,16 @@ export const getBusinessGalleryImages = async (
 // place (preserving row IDs + caption translations) instead of delete-all.
 export const updateBusinessGalleryImages = async (
   businessId: number,
-  images: Array<
-    Omit<
-      BusinessGalleryImage,
-      "id" | "business_id" | "created_at" | "updated_at"
-    > & {
+  images: ListChanges<
+    Pick<BusinessGalleryImage, "image_url" | "caption" | "is_active"> & {
       id?: number;
-    }
+    },
+    number
   >,
-): Promise<{ message: string }> => {
+): Promise<{ message: string; ids?: number[] | null }> => {
   const response = await axiosInstance.put(
     `/inside/businesses/${businessId}/gallery-images`,
-    // Unsaved rows carry negative ids and empty dates, which the API rejects.
-    images.map(({ id, image_url, caption, display_order, is_active }) => ({
-      ...(id && id > 0 ? { id } : {}),
-      image_url,
-      caption,
-      display_order,
-      is_active,
-    })),
+    images,
   );
   return response.data;
 };

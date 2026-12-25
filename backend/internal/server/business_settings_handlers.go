@@ -1140,21 +1140,29 @@ func UpdateBusinessDesignSettings(c *gin.Context) {
 		return
 	}
 
-	var updateData database.BusinessDesignSettings
-	if err := c.ShouldBindJSON(&updateData); err != nil {
+	raw, err := c.GetRawData()
+	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data"})
 		return
 	}
 
-	applyDesignSettingsDefaults(&updateData)
-	if err := validateBusinessDesignSettings(&updateData); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	// Fields that were not sent keep the value stored now, which another
+	// window may have changed.
+	var invalid error
+	err = database.ChangeBusinessDesign(business.ID, func(design *database.BusinessDesignSettings) error {
+		if json.Unmarshal(raw, design) != nil {
+			invalid = errors.New("Invalid request data")
+			return invalid
+		}
+		applyDesignSettingsDefaults(design)
+		invalid = validateBusinessDesignSettings(design)
+		return invalid
+	})
+	if invalid != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": invalid.Error()})
 		return
 	}
-
-	// Update design settings
-	business.DesignSettings = updateData
-	if err := database.UpdateBusinessDesignOnly(business); err != nil {
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update design settings"})
 		return
 	}
@@ -1238,8 +1246,8 @@ func UpdateBusinessGalleryImages(c *gin.Context) {
 		return
 	}
 
-	var images []database.BusinessGalleryImage
-	if err := c.ShouldBindJSON(&images); err != nil {
+	body, err := bindListChanges[database.BusinessGalleryImage, uint](c)
+	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data"})
 		return
 	}
@@ -1248,7 +1256,13 @@ func UpdateBusinessGalleryImages(c *gin.Context) {
 	// translations stay valid. Skip the translation fan-out when no caption
 	// text changed (typo-free reorder / enable flips must not re-translate
 	// into up to 21 locales).
-	result, err := database.UpdateBusinessGalleryImages(business.ID, images)
+	var ids []uint
+	var result database.GalleryUpdateResult
+	if body.partial {
+		ids, result, err = database.ChangeBusinessGalleryImages(business.ID, body.Changes, body.Removed)
+	} else {
+		result, err = database.UpdateBusinessGalleryImages(business.ID, body.Changes)
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update gallery images"})
 		return
@@ -1282,7 +1296,7 @@ func UpdateBusinessGalleryImages(c *gin.Context) {
 		})
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Gallery images updated successfully"})
+	c.JSON(http.StatusOK, gin.H{"message": "Gallery images updated successfully", "ids": ids})
 }
 
 // GetBusinessOperatingHours retrieves operating hours for a business
@@ -1309,18 +1323,23 @@ func UpdateBusinessOperatingHours(c *gin.Context) {
 		return
 	}
 
-	var hours []database.BusinessOperatingHours
-	if err := c.ShouldBindJSON(&hours); err != nil {
+	body, err := bindListChanges[database.BusinessOperatingHours, int](c)
+	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data"})
 		return
 	}
-	if err := database.ValidateBusinessOperatingHours(hours); err != nil {
+	if err := database.ValidateBusinessOperatingHours(body.Changes); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
 	// Update operating hours using database function
-	if err := database.UpdateBusinessOperatingHours(business.ID, hours); err != nil {
+	if body.partial {
+		err = database.ChangeBusinessOperatingHours(business.ID, body.Changes, body.Removed)
+	} else {
+		err = database.UpdateBusinessOperatingHours(business.ID, body.Changes)
+	}
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update operating hours"})
 		return
 	}
@@ -1349,16 +1368,28 @@ func UpdateBusinessOperatingExceptions(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var rows []database.BusinessOperatingException
-	if err := c.ShouldBindJSON(&rows); err != nil {
+	body, err := bindListChanges[database.BusinessOperatingException, string](c)
+	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data"})
 		return
 	}
-	if err := database.ValidateBusinessOperatingExceptions(rows); err != nil {
+	if err := database.ValidateBusinessOperatingExceptions(body.Changes); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if err := database.UpdateBusinessOperatingExceptions(business.ID, rows); err != nil {
+	removed := make([]time.Time, len(body.Removed))
+	for i, date := range body.Removed {
+		if removed[i], err = time.Parse(time.DateOnly, date); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "removed must hold dates like 2026-12-31"})
+			return
+		}
+	}
+	if body.partial {
+		err = database.ChangeBusinessOperatingExceptions(business.ID, body.Changes, removed)
+	} else {
+		err = database.UpdateBusinessOperatingExceptions(business.ID, body.Changes)
+	}
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update operating exceptions"})
 		return
 	}
@@ -1396,13 +1427,13 @@ func UpdateBusinessSpecialFeatures(c *gin.Context) {
 		return
 	}
 
-	var payload []specialFeatureInput
-	if err := c.ShouldBindJSON(&payload); err != nil {
+	body, err := bindListChanges[specialFeatureInput, uint](c)
+	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data"})
 		return
 	}
-	features := make([]database.BusinessSpecialFeature, len(payload))
-	for i, input := range payload {
+	features := make([]database.BusinessSpecialFeature, len(body.Changes))
+	for i, input := range body.Changes {
 		features[i] = input.BusinessSpecialFeature
 		features[i].IsActive = input.IsActive == nil || *input.IsActive
 	}
@@ -1412,19 +1443,29 @@ func UpdateBusinessSpecialFeatures(c *gin.Context) {
 	}
 
 	// Update special features using database function
-	if err := database.UpdateBusinessSpecialFeatures(business.ID, features); err != nil {
+	var ids []uint
+	if body.partial {
+		ids, err = database.ChangeBusinessSpecialFeatures(business.ID, features, body.Removed)
+	} else {
+		err = database.UpdateBusinessSpecialFeatures(business.ID, features)
+	}
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update special features"})
 		return
 	}
 
-	// UpdateBusinessSpecialFeatures replaces rows wholesale, so the new features
-	// carry fresh IDs and any prior ID-keyed translations are orphaned. Clear
-	// them and re-translate the new set into the business's guest languages so
+	// Translations hang on the feature id. A full replace gives every row a new
+	// one, a change keeps them, so clear those that are orphaned or show the old
+	// text and re-translate into the business's guest languages so
 	// the storefront "Why choose us" section tracks the selected language.
 	if ts := GetTranslationService(); ts != nil && ts.IsEnabled() {
 		businessID := business.ID
+		var stale []uint // nil: all of them
+		if body.partial {
+			stale = append(append([]uint{}, ids...), body.Removed...)
+		}
 		logger.SafeGo(func() {
-			if err := deleteSpecialFeatureTranslations(businessID); err != nil {
+			if err := deleteSpecialFeatureTranslations(businessID, stale); err != nil {
 				log.Printf("Failed clearing stale special-feature translations for business %d: %v", businessID, err)
 			}
 			if languageCodes := businessGuestLanguageCodes(businessID); len(languageCodes) > 0 {
@@ -1435,7 +1476,7 @@ func UpdateBusinessSpecialFeatures(c *gin.Context) {
 		})
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Special features updated successfully"})
+	c.JSON(http.StatusOK, gin.H{"message": "Special features updated successfully", "ids": ids})
 }
 
 // businessGuestLanguageCodes returns the business's configured guest language

@@ -63,6 +63,13 @@ import {
     type BusinessPageSection,
 } from "@/utils/businessUrl";
 import { useUrlState } from "@/hooks/useUrlState";
+import {
+    changedLinks,
+    saveListChanges,
+    saveRowChanges,
+    savedList,
+    savedRows,
+} from "@/lib/listChanges";
 import { clearableBusinessField } from "@/utils/clearableBusinessField";
 
 interface BusinessPageEditorProps {
@@ -128,15 +135,16 @@ const CLEAN_SECTIONS: DirtySections = {
     gallery: false,
 };
 
-/** Profile fields of the update request, except the logo (it has a clear flag). */
+/**
+ * Profile fields of the update request, except the logo (it has a clear flag)
+ * and those saved part by part (address, social links).
+ */
 function profilePayload(profile: BusinessProfile, settings: BusinessPageSettings) {
     return {
         description: profile.description,
         custom_url: profile.custom_url,
         phone: profile.phone,
         website: profile.website,
-        address: profile.address,
-        social_media: profile.social_media ? JSON.stringify(profile.social_media) : "",
         timezone: profile.timezone,
         // business_page_enabled intentionally omitted — publish toggle owns it.
         banner_images: JSON.stringify(settings.banner_images.filter(Boolean)),
@@ -151,38 +159,52 @@ function profilePayload(profile: BusinessProfile, settings: BusinessPageSettings
     } satisfies UpdateBusinessRequest;
 }
 
-/** Closed dates as they are sent. */
-function exceptionsPayload(rows: BusinessOperatingException[]) {
-    return rows.map((row) => ({
+/** A closed date as it is sent. */
+function exceptionPayload(row: BusinessOperatingException) {
+    return {
         exception_date: row.exception_date,
         open_time: row.open_time ?? null,
         close_time: row.close_time ?? null,
         kitchen_close_time: row.kitchen_close_time ?? null,
         is_closed: row.is_closed !== false,
         label: row.label || "",
-    }));
+    };
+}
+
+function exceptionsByDate(rows: BusinessOperatingException[]) {
+    return new Map(rows.map((row) => [row.exception_date, exceptionPayload(row)]));
 }
 
 /**
- * Weekly hours to compare. The editor rebuilds the rows without their ids, and
- * with default times on a closed day, so only what a person can set counts.
+ * Weekly hours to compare, per day. The editor rebuilds the rows without their
+ * ids, and with default times on a closed day, so only what a person can set
+ * counts.
  */
-function weeklyHoursKey(hours: BusinessOperatingHours[]): string {
-    return JSON.stringify(
-        [...hours]
-            .sort((a, b) => a.day_of_week - b.day_of_week)
-            .map((row) =>
-                row.is_closed
-                    ? [row.day_of_week]
-                    : [
-                          row.day_of_week,
-                          row.open_time,
-                          row.close_time,
-                          row.kitchen_close_time || "",
-                      ],
-            ),
-    );
+function hoursByDay(hours: BusinessOperatingHours[]) {
+    const days = new Map<number, unknown[]>();
+    for (const row of hours) {
+        days.set(row.day_of_week, [
+            ...(days.get(row.day_of_week) ?? []),
+            row.is_closed
+                ? "closed"
+                : [row.open_time, row.close_time, row.kitchen_close_time || ""],
+        ]);
+    }
+    return days;
 }
+
+/** What a person can set on a gallery image and on a special feature. */
+const galleryFields = ({ image_url, caption, is_active }: BusinessGalleryImage) => ({
+    image_url,
+    caption,
+    is_active,
+});
+const featureFields = ({ title, description, icon, is_active }: BusinessSpecialFeature) => ({
+    title,
+    description,
+    icon,
+    is_active,
+});
 
 /** es-AR public /b/ copy often lives under `es`; try the regional locale first. */
 export function publicCopyOverlayLocales(locale: string): string[] {
@@ -295,14 +317,13 @@ export default function BusinessPageEditor({ businessId, onSaved }: BusinessPage
         BusinessOperatingException[]
     >([]);
     /**
-     * Hours and closed dates as last loaded or saved. Each is stored as one
-     * list, so sending an untouched one would undo another window's change.
-     * Null after a failed save: it may have been stored, so send it again.
+     * The lists as last loaded or saved. Only rows that differ are sent, so a
+     * page left open cannot undo what another window did to the others.
      */
-    const savedHoursRef = useRef<{ weekly: string | null; exceptions: string | null }>({
-        weekly: null,
-        exceptions: null,
-    });
+    const savedHoursRef = useRef(savedRows(hoursByDay([])));
+    const savedExceptionsRef = useRef(savedRows(exceptionsByDate([])));
+    const savedGalleryRef = useRef(savedList<BusinessGalleryImage>([], galleryFields));
+    const savedFeaturesRef = useRef(savedList<BusinessSpecialFeature>([], featureFields));
     const [specialFeatures, setSpecialFeatures] = useState<BusinessSpecialFeature[]>([]);
     /**
      * Read-only storefront defaults (#591). Not editable on this screen and
@@ -343,6 +364,9 @@ export default function BusinessPageEditor({ businessId, onSaved }: BusinessPage
     });
     /* eslint-enable no-restricted-syntax */
 
+    /** Design as last loaded or saved; only fields that differ are sent. */
+    const savedDesignRef = useRef<Partial<BusinessDesignSettings>>({ ...designSettings });
+
     /**
      * Translated copy shown in place of the source text for operators whose
      * language differs (#694). A field still equal to its translation was not
@@ -363,6 +387,8 @@ export default function BusinessPageEditor({ businessId, onSaved }: BusinessPage
      * so a page left open cannot write back values changed on another device.
      */
     const savedPayloadRef = useRef<Partial<ReturnType<typeof profilePayload>>>({});
+    const savedAddressRef = useRef<Partial<BusinessAddress>>({});
+    const savedLinksRef = useRef<Record<string, string | null | undefined>>({});
 
     // Operational lock (admin suspend/close) and RBAC access
     const { hasAccess, loading: accessLoading } = useBusinessAccess(businessId);
@@ -378,8 +404,8 @@ export default function BusinessPageEditor({ businessId, onSaved }: BusinessPage
                 businessApi.getBusiness(businessId),
                 businessApi.getBusinessGalleryImages(businessId),
                 businessApi.getBusinessOperatingHours(businessId),
-                // Saving hours replaces the whole closure list, so a failed read
-                // must fail the load and never look like "no closures".
+                // A failed read must fail the load and never look like "no
+                // closures".
                 businessApi.getBusinessOperatingExceptions?.(businessId) ??
                     Promise.resolve([]),
                 businessApi.getBusinessSpecialFeatures(businessId),
@@ -436,6 +462,8 @@ export default function BusinessPageEditor({ businessId, onSaved }: BusinessPage
                 setProfile(loadedProfile);
                 setSettings(loadedSettings);
                 savedPayloadRef.current = profilePayload(loadedProfile, loadedSettings);
+                savedAddressRef.current = { ...loadedProfile.address };
+                savedLinksRef.current = { ...loadedProfile.social_media };
 
                 setStorefrontDefaults({
                     default_currency: (business as any).default_currency,
@@ -444,7 +472,9 @@ export default function BusinessPageEditor({ businessId, onSaved }: BusinessPage
                 });
 
                 if ((business as any).design_settings) {
-                    setDesignSettings(parseDesignSettings((business as any).design_settings));
+                    const design = parseDesignSettings((business as any).design_settings);
+                    setDesignSettings(design);
+                    savedDesignRef.current = { ...design };
                 }
             }
 
@@ -452,10 +482,10 @@ export default function BusinessPageEditor({ businessId, onSaved }: BusinessPage
             setOperatingHours(hours);
             isFirstHoursRef.current = hours.length === 0;
             setOperatingExceptions(exceptionRows);
-            savedHoursRef.current = {
-                weekly: weeklyHoursKey(hours),
-                exceptions: JSON.stringify(exceptionsPayload(exceptionRows)),
-            };
+            savedHoursRef.current = savedRows(hoursByDay(hours));
+            savedExceptionsRef.current = savedRows(exceptionsByDate(exceptionRows));
+            savedGalleryRef.current = savedList(images, galleryFields);
+            savedFeaturesRef.current = savedList(features, featureFields);
             setSpecialFeatures(features);
 
             const pluginRows = pluginsRes?.plugins ?? [];
@@ -703,16 +733,13 @@ export default function BusinessPageEditor({ businessId, onSaved }: BusinessPage
                             JSON.stringify(value) !== JSON.stringify(saved[field]),
                     ),
                 );
-                // All links are stored as one value, so the edited ones are put
-                // into what is stored now: another window may have changed the rest.
-                const savedLinks = parseSocialMedia(saved.social_media);
-                const changedLinks =
-                    "social_media" in changed
-                        ? changedFields(profile.social_media ?? {}, savedLinks)
-                        : null;
+                const address = changedFields(profile.address, savedAddressRef.current as BusinessAddress);
+                const links = changedLinks(profile.social_media ?? {}, savedLinksRef.current);
                 const updateData: UpdateBusinessRequest = {
                     ...clearableBusinessField("logo", profile.logo, savedLogoRef.current),
                     ...changed,
+                    ...(Object.keys(address).length > 0 ? { address } : {}),
+                    ...(Object.keys(links).length > 0 ? { social_media_changes: links } : {}),
                 };
                 pending.push({
                     key: "profile",
@@ -720,31 +747,23 @@ export default function BusinessPageEditor({ businessId, onSaved }: BusinessPage
                     run: async () => {
                         if (Object.keys(updateData).length === 0) return;
                         try {
-                            if (changedLinks) {
-                                const stored = await businessApi.getBusiness(businessId);
-                                updateData.social_media = JSON.stringify({
-                                    ...parseSocialMedia(stored.social_media),
-                                    ...changedLinks,
-                                });
-                            }
                             await businessApi.updateBusiness(businessId, updateData);
                         } catch (error) {
                             // The request may have reached the server, so send
                             // these fields again next time, even if reverted.
                             for (const field of Object.keys(changed)) delete saved[field];
-                            if (changedLinks) {
-                                saved.social_media = JSON.stringify(
-                                    Object.fromEntries(
-                                        Object.entries(savedLinks).filter(
-                                            ([network]) => !(network in changedLinks),
-                                        ),
-                                    ),
-                                );
+                            for (const field of Object.keys(address)) {
+                                delete savedAddressRef.current[field as keyof BusinessAddress];
+                            }
+                            for (const network of Object.keys(links)) {
+                                savedLinksRef.current[network] = null;
                             }
                             throw error;
                         }
                         savedLogoRef.current = profile.logo ?? "";
                         Object.assign(saved, changed);
+                        Object.assign(savedAddressRef.current, address);
+                        Object.assign(savedLinksRef.current, links);
                         for (const field of Object.keys(changed)) delete localizedCopy[field];
                     },
                 });
@@ -753,7 +772,17 @@ export default function BusinessPageEditor({ businessId, onSaved }: BusinessPage
                 pending.push({
                     key: "design",
                     labelKey: "design",
-                    run: () => businessApi.updateBusinessDesignSettings(businessId, designSettings),
+                    run: async () => {
+                        const saved = savedDesignRef.current;
+                        const changed = changedFields(designSettings, saved as BusinessDesignSettings);
+                        if (Object.keys(changed).length === 0) return;
+                        // Sent again next time if this fails, even if put back.
+                        for (const field of Object.keys(changed)) {
+                            delete saved[field as keyof BusinessDesignSettings];
+                        }
+                        await businessApi.updateBusinessDesignSettings(businessId, changed);
+                        Object.assign(saved, changed);
+                    },
                 });
             }
             if (dirtySections.hours) {
@@ -761,26 +790,29 @@ export default function BusinessPageEditor({ businessId, onSaved }: BusinessPage
                     key: "hours",
                     labelKey: "operatingHours",
                     run: async () => {
-                        const saved = savedHoursRef.current;
-                        const weekly = weeklyHoursKey(operatingHours);
-                        if (weekly !== saved.weekly) {
-                            saved.weekly = null;
-                            await businessApi.updateBusinessOperatingHours(
-                                businessId,
-                                operatingHours,
-                            );
-                            saved.weekly = weekly;
-                        }
-                        const closures = exceptionsPayload(operatingExceptions);
-                        const exceptions = JSON.stringify(closures);
-                        if (exceptions !== saved.exceptions) {
-                            saved.exceptions = null;
-                            await businessApi.updateBusinessOperatingExceptions(
-                                businessId,
-                                closures,
-                            );
-                            saved.exceptions = exceptions;
-                        }
+                        await saveRowChanges(
+                            hoursByDay(operatingHours),
+                            savedHoursRef.current,
+                            (days, removed) =>
+                                businessApi.updateBusinessOperatingHours(businessId, {
+                                    changes: operatingHours.filter((row) =>
+                                        days.includes(row.day_of_week),
+                                    ),
+                                    removed,
+                                }),
+                        );
+                        const closures = exceptionsByDate(operatingExceptions);
+                        await saveRowChanges(
+                            closures,
+                            savedExceptionsRef.current,
+                            (dates, removed) =>
+                                businessApi.updateBusinessOperatingExceptions(businessId, {
+                                    changes: [...closures.values()].filter((row) =>
+                                        dates.includes(row.exception_date),
+                                    ),
+                                    removed: removed.filter(Boolean),
+                                }),
+                        );
                     },
                 });
             }
@@ -788,15 +820,36 @@ export default function BusinessPageEditor({ businessId, onSaved }: BusinessPage
                 pending.push({
                     key: "features",
                     labelKey: "specialFeatures",
-                    run: () => businessApi.updateBusinessSpecialFeatures(businessId, specialFeatures),
+                    run: () =>
+                        saveListChanges(specialFeatures, savedFeaturesRef.current, {
+                            fields: featureFields,
+                            load: () => businessApi.getBusinessSpecialFeatures(businessId),
+                            isSame: (stored, sent) =>
+                                stored.title === sent.title &&
+                                stored.description === sent.description,
+                            save: (changes, removed) =>
+                                businessApi.updateBusinessSpecialFeatures(businessId, {
+                                    changes,
+                                    removed,
+                                }),
+                        }),
                 });
             }
             if (dirtySections.gallery) {
                 pending.push({
                     key: "gallery",
                     labelKey: "galleryImages",
-                    // Send full rows (incl. id) so the backend upsert preserves IDs.
-                    run: () => businessApi.updateBusinessGalleryImages(businessId, galleryImages),
+                    run: () =>
+                        saveListChanges(galleryImages, savedGalleryRef.current, {
+                            fields: galleryFields,
+                            load: () => businessApi.getBusinessGalleryImages(businessId),
+                            isSame: (stored, sent) => stored.image_url === sent.image_url,
+                            save: (changes, removed) =>
+                                businessApi.updateBusinessGalleryImages(businessId, {
+                                    changes,
+                                    removed,
+                                }),
+                        }),
                 });
             }
 

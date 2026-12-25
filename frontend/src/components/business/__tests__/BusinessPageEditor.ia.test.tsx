@@ -64,7 +64,7 @@ jest.mock("@/components/business/DesignCustomization", () => ({
       <button
         type="button"
         onClick={() =>
-          onDesignSettingsChange({ ...designSettings, primary_color: "#111111" })
+          onDesignSettingsChange({ ...designSettings, primary_color: "#222222" })
         }
       >
         edit design
@@ -109,7 +109,7 @@ it("renders a Design sub-tab and includes design settings in the save batch", as
   // the design section.
   fireEvent.click(screen.getByRole("button", { name: /edit design/i }));
   fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
-  await waitFor(() => expect(businessApi.updateBusinessDesignSettings).toHaveBeenCalledWith(1, expect.objectContaining({ primary_color: "#111111" })));
+  await waitFor(() => expect(businessApi.updateBusinessDesignSettings).toHaveBeenCalledWith(1, { primary_color: "#222222" }));
 });
 
 it("offers a 'Set your page URL' action that switches to Content when no slug is set", async () => {

@@ -69,9 +69,11 @@ var demoEditableBusinessFields = map[string]struct{}{
 // request sets. An unchanged value passes, because the settings form re-sends
 // every field on save.
 var demoFrozenBusinessFields = map[string]func(*UpdateBusinessRequest, *database.Business) bool{
-	"name":    func(r *UpdateBusinessRequest, b *database.Business) bool { return *r.Name != b.Name },
-	"logo":    func(r *UpdateBusinessRequest, b *database.Business) bool { return *r.Logo != b.Logo },
-	"address": func(r *UpdateBusinessRequest, b *database.Business) bool { return *r.Address != b.Address },
+	"name": func(r *UpdateBusinessRequest, b *database.Business) bool { return *r.Name != b.Name },
+	"logo": func(r *UpdateBusinessRequest, b *database.Business) bool { return *r.Logo != b.Logo },
+	"address": func(r *UpdateBusinessRequest, b *database.Business) bool {
+		return r.Address.applyTo(b.Address) != b.Address
+	},
 	"settlement_address": func(r *UpdateBusinessRequest, b *database.Business) bool {
 		return walletDiffers(*r.SettlementAddr, b.SettlementAddr)
 	},
@@ -87,10 +89,13 @@ var demoFrozenBusinessFields = map[string]func(*UpdateBusinessRequest, *database
 	"business_page_enabled": func(r *UpdateBusinessRequest, b *database.Business) bool {
 		return *r.BusinessPageEnabled != b.BusinessPageEnabled
 	},
-	"custom_url":    func(r *UpdateBusinessRequest, b *database.Business) bool { return *r.CustomURL != b.CustomURL },
-	"phone":         func(r *UpdateBusinessRequest, b *database.Business) bool { return *r.Phone != b.Phone },
-	"website":       func(r *UpdateBusinessRequest, b *database.Business) bool { return *r.Website != b.Website },
-	"social_media":  func(r *UpdateBusinessRequest, b *database.Business) bool { return *r.SocialMedia != b.SocialMedia },
+	"custom_url":   func(r *UpdateBusinessRequest, b *database.Business) bool { return *r.CustomURL != b.CustomURL },
+	"phone":        func(r *UpdateBusinessRequest, b *database.Business) bool { return *r.Phone != b.Phone },
+	"website":      func(r *UpdateBusinessRequest, b *database.Business) bool { return *r.Website != b.Website },
+	"social_media": func(r *UpdateBusinessRequest, b *database.Business) bool { return *r.SocialMedia != b.SocialMedia },
+	"social_media_changes": func(r *UpdateBusinessRequest, b *database.Business) bool {
+		return mergeSocialLinks(b.SocialMedia, r.SocialMediaChanges) != mergeSocialLinks(b.SocialMedia, nil)
+	},
 	"banner_images": func(r *UpdateBusinessRequest, b *database.Business) bool { return *r.BannerImages != b.BannerImages },
 	"default_qr_logo_url": func(r *UpdateBusinessRequest, b *database.Business) bool {
 		return *r.DefaultQRLogoURL != b.DefaultQRLogoURL

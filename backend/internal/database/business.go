@@ -394,10 +394,23 @@ func (e *PricingCurrencyInUseError) Error() string {
 // bills copy settlement_addr and tipping_addr at open time; when an owner
 // rotates a wallet those rows have to follow, and any still-active crypto quote
 // was signed for the old recipient so it is expired.
-func UpdateBusinessChanges(before, business *Business) error {
+//
+// Each underLock runs with the row as it is stored at that moment, held until
+// the save is done, for values that are merged into the stored one. It sets
+// both before and business.
+func UpdateBusinessChanges(before, business *Business, underLock ...func(stored *Business)) error {
 	settlementChanged := before.SettlementAddr != business.SettlementAddr
 	tippingChanged := before.TippingAddr != business.TippingAddr
 	if err := db.Transaction(func(tx *gorm.DB) error {
+		if len(underLock) > 0 {
+			var stored Business
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&stored, business.ID).Error; err != nil {
+				return err
+			}
+			for _, merge := range underLock {
+				merge(&stored)
+			}
+		}
 		if pricingCurrency(before) != pricingCurrency(business) {
 			if err := refusePricingCurrencyInUseTx(tx, business.ID); err != nil {
 				return err
@@ -473,14 +486,6 @@ func refusePricingCurrencyInUseTx(tx *gorm.DB, businessID uint) error {
 	}
 	if bills > 0 || drawers > 0 {
 		return &PricingCurrencyInUseError{OpenBills: bills, DrawerOpen: drawers > 0}
-	}
-	return nil
-}
-
-// UpdateBusinessDesignOnly persists only the design_* columns.
-func UpdateBusinessDesignOnly(business *Business) error {
-	if err := db.Model(business).Select(businessDesignColumns).Updates(business).Error; err != nil {
-		return fmt.Errorf("failed to update design settings: %w", err)
 	}
 	return nil
 }

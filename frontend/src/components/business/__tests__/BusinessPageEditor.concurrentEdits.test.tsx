@@ -101,44 +101,47 @@ it("keeps text typed while saving as unsaved, and sends it next time", async () 
   await waitFor(() => expect(hasUnsavedChanges()).toBe(false));
 });
 
-describe("social links, stored as one value", () => {
-  const { getBusiness } = businessApi as unknown as Record<string, jest.Mock>;
-  const link = (name: RegExp) => screen.findByLabelText(name);
-  const sent = (call: number) => {
-    const body = update.mock.calls[call][1];
-    expect(Object.keys(body)).toEqual(["social_media"]);
-    return JSON.parse(body.social_media);
-  };
+describe("contact details, each part saved on its own", () => {
+  const field = (name: RegExp) => screen.findByLabelText(name);
+  const change = async (name: RegExp, value: string) =>
+    fireEvent.change(await field(name), { target: { value } });
 
-  it("keeps a link changed in another window, also after a failed save", async () => {
-    const loaded = await getBusiness();
+  beforeEach(() => {
     resetTestUrl("/business/1/dashboard?tab=business-page&section=contact");
     render(<BusinessPageEditor businessId={1} />);
-    const tiktok = await link(/tiktok/i);
-    getBusiness.mockResolvedValue({
-      ...loaded,
-      social_media: '{"facebook":"newfb","instagram":"ig"}',
-    });
-    try {
-      update.mockRejectedValueOnce(new Error("timeout"));
-      fireEvent.change(tiktok, { target: { value: "venue" } });
-      save();
-      await waitFor(() => expect(mockToast.showError).toHaveBeenCalled());
-      expect(sent(0)).toEqual({ facebook: "newfb", instagram: "ig", tiktok: "venue" });
+  });
+  afterEach(() => resetTestUrl("/"));
 
-      // Cleared again: the failed save may have stored it.
-      fireEvent.change(tiktok, { target: { value: "" } });
-      save();
-      await waitFor(() => expect(mockToast.showSuccess).toHaveBeenCalledTimes(1));
-      expect(sent(1)).toEqual({ facebook: "newfb", instagram: "ig", tiktok: "" });
+  it("sends only the changed social link, also after a failed save", async () => {
+    update.mockRejectedValueOnce(new Error("timeout"));
+    await change(/tiktok/i, "venue");
+    save();
+    await waitFor(() => expect(mockToast.showError).toHaveBeenCalled());
+    expect(update.mock.calls[0][1]).toEqual({ social_media_changes: { tiktok: "venue" } });
 
-      fireEvent.change(await link(/instagram/i), { target: { value: "" } });
-      save();
-      await waitFor(() => expect(mockToast.showSuccess).toHaveBeenCalledTimes(2));
-      expect(sent(2)).toEqual({ facebook: "newfb", instagram: "" });
-    } finally {
-      resetTestUrl("/");
-      getBusiness.mockResolvedValue(loaded);
-    }
+    // Cleared again: the failed save may have stored it.
+    await change(/tiktok/i, "");
+    save();
+    await waitFor(() => expect(mockToast.showSuccess).toHaveBeenCalledTimes(1));
+    expect(update.mock.calls[1][1]).toEqual({ social_media_changes: { tiktok: "" } });
+
+    // Typed and emptied: this window has nothing to say about the link.
+    await change(/tiktok/i, "x");
+    await change(/tiktok/i, "");
+    save();
+    await waitFor(() => expect(mockToast.showSuccess).toHaveBeenCalledTimes(2));
+    expect(update).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends only the changed part of the address, also after a failed save", async () => {
+    update.mockRejectedValueOnce(new Error("timeout"));
+    await change(/street/i, "2 Main");
+    save();
+    await waitFor(() => expect(mockToast.showError).toHaveBeenCalled());
+    expect(update.mock.calls[0][1]).toEqual({ address: { street: "2 Main" } });
+    await change(/street/i, "1 Main");
+    save();
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    expect(update.mock.calls[1][1]).toEqual({ address: { street: "1 Main" } });
   });
 });

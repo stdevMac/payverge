@@ -132,6 +132,11 @@ describe("hours and closed dates, each stored as one list", () => {
     await closing("23:00");
     await saved(1);
     expect(putHours).toHaveBeenCalledTimes(1);
+    // Only the day that was edited: another window may have changed the rest.
+    const { changes, removed } = putHours.mock.calls[0][1];
+    expect(new Set(changes.map((row: { day_of_week: number }) => row.day_of_week)).size).toBe(1);
+    expect(changes[0]).toMatchObject({ close_time: "23:00" });
+    expect(removed).toEqual([]);
     expect(putDates).not.toHaveBeenCalled();
 
     // Changed and put back: nothing to send.
@@ -146,9 +151,12 @@ describe("hours and closed dates, each stored as one list", () => {
     await saved(1);
     expect(putHours).not.toHaveBeenCalled();
     expect(putDates).toHaveBeenCalledTimes(1);
-    expect(putDates.mock.calls[0][1]).toEqual([
-      expect.objectContaining({ exception_date: "2027-01-01", label: "Closed" }),
-    ]);
+    expect(putDates.mock.calls[0][1]).toEqual({
+      changes: [
+        expect.objectContaining({ exception_date: "2027-01-01", label: "Closed" }),
+      ],
+      removed: [],
+    });
   });
 
   it("sends a list again after its save failed, even when it was put back", async () => {
