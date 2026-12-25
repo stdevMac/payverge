@@ -114,3 +114,8 @@ func TestFailedInvoiceOfARefundedBill_Postgres(t *testing.T) {
 	require.Empty(t, failedJobsOf(t, svc))
 	require.ErrorIs(t, svc.RetryFailedJob(context.Background(), 1, 1, "manager"), ErrBillNotPaid)
 }
+
+// The production index lets the real invoice in next to the test one, and only one.
+func TestRealInvoiceAfterATestOne_Postgres(t *testing.T) {
+	testRealInvoiceAfterATestOne(t, newFiscalPostgres(t))
+}

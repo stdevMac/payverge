@@ -35,7 +35,7 @@ func latestGuestFiscalReceipt(ctx context.Context, token string) (*database.Bill
 		return bill, nil, false, errGuestFiscalDisabled
 	}
 	var receipt database.FiscalReceipt
-	dbErr := db.
+	dbErr := fiscal.CountedReceipts(db).
 		Select("id", "receipt_type", "receipt_number", "auth_code", "auth_expires_at",
 			"issued_at", "created_at", "qr_payload", "pdf_path", "total_amount_cents").
 		Where("bill_id = ? AND business_id = ? AND status = ?",
@@ -54,7 +54,7 @@ func latestGuestFiscalReceipt(ctx context.Context, token string) (*database.Bill
 		return nil, nil, false, dbErr
 	}
 	var count int64
-	if err := db.Model(&database.FiscalReceipt{}).
+	if err := fiscal.CountedReceipts(db.Model(&database.FiscalReceipt{})).
 		Where("bill_id = ? AND business_id = ?", bill.ID, bill.BusinessID).
 		Count(&count).Error; err != nil {
 		return nil, nil, false, err

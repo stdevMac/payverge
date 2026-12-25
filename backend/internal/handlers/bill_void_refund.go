@@ -325,7 +325,7 @@ func enqueueFiscalCreditNoteForRefund(bill *database.Bill, amountCents int64, di
 	}
 
 	var receipt database.FiscalReceipt
-	err := db.
+	err := fiscal.CountedReceipts(db).
 		Select("id", "business_id", "bill_id", "status", "total_amount_cents").
 		Where("bill_id = ? AND business_id = ? AND action = ? AND status IN ?",
 			bill.ID, bill.BusinessID, fiscal.ActionIssueReceipt, fiscal.InvoiceStatuses).

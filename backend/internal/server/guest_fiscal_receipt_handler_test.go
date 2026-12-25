@@ -34,6 +34,7 @@ func setupGuestFiscalReceiptTestDB(t *testing.T) *gorm.DB {
 		&database.Bill{},
 		&database.Payment{},
 		&database.FiscalReceipt{},
+		&database.BusinessFiscalSettings{},
 		&runtimecontrol.Control{},
 	))
 	return gormDB
@@ -226,6 +227,9 @@ func TestGetGuestFiscalReceiptPendingAndNone(t *testing.T) {
 	setupGuestFiscalReceiptTestDB(t)
 	enableGuestFiscalRuntimeControl(t)
 	bill := seedGuestFiscalBill(t, "tok-pending-1")
+	require.NoError(t, database.GetDB().Create(&database.BusinessFiscalSettings{
+		BusinessID: bill.BusinessID, Mode: database.FiscalModeAutomaticNonBlocking, Country: "AR", Provider: "arca",
+	}).Error)
 
 	c, w := guestFiscalReceiptRequest(t, "tok-pending-1")
 	GetGuestFiscalReceipt(c)
@@ -385,4 +389,22 @@ func TestGetGuestFiscalReceiptPDFHidesDemoSeed(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w.Code)
 	assert.NotContains(t, w.Body.String(), "AUTH-")
 	assert.NotContains(t, w.Body.String(), "payverge.local")
+}
+
+// Once the venue issues real invoices, one from the test system is none.
+func TestGetGuestFiscalReceiptHidesTestInvoiceInProduction(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupGuestFiscalReceiptTestDB(t)
+	enableGuestFiscalRuntimeControl(t)
+	bill := seedGuestFiscalBill(t, "tok-test-invoice")
+	seedAuthorizedGuestFiscalReceipt(t, bill, "00000042", "71234567890123", "https://www.arca.gob.ar/fe/qr/?p=abc", "")
+	require.NoError(t, database.GetDB().Model(&database.FiscalReceipt{}).Where("bill_id = ?", bill.ID).Update("environment", "sandbox").Error)
+	settings := database.BusinessFiscalSettings{BusinessID: bill.BusinessID, Country: "AR", Provider: "arca", Environment: "sandbox", Mode: database.FiscalModeManual}
+	require.NoError(t, database.GetDB().Create(&settings).Error)
+	for environment, want := range map[string]string{"sandbox": "authorized", "production": "none"} {
+		require.NoError(t, database.GetDB().Model(&settings).Update("environment", environment).Error)
+		c, w := guestFiscalReceiptRequest(t, "tok-test-invoice")
+		GetGuestFiscalReceipt(c)
+		require.Contains(t, w.Body.String(), `"status":"`+want+`"`)
+	}
 }

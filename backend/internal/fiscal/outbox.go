@@ -60,6 +60,7 @@ func EnqueueIssueJobInTx(tx *gorm.DB, bill *database.Bill, paymentID, alternativ
 	if settings.Mode == database.FiscalModeManual {
 		return nil
 	}
+	environment := issuerOf(*settings).Environment
 	job, err := repo.CreateJobIfNotExists(CreateJobInput{
 		BusinessID:           bill.BusinessID,
 		SettingsID:           settings.ID,
@@ -67,7 +68,8 @@ func EnqueueIssueJobInTx(tx *gorm.DB, bill *database.Bill, paymentID, alternativ
 		PaymentID:            paymentID,
 		AlternativePaymentID: alternativePaymentID,
 		Action:               ActionIssueReceipt,
-		IdempotencyKey:       buildIdempotencyKey(bill.BusinessID, bill.ID, ActionIssueReceipt),
+		IdempotencyKey:       buildIdempotencyKey(bill.BusinessID, bill.ID, ActionIssueReceipt, environment),
+		Environment:          environment,
 		CreatedBy:            actor,
 	})
 	if err != nil && isDuplicateKeyError(err) {
@@ -103,7 +105,7 @@ func EnqueueRefundCreditNoteInTx(tx *gorm.DB, bill *database.Bill, payment *data
 	}
 
 	var receipt database.FiscalReceipt
-	err := tx.Select("id", "business_id", "bill_id", "status", "total_amount_cents").
+	err := CountedReceipts(tx).Select("id", "business_id", "bill_id", "status", "total_amount_cents").
 		Where("bill_id = ? AND business_id = ? AND action = ? AND status IN ?",
 			bill.ID, bill.BusinessID, ActionIssueReceipt,
 			InvoiceStatuses).

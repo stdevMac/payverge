@@ -40,3 +40,14 @@ func StoredDeclaredSplit(rawRequest map[string]interface{}, totalCents int64) *D
 	}
 	return &split
 }
+
+// SeeOriginalInvoice stands in for amounts that were declared but not stored.
+const SeeOriginalInvoice = "ver comprobante original"
+
+// ContainedVAT is the "IVA Contenido" of the consumer transparency legend.
+func ContainedVAT(split *DeclaredSplit) string {
+	if split == nil {
+		return SeeOriginalInvoice
+	}
+	return FormatARS(split.VATCents)
+}

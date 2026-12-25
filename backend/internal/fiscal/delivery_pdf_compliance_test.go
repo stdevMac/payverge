@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/fiscal/display"
 )
 
 func complianceTestReceipt(receiptType string) (database.FiscalReceipt, database.Business, database.BusinessFiscalSettings) {
@@ -20,6 +21,7 @@ func complianceTestReceipt(receiptType string) (database.FiscalReceipt, database
 			AuthCode:         &cae,
 			QRPayload:        &qr,
 			TotalAmountCents: 121000, // ARS 1.210,00 → IVA contenido 210,00 at 21%
+			RawRequest:       display.DeclaredSplit{VATRate: 21, NetCents: 100000, VATCents: 21000}.RawRequest(),
 			IssuedAt:         &now,
 		},
 		database.Business{Name: "Parrilla Test"},

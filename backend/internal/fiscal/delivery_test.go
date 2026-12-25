@@ -246,12 +246,24 @@ func TestIssueDateDisplayUsesArgentineDate(t *testing.T) {
 func TestReceiptAmountsPrintDeclaredSplit(t *testing.T) {
 	receipt := database.FiscalReceipt{ReceiptType: "factura_b", TotalAmountCents: 12550}
 	receipt.RawRequest = display.DeclaredSplit{VATRate: 10.5, NetCents: 10000, VATCents: 1050, ExemptCents: 1500}.RawRequest()
-	net, vat, exempt, total := receiptAmounts(receipt)
-	require.Equal(t, []int64{10000, 1050, 1500, 12550}, []int64{net, vat, exempt, total})
+	split := declaredAmounts(receipt)
+	require.Equal(t, []int64{10000, 1050, 1500}, []int64{split.NetCents, split.VATCents, split.ExemptCents})
 
+	// Not stored: the PDF makes no tax up and points at the original.
 	receipt.RawRequest = nil
-	net, vat, exempt, _ = receiptAmounts(receipt)
-	require.Equal(t, []int64{10372, 2178, 0}, []int64{net, vat, exempt})
+	require.Nil(t, declaredAmounts(receipt))
+	for _, receiptType := range []string{"factura_a", "factura_b"} {
+		old, business, settings := complianceTestReceipt(receiptType)
+		old.RawRequest = nil
+		pdf, err := renderReceiptPDFWithCompression(old, business, settings, false)
+		require.NoError(t, err)
+		require.Contains(t, string(pdf), "ver comprobante original")
+		require.Contains(t, string(pdf), "ARS 1.210,00")
+		require.NotContains(t, string(pdf), "ARS 210,00")
+		require.NotContains(t, string(pdf), "ARS 1.000,00")
+	}
+	receipt.ReceiptType = "factura_c"
+	require.Equal(t, &display.DeclaredSplit{NetCents: 12550}, declaredAmounts(receipt), "class C has no tax")
 }
 
 // The PDF names the tax id that issued the invoice, also after the venue changed it.
