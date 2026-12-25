@@ -1040,6 +1040,26 @@ describe("OperationalAlertsProvider", () => {
     expect(mockSoundEngine.unlock).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps listening until a gesture is accepted: a touch counts on release", async () => {
+    renderProvider();
+    await waitFor(() => {
+      expect(screen.getByTestId("bills-count")).toHaveTextContent("1");
+    });
+    mockSoundEngine.unlock.mockClear();
+    const state = mockSoundEngine.getState.getMockImplementation();
+    mockSoundEngine.getState.mockImplementation(() => ({
+      unlocked: false,
+      blocked: true,
+      repeating: false,
+    }));
+    await act(async () => void fireEvent.pointerDown(window));
+    mockSoundEngine.getState.mockImplementation(state!);
+    await act(async () => void fireEvent.pointerUp(window));
+    expect(mockSoundEngine.unlock).toHaveBeenCalledTimes(2);
+    await act(async () => void fireEvent.pointerDown(window));
+    expect(mockSoundEngine.unlock).toHaveBeenCalledTimes(2);
+  });
+
   it("chat.announcement plays sound when leader and announcementSound is on (default)", async () => {
     renderProvider();
 

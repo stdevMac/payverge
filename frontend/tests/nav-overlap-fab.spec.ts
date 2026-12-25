@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { prepareGuestPage } from "./helpers/guest-page";
+import { firstDishAddButton, prepareGuestPage } from "./helpers/guest-page";
 import { seededTableCode } from "./helpers/journeys";
 
 // Table 1 of the seeded AI venue.
@@ -17,10 +17,7 @@ test("menu — cart bar vs last content at scroll bottom", async ({ page }, test
   });
   expect(response?.status()).toBe(200);
   // A real dish: the server prices the cart, and an unknown one adds a warning.
-  await page
-    .getByRole("button", { name: /^add(,|\s|$)/i })
-    .first()
-    .click();
+  await firstDishAddButton(page).click();
   await expect(page.getByTestId("guest-cart-bar")).toBeVisible();
   await page.waitForTimeout(1500);
 

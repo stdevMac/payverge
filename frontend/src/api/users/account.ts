@@ -1,4 +1,5 @@
 import { axiosInstance } from "../tools/instance";
+import { saveBlob } from "@/lib/saveBlob";
 
 // IMP-20 — Account / data export + delete (GDPR / UAE PDPL self-service).
 //
@@ -67,15 +68,8 @@ export async function downloadAccountExport(): Promise<AccountExportPayload> {
     const blob = new Blob([JSON.stringify(data, null, 2)], {
       type: "application/json",
     });
-    const url = URL.createObjectURL(blob);
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `payverge-account-export-${stamp}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    saveBlob(blob, `payverge-account-export-${stamp}.json`);
   }
 
   return data;

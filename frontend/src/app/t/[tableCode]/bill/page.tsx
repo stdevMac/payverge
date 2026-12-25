@@ -77,6 +77,7 @@ import {
   resumableProviderPayment,
   storePendingProviderPayment,
 } from "@/lib/pendingProviderPayment";
+import { saveBlob } from "@/lib/saveBlob";
 
 // Matches the public guest table payload (buildPublicGuestTableResponse).
 interface Table {
@@ -1246,17 +1247,9 @@ function GuestBillPageContent() {
                 const token = tryGuestBillRef(paidBill.bill);
                 return token ? { billToken: token } : undefined;
               })()}
-              onDownloadReceipt={(pdfBlob) => {
-                // Create a download link for the PDF
-                const url = URL.createObjectURL(pdfBlob);
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = `receipt-${paidBill.bill.bill_number}.pdf`;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
-              }}
+              onDownloadReceipt={(pdfBlob) =>
+                saveBlob(pdfBlob, `receipt-${paidBill.bill.bill_number}.pdf`)
+              }
               currency={businessCurrencies.default_currency}
             />
           </div>

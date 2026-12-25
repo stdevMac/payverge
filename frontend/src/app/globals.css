@@ -241,7 +241,13 @@ html:has([data-testid="persistent-guest-nav"]) {
    stay zoomed. The @supports test matches iOS only. */
 @supports (-webkit-touch-callout: none) {
   @media (max-width: 767px), (max-height: 500px) {
-    :is(input, textarea, select):is(.text-xs, .text-sm, .text-tiny, .text-small) {
+    :is(input, textarea, select):is(
+        .text-xs,
+        .text-sm,
+        .text-body-sm,
+        .text-tiny,
+        .text-small
+      ) {
       font-size: 1rem;
     }
   }

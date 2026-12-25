@@ -556,4 +556,28 @@ describe("useSSEEvents", () => {
     });
     expect(MockEventSource.instances).toHaveLength(1);
   });
+
+  it("replaces a stream that went quiet while the device slept", () => {
+    const now = jest.spyOn(Date, "now").mockReturnValue(1_000_000);
+    const onReconnect = jest.fn();
+    render(<Harness onEvent={jest.fn()} onReconnect={onReconnect} />);
+    const asleep = latest();
+    act(() => asleep.emit("connected", { business_id: 42 }));
+
+    // Pings kept coming: nothing to do.
+    now.mockReturnValue(1_040_000);
+    act(() => asleep.emit("ping", {}));
+    now.mockReturnValue(1_080_000);
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(MockEventSource.instances).toHaveLength(1);
+
+    // The lid was shut. No error came, and the stream still looks open.
+    now.mockReturnValue(1_700_000);
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(asleep.closed).toBe(true);
+    expect(MockEventSource.instances).toHaveLength(2);
+    act(() => latest().emit("connected", { business_id: 42 }));
+    expect(onReconnect).toHaveBeenCalledTimes(1);
+    now.mockRestore();
+  });
 });

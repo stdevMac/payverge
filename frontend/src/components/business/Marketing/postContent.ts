@@ -9,6 +9,7 @@ import type { ExportVideoInput, ExportVideoResult } from "./motion/exportVideo";
 import type { MotionPresetId } from "./motion/presets";
 import { PLAY_SLOTS } from "./templates/templates";
 import { SlotKey, TemplateStyle } from "./templates/types";
+import { saveBlob } from "@/lib/saveBlob";
 
 /** Default canvas layout per play — promos lean bold, win-back stays minimal. */
 export function defaultTemplateForPlay(
@@ -449,16 +450,6 @@ interface DownloadArgs {
   filename: string;
 }
 
-/**
- * How long a download object URL stays alive after the click.
- *
- * Revoking in the same turn as `a.click()` cancels the download in Chrome and
- * Safari when the blob is still in memory (ZIP kits, rendered PNGs). A minute
- * is long enough for the browser to take a snapshot of the blob and short
- * enough that a kit does not leak for the rest of the session.
- */
-export const DOWNLOAD_OBJECT_URL_TTL_MS = 60_000;
-
 function assertDownloadableBlob(blob: Blob): void {
   if (!(blob instanceof Blob) || blob.size <= 0) {
     throw new Error("empty_blob");
@@ -474,21 +465,7 @@ function assertDownloadableBlob(blob: Blob): void {
  */
 export function downloadBlob(blob: Blob, filename: string): void {
   assertDownloadableBlob(blob);
-  const safeName = filename.trim() || "download";
-  const url = URL.createObjectURL(blob);
-  try {
-    const link = document.createElement("a");
-    link.download = safeName;
-    link.href = url;
-    link.rel = "noopener";
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  } catch (cause) {
-    URL.revokeObjectURL(url);
-    throw cause;
-  }
-  window.setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_OBJECT_URL_TTL_MS);
+  saveBlob(blob, filename.trim() || "download");
 }
 
 /**

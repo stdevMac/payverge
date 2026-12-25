@@ -696,27 +696,28 @@ export function OperationalAlertsProvider({
     setDeviceSound(false);
   }, []);
 
-  // Browsers block Web Audio until a user gesture. Unlock on the FIRST
-  // pointer/key interaction so the operator never misses the first alert of a
+  // Browsers block Web Audio until a user gesture. Unlock on the first
+  // pointer/key interaction that is accepted so the operator never misses the first alert of a
   // session; the explicit EnableAlertSoundButton remains the manual fallback.
   useEffect(() => {
     if (!shouldFetch) return;
 
-    const unlockOnce = () => {
-      window.removeEventListener("pointerdown", unlockOnce);
-      window.removeEventListener("keydown", unlockOnce);
+    // On a touch screen the press only counts when the finger lifts, so keep
+    // listening until the sound has started.
+    const gestures = ["pointerdown", "pointerup", "keydown"] as const;
+    const stopListening = () => {
+      for (const type of gestures) window.removeEventListener(type, unlock);
+    };
+    const unlock = () => {
       void soundEngine.unlock().then(() => {
-        setAudioBlocked(soundEngine.getState().blocked);
+        const { blocked } = soundEngine.getState();
+        if (!blocked) stopListening();
+        setAudioBlocked(blocked);
       });
     };
+    for (const type of gestures) window.addEventListener(type, unlock);
 
-    window.addEventListener("pointerdown", unlockOnce, { once: true });
-    window.addEventListener("keydown", unlockOnce, { once: true });
-
-    return () => {
-      window.removeEventListener("pointerdown", unlockOnce);
-      window.removeEventListener("keydown", unlockOnce);
-    };
+    return stopListening;
   }, [shouldFetch, soundEngine]);
 
   const claimAlert = useCallback(

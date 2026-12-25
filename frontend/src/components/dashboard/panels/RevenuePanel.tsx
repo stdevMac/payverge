@@ -29,6 +29,7 @@ import { RankedBarList } from "@/components/dashboard/charts/RankedBarList";
 import { useAnalyticsTimeseries } from "@/hooks/useAnalyticsTimeseries";
 import PanelLoadError, { TrendState } from "./PanelLoadError";
 import { billingCurrency } from "@/utils/billingCurrency";
+import { saveBlob } from "@/lib/saveBlob";
 
 interface RevenuePanelProps {
   businessId: string;
@@ -166,14 +167,7 @@ export default function RevenuePanel({
           "csv",
           locale,
         );
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `sales-analytics-${period}-${localDateKey()}.csv`;
-        document.body.appendChild(a);
-        a.click();
-        window.URL.revokeObjectURL(url);
-        document.body.removeChild(a);
+        saveBlob(blob, `sales-analytics-${period}-${localDateKey()}.csv`);
         return blob;
       },
       locale: locale as Locale,

@@ -8,7 +8,7 @@
  *        --project=android-chrome --project=iphone-webkit
  */
 import { expect, test } from "@playwright/test";
-import { prepareGuestPage } from "./helpers/guest-page";
+import { firstDishAddButton, prepareGuestPage } from "./helpers/guest-page";
 import { ensureBusinessOpenForJourney } from "./helpers/delivery-test-setup";
 import {
   journeysEnabled,
@@ -39,7 +39,7 @@ test.describe("guest menu on a phone", () => {
     await prepareGuestPage(page);
     await page.goto(`/t/${TABLE_CODE}/menu`);
 
-    const add = page.getByRole("button", { name: /^add(,|\s|$)/i }).first();
+    const add = firstDishAddButton(page);
     await expect(add).toBeVisible({ timeout: 15_000 });
     await add.tap();
 

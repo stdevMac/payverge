@@ -23,6 +23,12 @@ export interface OneShotAlarmConfig {
 }
 
 const EMPHASIZE_REPEAT_DELAY_MS = 350;
+/**
+ * How long a browser gets to start the sound. Before the first press on the
+ * page, resume() neither succeeds nor fails: it waits. Waiting along would hide
+ * that sound is blocked, and play every missed alert at once after the press.
+ */
+const RESUME_TIMEOUT_MS = 1_000;
 
 export interface SoundEngineState {
   unlocked: boolean;
@@ -52,6 +58,7 @@ type OscillatorNodeLike = {
 type AudioContextLike = {
   currentTime: number;
   destination: unknown;
+  state?: string;
   resume?: () => Promise<void>;
   createGain: () => GainNodeLike;
   createOscillator: () => OscillatorNodeLike;
@@ -201,6 +208,20 @@ const beep = (
   oscillator.stop(end);
 };
 
+/** Whether the context makes sound, after a short wait for it to start. */
+const startContext = async (context: AudioContextLike): Promise<boolean> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const resumed = Promise.resolve(context.resume?.()).then(() => true);
+  const gaveUp = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), RESUME_TIMEOUT_MS);
+  });
+  try {
+    return (await Promise.race([resumed, gaveUp])) || context.state === "running";
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 const playPattern = (
   context: AudioContextLike,
   config: RepeatingAlarmConfig,
@@ -236,8 +257,8 @@ export function createOperationalAlertSoundEngine() {
 
     try {
       context = context ?? new AudioContextCtor();
-      await context.resume?.();
-      state = { ...state, unlocked: true, blocked: false };
+      const running = await startContext(context);
+      state = { ...state, unlocked: running, blocked: !running };
     } catch {
       state = { ...state, unlocked: false, blocked: true };
     }

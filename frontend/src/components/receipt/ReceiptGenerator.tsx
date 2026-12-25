@@ -19,6 +19,7 @@ import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 import { useInstance } from "@/hooks/useInstance";
 import { emailBillReceipt, getBillByNumber } from "@/api/bills";
 import { getApiErrorCode } from "@/utils/apiError";
+import { saveBlob } from "@/lib/saveBlob";
 
 interface ReceiptItem {
   name: string;
@@ -211,15 +212,7 @@ export default function ReceiptGenerator({
       if (onDownloadReceipt) {
         onDownloadReceipt(pdfBlob);
       } else {
-        // Fallback: create download link
-        const url = URL.createObjectURL(pdfBlob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `receipt-${data.bill.bill_number}.pdf`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+        saveBlob(pdfBlob, `receipt-${data.bill.bill_number}.pdf`);
       }
     } catch (error) {
       console.error("Error generating PDF:", error);

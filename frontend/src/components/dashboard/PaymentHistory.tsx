@@ -58,6 +58,7 @@ import {
   ChevronRight,
   Eye,
 } from "lucide-react";
+import { saveBlob } from "@/lib/saveBlob";
 
 // Task 8: drill every payment row into the existing BillDetailsModal (void/
 // refund already live there). Dynamic import keeps the history table light.
@@ -427,14 +428,7 @@ export default function PaymentHistory({
         "csv",
         locale,
       );
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `payments-${businessId}-${localDateKey()}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(url);
-      document.body.removeChild(a);
+      saveBlob(blob, `payments-${businessId}-${localDateKey()}.csv`);
     } catch (err) {
       console.error("Failed to export payments:", err);
       toast.error(

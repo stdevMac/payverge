@@ -57,6 +57,9 @@ export function useGuestBillSync({
   const replacedRef = useRef(false);
   // Kept when the stream drops or comes back while the phone is in a pocket.
   const missedReadRef = useRef(false);
+  // An iPhone stops timers behind a locked screen, so nothing notes the missed
+  // read there; the clock does.
+  const hiddenAtRef = useRef<number | null>(null);
   activeRef.current = hasActiveBill;
   billTokenRef.current = billToken;
   onChangeRef.current = onActiveBillChange;
@@ -190,7 +193,15 @@ export function useGuestBillSync({
       void recover();
     };
     const onVisibilityChange = () => {
-      if (missedReadRef.current && document.visibilityState !== "hidden") onFocus();
+      if (document.visibilityState === "hidden") {
+        hiddenAtRef.current = Date.now();
+        return;
+      }
+      const hiddenAt = hiddenAtRef.current;
+      hiddenAtRef.current = null;
+      const wasAway =
+        hiddenAt !== null && Date.now() - hiddenAt >= RECOVERY_POLL_MS;
+      if (missedReadRef.current || wasAway) onFocus();
     };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisibilityChange);

@@ -18,6 +18,7 @@ import { sectionHeadingClass } from "@/components/ui/headingStyles";
 import { touchIconBtn } from "@/components/ui/buttonStyles";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { StatusChip, type StatusTone } from "../ui/StatusChip";
+import { copyWhenReady } from "@/lib/copyWhenReady";
 
 type PendingInvitation = StaffAPI.StaffInvitation;
 type Staff = StaffAPI.StaffMember;
@@ -81,11 +82,11 @@ export default function InvitationTable({
     let link: string | undefined;
     try {
       setCopyingId(invitation.id);
-      ({ invitation_url: link } = await StaffAPI.getInvitationLink(
-        businessId,
-        invitation.id,
-      ));
-      await navigator.clipboard.writeText(link);
+      await copyWhenReady(
+        StaffAPI.getInvitationLink(businessId, invitation.id).then(
+          ({ invitation_url }) => (link = invitation_url),
+        ),
+      );
       setCopiedId(invitation.id);
       setTimeout(() => setCopiedId((cur) => (cur === invitation.id ? null : cur)), 2000);
     } catch {

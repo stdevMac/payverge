@@ -45,6 +45,7 @@ import {
   localizeItemNote,
   visibleKitchenOrderNote,
 } from "@/utils/kitchenTicketCopy";
+import { canUseFullscreen } from "@/lib/fullscreen";
 
 function sameOrderItems(a: Order["items"], b: Order["items"]): boolean {
   if (a === b) return true;
@@ -459,7 +460,9 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
     }, []);
 
     // Fullscreen handling
+    const hasFullscreen = canUseFullscreen();
     const toggleFullscreen = () => {
+        if (!canUseFullscreen()) return;
         if (!document.fullscreenElement) {
             // The whole page, so toasts (rendered in <body>) stay visible.
             document.documentElement.requestFullscreen().catch((err) => {
@@ -685,6 +688,7 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
             compact
             className="bg-white/10 text-white hover:bg-white/15"
           />
+                    {hasFullscreen ? (
                     <Button
                         isIconOnly
                         variant="flat"
@@ -701,6 +705,7 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
                             <Maximize className="w-5 h-5" />
                         )}
                     </Button>
+                    ) : null}
                 </div>
             </div>
 

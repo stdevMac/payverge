@@ -58,6 +58,7 @@ import {
 } from "@/lib/billBundleGrouping";
 import { displayBillHistoryActor } from "@/lib/billHistoryActor";
 import { moneyHistoryCopy } from "@/lib/billMoneyHistory";
+import { canUseFullscreen } from "@/lib/fullscreen";
 
 // ── Display-mode drift fixes + perf recipe (mirror of KitchenDisplayMode) ─────
 // The whole component ticks a 1s clock; previously every card was rebuilt
@@ -345,7 +346,9 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
     };
   }, []);
 
+  const hasFullscreen = canUseFullscreen();
   const toggleFullscreen = () => {
+    if (!canUseFullscreen()) return;
     if (!document.fullscreenElement) {
       // The whole page, so dialogs (rendered in <body>) stay visible.
       document.documentElement.requestFullscreen().catch((error) => {
@@ -1131,22 +1134,24 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                     {tString("buttons.createBill")}
                   </Button>
                 ) : null}
-                <Button
-                  isIconOnly
-                  variant="flat"
-                  aria-label={
-                    isFullscreen ? "Exit fullscreen" : "Enter fullscreen"
-                  }
-                  aria-pressed={isFullscreen}
-                  className="bg-white/90 text-ink-700 shadow-sm"
-                  onPress={toggleFullscreen}
-                >
-                  {isFullscreen ? (
-                    <Minimize className="h-5 w-5" />
-                  ) : (
-                    <Maximize className="h-5 w-5" />
-                  )}
-                </Button>
+                {hasFullscreen ? (
+                  <Button
+                    isIconOnly
+                    variant="flat"
+                    aria-label={
+                      isFullscreen ? "Exit fullscreen" : "Enter fullscreen"
+                    }
+                    aria-pressed={isFullscreen}
+                    className="bg-white/90 text-ink-700 shadow-sm"
+                    onPress={toggleFullscreen}
+                  >
+                    {isFullscreen ? (
+                      <Minimize className="h-5 w-5" />
+                    ) : (
+                      <Maximize className="h-5 w-5" />
+                    )}
+                  </Button>
+                ) : null}
               </div>
             </div>
 
@@ -1169,9 +1174,11 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                   C {tString("display.shortcuts.closeBill")}
                 </Chip>
               ) : null}
-              <Chip size="sm" variant="flat">
-                F {tString("display.shortcuts.fullscreen")}
-              </Chip>
+              {hasFullscreen ? (
+                <Chip size="sm" variant="flat">
+                  F {tString("display.shortcuts.fullscreen")}
+                </Chip>
+              ) : null}
               {canCreateBill ? (
                 <Chip size="sm" variant="flat">
                   N {tString("display.shortcuts.newBill")}

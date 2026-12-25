@@ -154,6 +154,12 @@ describe("useGuestBillSync", () => {
     expect(read).toHaveBeenCalledTimes(4);
     await show("visible");
     expect(read).toHaveBeenCalledTimes(5);
+
+    // An iPhone stops the timers too: only the clock says how long it was away.
+    await show("hidden");
+    jest.setSystemTime(Date.now() + 300_000);
+    await show("visible");
+    expect(read).toHaveBeenCalledTimes(6);
     spy.mockRestore();
   });
 

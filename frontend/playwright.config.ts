@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const baseURL = process.env.PLAYWRIGHT_BASE_URL || "http://localhost:3000";
+
 export default defineConfig({
   testDir: "./tests",
   testMatch: "**/*.spec.ts",
@@ -14,7 +16,9 @@ export default defineConfig({
       ]
     : [["list"]],
   use: {
-    baseURL: process.env.PLAYWRIGHT_BASE_URL || "http://localhost:3000",
+    baseURL,
+    // Caddy signs its own certificate for localhost.
+    ignoreHTTPSErrors: new URL(baseURL).origin === "https://localhost",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     launchOptions:

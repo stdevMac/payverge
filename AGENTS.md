@@ -560,7 +560,7 @@ npx jest --watchman=false --runInBand
 3. **Frontend** — i18n validators, lint, typecheck, sharded Jest, `next build`
 4. **AI offline evals and audits** — recorded-fixture eval suites and AI contract scenarios, dependency and secret scans
 
-`e2e.yml` runs Playwright against the compose stack, `acceptance.yml` runs the weekly self-host acceptance (one-click install, upgrade from 1.2.0 and back, busy night; see `scripts/acceptance/README.md`), `codeql.yml` and `scorecard.yml` do static analysis, and `release.yml` (release-please) builds multi-arch images, an SBOM and the `install.sh` release assets. A published image is not a deployment; rolling it out to a host is always a separate step.
+`e2e.yml` runs Playwright against the compose stack (all journeys in Chromium, whole visits also in WebKit and Firefox), `acceptance.yml` runs the weekly self-host acceptance (one-click install, upgrade from 1.2.0 and back, busy night; see `scripts/acceptance/README.md`), `codeql.yml` and `scorecard.yml` do static analysis, and `release.yml` (release-please) builds multi-arch images, an SBOM and the `install.sh` release assets. A published image is not a deployment; rolling it out to a host is always a separate step.
 
 ### Frontend Build Behavior
 - Browser-visible settings are runtime config, not build-time: `window.__PAYVERGE_ENV__` is rendered from the container environment by `src/config/publicConfig.ts`, so one image serves any domain (see `docs/self-hosting/frontend-config.md`). Do not add new `NEXT_PUBLIC_*` variables for runtime settings; an ESLint rule guards direct reads
