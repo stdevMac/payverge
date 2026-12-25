@@ -129,7 +129,10 @@ func TestReservationPromoteWaitlistOntoAChosenTable(t *testing.T) {
 	business := createTestHospitalityBusiness(t, db, "promote-chosen")
 	table := createTestTable(t, db, business.ID, "Main", 4)
 	configureReservationSettings(t, business.ID, nil)
-	at := time.Now().UTC().Add(time.Hour).Truncate(time.Minute)
+	// At noon: a booking late in the evening would run past midnight.
+	noon := time.Now().UTC().Truncate(24 * time.Hour).Add(12 * time.Hour)
+	service.now = func() time.Time { return noon }
+	at := noon.Add(time.Hour)
 	holder := bookForGuest(t, service, business.ID, at)
 	waiting, err := service.CreateReservation(business.ID, CreateReservationInput{
 		CustomerName: "Waiting", CustomerPhone: "5550100301", CustomerEmail: "waiting@example.test",

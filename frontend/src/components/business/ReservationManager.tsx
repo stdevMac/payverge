@@ -1121,6 +1121,13 @@ export default function ReservationManager({
     }
   }, [canLoadReservations, loadPagedReservations, needsPagedReservations]);
 
+  // The booking on screen in the details window, for answers that arrive later.
+  const openReservationId = isViewOpen ? selectedReservation?.id : undefined;
+  const openReservationIdRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    openReservationIdRef.current = openReservationId;
+  }, [openReservationId]);
+
   const refreshReservationState = useCallback(
     async (reservationId?: number) => {
       const loaders: Promise<unknown>[] = [];
@@ -1136,13 +1143,16 @@ export default function ReservationManager({
         loaders.push(loadPagedReservations());
       }
       await Promise.all(loaders);
-      if (reservationId && isViewOpen) {
+      if (reservationId && openReservationIdRef.current === reservationId) {
         try {
           const detailedReservation = await reservationAPI.getReservation(
             businessId,
             reservationId,
           );
-          setSelectedReservation(detailedReservation);
+          // It may have been closed, or another one opened, in the meantime.
+          if (openReservationIdRef.current === reservationId) {
+            setSelectedReservation(detailedReservation);
+          }
         } catch (error) {
           console.error("Failed to refresh selected reservation:", error);
         }
@@ -1150,7 +1160,6 @@ export default function ReservationManager({
     },
     [
       businessId,
-      isViewOpen,
       loadCompleteReservations,
       loadTodayStats,
       loadUpcomingKpiReservations,
@@ -1225,7 +1234,10 @@ export default function ReservationManager({
         event.type === "reservation.new" ||
         event.type === "reservation.updated"
       ) {
-        scheduleReservationRefresh();
+        const openId = openReservationIdRef.current;
+        scheduleReservationRefresh(
+          openId != null && event.data?.id === openId ? openId : undefined,
+        );
       }
     },
     [scheduleReservationRefresh],
@@ -1243,7 +1255,7 @@ export default function ReservationManager({
         clearTimeout(sseTrailingTimerRef.current);
         sseTrailingTimerRef.current = null;
       }
-      scheduleReservationRefresh();
+      scheduleReservationRefresh(openReservationIdRef.current);
     },
   });
 
@@ -3454,6 +3466,7 @@ export default function ReservationManager({
           }}
           t={t}
           getStatusLabel={getStatusLabel}
+          displayStatusFor={displayStatusFor}
           formatDateTime={formatDateTime}
           canEdit={reservationCaps.canEdit}
           canDelete={reservationCaps.canDelete}

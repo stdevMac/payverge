@@ -148,6 +148,7 @@ import DashboardPwaRecorder from "@/components/pwa/DashboardPwaRecorder";
 import { isOwnAction } from "@/lib/ownActions";
 import { showOrderToast } from "@/components/business/operational-alerts/showOrderAlertToast";
 import { orderLocationLabel } from "@/components/business/kitchenTicketIdentity";
+import { upsertReservation } from "./upsertReservation";
 import { orderNotice, readyTables } from "./orderNotice";
 import { useBrowserPrintStation } from "@/components/business/printers/useBrowserPrintStation";
 import { DashboardTabTransition } from "@/components/business/premium";
@@ -1255,7 +1256,7 @@ export default function BusinessDashboardPage({
         case "reservation.new": {
           if (!isValidReservation(data)) return;
           const reservation = data as unknown as Reservation;
-          setUpcomingReservations((prev) => [...prev, reservation]);
+          setUpcomingReservations((prev) => upsertReservation(prev, reservation));
           sseEventListenerRef.current?.(event);
           // Invalidate React Query caches
           queryClient.invalidateQueries({
