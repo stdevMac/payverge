@@ -5318,11 +5318,11 @@
       "totals": "Totales",
       "errors": {
         "periodInvalid": "La fecha de fin debe ser igual o posterior a la de inicio.",
-        "linesRequired": "Agrega al menos una línea con un monto bruto mayor que cero.",
+        "linesRequired": "Agrega al menos una línea con un monto bruto o un bono.",
         "staffRequired": "Selecciona un miembro del personal o ingresa el nombre del contratista en cada línea con pago.",
         "amountInvalid": "Ingresa un monto válido. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
         "periodOverlap": "Ya hay una nómina que cubre parte de estas fechas. Elige otras fechas o abre la nómina existente.",
-        "grossRequired": "Ingresa un monto bruto mayor que cero."
+        "grossRequired": "Ingresa un monto bruto o un bono mayor que cero."
       },
       "keepDraft": "Cerrar y conservar borrador",
       "draftSaved": "La nómina quedó guardada como borrador. Vuelve a marcarla como pagada, o cierra y termina después."

@@ -269,8 +269,8 @@ export default function PayrollRunFormDrawer({
   const isPending = createMutation.isPending || markPaidMutation.isPending;
 
   // Everyone with an amount entered. Untouched roster rows (no gross, "0" bonus
-  // and deduction) are left out; a bonus without gross is not, so validateLines
-  // can ask for the gross instead of the person being dropped from the run.
+  // and deduction) are left out. A bonus alone is pay; for a deduction alone
+  // validateLines asks for an amount instead of dropping the person.
   const eligibleLines = useMemo(
     () =>
       lines.filter((l) =>
@@ -327,7 +327,11 @@ export default function PayrollRunFormDrawer({
       if (line.payee_type === "contractor" && !line.payee_name.trim()) {
         return t("payrollForm.errors.staffRequired");
       }
-      if ((payrollAmount(line.gross, currency) ?? 0) <= 0) {
+      if (
+        (payrollAmount(line.gross, currency) ?? 0) +
+          (payrollAmount(line.bonus, currency) ?? 0) <=
+        0
+      ) {
         const name =
           line.payee_name.trim() ||
           roster.find((s) => s.id === line.staff_id)?.name;
