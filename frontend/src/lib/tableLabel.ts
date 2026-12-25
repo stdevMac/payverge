@@ -91,7 +91,15 @@ export function getBillLocationLabel(
   const name = bill.table?.name || bill.table_name;
   if (name) return guestTableName(labels.table, name);
   if (!bill.table_id) {
-    if (!bill.counter_id) return labels.delivery;
+    if (!bill.counter_id) {
+      // A bill reopened after its place got a new bill has only the old name.
+      const former = bill.counter_name?.trim();
+      if (!former) return labels.delivery;
+      return guestTableName(
+        /^counter\b/i.test(former) ? labels.counter : labels.table,
+        former,
+      );
+    }
     return guestTableName(labels.counter, bill.counter_name ?? "");
   }
   return `${labels.table} ${bill.table_id}`;

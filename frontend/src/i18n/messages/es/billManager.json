@@ -582,6 +582,9 @@
       "billVoidedMerged": "Se unió a otra mesa en la vista en vivo.",
       "billAbandoned": "Cuenta cerrada sin pago",
       "billAbandonedDescription": "La cuenta se cerró sin recibir un pago.",
+      "billReopened": "Cuenta abierta de nuevo",
+      "billReopenedDescription": "Se quitó un pago. La cuenta estaba en {place}, que ya tiene una cuenta nueva.",
+      "billReopenedNoPlace": "Se quitó un pago. El lugar de la cuenta ya tiene una cuenta nueva.",
       "unknown": "Actividad de la cuenta",
       "paymentRecorded": "Pago recibido",
       "paymentRecordedDescription": "{method}: {amount} recibidos."

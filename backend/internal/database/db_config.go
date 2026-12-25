@@ -288,6 +288,7 @@ type ActiveBillSummary struct {
 	Status      BillStatus `json:"status"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
+	SettledAt   *time.Time `json:"-"`
 }
 
 // DefaultActiveBillSummaryLimit bounds the live-bills / dashboard summary surface
@@ -320,7 +321,7 @@ func (db *DB) GetActiveBillSummariesByBusinessIDBounded(businessID uint, limit i
 	// Over-fetch by one so a full page tells us capping happened without a
 	// separate COUNT.
 	err := db.conn.Model(&Bill{}).
-		Select("id", "business_id", "table_id", "counter_id", "bill_number", "total_amount", "paid_amount", "tip_amount", "status", "created_at", "updated_at").
+		Select("id", "business_id", "table_id", "counter_id", "bill_number", "total_amount", "paid_amount", "tip_amount", "status", "created_at", "updated_at", "settled_at").
 		Where("business_id = ? AND status IN ?", businessID, activeBillStatusStrings()).
 		Order("created_at DESC, id DESC").
 		Limit(limit + 1).

@@ -93,6 +93,18 @@ export function moneyHistoryCopy(
         title: t("history.events.billAbandoned"),
         body: t("history.events.billAbandonedDescription"),
       };
+    case "bill.reopened": {
+      const place =
+        typeof details.former_place === "string" ? details.former_place : "";
+      return {
+        title: t("history.events.billReopened"),
+        body: t(
+          place
+            ? "history.events.billReopenedDescription"
+            : "history.events.billReopenedNoPlace",
+        ).replace("{place}", () => place),
+      };
+    }
     default:
       return { title: t("history.events.unknown"), body: reasonText };
   }

@@ -607,6 +607,7 @@ type Bill struct {
 	TableID    uint  `gorm:"index" json:"table_id"`
 	CounterID  *uint `gorm:"index" json:"counter_id"`
 	// CounterName is not stored; LabelBillCounters fills it for staff screens.
+	// On a bill without table and counter it is the place the bill had before.
 	CounterName string `gorm:"-" json:"counter_name,omitempty"`
 	BillNumber  string `gorm:"uniqueIndex;not null" json:"bill_number"`
 	// DisplayNumber is the short number people see. It counts up per venue
@@ -753,6 +754,7 @@ const (
 	BillHistoryEventBillUpdated    = "bill.updated"
 	BillHistoryEventBillClosed     = "bill.closed"
 	BillHistoryEventBillAbandoned  = "bill.abandoned"
+	BillHistoryEventBillReopened   = "bill.reopened"
 	BillHistoryEventItemAdded      = "bill_item.added"
 	BillHistoryEventItemRemoved    = "bill_item.removed"
 	BillHistoryEventItemVoided     = "bill_item.voided"

@@ -301,6 +301,28 @@ describe("operationalAlertCopy — crypto payment review reasons", () => {
     },
   );
 
+  it.each(["en", "es", "es-AR"] as const)(
+    "%s says on which bill to collect after a removed payment opened it again",
+    (locale) => {
+      const { body } = localizeAlert(
+        base({
+          alert_type: "payment_refund_review",
+          metadata: {
+            reason: "undo_bill_reopened",
+            bill_number: "B-7",
+            open_bill_number: "B-9",
+            former_place: "Patio 1",
+          },
+        }),
+        locale,
+      );
+      expect(body.split("#B-7")).toHaveLength(3);
+      expect(body).toContain("#B-9");
+      expect(body).toContain("Patio 1");
+      expect(body).not.toMatch(/closed because|sigue cerrada/i);
+    },
+  );
+
   it("does not ask for a refund the provider already made", () => {
     expect(localizeAlert(review("provider_change_recorded"), "en").body).toContain(
       "do not refund it again",

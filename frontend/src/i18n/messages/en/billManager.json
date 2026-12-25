@@ -582,6 +582,9 @@
       "billVoidedMerged": "Merged into another table in Live View.",
       "billAbandoned": "Bill closed unpaid",
       "billAbandonedDescription": "The bill was closed without a payment.",
+      "billReopened": "Bill opened again",
+      "billReopenedDescription": "A payment was removed. The bill was at {place}, which already has a new bill.",
+      "billReopenedNoPlace": "A payment was removed. The place of the bill already has a new bill.",
       "unknown": "Bill activity",
       "paymentRecorded": "Payment received",
       "paymentRecordedDescription": "{method} {amount} received."

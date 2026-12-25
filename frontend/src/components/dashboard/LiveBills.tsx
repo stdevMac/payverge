@@ -66,7 +66,7 @@ export function liveBillTableLabel(
   if (bill.table_name) return bill.table_name;
   return bill.counter_id
     ? guestTableName(tString("counter"), bill.counter_name ?? "")
-    : tString("delivery");
+    : bill.counter_name || tString("delivery");
 }
 
 export default function LiveBills({

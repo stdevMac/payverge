@@ -2627,6 +2627,18 @@ func getBillListRowsByBusinessIDFilteredPaginated(businessID uint, filters BillL
 			rows[i].CounterName = names[*rows[i].CounterID]
 		}
 	}
+	var reopened []uint
+	for i := range rows {
+		if ReopenedWithoutPlace(rows[i].TableID, rows[i].CounterID, rows[i].SettledAt, rows[i].ClosedAt) {
+			reopened = append(reopened, rows[i].ID)
+		}
+	}
+	places := FormerPlaces(db, reopened)
+	for i := range rows {
+		if place := places[rows[i].ID]; place != "" {
+			rows[i].CounterName = place
+		}
+	}
 	return &PaginatedResult[BillListRow]{Data: rows, Total: total, Page: p.Page, PageSize: p.PageSize, TotalPages: totalPages}, nil
 }
 
@@ -4552,6 +4564,7 @@ func preloadOrderListBillSummary(tx *gorm.DB) *gorm.DB {
 		"created_at",
 		"updated_at",
 		"closed_at",
+		"settled_at",
 		"feedback_email_sent_at",
 	)
 }
@@ -5013,7 +5026,7 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 			}
 			newTotalAmount := NetBillTotalCents(newGrossTotal, bill.LoyaltyDiscountCents) + deliveryCharges
 
-			// Same paid-vs-total rule as settledBillStatusTx: the
+			// Same paid-vs-total rule as settledBillStatus: the
 			// share already collected may now cover the larger total, fall
 			// short of it, or be only rounding dust.
 			approvedBillStatus := BillStatusOpen
@@ -5334,7 +5347,7 @@ func CounterNames(db *gorm.DB, ids []uint) map[uint]string {
 }
 
 // LabelBillCounters puts the counter's name on takeaway bills, so staff can
-// tell two of them apart.
+// tell two of them apart, and the former place on bills reopened without one.
 func LabelBillCounters(db *gorm.DB, bills ...*Bill) {
 	var ids []uint
 	for _, bill := range bills {
@@ -5346,6 +5359,18 @@ func LabelBillCounters(db *gorm.DB, bills ...*Bill) {
 	for _, bill := range bills {
 		if bill.TableID == 0 && bill.CounterID != nil {
 			bill.CounterName = names[*bill.CounterID]
+		}
+	}
+	var reopened []uint
+	for _, bill := range bills {
+		if ReopenedWithoutPlace(bill.TableID, bill.CounterID, bill.SettledAt, bill.ClosedAt) {
+			reopened = append(reopened, bill.ID)
+		}
+	}
+	places := FormerPlaces(db, reopened)
+	for _, bill := range bills {
+		if place := places[bill.ID]; place != "" {
+			bill.CounterName = place
 		}
 	}
 }

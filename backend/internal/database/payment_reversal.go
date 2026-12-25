@@ -28,8 +28,8 @@ func ReversePluginPayment(txHash string) error {
 
 // UndoPluginPayment is ReversePluginPayment for a payment that was recorded a
 // moment ago and should not have counted: the bill it settled takes payments
-// again. When its table or counter already has a new bill, it stays paid and an
-// alert tells staff what is missing.
+// again. When its table or counter already has a new bill, it is opened without
+// a place and an alert tells staff where to collect what is missing.
 func UndoPluginPayment(txHash string) error {
 	return reversePluginPayment(txHash, changePaymentUndone)
 }
