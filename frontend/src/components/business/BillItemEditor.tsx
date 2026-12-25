@@ -38,9 +38,10 @@ import { btnSecondaryNextUI, touchIconBtn } from "../ui/buttonStyles";
 // IMP-14: voids on bill items go through the manager-PIN prompt when the
 // backend gates the call. The hook is a no-op (single attempt) when the
 // caller is an owner or unenrolled staff.
-import { useWithManagerPin } from "./managerPin";
+import { isPinEntryCancelled, useWithManagerPin } from "./managerPin";
 import { useReductionLimit } from "@/hooks/useReductionLimit";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
+import { getApiErrorCode } from "@/utils/apiError";
 import { managerRequiredOr } from "@/utils/localizedError";
 import { forgetOwnAction, noteOwnAction } from "@/lib/ownActions";
 
@@ -206,14 +207,17 @@ export const BillItemEditor = React.memo(function BillItemEditor({
     const itemKey = item.id || item.name;
     setActionLoading(`add-${itemKey}`);
     try {
-      await addBillItem(billId, {
+      const added = {
         menu_item_id: item.id || item.name,
         name: item.name,
         // The dish alone: the backend adds each option's price_change.
         price: asDollars(item.price),
         quantity,
         options: selectedOptions,
-      });
+      };
+      // A price below today's menu, as on a page opened before a price went
+      // up, needs the PIN of somebody who may give discounts.
+      await withManagerPin((pin) => addBillItem(billId, added, { pin }));
 
       toast.success(
         quantity > 1
@@ -224,8 +228,16 @@ export const BillItemEditor = React.memo(function BillItemEditor({
       );
       onItemsChanged();
     } catch (error) {
+      if (isPinEntryCancelled(error)) return;
       console.error("Error adding item:", error);
-      toast.error(tString("editItems.itemAddFailed"));
+      toast.error(
+        getApiErrorCode(error) === "manager_required"
+          ? tString("editItems.itemAddNeedsManager").replace(
+              "{item}",
+              item.name,
+            )
+          : tString("editItems.itemAddFailed"),
+      );
     } finally {
       setActionLoading(null);
       setItemToCustomize(null);

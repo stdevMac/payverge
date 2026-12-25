@@ -14,6 +14,8 @@ jest.mock("../../api/business", () => ({
 }));
 let mockWithPin = (run: (pin?: string) => unknown): unknown => run();
 jest.mock("./managerPin", () => ({
+  isPinEntryCancelled: (error: Error) =>
+    error.message === "PIN entry cancelled",
   useWithManagerPin: () => ({
     withManagerPin: (run: (pin?: string) => unknown) => mockWithPin(run),
   }),
@@ -193,7 +195,24 @@ describe("BillItemEditor menu", () => {
             { id: "cheese", name: "Cheese", price_change: 2, is_required: false },
           ],
         }),
+        { pin: undefined },
       ),
+    );
+  });
+
+  it("says what to do when the menu price went up in the meantime", async () => {
+    (getMenu as jest.Mock).mockResolvedValueOnce({ categories: menuWithOptions });
+    (addBillItem as jest.Mock).mockRejectedValueOnce(
+      Object.assign(new Error("403"), {
+        response: { status: 403, data: { code: "manager_required" } },
+      }),
+    );
+    await renderEditor(line({}));
+    await screen.findByText("Burger");
+    fireEvent.click(screen.getByText("editItems.customizeItem"));
+    fireEvent.click(await screen.findByText("customize now"));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("editItems.itemAddNeedsManager"),
     );
   });
 

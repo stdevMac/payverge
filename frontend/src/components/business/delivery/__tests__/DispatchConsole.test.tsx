@@ -589,7 +589,8 @@ describe("DispatchConsole", () => {
     expect(mockDeliveryApi.cancelDeliveryOrder).toHaveBeenCalledWith(
       1,
       1,
-      "Customer not available"
+      "Customer not available",
+      undefined,
     );
   });
 });

@@ -504,14 +504,16 @@ export const deliveryApi = {
   updateDeliveryOrderStatus: async (
     businessId: number,
     deliveryId: number,
-    status: DeliveryStatus
+    status: DeliveryStatus,
+    pin?: string
   ): Promise<{ refund_due?: Dollars }> => {
     if (!isDeliveryStatus(status)) {
       throw new Error(`Invalid delivery status: ${status}`);
     }
     const response = await axiosInstance.put(
       `/inside/businesses/${businessId}/deliveries/${deliveryId}/status`,
-      { status }
+      { status },
+      pin ? { headers: { "X-Manager-Pin": pin } } : undefined
     );
     return response?.data ?? {};
   },
@@ -647,11 +649,13 @@ export const deliveryApi = {
   cancelDeliveryOrder: async (
     businessId: number,
     deliveryId: number,
-    reason: string
+    reason: string,
+    pin?: string
   ): Promise<{ refund_due?: Dollars }> => {
     const response = await axiosInstance.post(
       `/inside/businesses/${businessId}/deliveries/${deliveryId}/cancel`,
-      { reason }
+      { reason },
+      pin ? { headers: { "X-Manager-Pin": pin } } : undefined
     );
     return response?.data ?? {};
   },

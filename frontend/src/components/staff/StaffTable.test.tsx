@@ -165,3 +165,18 @@ describe("StaffTable sign-in link", () => {
     expect(screen.queryByRole("button", { name: /signInLinkNamed/ })).toBeNull();
   });
 });
+
+it("marks somebody who may refund but has no PIN", () => {
+  render(
+    <StaffTable
+      staff={[{ ...staff[0], pin_missing: true }, staff[1]]}
+      getRoleLabel={(r) => r}
+      getRoleDescription={(r) => r}
+      tString={(k) => k}
+      formatDate={(d) => d}
+      handleUpdateRole={jest.fn()}
+      handleRemoveStaff={jest.fn()}
+    />,
+  );
+  expect(screen.getAllByText("table.noPin")).toHaveLength(1);
+});

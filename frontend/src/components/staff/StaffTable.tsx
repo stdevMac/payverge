@@ -164,6 +164,11 @@ export default function StaffTable({
             label={tString("table.inactive")}
           />
         )}
+        {member.pin_missing ? (
+          <span title={tString("table.noPinHint")}>
+            <StatusChip tone="warn" label={tString("table.noPin")} />
+          </span>
+        ) : null}
       </div>
       {member.email ? (
         <p

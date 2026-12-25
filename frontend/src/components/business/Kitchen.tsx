@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
+import { isPinEntryCancelled, useWithManagerPin } from "./managerPin";
 import {
   Button,
   Modal,
@@ -181,6 +182,7 @@ const Kitchen: React.FC<KitchenProps> = ({
 }) => {
   // Translation setup
   const { locale } = useSimpleLocale();
+  const { withManagerPin } = useWithManagerPin();
   const [currentLocale, setCurrentLocale] = useState(locale);
   const operationalAlerts = useOptionalOperationalAlerts();
   const router = useRouter();
@@ -803,10 +805,8 @@ const Kitchen: React.FC<KitchenProps> = ({
     setCancelLoading(true);
     noteOwnAction("cancel", cancelModalOrder.id);
     try {
-      const { refund_due } = await cancelOrder(
-        businessId,
-        cancelModalOrder.id,
-        cancelReason,
+      const { refund_due } = await withManagerPin((pin) =>
+        cancelOrder(businessId, cancelModalOrder.id, cancelReason, pin),
       );
       showRefundDue(
         refund_due,
@@ -836,6 +836,7 @@ const Kitchen: React.FC<KitchenProps> = ({
       });
     } catch (error) {
       forgetOwnAction("cancel", cancelModalOrder.id);
+      if (isPinEntryCancelled(error)) return;
       toast.error(
         managerRequiredOr(
           error,

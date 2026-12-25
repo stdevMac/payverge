@@ -505,10 +505,12 @@ export const getBill = async (
 export const addBillItem = async (
   billId: number,
   data: AddBillItemRequest,
+  options: AdjustBillItemOptions = {},
 ): Promise<BillResponse> => {
   const response = await axiosInstance.post(
     `/inside/bills/${billId}/items`,
     data,
+    options.pin ? { headers: { "X-Manager-Pin": options.pin } } : undefined,
   );
   return response.data;
 };
@@ -516,9 +518,8 @@ export const addBillItem = async (
 export interface AdjustBillItemOptions {
   /**
    * IMP-14: manager PIN to attach to the request as `X-Manager-Pin`. When
-   * present, the backend's RequireManagerPIN middleware will verify it
-   * against the calling staff's bcrypt hash. Owners and staff who haven't
-   * enrolled a PIN can omit this safely.
+   * present, the backend verifies it against the calling staff's bcrypt
+   * hash. Owners need none; staff who may refund must have one.
    */
   pin?: string;
 }

@@ -554,6 +554,7 @@ export default function StaffDashboardShell() {
                 <StaffPinSection
                   businessId={String(staffData.business_id)}
                   staffId={staffData.id}
+                  email={staffData.email}
                 />
               </div>
             )}

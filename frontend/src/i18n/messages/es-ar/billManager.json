@@ -25,6 +25,7 @@
     "itemsSubtitle": "Revisá la cuenta en vivo y editala solo cuando haga falta."
   },
   "editItems": {
+    "itemAddNeedsManager": "{item} ahora cuesta más en el menú. Recargá la página o pedile a un gerente que lo agregue.",
     "currentItemsSubtitle": "Revisá la cuenta en vivo antes de hacer cambios manuales.",
     "increaseQuantityOrderedAria": "Agregá más con un pedido nuevo",
     "removalWarning": "Quitar un artículo acá actualiza la cuenta de inmediato y lo saca de su pedido, salvo que ya se haya servido. Los pedidos de delivery se gestionan en Delivery.",

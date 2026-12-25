@@ -1293,6 +1293,7 @@ export default function BusinessDashboardPage({
       newStatus: string,
       approvedBy = "staff",
       reason = "",
+      pin?: string,
     ) => {
       const nowIso = new Date().toISOString();
       const previous = Object.values(globalOrdersRef.current)
@@ -1325,11 +1326,16 @@ export default function BusinessDashboardPage({
 
       // 2. Fire the API call (SSE order.updated will confirm/correct)
       try {
-        return await updateOrderStatus(numericBusinessId, orderId, {
-          status: newStatus as Order["status"],
-          approved_by: approvedBy,
-          reason: reason.trim() || undefined,
-        });
+        return await updateOrderStatus(
+          numericBusinessId,
+          orderId,
+          {
+            status: newStatus as Order["status"],
+            approved_by: approvedBy,
+            reason: reason.trim() || undefined,
+          },
+          pin,
+        );
       } catch (error) {
         console.error("Error updating order status:", error);
         // The refresh below fails too while the device is offline.
@@ -2166,7 +2172,18 @@ export default function BusinessDashboardPage({
   return (
     <ToastProvider>
       <MoneyMomentsProvider currency={billingCurrency(finalBusiness) ?? "USD"}>
-        <ManagerPinProvider signedInAs={staffData?.name || undefined}>
+        <ManagerPinProvider
+          signedInAs={staffData?.name || undefined}
+          pinOwner={
+            isStaffUser && staffData?.id
+              ? {
+                  staffId: staffData.id,
+                  businessId: String(staffData.business_id),
+                  email: staffData.email,
+                }
+              : undefined
+          }
+        >
           <SSEToastBridge listenerRef={sseEventListenerRef} />
           <StaffPermissionsProvider
             businessId={staffPermsBusinessId || String(numericBusinessId || "")}
