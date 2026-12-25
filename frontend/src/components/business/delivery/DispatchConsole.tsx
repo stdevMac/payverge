@@ -277,6 +277,10 @@ function DispatchEmptyPanel({
   );
 }
 
+/** The order was delivered, cancelled or marked as failed in the meantime. */
+const isDeliveryClosed = (err: unknown): boolean =>
+  getApiErrorCode(err) === "delivery_closed";
+
 export default function DispatchConsole({
   businessId,
   canEdit = true,
@@ -642,7 +646,9 @@ export default function DispatchConsole({
         tString(
           getApiErrorCode(err) === "manager_required"
             ? "dispatch.toasts.managerNeeded"
-            : fallbackKey,
+            : isDeliveryClosed(err)
+              ? "dispatch.toasts.alreadyClosed"
+              : fallbackKey,
         ),
       );
       return false;
@@ -725,6 +731,7 @@ export default function DispatchConsole({
         await load(true);
       } catch (err) {
         toastClaimConflict(err, "dispatch.toasts.driverError");
+        if (isDeliveryClosed(err)) void load(true);
         // Rethrow (mirroring handleCancel) so the inline assign panel stays
         // open and DriverAssignment keeps its selection instead of closing as
         // if the assignment succeeded (DEL-OP-4).
@@ -756,6 +763,14 @@ export default function DispatchConsole({
         await load(true);
       } catch (err) {
         toastClaimConflict(err, "dispatch.toasts.cancelError");
+        if (isDeliveryClosed(err)) {
+          // Nothing is left to cancel: show what became of the order instead.
+          autoClaimedRef.current = null;
+          setCancelTarget(null);
+          setDetailOrderId(null);
+          await load(true);
+          return;
+        }
         // Rethrow so the modal keeps itself open with the typed reason intact
         // instead of clearing on a failed cancel and showing a false success.
         throw err;
@@ -828,6 +843,7 @@ export default function DispatchConsole({
       await load(true);
     } catch (err) {
       toastClaimConflict(err, "dispatch.toasts.statusError");
+      if (isDeliveryClosed(err)) void load(true);
     }
   };
 

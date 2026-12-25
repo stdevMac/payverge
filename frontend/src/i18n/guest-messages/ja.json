@@ -467,6 +467,7 @@
       "startingTimeLabel": "目安の配達時間",
       "startingTimeHelp": "一般的な目安時間です。ご住所で所要時間を確定します。",
       "startingFeeLabel": "{amount}からの配達料金",
+      "freeInSomeAreas": "一部エリアは配達無料、その他のエリアは {amount} から",
       "startingFeeHelp": "一般的な目安料金です。ご住所で料金を確定します。",
       "areaUnconfirmed": "住所を入力すると配達エリアを確認します。",
       "addressQuote": "ご住所の見積もり",

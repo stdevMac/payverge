@@ -467,6 +467,7 @@
       "startingTimeLabel": "Vorläufige Lieferzeit",
       "startingTimeHelp": "Typische Startzeit. Wir bestätigen die Zeit für Ihre Adresse.",
       "startingFeeLabel": "Ab {amount} Liefergebühr",
+      "freeInSomeAreas": "In manchen Gebieten kostenlose Lieferung, in anderen ab {amount}",
       "startingFeeHelp": "Typische Startgebühr. Wir bestätigen die Gebühr für Ihre Adresse.",
       "areaUnconfirmed": "Wir bestätigen Ihr Gebiet, nachdem Sie eine Adresse eingegeben haben.",
       "addressQuote": "Angebot für Ihre Adresse",

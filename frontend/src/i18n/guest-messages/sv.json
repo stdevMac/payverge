@@ -467,6 +467,7 @@
       "startingTimeLabel": "Preliminär leveranstid",
       "startingTimeHelp": "Typisk starttid. Vi bekräftar tiden för din adress.",
       "startingFeeLabel": "Från {amount} i leveransavgift",
+      "freeInSomeAreas": "Gratis leverans i vissa områden, från {amount} i andra",
       "startingFeeHelp": "Typisk startavgift. Vi bekräftar avgiften för din adress.",
       "areaUnconfirmed": "Vi bekräftar ditt område efter att du angett en adress.",
       "addressQuote": "Offert för din adress",

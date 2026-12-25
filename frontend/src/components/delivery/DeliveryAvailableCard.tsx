@@ -225,6 +225,11 @@ export default function DeliveryAvailableCard({
   const isFreeDelivery = liveQuote
     ? deliveryFee === 0
     : deliveryFee === 0 && zoneFees.every((fee) => fee === 0);
+  // Free here and paid there: name the lowest fee that is charged, not zero.
+  const lowestPaidZoneFee =
+    !liveQuote && deliveryFee === 0 && !isFreeDelivery
+      ? Math.min(...zoneFees.filter((fee) => fee > 0))
+      : null;
   const minTravelMinutes = liveQuote
     ? liveQuote.estimated_total_minutes
     : deliverySettings.estimated_delivery_minutes ||
@@ -361,6 +366,11 @@ export default function DeliveryAvailableCard({
                 <p className="text-sm font-medium">
                   {isFreeDelivery
                     ? t("businessPage.delivery.freeDelivery") || "Free delivery"
+                    : lowestPaidZoneFee !== null
+                      ? t("businessPage.delivery.freeInSomeAreas", {
+                          amount: fmtCurrency(lowestPaidZoneFee, currency),
+                        }) ||
+                        `Free delivery in some areas, from ${fmtCurrency(lowestPaidZoneFee, currency)} in others`
                     : hasLiveQuote
                       ? t("businessPage.delivery.feeWithAmount", {
                           amount: fmtCurrency(deliveryFee, currency),

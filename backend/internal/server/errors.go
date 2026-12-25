@@ -80,6 +80,9 @@ const (
 	ErrCodeDeliveryZoneEstimatedTimeInvalid = "delivery_zone_estimated_time_invalid"
 	ErrCodeDeliveryHoursInvalid             = "delivery_hours_invalid"
 	ErrCodeDeliveryTipNegative              = "delivery_tip_negative"
+	// ErrCodeDeliveryClosed: the delivery was delivered, cancelled or failed in
+	// the meantime. The dispatch screen reloads on it (deliverySettings.json).
+	ErrCodeDeliveryClosed = "delivery_closed"
 
 	// Operator bill-lifecycle code. Localized operator-tier under
 	// messages/*/billManager.json (voidRefund.errors.kitchenTicketsLive),

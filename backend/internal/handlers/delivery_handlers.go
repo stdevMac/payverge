@@ -544,7 +544,7 @@ func (h *DeliveryHandler) UpdateDeliveryStatus(c *gin.Context) {
 		case errors.Is(err, services.ErrDeliveryStatusTerminal):
 			// The delivery is delivered/cancelled/failed — a final state that can't
 			// change. 409 Conflict distinguishes "already done" from a bad request.
-			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeConflict, "Delivery is already in a final state and cannot change")
+			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeDeliveryClosed, "Delivery is already in a final state and cannot change")
 		case errors.Is(err, services.ErrInvalidDeliveryTransition):
 			// The requested edge is not allowed by the delivery state machine
 			// (backward move, or an advance that would bypass payment). 400 with a
@@ -606,7 +606,7 @@ func (h *DeliveryHandler) AssignDriver(c *gin.Context) {
 		case errors.Is(err, services.ErrDriverNotAvailable):
 			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeConflict, "Driver is not available")
 		case errors.Is(err, services.ErrDeliveryStatusTerminal):
-			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeConflict, "Delivery is already in a final state and cannot change")
+			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeDeliveryClosed, "Delivery is already in a final state and cannot change")
 		case errors.Is(err, services.ErrInvalidDeliveryTransition):
 			// Same state-machine rejections as UpdateDeliveryStatus (confirmed
 			// unpaid prepay, pending+online skip-Accept, backward edges).
@@ -655,7 +655,7 @@ func (h *DeliveryHandler) CancelDeliveryOrder(c *gin.Context) {
 			// Cancelling an already-terminal delivery is a conflict, not a server
 			// error. (The lifecycle path is idempotent for already-cancelled, but a
 			// delivered/failed order surfaces this sentinel.)
-			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeConflict, "Delivery is already in a final state and cannot be cancelled")
+			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeDeliveryClosed, "Delivery is already in a final state and cannot be cancelled")
 		case errors.Is(err, services.ErrInvalidDeliveryTransition):
 			serverhelpers.RespondWithError(c, http.StatusBadRequest, serverhelpers.ErrCodeInvalidInput, "This delivery cannot be cancelled")
 		default:
@@ -1453,7 +1453,7 @@ func (h *DeliveryHandler) TrackDelivery(c *gin.Context) {
 	// capability for the whole life of the order.
 	var bill database.Bill
 	billLoaded := false
-	if err := database.GetDB().Select("id", "bill_number", "public_token", "status", "total_amount", "paid_amount", "settlement_addr", "tipping_addr", "table_id", "counter_id").
+	if err := database.GetDB().Select("id", "bill_number", "display_number", "public_token", "status", "total_amount", "paid_amount", "settlement_addr", "tipping_addr", "table_id", "counter_id").
 		First(&bill, deliveryOrder.BillID).Error; err == nil {
 		billLoaded = true
 	}
@@ -1505,6 +1505,7 @@ func (h *DeliveryHandler) TrackDelivery(c *gin.Context) {
 		billSummary = gin.H{
 			"id":                 bill.ID,
 			"bill_number":        bill.BillNumber,
+			"display_number":     bill.DisplayNumber,
 			"status":             bill.Status,
 			"total_amount":       float64(bill.TotalAmount) / 100.0,
 			"paid_amount":        float64(bill.PaidAmount) / 100.0,
@@ -1532,7 +1533,7 @@ func (h *DeliveryHandler) TrackDelivery(c *gin.Context) {
 		"payment_mode":        paymentMode,
 		"awaiting_payment":    awaitingPayment,
 		"payment_expires_at":  deliveryOrder.PaymentExpiresAt,
-		"cancellation_reason": deliveryOrder.CancellationReason,
+		"cancellation_reason": services.GuestCancellationReason(deliveryOrder.CancellationReason),
 		"held_amount":         heldAmount,
 		"bill":                billSummary,
 		// Currency fields consumed by PaymentSection on the guest pay page.

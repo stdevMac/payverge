@@ -308,6 +308,7 @@
       "driverError": "Error al asignar repartidor",
       "cancelled": "Entrega cancelada",
       "cancelError": "Error al cancelar la entrega",
+      "alreadyClosed": "Esta entrega ya se completó o se cerró.",
       "managerNeeded": "Pide a un gerente que cancele esta entrega o la marque como fallida.",
       "failed": "Entrega marcada como fallida"
     },

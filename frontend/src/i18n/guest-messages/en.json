@@ -467,6 +467,7 @@
       "startingTimeLabel": "Starting estimated time",
       "startingTimeHelp": "Typical starting time. We'll confirm timing for your address.",
       "startingFeeLabel": "Starting at {amount} delivery fee",
+      "freeInSomeAreas": "Free delivery in some areas, from {amount} in others",
       "startingFeeHelp": "Typical starting fee. We'll confirm the fee for your address.",
       "areaUnconfirmed": "We'll confirm your area after you enter an address.",
       "addressQuote": "Quote for your address",

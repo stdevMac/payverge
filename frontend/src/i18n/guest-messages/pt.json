@@ -467,6 +467,7 @@
       "startingTimeLabel": "Tempo estimado inicial",
       "startingTimeHelp": "Tempo inicial típico. Confirmaremos o prazo para o seu endereço.",
       "startingFeeLabel": "A partir de {amount} de entrega",
+      "freeInSomeAreas": "Entrega grátis em algumas zonas e a partir de {amount} em outras",
       "startingFeeHelp": "Taxa inicial típica. Confirmaremos a taxa para o seu endereço.",
       "areaUnconfirmed": "Confirmaremos sua área depois que você informar um endereço.",
       "addressQuote": "Cotação para o seu endereço",

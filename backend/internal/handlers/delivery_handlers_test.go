@@ -707,6 +707,9 @@ func TestCancelDeliveryOrder_DeliveredOrderAnswers409(t *testing.T) {
 		c.Set("staff_role", "server")
 		tc.call(c)
 		require.Equal(t, tc.want, w.Code, "%s %s: %s", tc.stored, tc.body, w.Body.String())
+		if tc.want == http.StatusConflict {
+			assert.Contains(t, w.Body.String(), `"code":"delivery_closed"`)
+		}
 		var row database.DeliveryOrder
 		require.NoError(t, db.First(&row, delivery.ID).Error)
 		assert.Equal(t, tc.stored, row.Status)

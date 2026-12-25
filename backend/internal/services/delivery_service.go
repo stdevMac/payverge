@@ -364,16 +364,17 @@ func (s *DeliveryService) GetBusinessDeliveries(businessID uint, params Delivery
 }
 
 type deliveryMoneyGeoRow struct {
-	ID              uint       `gorm:"column:id"`
-	BillTotalCents  *int64     `gorm:"column:bill_total_cents"`
-	BillPaidCents   *int64     `gorm:"column:bill_paid_cents"`
-	BillStatus      *string    `gorm:"column:bill_status"`
-	BillSettledAt   *time.Time `gorm:"column:bill_settled_at"`
-	KitchenStatus   *string    `gorm:"column:kitchen_status"`
-	DisplayCurrency string     `gorm:"column:list_display_currency"`
-	DefaultCurrency string     `gorm:"column:list_default_currency"`
-	BizLatitude     *float64   `gorm:"column:biz_latitude"`
-	BizLongitude    *float64   `gorm:"column:biz_longitude"`
+	ID                uint       `gorm:"column:id"`
+	BillTotalCents    *int64     `gorm:"column:bill_total_cents"`
+	BillPaidCents     *int64     `gorm:"column:bill_paid_cents"`
+	BillStatus        *string    `gorm:"column:bill_status"`
+	BillSettledAt     *time.Time `gorm:"column:bill_settled_at"`
+	KitchenStatus     *string    `gorm:"column:kitchen_status"`
+	BillDisplayNumber *int64     `gorm:"column:bill_display_number"`
+	DisplayCurrency   string     `gorm:"column:list_display_currency"`
+	DefaultCurrency   string     `gorm:"column:list_default_currency"`
+	BizLatitude       *float64   `gorm:"column:biz_latitude"`
+	BizLongitude      *float64   `gorm:"column:biz_longitude"`
 }
 
 // hydrateDeliveryMoneyAndGeo attaches the bill total (in CENTS — DeliveryOrder.
@@ -415,6 +416,7 @@ func (s *DeliveryService) hydrateDeliveryMoneyAndGeo(orders []*database.Delivery
 			"bills.paid_amount as bill_paid_cents",
 			"bills.status as bill_status",
 			"bills.settled_at as bill_settled_at",
+			"bills.display_number as bill_display_number",
 			"orders.status as kitchen_status",
 			"businesses.display_currency as list_display_currency",
 			"businesses.default_currency as list_default_currency",
@@ -455,6 +457,7 @@ func (s *DeliveryService) hydrateDeliveryMoneyAndGeo(orders []*database.Delivery
 			order.DispatchDueCents = &due
 			order.DispatchPaidCents = &paid
 		}
+		order.BillDisplayNumber = row.BillDisplayNumber
 		if row.KitchenStatus != nil {
 			order.KitchenStatus = database.OrderStatus(*row.KitchenStatus)
 		}
@@ -548,9 +551,9 @@ func (s *DeliveryService) UpdateDeliveryStatus(id uint, status database.Delivery
 	// NOTE: location is intentionally not forwarded; cancelDeliveryLinked records no location on the terminal history entry.
 	switch status {
 	case database.DeliveryStatusCancelled:
-		return s.cancelDeliveryLinked(id, "cancelled via status update", changedBy, "cancelled", database.DeliveryStatusCancelled, limits...)
+		return s.cancelDeliveryLinked(id, deliveryReasonStatusUpdate, changedBy, "cancelled", database.DeliveryStatusCancelled, limits...)
 	case database.DeliveryStatusFailed:
-		return s.cancelDeliveryLinked(id, "delivery failed", changedBy, "failed", database.DeliveryStatusFailed, limits...)
+		return s.cancelDeliveryLinked(id, deliveryReasonFailed, changedBy, "failed", database.DeliveryStatusFailed, limits...)
 	}
 
 	// Read, guard, and write all happen under a FOR UPDATE row lock inside the
@@ -653,11 +656,13 @@ func (s *DeliveryService) AssignDriver(deliveryID, driverID uint) error {
 // assignDriver gives the order to a driver. An order that has one already only
 // changes hands when replaceDriverID names that driver, so two dispatchers
 // cannot overwrite each other. The order then keeps its status, and its times
-// once the food was picked up.
+// once the food was picked up. So does an order that was picked up before
+// anybody entered its driver.
 func (s *DeliveryService) assignDriver(deliveryID, driverID uint, replaceDriverID *uint, changedBy string) error {
 	var deliveryOrder database.DeliveryOrder
 	var driver database.DeliveryDriver
 	replacing, previousName := false, ""
+	keepStatus := false // the order goes on as it is, under this driver
 
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&deliveryOrder, deliveryID).Error; err != nil {
@@ -704,7 +709,13 @@ func (s *DeliveryService) assignDriver(deliveryID, driverID uint, replaceDriverI
 		// (→ assigned) and must pass the same operator fulfillment machine as
 		// UpdateDeliveryStatus. Blocks confirmed (unpaid prepay) and pending +
 		// payment_mode_stored=online (skip-Accept free fulfillment).
-		if !replacing {
+		switch deliveryOrder.Status {
+		case database.DeliveryStatusPickedUp, database.DeliveryStatusInTransit, database.DeliveryStatusNearby:
+			keepStatus = true // on its way already, only nobody said with whom
+		default:
+			keepStatus = replacing
+		}
+		if !keepStatus {
 			if err := validateOperatorFulfillmentTransition(&deliveryOrder, database.DeliveryStatusAssigned); err != nil {
 				return err
 			}
@@ -735,7 +746,7 @@ func (s *DeliveryService) assignDriver(deliveryID, driverID uint, replaceDriverI
 		if deliveryOrder.ActualPickupTime == nil {
 			deliveryOrder.AssignedAt = &now
 		}
-		if !replacing {
+		if !keepStatus {
 			deliveryOrder.Status = database.DeliveryStatusAssigned
 		}
 		if err := tx.Omit(clause.Associations).Save(&deliveryOrder).Error; err != nil {
@@ -773,9 +784,10 @@ func (s *DeliveryService) assignDriver(deliveryID, driverID uint, replaceDriverI
 	}
 
 	// Notify driver (operational) and customer (lifecycle) only after commit.
-	// For the guest nothing changes when another driver takes over.
+	// For the guest nothing changes when another driver takes over, or when the
+	// order was on its way before the driver was entered.
 	s.notifyDriverAssignment(&deliveryOrder, &driver)
-	if !replacing {
+	if !keepStatus {
 		s.notifyStatusChange(&deliveryOrder, database.DeliveryStatusAssigned)
 	}
 
@@ -1055,7 +1067,7 @@ func (s *DeliveryService) notifyCancellation(delivery *database.DeliveryOrder) {
 	if delivery.CustomerEmail != "" {
 		locale := guestNotificationLocale(delivery, business)
 		title, body, _ := localizedGuestMessage(
-			database.DeliveryStatusCancelled,
+			delivery.Status,
 			delivery.CancellationReason,
 			locale,
 		)
@@ -1077,6 +1089,7 @@ func (s *DeliveryService) notifyCancellation(delivery *database.DeliveryOrder) {
 	// free-form contact field and is never a venue-notice recipient.
 	if business != nil {
 		title, body := localizedOpsCancellationMessage(
+			delivery.Status,
 			delivery.DeliveryNumber,
 			delivery.CustomerName,
 			businessNotificationLocale(business),

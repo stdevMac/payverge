@@ -467,6 +467,7 @@
       "startingTimeLabel": "起步预计时间",
       "startingTimeHelp": "典型起步时间。我们会按您的地址确认时效。",
       "startingFeeLabel": "配送费起步 {amount}",
+      "freeInSomeAreas": "部分区域免运费，其他区域 {amount} 起",
       "startingFeeHelp": "典型起步费用。我们会按您的地址确认费用。",
       "areaUnconfirmed": "输入地址后，我们会确认您的配送范围。",
       "addressQuote": "您地址的报价",

@@ -1,6 +1,12 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import DispatchConsole from "../DispatchConsole";
 import * as deliveryApiModule from "@/api/delivery";
 import type { DeliveryOrder } from "@/api/delivery";
@@ -288,6 +294,31 @@ describe("cancelling a delivery", () => {
     await waitFor(() =>
       expect(api.releaseDeliveryOrder).toHaveBeenCalledWith(1, 11),
     );
+  });
+
+  it("shows that the food arrived in the meantime instead of a general error", async () => {
+    api.cancelDeliveryOrder.mockRejectedValue({
+      response: { status: 409, data: { code: "delivery_closed", error: "x" } },
+    });
+    show();
+    await press("actions.cancel");
+    await screen.findByText(T + "cancel.title");
+    fireEvent.change(
+      within(screen.getByTestId("modal")).getByRole("textbox"),
+      { target: { value: "guest called" } },
+    );
+    const loads = api.getBusinessDeliveries.mock.calls.length;
+    await press("cancel.confirm");
+    const { __toastFns } = jest.requireMock("@/contexts/ToastContext");
+    await waitFor(() =>
+      expect(__toastFns.showError).toHaveBeenCalledWith(
+        T + "toasts.alreadyClosed",
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(T + "cancel.title")).toBeNull(),
+    );
+    expect(api.getBusinessDeliveries.mock.calls.length).toBeGreaterThan(loads);
   });
 
   it("keeps an own claim when the window is left", async () => {

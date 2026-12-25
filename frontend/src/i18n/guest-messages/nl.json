@@ -467,6 +467,7 @@
       "startingTimeLabel": "Voorlopige levertijd",
       "startingTimeHelp": "Typische starttijd. We bevestigen de tijd voor uw adres.",
       "startingFeeLabel": "Vanaf {amount} bezorgkosten",
+      "freeInSomeAreas": "In sommige gebieden gratis bezorging, in andere vanaf {amount}",
       "startingFeeHelp": "Typische startkosten. We bevestigen de kosten voor uw adres.",
       "areaUnconfirmed": "We bevestigen uw gebied nadat u een adres invoert.",
       "addressQuote": "Offerte voor uw adres",

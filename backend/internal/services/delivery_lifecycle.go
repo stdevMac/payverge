@@ -288,7 +288,7 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 		}
 		if pre.BillID != 0 {
 			err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-				Select("id", "bill_number", "business_id", "table_id", "counter_id", "status", "paid_amount", "total_amount",
+				Select("id", "bill_number", "display_number", "business_id", "table_id", "counter_id", "status", "paid_amount", "total_amount",
 					"subtotal", "tax_amount", "service_fee_amount", "loyalty_discount_cents").
 				First(&bill, pre.BillID).Error
 			if err == nil {
@@ -477,13 +477,14 @@ func (s *DeliveryService) raiseDeliveryRefundReviewAlert(delivery *database.Deli
 		Title:        "Paid delivery cancelled — refund review needed",
 		Body: fmt.Sprintf(
 			"Delivery #%s is %s but the guest has paid on bill #%s. Review and refund manually — automatic refunds are never issued.",
-			delivery.DeliveryNumber, kind, bill.BillNumber,
+			delivery.DeliveryNumber, kind, bill.Label(),
 		),
 		Metadata: map[string]any{
 			"delivery_id":     delivery.ID,
 			"delivery_number": delivery.DeliveryNumber,
 			"bill_id":         bill.ID,
 			"bill_number":     bill.BillNumber,
+			"display_number":  bill.DisplayNumber,
 			"reason":          kind,
 		},
 	}); err != nil {
