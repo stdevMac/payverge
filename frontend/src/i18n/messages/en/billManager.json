@@ -572,6 +572,10 @@
       "billVoidedMerged": "Merged into another table in Live View.",
       "billAbandoned": "Bill closed unpaid",
       "billAbandonedDescription": "The bill was closed without a payment.",
+      "pointsReturned": "Loyalty points returned",
+      "pointsReturnedDescription": "Full refund: {points} points went back to the guest.",
+      "pointsRetaken": "Loyalty points used again",
+      "pointsRetakenDescription": "The payment came back, so {points} points were taken from the guest again.",
       "unknown": "Bill activity",
       "paymentRecorded": "Payment received",
       "paymentRecordedDescription": "{method} {amount} received."

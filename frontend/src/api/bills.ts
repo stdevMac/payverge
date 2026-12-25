@@ -220,6 +220,8 @@ export interface BillHistoryEvent {
     | "bill.abandoned"
     | "payment.recorded"
     | "payment.refunded"
+    | "loyalty.points_returned"
+    | "loyalty.points_retaken"
     | "bill_item.added"
     | "bill_item.removed"
     | "bill_item.voided"

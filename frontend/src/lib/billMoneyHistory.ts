@@ -93,6 +93,22 @@ export function moneyHistoryCopy(
         title: t("history.events.billAbandoned"),
         body: t("history.events.billAbandonedDescription"),
       };
+    case "loyalty.points_returned":
+      return {
+        title: t("history.events.pointsReturned"),
+        body: t("history.events.pointsReturnedDescription").replace(
+          "{points}",
+          () => String(details.points ?? 0),
+        ),
+      };
+    case "loyalty.points_retaken":
+      return {
+        title: t("history.events.pointsRetaken"),
+        body: t("history.events.pointsRetakenDescription").replace(
+          "{points}",
+          () => String(details.points ?? 0),
+        ),
+      };
     default:
       return { title: t("history.events.unknown"), body: reasonText };
   }

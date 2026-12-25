@@ -286,7 +286,7 @@ func GetLoyaltyPointsEarned(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"points_earned": visit.PointsEarned,
+		"points_earned": max(int64(visit.PointsEarned)-visit.ReversedPoints, 0),
 		"total_points":  connection.LoyaltyPoints,
 	})
 }

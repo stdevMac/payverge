@@ -61,6 +61,19 @@ describe("moneyHistoryCopy", () => {
     ).toBe("The table was cleared in Live View.");
   });
 
+  it("says how many loyalty points moved", () => {
+    expect(
+      copy({ event_type: "loyalty.points_returned", details: { points: 200 } }),
+    ).toEqual({
+      title: "Loyalty points returned",
+      body: "Full refund: 200 points went back to the guest.",
+    });
+    expect(
+      copy({ event_type: "loyalty.points_retaken", details: { points: 50 } })
+        .body,
+    ).toContain("50 points");
+  });
+
   it("never shows a raw event code", () => {
     expect(copy({ event_type: "bill.abandoned", reason: "system" }).title).toBe(
       "Bill closed unpaid",
