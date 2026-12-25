@@ -149,6 +149,9 @@ export function buildRecordCommands(
 // --- Fuzzy scoring -----------------------------------------------------------
 
 const BOUNDARY = /[\s\-_/]/;
+const NOT_WORD = /[^\p{L}\p{N}]/u;
+/** Below this, only scattered letters of a label matched. */
+const REAL_MATCH = 100;
 
 /** "Menú" and "menu" are the same word to someone typing fast. */
 const fold = (text: string): string =>
@@ -200,6 +203,20 @@ function fuzzyScore(query: string, text: string): number | null {
 }
 
 /**
+ * Score for texts the reader does not see as the title: only from the start of
+ * a word, so "logo" does not find "catálogo".
+ */
+function wordScore(query: string, text: string): number | null {
+  const q = fold(query);
+  const t = fold(text);
+  for (let i = t.indexOf(q); i >= 0; i = t.indexOf(q, i + 1)) {
+    if (i === 0) return 1000 - t.length * 0.1;
+    if (NOT_WORD.test(t[i - 1])) return 800 - i - t.length * 0.1;
+  }
+  return null;
+}
+
+/**
  * Best fuzzy score of a query against a command, weighting label highest, then
  * keyword aliases, then the description. Null when nothing matches.
  */
@@ -214,8 +231,8 @@ export function scoreCommand(query: string, command: Command): number | null {
   };
 
   consider(fuzzyScore(query, command.label), 1);
-  for (const kw of command.keywords) consider(fuzzyScore(query, kw), 0.9);
-  if (command.description) consider(fuzzyScore(query, command.description), 0.55);
+  for (const kw of command.keywords) consider(wordScore(query, kw), 0.9);
+  if (command.description) consider(wordScore(query, command.description), 0.55);
 
   return best;
 }
@@ -233,5 +250,7 @@ export function rankCommands(query: string, commands: Command[]): Command[] {
     .filter((s): s is { command: Command; index: number; score: number } => s.score !== null);
 
   scored.sort((a, b) => (b.score - a.score) || (a.index - b.index));
-  return scored.map((s) => s.command);
+  // Scattered letters are a guess, for when nothing else was found.
+  const found = scored.filter((s) => s.score >= REAL_MATCH);
+  return (found.length > 0 ? found : scored).map((s) => s.command);
 }

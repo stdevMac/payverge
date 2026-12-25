@@ -499,7 +499,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
           id={`category-${categoryIndex}`}
           className="scroll-mt-32"
         >
-          <div className="mb-8">
+          <div data-menu-category-heading className="mb-8">
             <div className="flex items-center gap-4 mb-2">
               <h2 className="text-2xl font-medium text-ink-900 tracking-tight">
                 {category.name}

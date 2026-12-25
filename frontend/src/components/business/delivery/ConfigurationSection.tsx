@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
+import { numberForInput } from "@/lib/amountForInput";
 import {
   Card,
   CardHeader,
@@ -71,24 +73,29 @@ export function ConfigurationSection({
   const onlinePaymentAvailable = settings.online_payment_available;
 
   // A3b: string state for money so "12," / "12.5" survive mid-keystroke.
+  const { locale } = useSimpleLocale();
+  const fieldText = useCallback(
+    (amount?: number) => numberForInput(amount ?? 0, locale, currency),
+    [locale, currency],
+  );
   const [baseFeeText, setBaseFeeText] = useState(() =>
-    String(settings.flat_delivery_fee ?? 0),
+    fieldText(settings.flat_delivery_fee),
   );
   const [freeAboveText, setFreeAboveText] = useState(() =>
-    String(settings.free_delivery_minimum ?? 0),
+    fieldText(settings.free_delivery_minimum),
   );
   const [minimumOrderText, setMinimumOrderText] = useState(() =>
-    String(settings.minimum_order_amount ?? 0),
+    fieldText(settings.minimum_order_amount),
   );
   useEffect(() => {
-    setBaseFeeText(String(settings.flat_delivery_fee ?? 0));
-  }, [settings.flat_delivery_fee]);
+    setBaseFeeText(fieldText(settings.flat_delivery_fee));
+  }, [settings.flat_delivery_fee, fieldText]);
   useEffect(() => {
-    setFreeAboveText(String(settings.free_delivery_minimum ?? 0));
-  }, [settings.free_delivery_minimum]);
+    setFreeAboveText(fieldText(settings.free_delivery_minimum));
+  }, [settings.free_delivery_minimum, fieldText]);
   useEffect(() => {
-    setMinimumOrderText(String(settings.minimum_order_amount ?? 0));
-  }, [settings.minimum_order_amount]);
+    setMinimumOrderText(fieldText(settings.minimum_order_amount));
+  }, [settings.minimum_order_amount, fieldText]);
 
   const moneyInvalid = (text: string) =>
     text.trim() !== "" && tryParseLocaleDecimal(text, { currency }) === null;

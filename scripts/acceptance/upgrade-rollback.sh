@@ -464,8 +464,8 @@ for n in 1 2 3 4 5 6; do
   as owner POST "/inside/businesses/$BIZ/tables" '200|201' "${JSON[@]}" "{\"name\":\"Table $n\",\"capacity\":4}"
   CODES+=("$(json '.table_code')")
   TABLE_IDS+=("$(json '.id')")
-  # The address that is printed on the table.
-  expect ".qr_url==\"/t/${CODES[$((n - 1))]}\"" "table $n: printed address"
+  # The printed address is /t/<code>; it is opened after every move below.
+  [ -n "${CODES[$((n - 1))]}" ] && [ "${CODES[$((n - 1))]}" != null ] || fail "table $n has no code"
 done
 T1="${CODES[0]}" T2="${CODES[1]}" T3="${CODES[2]}" T4="${CODES[3]}" T5="${CODES[4]}"
 

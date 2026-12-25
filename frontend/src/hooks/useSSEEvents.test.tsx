@@ -330,6 +330,17 @@ describe("useSSEEvents", () => {
     jest.useRealTimers();
   });
 
+  it("opens the sign-in when the role was changed or access removed", () => {
+    const expired = jest.fn();
+    window.addEventListener("auth:session-expired", expired);
+    render(<Harness onEvent={jest.fn()} />);
+    act(() => {
+      latest().emit("error", { code: "session_revoked", message: "" });
+    });
+    window.removeEventListener("auth:session-expired", expired);
+    expect(expired).toHaveBeenCalledTimes(1);
+  });
+
   it("preserves access_denied as the blocked reason, not business_suspended", () => {
     render(<StateHarness onEvent={jest.fn()} />);
     act(() => {

@@ -24,6 +24,7 @@ import { sanitizeErrorKey } from "@/utils/errorMessages";
 import { localizedErrorMessage } from "@/utils/localizedError";
 import { sortOrdersFifo } from "@/utils/orderSorting";
 import { useTapGuard } from "@/hooks/useTapGuard";
+import { useToastsBelow } from "@/components/ui/AppToaster";
 import { countKey } from "@/i18n/countForm";
 import { sameOrderPlace } from "@/utils/ordersMapEquals";
 import EnableAlertSoundButton from "./operational-alerts/EnableAlertSoundButton";
@@ -388,6 +389,8 @@ const KitchenDisplayMode: React.FC<KitchenDisplayModeProps> = ({
     const [currentTime, setCurrentTime] = useState(new Date());
     const [actionLoading, setActionLoading] = useState<number | null>(null);
     const containerRef = useRef<HTMLDivElement>(null);
+    // The top of this screen is the waiting line with its buttons.
+    useToastsBelow();
     const wakeLockRef = useRef<WakeLockSentinel | null>(null);
     const [isLargeScreen, setIsLargeScreen] = useState(false);
 

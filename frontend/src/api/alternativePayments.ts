@@ -115,6 +115,7 @@ function operatorAlternativePaymentFingerprint(
     request.requestId ?? "",
     request.businessConfirmation,
     ...(request.releaseHeldShares ? ["release-held-shares"] : []),
+    ...(request.splitShareId ? [`share-${request.splitShareId}`] : []),
   ]);
 }
 
@@ -255,6 +256,9 @@ export async function markAlternativePayment(
           ? { request_id: Number.parseInt(request.requestId, 10) }
           : {}),
         ...(request.releaseHeldShares ? { release_held_shares: true } : {}),
+        ...(request.splitShareId
+          ? { split_share_id: request.splitShareId }
+          : {}),
       },
       { headers },
     );

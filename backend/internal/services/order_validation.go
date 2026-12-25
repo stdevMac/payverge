@@ -35,6 +35,7 @@ const (
 	OrderErrCodeQuantityExceeded = "quantity_exceeded"
 	OrderErrCodeTooManyItems     = "too_many_items"
 	OrderErrCodeTextTooLong      = "text_too_long"
+	OrderErrCodePriceChanged     = "price_changed"
 )
 
 // OrderValidationError is a typed sentinel carrying a machine-readable code

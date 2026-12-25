@@ -11,6 +11,8 @@ import {
 } from "./authRefreshCoordinator";
 
 export const SESSION_HINT_KEY = "payverge_had_session";
+// Value of the session hint after a session died, as opposed to a logout.
+export const SESSION_HINT_EXPIRED = "expired";
 
 export type RefreshAuthResult =
   | { ok: true }

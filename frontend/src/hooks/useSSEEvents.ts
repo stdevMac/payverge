@@ -276,6 +276,11 @@ class SharedSSEConnection {
     if (this.blocked === value && this.blockedReason === nextReason) return;
     this.blocked = value;
     this.blockedReason = nextReason;
+    if (nextReason === "session_revoked") {
+      // The role was changed or the access removed: this session is over, and
+      // no request may come that would find out.
+      window.dispatchEvent(new Event("auth:session-expired"));
+    }
     for (const sub of this.subscribers) sub.onBlockedChange?.(value, nextReason);
   }
 
@@ -510,7 +515,7 @@ export function useSSEEvents({
   }, [onReconnect]);
 
   useEffect(() => {
-    if (!enabled || !businessId) {
+    if (!enabled || !businessId || typeof EventSource === "undefined") {
       setDegraded(false);
       setBlocked(false);
       setBlockedReason(null);

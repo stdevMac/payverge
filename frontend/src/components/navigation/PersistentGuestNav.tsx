@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React from "react";
 
 import { Menu, Receipt, Home, User, Lock } from "lucide-react";
 import Link from "next/link";
@@ -12,15 +12,20 @@ import { guestBillAmountDue } from "../guest/guestLandingBill";
 import { CurrencyPrice } from "../common/CurrencyConverter";
 import { useCustomerAuth } from "@/contexts/CustomerAuthContext";
 import { countGuestFacingBillItems } from "@/lib/billBundleGrouping";
+import { usePublishedHeight } from "@/hooks/usePublishedHeight";
 
 /**
- * Fixed design token for the guest bottom dock chrome height (tabs + language
- * row + vertical padding). Safe-area is NOT included — consumers add
- * `env(safe-area-inset-bottom)` themselves. Published as CSS var
- * `--guest-nav-height` on mount so landing/menu/bill/profile share one value.
+ * Room the guest bottom dock takes at normal text size, with a gap above it.
+ * With large text the dock grows, so its measured height is published as CSS
+ * var `--guest-nav-height` for landing/menu/bill/profile. Safe-area is NOT
+ * included — consumers add `env(safe-area-inset-bottom)` themselves.
  */
 export const GUEST_NAV_HEIGHT_PX = 88;
 export const GUEST_NAV_CSS_VAR = "--guest-nav-height";
+const GUEST_NAV_GAP_PX = 12;
+
+const guestNavRoom = (height: number) =>
+  Math.max(GUEST_NAV_HEIGHT_PX, height + GUEST_NAV_GAP_PX);
 
 interface PersistentGuestNavProps {
   tableCode: string;
@@ -68,7 +73,7 @@ function Tab({
   // baseline even when the label wraps short. `py-2.5` adds 4px of
   // breathing room over the previous py-2 without changing the icon size.
   const baseClasses =
-    "group relative flex flex-1 basis-0 flex-col items-center justify-center gap-1 rounded-2xl px-2 py-2.5 min-h-12 text-[10px] font-semibold uppercase tracking-[0.18em] transition-colors duration-150";
+    "group relative flex flex-1 basis-0 flex-col items-center justify-center gap-1 rounded-2xl px-1 py-2.5 min-h-12 text-center text-[10px] font-semibold uppercase tracking-[0.18em] transition-colors duration-150";
   const stateClasses = disabled
     ? "text-ink-400"
     : active
@@ -123,8 +128,11 @@ function Tab({
   }
 
   return (
+    // No prefetch: each one makes the server look the table up again, and all
+    // phones at a table share one budget of reads.
     <Link
       href={href}
+      prefetch={false}
       className={`${baseClasses} ${stateClasses}`}
       aria-current={active ? "page" : undefined}
     >
@@ -146,15 +154,7 @@ function PersistentGuestNav({
   const pathname = usePathname();
   const { customerId } = useCustomerAuth();
 
-  // Publish dock height so page shells can clear the fixed chrome without
-  // magic rem values that drift when tabs/language chrome changes.
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    document.documentElement.style.setProperty(
-      GUEST_NAV_CSS_VAR,
-      `${GUEST_NAV_HEIGHT_PX}px`,
-    );
-  }, []);
+  const dockRef = usePublishedHeight(GUEST_NAV_CSS_VAR, guestNavRoom);
 
   const isMenuPage = pathname?.includes("/menu");
   const isBillPage = pathname?.includes("/bill");
@@ -177,7 +177,12 @@ function PersistentGuestNav({
         paddingBottom: "max(env(safe-area-inset-bottom), 0px)",
       }}
     >
-      <div className="pointer-events-auto mx-auto flex max-w-md items-stretch gap-1 px-3 py-2 sm:max-w-xl sm:gap-2 sm:px-4 sm:py-3">
+      {/* Tabs that no longer fit beside each other, with large text or long
+          words, go to a second row instead of off the screen. */}
+      <div
+        ref={dockRef}
+        className="pointer-events-auto mx-auto flex max-w-md flex-wrap items-stretch gap-[4px] px-[8px] py-2 sm:max-w-xl sm:gap-2 sm:px-4 sm:py-3"
+      >
         <Tab
           href={`/t/${tableCode}`}
           active={!!isTablePage}

@@ -346,7 +346,11 @@ export default function StaffTodayHome({
   const nextShiftUnknown =
     failed(thisWeekQuery) || (failed(nextWeekQuery) && !nextShift);
 
-  const pending = pendingRequestSummary(mineQuery.data ?? null, timeOffQuery.data ?? []);
+  const pending = pendingRequestSummary(
+    mineQuery.data ?? null,
+    // A manager gets the requests of the whole team.
+    (timeOffQuery.data ?? []).filter((request) => request.staff_id === staff.id),
+  );
   const openShifts = openQuery.data?.open_shifts ?? [];
   const claimedShiftIds = pendingClaimShiftIds(mineQuery.data ?? null);
   // After midnight last evening's lists stay until its service ends: while the

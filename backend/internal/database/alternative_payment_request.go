@@ -3,6 +3,7 @@ package database
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,6 +60,71 @@ func expirePendingAlternativePaymentRequestsTx(tx *gorm.DB, billID uint, now tim
 	return tx.Model(&AlternativePayment{}).
 		Where("bill_id = ? AND status = ?", billID, AltPaymentStatusPending).
 		Updates(map[string]any{"status": AltPaymentStatusExpired, "updated_at": now}).Error
+}
+
+// expireShareCounterRequestsTx ends the requests to pay a share at the counter
+// once the share is paid: confirming one could only fail. Without a shareID it
+// ends those of every share of the bill. An online checkout is left alone,
+// because the provider may still take the money.
+func expireShareCounterRequestsTx(tx *gorm.DB, billID, shareID uint, now time.Time) error {
+	if tx.Name() != "postgres" && !tx.Migrator().HasTable(&AlternativePayment{}) {
+		return nil
+	}
+	requests := tx.Model(&AlternativePayment{}).
+		Where("bill_id = ? AND status = ? AND payment_method IN ?", billID, AltPaymentStatusPending, billManagedAlternativePaymentMethods)
+	if shareID != 0 {
+		requests = requests.Where("participant_addr = ?", BillSplitAlternativePaymentParticipantAddr(shareID))
+	} else {
+		requests = requests.Where("participant_addr LIKE ?", billSplitAlternativePaymentParticipantAddrPrefix+"%")
+	}
+	if err := requests.Updates(map[string]any{"status": AltPaymentStatusExpired, "updated_at": now}).Error; err != nil {
+		return fmt.Errorf("failed to expire payment requests of split shares: %w", err)
+	}
+	return nil
+}
+
+// WaitingShareRequestID returns the request to pay this share at the counter
+// that staff can see, or 0.
+func WaitingShareRequestID(billID, shareID uint) (uint, error) {
+	var ids []uint
+	err := db.Model(&AlternativePayment{}).
+		Where("bill_id = ? AND status = ? AND participant_addr = ? AND payment_method IN ?",
+			billID, AltPaymentStatusPending, BillSplitAlternativePaymentParticipantAddr(shareID), billManagedAlternativePaymentMethods).
+		Order("id DESC").Limit(1).Pluck("id", &ids).Error
+	if err != nil || len(ids) == 0 {
+		return 0, err
+	}
+	return ids[0], nil
+}
+
+// renewShareCounterRequestTx answers a repeated "pay at the counter" for a held
+// share with the request staff already have, brought up to date. It returns nil
+// when there is none. The caller holds the bill row lock.
+func renewShareCounterRequestTx(tx *gorm.DB, payment *AlternativePayment, now time.Time) (*AlternativePayment, error) {
+	var waiting AlternativePayment
+	err := tx.Where("bill_id = ? AND status = ? AND participant_addr = ? AND payment_method IN ?",
+		payment.BillID, AltPaymentStatusPending, payment.ParticipantAddr, billManagedAlternativePaymentMethods).
+		Order("id DESC").First(&waiting).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	expiresAt := now.Add(AlternativePaymentRequestTTL)
+	waiting.TipAmountCents = payment.TipAmountCents
+	waiting.PaymentMethod = payment.PaymentMethod
+	waiting.ExpiresAt = &expiresAt
+	waiting.UpdatedAt = now
+	if err := tx.Model(&AlternativePayment{}).Where("id = ?", waiting.ID).Updates(map[string]any{
+		"tip_amount_cents": waiting.TipAmountCents,
+		"payment_method":   waiting.PaymentMethod,
+		"expires_at":       waiting.ExpiresAt,
+		"updated_at":       now,
+	}).Error; err != nil {
+		return nil, err
+	}
+	return &waiting, nil
 }
 
 // releaseBillReservationsTx expires the waiting payment requests of a bill that
@@ -352,6 +418,17 @@ func (s *AlternativePaymentService) CreatePendingRequest(payment *AlternativePay
 			}
 			if err := tx.Model(&BillSplitShare{}).Where("id = ? AND status = ?", share.ID, BillSplitShareStatusHeld).Updates(updates).Error; err != nil {
 				return err
+			}
+			if slices.Contains(billManagedAlternativePaymentMethods, payment.PaymentMethod) {
+				waiting, err := renewShareCounterRequestTx(tx, payment, now)
+				if err != nil {
+					return err
+				}
+				if waiting != nil {
+					created = *waiting
+					replayed = true
+					return nil
+				}
 			}
 		} else if payment.Amount > remaining-ordinaryPending-heldSplit {
 			return refusedPendingRequestReasonTx(tx, payment, remaining-heldSplit, ordinaryPending, now)

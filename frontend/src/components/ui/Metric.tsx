@@ -196,7 +196,7 @@ export function Metric(props: MetricProps) {
         data-testid={dataTestId}
         data-tone={tone}
         data-state={state}
-        className={`${label ? "mt-1" : ""} ${sizeClass} ${toneClass}`.trim()}
+        className={`break-words ${label ? "mt-1" : ""} ${sizeClass} ${toneClass}`}
       >
         {display}
       </p>

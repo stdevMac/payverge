@@ -783,6 +783,8 @@ func (h *PaymentHandler) MarkAlternativePayment(c *gin.Context) {
 		// ReleaseHeldShares: staff saw split_share_conflict and chose to take the
 		// money in place of the shares guests are holding.
 		ReleaseHeldShares bool `json:"release_held_shares"`
+		// SplitShareID: the money is for this held share, which it settles.
+		SplitShareID *uint `json:"split_share_id"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -929,6 +931,17 @@ func (h *PaymentHandler) MarkAlternativePayment(c *gin.Context) {
 		if req.ReleaseHeldShares {
 			record = database.CreateConfirmedAlternativePaymentReleasingHolds
 		}
+		// The guest's own request for this share, which the payment answers.
+		var answeredRequestID uint
+		if req.SplitShareID != nil {
+			answeredRequestID, err = database.WaitingShareRequestID(bill.ID, *req.SplitShareID)
+			if err != nil {
+				log.Printf("failed to look for the request of share %d: %v", *req.SplitShareID, err)
+			}
+			record = func(payment *database.AlternativePayment, closingStaffID *uint) (*database.Bill, bool, error) {
+				return database.CreateConfirmedAlternativePaymentForShare(payment, *req.SplitShareID, closingStaffID)
+			}
+		}
 		updatedBill, applied, err := record(altPayment, closingStaffID)
 		if err != nil {
 			if respondPaymentWriteError(c, err) {
@@ -946,7 +959,10 @@ func (h *PaymentHandler) MarkAlternativePayment(c *gin.Context) {
 		if applied {
 			publishGuestSplitStateForBill(updatedBill)
 			// Manual confirmations record money immediately — announce it.
-			publishStaffPaymentSSE(updatedBill, 0, altPayment.Amount, altPayment.TipAmountCents, string(altPayment.PaymentMethod), paymentClientKey(c))
+			publishStaffPaymentSSE(updatedBill, answeredRequestID, altPayment.Amount, altPayment.TipAmountCents, string(altPayment.PaymentMethod), paymentClientKey(c))
+			if answeredRequestID != 0 {
+				resolvePaymentRequestedOperationalAlert(c.Request.Context(), updatedBill.BusinessID, answeredRequestID, confirmedBy, string(database.AltPaymentStatusConfirmed))
+			}
 			createPaymentReceivedOperationalAlertForResource(c.Request.Context(), updatedBill, database.OperationalAlertResourceTypeAltPayment, altPayment.ID, map[string]any{
 				"alternative_payment_id": altPayment.ID,
 				"amount_cents":           altPayment.Amount,
@@ -1184,7 +1200,9 @@ func (h *PaymentHandler) RequestAlternativePayment(c *gin.Context) {
 	// operational alert (operators would celebrate a payment that may never be
 	// confirmed). payment.received / payment_received alerts are emitted at
 	// confirmation time (MarkAlternativePayment).
-	if !replayed {
+	// Asking again for a share brings the waiting request up to date, so staff
+	// screens have to read it again.
+	if !replayed || req.SplitShareID != nil {
 		events.GetHub().PublishJSON(bill.BusinessID, "payment.pending", gin.H{
 			"bill_id":    bill.ID,
 			"request_id": altPayment.ID,

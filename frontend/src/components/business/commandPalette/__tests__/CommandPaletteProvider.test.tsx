@@ -44,6 +44,12 @@ jest.mock("@/api/business", () => {
   };
 });
 
+const mockLogout = jest.fn();
+jest.mock("@/hooks", () => ({ useLogout: () => ({ logout: mockLogout }) }));
+jest.mock("@/hooks/useStaffSignOut", () => ({
+  useStaffSignOut: () => ({ signOut: jest.fn(), signOutDialog: null }),
+}));
+
 const business = {
   id: 7,
   name: "Test Bistro",
@@ -84,7 +90,7 @@ describe("CommandPaletteProvider", () => {
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
   });
 
-  it("navigates and records a recent when a section is chosen", () => {
+  it("navigates and records a recent when a section is chosen", async () => {
     const { setActiveTab, setSidebarOpen } = renderProvider();
     fireEvent.keyDown(window, { key: "k", metaKey: true });
 
@@ -92,7 +98,7 @@ describe("CommandPaletteProvider", () => {
     fireEvent.change(input, { target: { value: "bills" } });
     fireEvent.keyDown(input, { key: "Enter" });
 
-    expect(setActiveTab).toHaveBeenCalledWith("bills");
+    await waitFor(() => expect(setActiveTab).toHaveBeenCalledWith("bills"));
     expect(setSidebarOpen).toHaveBeenCalledWith(false);
     // Palette closes after dispatch.
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
@@ -100,7 +106,7 @@ describe("CommandPaletteProvider", () => {
     expect(window.localStorage.getItem("payverge_cmdk_recent:7")).toContain("bills");
   });
 
-  it("finds cash-register by keyword and navigates to it", () => {
+  it("finds cash-register by keyword and navigates to it", async () => {
     const { setActiveTab, setSidebarOpen } = renderProvider();
     fireEvent.keyDown(window, { key: "k", metaKey: true });
 
@@ -108,8 +114,34 @@ describe("CommandPaletteProvider", () => {
     fireEvent.change(input, { target: { value: "reconciliation" } });
     fireEvent.keyDown(input, { key: "Enter" });
 
-    expect(setActiveTab).toHaveBeenCalledWith("cash-register");
+    await waitFor(() =>
+      expect(setActiveTab).toHaveBeenCalledWith("cash-register"),
+    );
     expect(setSidebarOpen).toHaveBeenCalledWith(false);
+  });
+
+  it("Back closes the search and stays on the page", async () => {
+    const { setActiveTab } = renderProvider();
+    const before = window.location.href;
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    fireEvent.change(screen.getByRole("combobox"), {
+      target: { value: "bills" },
+    });
+    window.history.back();
+    await waitFor(() =>
+      expect(screen.queryByRole("combobox")).not.toBeInTheDocument(),
+    );
+    expect(window.location.href).toBe(before);
+    expect(setActiveTab).not.toHaveBeenCalled();
+  });
+
+  it("signs out from the search", async () => {
+    renderProvider();
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "cerrar sesion" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(mockLogout).toHaveBeenCalledTimes(1));
   });
 
   it("offers storefront quick actions for a published business", () => {

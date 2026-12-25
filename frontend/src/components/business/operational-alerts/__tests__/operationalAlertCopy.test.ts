@@ -453,7 +453,7 @@ describe("order_new names the table", () => {
   it("localizes a seeded name and keeps a custom one", () => {
     expect(at({ order_number: "7", table_name: "Table 1" }, "en")).toBe("New order, Table 1");
     expect(at({ order_number: "7", table_name: "Table 1" }, "es")).toBe("Nuevo pedido, Mesa 1");
-    expect(at({ order_number: "7", table_name: "Patio" }, "es-AR")).toBe("Nuevo pedido, Mesa Patio");
+    expect(at({ order_number: "7", table_name: "Patio" }, "es-AR")).toBe("Nuevo pedido, Patio");
   });
 
   it("falls back to the order number without a table", () => {

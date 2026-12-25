@@ -112,6 +112,8 @@
     "billNumber": "Rachunek #{number}",
     "billPaid": "Rachunek opłacony",
     "billStatus": {
+      "refunded": "Zwrócono",
+      "partlyRefunded": "Zwrócono częściowo",
       "open": "Otwarty",
       "paid": "Opłacony",
       "closed": "Zamknięty",
@@ -257,6 +259,7 @@
     "splitHoldFailed": "Nie udało się zarezerwować tej części. Rachunek mógł się zmienić.",
     "splitReleaseShare": "Zwolnij mój udział",
     "splitShareReleased": "Twój udział został zwolniony.",
+    "splitShareEnded": "Twoja część nie jest już zarezerwowana. Sprawdź, ile zostało do zapłaty.",
     "splitReleaseFailed": "Nie udało się zwolnić tego udziału. Odśwież rachunek.",
     "splitShareReady": "Twoja część jest gotowa",
     "splitRemainingAfterYou": "Pozostanie po Tobie: {amount}",
@@ -1397,6 +1400,9 @@
     "notAccepted": "Restauracja nie przyjęła tego zamówienia",
     "cancelledByRestaurant": "Restauracja anulowała to zamówienie",
     "cancelReasonLabel": "Powód",
+    "cancelReasonSoldOut": "Wyprzedane",
+    "cancelReasonChangedMind": "Gość zmienił zdanie",
+    "cancelReasonMistake": "Pomyłka",
     "alreadyCancelled": "To zamówienie zostało już anulowane.",
     "readyToast": "Twoje zamówienie jest gotowe!",
     "readyAnnouncement": "Twoje zamówienie jest gotowe"

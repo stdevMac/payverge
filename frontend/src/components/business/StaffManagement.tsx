@@ -351,6 +351,9 @@ export default function StaffManagement({
     queryFn: () => StaffAPI.getBusinessStaff(businessId),
     enabled: !accessLoading && effectiveAccess,
     staleTime: 60 * 1000,
+    // Someone who accepts an invite shows up without a reload. Only while the
+    // page is in view (react-query stops it in a hidden tab).
+    refetchInterval: 30 * 1000,
   });
   const staff: Staff[] = useMemo(
     () => staffQuery.data?.staff ?? [],
@@ -361,6 +364,8 @@ export default function StaffManagement({
     [staffQuery.data],
   );
   const loading = staffQuery.isLoading;
+  // A missed refresh behind a list that is already there needs no message.
+  const staffListFailed = staffQuery.isError && !staffQuery.data;
 
   // Refetch the shared roster (used after an invite/remove/role/invitation change).
   const loadStaffData = useCallback(() => {
@@ -371,10 +376,10 @@ export default function StaffManagement({
 
   // Surface a load error the same way the old imperative loader did.
   useEffect(() => {
-    if (staffQuery.isError) {
+    if (staffListFailed) {
       toast.error(tString("error.loadStaffData"));
     }
-  }, [staffQuery.isError, tString]);
+  }, [staffListFailed, tString]);
 
   // Handle staff invitation
   const handleInviteStaff = async () => {
@@ -1001,6 +1006,7 @@ export default function StaffManagement({
           onClose={onRoleModalClose}
           staffMember={selectedStaff}
           businessId={businessId}
+          currency={currency}
           onStaffUpdated={loadStaffData}
           needsSignInLink={staffNeedsLink}
           onRoleChanged={() => {

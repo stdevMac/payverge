@@ -1182,3 +1182,34 @@ describe("AiWaiter SSE streaming", () => {
     ).toBeInTheDocument();
   });
 });
+
+it("keeps its greeting to itself where a form would be covered", () => {
+  jest.useFakeTimers();
+  sessionStorage.clear();
+  const waiter = (nudge: boolean) => (
+    <AiWaiter
+      businessId={77}
+      businessName="Cafe"
+      menuData={[]}
+      onAddToCart={() => {}}
+      mode="concierge"
+      nudge={nudge}
+    />
+  );
+  try {
+    const { rerender } = render(waiter(false));
+    const dismiss = () => screen.queryByRole("button", { name: /dismiss|close/i });
+    act(() => void jest.advanceTimersByTime(9000));
+    expect(sessionStorage.getItem("pv_ai_waiter_nudge_seen_77")).toBeNull();
+    expect(dismiss()).toBeNull();
+    // Another tab of the venue page: now it may.
+    rerender(waiter(true));
+    act(() => void jest.advanceTimersByTime(9000));
+    expect(sessionStorage.getItem("pv_ai_waiter_nudge_seen_77")).toBe("1");
+    expect(dismiss()).not.toBeNull();
+    rerender(waiter(false));
+    expect(dismiss()).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
+});

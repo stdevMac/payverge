@@ -1,4 +1,5 @@
 import React, { useCallback, useState, useEffect } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import {
   Switch,
   Modal,
@@ -53,6 +54,7 @@ export default function CrossChainPaymentConfig({
   const { locale } = useSimpleLocale();
   const { setShowAuthFlow, user } = useDynamicContext();
   const [showAddressModal, setShowAddressModal] = useState(false);
+  useBackToClose(showAddressModal, () => setShowAddressModal(false));
   const [manualAddress, setManualAddress] = useState("");
   const [isSavingAddress, setIsSavingAddress] = useState(false);
 

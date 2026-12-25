@@ -1,8 +1,10 @@
 "use client";
 
 import { getSafeApiErrorMessage } from "@/utils/apiError";
+import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
+import { numberForInput } from "@/lib/amountForInput";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Autocomplete,
   AutocompleteItem,
@@ -59,6 +61,8 @@ function defaultItemForm(unitDefault: string): InventoryItemFormState {
 function formStateFrom(
   initial: InventoryItem | null,
   unitDefault: string,
+  locale: string,
+  currency: string,
 ): InventoryItemFormState {
   if (!initial) return defaultItemForm(unitDefault);
   return {
@@ -66,9 +70,21 @@ function formStateFrom(
     sku: initial.sku || "",
     category: initial.category || "",
     unit: initial.unit || unitDefault,
-    currentQuantity: String(initial.current_quantity ?? 0),
-    reorderThreshold: String(initial.reorder_threshold ?? 0),
-    costPerUnit: inventoryCostText(initial.cost_per_unit ?? 0),
+    currentQuantity: numberForInput(
+      initial.current_quantity ?? 0,
+      locale,
+      currency,
+    ),
+    reorderThreshold: numberForInput(
+      initial.reorder_threshold ?? 0,
+      locale,
+      currency,
+    ),
+    costPerUnit: inventoryCostText(
+      initial.cost_per_unit ?? 0,
+      locale,
+      currency,
+    ),
   };
 }
 
@@ -139,8 +155,21 @@ export default function InventoryItemModal({
 }: InventoryItemModalProps) {
   // L5-37: localized unit default/placeholder (not English "unit" literal).
   const unitDefault = t("itemForm.unitDefault") || t("itemForm.fields.unit") || "unit";
+  const { locale } = useSimpleLocale();
+  // The currency can load while the form is open; that must not reset it.
+  const numberStyle = useRef({ locale, currency });
+  const hydrate = useCallback(
+    () =>
+      formStateFrom(
+        initial,
+        unitDefault,
+        numberStyle.current.locale,
+        numberStyle.current.currency,
+      ),
+    [initial, unitDefault],
+  );
   const [form, setForm] = useState<InventoryItemFormState>(() =>
-    formStateFrom(initial, unitDefault),
+    hydrate(),
   );
   const [saving, setSaving] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
@@ -157,12 +186,14 @@ export default function InventoryItemModal({
   // and create always shows a blank form — no leak of the last-edited row.
   useEffect(() => {
     if (isOpen) {
-      setForm(formStateFrom(initial, unitDefault));
+      numberStyle.current = { locale, currency };
+      setForm(hydrate());
       setFieldError(null);
       setSaving(false);
       setQuantityDirty(false);
     }
-  }, [isOpen, initial, unitDefault]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new language must not clear the form
+  }, [isOpen, hydrate]);
 
   const handleClose = useCallback(() => {
     // Never reset *before* close — the exit animation still renders the
@@ -175,7 +206,7 @@ export default function InventoryItemModal({
     isOpen,
     isDirty:
       JSON.stringify(form) !==
-      JSON.stringify(formStateFrom(initial, unitDefault)),
+      JSON.stringify(hydrate()),
     isSaving: saving,
     onClose: handleClose,
   });

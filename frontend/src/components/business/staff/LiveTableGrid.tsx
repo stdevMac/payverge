@@ -77,11 +77,11 @@ export default function LiveTableGrid({
                 : "border-warm-200 bg-white hover:border-warm-300 hover:-translate-y-0.5"
             }`}
           >
-            <div className="flex items-center justify-between w-full">
-              <span className="font-title text-heading-md text-ink-950">
+            <div className="flex w-full items-center justify-between gap-2">
+              <span className="min-w-0 break-words font-title text-heading-md text-ink-950">
                 {table.name}
               </span>
-              <span className="text-label uppercase text-ink-500">
+              <span className="shrink-0 text-label uppercase text-ink-500">
                 {status ? t(`tableGrid.${status}`) : null}
               </span>
             </div>

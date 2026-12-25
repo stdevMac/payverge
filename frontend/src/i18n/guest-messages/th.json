@@ -112,6 +112,8 @@
     "billNumber": "บิล #{number}",
     "billPaid": "ชำระบิลแล้ว",
     "billStatus": {
+      "refunded": "คืนเงินแล้ว",
+      "partlyRefunded": "คืนเงินบางส่วนแล้ว",
       "open": "เปิดอยู่",
       "paid": "ชำระแล้ว",
       "closed": "ปิดแล้ว",
@@ -257,6 +259,7 @@
     "splitHoldFailed": "ไม่สามารถกันส่วนนี้ได้ บิลอาจมีการเปลี่ยนแปลง",
     "splitReleaseShare": "ปล่อยส่วนของฉัน",
     "splitShareReleased": "ปล่อยส่วนของคุณแล้ว",
+    "splitShareEnded": "ส่วนของคุณไม่ได้ถูกจองไว้แล้ว โปรดตรวจสอบยอดที่เหลือ",
     "splitReleaseFailed": "ไม่สามารถปล่อยส่วนนั้นได้ โปรดรีเฟรชบิล",
     "splitShareReady": "ส่วนของคุณพร้อมแล้ว",
     "splitRemainingAfterYou": "คงเหลือหลังจากคุณ: {amount}",
@@ -1397,6 +1400,9 @@
     "notAccepted": "ร้านไม่ได้รับคำสั่งซื้อนี้",
     "cancelledByRestaurant": "ร้านยกเลิกคำสั่งซื้อนี้",
     "cancelReasonLabel": "เหตุผล",
+    "cancelReasonSoldOut": "หมดแล้ว",
+    "cancelReasonChangedMind": "ลูกค้าเปลี่ยนใจ",
+    "cancelReasonMistake": "เกิดข้อผิดพลาด",
     "alreadyCancelled": "คำสั่งซื้อนี้ถูกยกเลิกไปแล้ว",
     "readyToast": "ออเดอร์ของคุณพร้อมแล้ว!",
     "readyAnnouncement": "ออเดอร์ของคุณพร้อมแล้ว"

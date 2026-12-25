@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import {
   Modal,
   ModalContent,
@@ -50,6 +51,7 @@ export function CancelDeliveryModal({
     setReason("");
     onClose();
   };
+  useBackToClose(isOpen, handleClose);
 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} placement="center">

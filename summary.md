@@ -1,5 +1,53 @@
 > Short commit SHAs in this log refer to pre-release private history. They do not resolve in the public repository.
 
+# Bill history finds refunded bills (2026-12-25)
+
+The status choice "Refunded" adds one sub-select over the refunded card and counter payments, and
+those refunded at the payment provider, to the count and the page of the bill list. There is no read per bill, and the other choices are unchanged.
+
+macOS arm64 (Apple M3), in-memory SQLite, 500 bills, `-count=3`, on a busy shared machine.
+
+| `GetBillListRowsByStatusSQLite` | ms/op | KB/op | allocs/op |
+|---|---:|---:|---:|
+| `paid` (existing) | 0.72–0.73 | 105 | 1,877 |
+| `refunded` (new) | 0.72–0.73 | 113 | 1,945 |
+
+PostgreSQL 18 with 100,000 bills and payments, 500 of them refunded, half of those at the
+provider: the page takes 2 to 4 ms and reads the refunds through `idx_payments_status_updated_at`.
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench 'GetBillListRowsByStatusSQLite' -benchmem -count=3
+```
+
+# Paid orders stay in the kitchen, and staff take one guest's share (2026-12-25)
+
+- The active orders list keeps an order that waits for approval while its bill is already paid (up
+  to 24 hours). It is a wider condition in the same query.
+- The split state numbers the guests of the bill, with one window over the shares of that bill.
+- A staff payment can name the reserved share it is for, and a paid share ends its other waiting
+  counter requests. The live event of a new order names the table, read with the order's bill.
+
+macOS arm64 (Apple M3), in-memory SQLite, `-count=3`, on a busy shared machine. The
+first two were run in turns, before and after, because the machine slowed down in between.
+
+| Benchmark | before | after |
+|---|---|---|
+| `GetOrdersByBusinessIDPaginatedSQLite` | 4.68–4.92 ms, 4.54 MB, 8,280 allocs | 4.15–6.09 ms, 4.54 MB, 8,297 allocs |
+| `GetBillSplitStateByNumberSQLite` | 464–549 µs, 128 KB, 2,468 allocs | 662–837 µs, 132 KB, 2,558 allocs |
+| `CreateConfirmedCashAlternativePayment/no_open_session` | 213–233 µs, 154 KB, 1,278 allocs | 222–296 µs, 158 KB, 1,279 allocs |
+| `CreateConfirmedCashAlternativePayment/open_session` | 277–308 µs, 188 KB, 1,597 allocs | 290–302 µs, 191 KB, 1,599 allocs |
+| `MarkAlternativePayment/walk_in` | 1.61–1.70 ms, 1,055 KB, 5,440 allocs | 1.36–1.79 ms, 1,060 KB, 5,440 allocs |
+| `MarkAlternativePayment/member` | 1.76–1.91 ms, 1,184 KB, 6,927 allocs | 1.64–1.75 ms, 1,188 KB, 6,930 allocs |
+| `CreateOrderAtTableSQLite` | 430–550 µs, 307 KB, 1,375 allocs | 450–578 µs, 311 KB, 1,371 allocs |
+
+```bash
+cd backend
+go test ./internal/database ./internal/handlers -run '^$' \
+  -bench 'GetOrdersByBusinessIDPaginatedSQLite|GetBillSplitStateByNumberSQLite|CreateConfirmedCashAlternativePayment|MarkAlternativePayment|CreateOrderAtTableSQLite' \
+  -benchmem -count=3
+```
+
 # Staff see what a table owes, and hear that food is ready (2026-12-24)
 
 - The alert list adds the open amount to live "check, please" calls: one read of `bills` for the

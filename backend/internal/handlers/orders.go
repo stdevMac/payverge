@@ -426,9 +426,14 @@ func (oh *OrderHandler) CreateOrder(c *gin.Context) {
 	// between the order commit and a separate enqueue can no longer lose it.
 	notifyTelegram := services.ShouldEnqueueTelegramNotification(order.BusinessID, services.PluginEventOrderCreated)
 	placeName := ""
-	if notifyTelegram {
+	if notifyTelegram || bill.TableID != 0 {
 		// Outside the transaction: a failed lookup must not lose the order.
 		placeName = orderNotificationPlaceName(db, bill)
+	}
+	if bill.TableID != 0 {
+		// The kitchen has no access to the table list, so the live event has to
+		// name the table.
+		bill.Table = database.Table{ID: bill.TableID, Name: placeName}
 	}
 
 	// Create order with items (+ atomic outbox row when Telegram is wired).

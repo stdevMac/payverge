@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { numberForInput } from "@/lib/amountForInput";
 import { DecimalInput, type DecimalInputProps } from "@/components/ui/DecimalInput";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { Button, Input, Switch, Divider } from "@nextui-org/react";
@@ -68,14 +69,18 @@ const parseRate = (text: string) =>
 function RateInput({
   rate,
   onRate,
+  currency,
   ...props
-}: Omit<DecimalInputProps, "value" | "onValueChange"> & {
+}: Omit<DecimalInputProps, "value" | "onValueChange" | "currency"> & {
   rate: number;
   onRate: (rate: number) => void;
+  /** Only decides the decimal sign of the filled rate. */
+  currency: string;
 }) {
+  const { locale } = useSimpleLocale();
   const [typed, setTyped] = useState("");
   // The typed text wins until the rate changes elsewhere (load, reset).
-  const text = Object.is(parseRate(typed), rate) ? typed : String(rate);
+  const text = Object.is(parseRate(typed), rate) ? typed : numberForInput(rate, locale, currency);
   return (
     <DecimalInput
       {...props}
@@ -216,6 +221,7 @@ export default function BusinessPaymentSettingsTab({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <RateInput
+            currency={currencyCode}
             label={tString("payment.serviceFeeRateLabel")}
             placeholder={tString("payment.serviceFeeRatePlaceholder")}
             rate={profile.service_fee_rate}
@@ -230,6 +236,7 @@ export default function BusinessPaymentSettingsTab({
           />
 
           <RateInput
+            currency={currencyCode}
             label={tString("payment.taxRateLabel")}
             placeholder={tString("payment.taxRatePlaceholder")}
             rate={profile.tax_rate}

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import {
   Modal,
   ModalContent,
@@ -55,6 +56,7 @@ interface StaffRoleManagementProps {
     is_active?: boolean;
   };
   businessId: string;
+  currency?: string;
   onStaffUpdated: () => void;
   /** The role was saved, which signed the person out. */
   onRoleChanged?: () => void;
@@ -95,6 +97,7 @@ export default function StaffRoleManagement({
   onClose,
   staffMember,
   businessId,
+  currency,
   onStaffUpdated,
   onRoleChanged,
   needsSignInLink = false,
@@ -110,6 +113,7 @@ export default function StaffRoleManagement({
   ownerAddresses = [],
   ownerLabel = null,
 }: StaffRoleManagementProps) {
+  useBackToClose(isOpen, onClose);
   // Translation setup
   const { locale } = useSimpleLocale();
   const [currentLocale, setCurrentLocale] = useState(locale);
@@ -1312,6 +1316,7 @@ export default function StaffRoleManagement({
               businessId={businessId}
               staffId={staffMember.id}
               canSetRate={isOwner}
+              currency={currency}
               labels={{
                 title: tString("staffPositions.title"),
                 subtitle: tString("staffPositions.subtitle"),
@@ -1334,6 +1339,7 @@ export default function StaffRoleManagement({
 
           {moreOpen && isOwner ? (
             <StaffCompensationSection
+              currency={currency}
               businessId={businessId}
               staffId={staffMember.id}
               labels={{

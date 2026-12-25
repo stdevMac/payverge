@@ -7,7 +7,7 @@
  * checklist or a fake suspended lock instead of an honest error.
  */
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import StaffManagement from "./StaffManagement";
 import * as StaffAPI from "../../api/staff";
@@ -123,5 +123,22 @@ describe("StaffManagement load honesty (issue 818)", () => {
     );
     // The tier failure must not block the roster either.
     expect(await screen.findByText("Ana Cook")).toBeInTheDocument();
+  });
+
+  it("reads the team again by itself, so a clock-in shows up", async () => {
+    jest.useFakeTimers({ advanceTimers: true });
+    try {
+      renderTeam();
+      await screen.findByText("Ana Cook");
+      const before = mockedStaff.getBusinessStaff.mock.calls.length;
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(31_000);
+      });
+      expect(mockedStaff.getBusinessStaff.mock.calls.length).toBeGreaterThan(
+        before,
+      );
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

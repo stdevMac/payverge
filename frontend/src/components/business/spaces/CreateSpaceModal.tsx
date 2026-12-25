@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import {
   Modal,
   ModalContent,
@@ -58,6 +59,7 @@ export default function CreateSpaceModal({
   initialPath = null,
   isSubmitting = false,
 }: CreateSpaceModalProps) {
+  useBackToClose(isOpen, () => onOpenChange(false));
   const { locale } = useSimpleLocale();
   const t = useCallback(
     (key: string, params?: Record<string, string | number>): string => {

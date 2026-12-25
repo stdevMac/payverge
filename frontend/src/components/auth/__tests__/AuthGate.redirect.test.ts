@@ -1,7 +1,11 @@
+/** @jest-environment jsdom */
 import {
   buildAuthRedirectUrl,
   buildForgotPasswordHref,
   buildLoginReturnHref,
+  buildStaffSignInUrl,
+  rememberSignInKind,
+  staffSessionEnded,
 } from "../authRedirect";
 
 describe("buildAuthRedirectUrl", () => {
@@ -64,5 +68,28 @@ describe("forgot-password redirect preservation (#403)", () => {
       `/dashboard?auth=signin&lang=es&redirect=${encodeURIComponent(deepLink)}`,
     );
     expect(buildLoginReturnHref(undefined, "en")).toBe("/dashboard");
+  });
+});
+
+describe("a staff session that ended", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("is told apart from an owner's and from a sign-out", () => {
+    rememberSignInKind("staff");
+    localStorage.setItem("payverge_had_session", "1");
+    expect(staffSessionEnded()).toBe(false);
+    localStorage.setItem("payverge_had_session", "expired");
+    expect(staffSessionEnded()).toBe(true);
+    // A guest account in the same browser changes nothing.
+    rememberSignInKind("customer");
+    expect(staffSessionEnded()).toBe(true);
+    rememberSignInKind("oauth");
+    expect(staffSessionEnded()).toBe(false);
+  });
+
+  it("goes back to the page after the staff sign-in", () => {
+    expect(buildStaffSignInUrl("/business/1/dashboard?tab=bills")).toBe(
+      "/staff/login?redirect=%2Fbusiness%2F1%2Fdashboard%3Ftab%3Dbills",
+    );
   });
 });

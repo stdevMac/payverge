@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { amountForInput } from "@/lib/amountForInput";
+import { intlLocaleFor } from "@/utils/intlLocale";
 import {
   Button,
   Modal,
@@ -25,6 +27,7 @@ import { useSimpleLocale, getTranslation } from "@/i18n/SimpleTranslationProvide
 import { deriveCurrencyPrefix } from "./delivery/currencyPrefix";
 import ImageUpload from "./ImageUpload";
 import ConfirmationModal from "./modals/ConfirmationModal";
+import { useChangedSinceOpen, useDiscardGuard } from "./modals/useDiscardGuard";
 import { runWithFeedback } from "@/lib/runWithFeedback";
 import { parseChargedAmount } from "@/lib/parseLocaleDecimal";
 import { DecimalInput } from "@/components/ui/DecimalInput";
@@ -132,6 +135,8 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
   const { data: sharedMenu = [] } = useSharedMenu(businessId);
   const menu: MenuCategory[] = sharedMenu;
   const [businessCurrency, setBusinessCurrency] = useState<string>("USD");
+  const money = (amount: number, currency = businessCurrency) =>
+    formatBundleCurrency(amount, currency, undefined, intlLocaleFor(locale));
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -141,7 +146,7 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
   const formSession = useRef(0);
   const [selectedMenuItemId, setSelectedMenuItemId] = useState<string>("");
 
-  const { isOpen, onOpen, onOpenChange, onClose } = useDisclosure();
+  const { isOpen, onOpen, onClose } = useDisclosure();
   const {
     isOpen: isDeleteOpen,
     onOpen: onDeleteOpen,
@@ -162,6 +167,12 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
   // L3-17: raw string for the price field — never String(number) on change
   // (decimal separator is destroyed by numeric round-trip mid-keystroke).
   const [priceText, setPriceText] = useState("0");
+  const { requestClose, prompt: discardPrompt } = useDiscardGuard({
+    isOpen,
+    isDirty: useChangedSinceOpen(isOpen, [formData, priceText]),
+    isSaving: saving,
+    onClose,
+  });
 
   // Every menu item, availability included — this is what existing bundle
   // lines are resolved against (L3-43).
@@ -261,7 +272,7 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
       is_active: bundle.is_active ?? true,
       items: parsedItems,
     });
-    setPriceText(String(price));
+    setPriceText(price ? amountForInput(price, businessCurrency, locale) : "0");
     onOpen();
   };
 
@@ -582,7 +593,7 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
                   )}
                   <p className="mb-4 text-sm leading-6 text-ink-600">{bundle.description}</p>
                   <div className="inline-flex items-center rounded-xl border border-brand/15 bg-brand/5 px-3 py-2 text-lg font-bold text-brand-dark">
-                    {formatBundleCurrency(bundle.price, bundle.currency || businessCurrency)}
+                    {money(bundle.price, bundle.currency || businessCurrency)}
                   </div>
                 </div>
               </PremiumPanel>
@@ -591,7 +602,7 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
         </div>
       )}
 
-      <Modal scrollBehavior="inside" isOpen={isOpen} onOpenChange={onOpenChange} size="3xl">
+      <Modal scrollBehavior="inside" isOpen={isOpen} onClose={requestClose} size="3xl">
         <ModalContent>
           {() => (
             <>
@@ -686,7 +697,7 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
                           <div key={bundleItem.menu_item_id} className="flex items-center justify-between gap-2">
                             <div>
                               <p className="text-sm font-medium">{name}</p>
-                              <p className="text-xs text-ink-700">{t("form.eachPrice", { value: price.toFixed(2) })}</p>
+                              <p className="text-xs text-ink-700">{t("form.eachPrice", { value: money(price) })}</p>
                             </div>
                             <div className="flex items-center gap-1">
                               <Button
@@ -721,11 +732,11 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
                 <div className="bg-warm-50 rounded-lg p-3 text-sm">
                   <div className="flex justify-between">
                     <span>{t("summary.regularTotal")}</span>
-                    <span>{formatBundleCurrency(regularTotal, businessCurrency)}</span>
+                    <span>{money(regularTotal)}</span>
                   </div>
                   <div className="flex justify-between font-semibold">
                     <span>{t("summary.bundlePrice")}</span>
-                    <span>{formatBundleCurrency(effectivePrice, businessCurrency)}</span>
+                    <span>{money(effectivePrice)}</span>
                   </div>
                   {(() => {
                     // L3-18: keep signed delta; tone by sign (no Math.max clamp).
@@ -744,7 +755,7 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
                       <div className={`flex justify-between ${toneClass}`}>
                         <span>{t("summary.customerSaves")}</span>
                         <span>
-                          {formatBundleCurrency(savings, businessCurrency)}
+                          {money(savings)}
                         </span>
                       </div>
                     );
@@ -767,7 +778,7 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
                 </Switch>
               </ModalBody>
               <ModalFooter>
-                <Button variant="light" onPress={onClose}>{t("buttons.cancel")}</Button>
+                <Button variant="light" onPress={requestClose}>{t("buttons.cancel")}</Button>
                 <Button
                   color="primary"
                   onPress={handleSubmit}
@@ -781,6 +792,7 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
           )}
         </ModalContent>
       </Modal>
+      {discardPrompt}
       <ConfirmationModal
         isOpen={isDeleteOpen}
         onOpenChange={onDeleteOpenChange}

@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { PaymentMethod } from "@/types/alternativePayments";
 import { ALTERNATIVE_PAYMENT_REQUEST_MAX_AGE_MS } from "@/lib/alternativePaymentExpiry";
 
@@ -26,6 +26,7 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   getTranslation: (key: string) =>
     key.endsWith("pendingPayments.requestRef") ? "Request #{id}" : key,
 }));
+const mockMarkPayment = jest.fn();
 jest.mock("@/hooks/useAlternativePayments", () => ({
   useBusinessAlternativePayments: () => ({
     get pendingPayments() {
@@ -33,7 +34,7 @@ jest.mock("@/hooks/useAlternativePayments", () => ({
     },
     paymentBreakdown: null,
     loading: false,
-    markPayment: jest.fn(),
+    markPayment: (...args: unknown[]) => mockMarkPayment(...args),
     rejectPayment: jest.fn(),
   }),
 }));
@@ -107,4 +108,61 @@ it("distinguishes two otherwise identical pending requests by request id", () =>
 
   expect(screen.getAllByRole("button", { name: /Request #91/ })).toHaveLength(2);
   expect(screen.getAllByRole("button", { name: /Request #92/ })).toHaveLength(2);
+});
+
+it("does not show our own reference as the name of a guest", () => {
+  mockPending.payments = [
+    {
+      id: "93",
+      billId: "387",
+      participantName: "",
+      participantAddress: "guest_split_share:3104",
+      amount: "18040000",
+      paymentMethod: PaymentMethod.CASH,
+      timestamp: now - 60 * 1000,
+      status: "pending",
+    },
+  ];
+  render(
+    <AlternativePaymentManager billId="387" billTotal={36.08} currency="USD" />,
+  );
+  expect(
+    screen.getByText("billManager.recordPayment.pending.guest"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/guest_|3104/)).toBeNull();
+});
+
+it("asks before it takes the money that guests are holding", async () => {
+  mockMarkPayment
+    .mockResolvedValueOnce({
+      success: false,
+      error: { response: { status: 409, data: { code: "split_share_conflict" } } },
+    })
+    .mockResolvedValueOnce({ success: true });
+  render(
+    <AlternativePaymentManager billId="387" billTotal={36} currency="USD" />,
+  );
+  fireEvent.click(
+    screen.getByText("alternativePaymentManager.buttons.addPayment"),
+  );
+  fireEvent.change(screen.getByTestId("alt-payment-amount"), {
+    target: { value: "36" },
+  });
+  await act(async () => {
+    fireEvent.click(
+      screen.getByText("alternativePaymentManager.buttons.markPaid"),
+    );
+  });
+  expect(mockMarkPayment.mock.calls[0][4]).not.toHaveProperty(
+    "releaseHeldShares",
+  );
+  await act(async () => {
+    fireEvent.click(
+      screen.getByText("billManager.recordPayment.heldShares.release"),
+    );
+  });
+  expect(mockMarkPayment.mock.calls[1][1]).toBe("36.00");
+  expect(mockMarkPayment.mock.calls[1][4]).toMatchObject({
+    releaseHeldShares: true,
+  });
 });

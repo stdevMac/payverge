@@ -131,6 +131,9 @@ describe("CustomersTab L5-5 add form reset (DOM)", () => {
 
     // closeAddModal → resetNewCustomerForm (L5-5).
     fireEvent.click(screen.getByText("Cancel"));
+    // Typed text is asked about first.
+    expect(screen.getByTestId("crm-add-name")).toHaveValue("Stale Name");
+    fireEvent.click(await screen.findByRole("button", { name: /discard\.confirm/ }));
 
     await waitFor(() => {
       expect(screen.queryByTestId("crm-add-name")).not.toBeInTheDocument();

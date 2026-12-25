@@ -13,7 +13,11 @@ import {
   CLIENT_PUBLIC_PREFIXES,
   matchesPublicPrefix,
 } from "@/utils/publicPaths";
-import { buildAuthRedirectUrl } from "./authRedirect";
+import {
+  buildAuthRedirectUrl,
+  buildStaffSignInUrl,
+  staffSessionEnded,
+} from "./authRedirect";
 import { SESSION_HINT_KEY } from "@/utils/refreshAuth";
 
 export function shouldWallSessionError({
@@ -110,15 +114,23 @@ function AuthGateInner({ children }: { children: ReactNode }) {
   const search = searchParams?.toString();
   const redirectTarget = search ? `${pathname}?${search}` : pathname;
 
+  // The server sends a request without cookies to /dashboard?redirect=…
+  const sentToSignIn =
+    pathname === "/dashboard" ? searchParams?.get("redirect") : null;
+
   useEffect(() => {
-    if (renderThrough) return;
+    if (renderThrough && !sentToSignIn) return;
     if (!isInitialized) return;
     // Indeterminate session-info transport failure must not look like logout.
     if (sessionInfoError) return;
-    if (!authenticated) {
+    if (authenticated) return;
+    if (staffSessionEnded()) {
+      router.replace(buildStaffSignInUrl(sentToSignIn ?? redirectTarget));
+    } else if (!renderThrough) {
       router.replace(buildAuthRedirectUrl(redirectTarget));
     }
   }, [
+    sentToSignIn,
     renderThrough,
     isInitialized,
     sessionInfoError,

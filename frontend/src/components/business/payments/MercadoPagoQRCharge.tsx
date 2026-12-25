@@ -36,6 +36,7 @@ import {
   getTranslation,
   useSimpleLocale,
 } from "@/i18n/SimpleTranslationProvider";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import { DecimalInput } from "@/components/ui/DecimalInput";
 import { amountForInput } from "@/lib/amountForInput";
 import { PriceSuggestion } from "../modals/moneyField";
@@ -105,6 +106,8 @@ export const MercadoPagoQRCharge: React.FC<MercadoPagoQRChargeProps> = ({
   );
 
   const { isOpen, onOpen, onClose } = useDisclosure();
+  // Over the payment dialog: Back closes this one first; a charge goes on.
+  useBackToClose(isOpen, onClose);
   const [amount, setAmount] = useState("");
   const [orderId, setOrderId] = useState<string | null>(null);
   const [qrPngBase64, setQrPngBase64] = useState<string | null>(null);

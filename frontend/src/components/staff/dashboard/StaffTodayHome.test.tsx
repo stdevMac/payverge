@@ -197,6 +197,8 @@ describe("StaffTodayHome pending requests", () => {
   ])("opens %s when that is where requests are waiting", async (section, claims) => {
     availabilityApi.listTimeOff.mockResolvedValueOnce([
       { id: 5, staff_id: 7, status: "pending" },
+      // A manager gets the requests of the whole team.
+      { id: 6, staff_id: 8, status: "pending" },
     ]);
     coverageApi.listMine.mockResolvedValueOnce({ claims, swaps: [] });
     const onOpenSection = jest.fn();

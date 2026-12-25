@@ -112,6 +112,8 @@
     "billNumber": "فاتورة #{number}",
     "billPaid": "تم دفع الفاتورة",
     "billStatus": {
+      "refunded": "تم رد المبلغ",
+      "partlyRefunded": "تم رد جزء من المبلغ",
       "open": "مفتوحة",
       "paid": "مدفوعة",
       "closed": "مغلقة",
@@ -257,6 +259,7 @@
     "splitHoldFailed": "تعذر حجز هذه الحصة. ربما تغيرت الفاتورة.",
     "splitReleaseShare": "تحرير حصتي",
     "splitShareReleased": "تم تحرير حصتك.",
+    "splitShareEnded": "لم تعد حصتك محجوزة. تحقّق من المبلغ المتبقي للدفع.",
     "splitReleaseFailed": "تعذر تحرير هذه الحصة. حدّث الفاتورة.",
     "splitShareReady": "حصتك جاهزة",
     "splitRemainingAfterYou": "المتبقي بعدك: {amount}",
@@ -1397,6 +1400,9 @@
     "notAccepted": "لم يقبل المطعم هذا الطلب",
     "cancelledByRestaurant": "ألغى المطعم هذا الطلب",
     "cancelReasonLabel": "السبب",
+    "cancelReasonSoldOut": "نفدت الكمية",
+    "cancelReasonChangedMind": "غيّر الضيف رأيه",
+    "cancelReasonMistake": "خطأ",
     "alreadyCancelled": "تم إلغاء هذا الطلب مسبقًا.",
     "readyToast": "طلبك جاهز!",
     "readyAnnouncement": "طلبك جاهز"

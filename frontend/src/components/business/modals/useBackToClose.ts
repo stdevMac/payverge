@@ -121,6 +121,9 @@ export function useBackToClose(isOpen: boolean, onBack: () => void): void {
   }, [isOpen]);
 }
 
+/** Some dialog is open, so `afterBackToClose` would wait for it. */
+export const isDialogOpen = (): boolean => layers.length > 0;
+
 /**
  * Runs an address change (`router.replace`) that belongs to closing a dialog.
  * Done at once, the step back off the dialog's entry would undo it.

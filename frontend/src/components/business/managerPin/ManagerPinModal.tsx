@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import {
   Modal,
   ModalBody,
@@ -83,6 +84,7 @@ export default function ManagerPinModal({
   const [pin, setPin] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useBackToClose(isOpen, onCancel);
 
   // Reset state whenever the modal toggles open — this guards against stale
   // PIN digits leaking across two consecutive prompts (e.g. void → comp).

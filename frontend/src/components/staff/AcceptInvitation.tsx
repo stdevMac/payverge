@@ -244,7 +244,7 @@ export default function AcceptInvitation({
 
   if (step === "loading") {
     return (
-      <div className="min-h-screen bg-warm-50 flex items-center justify-center p-4">
+      <div className="min-h-screen bg-warm-50 flex items-center justify-center px-4 pb-4 pt-20">
         <Card className="bg-white border border-ink-200 shadow-sm">
           <CardBody className="p-8 text-center">
             <div className="animate-spin w-8 h-8 border-2 border-brand border-t-transparent rounded-full mx-auto mb-4"></div>
@@ -258,7 +258,7 @@ export default function AcceptInvitation({
   if (step === "error") {
     const isPermanent = errorKind === "permanent";
     return (
-      <div className="min-h-screen bg-warm-50 flex items-center justify-center p-4">
+      <div className="min-h-screen bg-warm-50 flex items-center justify-center px-4 pb-4 pt-20">
         <div className="relative w-full max-w-md">
           <Card className="bg-white border border-ink-200 shadow-sm">
             <CardBody className="p-8 text-center space-y-6">
@@ -307,7 +307,7 @@ export default function AcceptInvitation({
 
   if (hasForeignSession) {
     return (
-      <div className="min-h-screen bg-warm-50 flex items-center justify-center p-4">
+      <div className="min-h-screen bg-warm-50 flex items-center justify-center px-4 pb-4 pt-20">
         <div className="relative w-full max-w-md">
           <Card className="bg-white border border-ink-200 shadow-sm">
             <CardBody className="p-8 text-center space-y-6">
@@ -356,7 +356,7 @@ export default function AcceptInvitation({
   }
 
   return (
-    <div className="min-h-screen bg-warm-50 flex items-center justify-center p-4">
+    <div className="min-h-screen bg-warm-50 flex items-center justify-center px-4 pb-4 pt-20">
       <div className="relative w-full max-w-md">
         <Card className="bg-white border border-ink-200 shadow-sm">
           <CardHeader className="text-center pb-2">

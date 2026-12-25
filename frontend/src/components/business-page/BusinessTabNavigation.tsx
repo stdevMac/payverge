@@ -11,6 +11,7 @@ import {
 import { Z_FAB, zStyle } from "./designLayers";
 import { getRadiusClass } from "./designClasses";
 import { preferredScrollBehavior } from "@/lib/scrollBehavior";
+import { scrollRailToChild } from "@/lib/scrollRail";
 
 interface BusinessTabNavigationProps {
   activeTab: string;
@@ -130,6 +131,13 @@ export default function BusinessTabNavigation({
   const showIdentity = scrolled && Boolean(businessName);
   const showStickyCta = scrolled && Boolean(primaryCta);
 
+  // On a phone the bar shows one or two tabs, so bring the open one into it. The
+  // button that joins the bar on scroll takes some of that room again.
+  useEffect(() => {
+    const tab = tabRefs.current[activeTab];
+    if (tab?.parentElement) scrollRailToChild(tab.parentElement, tab, "start");
+  }, [activeTab, showStickyCta]);
+
   return (
     <>
       <div ref={sentinelRef} className="h-px" aria-hidden />
@@ -143,9 +151,11 @@ export default function BusinessTabNavigation({
         >
           <div
             data-testid="tab-bar-identity"
-            className={`flex min-w-0 items-center gap-2 overflow-hidden transition-all duration-200 ${
+            // The hero above already named the venue; on a phone its name would
+            // leave no room for the tabs.
+            className={`hidden min-w-0 items-center gap-2 overflow-hidden transition-all duration-200 sm:flex ${
               showIdentity
-                ? "max-w-[10rem] opacity-100 sm:max-w-[14rem]"
+                ? "max-w-[14rem] opacity-100"
                 : "max-w-0 opacity-0 pointer-events-none"
             }`}
           >

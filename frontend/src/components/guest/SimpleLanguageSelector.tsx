@@ -76,7 +76,9 @@ export function SimpleLanguageSelector({
     const loadLanguages = async () => {
       try {
         setLoading(true);
-        const businessData = await getBusinessByTableCode(tableCode);
+        const businessData = await getBusinessByTableCode(tableCode, {
+          recent: true,
+        });
         if (cancelled) return;
         const businessLangs = businessData.business_languages || [];
         const supportedLangs = businessData.supported_languages || [];
@@ -215,7 +217,7 @@ export function SimpleLanguageSelector({
       <button
         type="button"
         onClick={() => setShowModal(true)}
-        className="group flex flex-1 basis-0 flex-col items-center justify-center gap-1 rounded-2xl px-2 py-2.5 min-h-12 text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-500 transition-colors hover:bg-ink-50 hover:text-ink-900"
+        className="group flex flex-1 basis-0 flex-col items-center justify-center gap-1 rounded-2xl px-1 py-2.5 min-h-12 text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-500 transition-colors hover:bg-ink-50 hover:text-ink-900"
         aria-label={`${t("languageSelector.changeLanguage") || "Change language"}: ${pillCode}`}
       >
         <span className="flex h-6 w-6 items-center justify-center">

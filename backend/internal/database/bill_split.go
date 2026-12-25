@@ -81,6 +81,7 @@ type BillSplitShare struct {
 
 type BillSplitShareView struct {
 	ID                   uint                 `json:"id"`
+	GuestNumber          int                  `json:"guest_number"`
 	GuestSessionID       string               `json:"guest_session_id"`
 	DisplayName          string               `json:"display_name"`
 	Mode                 BillSplitMode        `json:"mode"`
@@ -138,8 +139,18 @@ type BillSplitShareReceipt struct {
 	SettledAt            *time.Time             `json:"settled_at,omitempty"`
 }
 
+// billSplitGuestNumberJoin numbers the guests of a bill in the order they took
+// their first share, given back or not, so a number never moves and guests and
+// staff see the same one. It takes the bill ids.
+const billSplitGuestNumberJoin = `JOIN (
+	SELECT bill_id AS numbered_bill, guest_session_id AS numbered_guest,
+		ROW_NUMBER() OVER (PARTITION BY bill_id ORDER BY MIN(id)) AS guest_number
+	FROM bill_split_shares WHERE bill_id IN ? GROUP BY bill_id, guest_session_id
+) guests ON numbered_bill = bill_id AND numbered_guest = guest_session_id`
+
 type billSplitShareStateRow struct {
 	ID                   uint
+	GuestNumber          int
 	GuestSessionID       string
 	DisplayName          string
 	Mode                 BillSplitMode
@@ -862,6 +873,7 @@ func billSplitShareViewFromStateRow(row billSplitShareStateRow) BillSplitShareVi
 	}
 	return BillSplitShareView{
 		ID:                   row.ID,
+		GuestNumber:          row.GuestNumber,
 		GuestSessionID:       row.GuestSessionID,
 		DisplayName:          row.DisplayName,
 		Mode:                 row.Mode,
@@ -916,7 +928,8 @@ func billSplitStateFromRows(bill Bill, rows []billSplitShareStateRow, now time.T
 func billSplitStateFromTx(tx *gorm.DB, bill Bill, now time.Time) (*BillSplitState, error) {
 	var rows []billSplitShareStateRow
 	if err := tx.Table("bill_split_shares").
-		Select("id", "guest_session_id", "display_name", "mode", "claimed_item_ids", "claimed_fractions", "amount_cents", "tip_cents", "status", "hold_expires_at", "tender", "payment_id", "alternative_payment_id", "settled_at", "released_at").
+		Select("id", "guest_session_id", "display_name", "mode", "claimed_item_ids", "claimed_fractions", "amount_cents", "tip_cents", "status", "hold_expires_at", "tender", "payment_id", "alternative_payment_id", "settled_at", "released_at", "guest_number").
+		Joins(billSplitGuestNumberJoin, []uint{bill.ID}).
 		Where("bill_id = ? AND status IN ?", bill.ID, []BillSplitShareStatus{BillSplitShareStatusHeld, BillSplitShareStatusSettled}).
 		Order("created_at ASC, id ASC").
 		Find(&rows).Error; err != nil {
@@ -997,6 +1010,7 @@ func loadProjectedBillSplitStateRowsTx(tx *gorm.DB, billIDs []uint) (map[uint][]
 	type rowWithBill struct {
 		BillID               uint
 		ID                   uint
+		GuestNumber          int
 		GuestSessionID       string
 		DisplayName          string
 		Mode                 BillSplitMode
@@ -1014,7 +1028,8 @@ func loadProjectedBillSplitStateRowsTx(tx *gorm.DB, billIDs []uint) (map[uint][]
 	}
 	var rows []rowWithBill
 	if err := tx.Table("bill_split_shares").
-		Select("bill_id", "id", "guest_session_id", "display_name", "mode", "claimed_item_ids", "claimed_fractions", "amount_cents", "tip_cents", "status", "hold_expires_at", "tender", "payment_id", "alternative_payment_id", "settled_at", "released_at").
+		Select("bill_id", "id", "guest_session_id", "display_name", "mode", "claimed_item_ids", "claimed_fractions", "amount_cents", "tip_cents", "status", "hold_expires_at", "tender", "payment_id", "alternative_payment_id", "settled_at", "released_at", "guest_number").
+		Joins(billSplitGuestNumberJoin, billIDs).
 		Where("bill_id IN ? AND status IN ?", billIDs, []BillSplitShareStatus{BillSplitShareStatusHeld, BillSplitShareStatusSettled}).
 		Order("bill_id ASC, created_at ASC, id ASC").
 		Find(&rows).Error; err != nil {
@@ -1023,6 +1038,7 @@ func loadProjectedBillSplitStateRowsTx(tx *gorm.DB, billIDs []uint) (map[uint][]
 	for _, row := range rows {
 		result[row.BillID] = append(result[row.BillID], billSplitShareStateRow{
 			ID:                   row.ID,
+			GuestNumber:          row.GuestNumber,
 			GuestSessionID:       row.GuestSessionID,
 			DisplayName:          row.DisplayName,
 			Mode:                 row.Mode,
@@ -1876,6 +1892,9 @@ func SettleBillSplitShare(input SettleBillSplitShareInput) (*BillSplitShare, *Bi
 		}).Error; err != nil {
 			return err
 		}
+		if err := expireShareCounterRequestsTx(tx, share.BillID, share.ID, now); err != nil {
+			return err
+		}
 		settledShare = &share
 		return nil
 	})
@@ -1974,6 +1993,9 @@ func MarkBillSplitShareSettledByPayment(input MarkBillSplitShareSettledByPayment
 		}).Error; err != nil {
 			return err
 		}
+		if err := expireShareCounterRequestsTx(tx, share.BillID, share.ID, now); err != nil {
+			return err
+		}
 		settled = &share
 		return nil
 	})
@@ -2041,7 +2063,7 @@ func markBillSplitShareSettledByAlternativePaymentTx(tx *gorm.DB, share *BillSpl
 	share.HoldExpiresAt = nil
 	share.UpdatedAt = now
 
-	return tx.Model(&BillSplitShare{}).Where("id = ?", share.ID).Updates(map[string]interface{}{
+	if err := tx.Model(&BillSplitShare{}).Where("id = ?", share.ID).Updates(map[string]interface{}{
 		"status":                     share.Status,
 		"tender":                     share.Tender,
 		"tip_cents":                  payment.TipAmountCents,
@@ -2050,7 +2072,10 @@ func markBillSplitShareSettledByAlternativePaymentTx(tx *gorm.DB, share *BillSpl
 		"settled_at":                 share.SettledAt,
 		"hold_expires_at":            gorm.Expr("NULL"),
 		"updated_at":                 share.UpdatedAt,
-	}).Error
+	}).Error; err != nil {
+		return err
+	}
+	return expireShareCounterRequestsTx(tx, share.BillID, share.ID, now)
 }
 
 // releaseBillSplitShareForAlternativePaymentTx gives capacity back when a

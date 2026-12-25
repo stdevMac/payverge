@@ -111,4 +111,12 @@ describe("getBillLocationLabel", () => {
   it("falls back to table_id when no name is present but a table is set", () => {
     expect(getBillLocationLabel({ table_id: 7 }, labels)).toBe("Table 7");
   });
+
+  it("adds the word only to a bare number, as the guest page does", () => {
+    const at = (name: string) =>
+      getBillLocationLabel({ table: { name } }, labels);
+    expect(at("7")).toBe("Table 7");
+    expect(at("Window 1")).toBe("Window 1");
+    expect(at("Mesa 5")).toBe("Mesa 5");
+  });
 });

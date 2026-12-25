@@ -157,3 +157,12 @@ it("keeps every line put away when the browser blocks storage", async () => {
     blocked.mockRestore();
   }
 });
+
+it("gives a ready-made kitchen reason in the guest's language", async () => {
+  serve(order("cancelled", { cancel_reason: "Sold out" }));
+  await show(<Page token="tok" />);
+  expect(screen.getByTestId("guest-order-rejected")).toHaveTextContent(
+    "orders.cancelReasonSoldOut",
+  );
+  expect(screen.getByRole("status")).toHaveTextContent("orders.cancelReasonSoldOut");
+});

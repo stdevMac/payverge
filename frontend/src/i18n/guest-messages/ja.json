@@ -112,6 +112,8 @@
     "billNumber": "請求書 #{number}",
     "billPaid": "請求書が支払われました",
     "billStatus": {
+      "refunded": "返金済み",
+      "partlyRefunded": "一部返金済み",
       "open": "オープン",
       "paid": "支払済み",
       "closed": "クローズ",
@@ -257,6 +259,7 @@
     "splitHoldFailed": "そのシェアを確保できませんでした。請求内容が変更された可能性があります。",
     "splitReleaseShare": "自分の分を解除",
     "splitShareReleased": "あなたの分を解除しました。",
+    "splitShareEnded": "お客様の分の確保は解除されました。残りのお支払い額をご確認ください。",
     "splitReleaseFailed": "この分を解除できませんでした。伝票を更新してください。",
     "splitShareReady": "あなたの分を支払えます",
     "splitRemainingAfterYou": "あなたの後の残額: {amount}",
@@ -1397,6 +1400,9 @@
     "notAccepted": "お店がこの注文を受け付けませんでした",
     "cancelledByRestaurant": "お店がこの注文をキャンセルしました",
     "cancelReasonLabel": "理由",
+    "cancelReasonSoldOut": "売り切れ",
+    "cancelReasonChangedMind": "お客様のご都合による変更",
+    "cancelReasonMistake": "間違い",
     "alreadyCancelled": "この注文はすでにキャンセルされています。",
     "readyToast": "ご注文の準備ができました！",
     "readyAnnouncement": "ご注文の準備ができました"

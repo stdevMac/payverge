@@ -35,6 +35,8 @@ export interface GuestOrderErrorInfo {
   isOffline?: boolean;
   /** Authoritative item IDs/reasons returned by atomic checkout validation. */
   blockedItems?: GuestBlockedItem[];
+  /** price_changed: what the order costs now, in dollars. */
+  quotedTotal?: number;
 }
 
 type GuestBlockedItemReason =
@@ -91,8 +93,18 @@ function getBlockedItems(err: unknown): GuestBlockedItem[] | undefined {
   return blocked.length > 0 ? blocked : undefined;
 }
 
+function getQuotedTotal(err: unknown): number | undefined {
+  const data = getApiErrorData(err);
+  if (typeof data !== "object" || data === null) return undefined;
+  const total = (data as { quote?: { total?: unknown } | null }).quote?.total;
+  return typeof total === "number" && Number.isFinite(total)
+    ? total
+    : undefined;
+}
+
 export function guestOrderErrorInfo(err: unknown): GuestOrderErrorInfo {
   const blockedItems = getBlockedItems(err);
+  const quotedTotal = getQuotedTotal(err);
   return {
     status: getApiErrorStatus(err),
     code: getApiErrorCode(err),
@@ -100,6 +112,7 @@ export function guestOrderErrorInfo(err: unknown): GuestOrderErrorInfo {
     isNetwork: isApiNetworkError(err),
     ...(isOfflineError(err) ? { isOffline: true } : {}),
     ...(blockedItems ? { blockedItems } : {}),
+    ...(quotedTotal !== undefined ? { quotedTotal } : {}),
   };
 }
 

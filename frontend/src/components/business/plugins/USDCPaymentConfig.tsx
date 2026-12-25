@@ -1,4 +1,5 @@
 import React, { useCallback, useState, useEffect } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import Image from "next/image";
 import { Switch, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Button, Input } from "@nextui-org/react";
 import {
@@ -46,6 +47,7 @@ export default function USDCPaymentConfig({
   const { locale } = useSimpleLocale();
   const { setShowAuthFlow, user } = useDynamicContext();
   const [showAddressModal, setShowAddressModal] = useState(false);
+  useBackToClose(showAddressModal, () => setShowAddressModal(false));
   const [manualAddress, setManualAddress] = useState("");
   const [isSavingAddress, setIsSavingAddress] = useState(false);
 

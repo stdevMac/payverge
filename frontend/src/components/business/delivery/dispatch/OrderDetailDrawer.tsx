@@ -1,5 +1,7 @@
 "use client";
 
+import { storedText } from "@/lib/storedText";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import React, { useEffect, useState } from "react";
 import {
   Button,
@@ -118,6 +120,11 @@ export default function OrderDetailDrawer({
   const [changingDriver, setChangingDriver] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // Back leaves the edit fields first, then the order.
+  useBackToClose(isOpen, () => {
+    if (editing) setEditing(false);
+    else onClose();
+  });
 
   useEffect(() => {
     setEditing(false);
@@ -459,9 +466,13 @@ export default function OrderDetailDrawer({
                               ? ` · ${entry.changed_by}`
                               : ""}
                           </p>
-                          {entry.notes && (
-                            <p className="mt-0.5 text-ink-600">{entry.notes}</p>
-                          )}
+                          {/* "Status changed from ..." only repeats the line above. */}
+                          {entry.notes &&
+                          !entry.notes.startsWith("Status changed from ") ? (
+                            <p className="mt-0.5 text-ink-600">
+                              {storedText(entry.notes, locale)}
+                            </p>
+                          ) : null}
                         </li>
                       ))}
                     </ol>

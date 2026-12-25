@@ -13,6 +13,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/events"
 	"github.com/stdevmac/payverge/backend/internal/locales"
+	"github.com/stdevmac/payverge/backend/internal/money"
 	"github.com/stdevmac/payverge/backend/internal/plugins"
 	"github.com/stdevmac/payverge/backend/internal/services"
 	operational_alerts "github.com/stdevmac/payverge/backend/internal/services/operational_alerts"
@@ -461,6 +462,12 @@ func GetBillByNumberPublic(c *gin.Context) {
 	// the lookup and omit the field. The address itself is never returned.
 	if bill.Status == database.BillStatusPaid || bill.Status == database.BillStatusClosed {
 		billResponse["receipt_email_available"] = len(database.GuestReceiptEmails(database.GetDB(), bill.ID)) > 0
+		// Left out when the lookup fails: the bill itself is still right.
+		if refunded, err := database.SettledBillRefundCents(database.GetDB(), bill); err != nil {
+			log.Printf("guest bill refund lookup failed: bill_id=%d error=%v", bill.ID, err)
+		} else if refunded > 0 {
+			billResponse["refunded_amount"] = float64(refunded) / 100.0
+		}
 	}
 
 	c.JSON(http.StatusOK, gin.H{
@@ -569,6 +576,8 @@ type guestCreateOrderRequest struct {
 	Items     []guestOrderItemRequest `json:"items" binding:"required"`
 	Notes     string                  `json:"notes"`
 	PromoCode string                  `json:"promo_code"`
+	// ExpectedTotal is the quoted total the guest agreed to, in dollars. Optional.
+	ExpectedTotal *float64 `json:"expected_total"`
 }
 
 // orderWithBillForStaff returns the new order with the bill summary and table
@@ -650,6 +659,14 @@ func CreateGuestOrder(c *gin.Context) {
 			Items:         make([]services.PromotionInputLine, 0, len(req.Items)),
 			CRMCustomerID: signedInMemberID(c, business),
 		}
+		if req.ExpectedTotal != nil {
+			expectedCents, centsErr := money.Float64ToCents(*req.ExpectedTotal)
+			if centsErr != nil {
+				RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "expected_total is not a valid amount")
+				return
+			}
+			input.ExpectedTotalCents = &expectedCents
+		}
 		for _, item := range req.Items {
 			input.Items = append(input.Items, services.PromotionInputLine{
 				Name: item.MenuItemName, MenuItemID: item.MenuItemID, Quantity: item.Quantity,
@@ -666,6 +683,16 @@ func CreateGuestOrder(c *gin.Context) {
 					"code":    services.GuestCheckoutReplayConflictCode,
 					"error":   "This request was already used for another table",
 					"message": "This request was already used for another table",
+				})
+				return
+			}
+			var priceChanged *services.OrderPriceChangedError
+			if errors.As(checkoutErr, &priceChanged) {
+				c.JSON(http.StatusConflict, gin.H{
+					"code":    services.OrderErrCodePriceChanged,
+					"error":   "The total is higher than the one shown",
+					"message": "The total is higher than the one shown",
+					"quote":   serializeOrderQuote(services.OrderQuoteProjection{Quote: priceChanged.Quote}),
 				})
 				return
 			}

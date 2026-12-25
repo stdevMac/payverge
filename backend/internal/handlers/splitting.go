@@ -162,6 +162,7 @@ func splitStateResponse(state *database.BillSplitState) gin.H {
 	for _, share := range state.Shares {
 		shares = append(shares, gin.H{
 			"id":                share.ID,
+			"guest_number":      share.GuestNumber,
 			"display_name":      share.DisplayName,
 			"mode":              share.Mode,
 			"amount":            splitCentsToDollars(share.AmountCents),

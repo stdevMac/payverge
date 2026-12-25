@@ -112,6 +112,8 @@
     "billNumber": "Rekening #{number}",
     "billPaid": "Rekening betaald",
     "billStatus": {
+      "refunded": "Terugbetaald",
+      "partlyRefunded": "Deels terugbetaald",
       "open": "Open",
       "paid": "Betaald",
       "closed": "Gesloten",
@@ -257,6 +259,7 @@
     "splitHoldFailed": "Dat deel kon niet worden gereserveerd. De rekening is mogelijk gewijzigd.",
     "splitReleaseShare": "Mijn deel vrijgeven",
     "splitShareReleased": "Je deel is vrijgegeven.",
+    "splitShareEnded": "Je deel is niet meer gereserveerd. Kijk wat er nog betaald moet worden.",
     "splitReleaseFailed": "Dat deel kon niet worden vrijgegeven. Vernieuw de rekening.",
     "splitShareReady": "Jouw deel is klaar",
     "splitRemainingAfterYou": "Resterend na jou: {amount}",
@@ -1397,6 +1400,9 @@
     "notAccepted": "Het restaurant heeft deze bestelling niet aangenomen",
     "cancelledByRestaurant": "Het restaurant heeft deze bestelling geannuleerd",
     "cancelReasonLabel": "Reden",
+    "cancelReasonSoldOut": "Uitverkocht",
+    "cancelReasonChangedMind": "De gast heeft zich bedacht",
+    "cancelReasonMistake": "Vergissing",
     "alreadyCancelled": "Deze bestelling is al geannuleerd.",
     "readyToast": "Je bestelling is klaar!",
     "readyAnnouncement": "Je bestelling is klaar"

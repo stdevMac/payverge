@@ -112,6 +112,8 @@
     "billNumber": "Regning #{number}",
     "billPaid": "Regning betalt",
     "billStatus": {
+      "refunded": "Refunderet",
+      "partlyRefunded": "Delvist refunderet",
       "open": "Åben",
       "paid": "Betalt",
       "closed": "Lukket",
@@ -257,6 +259,7 @@
     "splitHoldFailed": "Kunne ikke reservere den andel. Regningen kan være ændret.",
     "splitReleaseShare": "Frigiv min andel",
     "splitShareReleased": "Din andel blev frigivet.",
+    "splitShareEnded": "Din andel er ikke længere reserveret. Se, hvad der mangler at blive betalt.",
     "splitReleaseFailed": "Kunne ikke frigive den andel. Opdater regningen.",
     "splitShareReady": "Din andel er klar",
     "splitRemainingAfterYou": "Tilbage efter dig: {amount}",
@@ -1397,6 +1400,9 @@
     "notAccepted": "Restauranten tog ikke imod denne ordre",
     "cancelledByRestaurant": "Restauranten annullerede denne ordre",
     "cancelReasonLabel": "Årsag",
+    "cancelReasonSoldOut": "Udsolgt",
+    "cancelReasonChangedMind": "Gæsten har skiftet mening",
+    "cancelReasonMistake": "Fejl",
     "alreadyCancelled": "Denne ordre er allerede annulleret.",
     "readyToast": "Din bestilling er klar!",
     "readyAnnouncement": "Din bestilling er klar"

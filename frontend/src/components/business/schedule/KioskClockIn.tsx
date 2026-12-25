@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@nextui-org/react";
 import { X, Delete, CheckCircle2, KeyRound, LogIn, LogOut, ChevronLeft } from "lucide-react";
@@ -104,6 +105,7 @@ export default function KioskClockIn({ businessId, onClose }: KioskClockInProps)
   // Escape-to-close + Tab focus trap for this full-screen hand-rolled dialog.
   const dialogRef = useRef<HTMLDivElement | null>(null);
   useDialogKeyboard(dialogRef, onClose);
+  useBackToClose(true, onClose);
 
   const punch = useMutation({
     mutationFn: (vars: { staffId: number; pin: string }) =>

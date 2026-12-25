@@ -275,6 +275,19 @@ describe("localized API errors", () => {
   });
 });
 
+describe("unknown delivery", () => {
+  it("does not claim to be checking and offers a way out", async () => {
+    mockTrack.mockRejectedValueOnce(
+      Object.assign(new Error("Delivery not found"), { status: 404 }),
+    );
+    render(<DeliveryTrackingPage />);
+    const banner = await screen.findByTestId("error-message");
+    expect(screen.queryByText("deliveryTracking.checkingStatus")).toBeNull();
+    expect(banner.querySelector("a")).toHaveAttribute("href", "/");
+    expect(screen.queryByText("Payverge Delivery")).toBeNull();
+  });
+});
+
 describe("i18n: aria-label + timestamps", () => {
   it("translates the delivery-progress list aria-label", async () => {
     mockTrack.mockResolvedValue(buildTracking());

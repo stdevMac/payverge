@@ -566,6 +566,7 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
           >
             {menuHasDishes ? (
               <Link
+                prefetch={false}
                 href={`/t/${tableCode}/menu`}
                 data-testid="landing-browse-menu"
                 className="group relative flex items-center gap-4 overflow-hidden rounded-2xl bg-brand px-5 py-7 text-white shadow-sm transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-dark focus-visible:ring-offset-2 active:translate-y-px"
@@ -604,6 +605,7 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
 
             {currentBill ? (
               <Link
+                prefetch={false}
                 href={`/t/${tableCode}/bill`}
                 data-testid="landing-current-bill"
                 className="group relative flex items-center gap-4 overflow-hidden rounded-2xl border border-brand/30 bg-white px-5 py-5 transition-all hover:border-brand/60 hover:shadow-sm active:translate-y-px"
@@ -670,6 +672,7 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
                 sticky dock on short phones (issue 83). */}
             {promotionCount > 0 && !isBusinessClosed && (
               <Link
+                prefetch={false}
                 href={`/t/${tableCode}/menu`}
                 data-testid="landing-promotions-teaser"
                 className="group flex items-center gap-4 rounded-2xl border border-warm-200 bg-white px-5 py-4 transition-colors hover:border-brand/40"

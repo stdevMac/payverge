@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import Link from "next/link";
 import {
   Dropdown,
@@ -107,6 +108,12 @@ export default function TableHostActions({
   const [seatAsWalkIn, setSeatAsWalkIn] = useState(false);
   const [pickerMode, setPickerMode] = useState<PickerMode>(null);
   const pickerDialogRef = useDialogInitialFocus(pickerMode != null);
+  useBackToClose(seatOpen, () => {
+    if (!busy) setSeatOpen(false);
+  });
+  useBackToClose(pickerMode != null, () => {
+    if (!busy) setPickerMode(null);
+  });
   const [targetId, setTargetId] = useState<string>("");
 
   const canSeat =

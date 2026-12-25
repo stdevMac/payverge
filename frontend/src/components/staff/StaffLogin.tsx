@@ -656,7 +656,7 @@ export default function StaffLogin({
   }
 
   return (
-    <div className="min-h-screen bg-warm-50 flex items-center justify-center p-4">
+    <div className="min-h-screen bg-warm-50 flex items-center justify-center px-4 pb-4 pt-20">
       <div className="relative w-full max-w-md">
         <Card className="bg-white border border-ink-200 shadow-sm">
           <CardBody className="py-8 px-6">{content}</CardBody>

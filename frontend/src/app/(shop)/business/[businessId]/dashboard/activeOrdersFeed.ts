@@ -118,18 +118,22 @@ export function applyOrderUpdate(
 
 /**
  * The board after a bill was paid or closed. Food that is still being made
- * stays, as in the backend feed: guests often pay before it is served.
+ * stays, as in the backend feed: guests often pay before it is served. On a paid
+ * bill, so does an order that still waits for approval: nobody has cooked it.
  */
 export function dropSettledBillOrders(
   orders: Record<number, Order[]>,
   billId: number,
+  paid = false,
 ): Record<number, Order[]> {
   if (!orders[billId]) return orders;
   const { [billId]: settled, ...rest } = orders;
-  const cooking = settled.filter((order) =>
-    ["approved", "in_kitchen", "ready"].includes(order.status),
+  const unfinished = settled.filter(
+    (order) =>
+      ["approved", "in_kitchen", "ready"].includes(order.status) ||
+      (paid && order.status === "pending"),
   );
-  return cooking.length ? { ...rest, [billId]: cooking } : rest;
+  return unfinished.length ? { ...rest, [billId]: unfinished } : rest;
 }
 
 /** Orders by bill id; orders of failed statuses stay as last known. */

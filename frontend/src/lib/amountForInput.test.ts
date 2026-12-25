@@ -1,5 +1,5 @@
 import { formatCurrency } from "@/api/currency";
-import { amountForInput } from "./amountForInput";
+import { amountForInput, numberForInput } from "./amountForInput";
 import { tryParseLocaleDecimal } from "./parseLocaleDecimal";
 
 const plain = (text: string) => text.replace(/[\u00a0\u202f]/g, " ");
@@ -38,4 +38,15 @@ describe("amounts in Spanish follow the country of the currency", () => {
   it("writes no decimals for a currency that has none", () => {
     expect(amountForInput(12500, "CLP", "es")).toBe("12500");
   });
+});
+
+it.each([
+  [8.5, "es", "", "8,5"],
+  [8.5, "en", "", "8.5"],
+  [8.5, "es", "MXN", "8.5"],
+  [1250.25, "es-AR", "ARS", "1250,25"],
+  [40, "es", "", "40"],
+])("fills a field with %s in %s", (value, locale, currency, text) => {
+  expect(numberForInput(value, locale, currency)).toBe(text);
+  expect(tryParseLocaleDecimal(text)).toBe(value);
 });

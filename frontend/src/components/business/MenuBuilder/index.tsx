@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
+import { amountForInput } from "@/lib/amountForInput";
 import { useSearchParams } from "next/navigation";
 import { useMenuData } from "./hooks/useMenuData";
 import { useMenuMutations, type ManualMenuMutationKind } from "./hooks/useMenuMutations";
@@ -308,18 +309,15 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
         [locale],
     );
 
-    /** Seed money fields with fixed 2dp so Price matches list formatting (#184). */
+    /** Seed money fields as the list writes them (#184), in the venue's currency. */
     const seedMoneyField = useCallback(
         (value: unknown): string => {
             if (value == null || value === "") return "";
             const n = Number(value);
             if (!Number.isFinite(n)) return "";
-            const fixed = n.toFixed(2);
-            return locale === "es" || locale === "es-AR"
-                ? fixed.replace(".", ",")
-                : fixed;
+            return amountForInput(n, defaultCurrency, locale);
         },
-        [locale],
+        [locale, defaultCurrency],
     );
 
     useEffect(() => {

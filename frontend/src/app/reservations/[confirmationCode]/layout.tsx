@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { guestPageTitle } from "@/i18n/guestPageTitle.server";
 
 interface ReservationLayoutProps {
   params: Promise<{ confirmationCode: string }>;
@@ -13,7 +14,7 @@ export async function generateMetadata(
   _props: ReservationLayoutProps,
 ): Promise<Metadata> {
   return {
-    title: "Reservation | Payverge",
+    title: await guestPageTitle("reservationConfirmation", "successTitle"),
     description: "View or manage your restaurant reservation.",
     robots: { index: false, follow: false },
   };

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import {
   Button,
   Chip,
@@ -274,6 +275,7 @@ export const BillItemEditor = React.memo(function BillItemEditor({
     setItemPendingVoid(null);
     setVoidReason("");
   };
+  useBackToClose(itemPendingVoid !== null, closeVoidModal);
 
   // Returns true only when the void actually succeeded. Callers must NOT close
   // the surrounding editor on a false result, so the operator keeps their typed

@@ -773,7 +773,9 @@ export default function PaymentSection({
             <div
               role="radiogroup"
               aria-labelledby="guest-tip-label"
-              className="grid grid-cols-3 gap-2 sm:grid-cols-5"
+              // Three beside each other, or fewer when the amounts are long: no
+              // button gets narrower than its amount.
+              className="flex flex-wrap gap-2"
             >
               {/* No tip — leftmost slot */}
               <button
@@ -784,7 +786,7 @@ export default function PaymentSection({
                   setTipAmount(0);
                   setCustomTipInput("");
                 }}
-                className={`flex h-14 flex-col items-center justify-center rounded-xl border text-xs font-semibold transition-colors active:translate-y-px ${
+                className={`flex min-h-14 flex-[1_1_30%] flex-col items-center justify-center rounded-xl border px-2 py-1 text-xs font-semibold transition-colors active:translate-y-px sm:flex-1 ${
                   tipAmount === 0
                     ? "border-ink-900 bg-ink-900 text-white"
                     : "border-warm-200 bg-white text-ink-700 hover:border-ink-300"
@@ -805,7 +807,7 @@ export default function PaymentSection({
                     role="radio"
                     aria-checked={active}
                     onClick={() => handleTipPreset(preset.value)}
-                    className={`flex h-14 flex-col items-center justify-center rounded-xl border transition-colors active:translate-y-px ${
+                    className={`flex min-h-14 flex-[1_1_30%] flex-col items-center justify-center whitespace-nowrap rounded-xl border px-2 py-1 transition-colors active:translate-y-px sm:flex-1 ${
                       active
                         ? "border-brand bg-brand text-white"
                         : "border-warm-200 bg-white text-ink-700 hover:border-ink-300"
@@ -886,7 +888,7 @@ export default function PaymentSection({
             data-testid="payment-amount-summary"
             className="space-y-2 rounded-xl border border-warm-200 bg-warm-50 p-4 text-sm"
           >
-            <div className="flex justify-between">
+            <div className="flex flex-wrap justify-between gap-x-3">
               {/* `amount` is the tax-inclusive balance being paid (a split share
                   or the remaining bill), NOT a pre-tax subtotal — labeling it
                   "Subtotal" contradicted the real Subtotal shown on the bill. */}
@@ -901,7 +903,7 @@ export default function PaymentSection({
               </dd>
             </div>
             {effectiveTip > 0 && (
-              <div className="flex justify-between">
+              <div className="flex flex-wrap justify-between gap-x-3">
                 <dt className="text-ink-600">{t("bill.tip")}</dt>
                 <dd className="font-mono tabular-nums text-ink-900">
                   <CurrencyPrice
@@ -913,7 +915,7 @@ export default function PaymentSection({
                 </dd>
               </div>
             )}
-            <div className="flex items-center justify-between border-t border-warm-200 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 border-t border-warm-200 pt-2">
               <dt className="text-base font-semibold text-ink-900">
                 {t("common.total")}
               </dt>
@@ -946,8 +948,8 @@ export default function PaymentSection({
           isLoading={isProcessingPlugin || cashierPaymentLoading}
           className={
             isMercadoPagoSelected
-              ? "h-12 w-full rounded-xl font-semibold text-white shadow-sm transition-colors active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 sm:h-14"
-              : "h-12 w-full rounded-xl bg-brand font-semibold text-white shadow-sm transition-colors hover:bg-brand-dark active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 sm:h-14"
+              ? "h-auto min-h-12 w-full whitespace-normal rounded-xl py-2 font-semibold text-white shadow-sm transition-colors active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-14 [&_svg]:shrink-0"
+              : "h-auto min-h-12 w-full whitespace-normal rounded-xl bg-brand py-2 font-semibold text-white shadow-sm transition-colors hover:bg-brand-dark active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-14 [&_svg]:shrink-0"
           }
           style={
             // eslint-disable-next-line no-restricted-syntax -- Mercado Pago official brand blue
@@ -966,7 +968,7 @@ export default function PaymentSection({
           ) : selectedMethod === "cashier" ? (
             t("bill.payWithCashier")
           ) : isMercadoPagoSelected ? (
-            <span className="inline-flex items-center gap-2">
+            <span className="inline-flex flex-wrap items-center justify-center gap-x-2">
               {t("payment.payWithMercadoPago")}
               <span className="font-mono tabular-nums">·</span>
               <CurrencyPrice
@@ -977,7 +979,7 @@ export default function PaymentSection({
               />
             </span>
           ) : (
-            <span className="inline-flex items-center gap-2">
+            <span className="inline-flex flex-wrap items-center justify-center gap-x-2">
               {t("bill.payNow")}
               <span className="font-mono tabular-nums">·</span>
               <CurrencyPrice

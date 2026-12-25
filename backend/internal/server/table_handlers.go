@@ -158,6 +158,31 @@ func GetTable(c *gin.Context) {
 	c.JSON(http.StatusOK, table)
 }
 
+// refuseTableInUse answers 409 while guests of the table still have something to
+// pay or to eat: once the table is off, their page says that it does not exist.
+func refuseTableInUse(c *gin.Context, tableID uint) bool {
+	service, err := database.GetTableLiveService(tableID)
+	switch {
+	case err != nil:
+		log.Printf("table %d: %v", tableID, err)
+		RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not check the table")
+	case service.OpenBill:
+		c.JSON(http.StatusConflict, gin.H{
+			"error":         "Close the open bill of this table first",
+			"code":          "table_open_bill",
+			"unpaid_amount": float64(service.UnpaidCents) / 100,
+		})
+	case service.Orders > 0:
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "This table still has orders in the kitchen",
+			"code":  "table_open_orders",
+		})
+	default:
+		return false
+	}
+	return true
+}
+
 // UpdateTable updates an existing table
 func UpdateTable(c *gin.Context) {
 	tableIDStr := c.Param("tableId")
@@ -219,6 +244,9 @@ func UpdateTable(c *gin.Context) {
 	// from UpdateTableDetails).
 	if req.IsActive != nil {
 		table.IsActive = *req.IsActive
+	}
+	if wasActive && !table.IsActive && refuseTableInUse(c, table.ID) {
+		return
 	}
 
 	// Update QR customization fields - always update these when provided in request
@@ -463,6 +491,9 @@ func UpdateTableDetails(c *gin.Context) {
 	if req.IsActive != nil {
 		table.IsActive = *req.IsActive
 	}
+	if wasActive && !table.IsActive && refuseTableInUse(c, table.ID) {
+		return
+	}
 	table.UpdatedAt = time.Now()
 
 	if err := database.UpdateTableAndLayout(table, table.Name != oldName, seatsChanged, table.IsActive && !wasActive); err != nil {
@@ -505,6 +536,10 @@ func DeleteTableSoft(c *gin.Context) {
 	// Use helper function to check ownership (supports both Web3 and OAuth)
 	if !checkTableBusinessOwnership(c, business) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Not authorized to delete this table"})
+		return
+	}
+
+	if table.IsActive && refuseTableInUse(c, table.ID) {
 		return
 	}
 

@@ -112,6 +112,8 @@
     "billNumber": "बिल #{number}",
     "billPaid": "बिल का भुगतान हो गया",
     "billStatus": {
+      "refunded": "रिफ़ंड किया गया",
+      "partlyRefunded": "आंशिक रिफ़ंड किया गया",
       "open": "खुला",
       "paid": "भुगतान हो गया",
       "closed": "बंद",
@@ -257,6 +259,7 @@
     "splitHoldFailed": "वह हिस्सा होल्ड नहीं हो सका। बिल बदल गया हो सकता है।",
     "splitReleaseShare": "मेरा हिस्सा छोड़ें",
     "splitShareReleased": "आपका हिस्सा छोड़ दिया गया.",
+    "splitShareEnded": "आपका हिस्सा अब आरक्षित नहीं है। देखें कि कितना भुगतान बाकी है।",
     "splitReleaseFailed": "वह हिस्सा छोड़ा नहीं जा सका. बिल रीफ़्रेश करें.",
     "splitShareReady": "आपका हिस्सा तैयार है",
     "splitRemainingAfterYou": "आपके बाद शेष: {amount}",
@@ -1397,6 +1400,9 @@
     "notAccepted": "रेस्टोरेंट ने यह ऑर्डर स्वीकार नहीं किया",
     "cancelledByRestaurant": "रेस्टोरेंट ने यह ऑर्डर रद्द कर दिया",
     "cancelReasonLabel": "कारण",
+    "cancelReasonSoldOut": "खत्म हो गया",
+    "cancelReasonChangedMind": "मेहमान ने मन बदल लिया",
+    "cancelReasonMistake": "गलती",
     "alreadyCancelled": "यह ऑर्डर पहले ही रद्द हो चुका है।",
     "readyToast": "आपका ऑर्डर तैयार है!",
     "readyAnnouncement": "आपका ऑर्डर तैयार है"

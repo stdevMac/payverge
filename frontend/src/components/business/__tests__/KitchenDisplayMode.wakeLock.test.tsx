@@ -1,6 +1,8 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { act, render } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
+import toast from "react-hot-toast";
+import { AppToaster } from "@/components/ui/AppToaster";
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   getTranslation: (key: string) => key,
@@ -56,4 +58,26 @@ it("keeps the kitchen screen awake again after the tab was hidden", async () => 
 
   await show();
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("moves notices away from the waiting orders at its top", () => {
+  const { unmount } = render(
+    <>
+      <AppToaster position="top-right" />
+      <KitchenDisplayMode
+        orders={[]}
+        onExit={jest.fn()}
+        onRefresh={jest.fn()}
+        businessId={1}
+        locale={"en" as never}
+        onOrderStatusChange={jest.fn()}
+      />
+    </>,
+  );
+  act(() => void toast("Order served"));
+  const row = screen
+    .getByText("Order served")
+    .closest("[style*='position: absolute']") as HTMLElement;
+  expect(row.style.bottom).toBe("0px");
+  unmount();
 });

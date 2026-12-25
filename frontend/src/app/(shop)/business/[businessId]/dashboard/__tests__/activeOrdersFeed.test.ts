@@ -192,6 +192,11 @@ describe("dropSettledBillOrders", () => {
     expect(next[2]).toBe(other);
   });
 
+  it("keeps an order that waits for approval when its bill is paid", () => {
+    const board = { 1: [order(1, "pending", 1), order(2, "delivered", 1)] };
+    expect(dropSettledBillOrders(board, 1, true)[1].map((o) => o.id)).toEqual([1]);
+  });
+
   it("removes a bill with nothing left to make and ignores unknown bills", () => {
     const board = { 1: [order(1, "delivered", 1), order(2, "pending", 1)] };
     expect(dropSettledBillOrders(board, 1)).toEqual({});

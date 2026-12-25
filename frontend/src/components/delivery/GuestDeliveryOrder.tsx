@@ -118,6 +118,16 @@ export default function GuestDeliveryOrder({
   const [formError, setFormError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<AddressField, string>>>({});
 
+  // The answer to "Check address" appears below the fields, out of sight on a
+  // phone, and the pressed button drops the focus while it loads.
+  const [answers, setAnswers] = useState(0);
+  const answerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (answers === 0) return;
+    answerRef.current?.scrollIntoView?.({ block: "start" });
+    answerRef.current?.focus({ preventScroll: true });
+  }, [answers]);
+
   const streetRef = useRef<HTMLInputElement>(null);
   const cityRef = useRef<HTMLInputElement>(null);
   const countryRef = useRef<HTMLInputElement>(null);
@@ -258,6 +268,7 @@ export default function GuestDeliveryOrder({
       );
     } finally {
       setLoading(false);
+      setAnswers((count) => count + 1);
     }
   };
 
@@ -455,7 +466,9 @@ export default function GuestDeliveryOrder({
 
           {formError ? (
             <Card
-              className="border border-danger-200 bg-danger-50"
+              ref={answerRef}
+              tabIndex={-1}
+              className="border border-danger-200 bg-danger-50 outline-none"
               role="alert"
               aria-live="assertive"
               data-testid="delivery-form-error"
@@ -471,7 +484,11 @@ export default function GuestDeliveryOrder({
             <>
               <Divider />
               <Card
-                className={`border ${canContinue ? "border-success-200 bg-success-50" : "border-warning-200 bg-warning-50"}`}
+                ref={answerRef}
+                tabIndex={-1}
+                role="status"
+                data-testid="delivery-quote-result"
+                className={`outline-none border ${canContinue ? "border-success-200 bg-success-50" : "border-warning-200 bg-warning-50"}`}
               >
                 <CardBody className="space-y-4">
                   <div className="flex items-center justify-between gap-3">
@@ -604,7 +621,8 @@ export default function GuestDeliveryOrder({
                 "We can't deliver to this address yet, so the menu can't open in delivery mode. Try another address."}
             </p>
           ) : null}
-          <Button variant="light" onPress={handleClose}>
+          {/* On a phone the X does the same, and the fields need the room. */}
+          <Button variant="light" onPress={handleClose} className="hidden sm:inline-flex">
             {(t("businessPage.guestDelivery.close") as string) || "Close"}
           </Button>
           <Button color="primary" variant="flat" onPress={handleQuote} isLoading={loading}>

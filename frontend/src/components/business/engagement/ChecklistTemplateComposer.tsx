@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useMemo, useState } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Button,
@@ -105,6 +106,7 @@ export default function ChecklistTemplateComposer({ businessId }: { businessId: 
   );
 
   const assignModal = useDisclosure();
+  useBackToClose(assignModal.isOpen, assignModal.onClose);
   const [assignTemplate, setAssignTemplate] = useState<ChecklistTemplate | null>(null);
   const [assignStaffId, setAssignStaffId] = useState<number | null>(null);
 

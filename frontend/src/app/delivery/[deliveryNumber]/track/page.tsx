@@ -522,16 +522,18 @@ function DeliveryTrackingInner() {
             {/* Header */}
             <div className="space-y-2 text-center">
               <p className="text-xs font-medium uppercase tracking-[0.3em] text-ink-500">
-                {tracking?.business_name ?? "Payverge Delivery"}
+                {tracking?.business_name}
               </p>
               <h1 className="text-2xl font-semibold sm:text-3xl">
                 {tString("deliveryTracking.pageTitle")}
               </h1>
-              <p className="text-sm text-ink-500">
-                {tracking
-                  ? tString("deliveryTracking.orderNumber", { number: tracking.delivery_number })
-                  : tString("deliveryTracking.checkingStatus")}
-              </p>
+              {tracking || (loading && !error) ? (
+                <p className="text-sm text-ink-500">
+                  {tracking
+                    ? tString("deliveryTracking.orderNumber", { number: tracking.delivery_number })
+                    : tString("deliveryTracking.checkingStatus")}
+                </p>
+              ) : null}
             </div>
 
             {/* Loading */}
@@ -549,6 +551,14 @@ function DeliveryTrackingInner() {
                 role="alert"
               >
                 {error}
+                {tracking ? null : (
+                  <Link
+                    href="/"
+                    className="mt-3 flex min-h-11 w-fit items-center font-semibold underline underline-offset-2"
+                  >
+                    {tString("deliveryTracking.returnHome")}
+                  </Link>
+                )}
               </div>
             ) : null}
 

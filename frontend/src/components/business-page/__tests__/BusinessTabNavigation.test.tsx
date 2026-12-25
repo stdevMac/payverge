@@ -105,4 +105,25 @@ describe("BusinessTabNavigation", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("tablist").className).toMatch(/\bsnap-x\b/);
   });
+
+  it("brings the open tab into the bar and leaves the venue name off phones", () => {
+    const props = {
+      onChangeTab: () => {},
+      hasDeliveryTab: true,
+      hasReservationsTab: true,
+      designSettings: settings,
+      businessName: "Parrilla Quebracho Azul",
+      t,
+    };
+    const { rerender } = render(<BusinessTabNavigation {...props} activeTab="about" />);
+    const rail = screen.getByRole("tablist");
+    const tab = screen.getByRole("tab", { name: /reserv/i });
+    const row = tab.parentElement as HTMLElement;
+    row.getBoundingClientRect = () => ({ left: 0, right: 200, width: 200 }) as DOMRect;
+    tab.getBoundingClientRect = () => ({ left: 320, right: 440, width: 120 }) as DOMRect;
+    rerender(<BusinessTabNavigation {...props} activeTab="reservations" />);
+    expect(row).toBe(rail);
+    expect(rail.scrollLeft).toBe(320);
+    expect(screen.getByTestId("tab-bar-identity")).toHaveClass("hidden", "sm:flex");
+  });
 });

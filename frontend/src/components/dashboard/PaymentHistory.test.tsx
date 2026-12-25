@@ -84,6 +84,15 @@ describe("PaymentHistory", () => {
     expect(screen.queryByText(/\$100/)).not.toBeInTheDocument();
   });
 
+  it("shows no made-up transaction hash for a payment at the counter", async () => {
+    mockGetPaymentHistory.mockResolvedValue([
+      row({ payer_address: "counter", tx_hash: "mark-alt-9f3c2a71" }),
+    ]);
+    render(<PaymentHistory businessId="42" />);
+    await screen.findAllByText("#1001", { exact: false });
+    expect(screen.queryByText(/mark-a/)).not.toBeInTheDocument();
+  });
+
   it("sums only confirmed payments into the Total Revenue / Tips tiles", async () => {
     mockGetPaymentHistory.mockResolvedValue([
       row({ id: 1, amount: 100, tip_amount: 10, status: "confirmed" }),

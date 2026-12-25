@@ -112,6 +112,8 @@
     "billNumber": "Facture n°{number}",
     "billPaid": "Facture payée",
     "billStatus": {
+      "refunded": "Remboursée",
+      "partlyRefunded": "Remboursée en partie",
       "open": "Ouverte",
       "paid": "Payée",
       "closed": "Fermée",
@@ -257,6 +259,7 @@
     "splitHoldFailed": "Impossible de réserver cette part. L’addition a peut-être changé.",
     "splitReleaseShare": "Libérer ma part",
     "splitShareReleased": "Votre part a été libérée.",
+    "splitShareEnded": "Votre part n’est plus réservée. Vérifiez ce qu’il reste à payer.",
     "splitReleaseFailed": "Impossible de libérer cette part. Actualisez l'addition.",
     "splitShareReady": "Votre part est prête",
     "splitRemainingAfterYou": "Restant après vous : {amount}",
@@ -1397,6 +1400,9 @@
     "notAccepted": "Le restaurant n'a pas accepté cette commande",
     "cancelledByRestaurant": "Le restaurant a annulé cette commande",
     "cancelReasonLabel": "Raison",
+    "cancelReasonSoldOut": "Épuisé",
+    "cancelReasonChangedMind": "Le client a changé d'avis",
+    "cancelReasonMistake": "Erreur",
     "alreadyCancelled": "Cette commande a déjà été annulée.",
     "readyToast": "Votre commande est prête !",
     "readyAnnouncement": "Votre commande est prête"

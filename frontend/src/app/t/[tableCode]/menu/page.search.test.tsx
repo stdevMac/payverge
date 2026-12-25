@@ -136,6 +136,8 @@ beforeEach(() => {
     business,
     menu: { categories: "[]" },
     categories,
+    offers,
+    bundles,
   });
   (getBusinessByTableCode as jest.Mock).mockResolvedValue({ business });
   (getOpenBillByTableCode as jest.Mock).mockResolvedValue({ bill: null });
@@ -201,10 +203,11 @@ it("hides search and filters while the menu has no dishes", async () => {
 
 it("leaves out categories without dishes", async () => {
   const withEmpty = [...categories, { name: "Desserts", items: [] }];
-  (getMenuByTableCode as jest.Mock).mockResolvedValue({
+  (getTableByCode as jest.Mock).mockResolvedValue({
+    table: { table_code: "T1", name: "Table 1", capacity: 2, is_active: true },
+    business,
+    menu: { categories: "[]" },
     categories: withEmpty,
-    offers: [],
-    bundles: [],
   });
   render(<GuestMenuPage />);
   await waitFor(() =>

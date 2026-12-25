@@ -121,6 +121,8 @@ export interface Bill {
   public_token?: string;
   /** Guest bill detail only, once settled: an email receipt can be sent. */
   receipt_email_available?: boolean;
+  /** On a settled bill: what went back to the guests. Absent without a refund. */
+  refunded_amount?: Dollars;
   notes: string;
   /**
    * Line array on the wire (#771). Empty snapshots are omitted. Legacy
@@ -916,10 +918,51 @@ export const getTableByCode = async (
   return response.data;
 };
 
-// Get business info with languages by table code (for guest language selection)
-export const getBusinessByTableCode = async (code: string) => {
-  const response = await axiosInstance.get(`/guest/table/${code}/business`);
-  return response.data;
+const RECENT_BUSINESS_MS = 5 * 60 * 1000;
+const recentBusinessByTable = new Map<
+  string,
+  { at: number; pending: boolean; answer: Promise<any> }
+>();
+/** Parts of one page that ask at the same moment share one request. */
+const SAME_MOMENT_MS = 2000;
+
+/**
+ * Get business info with languages by table code.
+ *
+ * `recent` accepts an answer read in the last minutes. Only for data that
+ * hardly changes, like the venue's languages: every phone at a table shares one
+ * budget of requests.
+ */
+export const getBusinessByTableCode = async (
+  code: string,
+  options?: { recent?: boolean },
+) => {
+  const recent = recentBusinessByTable.get(code);
+  const age = recent ? Date.now() - recent.at : Infinity;
+  if (
+    recent &&
+    ((options?.recent && age < RECENT_BUSINESS_MS) ||
+      (recent.pending && age < SAME_MOMENT_MS))
+  ) {
+    return recent.answer;
+  }
+  const answer = axiosInstance
+    .get(`/guest/table/${code}/business`)
+    .then((response) => response.data);
+  const entry = { at: Date.now(), pending: true, answer };
+  recentBusinessByTable.set(code, entry);
+  answer.then(
+    () => {
+      entry.pending = false;
+    },
+    () => {
+      // A failed read must not be handed to the next caller.
+      if (recentBusinessByTable.get(code) === entry) {
+        recentBusinessByTable.delete(code);
+      }
+    },
+  );
+  return answer;
 };
 
 // Get open bill by table code (Public route for guests)

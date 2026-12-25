@@ -42,6 +42,9 @@ X-Request-Id: 3f1c9a4e-7b2d-4c8e-9f10-2a6b5d4e3c21
   table. If you send it, the bill must be open and belong to this table.
 - `items[].price` is informational. The server re-prices every line from the
   menu.
+- `expected_total` is optional: the quoted total the guest agreed to, in the
+  same unit as `quote.total`. If the order costs more now, nothing is created
+  and the answer is `409 price_changed`. A cheaper order goes through.
 - A dish with required options needs all of them in `items[].options`. Staff
   orders are not held to this.
 - `notes` and each `special_requests` can be at most 500 characters.
@@ -110,6 +113,7 @@ also carry an English `message` for API clients.
 | 409 | `bill_not_open` | `bill_id` refers to a paid, closed or voided bill. Open and partly paid bills take orders. |
 | 409 | `bill_payment_in_progress` | Guests are paying everything still owed at this moment: split shares held and payments started in the last 5 minutes cover the balance. Retry with the same `X-Request-Id` in a few minutes. |
 | 409 | `item_not_orderable` | One or more items are sold out, hidden, or ordered in a larger quantity than the stock covers (reason `insufficient_stock`, only when the inventory setting `availability_sync_mode` is `hard_block`; the default is `warn`). `details.items` lists them. |
+| 409 | `price_changed` | The order costs more than `expected_total`. `quote` holds the new prices. Show them, and send the order again when the guest agrees. |
 | 409 | `idempotency_conflict` | The `X-Request-Id` was already used at another table of the same venue. |
 | 429 | (none) | Rate limited. |
 

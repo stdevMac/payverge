@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { useDiscardGuard } from "@/components/business/modals/useDiscardGuard";
 import {
   Modal,
   ModalContent,
@@ -57,6 +58,18 @@ function validate(v: DriverFormValues, tString: (k: string) => string) {
   return errors;
 }
 
+const savedValues = (driver: DeliveryDriver | null): DriverFormValues =>
+  driver
+    ? {
+        name: driver.name ?? "",
+        phone: driver.phone ?? "",
+        email: driver.email ?? "",
+        vehicle_type: driver.vehicle_type ?? "car",
+        vehicle_plate: driver.vehicle_plate ?? "",
+        license_number: driver.license_number ?? "",
+      }
+    : EMPTY;
+
 export function DriverEditorModal({
   isOpen,
   driver,
@@ -70,18 +83,7 @@ export function DriverEditorModal({
 
   useEffect(() => {
     if (isOpen) {
-      setValues(
-        driver
-          ? {
-              name: driver.name ?? "",
-              phone: driver.phone ?? "",
-              email: driver.email ?? "",
-              vehicle_type: driver.vehicle_type ?? "car",
-              vehicle_plate: driver.vehicle_plate ?? "",
-              license_number: driver.license_number ?? "",
-            }
-          : EMPTY
-      );
+      setValues(savedValues(driver));
       setErrors({});
     }
   }, [isOpen, driver]);
@@ -114,12 +116,20 @@ export function DriverEditorModal({
     }
   };
 
+  const { requestClose, prompt } = useDiscardGuard({
+    isOpen,
+    isDirty: JSON.stringify(values) !== JSON.stringify(savedValues(driver)),
+    isSaving: loading,
+    onClose,
+  });
+
   const title = driver
     ? tString("drivers.modal.editTitle")
     : tString("drivers.modal.createTitle");
 
   return (
-    <Modal scrollBehavior="inside" isOpen={isOpen} onClose={onClose} placement="center" size="md">
+    <>
+    <Modal scrollBehavior="inside" isOpen={isOpen} onClose={requestClose} placement="center" size="md">
       <ModalContent>
         <ModalHeader className="text-base font-semibold">{title}</ModalHeader>
         <ModalBody className="gap-3">
@@ -194,7 +204,7 @@ export function DriverEditorModal({
           />
         </ModalBody>
         <ModalFooter>
-          <Button variant="light" onPress={onClose} isDisabled={loading}>
+          <Button variant="light" onPress={requestClose} isDisabled={loading}>
             {tString("drivers.modal.cancel")}
           </Button>
           <Button color="primary" onPress={handleSubmit} isLoading={loading}>
@@ -203,5 +213,7 @@ export function DriverEditorModal({
         </ModalFooter>
       </ModalContent>
     </Modal>
+    {prompt}
+    </>
   );
 }

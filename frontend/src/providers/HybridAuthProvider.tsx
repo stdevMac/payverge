@@ -15,7 +15,10 @@ import { getUserProfile } from "@/api/users/profile";
 import { getStaffProfile } from "@/api/staffProfile";
 import { getCurrentUser, authAPI } from "@/api/auth";
 import { useRouter, usePathname } from "next/navigation";
-import { buildAuthRedirectUrl } from "@/components/auth/authRedirect";
+import {
+  buildAuthRedirectUrl,
+  rememberSignInKind,
+} from "@/components/auth/authRedirect";
 import { useSimpleLocale } from "@/i18n/OperatorLocaleProvider";
 import { resolveBackendLocaleSeed } from "@/i18n/operatorLocaleBridge";
 import { isUnprefixedPublicPagePath } from "@/utils/requestLocale";
@@ -35,6 +38,7 @@ import { buildWalletAuthMessage } from "@/utils/walletAuth";
 import { isSafeRedirectUrl } from "@/utils/safeRedirect";
 import { startTokenRefreshTimer } from "@/utils/tokenRefresh";
 import {
+  SESSION_HINT_EXPIRED,
   SESSION_HINT_KEY,
   refreshAuthSession,
   type RefreshAuthResult,
@@ -122,9 +126,6 @@ function computeSessionFingerprint(info: {
   const biz = info.business_id ?? 0;
   return `${info.type}:${id}:${biz}`;
 }
-
-// Value of the session hint after a session died, as opposed to a logout.
-const SESSION_HINT_EXPIRED = "expired";
 
 function hasSessionHint(): boolean {
   if (typeof window === "undefined") return false;
@@ -298,6 +299,7 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
 
   const setAuthSource = useCallback((source: AuthSource) => {
     authSourceRef.current = source;
+    rememberSignInKind(source);
     setAuthSourceStateReact(source);
   }, []);
 

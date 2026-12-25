@@ -38,7 +38,7 @@ import { useOptionalOperationalAlerts } from "./operational-alerts/useOperationa
 // Import the new smaller components
 import { BillsSkeleton } from "./BillsSkeleton";
 import { BillsTable } from "./BillsTable";
-import { BillFilters } from "./BillFilters";
+import { BillFilters, type BillHistoryStatus } from "./BillFilters";
 import { PendingOrdersSection } from "./PendingOrdersSection";
 import { waitsForGuestPayment } from "./deliveryPaymentState";
 import dynamic from "next/dynamic";
@@ -57,7 +57,7 @@ const BillDetailsModal = dynamic(
 // SSE-relevant change while open. "Show older" re-fetches the full history.
 const DEFAULT_BILL_HISTORY_LIMIT = 50;
 import { KitchenOrdersToggle } from "./KitchenOrdersToggle";
-import { afterBackToClose } from "./modals/useBackToClose";
+import { afterBackToClose, useBackToClose } from "./modals/useBackToClose";
 import { forgetOwnAction, noteOwnAction } from "@/lib/ownActions";
 import { managerRequiredOr, translatedErrorOr } from "@/utils/localizedError";
 import CloseBillModal from "./modals/CloseBillModal";
@@ -159,10 +159,11 @@ export const BillManager: React.FC<BillManagerProps> = ({
   const initialBillFrom = searchParams?.get("billFrom") ?? "";
   const initialBillTo = searchParams?.get("billTo") ?? "";
   const initialHistoryStatusRaw = searchParams?.get("billStatus");
-  const initialHistoryStatus: "all" | "paid" | "closed" | "voided" =
+  const initialHistoryStatus: BillHistoryStatus =
     initialHistoryStatusRaw === "paid" ||
     initialHistoryStatusRaw === "closed" ||
-    initialHistoryStatusRaw === "voided"
+    initialHistoryStatusRaw === "voided" ||
+    initialHistoryStatusRaw === "refunded"
       ? initialHistoryStatusRaw
       : "all";
   const initialBillCustomerRaw = Number(
@@ -325,7 +326,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
     initialBillTab === "history" ? initialBillSearch : "",
   );
   const [historyStatusFilter, setHistoryStatusFilter] = useState<
-    "all" | "paid" | "closed" | "voided"
+    BillHistoryStatus
   >(initialBillTab === "history" ? initialHistoryStatus : "all");
   const [historyDateFrom, setHistoryDateFrom] = useState<string>(
     initialBillTab === "history" ? initialBillFrom : "",
@@ -1092,7 +1093,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
   };
 
   const handleHistoryStatusFilterChange = (
-    value: "all" | "paid" | "closed" | "voided",
+    value: BillHistoryStatus,
   ) => {
     setHistoryStatusFilter(value);
     setBillPage(1);
@@ -1106,6 +1107,12 @@ export const BillManager: React.FC<BillManagerProps> = ({
     setHistoryStatusFilter("voided");
     setBillPage(1);
   }, []);
+
+  const closeCancelOrder = () => {
+    setCancelOrderConfirm(null);
+    setCancelOrderReason("");
+  };
+  useBackToClose(cancelOrderConfirm !== null, closeCancelOrder);
 
   const cancelOrderCandidate = React.useMemo(
     () =>
@@ -1194,12 +1201,16 @@ export const BillManager: React.FC<BillManagerProps> = ({
         new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
     );
   }, [activeListFiltersApplied, activeGlobalBills, activeBills]);
+  const showsAllActive =
+    activeTab === "active" &&
+    !activeListFiltersApplied &&
+    activeGlobalBills.length > 0;
+  // The sum covers the loaded rows; the count next to it covers every page.
+  const isPartialSum =
+    (showsAllActive ? activeGlobalBills : visibleBills).length <
+    headerResultCount;
   const visibleBillValue = React.useMemo(() => {
-    if (
-      activeTab === "active" &&
-      !activeListFiltersApplied &&
-      activeGlobalBills.length > 0
-    ) {
+    if (showsAllActive) {
       return activeGlobalBills.reduce(
         (sum, bill) => sum + (bill.total_amount || 0),
         0,
@@ -1209,7 +1220,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
       (sum, bill) => sum + (bill.total_amount || 0),
       0,
     );
-  }, [activeTab, activeListFiltersApplied, activeGlobalBills, visibleBills]);
+  }, [showsAllActive, activeGlobalBills, visibleBills]);
   const formattedVisibleValue = formatCurrencyIntl(
     visibleBillValue,
     billsCurrency,
@@ -1443,7 +1454,9 @@ export const BillManager: React.FC<BillManagerProps> = ({
           ? [
               { label: tString("header.results"), value: headerResultCount },
               {
-                label: tString("header.visibleValue"),
+                label: tString(
+                  isPartialSum ? "header.pageTotal" : "header.visibleValue",
+                ),
                 value: formattedVisibleValue,
               },
               {
@@ -1553,10 +1566,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
 
           <Modal
             isOpen={cancelOrderConfirm !== null}
-            onOpenChange={() => {
-              setCancelOrderConfirm(null);
-              setCancelOrderReason("");
-            }}
+            onOpenChange={closeCancelOrder}
             size="md"
           >
             <ModalContent>

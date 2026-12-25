@@ -801,6 +801,15 @@ describe("OperationalAlertsProvider", () => {
       expect(mockShowInfo).toHaveBeenCalledTimes(1);
     });
 
+    it("says nothing to who only cooks", async () => {
+      mockStaff = {
+        isStaff: true,
+        permissions: ["bills:read", "orders:read", "orders:kitchen"],
+      };
+      await paid();
+      expect(mockShowInfo).not.toHaveBeenCalled();
+    });
+
     it("says nothing about the person's own payment", async () => {
       mockStaff = { isStaff: true, permissions: ["bills:read"] };
       noteOwnAction("payment", "mine");

@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
+import { numberForInput } from "@/lib/amountForInput";
 import { DecimalInput } from "@/components/ui/DecimalInput";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { SelectItem, Button } from "@nextui-org/react";
@@ -15,6 +17,8 @@ import { asDollars } from "@/types/money";
 export interface StaffCompensationSectionProps {
   businessId: string;
   staffId: number;
+  /** Decides the decimal sign of filled amounts in Spanish. */
+  currency?: string;
   labels: {
     title: string;
     subtitle: string;
@@ -51,8 +55,13 @@ const EMPLOYMENT_TYPES: readonly EmploymentType[] = ["", "hourly", "salaried"];
 export default function StaffCompensationSection({
   businessId,
   staffId,
+  currency = "",
   labels,
 }: StaffCompensationSectionProps) {
+  const { locale } = useSimpleLocale();
+  // A new language or currency must not load the pay again over typed text.
+  const numberStyle = useRef({ locale, currency });
+  numberStyle.current = { locale, currency };
   const [employmentType, setEmploymentType] = useState<EmploymentType>("");
   const [hourlyRate, setHourlyRate] = useState("");
   const [annualSalary, setAnnualSalary] = useState("");
@@ -73,8 +82,24 @@ export default function StaffCompensationSection({
       .then((comp) => {
         if (cancelled) return;
         setEmploymentType(comp.employment_type ?? "");
-        setHourlyRate(comp.hourly_rate ? String(comp.hourly_rate) : "");
-        setAnnualSalary(comp.annual_salary ? String(comp.annual_salary) : "");
+        setHourlyRate(
+          comp.hourly_rate
+            ? numberForInput(
+                comp.hourly_rate,
+                numberStyle.current.locale,
+                numberStyle.current.currency,
+              )
+            : "",
+        );
+        setAnnualSalary(
+          comp.annual_salary
+            ? numberForInput(
+                comp.annual_salary,
+                numberStyle.current.locale,
+                numberStyle.current.currency,
+              )
+            : "",
+        );
       })
       .catch((err) => {
         if (cancelled) return;
@@ -98,11 +123,15 @@ export default function StaffCompensationSection({
     if (loadFailed || payInvalid) return;
     setSaving(true);
     try {
-      await staffCompensationApi.updateCompensation(businessId, String(staffId), {
-        employment_type: employmentType,
-        hourly_rate: asDollars(parsePay(hourlyRate) ?? 0),
-        annual_salary: asDollars(parsePay(annualSalary) ?? 0),
-      });
+      await staffCompensationApi.updateCompensation(
+        businessId,
+        String(staffId),
+        {
+          employment_type: employmentType,
+          hourly_rate: asDollars(parsePay(hourlyRate) ?? 0),
+          annual_salary: asDollars(parsePay(annualSalary) ?? 0),
+        },
+      );
       toast.success(labels.saved);
     } catch {
       toast.error(labels.saveError);
@@ -140,7 +169,9 @@ export default function StaffCompensationSection({
         >
           <SelectItem key="">{labels.employmentTypes.unset}</SelectItem>
           <SelectItem key="hourly">{labels.employmentTypes.hourly}</SelectItem>
-          <SelectItem key="salaried">{labels.employmentTypes.salaried}</SelectItem>
+          <SelectItem key="salaried">
+            {labels.employmentTypes.salaried}
+          </SelectItem>
         </LabelledSelect>
 
         <DecimalInput

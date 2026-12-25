@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import {
   Button,
   Modal,
@@ -213,6 +214,8 @@ export function PrintMenuStudio({
     setPrinting(false);
     onClose();
   }, [cancel, onClose]);
+  useBackToClose(isOpen, handleClose);
+  useBackToClose(isOpen && fineTuneOpen, () => setFineTuneOpen(false));
 
   const languageOptions = useMemo(() => {
     const codes = new Set<string>();

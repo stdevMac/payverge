@@ -18,6 +18,8 @@ describe("realtimeWarning", () => {
     [{ blocked: true, blockedReason: "business_closed" }, "realtimeBlocked"],
     [{ blocked: true, blockedReason: "business_suspended" }, "realtimeBlocked"],
     [{ blocked: true, blockedReason: "access_denied" }, "realtimeAccessDenied"],
+    // The sign-in dialog says it.
+    [{ blocked: true, blockedReason: "session_revoked" }, null],
     [{ blocked: true }, "realtimeBlockedGeneric"],
   ])("%j -> %s", (change, want) => {
     expect(realtimeWarning({ ...live, ...change })).toBe(want);

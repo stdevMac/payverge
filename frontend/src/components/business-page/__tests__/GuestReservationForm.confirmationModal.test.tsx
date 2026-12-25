@@ -359,6 +359,18 @@ describe("GuestReservationForm confirmation modal (F13/F14/F15)", () => {
       ).toBeDisabled();
     }, WAIT);
     expect(guestReservationAPI.createReservation).toHaveBeenCalledTimes(1);
+    // What was booked stays on the page, and the guest is taken to it.
+    const booked = screen.getByTestId("booked-reservation");
+    expect(booked).toHaveTextContent("XL_confirmedTitle");
+    expect(booked).toHaveTextContent(
+      new Date(slotTime).toLocaleDateString([], {
+        weekday: "long",
+        month: "short",
+        day: "numeric",
+      }),
+    );
+    expect(booked).toHaveTextContent("ABC123");
+    await waitFor(() => expect(booked).toHaveFocus(), WAIT);
   }, TEST_TIMEOUT);
 
   it("Check Out Menu invokes onViewMenu", async () => {

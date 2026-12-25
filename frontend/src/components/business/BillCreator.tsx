@@ -67,7 +67,7 @@ import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
-import { formatEntityName } from "@/lib/tableLabel";
+import { guestTableName } from "@/lib/tableLabel";
 import { randomUUID } from "@/lib/randomUUID";
 import { noteOwnAction } from "@/lib/ownActions";
 import { getApiErrorCode, getApiErrorStatus } from "@/utils/apiError";
@@ -627,9 +627,9 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
   const selectedLocationLabel = target
     ? target.label
     : selectedTable
-      ? formatEntityName(tString("form.tableLabel"), selectedTable.name)
+      ? guestTableName(tString("form.tableLabel"), selectedTable.name)
       : selectedCounter
-        ? formatEntityName(tString("form.counterLabel"), selectedCounter.name)
+        ? guestTableName(tString("form.counterLabel"), selectedCounter.name)
         : "";
   // The bill that gets this order. Without one a new bill is created.
   const openBillId =
@@ -1059,7 +1059,7 @@ export const BillCreator: React.FC<BillCreatorProps> = ({
       }}
     >
       <ModalContent>
-        <ModalHeader className="flex flex-col gap-3 border-b border-warm-200 bg-white pb-4">
+        <ModalHeader className="flex flex-col gap-3 border-b border-warm-200 bg-white pb-4 pe-12">
           {/* Shared PageHeader gives this modal the same serif title size /
               tracking / color as sibling dashboard tabs, removing the visible
               title-size jump. The Modal chrome (5xl, scroll-inside, two-column

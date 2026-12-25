@@ -277,12 +277,19 @@ func TestCreateConfirmedAlternativePaymentReleasesHeldSplitSharesWhenCashierClos
 	require.Equal(t, int64(3000), state.HeldCents)
 	require.Equal(t, int64(0), state.AvailableCents)
 
-	updatedBill, applied, err := CreateConfirmedAlternativePayment(&AlternativePayment{
-		BillID:          bill.ID,
-		ParticipantAddr: "cashier-override",
-		Amount:          3000,
-		PaymentMethod:   PaymentMethodCash,
-	}, nil)
+	override := func() *AlternativePayment {
+		return &AlternativePayment{
+			BillID:          bill.ID,
+			ParticipantAddr: "cashier-override",
+			Amount:          3000,
+			PaymentMethod:   PaymentMethodCash,
+		}
+	}
+	// The guest may be about to pay: staff have to say so, for the whole rest too.
+	_, _, err = CreateConfirmedAlternativePayment(override(), nil)
+	require.ErrorIs(t, err, ErrSplitAmountUnavailable)
+
+	updatedBill, applied, err := CreateConfirmedAlternativePaymentReleasingHolds(override(), nil)
 	require.NoError(t, err)
 	require.True(t, applied)
 	require.Equal(t, BillStatusPaid, updatedBill.Status)

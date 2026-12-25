@@ -38,7 +38,9 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { usePolling } from "@/hooks/usePolling";
-import { getSafeApiErrorMessage } from "@/utils/apiError";
+import { useSSEEvents } from "@/hooks/useSSEEvents";
+import { formatCurrency } from "@/api/currency";
+import { getApiErrorCode, getSafeApiErrorMessage } from "@/utils/apiError";
 import { getTableCapabilities } from "@/utils/staffAuth";
 import { useAuth } from "@/providers/HybridAuthProvider";
 import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
@@ -91,6 +93,17 @@ import { afterBackToClose, useBackToClose } from "./modals/useBackToClose";
 import SpacesOverview from "./spaces/SpacesOverview";
 import type { CreateSpacePath } from "./spaces/CreateSpaceModal";
 import { billingCurrency } from "@/utils/billingCurrency";
+
+/** Live events after which a table may be free, taken, moved or paid. */
+const TABLE_EVENTS = new Set([
+  "order.created",
+  "order.cancelled",
+  "bill.created",
+  // Also sent when a bill moves to another table, joins another or is voided.
+  "bill.updated",
+  "bill.closed",
+  "payment.received",
+]);
 
 /** Sub-view under the Tables tab (not a top-level sidebar key). */
 type TablesView = "live" | "spaces";
@@ -407,7 +420,8 @@ export default function TableManager({
       params.set("spaceId", String(spaceId));
       const qs = params.toString();
       const href = qs ? `${pathname}?${qs}` : pathname || "";
-      router.replace(href, { scroll: false });
+      // The dialog that made the space closes at the same moment.
+      afterBackToClose(() => router.replace(href, { scroll: false }));
     },
     [pathname, router, searchParams],
   );
@@ -689,6 +703,29 @@ export default function TableManager({
     pauseWhenHidden: true,
   });
 
+  // A new order or a bill that opens or closes shows at once; several events
+  // of one order make one refresh.
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (refreshTimer.current) clearTimeout(refreshTimer.current);
+      refreshTimer.current = null;
+    },
+    [businessId],
+  );
+  useSSEEvents({
+    businessId,
+    enabled: businessId > 0,
+    onEvent: ({ type }) => {
+      if (!TABLE_EVENTS.has(type) || refreshTimer.current) return;
+      refreshTimer.current = setTimeout(() => {
+        refreshTimer.current = null;
+        // A hidden page reads the tables again when it is shown.
+        if (!document.hidden) void loadTables();
+      }, 1_000);
+    },
+  });
+
   // Resolve the business's currency + QR defaults in parallel with the
   // tables query. Best-effort: if this fails, the column stays on USD
   // and the QR preview renders with hard library defaults.
@@ -889,8 +926,23 @@ export default function TableManager({
         ),
       );
     } catch (err) {
+      const code = getApiErrorCode(err);
+      const unpaid = (
+        err as { response?: { data?: { unpaid_amount?: number } } }
+      )?.response?.data?.unpaid_amount;
       toast.error(
-        getSafeApiErrorMessage(err, tString("error.updateTable")),
+        code === "table_open_bill"
+          ? tString("error.tableOpenBill", {
+              amount: formatCurrency(
+                unpaid ?? 0,
+                businessCurrency,
+                undefined,
+                locale,
+              ),
+            })
+          : code === "table_open_orders"
+            ? tString("error.tableOpenOrders")
+            : getSafeApiErrorMessage(err, tString("error.updateTable")),
       );
       throw err;
     }

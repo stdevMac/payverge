@@ -23,14 +23,18 @@ export default function CartBar({
   }, []);
 
   return (
-    <Button
-      disableRipple
-      onPress={() => {
-        if (Date.now() - shownAt.current >= STRAY_TAP_MS) onOpen();
-      }}
-      className="flex h-auto min-h-12 w-full items-center justify-start gap-3 rounded-xl bg-ink-900 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-ink-800"
-    >
-      {children}
-    </Button>
+    // Large text on a phone: the total gets a line of its own. The bar is asked
+    // for its width in rem, since a media query does not follow the text size.
+    <div className="[container-type:inline-size]">
+      <Button
+        disableRipple
+        onPress={() => {
+          if (Date.now() - shownAt.current >= STRAY_TAP_MS) onOpen();
+        }}
+        className="flex h-auto min-h-12 w-full items-center justify-start gap-3 rounded-xl bg-ink-900 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-ink-800 [@container_(max-width:17rem)]:flex-wrap"
+      >
+        {children}
+      </Button>
+    </div>
   );
 }

@@ -198,7 +198,7 @@ function AccountPageInner() {
 
   return (
     <div className="min-h-screen bg-white font-sans">
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-16">
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 pb-12 pt-24 lg:pb-16">
         <div className="mb-10">
           <Link
             href="/dashboard"

@@ -1,5 +1,7 @@
 "use client";
 
+import { numberForInput } from "@/lib/amountForInput";
+import { storedText } from "@/lib/storedText";
 import React, { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -420,6 +422,9 @@ export default function CashRegisterDashboard({
   const currentQuery = useQuery({
     queryKey: currentKey,
     staleTime: 0,
+    // Also while it stays open: a server takes cash on another phone.
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: "always",
     queryFn: () => cashRegisterApi.getCurrent(businessId),
   });
 
@@ -984,7 +989,13 @@ export default function CashRegisterDashboard({
                       type="button"
                       className="font-semibold text-brand-700 underline-offset-2 hover:underline"
                       onClick={() =>
-                        setOpeningFloat(String(Number(suggestedOpeningFloat)))
+                        setOpeningFloat(
+                          numberForInput(
+                            Number(suggestedOpeningFloat),
+                            locale,
+                            businessCurrency,
+                          ),
+                        )
                       }
                     >
                       {t("useSuggestedFloat")}
@@ -1039,7 +1050,9 @@ export default function CashRegisterDashboard({
                 </button>
               ) : null}
             </div>
-            <div className="grid gap-3 md:grid-cols-5">
+            {/* Each tile is as wide as its whole amount, so a row takes only as
+                many as fit, however long the amounts or large the text. */}
+            <div className="flex flex-wrap gap-3 [&>*]:min-w-[min(100%,11rem)] [&>*]:flex-auto">
               <Metric
                 label={t("openingFloat")}
                 value={formatMoney(session.opening_float)}
@@ -1109,12 +1122,14 @@ export default function CashRegisterDashboard({
                             {movementTimeOnPhone(movement)}
                           </td>
                           <td
-                            className={`${tableBodyCell} font-medium text-ink-950`}
+                            className={`${tableBodyCell} whitespace-nowrap font-medium text-ink-950`}
                           >
                             {formatMoney(movement.amount)}
                           </td>
                           <td className={`${tableBodyCell} text-ink-600`}>
-                            {movement.reason || "-"}
+                            {movement.reason
+                              ? storedText(movement.reason, locale)
+                              : "-"}
                           </td>
                           <td
                             className={`${tableBodyCell} hidden text-ink-500 sm:table-cell`}

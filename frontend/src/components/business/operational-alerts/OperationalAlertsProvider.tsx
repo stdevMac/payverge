@@ -333,6 +333,11 @@ export function OperationalAlertsProvider({
   // They get the payment itself on screen (payment.received), so its alert
   // must not say the same thing a second time.
   const seesPaymentMoments = !isStaff || hasPerm(permissions, "financial:read");
+  // Who only cooks has nothing to do about bills and payments.
+  const onlyCooks =
+    isStaff &&
+    hasPerm(permissions, "orders:kitchen") &&
+    !hasPerm(permissions, "bills:write");
   // Orders are approved or cancelled at the top of Kitchen; staff without
   // Kitchen do it in Bills. Read through a ref: the toast outlives the render
   // that made it. `kitchenStatus` leaves the kitchen display, which shows only
@@ -534,6 +539,11 @@ export function OperationalAlertsProvider({
         if (
           !isOwn &&
           !(alert.alert_type === "payment_received" && seesPaymentMoments) &&
+          !(
+            onlyCooks &&
+            (alert.alert_type === "payment_received" ||
+              alert.alert_type === "bill_new")
+          ) &&
           alertTypeAllowsToast(settings, alert.alert_type)
         ) {
           const localized = localizeAlert(alert, locale);
@@ -597,6 +607,7 @@ export function OperationalAlertsProvider({
       activeAlertsQueryKey,
       isSoundLeader,
       locale,
+      onlyCooks,
       patchAlert,
       queryClient,
       recentAlertsQueryKey,

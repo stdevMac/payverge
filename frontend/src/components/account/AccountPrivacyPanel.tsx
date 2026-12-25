@@ -21,6 +21,7 @@ import {
 } from "@/api/users/account";
 import { axiosInstance } from "@/api/tools/instance";
 import { getApiErrorCode } from "@/utils/apiError";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 
 // IMP-20 — Privacy panel rendered on the user's dashboard. Two actions:
 //   1. "Download my data" — calls POST /inside/account/export, then triggers
@@ -196,6 +197,7 @@ export function AccountPrivacyPanel({
     setReasonText("");
     setDeleteBanner(null);
   }, [deleting]);
+  useBackToClose(deleteOpen, closeModal);
 
   return (
     <section className="mb-12">

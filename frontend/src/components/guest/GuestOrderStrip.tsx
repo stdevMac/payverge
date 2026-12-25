@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, X } from "lucide-react";
 import { useGuestTranslation } from "@/i18n/GuestTranslationProvider";
+import { guestCancelReason } from "./orderCancelReason";
 import type { GuestOrderDish, GuestOrderRow } from "./useGuestOrderStatus";
 
 const STEPS: Record<string, { index: number; labelKey: string }> = {
@@ -63,7 +64,9 @@ export default function GuestOrderStrip({
   describeRef.current = (row) =>
     [
       `${headline(row)}: ${dishes(row.dishes)}`,
-      row.reason ? `${t("orders.cancelReasonLabel")}: ${row.reason}` : "",
+      row.reason
+        ? `${t("orders.cancelReasonLabel")}: ${guestCancelReason(row.reason, t)}`
+        : "",
     ]
       .filter(Boolean)
       .join(". ");
@@ -106,7 +109,8 @@ export default function GuestOrderStrip({
         <section
           aria-label={t("menu.yourOrder")}
           data-testid="guest-order-strip"
-          className={`overflow-hidden rounded-2xl border border-warm-200 bg-white shadow-sm ${className}`}
+          tabIndex={-1}
+          className={`overflow-hidden rounded-2xl border border-warm-200 bg-white shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${className}`}
         >
           <ul className="divide-y divide-warm-200/70">
             {shown.map((row) => {
@@ -117,11 +121,11 @@ export default function GuestOrderStrip({
                   data-testid={
                     row.rejected ? "guest-order-rejected" : "guest-order-progress"
                   }
-                  className={`flex items-center gap-2 py-1 pe-1 ps-4 ${
+                  className={`flex flex-wrap items-center justify-end gap-x-2 py-1 pe-1 ps-4 ${
                     row.rejected ? "bg-rose-50" : ""
                   }`}
                 >
-                  <div className="min-w-0 flex-1 py-1.5">
+                  <div className="min-w-[7rem] flex-1 py-1.5">
                     <p
                       className={`flex items-center gap-1.5 text-sm font-semibold ${
                         row.rejected ? "text-rose-800" : "text-ink-900"
@@ -143,7 +147,8 @@ export default function GuestOrderStrip({
                     </p>
                     {row.reason ? (
                       <p className="mt-0.5 text-xs text-rose-800">
-                        {t("orders.cancelReasonLabel")}: {row.reason}
+                        {t("orders.cancelReasonLabel")}:{" "}
+                        {guestCancelReason(row.reason, t)}
                       </p>
                     ) : null}
                     {row.rejected ? null : (
@@ -161,6 +166,7 @@ export default function GuestOrderStrip({
                   </div>
                   {billHref ? (
                     <Link
+                      prefetch={false}
                       href={billHref}
                       className="inline-flex min-h-11 flex-shrink-0 items-center rounded-lg px-2 text-xs font-semibold text-brand hover:text-brand-dark"
                     >

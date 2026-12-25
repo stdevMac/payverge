@@ -112,6 +112,8 @@
     "billNumber": "Conta #{number}",
     "billPaid": "Conta paga",
     "billStatus": {
+      "refunded": "Reembolsada",
+      "partlyRefunded": "Reembolsada em parte",
       "open": "Aberta",
       "paid": "Paga",
       "closed": "Fechada",
@@ -257,6 +259,7 @@
     "splitHoldFailed": "Não foi possível reservar essa parte. A conta pode ter mudado.",
     "splitReleaseShare": "Liberar minha parte",
     "splitShareReleased": "Sua parte foi liberada.",
+    "splitShareEnded": "Sua parte não está mais reservada. Confira quanto falta pagar.",
     "splitReleaseFailed": "Não foi possível liberar essa parte. Atualize a conta.",
     "splitShareReady": "Sua parte está pronta",
     "splitRemainingAfterYou": "Restante depois de você: {amount}",
@@ -1397,6 +1400,9 @@
     "notAccepted": "O restaurante não aceitou este pedido",
     "cancelledByRestaurant": "O restaurante cancelou este pedido",
     "cancelReasonLabel": "Motivo",
+    "cancelReasonSoldOut": "Esgotado",
+    "cancelReasonChangedMind": "O cliente mudou de ideia",
+    "cancelReasonMistake": "Engano",
     "alreadyCancelled": "Este pedido já foi cancelado.",
     "readyToast": "O seu pedido está pronto!",
     "readyAnnouncement": "Seu pedido está pronto"

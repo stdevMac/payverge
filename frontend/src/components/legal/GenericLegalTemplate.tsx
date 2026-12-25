@@ -43,7 +43,7 @@ export default function GenericLegalTemplate({
 
   return (
     <div className="min-h-screen bg-white">
-      <div className="container mx-auto max-w-3xl px-4 py-16 sm:px-6">
+      <div className="container mx-auto max-w-3xl px-4 pb-16 pt-24 sm:px-6">
         <p
           className="mb-6 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
           data-testid="legal-template-banner"

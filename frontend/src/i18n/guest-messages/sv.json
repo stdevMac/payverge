@@ -112,6 +112,8 @@
     "billNumber": "Nota #{number}",
     "billPaid": "Nota betald",
     "billStatus": {
+      "refunded": "Återbetald",
+      "partlyRefunded": "Delvis återbetald",
       "open": "Öppen",
       "paid": "Betald",
       "closed": "Stängd",
@@ -257,6 +259,7 @@
     "splitHoldFailed": "Det gick inte att reservera den andelen. Notan kan ha ändrats.",
     "splitReleaseShare": "Släpp min andel",
     "splitShareReleased": "Din andel har släppts.",
+    "splitShareEnded": "Din del är inte längre reserverad. Se vad som återstår att betala.",
     "splitReleaseFailed": "Det gick inte att släppa den andelen. Uppdatera notan.",
     "splitShareReady": "Din andel är klar",
     "splitRemainingAfterYou": "Återstår efter dig: {amount}",
@@ -1397,6 +1400,9 @@
     "notAccepted": "Restaurangen tog inte emot den här beställningen",
     "cancelledByRestaurant": "Restaurangen avbröt den här beställningen",
     "cancelReasonLabel": "Anledning",
+    "cancelReasonSoldOut": "Slutsålt",
+    "cancelReasonChangedMind": "Gästen ändrade sig",
+    "cancelReasonMistake": "Misstag",
     "alreadyCancelled": "Denna beställning har redan avbrutits.",
     "readyToast": "Din beställning är klar!",
     "readyAnnouncement": "Din beställning är klar"

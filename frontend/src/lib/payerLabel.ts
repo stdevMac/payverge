@@ -15,6 +15,7 @@ export interface PayerSignals {
    * Transaction hash. Present for settled crypto payments, but the backend
    * ALSO stamps synthetic hashes on non-crypto settlements:
    * `manual_<billID>_<uuid>` (staff manual, newManualPaymentTxHash),
+   * `mark-alt-…` (cash or card recorded by staff),
    * `plugin_<paymentID>` (Stripe/PayPal/MercadoPago plugin settlements), and
    * `split_<sha…>` (split-share tenders, splitSyntheticTxHash). A non-empty
    * hash alone does NOT mean on-chain.
@@ -27,17 +28,22 @@ export interface PayerSignals {
 // sentinels like `0xguest` (non-hex) and short test stubs are excluded.
 const WALLET_HEX = /^0x[0-9a-fA-F]{40,}$/;
 
-// Synthetic (not-on-chain) tx-hash prefixes stamped by backend settlement
-// paths. Their presence must never be read as crypto evidence. `split_`
-// hashes cover cash/card/venmo/plugin split tenders whose real method the
-// history endpoint can't see.
-const SYNTHETIC_TX_PREFIXES = ["manual_", "plugin_", "split_", "demo_tx_"];
+// Only this proves a payment was made on-chain. Every other settlement stores
+// its own reference in the same column: "manual_…", "plugin_…", "split_…",
+// "mark-alt-…" and "guest-alt-…" (the request keys of cash and card payments).
+const ON_CHAIN_HASH = /^0x[0-9a-fA-F]{64}$/;
+
+/** A real transaction hash, which can be shown and opened in an explorer. */
+export function isOnChainHash(hash?: string | null): boolean {
+  return !!hash && ON_CHAIN_HASH.test(hash.trim());
+}
 
 // `staff_manual` is the only payer sentinel the staff-manual settlement path
 // writes to payments today (MarkBillAsPaidWithPayment). The endpoint can't
 // see the underlying cash/card instrument, so it maps to an honest "Manual"
 // bucket rather than a guessed one.
-const MANUAL_SENTINELS = new Set(["staff_manual"]);
+// `counter` is a cash or card payment recorded without naming who paid.
+const MANUAL_SENTINELS = new Set(["staff_manual", "counter"]);
 
 // Crypto guest sentinels written by the guest crypto / cross-chain payment
 // paths (backend/internal/handlers/payments.go). Exact matches only.
@@ -56,12 +62,12 @@ export function isWalletAddress(address?: string | null): boolean {
  * available signals. Callers map this key to a translated label via i18n
  * (namespace `…paymentHistory.payerMethods.<key>`).
  *
- * - `manual` — staff-entered settlement (`staff_manual` payer or a synthetic
- *   `manual_*` tx hash).
+ * - `manual` — staff-entered settlement (`staff_manual` or `counter` payer, or
+ *   a `manual_*` or `mark-alt*` reference).
  * - `plugin` — plugin (Stripe/PayPal/MercadoPago) settlement: `plugin` payer
  *   or a `plugin_*` tx hash, mirroring the backend's
  *   NormalizeRecognizedPaymentMethod classification.
- * - `crypto` — settled on-chain: a real (non-synthetic) tx hash, a real
+ * - `crypto` — settled on-chain: a real tx hash (0x and 64 hex), a real
  *   wallet address, or a crypto/cross-chain guest sentinel.
  * - `guest`  — everything else (split/other sentinels, or a missing
  *   payer_address).
@@ -72,11 +78,16 @@ export function payerMethodKey(
   const addr = (signals.payer_address ?? "").trim().toLowerCase();
   const tx = (signals.tx_hash ?? "").trim().toLowerCase();
 
-  if (MANUAL_SENTINELS.has(addr) || tx.startsWith("manual_")) return "manual";
+  if (isOnChainHash(tx)) return "crypto";
+  if (
+    MANUAL_SENTINELS.has(addr) ||
+    tx.startsWith("manual_") ||
+    tx.startsWith("mark-alt")
+  ) {
+    return "manual";
+  }
   if (addr === "plugin" || tx.startsWith("plugin_")) return "plugin";
 
-  const txIsSynthetic = SYNTHETIC_TX_PREFIXES.some((p) => tx.startsWith(p));
-  if (tx && !txIsSynthetic) return "crypto";
   if (isWalletAddress(signals.payer_address)) return "crypto";
   if (CRYPTO_SENTINELS.has(addr)) return "crypto";
   return "guest";

@@ -75,6 +75,8 @@ export interface SplitResult {
 
 export interface SplitShare {
   id: number;
+  /** The guest's place in the order in which guests of this bill reserved. */
+  guest_number?: number;
   display_name?: string;
   mode: 'equal' | 'custom' | 'items';
   amount: Dollars;

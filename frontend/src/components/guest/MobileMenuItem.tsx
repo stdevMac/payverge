@@ -104,8 +104,8 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
     <div
       className={`relative ${itemOrderable ? "bg-white" : "bg-warm-50"} rounded-2xl overflow-hidden transition-all duration-200 shadow-sm hover:shadow-md ${isAnimating ? "ring-2 ring-emerald-500 shadow-lg" : ""}`}
     >
-      {/* Horizontal Layout for Mobile */}
-      <div className="flex gap-4 p-4">
+      {/* Picture beside the text, or above it when large text needs the width. */}
+      <div className="flex flex-wrap gap-x-4 gap-y-3 p-4">
         {/* Compact Image — dimmed when unavailable; the text keeps full contrast */}
         <div className={`relative flex-shrink-0 ${itemOrderable ? "" : "opacity-60"}`}>
           <ImageCarousel
@@ -123,7 +123,7 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
         </div>
 
         {/* Content */}
-        <div className="flex-1 min-w-0 flex flex-col">
+        <div className="flex min-w-0 flex-[1_1_9rem] flex-col">
           {/* Title and Price Row */}
           <div className="mb-1.5 flex flex-wrap items-start justify-between gap-x-3">
             <div className="min-w-[6rem] flex-1">
@@ -282,20 +282,6 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
                   ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
                   : "bg-brand text-white hover:bg-brand-dark"
                   }`}
-                startContent={
-                  isAdded ? (
-                    <Check className="h-4 w-4 flex-shrink-0" />
-                  ) : addLabel.length <= 7 ? (
-                    <Plus className="h-4 w-4 flex-shrink-0" />
-                  ) : null
-                }
-                endContent={
-                  isAdded && quantity > 0 ? (
-                    <span className="rounded-full bg-emerald-700 px-1.5 text-xs font-bold tabular-nums leading-5 text-white">
-                      {quantity}
-                    </span>
-                  ) : null
-                }
                 aria-label={formatControlName(
                   isAdded ? t("menu.added") : t("menu.add"),
                   item.name,
@@ -306,8 +292,28 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
                   }
                 }}
               >
-                <span className="text-sm">
-                  {isAdded ? t("menu.added") : addLabel}
+                {/* Both labels share one cell, so the button keeps its size and
+                    place and a quick second tap still lands on it. */}
+                <span className="grid text-sm">
+                  <span
+                    aria-hidden={isAdded}
+                    className={`col-start-1 row-start-1 flex items-center justify-center gap-2 ${isAdded ? "invisible" : ""}`}
+                  >
+                    {addLabel.length <= 7 ? (
+                      <Plus className="h-4 w-4 flex-shrink-0" />
+                    ) : null}
+                    {addLabel}
+                  </span>
+                  <span
+                    aria-hidden={!isAdded}
+                    className={`col-start-1 row-start-1 flex flex-wrap items-center justify-center gap-x-2 ${isAdded ? "" : "invisible"}`}
+                  >
+                    <Check className="h-4 w-4 flex-shrink-0" />
+                    {t("menu.added")}
+                    <span className="rounded-full bg-emerald-700 px-1.5 text-xs font-bold tabular-nums leading-5 text-white">
+                      {quantity || 1}
+                    </span>
+                  </span>
                 </span>
               </Button>
             )}

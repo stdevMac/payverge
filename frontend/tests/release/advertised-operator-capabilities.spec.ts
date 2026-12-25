@@ -1560,14 +1560,22 @@ test.describe.serial("Verified advertised operator + guest outcomes", () => {
     );
     expect(((await afterAlerts.json()).alerts as unknown[]).length).toBe(0);
 
-    // Calling again immediately is throttled, so one table cannot spam the floor.
+    // Asking for the same thing again is throttled, so one table cannot spam
+    // the floor.
     const spam = await api.post(`${API_BASE}/guest/table/${code}/service-call`, {
       headers: guestHeaders(),
-      data: { reason: "check" },
+      data: { reason: "water" },
     });
     expect(spam.status(), await spam.text()).toBe(429);
     expect(Number(spam.headers()["retry-after"])).toBeGreaterThan(0);
     expect(Number((await spam.json()).retry_after_seconds)).toBeGreaterThan(0);
+
+    // Asking for the bill is a new wish and never waits for the water.
+    const askBill = await api.post(`${API_BASE}/guest/table/${code}/service-call`, {
+      headers: guestHeaders(),
+      data: { reason: "check" },
+    });
+    expect(askBill.status(), await askBill.text()).toBe(201);
   });
 
   test("[claim:operator-alerts] a new order raises a real-time alert that staff claim, resolve, and audit", async () => {

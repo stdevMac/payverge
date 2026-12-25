@@ -595,7 +595,9 @@ describe("proxy — unknown storefront 404 (#609)", () => {
     expect(response.status).toBe(404);
     expect(response.headers.get("x-robots-tag")).toMatch(/noindex/i);
     const body = await response.text();
-    expect(body).toContain("Business Not Found | Payverge");
+    expect(body).toContain(
+      "<title>This page isn't available right now | Payverge</title>",
+    );
     expect(body).toContain("This page isn't available right now");
     expect(body).not.toContain("table code");
   });
@@ -702,8 +704,24 @@ describe("proxy — unknown guest table 404", () => {
     expect(response.status).toBe(404);
     expect(response.headers.get("x-robots-tag")).toMatch(/noindex/i);
     const body = await response.text();
-    expect(body).toContain("Table | Payverge");
+    expect(body).toContain("<title>We couldn't find that table | Payverge</title>");
     expect(body).toContain("noindex");
+  });
+
+  it("titles the unknown-table page in the guest's language", async () => {
+    process.env.API_URL = "http://api.test/api/v1";
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 404,
+      json: async () => ({ error: "Table not found" }),
+    }) as unknown as typeof fetch;
+
+    const response = await proxy(
+      new NextRequest("https://payverge.io/t/zzzz-nonexistent-9999?lang=es"),
+    );
+    expect(await response.text()).toContain(
+      "<title>No encontramos esa mesa | Payverge</title>",
+    );
   });
 
   it("returns HTTP 404 HTML for an unknown /t/:code/menu", async () => {
@@ -718,7 +736,9 @@ describe("proxy — unknown guest table 404", () => {
       new NextRequest("https://payverge.io/t/zzzz-nonexistent-9999/menu"),
     );
     expect(response.status).toBe(404);
-    expect(await response.text()).toContain("Menu | Payverge");
+    expect(await response.text()).toContain(
+      "<title>We couldn't find that table | Payverge</title>",
+    );
   });
 
   it("does not 404 a resolved table", async () => {

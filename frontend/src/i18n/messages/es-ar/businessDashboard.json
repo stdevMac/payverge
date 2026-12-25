@@ -1055,6 +1055,10 @@
       }
     },
     "tableManager": {
+      "error": {
+        "tableOpenBill": "Esta mesa tiene una cuenta abierta. Primero cobrá {amount} o cerrá la cuenta.",
+        "tableOpenOrders": "Esta mesa todavía tiene pedidos en la cocina. Primero terminalos o cancelalos."
+      },
       "subtitle": "Creá y gestioná las mesas de tu restaurante",
       "preparedUnits": "{count} ítems",
       "billItemsOne": "{count} artículo",

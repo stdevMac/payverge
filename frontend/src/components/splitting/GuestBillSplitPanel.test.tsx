@@ -10,6 +10,7 @@ import { PaymentMethod } from "@/types/alternativePayments";
 import fs from "fs";
 import path from "path";
 
+let mockFreshSplittingApi = false;
 jest.mock("@/api/splitting", () => ({
   __esModule: true,
   ...(() => {
@@ -22,7 +23,8 @@ jest.mock("@/api/splitting", () => ({
     };
     return {
       SplittingAPI: api,
-      useSplittingAPI: () => api,
+      // Another object on demand: the panel must not depend on its identity.
+      useSplittingAPI: () => (mockFreshSplittingApi ? { ...api } : api),
       getSplitEventsURL: (billToken: string) => `/split-events/${billToken}`,
     };
   })(),
@@ -378,13 +380,50 @@ describe("GuestBillSplitPanel", () => {
         expect.objectContaining({ mode: "custom", amount: asDollars(12.5) }),
       );
     });
-    expect(await screen.findByText("Your share is ready")).toBeInTheDocument();
+    // The button that was pressed is gone; the keyboard goes on from here.
+    expect(await screen.findByText("Your share is ready")).toHaveFocus();
     expect(screen.getByTestId("share-payment")).toHaveTextContent("12.50");
     // Remaining after you = total - paid - share (50 - 0 - 12.50), NOT
     // available - share (which double-counts and shows $0).
     expect(
       screen.getByText((content) => content.includes("Remaining after you")),
     ).toHaveTextContent(/37\.50|37,50/);
+  });
+
+  it("finds a reserved share again when the page renders while it is asking", async () => {
+    let answer: (shares: unknown[]) => void = () => {};
+    (SplittingAPI.getMySplitShares as jest.Mock).mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    const panel = (onBillRefresh: () => void) => (
+      <GuestBillSplitPanel
+        billId={1}
+        billToken="B-reload"
+        businessId={2}
+        businessName="Test Resto"
+        businessAddress="0xsettlement"
+        tipAddress="0xtip"
+        tableCode="T1"
+        remainingAmount={asDollars(50)}
+        defaultCurrency="USD"
+        displayCurrency="USD"
+        items={[]}
+        onPaymentComplete={jest.fn()}
+        onBillRefresh={onBillRefresh}
+      />
+    );
+    const { rerender } = render(panel(jest.fn()));
+    await waitFor(() => expect(SplittingAPI.getMySplitShares).toHaveBeenCalledWith("B-reload"));
+    mockFreshSplittingApi = true;
+    rerender(panel(jest.fn()));
+    await act(async () =>
+      answer([
+        { id: 9, mode: "custom", amount: asDollars(12.5), amount_cents: 1250, status: "held" },
+      ]),
+    );
+    mockFreshSplittingApi = false;
+    // Found, but the guest did not press anything: the focus stays.
+    expect(await screen.findByText("Your share is ready")).not.toHaveFocus();
   });
 
   it("passes the pre-tax share amount as the payment sheet tip base", async () => {

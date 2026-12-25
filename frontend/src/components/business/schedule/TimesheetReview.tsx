@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Button,
@@ -110,6 +111,7 @@ export default function TimesheetReview({
   const toast = useToast();
   const queryClient = useQueryClient();
   const manualModal = useDisclosure();
+  useBackToClose(manualModal.isOpen, manualModal.onClose);
 
   const t = useCallback(
     (key: string): string => {
@@ -240,6 +242,7 @@ export default function TimesheetReview({
   // --- Reject (with confirm) ---
   const [pendingReject, setPendingReject] = useState<TimeEntry | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  useBackToClose(pendingReject != null, () => setPendingReject(null));
   const rejectMutation = useMutation({
     mutationFn: (vars: { entryId: number; reason: string }) =>
       timeclockApi.reject(businessId, vars.entryId, vars.reason || undefined),
@@ -252,6 +255,7 @@ export default function TimesheetReview({
 
   // --- Edit (manager correction of a mispunch) ---
   const editModal = useDisclosure();
+  useBackToClose(editModal.isOpen, editModal.onClose);
   const [editEntry, setEditEntry] = useState<TimeEntry | null>(null);
   const emptyEdit = { clockIn: "", clockOut: "", breakMinutes: "0", note: "" };
   const [editForm, setEditForm] = useState(emptyEdit);

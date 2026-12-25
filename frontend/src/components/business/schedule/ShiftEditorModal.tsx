@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useMemo, useRef, useState } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import { Button, Input } from "@nextui-org/react";
 import { AlertTriangle, X } from "lucide-react";
 import { useDialogKeyboard } from "./useDialogKeyboard";
@@ -303,6 +304,7 @@ export default function ShiftEditorModal({
   // Disable while discard ConfirmationModal is open so Tab stays on the confirm.
   const dialogRef = useRef<HTMLDivElement | null>(null);
   useDialogKeyboard(dialogRef, requestClose, !confirmingDiscard);
+  useBackToClose(true, requestClose);
 
   // The days this shift will actually land on: every selected repeat day in
   // create mode (so the fan-out doesn't skip conflict checks), just the anchor

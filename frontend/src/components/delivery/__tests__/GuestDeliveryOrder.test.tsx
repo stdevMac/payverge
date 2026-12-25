@@ -806,3 +806,35 @@ describe("GuestDeliveryOrder localized address validation", () => {
     },
   );
 });
+
+it("takes the guest to the answer about the address", async () => {
+  mockT.mockImplementation((key: string) => key);
+  translationState.currentLanguage = "en";
+  const show = jest.fn();
+  HTMLElement.prototype.scrollIntoView = show;
+  render(
+    <GuestDeliveryOrder
+      {...defaultProps}
+      initialContext={
+        { delivery_address: { street: "Main 1", city: "Berlin", country: "DE" } } as never
+      }
+    />,
+  );
+  const check = () =>
+    fireEvent.click(
+      screen.getByRole("button", { name: "businessPage.guestDelivery.checkAddress" }),
+    );
+  (guestDeliveryApi.quote as jest.Mock).mockRejectedValueOnce(new Error("down"));
+  check();
+  await waitFor(() => expect(screen.getByTestId("delivery-form-error")).toHaveFocus());
+
+  (guestDeliveryApi.quote as jest.Mock).mockResolvedValueOnce({
+    reason_code: "zone_unavailable",
+    minimum_order_amount: 0,
+    order_subtotal: 0,
+    external_partner_links: [],
+  });
+  check();
+  await waitFor(() => expect(screen.getByTestId("delivery-quote-result")).toHaveFocus());
+  expect(show).toHaveBeenCalledTimes(2);
+});

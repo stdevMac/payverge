@@ -12,6 +12,7 @@ const t = (key: string) =>
     paid: "Paid",
     closed: "Closed",
     voided: "Voided",
+    refunded: "Refunded",
     "filters.filterByStatusAria": "Filter by status",
     "search.billHistoryPlaceholder": "Search bill history...",
   })[key] ?? key;
@@ -42,4 +43,6 @@ it("offers a Voided option in the history status filter so voided bills stay rea
   expect(
     await screen.findByRole("option", { name: /Voided/ }),
   ).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("option", { name: /Refunded/ }));
+  expect(onStatusFilterChange).toHaveBeenCalledWith("refunded");
 });

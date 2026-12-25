@@ -31,6 +31,9 @@ type GuestCheckoutInput struct {
 	// CRMCustomerID is the signed-in rewards member placing the order, or 0.
 	// They are linked to the bill unless someone else at the table already is.
 	CRMCustomerID uint
+	// ExpectedTotalCents is the total the guest was shown, or nil when the
+	// client did not send one. A dearer order is refused, never billed unseen.
+	ExpectedTotalCents *int64
 }
 
 type GuestCheckoutResult struct {
@@ -59,6 +62,14 @@ type ItemNotOrderableDetail struct {
 	MenuItemID string            `json:"menu_item_id"`
 	Reason     OrderabilityState `json:"reason"`
 }
+
+// OrderPriceChangedError means the order costs more than the total the guest was
+// shown. Nothing was created; Quote holds the prices to show instead.
+type OrderPriceChangedError struct {
+	Quote Quote
+}
+
+func (e *OrderPriceChangedError) Error() string { return "the order total is higher than shown" }
 
 const GuestCheckoutReplayConflictCode = "idempotency_conflict"
 
@@ -202,6 +213,9 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 		}
 		quote := quoteFromPromotionResult(priced)
 		applySettlementRates(&quote, business.TaxRate, business.ServiceFeeRate, 0, business.DefaultCurrency)
+		if input.ExpectedTotalCents != nil && quote.FinalTotalCents > *input.ExpectedTotalCents {
+			return &OrderPriceChangedError{Quote: quote}
+		}
 		quoteSnapshot, err := marshalOrderQuoteSnapshot(quote)
 		if err != nil {
 			return err

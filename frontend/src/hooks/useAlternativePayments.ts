@@ -83,6 +83,7 @@ export function useBusinessAlternativePayments(billId: string) {
       requestId,
       idempotencyKey,
       releaseHeldShares,
+      splitShareId,
     }: {
       participantAddress?: string;
       participantName?: string;
@@ -92,6 +93,7 @@ export function useBusinessAlternativePayments(billId: string) {
       requestId?: string;
       idempotencyKey?: string;
       releaseHeldShares?: boolean;
+      splitShareId?: number;
     }) => {
       return alternativePaymentsAPI.markAlternativePayment({
         billId,
@@ -104,6 +106,7 @@ export function useBusinessAlternativePayments(billId: string) {
         requestId,
         idempotencyKey,
         releaseHeldShares,
+        splitShareId,
       });
     },
     onSuccess: (response) => {
@@ -160,6 +163,7 @@ export function useBusinessAlternativePayments(billId: string) {
         tipAmount?: MoneyString;
         idempotencyKey?: string;
         releaseHeldShares?: boolean;
+        splitShareId?: number;
       },
     ) => {
       try {
@@ -172,6 +176,7 @@ export function useBusinessAlternativePayments(billId: string) {
           requestId,
           idempotencyKey: options?.idempotencyKey,
           releaseHeldShares: options?.releaseHeldShares,
+          splitShareId: options?.splitShareId,
         });
       } catch (error) {
         logError(

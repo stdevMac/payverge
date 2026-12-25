@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { storedText } from "@/lib/storedText";
 import { Button } from "@nextui-org/react";
 import { Clock, CheckCircle, XCircle, AlertCircle, Truck } from "lucide-react";
 import { Order, OrderItem, parseOrderItems } from "../../api/orders";
@@ -516,7 +517,7 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
                       {tString("cancelReasonLabel")}
                     </p>
                     <p className="text-sm text-ink-700">
-                      {order.cancel_reason}
+                      {storedText(order.cancel_reason, locale)}
                     </p>
                   </div>
                 )}

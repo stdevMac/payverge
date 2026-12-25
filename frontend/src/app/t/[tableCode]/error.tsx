@@ -40,6 +40,7 @@ export default function TableError({
         </button>
         {tableCode && (
           <Link
+            prefetch={false}
             href={`/t/${tableCode}`}
             className="rounded-xl border border-warm-200 bg-white px-5 py-2.5 text-sm font-semibold text-ink-700"
           >

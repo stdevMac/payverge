@@ -38,7 +38,6 @@ import {
   isTransientTableMiss,
 } from "../menu/classifyTableLoadFailure";
 import { Business, MenuCategory } from "../../../../api/business";
-import { getMenuByTableCode } from "../../../../api/bills";
 import ReceiptGenerator from "../../../../components/receipt/ReceiptGenerator";
 import PaymentStatusChecker from "../../../../components/payment/PaymentStatusChecker";
 import { CurrencyPrice } from "../../../../components/common/CurrencyConverter";
@@ -49,6 +48,7 @@ import CallWaiterButton from "../../../../components/guest/CallWaiterButton";
 import { BillItemOptions } from "../../../../components/guest/BillItemOptions";
 import { ORDER_CANCELLED_TOAST_ID } from "../../../../components/guest/guestPaymentToast";
 import GuestOrderStrip from "../../../../components/guest/GuestOrderStrip";
+import { resolveBillItemTranslatedName } from "@/components/guest/billItemTranslation";
 import {
   useFollowedGuestBill,
   useGuestOrderStatus,
@@ -59,6 +59,7 @@ import { getRouteParam } from "@/utils/nextRouteParams";
 import { SplittingAPI } from "@/api/splitting";
 import { paymentMethodLabel } from "@/lib/paymentMethodLabels";
 import { useGuestBillSync } from "@/hooks/useGuestBillSync";
+import { useGuestItemTranslations } from "@/hooks/useGuestItemTranslations";
 import { guestTableName } from "@/lib/tableLabel";
 import {
   formatGuestCurrency,
@@ -89,6 +90,15 @@ interface TableData {
   categories: MenuCategory[];
   trustpilot_enabled?: boolean;
   trustpilot_review_url?: string;
+}
+
+/** What to call a settled bill whose money, or part of it, went back. */
+function refundLabelKey({ bill }: BillWithItemsResponse): string | null {
+  const refunded = bill.refunded_amount ?? 0;
+  if (refunded <= 0) return null;
+  return refunded >= bill.total_amount
+    ? "bill.billStatus.refunded"
+    : "bill.billStatus.partlyRefunded";
 }
 
 // Internal component that uses the hook
@@ -123,9 +133,6 @@ function GuestBillPageContent() {
     splitShareId?: number;
   } | null>(null);
   const [selectedLanguage, setSelectedLanguage] = useState<string>("");
-  const [_translatedCategories, setTranslatedCategories] = useState<
-    MenuCategory[]
-  >([]);
   const [businessWithTrustpilot, setBusinessWithTrustpilot] =
     useState<any>(null);
 
@@ -355,24 +362,6 @@ function GuestBillPageContent() {
     };
   }, [clearRateLimitTimers]);
 
-  const loadTranslatedMenu = useCallback(
-    async (languageCode: string) => {
-      try {
-        const menuData = await getMenuByTableCode(tableCode, languageCode);
-        // Use translated categories if available, otherwise fall back to original
-        const categories = menuData.parsed_categories || menuData.categories;
-        setTranslatedCategories(categories || []);
-      } catch (error) {
-        console.error("Error loading translated menu:", error);
-        // Fall back to original categories if translation fails
-        if (tableData?.categories) {
-          setTranslatedCategories(tableData.categories);
-        }
-      }
-    },
-    [tableCode, tableData?.categories],
-  );
-
   // Keep bill-line translation locale in lockstep with GuestTranslationProvider
   // (explicit ?lang=, cookie, in-session switch). Do not wait only on a
   // per-business localStorage key — that left selectedLanguage empty while
@@ -381,15 +370,7 @@ function GuestBillPageContent() {
     const next = nextGuestMenuLanguage(currentLanguage, selectedLanguage);
     if (!next) return;
     setSelectedLanguage(next);
-    if (tableData?.categories) {
-      void loadTranslatedMenu(next);
-    }
-  }, [
-    currentLanguage,
-    selectedLanguage,
-    tableData?.categories,
-    loadTranslatedMenu,
-  ]);
+  }, [currentLanguage, selectedLanguage]);
 
   // React to in-session language switches from the bottom-nav selector, the
   // same way the menu page does. Without this the bill screen stayed frozen on
@@ -402,14 +383,13 @@ function GuestBillPageContent() {
       }
       if (language) {
         setSelectedLanguage(language);
-        loadTranslatedMenu(language);
       }
     };
     window.addEventListener("guestLanguageChange", handleGuestLanguageChange);
     return () => {
       window.removeEventListener("guestLanguageChange", handleGuestLanguageChange);
     };
-  }, [tableData?.business?.id, loadTranslatedMenu]);
+  }, [tableData?.business?.id]);
 
   // Helper function to display payment method names (shared module — Wave 5).
   // Legacy quirk preserved: a missing method historically meant USDC crypto.
@@ -557,6 +537,12 @@ function GuestBillPageContent() {
     revision: liveRevision,
     streamConnected: false,
   });
+  // GuestBill loads the names for the open bill; the receipt needs its own.
+  const paidItemTranslations = useGuestItemTranslations(
+    tableCode,
+    showThankYou && paidBill ? selectedLanguage : undefined,
+    tableData?.business?.default_language,
+  );
   const [lastBill, setLastBill] = useState<BillWithItemsResponse | null>(null);
   useEffect(() => {
     setLastBill(null);
@@ -993,7 +979,7 @@ function GuestBillPageContent() {
             ) : (
               <p className="text-body-sm text-ink-500">
                 {/* Paid at the counter or from another phone: this page cannot tell. */}
-                {t("bill.billPaid")}
+                {t(refundLabelKey(paidBill) ?? "bill.billPaid")}
               </p>
             )}
           </div>
@@ -1028,7 +1014,7 @@ function GuestBillPageContent() {
                 >
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium text-ink-900">
-                      {item.name}
+                      {resolveBillItemTranslatedName(item, paidItemTranslations)}
                     </p>
                     <p className="font-mono text-xs tabular-nums text-ink-500">
                       {t("bill.qtyLabel", { quantity: item.quantity })}
@@ -1051,7 +1037,7 @@ function GuestBillPageContent() {
                 </li>
               ))}
             </ul>
-            <dl className="space-y-1.5 border-t border-warm-200 bg-warm-50/60 px-5 py-4 text-sm">
+            <dl className="space-y-1.5 border-t border-warm-200 bg-warm-50/60 px-5 py-4 text-sm [&>div]:flex-wrap [&>div]:gap-x-3 [&_dd]:ms-auto [&_dd]:whitespace-nowrap">
               <div className="flex justify-between">
                 <dt className="text-ink-600">{t("bill.subtotal")}</dt>
                 <dd className="font-mono tabular-nums text-ink-900">
@@ -1147,6 +1133,20 @@ function GuestBillPageContent() {
                   />
                 </dd>
               </div>
+              {(paidBill.bill.refunded_amount ?? 0) > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-x-3">
+                  <dt className="text-ink-600">{t("bill.billStatus.refunded")}</dt>
+                  <dd className="ms-auto font-mono tabular-nums text-ink-900">
+                    {"-"}
+                    <CurrencyPrice
+                      amount={paidBill.bill.refunded_amount ?? 0}
+                      fromCurrency={businessCurrencies.default_currency}
+                      displayCurrency={businessCurrencies.display_currency}
+                      locale={moneyLocale}
+                    />
+                  </dd>
+                </div>
+              )}
             </dl>
           </div>
 
@@ -1379,6 +1379,7 @@ function GuestBillPageContent() {
         <header className="sticky top-0 z-40 border-b border-warm-200 bg-warm-50/85 backdrop-blur-xl">
           <div className="mx-auto flex w-full max-w-2xl items-center gap-3 px-4 py-3 sm:px-6">
             <Link
+              prefetch={false}
               href={`/t/${tableCode}`}
               className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl border border-warm-200 bg-white text-ink-700 hover:border-ink-300 hover:text-ink-900"
               aria-label={t("navigation.table")}
@@ -1405,6 +1406,7 @@ function GuestBillPageContent() {
             </div>
 
             <Link
+              prefetch={false}
               href={`/t/${tableCode}/menu`}
               className="hidden sm:inline-flex items-center gap-2 rounded-full border border-warm-200 bg-white px-4 py-2 text-sm font-medium text-ink-700 hover:border-ink-300 hover:text-ink-900"
             >
@@ -1431,6 +1433,7 @@ function GuestBillPageContent() {
               {t("bill.noActiveBillDescription")}
             </p>
             <Link
+              prefetch={false}
               href={`/t/${tableCode}/menu`}
               className="inline-flex items-center gap-2 rounded-full bg-brand px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-dark"
             >
@@ -1460,7 +1463,7 @@ function GuestBillPageContent() {
                     displayCurrency={businessCurrencies.display_currency}
                     locale={moneyLocale}
                   />{" "}
-                  · {t("bill.billStatus.paid")}
+                  · {t(refundLabelKey(lastBill) ?? "bill.billStatus.paid")}
                 </span>
               </span>
               <span className="flex-shrink-0 text-sm font-semibold text-brand">
@@ -1497,6 +1500,7 @@ function GuestBillPageContent() {
       <header className="sticky top-0 z-40 border-b border-warm-200 bg-warm-50/85 backdrop-blur-xl">
         <div className="mx-auto flex w-full max-w-2xl items-center gap-3 px-4 py-3 sm:px-6">
           <Link
+            prefetch={false}
             href={`/t/${tableCode}`}
             className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl border border-warm-200 bg-white text-ink-700 hover:border-ink-300 hover:text-ink-900"
             aria-label={t("navigation.table")}
@@ -1516,6 +1520,7 @@ function GuestBillPageContent() {
             </p>
           </div>
           <Link
+            prefetch={false}
             href={`/t/${tableCode}/menu`}
             aria-label={t("bill.addItems")}
             className="inline-flex items-center gap-2 rounded-full border border-warm-200 bg-white px-3 py-2 text-xs font-semibold text-ink-700 hover:border-ink-300 hover:text-ink-900 sm:px-4 sm:text-sm"
@@ -1531,12 +1536,12 @@ function GuestBillPageContent() {
           hero={
             // The single most important number on this screen.
             <section className="rounded-2xl border border-warm-200 bg-white p-5 sm:p-6">
-              <div className="flex items-start justify-between gap-4">
+              <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0">
                   <h1 className="text-label uppercase text-ink-500">
                     {isPayable ? t("bill.amountToPay") : t("bill.total")}
                   </h1>
-                  <p className="mt-1 font-mono text-display-md tabular-nums text-ink-950 sm:text-display-lg">
+                  <p className="mt-1 whitespace-nowrap font-mono text-display-md max-sm:text-[clamp(1.125rem,7vw,2rem)] tabular-nums text-ink-950 sm:text-display-lg">
                     <CurrencyPrice
                       amount={isPayable ? remainingDue : currentBill.bill.total_amount}
                       fromCurrency={businessCurrencies.default_currency}

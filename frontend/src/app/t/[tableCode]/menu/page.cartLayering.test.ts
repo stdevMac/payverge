@@ -47,13 +47,11 @@ describe("guest menu cart pointer layering", () => {
       /\bz-/,
     );
     // The page ends above the bar, so its last control can be reached.
-    expect(waiterCall).toContain("MENU_END_PADDING[Number(showCartBar)]");
-    const endPadding = menuSource.slice(
-      menuSource.indexOf("const MENU_END_PADDING"),
+    // The bar grows with its order lines and with large text: it is measured.
+    expect(waiterCall).toContain("var(--guest-order-bar-height,0px)+1rem)]");
+    expect(menuSource).toMatch(
+      /usePublishedHeight\(ORDER_BAR_CSS_VAR\)[\s\S]*?<div ref=\{orderBarRef\} className="flow-root">\s*<GuestOrderStrip/,
     );
-    expect(
-      endPadding.slice(0, endPadding.indexOf("] as const")).match(/\+\d+rem\)\]/g),
-    ).toHaveLength(6);
     expect(callWaiterSource).toMatch(
       /className="pointer-events-auto group relative z-10/,
     );

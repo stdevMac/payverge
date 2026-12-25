@@ -136,10 +136,10 @@ describe("L3-43 bundle lookup covers unavailable items", () => {
 
     // Fries ($5) must not render at $0.00.
     expect(
-      screen.getByText(`${NS}.form.eachPrice:value=5.00`),
+      screen.getByText(`${NS}.form.eachPrice:value=$5.00`),
     ).toBeInTheDocument();
     expect(
-      screen.queryByText(`${NS}.form.eachPrice:value=0.00`),
+      screen.queryByText(`${NS}.form.eachPrice:value=$0.00`),
     ).not.toBeInTheDocument();
 
     // 12*1 + 5*2 = 22 (not 12).

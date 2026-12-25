@@ -340,10 +340,8 @@ async function resolveGuestTableResponse(
     const pageLocale: StorefrontLocale = isGuestLocale(locale)
       ? (locale as StorefrontLocale)
       : defaultLocale;
-    const title =
-      tableRoute.surface === "menu" ? "Menu | Payverge" : "Table | Payverge";
     return persistPathLocaleCookie(
-      new NextResponse(guestTableNotFoundHtml(pageLocale, title), {
+      new NextResponse(guestTableNotFoundHtml(pageLocale), {
         status: 404,
         headers: {
           "Content-Type": "text/html; charset=utf-8",
@@ -376,7 +374,7 @@ async function resolveStorefrontResponse(
       ? (locale as StorefrontLocale)
       : defaultLocale;
     return persistPathLocaleCookie(
-      new NextResponse(guestTableNotFoundHtml(pageLocale, "Business Not Found | Payverge", "venue"), {
+      new NextResponse(guestTableNotFoundHtml(pageLocale, "venue"), {
         status: 404,
         headers: {
           "Content-Type": "text/html; charset=utf-8",

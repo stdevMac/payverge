@@ -18,6 +18,7 @@ const mockIsSafeRedirectUrl = jest.fn((..._args: unknown[]) => false);
 
 jest.mock("@/utils/refreshAuth", () => ({
   SESSION_HINT_KEY: "payverge_had_session",
+  SESSION_HINT_EXPIRED: "expired",
   refreshAuthSession: jest.fn().mockResolvedValue({ ok: true, sessionDead: false }),
 }));
 

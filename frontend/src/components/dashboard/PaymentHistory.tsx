@@ -18,7 +18,7 @@ import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
 import { sumDollars } from "@/types/money";
 import { surfaceBackendError } from "@/utils/localizedError";
 import { getNetwork } from "@/config/network";
-import { payerMethodKey, isWalletAddress } from "@/lib/payerLabel";
+import { isOnChainHash, isWalletAddress, payerMethodKey } from "@/lib/payerLabel";
 import {
   methodFilterOptions,
   parseMethodFilter,
@@ -723,7 +723,7 @@ export default function PaymentHistory({
 
       {/* Summary strip — transactions = server total; money = this page only.
           Metric keeps $0.00 neutral (never success-green) when the page is empty. */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-4">
         <div className="rounded-2xl border border-warm-200/90 bg-white p-5 shadow-card">
           <Metric
             label={tString("summary.totalTransactions")}
@@ -886,12 +886,11 @@ export default function PaymentHistory({
                     <td className={tableBodyCell}>
                       <div className="flex items-center gap-2">
                         <span className="font-mono text-xs text-ink-600">
-                          {payment.tx_hash
+                          {isOnChainHash(payment.tx_hash)
                             ? `${payment.tx_hash.slice(0, 6)}...${payment.tx_hash.slice(-4)}`
                             : tString("notAvailable")}
                         </span>
-                        {payment.tx_hash &&
-                          /^0x[0-9a-fA-F]{64}$/.test(payment.tx_hash) && (
+                        {isOnChainHash(payment.tx_hash) && (
                           <button
                             onClick={() =>
                               window.open(

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { numberForInput } from "@/lib/amountForInput";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Select, SelectItem, Switch } from "@nextui-org/react";
 import { X } from "lucide-react";
@@ -21,6 +22,7 @@ import {
 } from "./scheduleSettingsForm";
 import { useDialogKeyboard } from "./useDialogKeyboard";
 import ConfirmationModal from "@/components/business/modals/ConfirmationModal";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 
 interface ScheduleSettingsModalProps {
@@ -49,6 +51,7 @@ function NumberField({
   step,
   invalidMessage,
   onValidityChange,
+  onTyping,
   testId,
 }: {
   label: string;
@@ -60,13 +63,16 @@ function NumberField({
   step?: number;
   invalidMessage: string;
   onValidityChange?: (valid: boolean) => void;
+  /** True from the first key until the field is left. */
+  onTyping?: (typing: boolean) => void;
   testId?: string;
 }) {
-  const [text, setText] = useState(String(value));
+  const { locale } = useSimpleLocale();
+  const [text, setText] = useState(() => numberForInput(value, locale));
   // Keep display in sync when parent resets form from server.
   useEffect(() => {
-    setText(String(value));
-  }, [value]);
+    setText(numberForInput(value, locale));
+  }, [value, locale]);
 
   const parsed = tryParseLocaleDecimal(text);
   const empty = text.trim() === "";
@@ -87,8 +93,12 @@ function NumberField({
     <DecimalInput
       label={label}
       value={text}
-      onValueChange={setText}
+      onValueChange={(next) => {
+        setText(next);
+        onTyping?.(true);
+      }}
       onParsedChange={(n) => {
+        onTyping?.(false);
         // NR-2: no early-return that leaves parent number while the field shows
         // "abc" / "999". Only push a parsed value; clamp is applied by
         // DecimalInput before this callback on blur.
@@ -185,13 +195,17 @@ export default function ScheduleSettingsModal({
     form != null && baseline != null && JSON.stringify(form) !== baseline;
   const numbersValid = Object.values(fieldValidity).every(Boolean);
 
+  // A number is only stored when its field is left, and a wrong one never is.
+  const [typing, setTyping] = useState(false);
+  const asksFirst = dirty || typing || !numbersValid;
   const requestClose = useCallback(() => {
-    if (dirty) {
+    if (asksFirst) {
       setConfirmingDiscard(true);
       return;
     }
     onClose();
-  }, [dirty, onClose]);
+  }, [asksFirst, onClose]);
+  useBackToClose(true, requestClose);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   // Disable while discard ConfirmationModal owns focus (L5-30 Tab trap).
@@ -324,6 +338,7 @@ export default function ScheduleSettingsModal({
                   step={0.5}
                   invalidMessage={t("numberInvalid")}
                   onValidityChange={(v) => setFieldValid("shiftHours", v)}
+                  onTyping={setTyping}
                   testId="schedule-shift-hours"
                 />
               </fieldset>
@@ -346,6 +361,7 @@ export default function ScheduleSettingsModal({
                   step={1}
                   invalidMessage={t("numberInvalid")}
                   onValidityChange={(v) => setFieldValid("reminderLeadHours", v)}
+                  onTyping={setTyping}
                   testId="schedule-reminder-lead"
                 />
                 <Switch
@@ -393,6 +409,7 @@ export default function ScheduleSettingsModal({
                   step={1}
                   invalidMessage={t("numberInvalid")}
                   onValidityChange={(v) => setFieldValid("overtimeHours", v)}
+                  onTyping={setTyping}
                   testId="schedule-overtime-hours"
                 />
                 <NumberField
@@ -405,6 +422,7 @@ export default function ScheduleSettingsModal({
                   step={1}
                   invalidMessage={t("numberInvalid")}
                   onValidityChange={(v) => setFieldValid("postedLeadDays", v)}
+                  onTyping={setTyping}
                   testId="schedule-posted-lead"
                 />
               </fieldset>

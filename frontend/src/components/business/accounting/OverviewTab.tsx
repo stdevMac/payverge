@@ -197,7 +197,7 @@ export default function OverviewTab({
       ) : null}
 
       {/* 4 KPI tiles — Bill income · Other income · Expenses · Payroll */}
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-3">
         <OverviewKpiTile
           label={t("overview.kpi.billIncome")}
           value={summary?.auto_income_total}
@@ -415,13 +415,13 @@ export default function OverviewTab({
         <p className="mb-3 text-xs text-ink-500">
           {t("overview.reconciliation.pnlHint")}
         </p>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-3">
           <div className="rounded-2xl border border-warm-200/80 bg-warm-50/70 p-4">
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-ink-500">
               {t("overview.reconciliation.revenue")}
             </p>
             <p
-              className="mt-2 text-xl font-semibold tabular-nums text-ink-950"
+              className="mt-2 break-words text-xl font-semibold tabular-nums text-ink-950"
               data-testid="overview-pnl-revenue"
             >
               {money(statementOr(pl?.revenue, summary?.auto_income_total))}
@@ -432,7 +432,7 @@ export default function OverviewTab({
               {t("overview.reconciliation.otherIncome")}
             </p>
             <p
-              className="mt-2 text-xl font-semibold tabular-nums text-ink-950"
+              className="mt-2 break-words text-xl font-semibold tabular-nums text-ink-950"
               data-testid="overview-pnl-other-income"
             >
               {money(statementOr(pl?.other_income, summary?.manual_income_total))}
@@ -443,7 +443,7 @@ export default function OverviewTab({
               {t("overview.reconciliation.cogs")}
             </p>
             <p
-              className="mt-2 text-xl font-semibold tabular-nums text-ink-950"
+              className="mt-2 break-words text-xl font-semibold tabular-nums text-ink-950"
               data-testid="overview-pnl-cogs"
             >
               {money(estimatedCogs)}
@@ -471,7 +471,7 @@ export default function OverviewTab({
               {t("overview.reconciliation.labor")}
             </p>
             <p
-              className="mt-2 text-xl font-semibold tabular-nums text-ink-950"
+              className="mt-2 break-words text-xl font-semibold tabular-nums text-ink-950"
               data-testid="overview-pnl-labor"
             >
               {money(statementOr(pl?.labor, summary?.payroll_total))}
@@ -482,7 +482,7 @@ export default function OverviewTab({
               {t("overview.reconciliation.opex")}
             </p>
             <p
-              className="mt-2 text-xl font-semibold tabular-nums text-ink-950"
+              className="mt-2 break-words text-xl font-semibold tabular-nums text-ink-950"
               data-testid="overview-pnl-opex"
             >
               {money(statementOr(pl?.opex, summary?.expense_total))}
@@ -492,7 +492,7 @@ export default function OverviewTab({
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-ink-500">
               {t("overview.reconciliation.billed")}
             </p>
-            <p className="mt-2 text-xl font-semibold tabular-nums text-ink-950">
+            <p className="mt-2 break-words text-xl font-semibold tabular-nums text-ink-950">
               {money(summary?.billed_total)}
             </p>
             <p className="mt-1 text-[11px] text-ink-500">

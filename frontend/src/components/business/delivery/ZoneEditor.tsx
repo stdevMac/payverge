@@ -1,4 +1,6 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
+import { numberForInput } from "@/lib/amountForInput";
 import { Input, Switch } from "@nextui-org/react";
 import type { DeliveryZoneDto } from "@/api/delivery";
 import { asDollars } from "@/types/money";
@@ -69,11 +71,16 @@ export function ZoneEditor({
   const [citiesText, setCitiesText] = useState(() => arrayToText(cities));
   // A3b: money fields as string state so "12." / "12,5" survive mid-edit
   // (parent zone.delivery_fee is a number — String(n) on change destroyed seps).
+  const { locale } = useSimpleLocale();
+  const fieldText = useCallback(
+    (amount?: number) => numberForInput(amount ?? 0, locale, currency),
+    [locale, currency],
+  );
   const [feeText, setFeeText] = useState(() =>
-    String(zone.delivery_fee ?? 0),
+    fieldText(zone.delivery_fee),
   );
   const [minimumText, setMinimumText] = useState(() =>
-    String(zone.minimum_order_amount ?? 0),
+    fieldText(zone.minimum_order_amount),
   );
   // L3-40: confirm before activating; block activation when invalid.
   const [activateConfirmOpen, setActivateConfirmOpen] = useState(false);
@@ -88,9 +95,9 @@ export function ZoneEditor({
   }, [zone.id, cities]);
 
   useEffect(() => {
-    setFeeText(String(zone.delivery_fee ?? 0));
-    setMinimumText(String(zone.minimum_order_amount ?? 0));
-  }, [zone.id, zone.delivery_fee, zone.minimum_order_amount]);
+    setFeeText(fieldText(zone.delivery_fee));
+    setMinimumText(fieldText(zone.minimum_order_amount));
+  }, [zone.id, zone.delivery_fee, zone.minimum_order_amount, fieldText]);
 
   const commitPostal = () => {
     patch({

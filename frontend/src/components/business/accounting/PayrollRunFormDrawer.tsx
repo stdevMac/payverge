@@ -560,7 +560,7 @@ export default function PayrollRunFormDrawer({
     </div>
   );
 
-  const footer = (
+  const footer = (requestClose: () => void) => (
     <div className="flex w-full flex-wrap items-center justify-between gap-2">
       <div>
         {step > 1 ? (
@@ -576,7 +576,7 @@ export default function PayrollRunFormDrawer({
           <button
             type="button"
             className={accountingSecondaryButtonClass}
-            onClick={onClose}
+            onClick={requestClose}
             disabled={isPending}
           >
             {t("entryForm.cancel")}

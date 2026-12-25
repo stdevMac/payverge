@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import {
   Button,
   Drawer,
@@ -337,6 +338,7 @@ function EditablePostEditorDrawer({
     }
     onClose();
   }, [c.dirty, editorLocked, discardConfirm, onClose]);
+  useBackToClose(isOpen, requestClose);
 
   const confirmDiscard = React.useCallback(() => {
     if (editorLocked) return;

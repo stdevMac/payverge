@@ -37,6 +37,8 @@ func setupTableHandlerTestDB(t *testing.T) *gorm.DB {
 		&database.Staff{},
 		&database.StaffPermissionDeny{},
 		&database.Table{},
+		&database.Bill{},
+		&database.Order{},
 	))
 	InitializeRBAC(database.GetDBWrapper())
 
@@ -479,4 +481,58 @@ func TestUpdateTableDetails_ReturnsFullTableRow(t *testing.T) {
 	assert.Equal(t, "#123456", resp["qr_foreground_color"], "QR foreground must survive the update response")
 	assert.Equal(t, "#abcdef", resp["qr_background_color"], "QR background must survive the update response")
 	require.NotEmpty(t, resp["table_code"], "update response must include table_code")
+}
+
+// A table with an open bill or live orders stays on: its guests would find
+// "table not found" instead of their bill.
+func TestTableInUseCannotBeTurnedOff(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	gormDB := setupTableHandlerTestDB(t)
+	business := createTableHandlerBusiness(t, "in-use")
+	manager := createTableHandlerStaff(t, business.ID, database.StaffRoleManager, "in-use@example.com")
+	table := createTableHandlerRecord(t, business.ID, "InUse")
+	bill := &database.Bill{BusinessID: business.ID, TableID: table.ID, BillNumber: "IN-USE", Status: database.BillStatusOpen,
+		Items: "[]", TotalAmount: 2550, PaidAmount: 550}
+	require.NoError(t, gormDB.Create(bill).Error)
+
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("token_type", "staff")
+		c.Set("staff_role", string(database.StaffRoleManager))
+		c.Set("staff_id", manager.ID)
+		c.Set("staff_business_id", business.ID)
+		c.Next()
+	})
+	router.PUT("/inside/tables/:id", RoleBasedAccessMiddleware("tables:write"), UpdateTableDetails)
+	router.DELETE("/inside/tables/:id", RoleBasedAccessMiddleware("tables:delete"), DeleteTableSoft)
+	path := fmt.Sprintf("/inside/tables/%d", table.ID)
+
+	for method, body := range map[string]any{http.MethodPut: map[string]any{"is_active": false}, http.MethodDelete: nil} {
+		w := performTableHandlerRequest(t, router, method, path, body)
+		require.Equal(t, http.StatusConflict, w.Code, method)
+		require.Contains(t, w.Body.String(), `"code":"table_open_bill"`)
+		require.Contains(t, w.Body.String(), `"unpaid_amount":20`)
+	}
+	require.Equal(t, http.StatusOK, performTableHandlerRequest(t, router, http.MethodPut, path, map[string]any{"name": "Renamed"}).Code)
+
+	require.NoError(t, gormDB.Model(bill).Updates(map[string]any{"status": database.BillStatusPaid, "paid_amount": 2550}).Error)
+	order := &database.Order{BillID: bill.ID, BusinessID: business.ID, OrderNumber: "O-1", Status: database.OrderStatusInKitchen, Items: "[]", CreatedAt: time.Now()}
+	require.NoError(t, gormDB.Create(order).Error)
+	w := performTableHandlerRequest(t, router, http.MethodPut, path, map[string]any{"is_active": false})
+	require.Equal(t, http.StatusConflict, w.Code)
+	require.Contains(t, w.Body.String(), `"code":"table_open_orders"`)
+
+	require.NoError(t, gormDB.Model(order).Update("status", database.OrderStatusOrderDelivered).Error)
+	require.Equal(t, http.StatusOK, performTableHandlerRequest(t, router, http.MethodPut, path, map[string]any{"is_active": false}).Code)
+
+	// A ticket nobody finished yesterday does not keep the table for ever.
+	require.Equal(t, http.StatusOK, performTableHandlerRequest(t, router, http.MethodPut, path, map[string]any{"is_active": true}).Code)
+	require.NoError(t, gormDB.Model(order).Updates(map[string]any{"status": database.OrderStatusApproved, "created_at": time.Now().Add(-25 * time.Hour)}).Error)
+	require.Equal(t, http.StatusOK, performTableHandlerRequest(t, router, http.MethodPut, path, map[string]any{"is_active": false}).Code)
+}
+
+func TestCountDishLines(t *testing.T) {
+	require.Equal(t, 2, database.CountDishLines([]database.BillItem{
+		{ItemType: "menu_item"}, {ItemType: "bundle"}, {ItemType: "bundle_item"}, {ItemType: "discount"},
+	}))
 }

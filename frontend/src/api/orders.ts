@@ -716,7 +716,9 @@ export const updateOrderStatus = async (
 // Guest order creation (public endpoint)
 export const createGuestOrder = async (
   tableCode: string,
-  orderData: OrderDraft,
+  // expected_total: the quoted total the guest agreed to. If the order costs
+  // more by now, the server creates nothing and answers 409 price_changed.
+  orderData: OrderDraft & { expected_total?: Dollars },
   options?: {
     idempotencyKey?: string;
   },

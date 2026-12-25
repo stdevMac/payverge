@@ -1,5 +1,6 @@
 import { resolvePostLoginRedirect } from "@/utils/safeRedirect";
 import type { Locale } from "@/i18n/localeRegistry";
+import { SESSION_HINT_EXPIRED, SESSION_HINT_KEY } from "@/utils/refreshAuth";
 
 /**
  * Builds the destination AuthGate sends unauthenticated users to. Targets
@@ -10,6 +11,35 @@ import type { Locale } from "@/i18n/localeRegistry";
  */
 export function buildAuthRedirectUrl(pathname: string): string {
   return `/dashboard?redirect=${encodeURIComponent(pathname)}`;
+}
+
+const SIGN_IN_KIND_KEY = "payverge_sign_in_kind";
+
+/** Remembers whether this browser signed in as staff, for when the session ends. */
+export function rememberSignInKind(source: string): void {
+  if (source === "customer") return;
+  try {
+    localStorage.setItem(SIGN_IN_KIND_KEY, source === "staff" ? "staff" : "owner");
+  } catch {
+    // Storage unavailable: the owner sign-in opens, as before.
+  }
+}
+
+/** True when the session that died here, not one signed out of, was staff. */
+export function staffSessionEnded(): boolean {
+  try {
+    return (
+      localStorage.getItem(SIGN_IN_KIND_KEY) === "staff" &&
+      localStorage.getItem(SESSION_HINT_KEY) === SESSION_HINT_EXPIRED
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Staff have no password, so the sign-in for owners is a dead end for them. */
+export function buildStaffSignInUrl(target: string): string {
+  return `/staff/login?redirect=${encodeURIComponent(target)}`;
 }
 
 /** Recovery entry that keeps a validated same-origin post-login destination. */

@@ -130,7 +130,7 @@ beforeEach(() => {
 
 it("refuses to save an ambiguous delivery fee", async () => {
   render(<DeliverySettings businessId={1} />);
-  const input = await screen.findByDisplayValue("3.99");
+  const input = await screen.findByDisplayValue("3,99");
   fireEvent.change(input, { target: { value: "1.500" } });
   fireEvent.blur(input);
   expect(input).toHaveValue("1.500");

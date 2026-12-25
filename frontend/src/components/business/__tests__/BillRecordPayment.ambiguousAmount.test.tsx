@@ -4,6 +4,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const mockToastError = jest.fn();
+jest.mock("@/hooks/useSSEEvents", () => ({ useSSEEvents: jest.fn() }));
 jest.mock("react-hot-toast", () => ({
   __esModule: true,
   default: { success: jest.fn(), error: (m: string) => mockToastError(m) },

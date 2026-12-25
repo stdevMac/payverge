@@ -11,11 +11,28 @@ export function amountForInput(
   currency: string,
   locale: string,
 ): string {
-  if (chargesWholeUnits(currency)) return String(amount);
+  if (chargesWholeUnits(currency))
+    return numberForInput(amount, locale, currency);
+  return amount.toFixed(2).replace(".", decimalSign(locale, currency));
+}
+
+/**
+ * A stored number as text for an editable field: its own digits, no added
+ * zeros ("8,5"). Pass the venue's currency, which decides the sign in Spanish.
+ */
+export function numberForInput(
+  value: number,
+  locale: string,
+  currency = "",
+): string {
+  return String(value).replace(".", decimalSign(locale, currency));
+}
+
+function decimalSign(locale: string, currency: string): string {
   const sign = new Intl.NumberFormat(
     moneyLocale(intlLocaleFor(locale), currency),
   )
     .formatToParts(1.5)
     .find(({ type }) => type === "decimal")?.value;
-  return amount.toFixed(2).replace(".", sign ?? ".");
+  return sign === "," ? "," : ".";
 }

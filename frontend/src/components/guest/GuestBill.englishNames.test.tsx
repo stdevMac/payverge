@@ -4,6 +4,7 @@ import React from "react";
 import { render, screen } from "@testing-library/react";
 import GuestBill from "@/components/guest/GuestBill";
 import { getGuestMenuTranslations } from "@/api/currency";
+import { getGuestOrdersByBillNumber } from "@/api/orders";
 import { asDollars } from "@/types/money";
 
 jest.mock("@/api/bills", () => ({
@@ -15,7 +16,7 @@ jest.mock("@/api/bills", () => ({
 }));
 jest.mock("@/api/orders", () => ({
   getGuestOrdersByBillNumber: jest.fn().mockResolvedValue({ orders: [], total: 0 }),
-  parseOrderItems: () => [],
+  parseOrderItems: (items: string) => JSON.parse(items),
 }));
 jest.mock("@/api/currency", () => ({
   getGuestMenuTranslations: jest.fn().mockResolvedValue({
@@ -39,7 +40,7 @@ jest.mock("@/components/common/CurrencyConverter", () => ({
   CurrencyPrice: () => null,
 }));
 
-it("shows English dish names to an English guest of a Spanish menu", async () => {
+const renderBill = () =>
   render(
     <GuestBill
       bill={
@@ -73,6 +74,29 @@ it("shows English dish names to an English guest of a Spanish menu", async () =>
       onPaymentComplete={jest.fn()}
     />,
   );
+
+it("shows English dish names to an English guest of a Spanish menu", async () => {
+  renderBill();
   expect(await screen.findByText("Grilled steak")).toBeInTheDocument();
   expect(getGuestMenuTranslations).toHaveBeenCalledWith("T1", "en");
+});
+
+it("names cancelled dishes and the kitchen's reason in the guest's language too", async () => {
+  (getGuestOrdersByBillNumber as jest.Mock).mockResolvedValue({
+    orders: [
+      {
+        id: 7,
+        status: "cancelled",
+        cancel_reason: "Agotado",
+        items: JSON.stringify([
+          { menu_item_id: "m1", menu_item_name: "Bife de la casa", quantity: 2, subtotal: 20 },
+        ]),
+      },
+    ],
+    total: 1,
+  });
+  renderBill();
+  expect(await screen.findByText("orders.cancelReasonSoldOut")).toBeInTheDocument();
+  expect(await screen.findAllByText(/Grilled steak/)).toHaveLength(2);
+  expect(screen.queryByText(/Bife de la casa/)).toBeNull();
 });

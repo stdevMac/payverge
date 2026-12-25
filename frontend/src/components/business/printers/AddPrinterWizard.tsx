@@ -26,6 +26,7 @@ import {
 import { useApiErrorMessage } from "@/i18n/useApiErrorMessage";
 import { getApiErrorCode, getApiErrorMessage } from "@/utils/apiError";
 import { useIframePrint } from "./useIframePrint";
+import { useDiscardGuard } from "../modals/useDiscardGuard";
 
 interface Props {
   businessId: number;
@@ -88,6 +89,16 @@ export default function AddPrinterWizard({
     onClose();
   };
 
+  // Once it is being saved there is nothing left to lose.
+  const { requestClose, prompt } = useDiscardGuard({
+    isOpen: open,
+    isDirty:
+      created === null &&
+      !submitting &&
+      (name.trim() !== "" || role !== "bill" || paperWidth !== "80"),
+    onClose: handleClose,
+  });
+
   async function handleSave(event: React.FormEvent) {
     event.preventDefault();
     if (submitting) return;
@@ -137,146 +148,151 @@ export default function AddPrinterWizard({
   ) : null;
 
   return (
-    <Modal scrollBehavior="inside" isOpen={open} onClose={handleClose}>
-      <ModalContent>
-        <ModalHeader>
-          {created
-            ? t("wizard.createdTitle", { name: created.name })
-            : t("wizard.title")}
-        </ModalHeader>
-        {created ? (
-          <>
-            <ModalBody className="space-y-4">
-              <div className="rounded-2xl border border-warm-200 bg-warm-50/70 p-4">
-                <p className="font-medium text-ink-950" aria-live="polite">
-                  {usesThisDevice ? (
-                    <span className="flex items-center gap-2">
-                      <Check
-                        className="h-4 w-4 shrink-0 text-emerald-700"
-                        aria-hidden="true"
-                      />
-                      {t("activeOnThisBrowser")}
-                    </span>
-                  ) : (
-                    t("wizard.deviceQuestion")
+    <>
+      <Modal scrollBehavior="inside" isOpen={open} onClose={requestClose}>
+        <ModalContent>
+          <ModalHeader>
+            {created
+              ? t("wizard.createdTitle", { name: created.name })
+              : t("wizard.title")}
+          </ModalHeader>
+          {created ? (
+            <>
+              <ModalBody className="space-y-4">
+                <div className="rounded-2xl border border-warm-200 bg-warm-50/70 p-4">
+                  <p className="font-medium text-ink-950" aria-live="polite">
+                    {usesThisDevice ? (
+                      <span className="flex items-center gap-2">
+                        <Check
+                          className="h-4 w-4 shrink-0 text-emerald-700"
+                          aria-hidden="true"
+                        />
+                        {t("activeOnThisBrowser")}
+                      </span>
+                    ) : (
+                      t("wizard.deviceQuestion")
+                    )}
+                  </p>
+                  <p className="mt-1 text-sm text-ink-600">
+                    {t(
+                      usesThisDevice ? "wizard.deviceOn" : "wizard.deviceHint",
+                    )}
+                  </p>
+                  {usesThisDevice ? null : (
+                    <Button
+                      radius="full"
+                      className={`mt-3 min-h-11 ${btnPrimaryNextUI}`}
+                      onPress={() => onUseThisDevice(created.id)}
+                    >
+                      {t("useOnThisBrowser")}
+                    </Button>
                   )}
-                </p>
-                <p className="mt-1 text-sm text-ink-600">
-                  {t(usesThisDevice ? "wizard.deviceOn" : "wizard.deviceHint")}
-                </p>
-                {usesThisDevice ? null : (
-                  <Button
-                    radius="full"
-                    className={`mt-3 min-h-11 ${btnPrimaryNextUI}`}
-                    onPress={() => onUseThisDevice(created.id)}
-                  >
-                    {t("useOnThisBrowser")}
-                  </Button>
-                )}
-              </div>
-              {errorLine}
-            </ModalBody>
-            <ModalFooter className="flex-wrap">
-              <Button
-                variant="bordered"
-                radius="full"
-                className={`min-h-11 ${btnSecondaryNextUI}`}
-                isLoading={testing}
-                onPress={() => void handleTest()}
-              >
-                {t("wizard.testTicket")}
-              </Button>
-              <Button
-                variant={usesThisDevice ? "solid" : "light"}
-                radius="full"
-                className={`min-h-11 ${usesThisDevice ? btnPrimaryNextUI : ""}`}
-                onPress={handleClose}
-              >
-                {t(usesThisDevice ? "wizard.done" : "wizard.notNow")}
-              </Button>
-            </ModalFooter>
-          </>
-        ) : (
-          <>
-            <ModalBody>
-              <form
-                id={formId}
-                noValidate
-                onSubmit={(event) => void handleSave(event)}
-                className="space-y-4"
-              >
-                <Input
-                  ref={nameRef}
-                  label={t("wizard.nameLabel")}
-                  placeholder={t("wizard.namePlaceholder")}
-                  value={name}
-                  onValueChange={(value) => {
-                    setName(value);
-                    setNameMissing(false);
-                  }}
-                  isInvalid={nameMissing}
-                  errorMessage={t("wizard.nameRequired")}
-                  isRequired
-                />
-                {/* L3-33: kitchen/bar roles must be creatable here — not only via edit. */}
-                <LabelledSelect
-                  label={t("wizard.roleLabel")}
-                  selectedKeys={[role]}
-                  onSelectionChange={(keys) => {
-                    const next = Array.from(keys)[0];
-                    if (next != null) setRole(String(next));
-                  }}
-                  description={
-                    role === "bar" ? t("wizard.roleBarHint") : undefined
-                  }
-                  data-testid="add-printer-role"
-                >
-                  {[
-                    { key: "bill", label: t("wizard.roleBillReceipt") },
-                    { key: "kitchen", label: t("roleLabels.kitchen") },
-                    { key: "bar", label: t("roleLabels.bar") },
-                  ].map((opt) => (
-                    <SelectItem key={opt.key} textValue={opt.label}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </LabelledSelect>
-                <LabelledSelect
-                  label={t("wizard.paperWidthLabel")}
-                  selectedKeys={[paperWidth]}
-                  onSelectionChange={(keys) => {
-                    const next = Array.from(keys)[0];
-                    if (next != null) setPaperWidth(String(next));
-                  }}
-                >
-                  <SelectItem key="80">{t("wizard.paper80")}</SelectItem>
-                  <SelectItem key="58">{t("wizard.paper58")}</SelectItem>
-                </LabelledSelect>
+                </div>
                 {errorLine}
-              </form>
-            </ModalBody>
-            <ModalFooter>
-              <Button
-                variant="light"
-                radius="full"
-                className="min-h-11"
-                onPress={handleClose}
-              >
-                {t("wizard.cancel")}
-              </Button>
-              <Button
-                type="submit"
-                form={formId}
-                radius="full"
-                className={`min-h-11 ${btnPrimaryNextUI}`}
-                isLoading={submitting}
-              >
-                {t("wizard.save")}
-              </Button>
-            </ModalFooter>
-          </>
-        )}
-      </ModalContent>
-    </Modal>
+              </ModalBody>
+              <ModalFooter className="flex-wrap">
+                <Button
+                  variant="bordered"
+                  radius="full"
+                  className={`min-h-11 ${btnSecondaryNextUI}`}
+                  isLoading={testing}
+                  onPress={() => void handleTest()}
+                >
+                  {t("wizard.testTicket")}
+                </Button>
+                <Button
+                  variant={usesThisDevice ? "solid" : "light"}
+                  radius="full"
+                  className={`min-h-11 ${usesThisDevice ? btnPrimaryNextUI : ""}`}
+                  onPress={handleClose}
+                >
+                  {t(usesThisDevice ? "wizard.done" : "wizard.notNow")}
+                </Button>
+              </ModalFooter>
+            </>
+          ) : (
+            <>
+              <ModalBody>
+                <form
+                  id={formId}
+                  noValidate
+                  onSubmit={(event) => void handleSave(event)}
+                  className="space-y-4"
+                >
+                  <Input
+                    ref={nameRef}
+                    label={t("wizard.nameLabel")}
+                    placeholder={t("wizard.namePlaceholder")}
+                    value={name}
+                    onValueChange={(value) => {
+                      setName(value);
+                      setNameMissing(false);
+                    }}
+                    isInvalid={nameMissing}
+                    errorMessage={t("wizard.nameRequired")}
+                    isRequired
+                  />
+                  {/* L3-33: kitchen/bar roles must be creatable here — not only via edit. */}
+                  <LabelledSelect
+                    label={t("wizard.roleLabel")}
+                    selectedKeys={[role]}
+                    onSelectionChange={(keys) => {
+                      const next = Array.from(keys)[0];
+                      if (next != null) setRole(String(next));
+                    }}
+                    description={
+                      role === "bar" ? t("wizard.roleBarHint") : undefined
+                    }
+                    data-testid="add-printer-role"
+                  >
+                    {[
+                      { key: "bill", label: t("wizard.roleBillReceipt") },
+                      { key: "kitchen", label: t("roleLabels.kitchen") },
+                      { key: "bar", label: t("roleLabels.bar") },
+                    ].map((opt) => (
+                      <SelectItem key={opt.key} textValue={opt.label}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </LabelledSelect>
+                  <LabelledSelect
+                    label={t("wizard.paperWidthLabel")}
+                    selectedKeys={[paperWidth]}
+                    onSelectionChange={(keys) => {
+                      const next = Array.from(keys)[0];
+                      if (next != null) setPaperWidth(String(next));
+                    }}
+                  >
+                    <SelectItem key="80">{t("wizard.paper80")}</SelectItem>
+                    <SelectItem key="58">{t("wizard.paper58")}</SelectItem>
+                  </LabelledSelect>
+                  {errorLine}
+                </form>
+              </ModalBody>
+              <ModalFooter>
+                <Button
+                  variant="light"
+                  radius="full"
+                  className="min-h-11"
+                  onPress={requestClose}
+                >
+                  {t("wizard.cancel")}
+                </Button>
+                <Button
+                  type="submit"
+                  form={formId}
+                  radius="full"
+                  className={`min-h-11 ${btnPrimaryNextUI}`}
+                  isLoading={submitting}
+                >
+                  {t("wizard.save")}
+                </Button>
+              </ModalFooter>
+            </>
+          )}
+        </ModalContent>
+      </Modal>
+      {prompt}
+    </>
   );
 }

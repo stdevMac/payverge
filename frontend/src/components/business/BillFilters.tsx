@@ -10,6 +10,14 @@ import { parseDate } from "@internationalized/date";
 import { Search, RotateCcw } from "lucide-react";
 import { shiftDateKey } from "@/utils/businessTime";
 
+/** "refunded" is a paid, closed or voided bill with a refunded payment. */
+export type BillHistoryStatus =
+  | "all"
+  | "paid"
+  | "closed"
+  | "voided"
+  | "refunded";
+
 interface BillFiltersProps {
   searchQuery: string;
   onSearchChange: (value: string) => void;
@@ -17,8 +25,8 @@ interface BillFiltersProps {
   onDateFromChange: (value: string) => void;
   dateTo: string;
   onDateToChange: (value: string) => void;
-  statusFilter?: "all" | "paid" | "closed" | "voided";
-  onStatusFilterChange?: (value: "all" | "paid" | "closed" | "voided") => void;
+  statusFilter?: BillHistoryStatus;
+  onStatusFilterChange?: (value: BillHistoryStatus) => void;
   onReset: () => void;
   tString: (key: string) => string;
   showStatusFilter?: boolean;
@@ -58,6 +66,11 @@ export const BillFilters: React.FC<BillFiltersProps> = ({
   collapseIdleDates = false,
   today,
 }) => {
+  const searchHint = tString(
+    showStatusFilter
+      ? "search.billHistoryPlaceholder"
+      : "search.activeBillsPlaceholder",
+  );
   const quick = today ? quickDates(today) : [];
   // On a Monday "today" and "this week" are the same dates: the first one shows.
   const activeQuick = quick.find(
@@ -69,17 +82,16 @@ export const BillFilters: React.FC<BillFiltersProps> = ({
     collapseIdleDates && datesAreIdle && !datesExpanded;
   return (
     <div className="mb-6 rounded-2xl border border-warm-200/80 bg-warm-50/80 p-4 shadow-[0_18px_42px_rgba(46,42,37,0.05)]">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
+      {/* The other fields go to the next line before the search gets too narrow
+          for its hint, in any language and text size. */}
+      <div className="flex flex-col gap-4 lg:flex-row lg:flex-wrap lg:items-center">
         {/* Search Input */}
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 lg:min-w-[22rem] lg:flex-1">
           <Input
             value={searchQuery}
             onValueChange={onSearchChange}
-            placeholder={
-              showStatusFilter
-                ? tString("search.billHistoryPlaceholder")
-                : tString("search.activeBillsPlaceholder")
-            }
+            aria-label={searchHint}
+            placeholder={searchHint}
             startContent={<Search className="h-4 w-4 text-ink-400" />}
             size="sm"
             className="w-full"
@@ -100,7 +112,7 @@ export const BillFilters: React.FC<BillFiltersProps> = ({
             <Select
               selectedKeys={[statusFilter]}
               onChange={(e) =>
-                onStatusFilterChange((e.target.value as any) || "all")
+                onStatusFilterChange((e.target.value as BillHistoryStatus) || "all")
               }
               size="sm"
               aria-label={tString("filters.filterByStatusAria")}
@@ -114,6 +126,7 @@ export const BillFilters: React.FC<BillFiltersProps> = ({
                 // from the history filter (they were previously invisible in
                 // every list). StatusChip already renders them in danger tone.
                 { key: "voided", label: tString("voided") },
+                { key: "refunded", label: tString("refunded") },
               ]}
               classNames={{
                 trigger:

@@ -12,7 +12,7 @@ import {
 } from "@nextui-org/react";
 import { AccessibleInput } from "@/components/ui/AccessibleInput";
 import { flushSync } from "react-dom";
-import { Check, KeyRound, Mail, User, Loader2, Wallet, X } from "lucide-react";
+import { KeyRound, Mail, User, Loader2, Wallet, X } from "lucide-react";
 import { authAPI } from "@/api/auth";
 import { apiErrorDetail, getApiErrorData, getLocalizedApiError } from "@/utils/apiError";
 import { isPasswordTooLong, isValidEmail } from "@/lib/fieldValidation";
@@ -721,10 +721,10 @@ export function AuthModal({ isOpen, onClose, defaultTab = "signin", onSuccess, r
                       required
                     />
                     {showInviteField && inviteFromLink && (
-                      <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 pl-4 pr-1 text-sm text-emerald-900">
+                      <div className="flex items-center justify-between gap-3 rounded-xl border border-warm-200 bg-warm-50 pl-4 pr-1 text-sm text-ink-800">
                         <span className="flex items-center gap-2 font-medium">
-                          <Check className="h-4 w-4" aria-hidden="true" />
-                          {t("inviteAccepted")}
+                          <Mail className="h-4 w-4" aria-hidden="true" />
+                          {t("inviteAdded")}
                         </span>
                         <button
                           type="button"

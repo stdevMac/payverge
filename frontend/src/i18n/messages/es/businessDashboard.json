@@ -81,6 +81,26 @@
         "label": "Eliminar un plato o una categoría",
         "description": "Desde el menú"
       },
+      "soldOut": {
+        "label": "Marcar un plato como agotado",
+        "description": "Desde el menú"
+      },
+      "discount": {
+        "label": "Crear un descuento",
+        "description": "Menú, Ofertas especiales"
+      },
+      "stopOrders": {
+        "label": "Dejar de recibir pedidos",
+        "description": "Configuración, Perfil"
+      },
+      "logo": {
+        "label": "Cambiar el logo",
+        "description": "Configuración, Perfil"
+      },
+      "signOut": {
+        "label": "Cerrar sesión",
+        "description": "Salir de tu cuenta en este dispositivo"
+      },
       "closeRestaurant": {
         "label": "Cerrar este restaurante",
         "description": "A quién pedírselo"
@@ -3517,7 +3537,9 @@
         "title": "Error",
         "loadTables": "Error al cargar mesas",
         "createTable": "Error al crear mesa",
-        "updateTable": "Error al actualizar mesa"
+        "updateTable": "Error al actualizar mesa",
+        "tableOpenBill": "Esta mesa tiene una cuenta abierta. Primero cobra {amount} o cierra la cuenta.",
+        "tableOpenOrders": "Esta mesa todavía tiene pedidos en la cocina. Primero termínalos o cancélalos."
       },
       "buttons": {
         "close": "Cerrar",

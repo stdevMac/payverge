@@ -533,7 +533,7 @@ function DashboardInner() {
         </div>
 
         <div className="relative z-10 grid min-h-screen grid-cols-1 md:grid-cols-2">
-          <div className="flex items-center justify-center px-4 pb-10 pt-20 sm:px-6 md:py-16">
+          <div className="flex items-center justify-center px-4 pb-10 pt-20 sm:px-6 md:pb-16 md:pt-24">
             <div className="w-full max-w-md mx-auto text-center">
               <h1 className="font-title text-3xl md:text-5xl text-ink-900 mb-3 md:mb-4">
                 {tString("authentication.title")}

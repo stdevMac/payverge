@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -2378,6 +2379,7 @@ function CreditNoteDialog({
   onCancel,
   t,
 }: CreditNoteDialogProps) {
+  useBackToClose(true, onCancel);
   // NextUI Modal supplies the focus trap, initial focus, Escape-to-close, and
   // backdrop dismissal the hand-rolled dialog lacked. It's mounted only while a
   // credit target is set, so isOpen stays true and onClose maps to onCancel

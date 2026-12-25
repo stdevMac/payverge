@@ -237,6 +237,14 @@ export default function GuestBillSplitPanel({
   const [selectedFractions, setSelectedFractions] = useState<Record<string, string>>({});
   const [liveState, setLiveState] = useState<SplitState | null>(null);
   const [heldShare, setHeldShare] = useState<SplitShare | null>(null);
+  // Reserving replaces the form that was pressed, and its focus with it.
+  const justReservedRef = useRef(false);
+  const heldHeadingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!heldShare || !justReservedRef.current) return;
+    justReservedRef.current = false;
+    heldHeadingRef.current?.focus();
+  }, [heldShare]);
   const [settledReceipt, setSettledReceipt] = useState<SplitShareReceipt | null>(null);
   const [isHolding, setIsHolding] = useState(false);
   const [isReleasingShare, setIsReleasingShare] = useState(false);
@@ -248,6 +256,7 @@ export default function GuestBillSplitPanel({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const liveReceiptLoadingShareIDRef = useRef<number | null>(null);
   const recoveredBillNumberRef = useRef<string | null>(null);
+  const askedAboutShareRef = useRef<SplitState | null>(null);
   // Nothing can be paid from the phone: the share is only what to tell the staff.
   const [noTender, setNoTender] = useState(false);
 
@@ -343,15 +352,23 @@ export default function GuestBillSplitPanel({
     };
   }, [billToken]);
 
+  // Kept in refs: the lookup below must survive every render that happens while
+  // it waits, or a guest who reloads loses the share they already reserved.
+  const splittingRef = useRef(splitting);
+  splittingRef.current = splitting;
+  const splitShareActiveRef = useRef(splitShareActive);
+  splitShareActiveRef.current = splitShareActive;
+
   useEffect(() => {
     if (recoveredBillNumberRef.current === billToken) return;
-    recoveredBillNumberRef.current = billToken;
     let cancelled = false;
 
     void (async () => {
       try {
-        const shares = await splitting.getMySplitShares(billToken);
-        if (cancelled || heldShare || settledReceipt || shares.length === 0) return;
+        const shares = await splittingRef.current.getMySplitShares(billToken);
+        if (cancelled) return;
+        recoveredBillNumberRef.current = billToken;
+        if (splitShareActiveRef.current || shares.length === 0) return;
 
         const held = shares.find((share) => share.status === "held");
         if (held) {
@@ -363,7 +380,7 @@ export default function GuestBillSplitPanel({
         const settled = shares.find((share) => share.status === "settled");
         if (!settled) return;
         liveReceiptLoadingShareIDRef.current = settled.id;
-        const receipt = await splitting.getSplitShareReceipt(billToken, settled.id);
+        const receipt = await splittingRef.current.getSplitShareReceipt(billToken, settled.id);
         if (cancelled) return;
         setSettledReceipt(receipt);
         setExpanded(true);
@@ -372,14 +389,14 @@ export default function GuestBillSplitPanel({
           console.error("Failed to recover guest split shares:", error);
         }
       } finally {
-        setRecoverySettled(true);
+        if (!cancelled) setRecoverySettled(true);
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [billToken, heldShare, settledReceipt, splitting]);
+  }, [billToken]);
 
   // PG-30: keep typed values visible; normalize only for math/hold, and surface
   // out-of-range reasons instead of silently snapping 0 → 1 or uncapped 100+.
@@ -676,6 +693,7 @@ export default function GuestBillSplitPanel({
         claimed_item_ids: mode === "items" ? selectedItemIDs : undefined,
         claimed_fractions: mode === "items" ? claimedFractions : undefined,
       });
+      justReservedRef.current = true;
       setHeldShare(response.share);
       toast.success(t("bill.splitShareHeld"));
     } catch (error) {
@@ -800,7 +818,33 @@ export default function GuestBillSplitPanel({
     if (!heldShare || settledReceipt) return;
 
     const liveShare = liveState?.shares.find((share) => share.id === heldShare.id);
-    if (!liveShare) return;
+    if (!liveShare) {
+      // The live state lists reserved and paid shares only, and may be older
+      // than this one: ask once what became of it.
+      if (
+        !liveState ||
+        isReleasingShare ||
+        askedAboutShareRef.current === liveState
+      ) {
+        return;
+      }
+      askedAboutShareRef.current = liveState;
+      void (async () => {
+        try {
+          const shares = await splitting.getMySplitShares(billToken);
+          const mine = shares.find((share) => share.id === heldShare.id);
+          if (mine?.status !== "released" && mine?.status !== "failed") return;
+          liveReceiptLoadingShareIDRef.current = null;
+          setHeldShare((prev) => (prev?.id === mine.id ? null : prev));
+          // Told to the staff, who freed the share themselves.
+          if (!noTender) toast(t("bill.splitShareEnded"));
+          await onBillRefresh?.();
+        } catch {
+          // The next live update asks again.
+        }
+      })();
+      return;
+    }
 
     if (liveShare.status === "settled") {
       if (liveReceiptLoadingShareIDRef.current === heldShare.id) return;
@@ -852,7 +896,7 @@ export default function GuestBillSplitPanel({
         );
       }
     }
-  }, [billToken, heldShare, liveState?.shares, noTender, onBillRefresh, settledReceipt, splitting, t]);
+  }, [billToken, heldShare, isReleasingShare, liveState, noTender, onBillRefresh, settledReceipt, splitting, t]);
 
   // Tick wall-clock while (a) this guest's hold is counting down, or (b) any
   // live equal held share has hold_expires_at — so equal seat preview re-runs
@@ -1020,7 +1064,11 @@ export default function GuestBillSplitPanel({
       <section className="space-y-4 rounded-2xl border border-brand/20 bg-white p-5 sm:p-6">
         <div aria-live="polite" className="space-y-1">
           <p className="text-label uppercase text-brand">{t("bill.splitBill")}</p>
-          <h3 className="text-lg font-semibold text-ink-950">
+          <h3
+            ref={heldHeadingRef}
+            tabIndex={-1}
+            className="text-lg font-semibold text-ink-950 outline-none"
+          >
             {t("bill.splitShareReady")}
           </h3>
           <p className="text-sm text-ink-600">
@@ -1320,7 +1368,7 @@ export default function GuestBillSplitPanel({
                       >
                         <span className="min-w-0">
                           <span className="block truncate text-sm font-semibold text-ink-950">
-                            {share.display_name || t("bill.splitGuestFallback", { id: share.id })}
+                            {share.display_name || t("bill.splitGuestFallback", { id: share.guest_number || share.id })}
                           </span>
                           <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-ink-600">
                             <span>

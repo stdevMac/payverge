@@ -1126,7 +1126,10 @@ export default function BusinessDashboardPage({
               }),
             );
             if (billData.status && !isActiveBillStatus(billData.status)) {
-              setGlobalOrders((prev) => dropSettledBillOrders(prev, targetId));
+              const paid = billData.status === "paid";
+              setGlobalOrders((prev) =>
+                dropSettledBillOrders(prev, targetId, paid),
+              );
               loadFloorOccupancyRef.current();
               // payment.received reloads too, but the kitchen role does not
               // get that event.

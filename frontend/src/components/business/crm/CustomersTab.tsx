@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { useDiscardGuard } from "@/components/business/modals/useDiscardGuard";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import { useModalOpenKey } from "@/hooks/useModalOpenKey";
 import {
   Card,
@@ -345,6 +347,12 @@ export default function CustomersTab({
     setDetailsModal(false);
   };
 
+  useBackToClose(detailsModal, closeDetails);
+  useBackToClose(notesModal, () => setNotesModal(false));
+  useBackToClose(allergiesModal, () => setAllergiesModal(false));
+  useBackToClose(pointsModal, () => setPointsModal(false));
+  useBackToClose(tagsModal, () => setTagsModal(false));
+
   useEffect(() => {
     let cancelled = false;
     getBusiness(businessId)
@@ -495,6 +503,12 @@ export default function CustomersTab({
     resetNewCustomerForm();
     setAddOpen(false);
   };
+  const { requestClose: requestCloseAdd, prompt: addPrompt } = useDiscardGuard({
+    isOpen: addOpen,
+    isDirty: Boolean(newCustomer.name.trim() || newCustomer.email.trim()),
+    isSaving: addLoading,
+    onClose: closeAddModal,
+  });
   const prevAddOpen = useRef(false);
   useEffect(() => {
     if (addOpen && !prevAddOpen.current) {
@@ -868,7 +882,7 @@ export default function CustomersTab({
               <p className="text-xs uppercase text-ink-500 tracking-wider">
                 {c.label}
               </p>
-              <p className="text-xl sm:text-2xl font-semibold text-ink-900 mt-1 tabular-nums">
+              <p className="break-words text-xl sm:text-2xl font-semibold text-ink-900 mt-1 tabular-nums">
                 {c.value}
               </p>
             </PremiumPanel>
@@ -1286,7 +1300,7 @@ export default function CustomersTab({
                 </div>
 
                 {/* Stats */}
-                <div className="grid grid-cols-3 gap-4 rounded-2xl border border-warm-200/80 bg-warm-50/70 p-4">
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-4 rounded-2xl border border-warm-200/80 bg-warm-50/70 p-4">
                   <div className="text-center">
                     <p className="text-2xl font-bold text-ink-950">
                       {selectedCustomer.loyalty_points}
@@ -1605,7 +1619,7 @@ export default function CustomersTab({
           L3-13: key-by-open-count remounts content on each open. */}
       <Modal
         isOpen={addOpen}
-        onClose={closeAddModal}
+        onClose={requestCloseAdd}
         scrollBehavior="inside"
       >
         <ModalContent
@@ -1657,7 +1671,7 @@ export default function CustomersTab({
             </div>
           </ModalBody>
           <ModalFooter className="border-t border-warm-200/80 bg-warm-50/70 px-6 py-4">
-            <Button variant="light" onPress={closeAddModal}>
+            <Button variant="light" onPress={requestCloseAdd}>
               {t("cancel")}
             </Button>
             <Button
@@ -1672,6 +1686,7 @@ export default function CustomersTab({
           </ModalFooter>
         </ModalContent>
       </Modal>
+      {addPrompt}
 
       <ConfirmationModal
         isOpen={customerToUnlink !== null}

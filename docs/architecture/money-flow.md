@@ -101,7 +101,10 @@ log.
 **Shares guests hold.** Staff cannot take money that guests are holding for
 themselves by accident: the payment window names those shares and asks before it
 frees them (`release_held_shares`). While one of them is being paid online the
-server refuses with `online_checkout_in_progress`.
+server refuses with `online_checkout_in_progress`. Staff can also take the
+payment of one held share: `split_share_id` names it, and the payment settles
+that share, so its guest is not asked again. A share has one waiting counter
+request; asking again renews it.
 
 ## Splitting
 

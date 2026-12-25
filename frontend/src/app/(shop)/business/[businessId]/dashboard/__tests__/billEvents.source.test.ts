@@ -22,7 +22,7 @@ describe("dashboard bill events", () => {
     (type) => {
       const start = SOURCE.indexOf(`case "${type}": {`);
       const body = SOURCE.slice(start, SOURCE.indexOf("break;", start));
-      expect(body).toMatch(/dropSettledBillOrders\(prev, \w+\)/);
+      expect(body).toMatch(/dropSettledBillOrders\(prev, \w+(, paid)?,?\)/);
       expect(body).toMatch(
         /loadFloorOccupancyRef\.current\(\);[^;]*scheduleGlobalBillsReconcile\(\);/,
       );

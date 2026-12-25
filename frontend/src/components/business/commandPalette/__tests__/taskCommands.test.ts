@@ -86,3 +86,21 @@ describe("dashboard search by ordinary words", () => {
     expect(keys(["bills"])).toHaveLength(1);
   });
 });
+
+describe("words a restaurant uses", () => {
+  it.each([
+    ["logo", "logo"],
+    ["agotado", "soldOut"],
+    ["sold out", "soldOut"],
+    ["pausar pedidos", "stopOrders"],
+    ["stop orders", "stopOrders"],
+    ["descuento", "discount"],
+    ["discount", "discount"],
+    ["cerrar sesion", "signOut"],
+    ["sign out", "signOut"],
+  ])("%s gives %s first in every language", (query, id) => {
+    for (const locale of ["en", "es", "es-AR"] as const) {
+      expect(found(query, locale)[0]).toBe(id);
+    }
+  });
+});

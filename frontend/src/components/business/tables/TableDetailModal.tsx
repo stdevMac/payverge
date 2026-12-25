@@ -307,7 +307,7 @@ export default function TableDetailModal({
       <ModalContent>
         {(close) => (
           <>
-            <ModalHeader className="flex flex-col gap-1 pb-3">
+            <ModalHeader className="flex flex-col gap-1 pb-3 pe-12">
               <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-ink-500 font-mono">
                 {table.table_code}
               </p>
@@ -315,11 +315,18 @@ export default function TableDetailModal({
                 <h2 className="font-title text-2xl text-ink-950">
                   {table.name}
                 </h2>
-                <StatusChip
-                  kind="table"
-                  status={table.status}
-                  labelOverride={tString(`status.${table.status}`)}
-                />
+                {table.is_active ? (
+                  <StatusChip
+                    kind="table"
+                    status={table.status}
+                    labelOverride={tString(`status.${table.status}`)}
+                  />
+                ) : (
+                  <StatusChip
+                    tone="neutral"
+                    label={tTables("tableStatus.inactive")}
+                  />
+                )}
               </div>
             </ModalHeader>
 
@@ -402,6 +409,7 @@ export default function TableDetailModal({
                     {tString("printCode")}
                   </Button>
                 )}
+                {table.is_active ? (
                 <Button
                   as="a"
                   href={`/t/${table.table_code}`}
@@ -412,10 +420,13 @@ export default function TableDetailModal({
                 >
                   {tString("openPreview")}
                 </Button>
+                ) : null}
               </div>
-              <p className="-mt-2 text-xs text-ink-500">
-                {tTables("guestLiveNotice")}
-              </p>
+              {table.is_active ? (
+                <p className="-mt-2 text-xs text-ink-500">
+                  {tTables("guestLiveNotice")}
+                </p>
+              ) : null}
 
               {/* Quick details */}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 rounded-xl border border-warm-100 bg-warm-50/60 p-3">

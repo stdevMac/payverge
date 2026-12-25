@@ -1486,7 +1486,7 @@ func CreateBill(c *gin.Context) {
 			EventType:  database.BillHistoryEventBillCreated,
 			Actor:      getBusinessActionActor(c),
 			Details: map[string]interface{}{
-				"items_count":   len(billItems),
+				"items_count":   database.CountDishLines(billItems),
 				"subtotal":      float64(bill.Subtotal) / 100.0,
 				"total_amount":  float64(bill.TotalAmount) / 100.0,
 				"table_id":      bill.TableID,
@@ -1829,8 +1829,8 @@ func UpdateBill(c *gin.Context) {
 				EventType:  database.BillHistoryEventBillUpdated,
 				Actor:      actor,
 				Details: map[string]interface{}{
-					"items_before": len(current),
-					"items_after":  len(req.Items),
+					"items_before": database.CountDishLines(current),
+					"items_after":  database.CountDishLines(req.Items),
 					// Money keys are dollars (same contract as CreateBill/CloseBill).
 					"subtotal_before": float64(beforeSubtotal) / 100.0,
 					"subtotal_after":  money.MajorFromCents(locked.Subtotal),

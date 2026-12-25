@@ -112,6 +112,8 @@
     "billNumber": "Счёт №{number}",
     "billPaid": "Счёт оплачен",
     "billStatus": {
+      "refunded": "Деньги возвращены",
+      "partlyRefunded": "Возвращено частично",
       "open": "Открыт",
       "paid": "Оплачен",
       "closed": "Закрыт",
@@ -257,6 +259,7 @@
     "splitHoldFailed": "Не удалось зарезервировать эту долю. Счет мог измениться.",
     "splitReleaseShare": "Освободить мою долю",
     "splitShareReleased": "Ваша доля освобождена.",
+    "splitShareEnded": "Ваша доля больше не зарезервирована. Проверьте, сколько осталось оплатить.",
     "splitReleaseFailed": "Не удалось освободить эту долю. Обновите счет.",
     "splitShareReady": "Ваша доля готова",
     "splitRemainingAfterYou": "Останется после вас: {amount}",
@@ -1397,6 +1400,9 @@
     "notAccepted": "Ресторан не принял этот заказ",
     "cancelledByRestaurant": "Ресторан отменил этот заказ",
     "cancelReasonLabel": "Причина",
+    "cancelReasonSoldOut": "Закончилось",
+    "cancelReasonChangedMind": "Гость передумал",
+    "cancelReasonMistake": "Ошибка",
     "alreadyCancelled": "Этот заказ уже отменён.",
     "readyToast": "Ваш заказ готов!",
     "readyAnnouncement": "Ваш заказ готов"

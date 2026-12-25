@@ -104,6 +104,9 @@ import {
 import { useOrderQuote } from "@/hooks/useOrderQuote";
 import { useOriginalMenuTexts } from "@/hooks/useOriginalMenuTexts";
 import { useGuestBillSync } from "@/hooks/useGuestBillSync";
+import { useKeepScroll } from "@/hooks/useKeepScroll";
+import { usePublishedHeight } from "@/hooks/usePublishedHeight";
+import { focusAfterDialog } from "@/lib/focusAfterDialog";
 import type { PromoOffer } from "../../../../api/promo";
 import { useGuestTranslation } from "../../../../i18n/GuestTranslationProvider";
 import { readGuestLocaleCookie } from "../../../../i18n/guestLocaleResolver";
@@ -244,19 +247,8 @@ interface TableData {
 // Cart storage expiry
 const CART_EXPIRY_MS = 60 * 60 * 1000; // 1 hour in milliseconds
 
-/** Room below the last dish for the fixed bars: [cart bar shown][orders shown]. */
-const MENU_END_PADDING = [
-  [
-    "pb-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom)+1rem)]",
-    "pb-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom)+7rem)]",
-    "pb-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom)+11rem)]",
-  ],
-  [
-    "pb-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom)+5rem)]",
-    "pb-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom)+11rem)]",
-    "pb-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom)+15rem)]",
-  ],
-] as const;
+/** Height of the fixed order lines and cart bar above the navigation. */
+const ORDER_BAR_CSS_VAR = "--guest-order-bar-height";
 
 // Internal component that uses the hook
 function GuestMenuPageContent() {
@@ -626,6 +618,7 @@ function GuestMenuPageContent() {
   /** With large text the header would fill the screen: let it scroll away. */
   const [chromeTooTall, setChromeTooTall] = useState(false);
   const chromeObserver = useRef<ResizeObserver | null>(null);
+  const orderBarRef = usePublishedHeight(ORDER_BAR_CSS_VAR);
   const chromeRef = useCallback((chrome: HTMLDivElement | null) => {
     chromeObserver.current?.disconnect();
     chromeObserver.current = null;
@@ -661,6 +654,8 @@ function GuestMenuPageContent() {
   // would need AbortSignal wired through the API layer.
   const loadGenerationRef = useRef(0);
   const loadTableDataRef = useRef<() => void>(() => {});
+  // Language the dishes in tableData came in.
+  const tableLanguageRef = useRef("");
   const {
     secondsLeft: busySecondsLeft,
     noteFailure: noteLoadFailure,
@@ -699,6 +694,7 @@ function GuestMenuPageContent() {
         const tableOutcome = resolveGuestTableSettlement(tableResponse);
         if (tableOutcome.kind === "ready") {
           const tableValue = tableOutcome.value;
+          tableLanguageRef.current = currentLanguage;
           setTableData(tableValue);
           setTableLoadError(null);
           noteLoadSuccess();
@@ -879,12 +875,9 @@ function GuestMenuPageContent() {
 
       if (preferredLanguage && !selectedLanguage) {
         setSelectedLanguage(preferredLanguage);
-        // Skip the second fetch when the guest's language is the same one
-        // the menu was authored in — `tableData.categories` already contains
-        // that copy. Without this guard, opening the menu fires both
-        // /tables/<code>/menu and /tables/<code>/menu?lang=<default>
-        // back-to-back even though they return identical data.
-        if (preferredLanguage !== businessDefaultLanguage) {
+        // The table read already asked for the guest's language, so a second
+        // read of the same menu would only spend the table's request budget.
+        if (preferredLanguage !== tableLanguageRef.current) {
           loadTranslatedMenu(preferredLanguage);
         } else {
           setTranslatedCategories(tableData.categories);
@@ -908,7 +901,8 @@ function GuestMenuPageContent() {
   // provider locale (URL / picker) so a later es-AR pick is actually fetched
   // even if `guestLanguageChange` fired before businessId was attached.
   useEffect(() => {
-    if (!tableData?.categories) return;
+    // The first language is the effect above's: it may need no request at all.
+    if (!tableData?.categories || !selectedLanguage) return;
     const next = nextGuestMenuLanguage(currentLanguage, selectedLanguage);
     if (!next) return;
     handleLanguageChange(next);
@@ -1023,6 +1017,8 @@ function GuestMenuPageContent() {
       currentLanguage,
       rateFailed ? null : displayRate,
     );
+  const fmtCurrencyRef = useRef(fmtCurrency);
+  fmtCurrencyRef.current = fmtCurrency;
 
   const getFilterLabel = (filter: string) => {
     const allergenId = allergenOfFilter(filter);
@@ -1152,6 +1148,11 @@ function GuestMenuPageContent() {
       })),
     }));
   }, [filteredCategories, sellableOffers]);
+
+  useKeepScroll(
+    `payverge_menu_scroll_${tableCode}`,
+    !loading && menuDisplayCategories.length > 0,
+  );
 
   useEffect(() => {
     if (activeCategory >= menuDisplayCategories.length) {
@@ -1798,13 +1799,28 @@ function GuestMenuPageContent() {
       isBlockedCartItem(item, blockedItemIds) ? [index] : [],
     );
   }, [cart, isBlockedCartItem, menuItemLookup, quoteBlockedLines]);
+  // A line keeps the name of the moment the dish was added. Show the one of the
+  // menu behind it, in the language the guest reads now.
+  const cartLineName = useCallback(
+    (item: CartItem): string => {
+      if (item.itemType === "bundle") {
+        return (
+          availableBundles.find(({ id }) => id === item.bundleId)?.name ||
+          item.name
+        );
+      }
+      if (item.itemType !== "menu_item" || !item.menuItemId) return item.name;
+      return menuItemLookup.byId.get(item.menuItemId)?.name || item.name;
+    },
+    [availableBundles, menuItemLookup],
+  );
   /** Names the cart lines of which there is not enough left. */
   const insufficientStockMessage = useCallback(
     (menuItemIds: ReadonlySet<string>): string => {
       const names = new Set(
         cart
           .filter((item) => isBlockedCartItem(item, menuItemIds))
-          .map((item) => item.name),
+          .map(cartLineName),
       );
       return names.size > 0
         ? t("menu.orderErrorInsufficientStockNamed", {
@@ -1812,12 +1828,14 @@ function GuestMenuPageContent() {
           })
         : t("menu.orderErrorInsufficientStock");
     },
-    [cart, isBlockedCartItem, t],
+    [cart, cartLineName, isBlockedCartItem, t],
   );
   // #822: blocked-quote copy names the real reason. Closed hours say closed,
   // ordering-off says ordering off; only item-level blocks say unavailable.
   const quoteBlockedMessage = useMemo(() => {
-    const names = new Set(unavailableCartLines.map((i) => cart[i].name));
+    const names = new Set(
+      unavailableCartLines.map((i) => cartLineName(cart[i])),
+    );
     if (names.size > 0) {
       return t("menu.orderErrorItemUnavailable", {
         name: Array.from(names).join(", "),
@@ -1844,6 +1862,7 @@ function GuestMenuPageContent() {
     return t("menu.orderErrorItemUnavailableGeneric");
   }, [
     cart,
+    cartLineName,
     insufficientStockMessage,
     menuItemLookup,
     quoteBlockedLines,
@@ -1861,11 +1880,11 @@ function GuestMenuPageContent() {
             item.addOns,
           ).length > 0,
       )
-      .map((item) => item.name);
+      .map(cartLineName);
     return names.length > 0
       ? t("menu.orderErrorOptionRequired", { name: names.join(", ") })
       : t("menu.orderErrorGeneric");
-  }, [cart, menuItemLookup, t]);
+  }, [cart, cartLineName, menuItemLookup, t]);
   const quoteErrorMessage = useMemo(() => {
     if (!quoteError) return "";
     const info = guestOrderErrorInfo(quoteError);
@@ -1906,6 +1925,11 @@ function GuestMenuPageContent() {
       applied: [],
     };
   }, [appliedPromo, neutralCartSubtotal, serverQuote]);
+
+  const shownCart = useMemo(
+    () => cart.map((item) => ({ ...item, name: cartLineName(item) })),
+    [cart, cartLineName],
+  );
 
   const cartItemCount = useMemo(() => {
     return cart.reduce((total, item) => total + item.quantity, 0);
@@ -1964,6 +1988,19 @@ function GuestMenuPageContent() {
         toast.error(t("menu.orderErrorGeneric"));
         return;
       }
+      if (errorInfo.code === "price_changed") {
+        // Nothing was ordered. The new quote puts the new prices and a notice in
+        // the open cart, and the guest decides again.
+        refreshQuote();
+        toast(
+          errorInfo.quotedTotal === undefined
+            ? t("menu.updatingTotal")
+            : t("menu.totalUpdated", {
+                amount: fmtCurrencyRef.current(errorInfo.quotedTotal),
+              }),
+        );
+        return;
+      }
       const presentation = presentGuestOrderError(errorInfo, context);
 
       if (presentation.offerRemoveItem) {
@@ -1995,7 +2032,7 @@ function GuestMenuPageContent() {
           return entry?.isAvailable === false;
         };
         const unavailableItems = cart.filter(isUnavailableCartItem);
-        const names = unavailableItems.map((item) => item.name);
+        const names = unavailableItems.map(cartLineName);
         const message =
           names.length > 0
             ? t("menu.orderErrorItemUnavailable", { name: names.join(", ") })
@@ -2049,11 +2086,13 @@ function GuestMenuPageContent() {
     },
     [
       cart,
+      cartLineName,
       clearGuestOrderIdempotencyKey,
       insufficientStockMessage,
       isBlockedCartItem,
       menuItemLookup,
       orderErrorOptionRequiredMessage,
+      refreshQuote,
       t,
     ],
   );
@@ -2087,6 +2126,8 @@ function GuestMenuPageContent() {
               ? `${formatEntityName(t("menu.tableLabel") || "Table", tableData?.table.name || "Unknown")} - Initial Order`
               : `${formatEntityName(t("menu.tableLabel") || "Table", tableData?.table.name || "Unknown")} - Additional Items`,
           promo_code: appliedPromo?.code || undefined,
+          // The total on the button: a dearer order is refused, not billed unseen.
+          expected_total: serverQuote?.total,
         },
         { idempotencyKey },
       );
@@ -2100,6 +2141,11 @@ function GuestMenuPageContent() {
       setCurrentBill({ bill: checkout.bill, items: [] });
       // The strip above the navigation answers "did it arrive?" from here on.
       showSentOrder(checkout.bill.public_token ?? "", checkout.order);
+      focusAfterDialog(() =>
+        document.querySelector<HTMLElement>(
+          '[data-testid="guest-order-strip"]',
+        ),
+      );
       return checkout;
     },
     [
@@ -2108,6 +2154,7 @@ function GuestMenuPageContent() {
       tableCode,
       tableData,
       appliedPromo,
+      serverQuote,
       clearCart,
       createGuestOrderIdempotencyKey,
       clearGuestOrderIdempotencyKey,
@@ -2231,6 +2278,22 @@ function GuestMenuPageContent() {
         clearCart();
         toast(t("bill.billClosedMessage"));
       };
+      const billPaid = () => {
+        clearCart();
+        toast((shown) => (
+          <span className="flex flex-wrap items-center gap-x-3">
+            <span>{t("bill.billPaid")}</span>
+            <Link
+              href={`/t/${tableCode}/bill`}
+              prefetch={false}
+              onClick={() => toast.dismiss(shown.id)}
+              className="inline-flex min-h-11 items-center font-semibold text-brand-dark hover:underline"
+            >
+              {t("menu.viewBill")}
+            </Link>
+          </span>
+        ));
+      };
       const token = tryGuestBillRef(currentBill.bill);
       if (!token) {
         billEnded();
@@ -2240,6 +2303,10 @@ function GuestMenuPageContent() {
       // visit goes on, so what the guest is choosing now stays in the cart.
       void getBillByNumber(token)
         .then(async (latest) => {
+          if (latest?.bill?.status === "paid") {
+            billPaid();
+            return;
+          }
           const reason =
             latest?.bill?.status === "voided"
               ? await voidedBillReason(token)
@@ -2253,7 +2320,7 @@ function GuestMenuPageContent() {
         })
         .catch(billEnded);
     },
-    [clearCart, currentBill, loadTableData, t],
+    [clearCart, currentBill, loadTableData, t, tableCode],
   );
 
   // Something changed on the bill: its total for the navigation, and its orders.
@@ -2428,6 +2495,7 @@ function GuestMenuPageContent() {
           className={`mx-auto flex w-full max-w-2xl flex-wrap items-center gap-3 px-4 sm:px-6 transition-[padding] ${guestMenuChromeBarPaddingClass(chromeCompact)}`}
         >
           <Link
+            prefetch={false}
             href={`/t/${tableCode}`}
             className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl border border-warm-200 bg-white text-ink-700 transition-colors hover:border-ink-300 hover:text-ink-900"
             aria-label={t("navigation.table")}
@@ -2878,78 +2946,78 @@ function GuestMenuPageContent() {
             : undefined
         }
       >
-        <GuestOrderStrip
-          rows={orderRows}
-          onDismiss={dismissOrderRow}
-          billHref={currentBill ? `/t/${tableCode}/bill` : undefined}
-          dishNames={menuItemLookup.byId}
-          className="mx-4 mt-2 sm:mx-auto sm:max-w-[39rem]"
-        />
-        {showCartBar && (
-          <>
-            <div data-testid="guest-cart-bar">
-              <div className="mx-auto w-full max-w-2xl px-4 pt-2 sm:px-6">
-                {quoteError || quoteBlockedLines.length > 0 ? (
-                  <p
-                    role="alert"
-                    className="mb-2 rounded-xl bg-rose-50 px-3 py-2 text-center text-xs font-medium text-rose-800"
-                  >
-                    {quoteBlockedLines.length > 0
-                      ? quoteBlockedMessage
-                      : quoteErrorMessage}
-                  </p>
-                ) : null}
-                <CartBar onOpen={() => setShowCart(true)}>
-                  <span className="inline-flex h-6 min-w-[1.5rem] items-center justify-center rounded-full bg-white/15 px-1.5 font-mono text-xs tabular-nums">
-                    {cartItemCount}
-                  </span>
-                  <span className="flex-1 truncate text-start">
-                    {t("menu.viewCart") || "View cart"}
-                  </span>
-                  <span className="whitespace-nowrap font-mono text-sm tabular-nums">
-                    {quotePending ? (
-                      <>
-                        {t("common.subtotal")}{" "}
+        <div ref={orderBarRef} className="flow-root">
+          <GuestOrderStrip
+            rows={orderRows}
+            onDismiss={dismissOrderRow}
+            billHref={currentBill ? `/t/${tableCode}/bill` : undefined}
+            dishNames={menuItemLookup.byId}
+            className="mx-4 mt-2 sm:mx-auto sm:max-w-[39rem]"
+          />
+          {showCartBar && (
+            <>
+              <div data-testid="guest-cart-bar">
+                <div className="mx-auto w-full max-w-2xl px-4 pt-2 sm:px-6">
+                  {quoteError || quoteBlockedLines.length > 0 ? (
+                    <p
+                      role="alert"
+                      className="mb-2 rounded-xl bg-rose-50 px-3 py-2 text-center text-xs font-medium text-rose-800"
+                    >
+                      {quoteBlockedLines.length > 0
+                        ? quoteBlockedMessage
+                        : quoteErrorMessage}
+                    </p>
+                  ) : null}
+                  <CartBar onOpen={() => setShowCart(true)}>
+                    <span className="inline-flex h-6 min-w-[1.5rem] items-center justify-center rounded-full bg-white/15 px-1.5 font-mono text-xs tabular-nums">
+                      {cartItemCount}
+                    </span>
+                    <span className="flex-1 truncate text-start [@container_(max-width:17rem)]:min-w-[7rem]">
+                      {t("menu.viewCart") || "View cart"}
+                    </span>
+                    <span className="whitespace-nowrap font-mono text-sm tabular-nums">
+                      {quotePending ? (
+                        <>
+                          {t("common.subtotal")}{" "}
+                          <CurrencyPrice
+                            amount={promotionPreview.baseSubtotal}
+                            fromCurrency={businessCurrencies.default_currency}
+                            displayCurrency={businessCurrencies.display_currency}
+                            locale={moneyLocale}
+                          />
+                        </>
+                      ) : (
                         <CurrencyPrice
-                          amount={promotionPreview.baseSubtotal}
+                          amount={promotionPreview.finalTotal}
                           fromCurrency={businessCurrencies.default_currency}
                           displayCurrency={businessCurrencies.display_currency}
                           locale={moneyLocale}
                         />
-                      </>
-                    ) : (
-                      <CurrencyPrice
-                        amount={promotionPreview.finalTotal}
-                        fromCurrency={businessCurrencies.default_currency}
-                        displayCurrency={businessCurrencies.display_currency}
-                        locale={moneyLocale}
-                      />
-                    )}
-                  </span>
-                  {quotePending && <Spinner size="sm" color="white" aria-hidden />}
-                </CartBar>
+                      )}
+                    </span>
+                    {quotePending && <Spinner size="sm" color="white" aria-hidden />}
+                  </CartBar>
+                </div>
               </div>
-            </div>
-            <GuestQuoteStatus
-              pending={quotePending}
-              error={Boolean(quoteError)}
-              blocked={quoteBlockedLines.length > 0}
-              pendingLabel={t("menu.updatingTotal")}
-              errorLabel={quoteErrorMessage}
-              blockedLabel={quoteBlockedMessage}
-              settledLabel={t("menu.totalUpdated", {
-                amount: fmtCurrency(promotionPreview.finalTotal),
-              })}
-            />
-          </>
-        )}
+              <GuestQuoteStatus
+                pending={quotePending}
+                error={Boolean(quoteError)}
+                blocked={quoteBlockedLines.length > 0}
+                pendingLabel={t("menu.updatingTotal")}
+                errorLabel={quoteErrorMessage}
+                blockedLabel={quoteBlockedMessage}
+                settledLabel={t("menu.totalUpdated", {
+                  amount: fmtCurrency(promotionPreview.finalTotal),
+                })}
+              />
+            </>
+          )}
+        </div>
       </div>
 
       {/* Raise a hand — same affordance as the table landing page */}
       <div
-        className={`mx-auto w-full max-w-2xl px-4 sm:px-6 ${
-          MENU_END_PADDING[Number(showCartBar)][Math.min(orderRows.length, 2)]
-        }`}
+        className="mx-auto w-full max-w-2xl px-4 pb-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom)+var(--guest-order-bar-height,0px)+1rem)] sm:px-6"
       >
         <CallWaiterButton
           tableCode={tableCode}
@@ -2973,10 +3041,14 @@ function GuestMenuPageContent() {
           setShowCart(false);
           setPriceChanges({});
         }}
-        cart={cart}
-        priceNotices={Object.entries(priceChanges).map(([name, price]) =>
-          t("menu.priceChanged", { name, price: fmtCurrency(price) }),
-        )}
+        cart={shownCart}
+        priceNotices={Object.entries(priceChanges).map(([name, price]) => {
+          const line = cart.find((item) => item.name === name);
+          return t("menu.priceChanged", {
+            name: line ? cartLineName(line) : name,
+            price: fmtCurrency(price),
+          });
+        })}
         businessCurrencies={businessCurrencies}
         promotionPreview={promotionPreview}
         orderLoading={orderLoading}

@@ -3,6 +3,7 @@
 import React, { useContext, useEffect, useRef } from "react";
 import { GuestTranslationContext } from "@/i18n/GuestTranslationProvider";
 import { preferredScrollBehavior } from "@/lib/scrollBehavior";
+import { scrollRailToChild } from "@/lib/scrollRail";
 
 export interface CategoryTabItem {
   slug: string;
@@ -59,15 +60,14 @@ export default function CategoryTabs({
   const ctx = useContext(GuestTranslationContext);
   const t = ctx?.t ?? ((_k: string) => "");
   const pillRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  // Index of the pill we last scrolled the rail to. Prevents re-issuing
-  // scrollIntoView (and any resulting scroll loop) when the active index
-  // hasn't actually moved.
+  // Index of the pill we last scrolled the rail to, so a render without a new
+  // category leaves the rail where the guest swiped it.
   const lastScrolledIndex = useRef<number | undefined>(undefined);
 
   // Keep the active pill visible in the horizontal rail whenever activeIndex
   // changes — including scroll-driven changes from the parent page's scroll
-  // spy, not just clicks. Only scroll the rail when the pill isn't already
-  // fully in view, and only when the target index actually changed.
+  // spy, not just clicks. Only the rail may move: the page belongs to the guest
+  // who is scrolling it.
   useEffect(() => {
     if (activeIndex === undefined) return;
     if (lastScrolledIndex.current === activeIndex) return;
@@ -75,15 +75,8 @@ export default function CategoryTabs({
     const rail = pill?.parentElement;
     if (!pill || !rail) return;
 
-    const pillLeft = pill.offsetLeft;
-    const pillRight = pillLeft + pill.offsetWidth;
-    const viewLeft = rail.scrollLeft;
-    const viewRight = viewLeft + rail.clientWidth;
-    const fullyVisible = pillLeft >= viewLeft && pillRight <= viewRight;
-
     lastScrolledIndex.current = activeIndex;
-    if (fullyVisible) return;
-    pill.scrollIntoView({ inline: "nearest", block: "nearest" });
+    scrollRailToChild(rail, pill);
   }, [activeIndex]);
 
   const handleClick = (category: CategoryTabItem, index: number) => {

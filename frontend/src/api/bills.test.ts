@@ -10,6 +10,7 @@ import {
   getAllBillsForStatus,
   getBillByNumber,
   getBusinessBills,
+  getBusinessByTableCode,
   parseBillsResponse,
   getCryptoQuote,
   getOpenBillByTableCode,
@@ -559,6 +560,41 @@ describe("getTableByCode language", () => {
     await getTableByCode("T1", "es");
     expect(axiosInstance.get).toHaveBeenCalledWith("/guest/table/T1", {
       params: { language: "es" },
+    });
+  });
+});
+
+describe("getBusinessByTableCode", () => {
+  const get = axiosInstance.get as jest.Mock;
+  beforeEach(() => get.mockReset());
+
+  it("shares a recent answer with a caller that accepts one", async () => {
+    get.mockResolvedValue({ data: { business: { id: 1 } } });
+    const first = await getBusinessByTableCode("SHARE1");
+    expect(await getBusinessByTableCode("SHARE1", { recent: true })).toBe(first);
+    expect(get).toHaveBeenCalledTimes(1);
+    // Everyone else, and every other table, reads anew.
+    await getBusinessByTableCode("SHARE1");
+    await getBusinessByTableCode("SHARE2", { recent: true });
+    expect(get).toHaveBeenCalledTimes(3);
+  });
+
+  it("asks once when the page and its navigation ask at the same moment", async () => {
+    get.mockResolvedValue({ data: { business: { id: 3 } } });
+    const [navigation, page] = await Promise.all([
+      getBusinessByTableCode("SAME1", { recent: true }),
+      getBusinessByTableCode("SAME1"),
+    ]);
+    expect(page).toBe(navigation);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not hand on a failed read", async () => {
+    get.mockRejectedValueOnce(new Error("down"));
+    await expect(getBusinessByTableCode("FAIL1")).rejects.toThrow("down");
+    get.mockResolvedValue({ data: { business: { id: 2 } } });
+    await expect(getBusinessByTableCode("FAIL1", { recent: true })).resolves.toEqual({
+      business: { id: 2 },
     });
   });
 });

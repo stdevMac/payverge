@@ -112,6 +112,8 @@
     "billNumber": "Hesap #{number}",
     "billPaid": "Hesap Ödendi",
     "billStatus": {
+      "refunded": "İade edildi",
+      "partlyRefunded": "Kısmen iade edildi",
       "open": "Açık",
       "paid": "Ödendi",
       "closed": "Kapalı",
@@ -257,6 +259,7 @@
     "splitHoldFailed": "Bu pay ayrılamadı. Hesap değişmiş olabilir.",
     "splitReleaseShare": "Payımı bırak",
     "splitShareReleased": "Payınız bırakıldı.",
+    "splitShareEnded": "Payınız artık ayrılmış değil. Ödenmesi gereken kalan tutarı kontrol edin.",
     "splitReleaseFailed": "Bu pay bırakılamadı. Hesabı yenileyin.",
     "splitShareReady": "Payın hazır",
     "splitRemainingAfterYou": "Senden sonra kalan: {amount}",
@@ -1397,6 +1400,9 @@
     "notAccepted": "Restoran bu siparişi kabul etmedi",
     "cancelledByRestaurant": "Restoran bu siparişi iptal etti",
     "cancelReasonLabel": "Sebep",
+    "cancelReasonSoldOut": "Tükendi",
+    "cancelReasonChangedMind": "Misafir fikrini değiştirdi",
+    "cancelReasonMistake": "Yanlışlık",
     "alreadyCancelled": "Bu sipariş zaten iptal edildi.",
     "readyToast": "Siparişiniz hazır!",
     "readyAnnouncement": "Siparişiniz hazır"

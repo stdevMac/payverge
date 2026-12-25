@@ -33,6 +33,7 @@ import {
   CalendarClock,
   type LucideIcon,
 } from "lucide-react";
+import { useBackToClose } from "../modals/useBackToClose";
 import { Command, rankCommands } from "./commandRegistry";
 
 const ICONS: Record<string, LucideIcon> = {
@@ -111,6 +112,7 @@ export default function CommandPalette({
   onRun,
   t,
 }: CommandPaletteProps) {
+  useBackToClose(open, onClose);
   const [query, setQuery] = React.useState("");
   const [selected, setSelected] = React.useState(0);
   const inputRef = React.useRef<HTMLInputElement>(null);

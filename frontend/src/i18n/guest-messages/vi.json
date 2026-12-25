@@ -112,6 +112,8 @@
     "billNumber": "Hóa đơn #{number}",
     "billPaid": "Hóa đơn đã thanh toán",
     "billStatus": {
+      "refunded": "Đã hoàn tiền",
+      "partlyRefunded": "Đã hoàn tiền một phần",
       "open": "Đang mở",
       "paid": "Đã thanh toán",
       "closed": "Đã đóng",
@@ -257,6 +259,7 @@
     "splitHoldFailed": "Không thể giữ phần đó. Hóa đơn có thể đã thay đổi.",
     "splitReleaseShare": "Hủy giữ phần của tôi",
     "splitShareReleased": "Phần của bạn đã được hủy giữ.",
+    "splitShareEnded": "Phần của bạn không còn được giữ. Hãy xem còn phải trả bao nhiêu.",
     "splitReleaseFailed": "Không thể hủy giữ phần đó. Hãy tải lại hóa đơn.",
     "splitShareReady": "Phần của bạn đã sẵn sàng",
     "splitRemainingAfterYou": "Còn lại sau bạn: {amount}",
@@ -1397,6 +1400,9 @@
     "notAccepted": "Nhà hàng không nhận đơn này",
     "cancelledByRestaurant": "Nhà hàng đã hủy đơn này",
     "cancelReasonLabel": "Lý do",
+    "cancelReasonSoldOut": "Đã hết hàng",
+    "cancelReasonChangedMind": "Khách đã đổi ý",
+    "cancelReasonMistake": "Nhầm lẫn",
     "alreadyCancelled": "Đơn hàng này đã được hủy.",
     "readyToast": "Đơn hàng của bạn đã sẵn sàng!",
     "readyAnnouncement": "Đơn của bạn đã sẵn sàng"

@@ -346,7 +346,7 @@ function ServiceTipsBody({
       </div>
 
       {/* Key Metrics */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-4">
         <MetricStat
           label={tString("metrics.totalTips")}
           value={formatCurrency(tipData.total_tips || 0)}

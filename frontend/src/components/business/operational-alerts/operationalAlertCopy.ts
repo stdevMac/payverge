@@ -4,7 +4,7 @@ import type {
 } from "@/api/operationalAlerts";
 import type { Locale } from "@/i18n/localeRegistry";
 import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
-import { formatEntityName } from "@/lib/tableLabel";
+import { guestTableName } from "@/lib/tableLabel";
 
 /**
  * Render-time localization for operational alert titles/bodies.
@@ -528,14 +528,14 @@ const EN: Partial<Record<OperationalAlertType, AlertCopy>> = {
     // table_name is absent for counter and delivery orders, and on old alerts.
     title: (v) =>
       v.table_name
-        ? `New order, ${formatEntityName("Table", String(v.table_name))}`
+        ? `New order, ${guestTableName("Table", String(v.table_name))}`
         : `New order #${v.order_number ?? ""}`.trim(),
     body: (v) => `Order #${v.order_number ?? ""} needs review`,
   },
   kitchen_order_ready: {
     title: (v) =>
       v.table_name
-        ? `${formatEntityName("Table", String(v.table_name))}: order approved`
+        ? `${guestTableName("Table", String(v.table_name))}: order approved`
         : `Order #${v.order_number ?? ""} approved`,
     body: () => "The kitchen can start cooking.",
   },
@@ -620,14 +620,14 @@ const ES: Partial<Record<OperationalAlertType, AlertCopy>> = {
   order_new: {
     title: (v) =>
       v.table_name
-        ? `Nuevo pedido, ${formatEntityName("Mesa", String(v.table_name))}`
+        ? `Nuevo pedido, ${guestTableName("Mesa", String(v.table_name))}`
         : `Nuevo pedido #${v.order_number ?? ""}`.trim(),
     body: (v) => `El pedido #${v.order_number ?? ""} necesita revisión`,
   },
   kitchen_order_ready: {
     title: (v) =>
       v.table_name
-        ? `${formatEntityName("Mesa", String(v.table_name))}: pedido aprobado`
+        ? `${guestTableName("Mesa", String(v.table_name))}: pedido aprobado`
         : `Pedido #${v.order_number ?? ""} aprobado`,
     body: () => "La cocina ya puede empezar.",
   },

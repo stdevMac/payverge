@@ -37,6 +37,7 @@ import {
   CalendarPlus,
 } from "lucide-react";
 import toast from "react-hot-toast";
+import { focusAfterDialog } from "@/lib/focusAfterDialog";
 import {
   guestReservationAPI,
   ReservationSettingsDto,
@@ -346,6 +347,15 @@ export default function GuestReservationForm({
   useSuppressCookieBanner(showConfirmation);
   const [reservationId, setReservationId] = useState<number | null>(null);
   const [confirmationCode, setConfirmationCode] = useState("");
+  // The booking just made, kept on the page once its confirmation is closed.
+  const [booked, setBooked] = useState<{
+    heading: string;
+    when: string;
+    code: string;
+  } | null>(null);
+  const bookedRef = useRef<HTMLDivElement>(null);
+  // A button of the confirmation is taking the guest somewhere else.
+  const leavingRef = useRef(false);
   const [reservationStatus, setReservationStatus] = useState<
     "pending" | "confirmed" | "waitlist" | null
   >(null);
@@ -634,12 +644,14 @@ export default function GuestReservationForm({
   const [detailsShown, setDetailsShown] = useState(false);
   const showDetails = () => {
     setDetailsShown(true);
-    window.requestAnimationFrame(() =>
+    window.requestAnimationFrame(() => {
       detailsRef.current?.scrollIntoView?.({
         behavior: preferredScrollBehavior(),
         block: "start",
-      }),
-    );
+      });
+      // The section, not its first field: that would open a phone's keyboard.
+      detailsRef.current?.focus({ preventScroll: true });
+    });
   };
   const selectedSlotState = selectedSlot ? getSlotState(selectedSlot) : null;
   const isWaitlistSelection = selectedSlotState === "waitlist";
@@ -788,6 +800,32 @@ export default function GuestReservationForm({
     }
   };
 
+  const confirmationHeading = reservationConfirmationHeading(reservationStatus, {
+    requested: modalT("title", fallbackCopy.modalTitle),
+    confirmed: modalT("confirmedTitle", fallbackCopy.confirmedTitle),
+    waitlist: reservationT("waitlistReceived"),
+  });
+
+  const closeConfirmation = () => {
+    setShowConfirmation(false);
+    setBooked({
+      heading: confirmationHeading,
+      when: `${bookedDateLabel}, ${formatTimeSlot(selectedTime, timezone, currentLanguage)}`,
+      code: confirmationCode,
+    });
+    // The form behind still holds the booked time. Clear it, or another
+    // press on the button books a second table.
+    setSelectedTime("");
+    void loadAvailability();
+    if (!leavingRef.current) {
+      focusAfterDialog(() => {
+        bookedRef.current?.scrollIntoView?.({ block: "center" });
+        return bookedRef.current;
+      });
+    }
+    leavingRef.current = false;
+  };
+
   const calendarInvite = () => {
     if (!selectedTime || !settings) {
       return null;
@@ -863,6 +901,37 @@ export default function GuestReservationForm({
               </p>
               <GuestDemoPersonalDataNotice className="mt-4" />
             </div>
+
+            {booked ? (
+              <div
+                ref={bookedRef}
+                tabIndex={-1}
+                data-testid="booked-reservation"
+                className="mb-8 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900"
+              >
+                <p className="font-semibold">{booked.heading}</p>
+                <p>
+                  {booked.when}
+                  {booked.code ? (
+                    <>
+                      {" · "}
+                      {reservationT("confirmationCode")}: <bdi>{booked.code}</bdi>
+                    </>
+                  ) : null}
+                </p>
+                {booked.code ? (
+                  <a
+                    href={guestReservationDetailsPath(
+                      booked.code,
+                      currentLanguage || "en",
+                    )}
+                    className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2"
+                  >
+                    {reservationT("viewReservation")}
+                  </a>
+                ) : null}
+              </div>
+            ) : null}
 
             <div className="space-y-10">
               <div className="grid grid-cols-1 lg:grid-cols-[1.1fr,0.9fr] gap-8">
@@ -1212,7 +1281,10 @@ export default function GuestReservationForm({
               {detailsShown ? (
               <div
                 ref={detailsRef}
-                className="scroll-mt-20 grid grid-cols-1 lg:grid-cols-[1.1fr,0.9fr] gap-8"
+                role="group"
+                aria-label={reservationT("yourInfo")}
+                tabIndex={-1}
+                className="scroll-mt-20 outline-none grid grid-cols-1 lg:grid-cols-[1.1fr,0.9fr] gap-8"
               >
                 <div className="space-y-4">
                   <h4 className="text-sm font-semibold uppercase tracking-[0.2em] text-gray-500">
@@ -1379,13 +1451,7 @@ export default function GuestReservationForm({
       <Modal
         scrollBehavior="inside"
         isOpen={showConfirmation}
-        onClose={() => {
-          setShowConfirmation(false);
-          // The form behind still holds the booked time. Clear it, or another
-          // press on the button books a second table.
-          setSelectedTime("");
-          void loadAvailability();
-        }}
+        onClose={closeConfirmation}
         size="2xl"
       >
         <ModalContent>
@@ -1398,14 +1464,7 @@ export default function GuestReservationForm({
                   </div>
                   <div>
                     <h3 className="text-2xl font-semibold">
-                      {reservationConfirmationHeading(reservationStatus, {
-                        requested: modalT("title", fallbackCopy.modalTitle),
-                        confirmed: modalT(
-                          "confirmedTitle",
-                          fallbackCopy.confirmedTitle,
-                        ),
-                        waitlist: reservationT("waitlistReceived"),
-                      })}
+                      {confirmationHeading}
                     </h3>
                   </div>
                 </div>
@@ -1547,6 +1606,7 @@ export default function GuestReservationForm({
                 <Button
                   variant="bordered"
                   onPress={() => {
+                    leavingRef.current = true;
                     onClose();
                     window.scrollTo({ top: 0, behavior: "smooth" });
                   }}
@@ -1567,6 +1627,7 @@ export default function GuestReservationForm({
                 <Button
                   color="primary"
                   onPress={() => {
+                    leavingRef.current = true;
                     onClose();
                     // Switch the storefront to the menu tab via the wired
                     // callback. The old querySelector('[data-tab="menu"]') hit

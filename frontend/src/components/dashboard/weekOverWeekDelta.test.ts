@@ -1,5 +1,9 @@
 // src/components/dashboard/weekOverWeekDelta.test.ts
-import { averageTicketWeekOverWeekDelta, weekOverWeekDelta } from "./weekOverWeekDelta";
+import {
+  averageTicketWeekOverWeekDelta,
+  lastWeek,
+  weekOverWeekDelta,
+} from "./weekOverWeekDelta";
 import type { TimeseriesBucket } from "@/api/analytics";
 import { asDollars } from "@/types/money";
 
@@ -91,5 +95,18 @@ describe("averageTicketWeekOverWeekDelta", () => {
     expect(averageTicketWeekOverWeekDelta(days([...closed, ...week([1, 40])]))).toBeNull();
     expect(averageTicketWeekOverWeekDelta(days([...week([1, 40]), ...closed]))).toBeNull();
     expect(averageTicketWeekOverWeekDelta(days(week([1, 40])))).toBeNull();
+  });
+});
+
+describe("lastWeek", () => {
+  it("adds up the 7 days that the change is measured on", () => {
+    const buckets = series([500, 1, 2, 3, 4, 5, 6, 56]);
+    expect(lastWeek(buckets)?.tips).toBe(77);
+  });
+
+  it("divides revenue by bills, and has no value without a series", () => {
+    const buckets = series([30, 10]).map((b) => ({ ...b, bills: 2 }));
+    expect(lastWeek(buckets)?.averageTicket).toBe(10);
+    expect(lastWeek([])).toBeNull();
   });
 });

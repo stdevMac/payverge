@@ -21,7 +21,7 @@
   "inviteCode": "Invite code",
   "enterInviteCode": "Enter your invite code",
   "inviteCodeHint": "Ask whoever runs this site for an invite code.",
-  "inviteAccepted": "Invitation accepted",
+  "inviteAdded": "Invite code added",
   "inviteChange": "Change",
   "inviteChangeAria": "Use another invite code",
   "registrationClosedTitle": "Sign-ups are closed",

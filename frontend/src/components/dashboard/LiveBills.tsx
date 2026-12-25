@@ -548,7 +548,7 @@ export default function LiveBills({
             </h3>
           </div>
           <div className="p-4">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-4">
               <div className="text-center">
                 <p className="text-2xl font-semibold text-brand">
                   {bills.length}

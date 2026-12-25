@@ -5,6 +5,7 @@ import React, {
   useMemo,
   useRef,
 } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import toast from "react-hot-toast";
 import {
   Input,
@@ -314,6 +315,7 @@ export default function AiWaiterDashboard({
     onClose();
     transcriptTriggerRef.current?.focus?.();
   }, [onClose]);
+  useBackToClose(isOpen, handleModalClose);
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {

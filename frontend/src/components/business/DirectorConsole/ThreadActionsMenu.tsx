@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import {
   MoreVertical,
   Pencil,
@@ -48,6 +49,7 @@ export interface ThreadActionsMenuProps {
 
 export default function ThreadActionsMenu(props: ThreadActionsMenuProps) {
   const [renaming, setRenaming] = React.useState(false);
+  useBackToClose(renaming, () => setRenaming(false));
   const renameDialogRef = useDialogInitialFocus(renaming);
   const [confirmingDelete, setConfirmingDelete] = React.useState(false);
   const [draft, setDraft] = React.useState(props.title);

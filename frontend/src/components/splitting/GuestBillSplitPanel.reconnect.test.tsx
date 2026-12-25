@@ -2,6 +2,8 @@
 import React from "react";
 import { act, render } from "@testing-library/react";
 import { asDollars } from "@/types/money";
+import toast from "react-hot-toast";
+import { SplittingAPI } from "@/api/splitting";
 import GuestBillSplitPanel from "./GuestBillSplitPanel";
 
 // Focused suite for the guest split stream's reconnect behavior: a fatal
@@ -24,6 +26,11 @@ jest.mock("@/api/splitting", () => ({
       getSplitEventsURL: (billToken: string) => `/split-events/${billToken}`,
     };
   })(),
+}));
+
+jest.mock("react-hot-toast", () => ({
+  __esModule: true,
+  default: Object.assign(jest.fn(), { error: jest.fn(), success: jest.fn() }),
 }));
 
 jest.mock("@/api/alternativePayments", () => ({
@@ -113,6 +120,8 @@ function renderPanel(onBillRefresh: jest.Mock) {
 describe("GuestBillSplitPanel stream reconnect", () => {
   beforeEach(() => {
     sources.length = 0;
+    (toast as unknown as jest.Mock).mockClear();
+    (SplittingAPI.getMySplitShares as jest.Mock).mockClear();
     jest.useFakeTimers();
     Object.defineProperty(globalThis, "EventSource", {
       configurable: true,
@@ -184,6 +193,44 @@ describe("GuestBillSplitPanel stream reconnect", () => {
     expect(onBillRefresh).toHaveBeenCalledTimes(1);
     expect(sources).toHaveLength(1);
     expect(sources[0].close).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["released", true],
+    // The live state can be older than the share.
+    ["held", false],
+  ])("a reserved share missing from the live state is %s", async (status, ended) => {
+    const mine = {
+      id: 31,
+      display_name: "Ana",
+      mode: "equal",
+      amount: 25,
+      amount_cents: 2500,
+      status: "held",
+      hold_expires_at: new Date(Date.now() + 600_000).toISOString(),
+    };
+    const getMySplitShares = SplittingAPI.getMySplitShares as jest.Mock;
+    getMySplitShares
+      .mockResolvedValueOnce([mine])
+      .mockResolvedValue([{ ...mine, status }]);
+    const { container } = renderPanel(jest.fn());
+    await act(async () => {});
+    const withShare = container.textContent;
+    await act(async () => {
+      sources[0].emit("bill.split.updated", {
+        bill_number: "B42",
+        shares: [],
+      });
+    });
+    expect(getMySplitShares).toHaveBeenCalledTimes(2);
+    if (ended) {
+      expect(toast).toHaveBeenCalledWith("bill.splitShareEnded");
+      expect(container.textContent).not.toBe(withShare);
+    } else {
+      expect(toast).not.toHaveBeenCalled();
+      expect(container.textContent).toBe(withShare);
+    }
+    getMySplitShares.mockReset().mockResolvedValue([]);
   });
 
   it("does not tear down EventSource when onBillRefresh identity changes", () => {

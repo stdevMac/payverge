@@ -10,6 +10,7 @@ import {
   ModalHeader,
 } from "@nextui-org/react";
 import type { Locale } from "@/i18n/localeRegistry";
+import { storedText } from "@/lib/storedText";
 import type { FailedFiscalJob } from "@/api/fiscal";
 import { formatMoney } from "@/components/business/accounting/format";
 import { DATE_SHORT, formatBusinessDateTime } from "@/utils/businessTime";
@@ -90,7 +91,7 @@ export default function FailedInvoicesList({
                 <p className="mt-0.5 break-words text-xs text-rose-800">
                   {job.error_code === "credentials_expired"
                     ? t("invoices.failed.credentialsExpired")
-                    : job.error_message || job.error_code}
+                    : storedText(job.error_message || job.error_code, locale)}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">

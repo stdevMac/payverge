@@ -1,5 +1,6 @@
 "use client";
 
+import { storedText } from "@/lib/storedText";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Modal,
@@ -120,6 +121,8 @@ interface BillSplitOperatorSummaryProps {
   currency: string;
   locale: string;
   tString: (key: string) => string;
+  /** Given when the viewer may take the money of a reserved share. */
+  onTakePayment?: (share: { id: number; amount: number; name: string }) => void;
 }
 
 const getBillItemType = getSharedBillItemType;
@@ -148,6 +151,7 @@ function BillSplitOperatorSummary({
   currency,
   locale,
   tString,
+  onTakePayment,
 }: BillSplitOperatorSummaryProps) {
   const [splitState, setSplitState] = useState<SplitState | null>(null);
   const mountedRef = useRef(false);
@@ -241,7 +245,15 @@ function BillSplitOperatorSummary({
 
   const shareName = (share: SplitShare) =>
     share.display_name?.trim() ||
-    tString("splitSummary.guestFallback").replace("{id}", String(share.id));
+    tString("splitSummary.guestFallback").replace(
+      "{id}",
+      String(share.guest_number || share.id),
+    );
+  const tenderName = (tender: string) => {
+    const key = `recordPayment.methods.${tender.trim().toLowerCase()}`;
+    const name = tString(key);
+    return name === key ? tender : name;
+  };
 
   return (
     <section
@@ -259,7 +271,12 @@ function BillSplitOperatorSummary({
         </div>
         <div className="flex flex-shrink-0 items-center gap-2">
           <span className="rounded-full border border-brand/20 bg-brand/10 px-3 py-1 text-xs font-semibold text-brand-dark">
-            {splitState.shares.length} {tString("splitSummary.shares")}
+            {splitState.shares.length}{" "}
+            {tString(
+              splitState.shares.length === 1
+                ? "splitSummary.shareOne"
+                : "splitSummary.shares",
+            )}
           </span>
           <a
             href={`/business/${businessId}/bills/${billId}/alternative-payments`}
@@ -315,7 +332,7 @@ function BillSplitOperatorSummary({
         {splitState.shares.map((share) => (
           <li
             key={share.id}
-            className="flex items-center justify-between gap-3 px-3 py-2"
+            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2"
           >
             <div className="min-w-0">
               <p className="truncate text-sm font-medium text-ink-950">
@@ -323,7 +340,7 @@ function BillSplitOperatorSummary({
               </p>
               <p className="mt-0.5 text-xs text-warm-600">
                 {tString(`splitSummary.mode.${share.mode}`)}
-                {share.tender ? ` · ${share.tender}` : ""}
+                {share.tender ? ` · ${tenderName(share.tender)}` : ""}
               </p>
             </div>
             <div className="flex flex-shrink-0 items-center gap-2">
@@ -336,6 +353,22 @@ function BillSplitOperatorSummary({
                 {formatCurrency(share.amount)}
               </span>
             </div>
+            {share.status === "held" && onTakePayment ? (
+              <Button
+                variant="bordered"
+                className={`h-auto min-h-11 w-full whitespace-normal rounded-xl py-2 ${btnSecondaryNextUI}`}
+                aria-label={`${tString("splitSummary.takePayment")}: ${shareName(share)}`}
+                onPress={() =>
+                  onTakePayment({
+                    id: share.id,
+                    amount: share.amount,
+                    name: shareName(share),
+                  })
+                }
+              >
+                {tString("splitSummary.takePayment")}
+              </Button>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -367,7 +400,15 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
     country,
     fiscalCountry,
   });
-  const [isEditing, setIsEditing] = useState(false);
+  const [editingRequested, setIsEditing] = useState(false);
+  const openBillId = isOpen ? bill?.bill.id : undefined;
+  // Editing, and the share to collect, belong to one bill and one visit. Editing
+  // also ends when a payment locks the bill.
+  useEffect(() => {
+    setIsEditing(false);
+    setSharePayment(null);
+  }, [openBillId]);
+  const isEditing = editingRequested && bill?.bill.status === "open";
   const [printing, setPrinting] = useState(false);
   const [loadingFullHistory, setLoadingFullHistory] = useState(false);
   const { locale } = useSimpleLocale();
@@ -378,6 +419,12 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
   const [settledStepOpen, setSettledStepOpen] = useState(false);
   // Counts footer presses; each one opens this dialog's own payment form.
   const [recordPaymentRequest, setRecordPaymentRequest] = useState(0);
+  // The reserved share the payment form is for, if any.
+  const [sharePayment, setSharePayment] = useState<{
+    id: number;
+    amount: number;
+    name: string;
+  } | null>(null);
   // While a guest waits for "Confirm received", that is the main button.
   const [waitingRequests, setWaitingRequests] = useState(0);
   const { isStaffUser } = useAuth();
@@ -605,7 +652,10 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
   const hasConfirmedPayments = [
     ...(bill.bill.payments ?? []),
     ...(bill.bill.alternative_payments ?? []),
-  ].some((payment) => payment.status === "confirmed");
+  ].some(
+    (payment) =>
+      payment.status === "confirmed" || payment.status === "refunded",
+  );
 
   const getNumericDetail = (entry: BillHistoryEvent, key: string) => {
     const value = entry.details?.[key];
@@ -617,7 +667,11 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
     return null;
   };
 
-  const getHistoryCopy = (entry: BillHistoryEvent) => {
+  const getHistoryCopy = (stored: BillHistoryEvent) => {
+    const entry = {
+      ...stored,
+      reason: storedText(stored.reason?.trim() ?? "", locale),
+    };
     const withReason = (body: string) =>
       entry.reason?.trim()
         ? `${body} ${tString("history.reasonLabel").replace(
@@ -825,7 +879,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
             <div className="mt-3 bg-brand/10 border border-brand/20 rounded-2xl p-3 shadow-sm shadow-brand/10">
               <p className="text-sm text-brand-dark">
                 <span className="font-medium">{tString("orderNotes")}:</span>{" "}
-                <span className="whitespace-pre-wrap">{bill.bill.notes}</span>
+                <span className="whitespace-pre-wrap">{storedText(bill.bill.notes, locale)}</span>
               </p>
             </div>
           )}
@@ -1016,6 +1070,12 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
               </button>
             )}
 
+            {bill.bill.status === "partial" && capabilities.canEditItems && (
+              <p className="text-sm text-ink-600">
+                {tString("editItems.lockedByPayment")}
+              </p>
+            )}
+
             {/* Summary totals (always visible when items exist) */}
             {billItems.length > 0 && !isEditing && (
               <>
@@ -1110,6 +1170,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
               billNumber={bill.bill.bill_number}
               locationLabel={locationLabel}
               openRequest={recordPaymentRequest}
+              share={sharePayment}
               billStatus={bill.bill.status}
               waitingOrders={countUnbilledOrders(
                 waitingOrderIds ?? loadedWaitingOrderIds,
@@ -1175,6 +1236,14 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
             currency={currency}
             locale={locale}
             tString={tString}
+            onTakePayment={
+              isPayableBill && canRecordPayment
+                ? (share) => {
+                    setSharePayment(share);
+                    setRecordPaymentRequest((n) => n + 1);
+                  }
+                : undefined
+            }
           />
 
           <div className="bg-white/90 border border-warm-200/80 rounded-2xl p-4 space-y-4 shadow-sm shadow-warm-900/5">
@@ -1328,7 +1397,10 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                       color: "primary" as const,
                       className: `${BILL_DETAILS_FOOTER_BUTTON_CLASS} bg-brand font-semibold text-white`,
                     })}
-                onPress={() => setRecordPaymentRequest((n) => n + 1)}
+                onPress={() => {
+                  setSharePayment(null);
+                  setRecordPaymentRequest((n) => n + 1);
+                }}
               >
                 {tString("recordPayment.actions.record")}
               </Button>

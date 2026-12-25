@@ -34,7 +34,9 @@ type PaginationParams struct {
 type OrderListOptions struct {
 	// ActiveBillsOnly restricts to orders whose bill is still open/partial,
 	// except kitchen-pipeline tickets (approved / in_kitchen / ready) which
-	// stay visible even after the check is closed ($0 comps, already-paid).
+	// stay visible even after the check is closed ($0 comps, already-paid),
+	// and recent pending orders of a paid bill: the food is paid for, but
+	// nobody has accepted it yet.
 	ActiveBillsOnly bool
 	// SortAsc orders by created_at ASC (oldest first). The kitchen board sets
 	// this so a row cap drops the newest orders, not the oldest FIFO ones.
@@ -43,10 +45,15 @@ type OrderListOptions struct {
 
 // KitchenLiveOrderStatuses are tickets expo still has to cook/plate even if
 // the linked bill is already closed. Pending/delivered/cancelled are not in
-// this set: pending-on-closed stays hidden; terminal tickets are history.
+// this set: pending on a closed bill stays hidden (on a paid one it does not,
+// see OrderListOptions.ActiveBillsOnly); terminal tickets are history.
 func KitchenLiveOrderStatuses() []OrderStatus {
 	return []OrderStatus{OrderStatusApproved, OrderStatusInKitchen, OrderStatusOrderReady}
 }
+
+// paidPendingOrderMaxAge keeps orders that were forgotten long ago off the
+// approval queue: only the current service still wants the food.
+const paidPendingOrderMaxAge = 24 * time.Hour
 
 // PaginatedResult wraps a query result with pagination metadata.
 type PaginatedResult[T any] struct {
@@ -2416,10 +2423,29 @@ func GetOpenBillListRowsByBusinessIDFilteredPaginated(businessID uint, filters B
 	)
 }
 
+// BillListRefunded is a list filter, not a bill status: finished bills with a
+// payment that was refunded.
+const BillListRefunded = "refunded"
+
 func applyBillStatusFilter(query *gorm.DB, status string) *gorm.DB {
 	status = strings.TrimSpace(status)
 	if status == "" || status == "all" {
 		return query
+	}
+	if status == BillListRefunded {
+		// Starts from the few refunded payments, not from every bill. A refund
+		// made at the payment provider leaves its payment "reversed". So does a
+		// payment that failed and was made again; then nothing is missing.
+		return query.Where("bills.status IN ?", []BillStatus{BillStatusPaid, BillStatusClosed, BillStatusVoided}).
+			Where(`bills.id IN (
+				SELECT payments.bill_id FROM payments WHERE payments.status = ?
+				UNION ALL
+				SELECT alternative_payments.bill_id FROM alternative_payments WHERE alternative_payments.status = ?
+				UNION ALL
+				SELECT payments.bill_id FROM payments
+				JOIN bills AS refunded_bill ON refunded_bill.id = payments.bill_id
+				WHERE payments.status = ? AND refunded_bill.paid_amount < refunded_bill.total_amount
+			)`, PaymentStatusRefunded, AltPaymentStatusRefunded, PaymentStatusReversed)
 	}
 
 	rawStatuses := strings.Split(status, ",")
@@ -3981,10 +4007,10 @@ func ApplyConfirmedPaymentInTx(tx *gorm.DB, input ConfirmedPaymentInput, closing
 }
 
 func CreateConfirmedAlternativePayment(payment *AlternativePayment, closingStaffID *uint) (*Bill, bool, error) {
-	return createConfirmedAlternativePayment(payment, closingStaffID, false)
+	return createConfirmedAlternativePayment(payment, closingStaffID, staffPaymentHolds{})
 }
 
-func createConfirmedAlternativePayment(payment *AlternativePayment, closingStaffID *uint, releaseHolds bool) (*Bill, bool, error) {
+func createConfirmedAlternativePayment(payment *AlternativePayment, closingStaffID *uint, holds staffPaymentHolds) (*Bill, bool, error) {
 	var updatedBill Bill
 	now := time.Now()
 	applied := false
@@ -4023,11 +4049,19 @@ func createConfirmedAlternativePayment(payment *AlternativePayment, closingStaff
 		if _, err := releaseExpiredBillSplitSharesTx(tx, now, &updatedBill.ID); err != nil {
 			return fmt.Errorf("failed to release expired split holds: %w", err)
 		}
+		var paidShare *BillSplitShare
+		if holds.shareID != 0 {
+			share, err := lockHeldShareForStaffPaymentTx(tx, payment, holds.shareID, now)
+			if err != nil {
+				return err
+			}
+			paidShare = share
+		}
 		activeHeldCents, err := activeHeldSplitCentsTx(tx, updatedBill.ID, now)
 		if err != nil {
 			return fmt.Errorf("failed to total active split holds: %w", err)
 		}
-		if activeHeldCents > 0 {
+		if paidShare == nil && activeHeldCents > 0 {
 			remaining := updatedBill.TotalAmount - updatedBill.PaidAmount
 			availableWithoutHeld := remaining - activeHeldCents
 			if availableWithoutHeld < 0 {
@@ -4035,14 +4069,10 @@ func createConfirmedAlternativePayment(payment *AlternativePayment, closingStaff
 			}
 			if payment.Amount > availableWithoutHeld {
 				switch {
-				case payment.Amount == remaining:
-					if _, err := releaseActiveBillSplitSharesTx(tx, now, updatedBill.ID); err != nil {
-						return fmt.Errorf("failed to release split holds for cashier override: %w", err)
-					}
 				case payment.Amount > remaining:
 					// Releasing holds would not make room for it.
 					return ErrPaymentExceedsRemaining
-				case !releaseHolds:
+				case !holds.release:
 					return ErrSplitAmountUnavailable
 				default:
 					if err := releaseHoldsForStaffPaymentTx(tx, updatedBill.ID, now); err != nil {
@@ -4073,6 +4103,9 @@ func createConfirmedAlternativePayment(payment *AlternativePayment, closingStaff
 
 		if err := tx.Create(payment).Error; err != nil {
 			return fmt.Errorf("failed to create alternative payment: %w", err)
+		}
+		if err := markBillSplitShareSettledByAlternativePaymentTx(tx, paidShare, *payment, now); err != nil {
+			return err
 		}
 		if err := recordPaymentHistoryTx(tx, &updatedBill, payment); err != nil {
 			return err
@@ -4511,7 +4544,9 @@ func GetOrdersByBusinessIDPaginated(businessID uint, status string, p Pagination
 	)`, []string{string(DeliveryStatusCancelled), string(DeliveryStatusFailed)})
 	if opt.ActiveBillsOnly {
 		base = base.Joins("JOIN bills ON bills.id = orders.bill_id").
-			Where("bills.status IN ? OR orders.status IN ?", ActiveBillStatuses(), KitchenLiveOrderStatuses())
+			Where("bills.status IN ? OR orders.status IN ? OR (orders.status = ? AND bills.status = ? AND orders.created_at > ?)",
+				ActiveBillStatuses(), KitchenLiveOrderStatuses(),
+				OrderStatusPending, BillStatusPaid, time.Now().Add(-paidPendingOrderMaxAge))
 	}
 	var total int64
 	if err := base.Count(&total).Error; err != nil {

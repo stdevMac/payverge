@@ -31,6 +31,7 @@ import {
 import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
 import { useBillCapabilities } from "@/hooks/useBillCapabilities";
 import { useBusinessAlternativePayments } from "@/hooks/useAlternativePayments";
+import { useSSEEvents, type SSEEvent } from "@/hooks/useSSEEvents";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import { DecimalInput } from "@/components/ui/DecimalInput";
 import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
@@ -126,6 +127,8 @@ export interface BillRecordPaymentProps {
   /** Every increase opens the record modal (BillDetailsModal footer). Given,
    *  the button is the parent's and this card shows none of its own (#373). */
   openRequest?: number;
+  /** The reserved share this payment is for; null when it is for the bill. */
+  share?: { id: number; amount: number; name: string } | null;
   /** How many guest requests wait for "Confirm received". */
   onWaitingRequestsChange?: (count: number) => void;
   /** Request times are shown in the venue's time zone. */
@@ -158,6 +161,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
   compact = false,
   autoOpenRecord = false,
   openRequest,
+  share = null,
   onWaitingRequestsChange,
   businessTimezone = null,
   onPrintReceipt,
@@ -178,6 +182,26 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
     refresh,
   } = useBusinessAlternativePayments(billIdStr);
 
+  // A guest who asks to pay while this bill is open must show up at once.
+  const onLiveEvent = useCallback(
+    (event: SSEEvent) => {
+      if (
+        (event.type === "payment.pending" ||
+          event.type === "payment.request.resolved") &&
+        Number(event.data.bill_id) === billId
+      ) {
+        void refresh();
+      }
+    },
+    [billId, refresh],
+  );
+  useSSEEvents({
+    businessId: Number(businessId ?? 0),
+    enabled: businessId != null && isActiveBillStatus(billStatus),
+    onEvent: onLiveEvent,
+    onReconnect: () => void refresh(),
+  });
+
   const { canChargeMercadoPago } = useBillCapabilities();
   const { isOpen, onOpen, onClose } = useDisclosure();
   const [amount, setAmount] = useState("");
@@ -196,6 +220,8 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [settledSuccess, setSettledSuccess] = useState(false);
+  // The recorded payment can be one share of a bill that is still open.
+  const [billSettled, setBillSettled] = useState(true);
   const [cashSessionOpen, setCashSessionOpen] = useState<boolean | null>(null);
   const [cashSessionLookupFailed, setCashSessionLookupFailed] = useState(false);
   const [suggestedOpeningFloat, setSuggestedOpeningFloat] = useState(
@@ -215,17 +241,19 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
 
   const isPayable = isActiveBillStatus(billStatus);
   const remaining = Math.max(0, remainingAmount);
+  // What this payment has to cover.
+  const due = share ? share.amount : remaining;
   const cashSelected = selectedMethod === PaymentMethod.CASH;
   // null = still loading / unverifiable. Cash must stay blocked until an
   // applicable open drawer is confirmed — do not treat unknown as Unassigned.
   const cashSubmitBlocked = cashSelected && cashSessionOpen !== true;
   const cashNeedsSession =
     cashSelected && (cashSessionOpen === false || businessId == null);
-  const typedAmount = normalizeMoneyInput(amount, currency, remaining);
+  const typedAmount = normalizeMoneyInput(amount, currency, due);
   // Cash only: a guest may hand over more than the balance and get change.
   const cashChange =
     cashSelected && typedAmount !== null
-      ? splitCashTender(Number(typedAmount), remaining).change
+      ? splitCashTender(Number(typedAmount), due).change
       : 0;
   const typedTip = Number(
     tipAmount.trim() ? (normalizeMoneyInput(tipAmount, currency) ?? 0) : 0,
@@ -262,7 +290,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
     typedAmount !== null
       ? Math.max(
           0,
-          Math.round(remaining * 100) - Math.round(Number(typedAmount) * 100),
+          Math.round(due * 100) - Math.round(Number(typedAmount) * 100),
         ) / 100
       : 0;
   const amountError =
@@ -270,9 +298,11 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
       ? undefined
       : typedAmount === null
         ? tString("recordPayment.errors.amountInvalid")
-        : !cashSelected && Number(typedAmount) > remaining + 0.001
-          ? tString("recordPayment.errors.amountTooHigh")
-          : undefined;
+        : share && Number(typedAmount) < due - 0.001
+          ? tString("recordPayment.errors.shareAmount")
+          : !cashSelected && Number(typedAmount) > due + 0.001
+            ? tString("recordPayment.errors.amountTooHigh")
+            : undefined;
   const cashSessionChecking =
     cashSelected &&
     businessId != null &&
@@ -318,7 +348,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
     wasOpenRef.current = isOpen;
     if (opening) {
       const balance =
-        remaining > 0 ? amountForInput(remaining, currency, locale) : "";
+        due > 0 ? amountForInput(due, currency, locale) : "";
       setAmount(balance);
       setPrefilledAmount(balance);
       setTipAmount("");
@@ -329,7 +359,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
       setSettledTip(0);
       setHeldShares(null);
     }
-  }, [isOpen, remaining, currency, locale]);
+  }, [isOpen, due, currency, locale]);
 
   const { requestClose, prompt: discardPrompt } = useDiscardGuard({
     isOpen,
@@ -338,7 +368,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
       ((amount.trim() !== "" &&
         amount !== prefilledAmount &&
         typedAmount !==
-          normalizeMoneyInput(prefilledAmount, currency, remaining)) ||
+          normalizeMoneyInput(prefilledAmount, currency, due)) ||
         tipAmount.trim() !== "" ||
         note.trim() !== ""),
     isSaving: submitting,
@@ -402,18 +432,19 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
     };
   }, [isOpen, lookupCashSession]);
 
-  const confirmedLedger = useMemo(() => {
+  const ledger = useMemo(() => {
     const cryptoRows = payments
-      .filter((p) => p.status === "confirmed")
+      .filter((p) => p.status === "confirmed" || p.status === "refunded")
       .map((p) => ({
         id: `payment-${p.id}`,
         method: p.payment_method ?? "crypto",
         amount: p.amount,
         tip: p.tip_amount ?? 0,
         at: p.confirmed_at ?? p.created_at,
+        refunded: p.status === "refunded",
       }));
     const altRows = alternativePayments
-      .filter((p) => p.status === "confirmed")
+      .filter((p) => p.status === "confirmed" || p.status === "refunded")
       .map((p) => ({
         id: `alt-${p.id}`,
         method: p.payment_method,
@@ -422,6 +453,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
         // renders with the same "+$X tip" affordance as crypto rows (R3-BP-5).
         tip: (p.tip_amount_cents ?? 0) / 100,
         at: p.confirmed_at ?? p.created_at,
+        refunded: p.status === "refunded",
       }));
     return [...cryptoRows, ...altRows].sort((a, b) => {
       const aTime = Date.parse(a.at ?? "") || 0;
@@ -435,20 +467,25 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
     // the validation gate agrees with the asMoneyString submit path — before,
     // "10,50"/"10.999"/".50" passed parseFloat then threw a generic failure at
     // submit time (R3-BP-6).
-    const receivedAmount = normalizeMoneyInput(amount, currency, remaining);
+    const receivedAmount = normalizeMoneyInput(amount, currency, due);
     if (receivedAmount === null) {
       toast.error(tString("recordPayment.errors.amountInvalid"));
       amountRef.current?.focus();
       return;
     }
-    if (!cashSelected && Number(receivedAmount) > remaining + 0.001) {
+    if (share && Number(receivedAmount) < due - 0.001) {
+      toast.error(tString("recordPayment.errors.shareAmount"));
+      amountRef.current?.focus();
+      return;
+    }
+    if (!cashSelected && Number(receivedAmount) > due + 0.001) {
       toast.error(tString("recordPayment.errors.amountTooHigh"));
       amountRef.current?.focus();
       return;
     }
     // Only the balance is recorded; what is above it goes back as change.
     const { applied, change } = cashSelected
-      ? splitCashTender(Number(receivedAmount), remaining)
+      ? splitCashTender(Number(receivedAmount), due)
       : { applied: Number(receivedAmount), change: 0 };
     const normalizedAmount = applied.toFixed(2);
 
@@ -480,7 +517,8 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
         selectedMethod,
         undefined,
         {
-          participantName: note.trim() || billNumber,
+          participantName: note.trim() || share?.name || billNumber,
+          ...(share ? { splitShareId: share.id } : {}),
           tipAmount: normalizedTip ? asMoneyString(normalizedTip) : undefined,
           ...(releaseHeldShares ? { releaseHeldShares: true } : {}),
           // No explicit idempotencyKey: the API layer mints an attempt-scoped
@@ -493,15 +531,23 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
         const settles = Number(normalizedAmount) >= remaining - 0.001;
         onPaymentRecorded();
         void refresh();
-        if (settles && (onPrintReceipt || change > 0)) {
+        if ((settles && onPrintReceipt) || change > 0) {
           // This step is the confirmation; a toast would only cover it.
           setSettledChange(change);
           setSettledTip(Number(normalizedTip ?? 0));
+          setBillSettled(settles);
           setSettledSuccess(true);
         } else {
           toast.success(tString("recordPayment.toasts.recorded"));
           onClose();
         }
+      } else if (
+        share &&
+        getApiErrorCode(response.error) === "split_share_conflict"
+      ) {
+        toast.error(tString("recordPayment.errors.shareGone"));
+        onPaymentRecorded();
+        onClose();
       } else if (getApiErrorCode(response.error) === "split_share_conflict") {
         setHeldShares("held");
       } else if (
@@ -597,10 +643,12 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
     }
   };
 
+  const hasPayments = ledger.some((row) => !row.refunded);
+
   if (
     !isPayable &&
     !showSettledStep &&
-    confirmedLedger.length === 0 &&
+    ledger.length === 0 &&
     pendingPayments.length === 0
   ) {
     return null;
@@ -728,7 +776,10 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                   ) : null}
                   <p className="truncate text-xs text-ink-600">
                     {pending.participantName?.trim() ||
-                      pending.participantAddress ||
+                      // Anything but a wallet is our own reference.
+                      (/^0x[0-9a-f]{40}$/i.test(pending.participantAddress ?? "")
+                        ? pending.participantAddress
+                        : "") ||
                       tString("recordPayment.pending.guest")}
                   </p>
                   <p className="mt-1 text-xs text-ink-500">
@@ -817,21 +868,30 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
         </div>
       ) : null}
 
-      {confirmedLedger.length > 0 ? (
+      {ledger.length > 0 ? (
         <div className="space-y-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">
             {tString("recordPayment.ledger.title")}
           </p>
           <ul className="space-y-1.5">
-            {confirmedLedger.map((row) => (
+            {ledger.map((row) => (
               <li
                 key={row.id}
                 className="flex items-center justify-between gap-2 rounded-lg bg-warm-50 px-3 py-2 text-sm"
               >
                 <span className="text-ink-700">
                   {formatMethodLabel(row.method, tString)}
+                  {row.refunded ? (
+                    <span className="ml-2 text-xs font-semibold text-ink-600">
+                      {tString("recordPayment.ledger.refunded")}
+                    </span>
+                  ) : null}
                 </span>
-                <span className="font-mono font-semibold tabular-nums text-ink-900">
+                <span
+                  className={`font-mono font-semibold tabular-nums ${
+                    row.refunded ? "text-ink-500 line-through" : "text-ink-900"
+                  }`}
+                >
                   {formatCurrency(row.amount)}
                   {row.tip > 0 ? (
                     <span className="ml-1 text-xs font-normal text-emerald-700">
@@ -848,7 +908,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
         <p className="text-sm text-ink-500">{tString("recordPayment.empty")}</p>
       ) : null}
 
-      {isPayable && remaining <= 0 && confirmedLedger.length > 0 ? (
+      {isPayable && remaining <= 0 && hasPayments ? (
         <Chip
           size="sm"
           variant="flat"
@@ -894,7 +954,11 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                   aria-hidden="true"
                 />
                 <p className="text-sm font-semibold text-ink-900" role="status">
-                  {tString("recordPayment.settled.title")}
+                  {tString(
+                    billSettled
+                      ? "recordPayment.settled.title"
+                      : "recordPayment.toasts.recorded",
+                  )}
                 </p>
                 {settledChange > 0 ? (
                   <p
@@ -950,10 +1014,14 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                 }}
               >
                 <p className="text-sm text-ink-600">
-                  {tString("recordPayment.modal.description").replace(
-                    "{remaining}",
-                    formatCurrency(remaining),
-                  )}
+                  {share
+                    ? tString("recordPayment.modal.shareDescription")
+                        .replace("{name}", share.name)
+                        .replace("{amount}", formatCurrency(due))
+                    : tString("recordPayment.modal.description").replace(
+                        "{remaining}",
+                        formatCurrency(remaining),
+                      )}
                 </p>
                 {waitingOrdersNotice}
 
@@ -994,7 +1062,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                       aria-label={tString("recordPayment.modal.quickAmounts")}
                       className="flex flex-wrap gap-2"
                     >
-                      {quickCashAmounts(remaining, currency).map((quick) => (
+                      {quickCashAmounts(due, currency).map((quick) => (
                         <Button
                           key={quick}
                           radius="full"
@@ -1156,33 +1224,33 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                   onValueChange={setNote}
                   description={tString("recordPayment.modal.noteHint")}
                 />
-
-                {heldShares ? (
-                  <div
-                    role="alert"
-                    className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-900"
-                    data-testid="record-payment-held-shares"
-                  >
-                    <p>{tString(`recordPayment.heldShares.${heldShares}`)}</p>
-                    <Button
-                      radius="full"
-                      variant="bordered"
-                      className={`mt-2 h-auto min-h-11 whitespace-normal py-2 ${btnSecondaryNextUI}`}
-                      isLoading={submitting}
-                      isDisabled={cashSubmitBlocked}
-                      onPress={() => void handleRecordPayment(true)}
-                    >
-                      {tString(
-                        heldShares === "held"
-                          ? "recordPayment.heldShares.release"
-                          : "recordPayment.heldShares.retry",
-                      )}
-                    </Button>
-                  </div>
-                ) : null}
               </form>
             )}
           </ModalBody>
+          {heldShares && !settledSuccess ? (
+            <div
+              role="alert"
+              // Outside the scrolling form: the answer to the button below it.
+              className="shrink-0 border-t border-amber-200 bg-amber-50 px-6 py-3 text-sm text-amber-900"
+              data-testid="record-payment-held-shares"
+            >
+              <p>{tString(`recordPayment.heldShares.${heldShares}`)}</p>
+              <Button
+                radius="full"
+                variant="bordered"
+                className={`mt-2 h-auto min-h-11 whitespace-normal py-2 ${btnSecondaryNextUI}`}
+                isLoading={submitting}
+                isDisabled={cashSubmitBlocked}
+                onPress={() => void handleRecordPayment(true)}
+              >
+                {tString(
+                  heldShares === "held"
+                    ? "recordPayment.heldShares.release"
+                    : "recordPayment.heldShares.retry",
+                )}
+              </Button>
+            </div>
+          ) : null}
           {settledSuccess ? null : (
             <ModalFooter className="border-t border-warm-200">
               <Button

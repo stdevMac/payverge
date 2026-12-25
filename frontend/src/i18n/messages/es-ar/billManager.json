@@ -20,6 +20,7 @@
     "currentItemsSubtitle": "Revisá la cuenta en vivo antes de hacer cambios manuales.",
     "increaseQuantityOrderedAria": "Agregá más con un pedido nuevo",
     "removalWarning": "Quitar un artículo acá actualiza la cuenta de inmediato y lo saca de su pedido, salvo que ya se haya servido. Los pedidos de delivery se gestionan en Delivery.",
+    "lockedByPayment": "No se pueden quitar platos después de un pago. Primero reembolsá el pago.",
     "manualChangesDescription": "Los cambios actualizan el total al instante y quedan en el historial de la cuenta. Para agregar más de un plato pedido, creá un pedido nuevo para que la cocina lo prepare. Bajar una cantidad solo cambia la cuenta; quitar una línea también la saca del pedido, salvo que ya se haya servido. Los pedidos de delivery no cambian acá; gestionalos en Delivery.",
     "removeItemHelper": "Quitá esta línea de la cuenta en vivo de inmediato.",
     "voidReasonPlaceholder": "Explicá por qué se anula este artículo",
@@ -86,6 +87,8 @@
     },
     "errors": {
       "amountInvalid": "Ingresá un monto mayor que cero. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
+      "shareAmount": "Una parte se paga completa. Ingresá al menos su monto.",
+      "shareGone": "Esta parte ya se pagó o se liberó. Revisá la cuenta.",
       "tipInvalid": "Ingresá una propina válida. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
       "rejectFailed": "No se pudo rechazar la solicitud de pago. Intentá de nuevo o consultá al gerente.",
       "cashSessionRequired": "Abrí la caja para cobrar en efectivo.",

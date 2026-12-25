@@ -13,10 +13,9 @@ import {
   rememberGuestBill,
   storeHandledOrders,
 } from "@/lib/guestLastBill";
+import { BILL_CLOSED_REASON } from "./orderCancelReason";
 
 const UNFINISHED = new Set(["pending", "approved", "in_kitchen"]);
-/** Set by the server on orders that ended because their bill was closed. */
-const BILL_CLOSED_REASON = "bill_closed";
 const HOUR_MS = 60 * 60 * 1000;
 
 export interface GuestOrderDish {

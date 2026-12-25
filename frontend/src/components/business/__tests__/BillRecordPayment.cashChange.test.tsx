@@ -9,6 +9,7 @@ const mockGetCurrent = jest.fn();
 const mockOpenSession = jest.fn();
 let mockPending: unknown[] = [];
 
+jest.mock("@/hooks/useSSEEvents", () => ({ useSSEEvents: jest.fn() }));
 jest.mock("react-hot-toast", () => ({
   __esModule: true,
   default: { success: jest.fn(), error: jest.fn() },

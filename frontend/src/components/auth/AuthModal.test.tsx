@@ -386,7 +386,7 @@ describe("AuthModal silent-failure guard", () => {
     render(<AuthModal isOpen onClose={jest.fn()} defaultTab="signup" />);
 
     // Nothing to type: the code came with the link.
-    expect(await screen.findByText("inviteAccepted")).toBeInTheDocument();
+    expect(await screen.findByText("inviteAdded")).toBeInTheDocument();
     expect(screen.queryByPlaceholderText("enterInviteCode")).toBeNull();
     fireEvent.change(screen.getByPlaceholderText("enterName"), {
       target: { value: "Alex Owner" },
@@ -577,7 +577,7 @@ describe("AuthModal REGISTRATION_MODE", () => {
     window.history.replaceState({}, "", "/?invite_code=%20");
     render(<AuthModal isOpen onClose={jest.fn()} defaultTab="signup" revealInvite />);
     expect(await screen.findByPlaceholderText("enterInviteCode")).toHaveValue("");
-    expect(screen.queryByText("inviteAccepted")).toBeNull();
+    expect(screen.queryByText("inviteAdded")).toBeNull();
   });
 
   it("a refused code from a link brings the field back with the reason", async () => {
@@ -590,13 +590,13 @@ describe("AuthModal REGISTRATION_MODE", () => {
     });
     window.history.replaceState({}, "", "/?invite_code=cohort-ALPHA");
     render(<AuthModal isOpen onClose={jest.fn()} defaultTab="signup" />);
-    expect(await screen.findByText("inviteAccepted")).toBeInTheDocument();
+    expect(await screen.findByText("inviteAdded")).toBeInTheDocument();
     fireEvent.submit(fillSignup());
 
     const field = await screen.findByPlaceholderText("enterInviteCode");
     expect(field).toHaveValue("cohort-ALPHA");
     expect(field).toHaveFocus();
-    expect(screen.queryByText("inviteAccepted")).toBeNull();
+    expect(screen.queryByText("inviteAdded")).toBeNull();
     expect(screen.getByText("inviteErrors.full")).toBeInTheDocument();
   });
 
@@ -625,7 +625,7 @@ describe("AuthModal REGISTRATION_MODE", () => {
     });
     window.history.replaceState({}, "", "/?invite_code=cohort-ALPHA");
     render(<AuthModal isOpen onClose={jest.fn()} defaultTab="signup" />);
-    expect(await screen.findByText("inviteAccepted")).toBeInTheDocument();
+    expect(await screen.findByText("inviteAdded")).toBeInTheDocument();
     fireEvent.submit(fillSignup());
 
     expect(await screen.findByText("registrationClosedBody")).toBeInTheDocument();

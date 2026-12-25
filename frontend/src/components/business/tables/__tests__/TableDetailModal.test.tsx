@@ -88,6 +88,19 @@ describe("TableDetailModal", () => {
     expect(mockMarkQRPreviewed).not.toHaveBeenCalled();
   });
 
+  it("shows an inactive table as inactive and offers no guest page", () => {
+    render(
+      <TableDetailModal
+        table={{ ...table, is_active: false }}
+        open
+        onClose={jest.fn()}
+        businessId={1}
+      />,
+    );
+    expect(screen.getAllByText("Inactive").length).toBeGreaterThan(0);
+    expect(document.querySelector('a[href="/t/AI-T01"]')).toBeNull();
+  });
+
   it("renders QR actions and admin actions inside one modal", async () => {
     const onToggleActive = jest.fn();
 

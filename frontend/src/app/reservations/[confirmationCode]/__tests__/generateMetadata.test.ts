@@ -5,12 +5,15 @@
  */
 import { generateMetadata } from "../layout";
 
+const mockHeaders = new Headers();
+jest.mock("next/headers", () => ({ headers: async () => mockHeaders }));
+
 describe("generateMetadata for /reservations/[confirmationCode] (PG-10)", () => {
   it("returns an honest reservation title (not the marketing homepage title)", async () => {
     const meta = await generateMetadata({
       params: Promise.resolve({ confirmationCode: "ABC123XYZ" }),
     });
-    expect(meta.title).toBe("Reservation | Payverge");
+    expect(meta.title).toBe("Your Reservation | Payverge");
     expect(String(meta.title)).not.toMatch(/AI-Powered Restaurant Management/i);
   });
 

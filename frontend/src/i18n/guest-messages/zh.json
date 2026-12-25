@@ -112,6 +112,8 @@
     "billNumber": "账单 #{number}",
     "billPaid": "账单已支付",
     "billStatus": {
+      "refunded": "已退款",
+      "partlyRefunded": "已部分退款",
       "open": "开放",
       "paid": "已付款",
       "closed": "已关闭",
@@ -257,6 +259,7 @@
     "splitHoldFailed": "无法保留该份额。账单可能已发生变化。",
     "splitReleaseShare": "释放我的份额",
     "splitShareReleased": "你的份额已释放。",
+    "splitShareEnded": "您的份额已不再保留。请查看剩余应付金额。",
     "splitReleaseFailed": "无法释放该份额。请刷新账单。",
     "splitShareReady": "你的份额已准备好",
     "splitRemainingAfterYou": "你支付后剩余：{amount}",
@@ -1397,6 +1400,9 @@
     "notAccepted": "餐厅没有接受这份订单",
     "cancelledByRestaurant": "餐厅取消了这份订单",
     "cancelReasonLabel": "原因",
+    "cancelReasonSoldOut": "已售完",
+    "cancelReasonChangedMind": "客人改变了主意",
+    "cancelReasonMistake": "误操作",
     "alreadyCancelled": "此订单已经取消。",
     "readyToast": "您的订单已准备好！",
     "readyAnnouncement": "您的订单已准备好"

@@ -81,6 +81,26 @@
         "label": "Delete a dish or category",
         "description": "From the menu"
       },
+      "soldOut": {
+        "label": "Mark a dish as sold out",
+        "description": "From the menu"
+      },
+      "discount": {
+        "label": "Create a discount",
+        "description": "Menu, Special offers"
+      },
+      "stopOrders": {
+        "label": "Stop taking orders",
+        "description": "Settings, Profile"
+      },
+      "logo": {
+        "label": "Change the logo",
+        "description": "Settings, Profile"
+      },
+      "signOut": {
+        "label": "Sign out",
+        "description": "Leave your account on this device"
+      },
       "closeRestaurant": {
         "label": "Close this restaurant",
         "description": "Who to ask"
@@ -3540,7 +3560,9 @@
         "title": "Error",
         "loadTables": "Failed to load tables",
         "createTable": "Failed to create table",
-        "updateTable": "Failed to update table"
+        "updateTable": "Failed to update table",
+        "tableOpenBill": "This table has an open bill. Collect {amount} or close the bill first.",
+        "tableOpenOrders": "This table still has orders in the kitchen. Finish or cancel them first."
       },
       "buttons": {
         "close": "Dismiss",

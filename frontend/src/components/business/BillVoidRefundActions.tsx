@@ -1,5 +1,6 @@
 "use client";
 
+import { storedText } from "@/lib/storedText";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Modal,
@@ -25,7 +26,7 @@ import {
   voidBill,
 } from "@/api/bills";
 import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
-import { useBackToClose } from "@/components/business/modals/useBackToClose";
+import { useDiscardGuard } from "@/components/business/modals/useDiscardGuard";
 import { useWithManagerPin } from "@/components/business/managerPin/ManagerPinProvider";
 import { CryptoRefundPanel } from "@/components/business/CryptoRefundPanel";
 import { useBillCapabilities } from "@/hooks/useBillCapabilities";
@@ -180,11 +181,18 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
       : t(`voidRefund.refundModal.reasons.${refundChoice}`);
   const [refundPaymentId, setRefundPaymentId] = useState<string>("");
   const [refundSubmitting, setRefundSubmitting] = useState(false);
-  useBackToClose(voidOpen, () => {
-    if (!voidSubmitting) setVoidOpen(false);
+  const { requestClose: closeVoid, prompt: voidPrompt } = useDiscardGuard({
+    isOpen: voidOpen,
+    isDirty: voidReason.trim() !== "",
+    isSaving: voidSubmitting,
+    onClose: () => setVoidOpen(false),
   });
-  useBackToClose(refundOpen, () => {
-    if (!refundSubmitting) setRefundOpen(false);
+  // Only typed text is asked about; a ready-made reason is one tap to repeat.
+  const { requestClose: closeRefund, prompt: refundPrompt } = useDiscardGuard({
+    isOpen: refundOpen,
+    isDirty: refundNote.trim() !== "",
+    isSaving: refundSubmitting,
+    onClose: () => setRefundOpen(false),
   });
 
   const [auditLoading, setAuditLoading] = useState(false);
@@ -493,7 +501,9 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
                   <div className="min-w-0 space-y-1">
                     {renderAuditActionLabel(entry)}
                     {entry.reason && (
-                      <p className="text-sm text-ink-600">{entry.reason}</p>
+                      <p className="text-sm text-ink-600">
+                        {storedText(entry.reason, locale)}
+                      </p>
                     )}
                   </div>
                   <div className="flex flex-col items-end gap-1 text-right">
@@ -516,7 +526,7 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
       {/* Void confirmation modal */}
       <Modal
         isOpen={voidOpen}
-        onClose={() => setVoidOpen(false)}
+        onClose={closeVoid}
         size="md"
       >
         <ModalContent className="overflow-hidden rounded-3xl border border-warm-200 bg-white shadow-2xl shadow-warm-900/15">
@@ -545,7 +555,7 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
           <ModalFooter className="border-t border-warm-200/80 bg-warm-50/70 px-6 py-4">
             <Button
               variant="light"
-              onPress={() => setVoidOpen(false)}
+              onPress={closeVoid}
               isDisabled={voidSubmitting}
             >
               {t("voidRefund.cancel")}
@@ -566,7 +576,7 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
       <Modal
         scrollBehavior="inside"
         isOpen={refundOpen}
-        onClose={() => setRefundOpen(false)}
+        onClose={closeRefund}
         size="md"
       >
         <ModalContent className="overflow-hidden rounded-3xl border border-warm-200 bg-white shadow-2xl shadow-warm-900/15">
@@ -679,7 +689,7 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
           <ModalFooter className="border-t border-warm-200/80 bg-warm-50/70 px-6 py-4">
             <Button
               variant="light"
-              onPress={() => setRefundOpen(false)}
+              onPress={closeRefund}
               isDisabled={refundSubmitting}
             >
               {t("voidRefund.cancel")}
@@ -698,6 +708,8 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
           </ModalFooter>
         </ModalContent>
       </Modal>
+      {voidPrompt}
+      {refundPrompt}
     </>
   );
 };

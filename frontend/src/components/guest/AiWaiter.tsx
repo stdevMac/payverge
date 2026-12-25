@@ -115,6 +115,8 @@ interface AiWaiterProps {
      * floating button; pass null while the slot is not mounted yet.
      */
     triggerSlot?: HTMLElement | null;
+    /** False where the greeting bubble would cover a form. */
+    nudge?: boolean;
     /**
      * `ai_waiter_mode` from the guest business projection. "basic" means no
      * model is configured and the helper answers with set replies built from
@@ -139,6 +141,7 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
     itemOrderability = {},
     currency = "USD",
     triggerSlot,
+    nudge = true,
     waiterMode,
 }) => {
     const prefersReducedMotion = useReducedMotion();
@@ -235,7 +238,7 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
     // dismissing it wins permanently for the session. Only beside the floating
     // button: on the menu it would cover the dishes (#84).
     useEffect(() => {
-        if (isOpen || !floating) {
+        if (isOpen || !floating || !nudge) {
             setNudgeVisible(false);
             return;
         }
@@ -261,7 +264,7 @@ export const AiWaiter: React.FC<AiWaiterProps> = ({
             window.clearTimeout(showId);
             if (hideId) window.clearTimeout(hideId);
         };
-    }, [isOpen, businessId, floating]);
+    }, [isOpen, businessId, floating, nudge]);
 
     const { sessionToken, ensureSession, recreateSession } = useAiWaiterSession({
         businessId,

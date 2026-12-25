@@ -6,7 +6,7 @@ import { Providers } from "./providers";
 import "./globals.css";
 
 import { AppQueryProvider } from "@/providers/AppQueryProvider";
-import { Toaster } from "react-hot-toast";
+import { AppToaster } from "@/components/ui/AppToaster";
 import { SimpleTranslationProvider } from "@/i18n/OperatorLocaleProvider";
 import FloatingLanguageSwitcherLazy from "@/components/FloatingLanguageSwitcherLazy";
 import { SkipToMainLink } from "@/components/SkipToMainLink";
@@ -286,7 +286,7 @@ export default async function RootLayout({
             to react-hot-toast; tokens here mirror tailwind warm/ink/brand
             scales and cannot live as class names because the library
             consumes inline styles. */}
-        <Toaster
+        <AppToaster
           position="top-center"
           gutter={10}
           toastOptions={{

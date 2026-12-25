@@ -1497,6 +1497,38 @@ describe("bill actions by permission", () => {
     ).toBeInTheDocument();
   });
 
+  it("ends editing with the bill it was started on", () => {
+    const bill = (id: number, status: string) => {
+      const data = fakeBill();
+      Object.assign(data!.bill, { id, status, total_amount: 20 });
+      return data;
+    };
+    const modal = (data: ReturnType<typeof fakeBill>) => (
+      <QueryClientProvider client={client}>
+        <ManagerPinProvider>
+          <BillDetailsModal
+            isOpen
+            onClose={() => {}}
+            bill={data}
+            onCloseBill={() => {}}
+            onBillUpdated={() => {}}
+            businessId={42}
+            tString={(key) => key}
+            currency="USD"
+          />
+        </ManagerPinProvider>
+      </QueryClientProvider>
+    );
+    const client = new QueryClient();
+    const { rerender } = render(modal(bill(1, "open")));
+    fireEvent.click(screen.getByText("buttons.editItems"));
+    expect(screen.queryByText("buttons.editItems")).toBeNull();
+    // Paid meanwhile, then another bill.
+    rerender(modal(bill(1, "paid")));
+    rerender(modal(bill(2, "open")));
+    expect(screen.getByText("buttons.editItems")).toBeInTheDocument();
+  });
+
   it.each([
     ["unpaid", 20, 0, false],
     ["partly paid", 20, 5, false],
@@ -1735,5 +1767,124 @@ describe("ordering more on a bill", () => {
     renderBill({ status: "paid", total_amount: 290, paid_amount: 0 });
     expect(screen.getByText("billStatuses.refunded")).toBeInTheDocument();
     expect(screen.queryByText("billStatuses.paid")).toBeNull();
+  });
+});
+
+describe("the reserved shares of a split bill", () => {
+  const partialBill = () => {
+    const bill = fakeBill();
+    Object.assign((bill as any).bill, {
+      status: "partial",
+      total_amount: 100,
+      paid_amount: 40,
+    });
+    return bill;
+  };
+  const splitState = {
+    bill_number: "B-1",
+    status: "partial",
+    total_amount: 100,
+    total_cents: 10000,
+    paid_amount: 40,
+    paid_cents: 4000,
+    held_amount: 25,
+    held_cents: 2500,
+    available_amount: 35,
+    available_cents: 3500,
+    updated_at: new Date().toISOString(),
+    shares: [
+      {
+        id: 3104,
+        guest_number: 2,
+        display_name: "",
+        mode: "equal",
+        amount: 25,
+        amount_cents: 2500,
+        status: "held",
+      },
+    ],
+  };
+
+  it("numbers the guest within the bill and takes the payment of the share", async () => {
+    (SplittingAPI.getSplitState as jest.Mock).mockResolvedValueOnce(splitState);
+    const texts: Record<string, string> = {
+      "splitSummary.guestFallback": "Guest {id}",
+      "recordPayment.modal.shareDescription": "{name}: {amount}",
+    };
+    renderWithClient(
+      <ManagerPinProvider>
+        <BillDetailsModal
+          isOpen
+          onClose={() => {}}
+          bill={partialBill()}
+          onCloseBill={() => {}}
+          onBillUpdated={() => {}}
+          businessId={42}
+          tString={(k) => texts[k] ?? k}
+          currency="USD"
+        />
+      </ManagerPinProvider>,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: /splitSummary.takePayment/ }),
+    );
+    expect(screen.queryByText(/3104/)).toBeNull();
+    expect(await screen.findByText("Guest 2: $25.00")).toBeInTheDocument();
+    expect(screen.getByTestId("record-payment-amount")).toHaveValue("25.00");
+  });
+
+  it("forgets the share when another bill opens with its payment form", async () => {
+    (SplittingAPI.getSplitState as jest.Mock).mockResolvedValueOnce(splitState);
+    const client = new QueryClient();
+    const modal = (id: number, isOpen: boolean, autoOpen: boolean) => {
+      const bill = partialBill();
+      (bill as any).bill.id = id;
+      return (
+        <QueryClientProvider client={client}>
+          <ManagerPinProvider>
+            <BillDetailsModal
+              isOpen={isOpen}
+              onClose={() => {}}
+              bill={bill}
+              onCloseBill={() => {}}
+              onBillUpdated={() => {}}
+              businessId={42}
+              tString={(k) => k}
+              currency="USD"
+              autoOpenRecordPayment={autoOpen}
+            />
+          </ManagerPinProvider>
+        </QueryClientProvider>
+      );
+    };
+    const { rerender } = render(modal(1, true, false));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /splitSummary.takePayment/ }),
+    );
+    expect(await screen.findByTestId("record-payment-amount")).toHaveValue("25.00");
+    rerender(modal(1, false, false));
+    await waitFor(() =>
+      expect(screen.queryByTestId("record-payment-amount")).toBeNull(),
+    );
+    rerender(modal(2, true, true));
+    expect(await screen.findByTestId("record-payment-amount")).toHaveValue("60.00");
+  });
+
+  it("says why dishes stay on a bill with a payment", () => {
+    renderWithClient(
+      <ManagerPinProvider>
+        <BillDetailsModal
+          isOpen
+          onClose={() => {}}
+          bill={partialBill()}
+          onCloseBill={() => {}}
+          onBillUpdated={() => {}}
+          businessId={42}
+          tString={(k) => k}
+          currency="USD"
+        />
+      </ManagerPinProvider>,
+    );
+    expect(screen.getByText("editItems.lockedByPayment")).toBeInTheDocument();
   });
 });

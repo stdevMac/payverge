@@ -1172,7 +1172,7 @@ export default function PublicMenuDisplay({
       >
         <div className="max-w-6xl mx-auto px-6">
           {fulfillmentContext ? (
-            <div className="mb-8 sticky top-24" style={zStyle(Z_DROPDOWN)}>
+            <div className="mb-8 md:sticky md:top-24" style={zStyle(Z_DROPDOWN)}>
               <div
                 className={`${radiusClass} border border-gray-200 bg-white px-5 py-4 shadow-sm`}
               >

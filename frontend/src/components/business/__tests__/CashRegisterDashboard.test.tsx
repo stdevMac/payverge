@@ -15,8 +15,9 @@ jest.mock("@/api/business", () => ({
   getBusiness: () => mockGetBusiness(),
 }));
 
+let mockLocale = "en";
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
-  useSimpleLocale: () => ({ locale: "en", setLocale: jest.fn() }),
+  useSimpleLocale: () => ({ locale: mockLocale, setLocale: jest.fn() }),
   getTranslation: (
     key: string,
     _locale?: string,
@@ -686,6 +687,33 @@ describe("CashRegisterDashboard", () => {
     expect(within(preview).getByText("Over / Short")).toBeInTheDocument();
   });
 
+  it("reads the drawer again when the person comes back to it", async () => {
+    setupApi({ currentSession: openSession() });
+    renderDashboard();
+    await screen.findByRole("heading", { name: "Current session" });
+    const reads = mockedApi.getCurrent.mock.calls.length;
+    act(() => focusManager.setFocused(false));
+    act(() => focusManager.setFocused(true));
+    await waitFor(() =>
+      expect(mockedApi.getCurrent.mock.calls.length).toBeGreaterThan(reads),
+    );
+    act(() => focusManager.setFocused(undefined));
+  });
+
+  it("reads the drawer again while it stays open", async () => {
+    jest.useFakeTimers();
+    try {
+      setupApi({ currentSession: openSession() });
+      renderDashboard();
+      await act(async () => void (await jest.advanceTimersByTimeAsync(1_000)));
+      const reads = mockedApi.getCurrent.mock.calls.length;
+      await act(async () => void (await jest.advanceTimersByTimeAsync(31_000)));
+      expect(mockedApi.getCurrent.mock.calls.length).toBeGreaterThan(reads);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("Back closes the close dialog and keeps the count that was typed", async () => {
     setupApi({ currentSession: openSession() });
     renderDashboard();
@@ -856,6 +884,26 @@ describe("CashRegisterDashboard", () => {
     );
     expect((openingInput as HTMLInputElement).value).toBe("200");
     expect((openingInput as HTMLInputElement).value).not.toBe("1473.07");
+  });
+
+  it("fills the suggested float with the venue's decimal sign", async () => {
+    mockLocale = "es";
+    const usd = { default_currency: "USD", timezone: "UTC" };
+    mockGetBusiness.mockResolvedValue({ ...usd, default_currency: "ARS" });
+    try {
+      setupApi({ suggestedOpeningFloat: asDollars(200.5) });
+      renderDashboard();
+      const input = await screen.findByRole("textbox", {
+        name: /opening float/i,
+      });
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Use suggested" }),
+      );
+      expect(input).toHaveValue("200,5");
+    } finally {
+      mockLocale = "en";
+      mockGetBusiness.mockResolvedValue(usd);
+    }
   });
 
   it("prefers /current suggested_opening_float over a history counted total", async () => {

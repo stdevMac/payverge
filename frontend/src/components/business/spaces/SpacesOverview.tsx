@@ -9,6 +9,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import {
   Button,
   Dropdown,
@@ -181,6 +182,7 @@ export default function SpacesOverview({
     onOpenChange: onRenameOpenChange,
     onClose: onRenameClose,
   } = useDisclosure();
+  useBackToClose(isRenameOpen, onRenameClose);
   const renameDialogRef = useDialogInitialFocus(isRenameOpen);
 
   const [confirmAction, setConfirmAction] = useState<{

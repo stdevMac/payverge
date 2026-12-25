@@ -112,6 +112,8 @@
     "billNumber": "Conto #{number}",
     "billPaid": "Conto pagato",
     "billStatus": {
+      "refunded": "Rimborsato",
+      "partlyRefunded": "Rimborsato in parte",
       "open": "Aperto",
       "paid": "Pagato",
       "closed": "Chiuso",
@@ -257,6 +259,7 @@
     "splitHoldFailed": "Impossibile bloccare quella quota. Il conto potrebbe essere cambiato.",
     "splitReleaseShare": "Libera la mia quota",
     "splitShareReleased": "La tua quota è stata liberata.",
+    "splitShareEnded": "La tua quota non è più riservata. Controlla quanto resta da pagare.",
     "splitReleaseFailed": "Impossibile liberare quella quota. Aggiorna il conto.",
     "splitShareReady": "La tua quota è pronta",
     "splitRemainingAfterYou": "Rimanente dopo di te: {amount}",
@@ -1397,6 +1400,9 @@
     "notAccepted": "Il ristorante non ha accettato questo ordine",
     "cancelledByRestaurant": "Il ristorante ha annullato questo ordine",
     "cancelReasonLabel": "Motivo",
+    "cancelReasonSoldOut": "Esaurito",
+    "cancelReasonChangedMind": "Il cliente ha cambiato idea",
+    "cancelReasonMistake": "Errore",
     "alreadyCancelled": "Questo ordine è già stato annullato.",
     "readyToast": "Il tuo ordine è pronto!",
     "readyAnnouncement": "Il tuo ordine è pronto"

@@ -25,6 +25,7 @@ import { Business } from "../../api/business";
 import { Order, OrderItem, getGuestOrdersByBillNumber, guestCancelOrder, parseOrderItems } from "../../api/orders";
 import { usePolling } from "../../hooks/usePolling";
 import { useInstance } from "@/hooks/useInstance";
+import { useGuestItemTranslations } from "@/hooks/useGuestItemTranslations";
 import AskForBill from "./AskForBill";
 import PaymentSection from "./PaymentSection";
 import { guestBillPollInterval } from "./guestBillPollInterval";
@@ -34,6 +35,7 @@ import { SplittingAPI } from "@/api/splitting";
 import { ORDER_CANCELLED_TOAST_ID } from "@/components/guest/guestPaymentToast";
 import { resolveBillItemTranslatedName } from "@/components/guest/billItemTranslation";
 import { BillItemOptions } from "./BillItemOptions";
+import { guestCancelReason } from "./orderCancelReason";
 import { useGuestTranslation } from "../../i18n/GuestTranslationProvider";
 import CurrencyConverter, { CurrencyPrice } from "../common/CurrencyConverter";
 import { useCustomerAuth } from "../../contexts/CustomerAuthContext";
@@ -198,46 +200,11 @@ const GuestBill: React.FC<GuestBillProps> = ({
     prevBillStatusRef.current = currentStatus;
   }, [bill.bill.status, bill, onBillPaidAtCashier]);
 
-  // Menu item translations fetched from backend
-  const [itemTranslations, setItemTranslations] = useState<Record<string, Record<string, string>>>({});
-
-  useEffect(() => {
-    // English is a translation too: the menu may be written in another language.
-    if (!selectedLanguage) {
-      setItemTranslations({});
-      return;
-    }
-    let cancelled = false;
-    // Guest bill is rendered on the unauthenticated /t/[tableCode] pages, so
-    // we use the public guest endpoint instead of the authenticated
-    // /inside/menu-translations route to avoid a silent 401 that leaves
-    // non-English diners with untranslated menus.
-    import("../../api/currency").then(({ getGuestMenuTranslations }) => {
-      getGuestMenuTranslations(tableCode, selectedLanguage)
-        .then((data) => {
-          if (cancelled) return;
-          const menuItems = data?.translations?.menu_item ?? {};
-          const bundles = data?.translations?.bundle ?? {};
-          const merged: Record<string, Record<string, string>> = {
-            ...menuItems,
-          };
-          for (const [id, value] of Object.entries(bundles)) {
-            if (!value || typeof value !== "object") continue;
-            merged[id] = value;
-            merged[`bundle:${id}`] = value;
-          }
-          setItemTranslations(merged);
-        })
-        .catch((err) => {
-          if (cancelled) return;
-          // Translations unavailable — fall back to original names. Logged at
-          // warn level so ops can distinguish "guest translated menu is
-          // unavailable" from "translations just don't exist."
-          console.warn("[GuestBill] guest menu translations unavailable:", err?.message);
-        });
-    });
-    return () => { cancelled = true; };
-  }, [selectedLanguage, tableCode]);
+  const itemTranslations = useGuestItemTranslations(
+    tableCode,
+    selectedLanguage,
+    business.default_language,
+  );
 
   // Load updated bill data
   const loadBillData = useCallback(async () => {
@@ -528,6 +495,16 @@ const GuestBill: React.FC<GuestBillProps> = ({
       resolveBillItemTranslatedName(item, itemTranslations),
     [itemTranslations],
   );
+  const orderItemName = (item: OrderItem) =>
+    resolveBillItemTranslatedName(
+      {
+        id: item.id,
+        menu_item_id: item.menu_item_id || "",
+        name: item.menu_item_name,
+        item_type: item.item_type,
+      },
+      itemTranslations,
+    );
 
   // Load guest's loyalty points for this business
   useEffect(() => {
@@ -829,7 +806,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
                           <span className="text-ink-600">
                             {item.quantity} ×
                           </span>{" "}
-                          {item.menu_item_name}
+                          {orderItemName(item)}
                         </p>
                       </div>
                       <span className="font-mono text-sm tabular-nums text-ink-600 line-through">
@@ -844,12 +821,12 @@ const GuestBill: React.FC<GuestBillProps> = ({
                   ),
                 )}
               </ul>
-              {order.cancel_reason && (
+              {guestCancelReason(order.cancel_reason, t) && (
                 <p className="mt-1.5 text-xs text-ink-500">
                   <span className="font-medium">
                     {t("orders.cancelReasonLabel")}:{" "}
                   </span>
-                  {order.cancel_reason}
+                  {guestCancelReason(order.cancel_reason, t)}
                 </p>
               )}
             </li>
@@ -878,7 +855,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
             onClick={() => setKitchenExpanded((v) => !v)}
             className="flex w-full items-center justify-between gap-3 px-5 py-4 text-start transition-colors hover:bg-amber-50"
           >
-            <span className="inline-flex items-center gap-2 text-sm font-semibold text-amber-900">
+            <span className="inline-flex min-w-0 items-center gap-2 text-sm font-semibold text-amber-900">
               <Clock className="h-3.5 w-3.5" strokeWidth={1.75} />
               {t("bill.activeOrders")} ({activeOrders.length})
             </span>
@@ -909,15 +886,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
                                 <span className="text-ink-500">
                                   {item.quantity} ×
                                 </span>{" "}
-                                {resolveBillItemTranslatedName(
-                                  {
-                                    id: item.id,
-                                    menu_item_id: item.menu_item_id || "",
-                                    name: item.menu_item_name,
-                                    item_type: item.item_type,
-                                  },
-                                  itemTranslations,
-                                )}
+                                {orderItemName(item)}
                               </p>
                               <BillItemOptions
                                 options={item.options?.map(({ name }) => ({
@@ -980,7 +949,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
 
       {/* Items list — single card, divider rows, no per-item card overuse */}
       <div className="overflow-hidden rounded-2xl border border-warm-200 bg-white">
-        <header className="flex items-center justify-between px-5 pt-5 pb-3">
+        <header className="flex flex-wrap items-center justify-between gap-x-3 px-5 pt-5 pb-3">
           <h3 className="text-label uppercase text-ink-500">
             {t("bill.orderItems")}
           </h3>
@@ -1104,7 +1073,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
         <h3 className="mb-4 text-label uppercase text-ink-500">
           {t("bill.summary")}
         </h3>
-        <dl className="space-y-2 text-sm">
+        <dl className="space-y-2 text-sm [&>div]:flex-wrap [&>div]:gap-x-3 [&_dd]:ms-auto [&_dd]:whitespace-nowrap">
           <div className="flex justify-between">
             <dt className="text-ink-600">{t("bill.subtotal")}</dt>
             <dd className="font-mono tabular-nums text-ink-900">

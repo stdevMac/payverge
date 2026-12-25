@@ -1,5 +1,6 @@
 "use client";
 
+import { storedText } from "@/lib/storedText";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Chip, Divider, Input, Spinner } from "@nextui-org/react";
 import {
@@ -450,7 +451,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
       ["approved", "in_kitchen", "ready", "delivered"].includes(order.status),
     ).length;
     const ageMinutes = getElapsedMinutes(bill.created_at);
-    const notesPreview = bill.notes?.trim() || "";
+    const notesPreview = storedText(bill.notes?.trim() || "", locale);
     const needsAttention = pendingCount > 0 || ageMinutes >= 45;
     const isOverdue = ageMinutes >= 60;
 
@@ -577,7 +578,11 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
     return null;
   };
 
-  const getHistoryCopy = (entry: BillHistoryEvent) => {
+  const getHistoryCopy = (stored: BillHistoryEvent) => {
+    const entry = {
+      ...stored,
+      reason: storedText(stored.reason?.trim() ?? "", locale),
+    };
     const withReason = (body: string) =>
       entry.reason?.trim()
         ? `${body} ${tString("history.reasonLabel").replace(
@@ -1059,7 +1064,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
 
           <div className="flex flex-col gap-3 xl:min-w-[520px]">
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              <div className="rounded-2xl border border-white/70 bg-white/80 px-3 py-2 shadow-sm sm:px-4 sm:py-3">
+              <div className="rounded-2xl border border-white/70 bg-white/80 px-3 py-2 shadow-sm sm:py-3">
                 <p className="text-xs uppercase tracking-wide text-ink-500">
                   {tString("display.stats.open")}
                 </p>
@@ -1067,7 +1072,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                   {openBillEntries.length}
                 </p>
               </div>
-              <div className="rounded-2xl border border-white/70 bg-white/80 px-3 py-2 shadow-sm sm:px-4 sm:py-3">
+              <div className="rounded-2xl border border-white/70 bg-white/80 px-3 py-2 shadow-sm sm:py-3">
                 <p className="text-xs uppercase tracking-wide text-ink-500">
                   {tString("display.stats.attention")}
                 </p>
@@ -1075,7 +1080,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                   {attentionEntries.length}
                 </p>
               </div>
-              <div className="rounded-2xl border border-white/70 bg-white/80 px-3 py-2 shadow-sm sm:px-4 sm:py-3">
+              <div className="rounded-2xl border border-white/70 bg-white/80 px-3 py-2 shadow-sm sm:py-3">
                 <p className="text-xs uppercase tracking-wide text-ink-500">
                   {tString("display.stats.pending")}
                 </p>
@@ -1083,7 +1088,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                   {totalPendingTickets}
                 </p>
               </div>
-              <div className="rounded-2xl border border-white/70 bg-white/80 px-3 py-2 shadow-sm sm:px-4 sm:py-3">
+              <div className="rounded-2xl border border-white/70 bg-white/80 px-3 py-2 shadow-sm sm:py-3">
                 <p className="text-xs uppercase tracking-wide text-ink-500">
                   {tString("display.stats.completed")}
                 </p>
@@ -1278,7 +1283,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                     </Button>
                   </div>
 
-                  <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+                  <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3">
                     <div className="rounded-2xl border border-warm-200 bg-white px-2 py-2 sm:px-3 sm:py-3">
                       <p className="text-xs uppercase tracking-wide text-ink-500">
                         {tString("display.metrics.items")}
@@ -1327,7 +1332,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                         {tString("display.notesTitle")}
                       </p>
                       <p className="mt-2 text-sm leading-6 text-brand-dark">
-                        {selectedBillLive.notes}
+                        {storedText(selectedBillLive.notes, locale)}
                       </p>
                     </section>
                   ) : null}
@@ -1345,7 +1350,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                       <Clock className="h-5 w-5 text-ink-500" />
                     </div>
 
-                    <div className="mt-4 grid grid-cols-3 gap-3">
+                    <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-3">
                       <div className="rounded-2xl bg-amber-50 px-3 py-3 text-center">
                         <p className="text-xs uppercase tracking-wide text-amber-700">
                           {tString("display.ticketMetrics.pending")}

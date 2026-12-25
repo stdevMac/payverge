@@ -552,6 +552,7 @@ export default function ConvertingBusinessLandingPage({
             language={currentLanguage}
             onAddToCart={() => {}}
             mode="concierge"
+            nudge={visibleTab !== "reservations" && visibleTab !== "delivery"}
             triggerSlot={assistantInTabBar ? assistantSlot : undefined}
           />
         </OptionalWidget>

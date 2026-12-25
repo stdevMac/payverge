@@ -46,13 +46,13 @@ export function formatEntityName(label: string, name: string): string {
   return `${labelTrim} ${trimmed}`;
 }
 
-/** "7", "A" or "B12": not a name a guest can read without the word table. */
+/** "7", "A" or "B12": not a name anyone can read without the word table. */
 const BARE_TABLE_CODE_RE = /^(?:\p{L}|\p{L}?\d+\p{L}?)$/u;
 
 /**
- * The table's name on guest pages. A venue's own name stands alone, because it
- * often says table already in the venue's language ("Mesa 3", "Patio A"), which
- * read "Tisch Mesa 3" to a German guest.
+ * The table's name on a page, for guests and for the team. A venue's own name
+ * stands alone, because it often says table already in the venue's language
+ * ("Mesa 3", "Patio A"), which read "Tisch Mesa 3" to a German guest.
  */
 export function guestTableName(label: string, name: string): string {
   const trimmed = name.trim();
@@ -88,7 +88,7 @@ export function getBillLocationLabel(
   labels: BillLocationLabels,
 ): string {
   const name = bill.table?.name || bill.table_name;
-  if (name) return formatEntityName(labels.table, name);
+  if (name) return guestTableName(labels.table, name);
   if (!bill.table_id) {
     return bill.counter_id ? labels.counter : labels.delivery;
   }

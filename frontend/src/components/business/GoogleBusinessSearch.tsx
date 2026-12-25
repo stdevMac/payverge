@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useCallback } from "react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import { Card, CardBody, Input, Button, Chip, Divider, Link, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, useDisclosure } from "@nextui-org/react";
 import { Search, MapPin, Star, Users, ExternalLink, Check, X, Globe, AlertTriangle, Settings } from "lucide-react";
 import { searchGoogleBusinesses, updateBusinessGoogleInfo, removeBusinessGoogleInfo, type GooglePlaceResult } from "../../api/google";
@@ -46,6 +47,7 @@ export default function GoogleBusinessSearch({
   const [selectedBusiness, setSelectedBusiness] =
     useState<GooglePlaceResult | null>(null);
   const { isOpen, onOpen, onClose } = useDisclosure();
+  useBackToClose(isOpen, onClose);
   const { showError, showSuccess, showWarning } = useToast();
   const { locale: currentLocale } = useSimpleLocale();
 

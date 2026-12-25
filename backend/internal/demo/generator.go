@@ -1092,7 +1092,8 @@ func (s *Service) ensureStaffAndSchedule(ctx context.Context, tx *gorm.DB, admin
 		Token:      deterministicUUID("demo-invite", adminUserID, businessID),
 		Status:     database.InvitationStatusPending,
 		InvitedBy:  demoWallet,
-		ExpiresAt:  now.AddDate(0, 0, 14),
+		// A real invite lasts as long.
+		ExpiresAt: now.AddDate(0, 0, 7),
 	}
 	// Idempotency must key on the deterministic token — the column carrying the
 	// global unique index (idx_staff_invitations_token) — NOT on (business_id,

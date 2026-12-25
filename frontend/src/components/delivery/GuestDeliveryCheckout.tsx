@@ -416,7 +416,7 @@ export default function GuestDeliveryCheckout({
         <ModalBody className="py-6 space-y-6">
           {/* Delivery summary */}
           <Card className="border border-emerald-200 bg-emerald-50">
-            <CardBody className="space-y-2 py-4">
+            <CardBody className="space-y-2 py-4 [&>div>span:last-child]:ms-auto [&>div>span:last-child]:whitespace-nowrap [&>div]:flex-wrap [&>div]:gap-x-3">
               <div className="flex items-center gap-2 text-sm text-emerald-800 font-medium">
                 <MapPin className="w-4 h-4" />
                 <bdi>{fulfillmentContext.delivery_address.formatted_address}</bdi>
@@ -767,6 +767,7 @@ export default function GuestDeliveryCheckout({
             onPress={handlePlaceOrder}
             isLoading={placing}
             isDisabled={!meetsMinimum || cart.length === 0}
+            className="h-auto min-h-10 whitespace-normal py-2"
             data-testid="place-order-btn"
           >
             {placing

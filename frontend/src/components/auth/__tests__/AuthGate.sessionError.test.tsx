@@ -204,3 +204,42 @@ describe("AuthGate — redirect preserves query string (L6-42 / #6)", () => {
     expect(dest).not.toContain(encodeURIComponent(encodeURIComponent("?")));
   });
 });
+
+describe("AuthGate after a staff session ended", () => {
+  const signedOut = {
+    isInitialized: true,
+    isLoading: false,
+    isWeb3User: false,
+    isStaffUser: false,
+    isOAuthUser: false,
+    sessionInfoError: false,
+    retrySessionBootstrap: mockRetrySessionBootstrap,
+  };
+  beforeEach(() => {
+    mockReplace.mockClear();
+    mockAuth = signedOut;
+    localStorage.setItem("payverge_sign_in_kind", "staff");
+    localStorage.setItem("payverge_had_session", "expired");
+  });
+  afterEach(() => localStorage.clear());
+
+  it.each([
+    ["/business/1/dashboard", "tab=bills"],
+    // Where the server sends a request without cookies.
+    ["/dashboard", "redirect=%2Fbusiness%2F1%2Fdashboard%3Ftab%3Dbills"],
+  ])("sends %s to the staff sign-in", (path, search) => {
+    mockPathname = path;
+    mockSearchParams = new URLSearchParams(search);
+    render(<AuthGate>page</AuthGate>);
+    expect(mockReplace).toHaveBeenCalledWith(
+      "/staff/login?redirect=%2Fbusiness%2F1%2Fdashboard%3Ftab%3Dbills",
+    );
+  });
+
+  it("leaves the owner sign-in to who opens it", () => {
+    mockPathname = "/dashboard";
+    mockSearchParams = new URLSearchParams();
+    render(<AuthGate>page</AuthGate>);
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+});

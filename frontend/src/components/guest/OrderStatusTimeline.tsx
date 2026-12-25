@@ -45,7 +45,7 @@ function OrderStatusTimeline({
         {readyAnnouncement}
       </span>
       <ol
-        className="flex items-start gap-1"
+        className="flex flex-wrap items-start gap-x-1 gap-y-2"
         aria-label={t("orders.statusTimeline")}
       >
         {STEPS.map((step, index) => {

@@ -112,6 +112,8 @@
     "billNumber": "Bill #{number}",
     "billPaid": "Bill Paid",
     "billStatus": {
+      "refunded": "Refunded",
+      "partlyRefunded": "Partly refunded",
       "open": "Open",
       "paid": "Paid",
       "closed": "Closed",
@@ -257,6 +259,7 @@
     "splitHoldFailed": "Could not reserve that share. The bill may have changed.",
     "splitReleaseShare": "Give back my share",
     "splitShareReleased": "You gave back your share.",
+    "splitShareEnded": "Your share is no longer reserved. Check what is left to pay.",
     "splitReleaseFailed": "Could not give back that share. Refresh the bill.",
     "splitShareReady": "Your share is ready",
     "splitRemainingAfterYou": "Remaining after you: {amount}",
@@ -1397,6 +1400,9 @@
     "notAccepted": "The restaurant didn't accept this order",
     "cancelledByRestaurant": "The restaurant cancelled this order",
     "cancelReasonLabel": "Reason",
+    "cancelReasonSoldOut": "Sold out",
+    "cancelReasonChangedMind": "The guest changed their mind",
+    "cancelReasonMistake": "Mistake",
     "alreadyCancelled": "This order has already been cancelled.",
     "readyToast": "Your order is ready!",
     "readyAnnouncement": "Your order is ready"

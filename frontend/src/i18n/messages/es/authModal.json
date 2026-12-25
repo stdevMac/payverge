@@ -21,7 +21,7 @@
   "inviteCode": "Código de invitación",
   "enterInviteCode": "Ingresa tu código de invitación",
   "inviteCodeHint": "Pide un código de invitación a quien administra este sitio.",
-  "inviteAccepted": "Invitación aceptada",
+  "inviteAdded": "Código de invitación agregado",
   "inviteChange": "Cambiar",
   "inviteChangeAria": "Usar otro código de invitación",
   "registrationClosedTitle": "El registro está cerrado",
