@@ -30,8 +30,9 @@ function renderWithClient(ui: React.ReactElement) {
 }
 
 jest.mock("@/api/print");
+const mockPrint = jest.fn().mockResolvedValue(undefined);
 jest.mock("./printers/useIframePrint", () => ({
-  useIframePrint: () => ({ print: jest.fn().mockResolvedValue(undefined) }),
+  useIframePrint: () => ({ print: mockPrint }),
 }));
 // Print Bill is gated on owner or staff print:bill — default owner so print
 // flow tests reach the button.
@@ -644,6 +645,16 @@ it("enqueues a bill job for the station without printing a second local copy", a
   await waitFor(() =>
     expect(api.createBillPrintJob).toHaveBeenCalledWith(42, 99, "en"),
   );
+  expect(mockPrint).not.toHaveBeenCalled();
+
+  (api.createBillPrintJob as jest.Mock).mockResolvedValueOnce({
+    browser_html: "<p>no printer</p>",
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "buttons.printBill" })).toBeEnabled(),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "buttons.printBill" }));
+  await waitFor(() => expect(mockPrint).toHaveBeenCalledWith("<p>no printer</p>"));
 });
 
 // Print Bill is hidden for staff without print:bill.

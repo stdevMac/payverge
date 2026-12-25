@@ -37,7 +37,6 @@
     "addDishes": "Add dishes"
   },
   "print": {
-    "noPrinter": "No bill printer yet. Add one in Printers.",
     "failed": "Print failed: {message}",
     "queued": "Bill queued for the selected print station"
   },

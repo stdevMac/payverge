@@ -37,7 +37,6 @@
     "addDishes": "Agregar platos"
   },
   "print": {
-    "noPrinter": "Todavía no hay impresora de cuentas. Agrega una en Impresoras.",
     "failed": "Error al imprimir: {message}",
     "queued": "Cuenta enviada a la estación de impresión seleccionada"
   },

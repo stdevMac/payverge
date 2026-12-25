@@ -620,6 +620,35 @@ func (s *Service) renderHTML(ctx context.Context, p EnqueueParams, printer datab
 	}
 }
 
+// browserPaperWidthMM is the ticket width for a print without a printer.
+const browserPaperWidthMM = 80
+
+// PrintBill prints a bill because someone asked for it. A paid bill gives its
+// receipt when the caller may print receipts, as one more copy next to the
+// automatic one. With a bill printer the ticket is queued and the job returned.
+// Without one, the HTML is returned for the browser that asked to print, and
+// nothing is stored: a waiting job would come out of a printer added later.
+func (s *Service) PrintBill(ctx context.Context, p EnqueueParams, mayPrintReceipt bool) (*database.PrintJob, string, error) {
+	if mayPrintReceipt {
+		switch err := requirePaidReceiptBill(ctx, s.db, p.BusinessID, p.SourceID, false); {
+		case err == nil:
+			p.Kind, p.SourceType = database.PrintJobKindReceipt, "reprint"
+		case !errors.Is(err, ErrReceiptRequiresPaidBill):
+			return nil, "", err
+		}
+	}
+	_, err := s.router.routeForKind(p.BusinessID, p.LocationID, p.Kind)
+	if errors.Is(err, ErrNoPrinterForRole) {
+		p.Language = normalizeJobLanguage(p.Language)
+		html, err := s.renderHTML(ctx, p, database.Printer{PaperWidthMM: browserPaperWidthMM})
+		return nil, html, err
+	}
+	// Enqueue looks for the printer again and leaves other failures to the
+	// retry worker.
+	job, err := s.Enqueue(ctx, p)
+	return job, "", err
+}
+
 // normalizeJobLanguage collapses a requested job language onto the canonical
 // label-bundle tier ("en" / "es" / "es-AR"). Explicit fallback chain:
 // recognized Spanish family (es, es-AR in any tolerated spelling) → its

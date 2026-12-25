@@ -1,5 +1,24 @@
 > Short commit SHAs in this log refer to pre-release private history. They do not resolve in the public repository.
 
+# The Print button gives a receipt, with or without a printer (2026-12-25)
+
+The Print button of a bill first reads whether the bill is paid and which printer it has: two small
+reads by index on a click by staff, on top of the queue step. Without a bill printer the ticket is
+rendered for the browser and nothing is written. Automatic receipts and kitchen tickets are unchanged.
+
+macOS arm64 (Apple M3), in-memory SQLite, open bill, `-count=3 -benchtime=500x`.
+
+| `PrintBill` | ms/op | KB/op | allocs/op |
+|---|---:|---:|---:|
+| `enqueue` (the queue step alone, as before) | 0.24–0.25 | 150–181 | 1,725 |
+| `printer` | 0.27–0.30 | 199 | 1,961 |
+| `browser` | 0.17–0.18 | 100 | 1,504 |
+
+```bash
+cd backend
+go test ./internal/services/print -run '^$' -bench PrintBill -benchmem -count=3 -benchtime=500x
+```
+
 # Saved orders and alerts outlive a client that hangs up (2026-12-25)
 
 A guest checkout, an alert and a printed ticket now run on a context that the client cannot cancel,
