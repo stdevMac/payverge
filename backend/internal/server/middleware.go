@@ -104,6 +104,7 @@ func hydrateLiveStaffContext(c *gin.Context, claims map[string]interface{}) (*da
 	c.Set("staff_business_id", staff.BusinessID)
 	c.Set("staff_authz_version", int(liveVersion))
 	c.Set("token_type", "staff")
+	c.Set("staff_session_id", claimUint(claims, "session_id"))
 	// Stash the raw custom_permissions JSON (already loaded on this staff row) so
 	// RBAC permission resolution reuses it instead of issuing a second per-request
 	// staff SELECT (MW-01). Pure stash — parsing stays in rbac.go.

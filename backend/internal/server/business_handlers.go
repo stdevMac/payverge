@@ -1851,40 +1851,59 @@ func UpdateBill(c *gin.Context) {
 		database.NormalizeBillItemLineMoney(&req.Items[i])
 	}
 	actor := getBusinessActionActor(c)
-	limit := BillReductionLimitFor(c)
+	var dishes menuPrices
+	if c.GetString("token_type") == "staff" {
+		if dishes, err = loadMenuPrices(business.ID); err != nil {
+			RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not update bill")
+			return
+		}
+	}
 
 	// The totals come from the locked row: a payment, a loyalty redemption or a
 	// delivery fee that landed since the read above must not be overwritten.
-	updatedBill, items, err := database.ReplaceBillItemsWithHistoryFn(bill, func(tx *gorm.DB, locked *database.Bill, current []database.BillItem) ([]database.BillItem, []database.BillHistoryEvent, error) {
-		if locked.Status != database.BillStatusOpen {
-			return nil, nil, database.ErrBillNotPayable
-		}
-		if err := limit.CheckLinesReplaced(tx, locked, current, req.Items); err != nil {
-			return nil, nil, err
-		}
-		beforeSubtotal := locked.Subtotal
-		beforeTotal := locked.TotalAmount
-		if err := database.ApplyBillTotals(tx, locked, req.Items, business); err != nil {
-			return nil, nil, err
-		}
-		return req.Items, []database.BillHistoryEvent{
-			{
-				BillID:     locked.ID,
-				BusinessID: locked.BusinessID,
-				EventType:  database.BillHistoryEventBillUpdated,
-				Actor:      actor,
-				Details: map[string]interface{}{
-					"items_before": database.CountDishLines(current),
-					"items_after":  database.CountDishLines(req.Items),
-					// Money keys are dollars (same contract as CreateBill/CloseBill).
-					"subtotal_before": float64(beforeSubtotal) / 100.0,
-					"subtotal_after":  money.MajorFromCents(locked.Subtotal),
-					"total_before":    float64(beforeTotal) / 100.0,
-					"total_after":     money.MajorFromCents(locked.TotalAmount),
+	var updatedBill *database.Bill
+	var items []database.BillItem
+	answered, err := ReduceBill(c, BillReduction{
+		BusinessID: business.ID, TargetType: "bill_lines", TargetID: c.Param("bill_id"), Action: "void",
+	}, func(limit database.BillReductionLimit) (err error) {
+		updatedBill, items, err = database.ReplaceBillItemsWithHistoryFn(bill, func(tx *gorm.DB, locked *database.Bill, current []database.BillItem) ([]database.BillItem, []database.BillHistoryEvent, error) {
+			if locked.Status != database.BillStatusOpen {
+				return nil, nil, database.ErrBillNotPayable
+			}
+			if err := limit.CheckLinesReplaced(tx, locked, current, req.Items); err != nil {
+				return nil, nil, err
+			}
+			if limit != database.ReductionUnlimited && dishes.lowersAny(current, req.Items) {
+				return nil, nil, database.ErrReductionNeedsManager
+			}
+			beforeSubtotal := locked.Subtotal
+			beforeTotal := locked.TotalAmount
+			if err := database.ApplyBillTotals(tx, locked, req.Items, business); err != nil {
+				return nil, nil, err
+			}
+			return req.Items, []database.BillHistoryEvent{
+				{
+					BillID:     locked.ID,
+					BusinessID: locked.BusinessID,
+					EventType:  database.BillHistoryEventBillUpdated,
+					Actor:      actor,
+					Details: map[string]interface{}{
+						"items_before": database.CountDishLines(current),
+						"items_after":  database.CountDishLines(req.Items),
+						// Money keys are dollars (same contract as CreateBill/CloseBill).
+						"subtotal_before": float64(beforeSubtotal) / 100.0,
+						"subtotal_after":  money.MajorFromCents(locked.Subtotal),
+						"total_before":    float64(beforeTotal) / 100.0,
+						"total_after":     money.MajorFromCents(locked.TotalAmount),
+					},
 				},
-			},
-		}, nil
+			}, nil
+		})
+		return err
 	})
+	if answered {
+		return
+	}
 	if err != nil {
 		if errors.Is(err, database.ErrBillNotPayable) {
 			RespondWithError(c, http.StatusConflict, ErrCodeConflict, "Bill is no longer open; refresh to load the latest bill")
@@ -1995,44 +2014,65 @@ func AddBillItem(c *gin.Context) {
 		Options:    req.Options,
 	}
 	database.NormalizeBillItemLineMoney(&newItem)
-	if newItem.Subtotal < 0 && BillReductionLimitFor(c) != database.ReductionUnlimited {
-		RespondManagerRequired(c)
-		return
+	lowersBill := newItem.Subtotal < 0
+	if !lowersBill && c.GetString("token_type") == "staff" {
+		dishes, err := loadMenuPrices(business.ID)
+		if err != nil {
+			RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not add bill item")
+			return
+		}
+		lowersBill = dishes.lowers(newItem)
 	}
 	actor := getBusinessActionActor(c)
 
 	// Append under the row lock against the bill's current items so a
 	// concurrent add/approval is never dropped by our stale snapshot.
-	updatedBill, items, err := database.UpdateBillWithHistoryFn(bill.ID, func(tx *gorm.DB, locked *database.Bill, current []database.BillItem) ([]database.BillItem, []database.BillHistoryEvent, error) {
-		beforeSubtotal := locked.Subtotal
-		beforeTotal := locked.TotalAmount
-		next := append(current, newItem)
-		// Single-source tax/service/total (keeps loyalty discount net).
-		if err := database.ApplyBillTotals(tx, locked, next, business); err != nil {
-			return nil, nil, err
+	var updatedBill *database.Bill
+	answered, err := ReduceBill(c, BillReduction{
+		BusinessID: business.ID, TargetType: "bill_item", TargetID: newItem.ID, Action: "comp", Reason: newItem.Name,
+	}, func(limit database.BillReductionLimit) (err error) {
+		if lowersBill && limit != database.ReductionUnlimited {
+			return database.ErrReductionNeedsManager
 		}
-		return next, []database.BillHistoryEvent{
-			{
-				BillID:     locked.ID,
-				BusinessID: locked.BusinessID,
-				EventType:  database.BillHistoryEventItemAdded,
-				Actor:      actor,
-				BillItemID: newItem.ID,
-				ItemName:   newItem.Name,
-				Details: map[string]interface{}{
-					"quantity":   newItem.Quantity,
-					"unit_price": newItem.Price,
-					"subtotal":   newItem.Subtotal,
-					// Money keys are dollars (same contract as CreateBill/CloseBill).
-					"subtotal_before": float64(beforeSubtotal) / 100.0,
-					"subtotal_after":  money.MajorFromCents(locked.Subtotal),
-					"total_before":    float64(beforeTotal) / 100.0,
-					"total_after":     money.MajorFromCents(locked.TotalAmount),
+		updatedBill, items, err = database.UpdateBillWithHistoryFn(bill.ID, func(tx *gorm.DB, locked *database.Bill, current []database.BillItem) ([]database.BillItem, []database.BillHistoryEvent, error) {
+			beforeSubtotal := locked.Subtotal
+			beforeTotal := locked.TotalAmount
+			next := append(current, newItem)
+			// Single-source tax/service/total (keeps loyalty discount net).
+			if err := database.ApplyBillTotals(tx, locked, next, business); err != nil {
+				return nil, nil, err
+			}
+			return next, []database.BillHistoryEvent{
+				{
+					BillID:     locked.ID,
+					BusinessID: locked.BusinessID,
+					EventType:  database.BillHistoryEventItemAdded,
+					Actor:      actor,
+					BillItemID: newItem.ID,
+					ItemName:   newItem.Name,
+					Details: map[string]interface{}{
+						"quantity":   newItem.Quantity,
+						"unit_price": newItem.Price,
+						"subtotal":   newItem.Subtotal,
+						// Money keys are dollars (same contract as CreateBill/CloseBill).
+						"subtotal_before": float64(beforeSubtotal) / 100.0,
+						"subtotal_after":  money.MajorFromCents(locked.Subtotal),
+						"total_before":    float64(beforeTotal) / 100.0,
+						"total_after":     money.MajorFromCents(locked.TotalAmount),
+					},
 				},
-			},
-		}, nil
+			}, nil
+		})
+		return err
 	})
+	if answered {
+		return
+	}
 	if err != nil {
+		if errors.Is(err, database.ErrReductionNeedsManager) {
+			RespondWithError(c, http.StatusForbidden, ErrCodeManagerRequired, "Ask a manager to add this below the menu price")
+			return
+		}
 		if errors.Is(err, database.ErrBillNotPayable) {
 			RespondWithError(c, http.StatusConflict, ErrCodeConflict, "Bill is no longer open; refresh to load the latest bill")
 			return

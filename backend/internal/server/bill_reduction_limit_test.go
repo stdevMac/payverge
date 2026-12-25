@@ -38,10 +38,9 @@ func reductionStaff(t *testing.T, business *database.Business, role database.Sta
 	return staff
 }
 
-// reductionRouter serves the routes that can lower a bill, as this person.
-func reductionRouter(staff *database.Staff) *gin.Engine {
-	r := gin.New()
-	r.Use(func(c *gin.Context) {
+// asReductionStaff signs the request in as staff, or as the owner when nil.
+func asReductionStaff(staff *database.Staff) gin.HandlerFunc {
+	return func(c *gin.Context) {
 		if staff == nil {
 			c.Set("token_type", "web3")
 			c.Set("address", "0xReduction")
@@ -53,7 +52,13 @@ func reductionRouter(staff *database.Staff) *gin.Engine {
 		c.Set("staff_role", string(staff.Role))
 		c.Set("staff_business_id", staff.BusinessID)
 		c.Set("business_id", staff.BusinessID)
-	})
+	}
+}
+
+// reductionRouter serves the routes that can lower a bill, as this person.
+func reductionRouter(staff *database.Staff) *gin.Engine {
+	r := gin.New()
+	r.Use(asReductionStaff(staff))
 	r.PATCH("/bills/:bill_id/items/:item_id", RequireManagerPIN("bill_item", "void"), AdjustBillItem)
 	r.PUT("/bills/:bill_id", UpdateBill)
 	r.POST("/bills/:bill_id/items", AddBillItem)
@@ -78,6 +83,18 @@ func reductionBill(t *testing.T, business *database.Business, status database.Or
 	set(order, []database.OrderItem{{ID: reductionLine(bill), MenuItemName: "Soup", Quantity: 2, Price: 6, Subtotal: 12}})
 	set(bill, []database.BillItem{{ID: reductionLine(bill), Name: "Soup", Quantity: 2, Price: 6, Subtotal: 12, OrderID: &order.ID}})
 	return bill, order
+}
+
+func sendWithPin(t *testing.T, router *gin.Engine, method, path string, body any, pin string) *httptest.ResponseRecorder {
+	t.Helper()
+	raw, err := json.Marshal(body)
+	require.NoError(t, err)
+	req := httptest.NewRequest(method, path, strings.NewReader(string(raw)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(managerPinHeader, pin)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	return w
 }
 
 func requireAsksForAManager(t *testing.T, code int, body []byte) {
@@ -105,10 +122,10 @@ func TestOnlyManagersTakeADishOffAfterTheKitchenAcceptedIt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			business := newReductionVenue(t)
 			waiter := reductionStaff(t, business, database.StaffRoleServer)
-			send := func(staff *database.Staff, status database.OrderStatus) (int, []byte) {
+			send := func(staff *database.Staff, status database.OrderStatus, pin ...string) (int, []byte) {
 				bill, order := reductionBill(t, business, status)
 				method, path, body := request(bill, order)
-				w := performBusinessJSONRequest(t, reductionRouter(staff), method, path, body)
+				w := sendWithPin(t, reductionRouter(staff), method, path, body, strings.Join(pin, ""))
 				if w.Code == http.StatusForbidden {
 					var after database.Bill
 					require.NoError(t, database.GetDB().First(&after, bill.ID).Error)
@@ -122,13 +139,35 @@ func TestOnlyManagersTakeADishOffAfterTheKitchenAcceptedIt(t *testing.T) {
 			code, body = send(waiter, database.OrderStatusPending)
 			require.Equal(t, http.StatusOK, code, string(body))
 
+			code, body = send(nil, database.OrderStatusApproved) // the owner
+			require.Equal(t, http.StatusOK, code, string(body))
 			for _, allowed := range []*database.Staff{
-				nil, // the owner
 				reductionStaff(t, business, database.StaffRoleManager),
 				reductionStaff(t, business, database.StaffRoleServer, "bills:refund"),
 			} {
 				code, body = send(allowed, database.OrderStatusApproved)
+				require.Equal(t, http.StatusForbidden, code, string(body))
+				require.Contains(t, string(body), `"pin_not_set"`)
+				require.NoError(t, database.SetStaffPin(allowed.ID, "4821"))
+				code, body = send(allowed, database.OrderStatusApproved)
+				require.Equal(t, http.StatusForbidden, code, string(body))
+				require.Contains(t, string(body), `"pin_required"`)
+				code, body = send(allowed, database.OrderStatusApproved, "0000")
+				require.Equal(t, http.StatusForbidden, code, string(body))
+				require.Contains(t, string(body), `"pin_invalid"`)
+				code, body = send(allowed, database.OrderStatusApproved, "4821")
 				require.Equal(t, http.StatusOK, code, string(body))
+				var filed []database.CompVoidAudit
+				require.NoError(t, database.GetDB().Where("staff_id = ?", allowed.ID).Find(&filed).Error)
+				require.Len(t, filed, 1)
+				require.Equal(t, "void", filed[0].Action)
+				require.True(t, filed[0].PinPresent)
+				if !strings.HasPrefix(name, "void") && !strings.HasPrefix(name, "lower") {
+					require.Equal(t, business.ID, filed[0].BusinessID)
+					// What the kitchen has not accepted needs no PIN here.
+					code, body = send(allowed, database.OrderStatusPending)
+					require.Equal(t, http.StatusOK, code, string(body))
+				}
 			}
 		})
 	}

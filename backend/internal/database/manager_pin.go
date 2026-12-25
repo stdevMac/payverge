@@ -106,9 +106,8 @@ func VerifyStaffPin(staffID uint, pin string) error {
 }
 
 // StaffHasPin returns true when the staff row carries a non-empty bcrypt hash.
-// Used by the middleware to decide whether to require a PIN header or fall
-// through (a staff member who has never enrolled is allowed to act, but the
-// audit row will note pin_present=false).
+// The PIN check asks for the PIN when there is one, and refuses a person with
+// refund power who never set one.
 func StaffHasPin(staffID uint) (bool, error) {
 	var staff Staff
 	if err := GetDB().Select("id", "pin_hash").First(&staff, staffID).Error; err != nil {

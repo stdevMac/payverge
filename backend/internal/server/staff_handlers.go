@@ -1181,6 +1181,14 @@ func GetBusinessStaff(c *gin.Context) {
 		return
 	}
 
+	// Who will be stopped at the first void is for the people who can fix it.
+	if _, isStaff := c.Get("staff_role"); !isStaff ||
+		(rbacMiddleware != nil && rbacMiddleware.checkStaffPermissions(c, []string{string(PermStaffInvite)})) {
+		for i := range staff {
+			staff[i].PinMissing = pinMissing(&staff[i])
+		}
+	}
+
 	// Get pending invitations (only pending status)
 	allInvitations, err := db.StaffInvitationService.GetByBusinessID(business.ID)
 	if err != nil {
@@ -1361,6 +1369,7 @@ func GetStaffProfile(c *gin.Context) {
 			"is_active":     staff.IsActive,
 			"last_login_at": staff.LastLoginAt,
 			"has_pin":       strings.TrimSpace(staff.PinHash) != "",
+			"pin_missing":   pinMissing(staff),
 		},
 		"business": gin.H{
 			"id":          business.ID,
@@ -1371,10 +1380,13 @@ func GetStaffProfile(c *gin.Context) {
 }
 
 // SetStaffPinRequest is the body for POST /inside/staff/:staff_id/pin.
-// CurrentPIN is required when staff change a PIN they already have.
+// CurrentPIN is required when staff change a PIN they already have. Staff who
+// may refund or void need a proof for their own first PIN.
 type SetStaffPinRequest struct {
 	PIN        string `json:"pin" binding:"required"`
 	CurrentPIN string `json:"current_pin"`
+	// LoginCode is an emailed sign-in code; see confirmFirstPin.
+	LoginCode string `json:"login_code"`
 }
 
 // Codes returned when staff change their own PIN. They differ from the manager
@@ -1387,9 +1399,10 @@ const (
 // SetStaffPin sets or replaces the PIN a staff member uses at the clock-in kiosk
 // and for the manager step-up.
 //
-// Staff set their own first PIN freely and must confirm the current one to
-// change it: otherwise an unattended session could swap the PIN that guards
-// voids and refunds. Wrong guesses count toward the same lockout as the step-up.
+// Staff confirm their current PIN to change it, and staff whose PIN guards voids
+// and refunds prove who they are for the first one (confirmFirstPin): otherwise
+// an unattended session could choose that PIN. Everybody else sets a first PIN
+// freely. Wrong guesses count toward the same lockout as the step-up.
 // The owner, or a manager who may issue that person a sign-in link, can reset it
 // without knowing the old one, which also lifts any lockout. The response never
 // carries the PIN.
@@ -1434,7 +1447,11 @@ func SetStaffPin(c *gin.Context) {
 	case CheckBusinessOwnership(c, business):
 	case callerStaffID != nil && *callerStaffID == targetStaffID:
 		action = database.RBACActionPinSet
-		if !confirmCurrentPin(c, staff, strings.TrimSpace(req.CurrentPIN)) {
+		if strings.TrimSpace(staff.PinHash) == "" {
+			if !confirmFirstPin(c, staff, strings.TrimSpace(req.LoginCode)) {
+				return
+			}
+		} else if !confirmCurrentPin(c, staff, strings.TrimSpace(req.CurrentPIN)) {
 			return
 		}
 		// Confirming the PIN cleared this count. Clearing it again below would
@@ -1485,9 +1502,6 @@ func SetStaffPin(c *gin.Context) {
 // confirmCurrentPin reports whether staff changing their own PIN proved the one
 // they have. It writes the error response when they did not.
 func confirmCurrentPin(c *gin.Context, staff *database.Staff, current string) bool {
-	if strings.TrimSpace(staff.PinHash) == "" {
-		return true
-	}
 	if current == "" {
 		RespondWithError(c, http.StatusBadRequest, ErrCodeCurrentPinRequired, "Enter your current PIN to change it")
 		return false

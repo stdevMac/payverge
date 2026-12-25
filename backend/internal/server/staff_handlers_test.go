@@ -1493,7 +1493,7 @@ func TestSetStaffPinRoute_OperationalGateCanResolveBusinessFromStaffID(t *testin
 
 	business := createOwnedBusiness(t, "0xOwnerPinRoute", "PIN Route Biz")
 	staff := createStaffMember(t, business.ID, "pin-route@example.com", "PIN Route Staff")
-	token := generateStaffTokenWithSession(t, staff)
+	token := staffSessionToken(t, staff, "staff_code", 0)
 
 	router := gin.New()
 	router.Use(HybridAuthenticationMiddleware())

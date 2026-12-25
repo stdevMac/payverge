@@ -535,7 +535,16 @@ func (h *DeliveryHandler) UpdateDeliveryStatus(c *gin.Context) {
 
 	changedBy := deliveryActor(c)
 
-	if err := h.deliveryService.UpdateDeliveryStatusByBusiness(businessID, uint(deliveryID), req.Status, req.Location, changedBy, serverhelpers.BillReductionLimitFor(c)); err != nil {
+	reduction := serverhelpers.BillReduction{
+		BusinessID: businessID, TargetType: "delivery", TargetID: c.Param("delivery_id"), Action: "void", Reason: string(req.Status),
+	}
+	answered, err := serverhelpers.ReduceBill(c, reduction, func(limit database.BillReductionLimit) error {
+		return h.deliveryService.UpdateDeliveryStatusByBusiness(businessID, uint(deliveryID), req.Status, req.Location, changedBy, limit)
+	})
+	if answered {
+		return
+	}
+	if err != nil {
 		switch {
 		case errors.Is(err, database.ErrReductionNeedsManager):
 			serverhelpers.RespondManagerRequired(c)
@@ -647,7 +656,16 @@ func (h *DeliveryHandler) CancelDeliveryOrder(c *gin.Context) {
 		return
 	}
 
-	if err := h.deliveryService.CancelDeliveryOrderByBusiness(businessID, uint(deliveryID), req.Reason, deliveryActor(c), serverhelpers.BillReductionLimitFor(c)); err != nil {
+	reduction := serverhelpers.BillReduction{
+		BusinessID: businessID, TargetType: "delivery", TargetID: c.Param("delivery_id"), Action: "void", Reason: req.Reason,
+	}
+	answered, err := serverhelpers.ReduceBill(c, reduction, func(limit database.BillReductionLimit) error {
+		return h.deliveryService.CancelDeliveryOrderByBusiness(businessID, uint(deliveryID), req.Reason, deliveryActor(c), limit)
+	})
+	if answered {
+		return
+	}
+	if err != nil {
 		switch {
 		case errors.Is(err, database.ErrReductionNeedsManager):
 			serverhelpers.RespondManagerRequired(c)
