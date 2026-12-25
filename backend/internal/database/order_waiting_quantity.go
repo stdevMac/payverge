@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -11,45 +12,110 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/money"
 )
 
-// The kitchen ticket is printed from the order, not from the bill. While an
-// order waits for approval nothing has been sent yet, so a quantity changed on
-// the bill is changed on the order as well. Afterwards the order stays as the
-// kitchen got it.
+// The kitchen works from the order, not from the bill, so a quantity changed on
+// the bill has to reach the order as well. While the order waits for approval
+// nothing has been sent, and it simply takes the bill's quantities. Once the
+// kitchen has it, only a lower quantity counts: the units taken off are not
+// cooked, their stock goes back and the kitchen gets a change ticket. More of a
+// dish is a new order. Food that was served stays on its order.
 
-// updateWaitingOrderQuantityTx gives a waiting order the quantities its bill
-// lines have after staff edited one of them. Orders in any other state, and
-// lines without an order, are left alone.
+// orderQuantityChange says what a quantity edit on the bill did to the order.
+type orderQuantityChange struct {
+	changed bool
+	// waiting is true when the kitchen has not been sent the order yet.
+	waiting bool
+	// removed holds the lines of an order in the kitchen with the units taken
+	// off as their quantity.
+	removed []OrderItem
+}
+
+// updateOrderQuantityTx brings the order of a bill line in step with the bill
+// after staff edited the line's quantity. Lines without an order are left alone.
 //
 // The caller must hold the bill's row lock.
-func updateWaitingOrderQuantityTx(tx *gorm.DB, billID uint, lines []BillItem, edited BillItem) error {
-	if edited.OrderID == nil {
-		return nil
+func updateOrderQuantityTx(tx *gorm.DB, billID uint, lines []BillItem, before, edited BillItem, actor string) (orderQuantityChange, error) {
+	var none orderQuantityChange
+	// A discount row is money only; the kitchen never works on it.
+	if edited.OrderID == nil || edited.ItemType == billItemTypeDiscount {
+		return none, nil
 	}
 	var order Order
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&order, *edited.OrderID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil
+			return none, nil
 		}
-		return fmt.Errorf("failed to lock order for quantity change: %w", err)
+		return none, fmt.Errorf("failed to lock order for quantity change: %w", err)
 	}
-	if order.BillID != billID || order.Status != OrderStatusPending {
-		return nil
+	if order.BillID != billID {
+		return none, nil
 	}
 	items, err := parseOrderItemsSnapshot(order.Items)
 	if err != nil {
-		return err
+		return none, err
 	}
-	changed := takeBillQuantities(items, linesOfOrder(lines, order.ID))
-	if edited.ItemType == billItemTypeBundleItem {
-		if i := findOrderLineForBillItem(items, edited); i >= 0 && items[i].Quantity != edited.Quantity {
-			items[i].Quantity = edited.Quantity
-			changed = true
+	var change orderQuantityChange
+	switch order.Status {
+	case OrderStatusPending:
+		change.waiting = true
+		change.changed = takeBillQuantities(items, linesOfOrder(lines, order.ID))
+		if edited.ItemType == billItemTypeBundleItem {
+			if i := findOrderLineForBillItem(items, edited); i >= 0 && items[i].Quantity != edited.Quantity {
+				items[i].Quantity = edited.Quantity
+				change.changed = true
+			}
+		}
+	case OrderStatusApproved, OrderStatusInKitchen, OrderStatusOrderReady:
+		change.removed = lowerOrderQuantity(items, linesOfOrder(lines, order.ID), before, edited)
+		change.changed = len(change.removed) > 0
+	}
+	if !change.changed {
+		return none, nil
+	}
+	if err := saveOrderItemsTx(tx, &order, items); err != nil {
+		return none, err
+	}
+	for _, item := range change.removed {
+		if err := restoreOrderItemStockTx(tx, &order, item, actor); err != nil {
+			return none, err
 		}
 	}
-	if !changed {
+	return change, nil
+}
+
+// lowerOrderQuantity lowers the order line of a bill line that staff edited,
+// and with a bundle its dishes, to what the bill has now. It returns the lines
+// with the units taken off as their quantity, or nil when the order already has
+// no more than the bill.
+func lowerOrderQuantity(items []OrderItem, lines []BillItem, before, edited BillItem) []OrderItem {
+	i := findOrderLineForBillItem(items, before)
+	if i < 0 || edited.Quantity >= items[i].Quantity {
 		return nil
 	}
-	return saveOrderItemsTx(tx, &order, items)
+	was := slices.Clone(items)
+	items[i].Quantity = edited.Quantity
+	items[i].Subtotal = edited.Subtotal
+	if items[i].ItemType == billItemTypeBundle && items[i].BundleOccurrenceID != "" {
+		for j := range items {
+			if items[j].ItemType == billItemTypeBundleItem && items[j].BundleOccurrenceID == items[i].BundleOccurrenceID {
+				items[j].Quantity = scaleQuantity(items[j].Quantity, was[i].Quantity, edited.Quantity)
+			}
+		}
+	}
+	// Discounts follow the dish, so the order shows the money the bill has.
+	takeBillQuantities(items, slices.DeleteFunc(slices.Clone(lines), func(line BillItem) bool {
+		return line.ItemType != billItemTypeDiscount
+	}))
+
+	var removed []OrderItem
+	for j, item := range items {
+		if item.ItemType == billItemTypeDiscount || item.Quantity >= was[j].Quantity {
+			continue
+		}
+		item.Quantity = was[j].Quantity - item.Quantity
+		item.Subtotal = money.MajorFromCents(money.CentsFromMajor(was[j].Subtotal) - money.CentsFromMajor(item.Subtotal))
+		removed = append(removed, item)
+	}
+	return removed
 }
 
 func saveOrderItemsTx(tx *gorm.DB, order *Order, items []OrderItem) error {

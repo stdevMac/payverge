@@ -137,13 +137,64 @@ func TestOrderTicketChange_VoidLineOutsideAnyOrderDoesNotFire(t *testing.T) {
 	assert.Empty(t, *got)
 }
 
-func TestOrderTicketChange_QuantityEditDoesNotFire(t *testing.T) {
-	_, bill, _ := seedTicketChangeOrder(t, voidLineIDA)
-	got := captureTicketChanges(t)
-	quantity := 1
-	_, _, err := AdjustBillItem(bill.ID, voidLineIDA, "manager@example.com", &quantity, false, "")
-	require.NoError(t, err)
-	assert.Empty(t, *got)
+func TestOrderTicketChange_LowerQuantityCarriesTheUnitsTakenOff(t *testing.T) {
+	for _, status := range []OrderStatus{OrderStatusApproved, OrderStatusInKitchen, OrderStatusOrderReady} {
+		t.Run(string(status), func(t *testing.T) {
+			business, bill, order := seedTicketChangeOrder(t, voidLineIDA, voidLineIDB)
+			require.NoError(t, db.Model(order).Update("status", status).Error)
+			got := captureTicketChanges(t)
+			quantity := 1
+			_, _, err := AdjustBillItem(bill.ID, voidLineIDA, "manager@example.com", &quantity, false, "")
+			require.NoError(t, err)
+
+			event := onlyBillEvent(t, bill.ID, BillHistoryEventItemQtyUpdated)
+			assert.Equal(t, []OrderTicketChange{{
+				BusinessID: business.ID, OrderID: order.ID, BillEventID: event.ID, Actor: "manager@example.com",
+			}}, *got)
+			assert.Equal(t, float64(order.ID), event.Details["order_id"])
+			raw, err := json.Marshal(event.Details["order_items"])
+			require.NoError(t, err)
+			var lines []OrderItem
+			require.NoError(t, json.Unmarshal(raw, &lines))
+			require.Len(t, lines, 1)
+			assert.Equal(t, voidLineIDA, lines[0].ID)
+			assert.Equal(t, 1, lines[0].Quantity)
+			assert.Equal(t, 10.0, lines[0].Subtotal)
+			assert.Equal(t, "well done", lines[0].SpecialRequests)
+
+			// The same quantity again changes nothing.
+			_, _, err = AdjustBillItem(bill.ID, voidLineIDA, "manager@example.com", &quantity, false, "")
+			require.NoError(t, err)
+			assert.Len(t, *got, 1)
+		})
+	}
+}
+
+func TestOrderTicketChange_QuantityEditStaysSilent(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status   OrderStatus
+		quantity int
+	}{
+		"nothing sent yet": {OrderStatusPending, 1},
+		"served":           {OrderStatusOrderDelivered, 1},
+		"more of a dish":   {OrderStatusApproved, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, bill, order := seedTicketChangeOrder(t, voidLineIDA)
+			require.NoError(t, db.Model(order).Update("status", tc.status).Error)
+			got := captureTicketChanges(t)
+			_, _, change, err := AdjustBillItemWithOrderChange(bill.ID, voidLineIDA, "manager@example.com", &tc.quantity, false, "")
+			require.NoError(t, err)
+			assert.Empty(t, *got)
+			if tc.status == OrderStatusPending {
+				require.NotNil(t, change, "the order list still has to hear of it")
+				assert.True(t, change.OrderWaiting)
+				assert.Equal(t, order.ID, change.OrderID)
+				return
+			}
+			assert.Nil(t, change)
+		})
+	}
 }
 
 func TestOrderTicketChange_RollbackDoesNotFire(t *testing.T) {

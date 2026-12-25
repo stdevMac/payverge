@@ -290,3 +290,21 @@ func TestOrderChangeTicket_CancelAfterAnExpiredBrowserLeasePrintsAVoid(t *testin
 	require.Len(t, jobs, 1)
 	require.Equal(t, database.PrintJobKindVoid, jobs[0].Kind)
 }
+
+func TestOrderChangeTicket_LowerQuantityQueuesOneModify(t *testing.T) {
+	db, business := setupOrderChangeTicketDB(t)
+	addTicketPrinter(t, db, business.ID, "kitchen")
+	bill, order := seedApprovedOrder(t, db, business, "1", true)
+	syncBillSnapshot(t, db, bill.ID)
+
+	quantity := 1
+	_, _, err := database.AdjustBillItem(bill.ID, changeTicketLineA, "staff@example.com", &quantity, false, "")
+	require.NoError(t, err)
+	jobs := changeTicketJobs(t, db, order.ID)
+	require.Len(t, jobs, 1)
+	require.Equal(t, database.PrintJobKindModify, jobs[0].Kind)
+	require.NotNil(t, jobs[0].PayloadHTML)
+	// One of the two is off, one is left.
+	require.Equal(t, 2, strings.Count(*jobs[0].PayloadHTML, "1x Milanesa"))
+	require.Contains(t, *jobs[0].PayloadHTML, "1x Ensalada")
+}

@@ -45,7 +45,7 @@ func savedOrderItems(t *testing.T, orderID uint) map[string]OrderItem {
 	return byName
 }
 
-func TestQuantityChangeReachesOnlyWaitingOrders(t *testing.T) {
+func TestQuantityChangeReachesTheOrderUntilItIsServed(t *testing.T) {
 	bill, order := waitingGuestOrder(t)
 	setQuantity := func(quantity int) {
 		_, _, err := AdjustBillItem(bill.ID, voidLineIDA, "staff", &quantity, false, "")
@@ -59,8 +59,16 @@ func TestQuantityChangeReachesOnlyWaitingOrders(t *testing.T) {
 	assert.Equal(t, 1, items["Dish B"].Quantity)
 
 	require.NoError(t, UpdateOrderStatus(order.ID, OrderStatusApproved, "staff", ""))
+	setQuantity(4)
+	items = savedOrderItems(t, order.ID)
+	assert.Equal(t, 4, items["Dish A"].Quantity, "the kitchen has to cook less")
+	assert.Equal(t, 40.0, items["Dish A"].Subtotal)
+	setQuantity(6)
+	assert.Equal(t, 4, savedOrderItems(t, order.ID)["Dish A"].Quantity, "more of a dish is a new order")
+
+	require.NoError(t, db.Model(&Order{}).Where("id = ?", order.ID).Update("status", OrderStatusOrderDelivered).Error)
 	setQuantity(1)
-	assert.Equal(t, 5, savedOrderItems(t, order.ID)["Dish A"].Quantity, "the kitchen already has the ticket")
+	assert.Equal(t, 4, savedOrderItems(t, order.ID)["Dish A"].Quantity, "served food stays on its order")
 	var saved Bill
 	require.NoError(t, db.First(&saved, bill.ID).Error)
 	assert.Equal(t, int64(2000), saved.TotalAmount)

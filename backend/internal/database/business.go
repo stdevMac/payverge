@@ -2959,15 +2959,20 @@ func detachVoidedOrderLineTx(tx *gorm.DB, bill *Bill, targetItem BillItem, actor
 	// Approval consumed stock for the ordered quantity, which a later edit of
 	// the bill line does not change, so restore from the order lines.
 	for _, item := range removed {
-		menuItemID := strings.TrimSpace(item.MenuItemID)
-		if menuItemID == "" {
-			menuItemID = item.MenuItemName
-		}
-		if err := RestoreOrderLineInventoryTx(tx, &order, menuItemID, item.Quantity, actor); err != nil {
+		if err := restoreOrderItemStockTx(tx, &order, item, actor); err != nil {
 			return nil, false, err
 		}
 	}
 	return removed, cancelled, nil
+}
+
+// restoreOrderItemStockTx puts back the stock of units taken off an order.
+func restoreOrderItemStockTx(tx *gorm.DB, order *Order, item OrderItem, actor string) error {
+	menuItemID := strings.TrimSpace(item.MenuItemID)
+	if menuItemID == "" {
+		menuItemID = item.MenuItemName
+	}
+	return RestoreOrderLineInventoryTx(tx, order, menuItemID, item.Quantity, actor)
 }
 
 // findOrderLineForBillItem returns the index of the order line a bill line was
@@ -3042,8 +3047,8 @@ func AdjustBillItem(
 	return bill, items, err
 }
 
-// AdjustBillItemWithOrderChange is AdjustBillItem that also returns what a void
-// did to the line's kitchen order, or nil when no order changed.
+// AdjustBillItemWithOrderChange is AdjustBillItem that also returns what the
+// edit did to the line's kitchen order, or nil when no order changed.
 func AdjustBillItemWithOrderChange(
 	billID uint,
 	itemID string,
@@ -3055,7 +3060,7 @@ func AdjustBillItemWithOrderChange(
 ) (*Bill, []BillItem, *OrderTicketChange, error) {
 	var updatedBill *Bill
 	var updatedItems []BillItem
-	// Set when a void took a line off a kitchen ticket.
+	// Set when the edit changed a kitchen order.
 	var ticketChange *OrderTicketChange
 
 	err := db.Transaction(func(tx *gorm.DB) error {
@@ -3230,7 +3235,8 @@ func AdjustBillItemWithOrderChange(
 			if err := ApplyBillTotals(tx, &bill, items, &business); err != nil {
 				return err
 			}
-			if err := updateWaitingOrderQuantityTx(tx, bill.ID, items, editedItem); err != nil {
+			orderChange, err := updateOrderQuantityTx(tx, bill.ID, items, targetItem, editedItem, actor)
+			if err != nil {
 				return err
 			}
 
@@ -3252,6 +3258,19 @@ func AdjustBillItemWithOrderChange(
 					"total_before":         beforeTotal,
 					"total_after":          bill.TotalAmount,
 				},
+			}
+			if orderChange.changed {
+				ticketChange = &OrderTicketChange{
+					BusinessID:   bill.BusinessID,
+					OrderID:      *editedItem.OrderID,
+					OrderWaiting: orderChange.waiting,
+					Actor:        actor,
+				}
+			}
+			if len(orderChange.removed) > 0 {
+				// For the kitchen's change ticket, as with a void.
+				historyEvent.Details["order_id"] = *editedItem.OrderID
+				historyEvent.Details["order_items"] = orderChange.removed
 			}
 		}
 
@@ -3283,7 +3302,7 @@ func AdjustBillItemWithOrderChange(
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if ticketChange != nil {
+	if ticketChange != nil && !ticketChange.OrderWaiting {
 		notifyOrderTicketChanged(*ticketChange)
 	}
 
