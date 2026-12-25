@@ -497,6 +497,13 @@ func (s *Service) GetSettings(ctx context.Context, businessID uint) (*database.B
 				Priority:  database.OperationalAlertPriorityUrgent,
 			}
 		}
+		// Rows created before order_ready_to_serve existed.
+		if settings.EventSettings.OrderReadyToServe.Priority == "" {
+			settings.EventSettings.OrderReadyToServe = database.AlertTypeSetting{
+				Enabled:  true,
+				Priority: database.OperationalAlertPriorityHigh,
+			}
+		}
 		if settings.RepeatIntervalSeconds < database.MinBusinessAlertRepeatIntervalSeconds {
 			settings.RepeatIntervalSeconds = database.MinBusinessAlertRepeatIntervalSeconds
 		}

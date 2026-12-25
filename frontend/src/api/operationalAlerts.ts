@@ -18,13 +18,16 @@ export type OperationalAlertType =
   | "fiscal_issue_failed"
   | "payment_reorg_suspected";
 
-export type OperationalAlertPreferenceType = Exclude<
-  OperationalAlertType,
-  | "report_delivery_failed"
-  | "print_queue_stale"
-  | "fiscal_issue_failed"
-  | "payment_reorg_suspected"
->;
+export type OperationalAlertPreferenceType =
+  | Exclude<
+      OperationalAlertType,
+      | "report_delivery_failed"
+      | "print_queue_stale"
+      | "fiscal_issue_failed"
+      | "payment_reorg_suspected"
+    >
+  // No alert of its own: the notice to whoever took an order that is ready.
+  | "order_ready_to_serve";
 
 export type OperationalAlertResourceType =
   | "order"
@@ -69,6 +72,8 @@ export interface OperationalAlert {
   metadata?: Record<string, unknown> | null;
   created_at: string;
   updated_at: string;
+  /** What the table still owes. Only on a call for the bill, in the list. */
+  amount_due?: number | null;
 }
 
 export type OperationalAlertEventType =

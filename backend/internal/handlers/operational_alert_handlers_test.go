@@ -16,6 +16,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/server"
 	alerts "github.com/stdevmac/payverge/backend/internal/services/operational_alerts"
 )
 
@@ -399,4 +400,107 @@ func TestResolveAlertIdempotentAndClaimResolvedConflicts(t *testing.T) {
 	c.Set("staff_business_id", business.ID)
 	h.Claim(c)
 	require.Equal(t, http.StatusConflict, w.Code)
+}
+
+// A call for the bill carries what the table owes now, for those who may open
+// the bill. It is read with the list, so a coffee ordered later is in it.
+func TestListAlertsTellsWhatATableOwes(t *testing.T) {
+	db, business, staff, h := setupAlertHandlerTest(t)
+	require.NoError(t, db.AutoMigrate(&database.Bill{}, &database.StaffPermissionDeny{}))
+	database.SetTestDB(db)
+	server.InitializeRBAC(database.GetDBWrapper())
+	svc := alerts.NewService(db)
+	for table, reason := range map[uint]string{1: "check", 2: "water", 3: "check"} {
+		require.NoError(t, svc.CreateServiceCallAlert(t.Context(), business.ID, table, "T", reason))
+	}
+	newBill := func(businessID, table uint, status database.BillStatus, total, paid int64) *database.Bill {
+		bill := &database.Bill{BusinessID: businessID, TableID: table, BillNumber: fmt.Sprintf("B%d-%d-%s", businessID, table, status),
+			Status: status, TotalAmount: total, PaidAmount: paid, SettlementAddr: "a", TippingAddr: "b"}
+		require.NoError(t, db.Create(bill).Error)
+		return bill
+	}
+	bill := newBill(business.ID, 1, database.BillStatusPartial, 5000, 750)
+	newBill(business.ID, 1, database.BillStatusPaid, 9900, 9900)
+	newBill(business.ID, 2, database.BillStatusOpen, 1000, 0)
+	newBill(business.ID+1, 3, database.BillStatusOpen, 7700, 0)
+
+	amounts := func(role database.StaffRole) map[int64]float64 {
+		r := gin.New()
+		r.GET("/businesses/:id/alerts", func(c *gin.Context) {
+			c.Set("token_type", "staff")
+			c.Set("staff_id", staff.ID)
+			c.Set("staff_role", string(role))
+			c.Set("staff_business_id", business.ID)
+			h.List(c)
+		})
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/businesses/"+stringFromUint(business.ID)+"/alerts", nil))
+		require.Equal(t, http.StatusOK, w.Code)
+		var body struct {
+			Alerts []struct {
+				ResourceID int64    `json:"resource_id"`
+				AmountDue  *float64 `json:"amount_due"`
+			} `json:"alerts"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+		require.Len(t, body.Alerts, 3)
+		out := map[int64]float64{}
+		for _, alert := range body.Alerts {
+			if alert.AmountDue != nil {
+				out[alert.ResourceID] = *alert.AmountDue
+			}
+		}
+		return out
+	}
+
+	require.Equal(t, map[int64]float64{1: 42.5}, amounts(database.StaffRoleServer), "not for water, not from another venue")
+	require.NoError(t, db.Model(bill).Update("total_amount", 5300).Error)
+	require.Equal(t, map[int64]float64{1: 45.5}, amounts(database.StaffRoleServer))
+	later := time.Now().Add(10 * time.Minute)
+	require.NoError(t, db.Model(bill).UpdateColumn("created_at", later).Error)
+	require.Empty(t, amounts(database.StaffRoleServer), "a call left by the guests before is not about the new bill")
+	require.NoError(t, db.Model(&database.OperationalAlert{}).Where("resource_id = 1").
+		Updates(map[string]any{"status": database.OperationalAlertStatusClaimed, "last_event_at": later.Add(time.Minute)}).Error)
+	require.Empty(t, amounts(database.StaffRoleServer), "not even once staff took that old call")
+	require.NoError(t, db.Model(bill).UpdateColumn("created_at", time.Now().Add(-time.Hour)).Error)
+	require.Empty(t, amounts("no_such_role"), "alerts reach more people than bills do")
+	require.NoError(t, db.Create(&database.StaffPermissionDeny{StaffID: staff.ID, Permission: string(server.PermBillsRead)}).Error)
+	require.Empty(t, amounts(database.StaffRoleServer), "bills taken away from one person")
+	var stored database.OperationalAlert
+	require.NoError(t, db.Where("resource_id = 1").First(&stored).Error)
+	require.NotContains(t, string(stored.Metadata), "amount")
+}
+
+func BenchmarkListAlertsWithBillCallsSQLite(b *testing.B) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(b, err)
+	require.NoError(b, db.AutoMigrate(&database.OperationalAlert{}, &database.Bill{}))
+	for i := 1; i <= 40; i++ {
+		reason := `{"reason":"water"}`
+		if i%4 == 0 {
+			reason = `{"reason":"check"}`
+		}
+		require.NoError(b, db.Create(&database.OperationalAlert{BusinessID: 1, AlertType: database.OperationalAlertTypeServiceCall,
+			ResourceType: database.OperationalAlertResourceTypeTable, ResourceID: int64(i), Status: database.OperationalAlertStatusOpen,
+			LastEventAt: time.Now().Add(time.Hour), Metadata: database.JSONRawMessage(reason)}).Error)
+		require.NoError(b, db.Create(&database.Bill{BusinessID: 1, TableID: uint(i), BillNumber: strconv.Itoa(i), PublicToken: strconv.Itoa(i),
+			Status: database.BillStatusOpen, TotalAmount: 1000, SettlementAddr: "a", TippingAddr: "b"}).Error)
+	}
+	svc := alerts.NewService(db)
+	for _, withAmounts := range []bool{false, true} {
+		b.Run(fmt.Sprintf("amounts=%t", withAmounts), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				items, err := svc.ListActiveAlerts(b.Context(), 1, nil, nil)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if withAmounts {
+					if err := svc.AttachAmountsDue(b.Context(), 1, items); err != nil {
+						b.Fatal(err)
+					}
+				}
+			}
+		})
+	}
 }

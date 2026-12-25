@@ -257,9 +257,9 @@ func TestLoadModelConfig_ProductionAlignedDefaults(t *testing.T) {
 	t.Setenv("OPENROUTER_MODEL_IMAGE", "")
 	t.Setenv("OPENROUTER_MODEL_GUARDRAIL", "")
 	cfg := LoadModelConfig()
-	require.Equal(t, "google/gemini-2.5-flash", cfg.Chat)
-	require.Equal(t, "google/gemini-2.5-flash", cfg.Menu)
-	require.Equal(t, "google/gemini-2.5-flash", cfg.Director)
+	require.Equal(t, "google/gemini-3.5-flash-lite", cfg.Chat)
+	require.Equal(t, "google/gemini-3.5-flash-lite", cfg.Menu)
+	require.Equal(t, "google/gemini-3.5-flash-lite", cfg.Director)
 	require.Equal(t, "google/gemini-2.5-flash-image", cfg.Image)
-	require.Equal(t, "google/gemini-2.5-flash-lite", cfg.Guardrail)
+	require.Equal(t, "google/gemini-3.1-flash-lite", cfg.Guardrail)
 }

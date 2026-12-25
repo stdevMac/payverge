@@ -9,36 +9,31 @@ import {
   getServiceCallStatus,
   type ServiceCallSnapshot,
 } from "@/api/bills";
-import { requestAlternativePayment } from "@/api/alternativePayments";
 import { useGuestTranslation } from "@/i18n/GuestTranslationProvider";
 import { usePolling } from "@/hooks/usePolling";
 import { readAskedForBill, storeAskedForBill } from "@/lib/guestLastBill";
-import { PaymentMethod, asMoneyString } from "@/types/alternativePayments";
-import { getApiErrorCode } from "@/utils/apiError";
 import { formatBusinessTime } from "@/utils/businessTime";
 
 const isLive = (status: ServiceCallSnapshot["status"]) =>
   status === "open" || status === "acknowledged";
 
 /**
- * "Ask for the bill": one button that calls the staff to the table. Where only
- * they can take the money, it also sends them the amount. Afterwards it says
- * when they were told, on this phone also after a reload.
+ * "Ask for the bill": one button that calls the staff to the table. It never
+ * reserves the balance, so the table can still order, split or pay. The staff
+ * see the open amount with the call. Afterwards it says when they were told, on
+ * this phone also after a reload.
  */
 export default function AskForBill({
   tableCode,
   billToken,
-  amount,
-  counterReady,
+  billOpenedAt,
   primary,
   timezone,
 }: {
   tableCode: string;
   billToken: string;
-  /** What is left to pay, in the venue's currency. */
-  amount: number;
-  /** The venue can settle a payment taken by the staff. */
-  counterReady: boolean;
+  /** A call from before this bill was made by the guests who sat here earlier. */
+  billOpenedAt?: string;
   /** Nothing can be paid from the phone, so this is the main action. */
   primary: boolean;
   timezone?: string | null;
@@ -53,7 +48,15 @@ export default function AskForBill({
   const refresh = useCallback(async () => {
     const snapshot = await getServiceCallStatus(tableCode);
     if (sendingRef.current) return;
-    if (snapshot.reason === "check" && isLive(snapshot.status)) {
+    // A minute of slack, as on the server.
+    const isEarlierGuests =
+      Boolean(snapshot.askedAt && billOpenedAt) &&
+      Date.parse(snapshot.askedAt!) + 60_000 < Date.parse(billOpenedAt!);
+    if (
+      snapshot.reason === "check" &&
+      isLive(snapshot.status) &&
+      !isEarlierGuests
+    ) {
       setStatus(snapshot.status);
       if (snapshot.askedAt) setAskedAt(snapshot.askedAt);
       return;
@@ -61,7 +64,7 @@ export default function AskForBill({
     // The staff closed the call, or see a later one instead: a table has one
     // open call, and asking for water replaces the bill. Offer to ask again.
     setStatus("none");
-  }, [tableCode]);
+  }, [tableCode, billOpenedAt]);
 
   useEffect(() => {
     setAskedAt(readAskedForBill(billToken));
@@ -80,36 +83,17 @@ export default function AskForBill({
     if (sendingRef.current) return;
     sendingRef.current = true;
     setSending(true);
-    // Either way of telling the staff is enough. They are only not told when
-    // both fail. A payment request reserves the whole balance for some minutes,
-    // which would refuse a card payment or a split the table chooses next, so
-    // it is not sent while the bill can be paid from the phone.
-    const [call, payment] = await Promise.allSettled([
-      createServiceCall(tableCode, "check"),
-      primary && counterReady && amount > 0
-        ? requestAlternativePayment(
-            billToken,
-            asMoneyString(amount),
-            PaymentMethod.CASH,
-            t("bill.cashierGuestLabel"),
-          )
-        : Promise.reject(new Error("no counter")),
-    ]);
-    const paymentTold =
-      (payment.status === "fulfilled" && payment.value.success) ||
-      (payment.status === "rejected" &&
-        getApiErrorCode(payment.reason) === "payment_request_pending");
-    if (call.status === "fulfilled" || paymentTold) {
+    try {
+      const next = await createServiceCall(tableCode, "check");
       const now = new Date().toISOString();
       storeAskedForBill(billToken, now);
       setAskedAt(now);
-      setStatus(call.status === "fulfilled" ? call.value : "none");
+      setStatus(next);
       // The button goes away: keep the keyboard on its answer.
       answerRef.current?.focus();
-    } else {
+    } catch (error) {
       const coolingDown =
-        call.reason instanceof Error &&
-        call.reason.name === "ServiceCallCooldownError";
+        error instanceof Error && error.name === "ServiceCallCooldownError";
       toast.error(
         t(coolingDown ? "serviceCall.cooldown" : "serviceCall.error"),
       );

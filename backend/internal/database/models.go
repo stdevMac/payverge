@@ -1741,18 +1741,23 @@ func (RBACAuditLog) TableName() string {
 	return "rbac_audit_logs"
 }
 
+// AuditRefusedSuffix marks the action of a CompVoidAudit row that did not
+// happen. With it an action must still fit the 16 characters of the column.
+const AuditRefusedSuffix = "_refused"
+
 // CompVoidAudit captures every comp / void / refund attempt for tamper-evident
 // review (IMP-14). Rows are append-only; we write one regardless of whether
 // the approving staff had a PIN configured at the time (PinPresent records
 // that fact so auditors can distinguish unenrolled approvers from verified
-// PIN-protected ones).
+// PIN-protected ones). An action that was refused keeps its row, with
+// AuditRefusedSuffix on the action.
 type CompVoidAudit struct {
 	ID          uint      `gorm:"primaryKey" json:"id"`
 	BusinessID  uint      `gorm:"index;not null" json:"business_id"`
 	StaffID     *uint     `gorm:"index" json:"staff_id,omitempty"`
 	TargetType  string    `gorm:"size:32;not null" json:"target_type"` // e.g. "bill_item", "bill", "payment"
 	TargetID    string    `gorm:"size:64;not null" json:"target_id"`
-	Action      string    `gorm:"size:16;not null" json:"action"` // "comp" | "void" | "refund"
+	Action      string    `gorm:"size:16;not null" json:"action"` // "comp" | "void" | "refund" | "void_refused"
 	Reason      string    `json:"reason,omitempty"`
 	AmountCents *int64    `gorm:"column:amount_cents" json:"amount_cents,omitempty"`
 	PinPresent  bool      `gorm:"default:false" json:"pin_present"`

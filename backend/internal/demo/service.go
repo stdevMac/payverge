@@ -432,42 +432,52 @@ func (s *Service) cleanupSimulatedDeliveryTasks(ctx context.Context) (int64, err
 	return res.RowsAffected, res.Error
 }
 
+// ResetForAdmin removes the admin's demo restaurants and seeds them again.
 func (s *Service) ResetForAdmin(ctx context.Context, adminUserID uint) (*database.DemoInstance, error) {
 	if err := s.assertAdmin(ctx, adminUserID); err != nil {
 		return nil, err
 	}
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var instance database.DemoInstance
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("admin_user_id = ?", adminUserID).First(&instance).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		run := s.newRun(&instance, database.DemoRunTypeReset, nil, nil)
-		if err := tx.Create(run).Error; err != nil {
-			return err
-		}
-		instance.Status = database.DemoInstanceStatusResetting
-		if err := tx.Omit(clause.Associations).Save(&instance).Error; err != nil {
+	if err := s.RemoveForAdmin(ctx, adminUserID); err != nil {
+		return nil, err
+	}
+	return s.EnsureForAdmin(ctx, adminUserID)
+}
+
+// RemoveForAdmin deletes the demo restaurants the seeder made for this account
+// and its demo bookkeeping, in one transaction. The restaurants are found by
+// is_demo and demo_owner_user_id, so every other restaurant of the same account
+// is left alone, and it also works when a seed never finished (no usable
+// instance row), when there is nothing left, and when the account is no longer
+// an admin.
+func (s *Service) RemoveForAdmin(ctx context.Context, adminUserID uint) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Wait for a seed or an hourly append that holds the instance row.
+		var instances []database.DemoInstance
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("admin_user_id = ?", adminUserID).Find(&instances).Error; err != nil {
 			return err
 		}
 		if err := s.deleteOwnedDemoData(ctx, tx, adminUserID); err != nil {
-			return s.failRun(tx, &instance, run, err)
+			return err
 		}
 		if err := tx.Where("admin_user_id = ?", adminUserID).Delete(&database.DemoRun{}).Error; err != nil {
 			return err
 		}
-		if err := tx.Delete(&instance).Error; err != nil {
-			return err
-		}
-		return nil
+		return tx.Where("admin_user_id = ?", adminUserID).Delete(&database.DemoInstance{}).Error
 	})
-	if err != nil {
-		return nil, err
+}
+
+// OwnedBusinesses lists the restaurants RemoveForAdmin would delete, for one
+// account or, with 0, for every account.
+func (s *Service) OwnedBusinesses(ctx context.Context, adminUserID uint) ([]database.Business, error) {
+	q := s.db.WithContext(ctx).Select("id", "name", "custom_url", "demo_owner_user_id").
+		Where("is_demo = ? AND demo_owner_user_id IS NOT NULL", true)
+	if adminUserID != 0 {
+		q = q.Where("demo_owner_user_id = ?", adminUserID)
 	}
-	return s.EnsureForAdmin(ctx, adminUserID)
+	var rows []database.Business
+	err := q.Order("id ASC").Find(&rows).Error
+	return rows, err
 }
 
 func (s *Service) VerifyForAdmin(ctx context.Context, adminUserID uint) (VerificationResult, error) {

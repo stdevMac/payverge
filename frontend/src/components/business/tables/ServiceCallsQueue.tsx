@@ -11,6 +11,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Bell, Hand } from "lucide-react";
+import { formatCurrency } from "@/api/currency";
 import type { OperationalAlert } from "@/api/operationalAlerts";
 import { getBusinessStaff, type StaffMember } from "@/api/staff";
 import {
@@ -24,6 +25,7 @@ import {
 } from "../operational-alerts/operationalAlertCopy";
 import { useOptionalOperationalAlerts } from "../operational-alerts/useOperationalAlerts";
 import { isStaleServiceCall } from "../operational-alerts/serviceCallTtl";
+import { intlLocaleFor } from "@/utils/intlLocale";
 import { humanizeDurationMinutes } from "@/utils/humanizeDuration";
 
 /**
@@ -56,8 +58,10 @@ export function serviceCallAgeTone(iso: string, nowMs = Date.now()): string {
 
 export default function ServiceCallsQueue({
   businessId,
+  currency = "USD",
 }: {
   businessId: number;
+  currency?: string;
 }) {
   const alertsCtx = useOptionalOperationalAlerts();
   const { locale } = useSimpleLocale();
@@ -151,6 +155,15 @@ export default function ServiceCallsQueue({
               : null;
           const reason =
             reasonRaw && serviceCallReasonLabel(reasonRaw, reasonLocale);
+          const amountDue =
+            reasonRaw === "check" && (alert.amount_due ?? 0) > 0
+              ? formatCurrency(
+                  alert.amount_due ?? 0,
+                  currency,
+                  undefined,
+                  intlLocaleFor(locale),
+                )
+              : null;
           const actionLabel =
             alert.status === "open"
               ? t("serviceCalls.acknowledge")
@@ -183,6 +196,14 @@ export default function ServiceCallsQueue({
                     </span>
                   ) : null}
                 </p>
+                {amountDue ? (
+                  <p
+                    className="text-sm font-semibold tabular-nums text-ink-900"
+                    data-testid={`service-call-amount-${alert.id}`}
+                  >
+                    {t("serviceCalls.toPay", { amount: amountDue })}
+                  </p>
+                ) : null}
                 <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-ink-600">
                   <span
                     className={`rounded-full px-2 py-0.5 font-medium ${

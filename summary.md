@@ -1,5 +1,25 @@
 > Short commit SHAs in this log refer to pre-release private history. They do not resolve in the public repository.
 
+# Staff see what a table owes, and hear that food is ready (2026-12-24)
+
+- The alert list adds the open amount to live "check, please" calls: one read of `bills` for the
+  whole list, none without such a call or without the right to read bills.
+- Marking an order ready stores a notice for the person who took it, else for the servers. It runs
+  once per ready order, after the status is saved.
+
+macOS arm64 (Apple M3), in-memory SQLite, `-count=3`, on a busy shared machine.
+
+| Benchmark | µs/op | KB/op | allocs/op |
+|---|---:|---:|---:|
+| `ListAlertsWithBillCallsSQLite/amounts=false` (before) | 738–830 | 209 | 1,724 |
+| `ListAlertsWithBillCallsSQLite/amounts=true` (after) | 815–954 | 231 | 2,091 |
+| `ReadyFoodNoticeSQLite`, two servers (before: not called) | 339–456 | 205–210 | 1,225 |
+
+```bash
+cd backend
+go test ./internal/handlers -run '^$' -bench 'ListAlertsWithBillCalls|ReadyFoodNotice' -benchmem -count=3
+```
+
 # Paying a table's bill ends its "check, please" call (2026-12-24)
 
 When a bill becomes paid, one more read looks for an open service call of its table

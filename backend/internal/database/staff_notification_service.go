@@ -84,6 +84,24 @@ func (d *DB) ListStaffNotifications(businessID, staffID uint, limit int, beforeI
 	return out, err
 }
 
+// DeleteStaffNotifications removes the notices of one kind that point at url, and
+// those of the kind older than before, at one venue. It returns whose inbox
+// changed. For notices that are worthless once the thing is done.
+func (d *DB) DeleteStaffNotifications(businessID uint, kind, url string, before time.Time) ([]uint, error) {
+	var gone []struct{ StaffID uint }
+	if err := d.GetGorm().Raw(
+		"DELETE FROM staff_notifications WHERE business_id = ? AND kind = ? AND (url = ? OR created_at < ?) RETURNING staff_id",
+		businessID, kind, url, before,
+	).Scan(&gone).Error; err != nil {
+		return nil, err
+	}
+	ids := make([]uint, 0, len(gone))
+	for _, row := range gone {
+		ids = append(ids, row.StaffID)
+	}
+	return ids, nil
+}
+
 // CountUnreadStaffNotifications returns the unread (read_at IS NULL) count for a
 // staff member's own inbox.
 func (d *DB) CountUnreadStaffNotifications(businessID, staffID uint) (int64, error) {

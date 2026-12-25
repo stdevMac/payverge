@@ -96,7 +96,7 @@ const PAYMENT_ORDER_ELSEWHERE: readonly string[] = [
 ];
 
 /** Leave `country` out to get the default (Mercado Pago first) order. */
-export function paymentPluginRank(name: string, country?: string): number {
+function paymentPluginRank(name: string, country?: string): number {
   const order =
     country === undefined || isMercadoPagoCountry(country)
       ? PAYMENT_PLUGIN_ORDER

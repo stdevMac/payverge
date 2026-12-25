@@ -1,6 +1,6 @@
 # Payverge Model Benchmark
 
-Promptfoo suite that benchmarks candidate LLMs (`google/gemini-2.5-flash` — the
+Promptfoo suite that benchmarks candidate LLMs (`google/gemini-3.5-flash-lite` — the
 production default — vs `openai/gpt-4o-mini`) across Payverge's AI surfaces, using
 the **real production prompts** over OpenRouter.
 
@@ -22,7 +22,7 @@ Each surface runs through `lib/prod_prompts.js`, a prompt-function module that:
    user turn.
 4. **Uses each surface's production model params** (temperature / max_tokens /
    JSON response format), which is why surfaces are **separate config files** — a
-   single unified config cannot carry guardrails' `temp 0 / max_tokens 80 / JSON`
+   single unified config cannot carry guardrails' `temp 0 / max_tokens 256 / JSON`
    alongside the waiter's `temp 0.4 / max_tokens 1024`.
 
 ### Deliberate, documented deviations
@@ -71,11 +71,11 @@ suites (the "AI suites (offline)" job in `.github/workflows/ci.yml`).
 
 | Surface (config)            | Prompt asset                                   | Model vs gpt-4o-mini      | Params                         |
 |-----------------------------|------------------------------------------------|---------------------------|--------------------------------|
-| `waiter-ordering`           | `ai_waiter/ordering_<lang>.md`                 | gemini-2.5-flash          | temp 0.4, 1024                 |
-| `waiter-concierge`          | `ai_waiter/concierge_<lang>.md`                | gemini-2.5-flash          | temp 0.4, 1024                 |
-| `director`                  | `director_console/<lang>.md`                   | gemini-2.5-flash          | temp 0.2, 4096, JSON           |
-| `wizard`                    | `menu_wizard/<lang>.md`                         | gemini-2.5-flash          | temp 0.6, 4096, JSON           |
-| `guardrails`                | `guardrails/prompts/classifier.md`             | gemini-2.5-flash-**lite** | temp 0, 80, JSON               |
+| `waiter-ordering`           | `ai_waiter/ordering_<lang>.md`                 | gemini-3.5-flash-lite          | temp 0.4, 1024                 |
+| `waiter-concierge`          | `ai_waiter/concierge_<lang>.md`                | gemini-3.5-flash-lite          | temp 0.4, 1024                 |
+| `director`                  | `director_console/<lang>.md`                   | gemini-3.5-flash-lite          | temp 0.2, 4096, JSON           |
+| `wizard`                    | `menu_wizard/<lang>.md`                         | gemini-3.5-flash-lite          | temp 0.6, 4096, JSON           |
+| `guardrails`                | `guardrails/prompts/classifier.md`             | gemini-3.1-flash-lite     | temp 0, 256, JSON              |
 
 Languages: waiter surfaces cover en/es/es-AR/ja/ar; director and wizard ship
 en/es/es-AR prompts; guardrails is language-agnostic (tested with multilingual

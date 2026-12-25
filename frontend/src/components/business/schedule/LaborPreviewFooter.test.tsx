@@ -66,6 +66,22 @@ describe("LaborPreviewFooter", () => {
     ).toBeInTheDocument();
   });
 
+  it("writes hours and percent the way the language does", () => {
+    render(
+      <LaborPreviewFooter
+        labels={labels}
+        canViewFinancials
+        currency="ARS"
+        locale="es-AR"
+        salesTarget={1000}
+        onSalesTargetChange={() => {}}
+        preview={{ ...financialPreview, total_hours: 1187, labor_cost_pct: 0.708 }}
+      />,
+    );
+    expect(screen.getByText("1.187,0")).toBeInTheDocument();
+    expect(document.body.textContent).toMatch(/70,8\s?%/);
+  });
+
   it("NEVER renders a dollar figure for a non-financial caller", () => {
     render(
       <LaborPreviewFooter

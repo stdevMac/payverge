@@ -196,7 +196,6 @@
     "businessPage.info.features",
     "businessPage.info.reservationForm.periodLunch",
     "businessPage.info.reservationForm.chipOpenCount",
-    "businessPage.info.reservationForm.slotStateOpen",
     "businessPage.info.reservationForm.statusLabel",
     "customerProfile.wallet",
     "paymentMethods.cryptoUsdc",

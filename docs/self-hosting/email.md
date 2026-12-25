@@ -18,7 +18,14 @@ Postmark.
 | Deliver through Resend | every variable of the [Resend recipe](#resend); production refuses to start when one is missing |
 | Deliver through Postmark | `EMAIL_PROVIDER=postmark`, `EMAIL_API_KEY`, `FROM_EMAIL`, `FROM_EMAIL_UPDATES` |
 
-After changing these values, restart the backend (`docker compose up -d backend`).
+After changing these values, restart the backend and check that it came back: in
+production it does not start with a wrong email setting.
+
+```sh
+docker compose up -d backend
+bash install.sh --check
+```
+
 The startup log names the provider and the verification mode in use:
 
 ```

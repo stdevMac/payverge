@@ -430,4 +430,29 @@ describe("GuestBillPage — cashier-paid thank-you screen", () => {
     expect(screen.queryByText("bill.totalPaid")).toBeNull();
     expect(screen.getByTestId("guest-bill")).toBeTruthy();
   });
+
+  it("keeps the guest's receipt while the next guests open and pay their bill", async () => {
+    render(<GuestBillPage />);
+    await waitFor(() => expect(mockGuestBillProps).not.toBeNull(), {
+      timeout: 3000,
+    });
+    await act(async () => {
+      (mockGuestBillProps!.onBillPaidAtCashier as (b: unknown) => void)(
+        paidBillFixture,
+      );
+    });
+    const theirs = {
+      ...paidBillFixture,
+      bill: { ...paidBillFixture.bill, id: 8, bill_number: "B-88", total_amount: 99 },
+    };
+    (getOpenBillByTableCode as jest.Mock).mockResolvedValue(theirs);
+    (getBillByNumber as jest.Mock).mockResolvedValue({
+      ...theirs,
+      bill: { ...theirs.bill, status: "paid" },
+    });
+    await act(async () => mockOnActiveBillChange!(true));
+    await act(async () => mockOnActiveBillChange!(false));
+    expect(screen.getByText("#B-77")).toBeInTheDocument();
+    expect(screen.queryByText("#B-88")).toBeNull();
+  });
 });

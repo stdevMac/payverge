@@ -12,6 +12,7 @@ with every release; these pages explain the choices behind it.
 | Install Payverge on a server, or try it on my laptop | [install.md](install.md) |
 | Know what a setting in `.env` does | [configuration.md](configuration.md) |
 | Upgrade to a new release, or roll back | [upgrades.md](upgrades.md) |
+| Move an install from before 1.0.0 off PostgreSQL 15 | [postgresql-15.md](postgresql-15.md) |
 | Make sure my data survives a dead disk | [backups.md](backups.md) |
 | Let restaurants take card or USDC payments | [payments.md](payments.md) |
 | Run behind Cloudflare, nginx or a load balancer | [reverse-proxies.md](reverse-proxies.md) |
@@ -28,7 +29,8 @@ with every release; these pages explain the choices behind it.
 
 ## The short path
 
-1. [Install](install.md): DNS, firewall, `bash install.sh`.
+1. [Install](install.md): DNS, firewall, `bash install.sh`. Then, and after every
+   change, `bash install.sh --check` says whether it works.
 2. Go through the [security checklist](security.md#before-you-go-live).
 3. Configure [email](email.md), then [payments](payments.md).
 4. Copy backups off the server and [restore one](backups.md#restore-drill).

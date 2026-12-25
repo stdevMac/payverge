@@ -1,7 +1,13 @@
 # Troubleshooting
 
-Start with these two commands in the install directory; most problems name
-themselves there.
+Start in the install directory with the check. It changes nothing, prints one
+line per part and names the next step for each problem:
+
+```sh
+bash install.sh --check
+```
+
+For more detail:
 
 ```sh
 docker compose ps                       # which service is unhealthy or restarting
@@ -33,7 +39,8 @@ in it instead, then run the installer again.
 
 The backend checks its configuration at boot and exits with a message naming
 each setting it rejects (for example `JWT_SECRET_KEY must be at least 32
-characters`). Fix `.env` and run `docker compose up -d`. The settings are in
+characters`). Fix `.env`, run
+`docker compose up -d` and then `bash install.sh --check`. The settings are in
 [configuration.md](configuration.md).
 
 **"Database migration failed" or "Schema verification failed".** The image is
@@ -41,12 +48,9 @@ older than the database, usually after a rollback without a restore. See
 [upgrades.md](upgrades.md#rolling-back).
 
 **"postgres major version X does not match the genesis baseline's Y".** The
-database runs a different PostgreSQL major than the backend expects. With 15
-against 18, an install from before the first public release still has its
-PostgreSQL 15 data: run `./upgrade-postgres.sh`, or upgrade a managed
-database to 18. With 18 against 15, a backend from before 1.0.0 is running on
-upgraded data: deploy 1.0.0, or roll back completely. See
-[upgrades.md](upgrades.md#postgresql-18).
+database runs a different PostgreSQL major than the backend expects. On a
+managed database, use PostgreSQL 18. An install from before the first public
+release: [postgresql-15.md](postgresql-15.md).
 
 **Password authentication failed for the database.** `DB_PASSWORD` in `.env`
 was changed after the database was created. Put the old value back.

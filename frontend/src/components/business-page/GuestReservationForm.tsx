@@ -104,9 +104,7 @@ const fallbackCopy = {
   fullName: "Full Name",
   email: "Email",
   phone: "Phone Number",
-  reservationDetails: "Reservation Details",
   partySize: "Party Size",
-  selectGuests: "Select number of guests",
   guest: "Guest",
   guests: "Guests",
   date: "Date",
@@ -173,11 +171,9 @@ const fallbackCopy = {
   summaryTime: "Time:",
   summaryParty: "Party:",
   summaryStatusOnSubmit: "Status on submit:",
-  summaryChooseSlot: "Choose a slot",
   summaryStatusWaitlist: "Waitlist request",
   summaryStatusPending: "Pending confirmation",
   summaryStatusConfirmed: "Confirmed booking",
-  summaryStatusChooseSlot: "Choose a slot to see status",
   waitlistDoNotArrive: "Do not arrive unless the restaurant confirms a table.",
   waitlistWaitForContact: "Wait to be contacted if a table becomes available.",
   loadingAvailability: "Loading availability for {{date}}",
@@ -193,15 +189,6 @@ const fallbackCopy = {
   periodLate: "Late",
   slotsCount: "{{count}} slots",
   // Legacy step header keys (kept for locale parity; single-page form uses title/subtitle)
-  step1Title: "Choose party size and date",
-  step1Subtitle:
-    "Start with the basics so we can show the right service windows.",
-  step2Title: "Choose a service time",
-  step2Subtitle:
-    "Open slots, waitlist-only slots, and unavailable times are separated clearly.",
-  step3Title: "Add guest details",
-  step3Subtitle:
-    "We use your name, phone, and email to hold or confirm the booking.",
   // Date step + booking policy
   quickDates: "Quick dates",
   dateMinAdvance:
@@ -218,17 +205,11 @@ const fallbackCopy = {
   chipOpenCount: "{{count}} open",
   chipWaitlistOnlyCount: "{{count}} waitlist-only",
   chipNextOpen: "Next open: {{time}}",
-  slotStateOpen: "open",
-  slotStateWaitlist: "waitlist",
-  slotStateUnavailable: "unavailable",
-  recommendedBadge: "Recommended",
   hideUnavailableSlots: "Hide unavailable times",
   showFullSchedule: "Show full schedule",
   waitlistWarning:
     "This time is currently full. If you submit this request, you will join the waitlist for {{time}}.",
   // Per-slot availability reason text (rendered under every time-slot card).
-  slotReasonTableReadyOne: "{{count}} table ready",
-  slotReasonTableReadyOther: "{{count}} tables ready",
   slotReasonWaitlist: "Waitlist available",
   slotReasonBookAhead: "Book at least {{minutes}} minutes ahead",
   slotReasonFullyBooked: "This service window is fully booked",
@@ -236,8 +217,6 @@ const fallbackCopy = {
   slotReasonUnavailable: "Unavailable",
   // Footer review + nav
   finalReview: "Final review",
-  backBtn: "Back",
-  continueBtn: "Continue",
   joinWaitlistBtn: "Join Waitlist",
   // Waitlist confirmation surface
   waitlistReceived: "Waitlist request received",

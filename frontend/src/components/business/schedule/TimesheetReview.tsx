@@ -42,7 +42,7 @@ import {
   resolveBusinessTimeZone,
 } from "@/utils/businessTime";
 import { instantToWallTime, wallTimeToInstant } from "@/utils/zonedDateTime";
-import { rejectionReason } from "@/utils/timeEntryNote";
+import { ACCESS_REMOVED_NOTE, rejectionReason } from "@/utils/timeEntryNote";
 import { getApiErrorCode } from "@/utils/apiError";
 import SegmentedTabs from "../shared/SegmentedTabs";
 
@@ -315,12 +315,15 @@ export default function TimesheetReview({
         clockIn: toLocalInput(entry.clock_in_at),
         clockOut: toLocalInput(entry.clock_out_at),
         breakMinutes: String(entry.break_minutes),
-        note: entry.note || "",
+        note:
+          entry.note === ACCESS_REMOVED_NOTE
+            ? t("accessRemovedNote")
+            : entry.note || "",
       });
       setEditError(null);
       editModal.onOpen();
     },
-    [toLocalInput, editModal],
+    [toLocalInput, editModal, t],
   );
 
   const submitEdit = useCallback(() => {
@@ -351,7 +354,12 @@ export default function TimesheetReview({
       clock_in_at: clockIn.toISOString(),
       clock_out_at: clockOut.toISOString(),
       break_minutes: Math.max(0, Number(editForm.breakMinutes) || 0),
-      note: editForm.note.trim() || undefined,
+      // Untouched, the server's own note stays as it is stored.
+      note:
+        (editEntry.note === ACCESS_REMOVED_NOTE &&
+        editForm.note === t("accessRemovedNote")
+          ? ACCESS_REMOVED_NOTE
+          : editForm.note.trim()) || undefined,
     });
   }, [editEntry, editForm, editMutation, fromLocalInput, toLocalInput, t]);
 
@@ -644,6 +652,11 @@ export default function TimesheetReview({
                         {t("workedLabel")} {fmtWorked(entry.worked_minutes)}
                       </span>
                     </p>
+                    {entry.note === ACCESS_REMOVED_NOTE ? (
+                      <p className="mt-0.5 text-xs text-ink-500">
+                        {t("accessRemovedNote")}
+                      </p>
+                    ) : null}
                     {/* Anomaly flag: zero minutes or no matching shift usually
                         means a mispunch — worth a look before approving.
                         Informative only; approval stays one tap. */}

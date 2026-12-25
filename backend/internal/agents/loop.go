@@ -489,7 +489,7 @@ func RunAgentLoop(ctx context.Context, cfg LoopConfig) (*LoopResult, error) {
 				calls[idx].ID = fmt.Sprintf("call_%d_%d", i, idx)
 			}
 		}
-		history = append(history, llm.Message{Role: llm.RoleAssistant, ToolCalls: calls})
+		history = append(history, llm.Message{Role: llm.RoleAssistant, ToolCalls: calls, ReasoningDetails: resp.ReasoningDetails})
 
 		for _, fc := range calls {
 			tool, ok := cfg.Registry.Get(fc.Name)

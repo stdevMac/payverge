@@ -187,3 +187,28 @@ export function shouldShowStaleBanner(
 ): boolean {
   return failureCount >= STALE_BANNER_THRESHOLD && !dismissed;
 }
+
+/**
+ * A read that hung through an outage can fail after a newer one has already
+ * succeeded. It says nothing about now, so it must not bring the banner back.
+ */
+export function isOutdatedFailure(startedAt: number, lastOkAt: number): boolean {
+  return startedAt < lastOkAt;
+}
+
+const RECONCILE_INTERVAL_MS = 60_000;
+const RECONCILE_RETRY_INTERVAL_MS = 15_000;
+
+/**
+ * The read right after a reconnect can still miss while the server warms up.
+ * With the stream back, look again soon, or the banner stays for up to a minute
+ * next to a green "Live". While the stream is down the slow pace stays.
+ */
+export function reconcileIntervalMs(
+  failureCount: number,
+  connected: boolean,
+): number {
+  return failureCount > 0 && connected
+    ? RECONCILE_RETRY_INTERVAL_MS
+    : RECONCILE_INTERVAL_MS;
+}

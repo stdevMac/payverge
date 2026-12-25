@@ -231,7 +231,7 @@ func RunDirectorLoop(ctx context.Context, cfg LoopConfig) (*LoopResult, error) {
 
 		// Capture the model's tool-call turn in history so the model sees its
 		// own request alongside the response parts on the next iteration.
-		history = append(history, llm.Message{Role: llm.RoleAssistant, ToolCalls: calls})
+		history = append(history, llm.Message{Role: llm.RoleAssistant, ToolCalls: calls, ReasoningDetails: resp.ReasoningDetails})
 
 		// Execute every requested call sequentially and stage their responses
 		// for the next set of tool-role turns.

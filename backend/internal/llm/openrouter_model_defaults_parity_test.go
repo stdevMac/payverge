@@ -13,7 +13,7 @@ import (
 
 // FIND-027 regression: docker-compose / .env.example once defaulted chat+director
 // to google/gemini-2.0-flash-001 (OpenRouter 404) while LoadModelConfig already
-// defaulted to google/gemini-2.5-flash. Keep the three sources of truth aligned.
+// defaulted to a newer model. Keep the three sources of truth aligned.
 func TestOpenRouterModelDefaults_ComposeAndEnvExampleMatchLoadModelConfig(t *testing.T) {
 	_, thisFile, _, ok := runtime.Caller(0)
 	require.True(t, ok)
@@ -78,23 +78,16 @@ func TestOpenRouterModelDefaults_ComposeAndEnvExampleMatchLoadModelConfig(t *tes
 		require.Equalf(t, wantModel, got, ".env.example %s", key)
 	}
 
-	// Stale model that OpenRouter 404'd on (FIND-027) must not reappear as a default.
-	stale := "google/gemini-2.0-flash-001"
-	for _, rel := range append(composeFiles, ".env.example") {
-		raw, err := os.ReadFile(filepath.Join(repoRoot, rel))
-		require.NoError(t, err)
-		// Only flag when used as a *default assignment*, not docs/comments about prices.
-		if rel == ".env.example" {
-			require.NotRegexp(t,
-				regexp.MustCompile(`(?m)^OPENROUTER_MODEL_(CHAT|DIRECTOR)=`+regexp.QuoteMeta(stale)+`\s*$`),
-				string(raw),
-				"%s must not assign stale chat/director model", rel,
-			)
-		} else {
-			require.NotContains(t, string(raw), "OPENROUTER_MODEL_CHAT=${OPENROUTER_MODEL_CHAT:-"+stale+"}", rel)
-			require.NotContains(t, string(raw), "OPENROUTER_MODEL_DIRECTOR=${OPENROUTER_MODEL_DIRECTOR:-"+stale+"}", rel)
-		}
+	// deploy/.env.example shows the defaults commented out; they must be the
+	// same, since uncommenting a line is how an owner starts to change it.
+	deployExample := regexp.MustCompile(`(?m)^# ?OPENROUTER_MODEL_(CHAT|MENU|DIRECTOR|IMAGE|GUARDRAIL)=(\S+)\s*$`)
+	deployRaw, err := os.ReadFile(filepath.Join(repoRoot, "deploy", ".env.example"))
+	require.NoError(t, err)
+	foundDeploy := map[string]string{}
+	for _, m := range deployExample.FindAllStringSubmatch(string(deployRaw), -1) {
+		foundDeploy["OPENROUTER_MODEL_"+m[1]] = m[2]
 	}
+	require.Equal(t, want, foundDeploy, "deploy/.env.example")
 }
 
 // composeFilesWithModelDefaults returns the local compose file plus any

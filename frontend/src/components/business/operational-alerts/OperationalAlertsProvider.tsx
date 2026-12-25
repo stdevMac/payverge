@@ -135,6 +135,20 @@ const isSnoozed = (alert: OperationalAlert): boolean => {
   return Number.isFinite(until) && until > Date.now();
 };
 
+/** A table asked for the bill and still waits for somebody. */
+const isOpenBillCall = (alert: OperationalAlert): boolean =>
+  alert.alert_type === "service_call" &&
+  isActiveStatus(alert.status) &&
+  alert.metadata?.reason === "check";
+
+/** Events after which such a table may owe a different amount. Accepting a later
+ *  order adds to the bill and sends only `order.updated`. */
+const AMOUNT_EVENTS = new Set([
+  "bill.updated",
+  "order.updated",
+  "payment.received",
+]);
+
 const extractAlertFromEvent = (
   data: Record<string, unknown>,
 ): OperationalAlert | null => {
@@ -343,6 +357,10 @@ export function OperationalAlertsProvider({
     reviewOrdersRef.current = reviewOrders;
   }, [reviewOrders]);
   const [alerts, setAlerts] = useState<OperationalAlert[]>([]);
+  const alertsRef = useRef(alerts);
+  useEffect(() => {
+    alertsRef.current = alerts;
+  }, [alerts]);
   const [soundEngine] = useState(() => createOperationalAlertSoundEngine());
   const [audioBlocked, setAudioBlocked] = useState(
     () => soundEngine.getState().blocked,
@@ -493,6 +511,14 @@ export function OperationalAlertsProvider({
         return;
       }
 
+      if (
+        AMOUNT_EVENTS.has(event.type) &&
+        alertsRef.current.some(isOpenBillCall)
+      ) {
+        void queryClient.invalidateQueries({ queryKey: activeAlertsQueryKey });
+        return;
+      }
+
       if (!event.type.startsWith("alert.")) return;
 
       const alert = extractAlertFromEvent(event.data);
@@ -556,6 +582,10 @@ export function OperationalAlertsProvider({
       }
 
       patchAlert(alert, event.type);
+      // Live events go to everybody, so the amount to collect is not in them.
+      if (isOpenBillCall(alert)) {
+        void queryClient.invalidateQueries({ queryKey: activeAlertsQueryKey });
+      }
 
       // Keep the "what did I miss" popover honest: any alert.* frame
       // (created/updated/claimed/resolved/…) makes its cached 7-day feed
@@ -564,6 +594,7 @@ export function OperationalAlertsProvider({
       void queryClient.invalidateQueries({ queryKey: recentAlertsQueryKey });
     },
     [
+      activeAlertsQueryKey,
       isSoundLeader,
       locale,
       patchAlert,

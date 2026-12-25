@@ -125,7 +125,7 @@ The AI retention indexes and `ai_generated_images` are in the genesis baseline.
 ### Provider layer
 - `internal/llm/` — provider-neutral interface (`Generate`, `ModelConfig`, `ImageConfig`).
 - `internal/llm/openrouter/` — OpenRouter provider with fallback-chain support.
-- Model: `google/gemini-2.5-flash` for chat/director/wizard; `google/gemini-2.5-flash-image` for images.
+- Model: `google/gemini-3.5-flash-lite` for chat/director/wizard, `google/gemini-3.1-flash-lite` for the guardrail; `google/gemini-2.5-flash-image` for images.
 
 ## Dead-code inventory (2026-10-05)
 

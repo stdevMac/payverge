@@ -1565,6 +1565,13 @@ func (h *AuthHandler) CorrectEmail(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "If this address can be used, a link is on its way."})
 }
 
+// respondAdminPassword tells a platform admin that the new password does not
+// meet the stricter rule for admins.
+func respondAdminPassword(c *gin.Context, err error) {
+	server.RespondWithErrorParams(c, http.StatusBadRequest, server.ErrCodeWeakPassword, err.Error(),
+		map[string]interface{}{"reason": "admin_password", "min_length": AdminPasswordMinLength})
+}
+
 // ResetPassword resets the password
 func (h *AuthHandler) ResetPassword(c *gin.Context) {
 	var req PasswordResetConfirm
@@ -1582,6 +1589,10 @@ func (h *AuthHandler) ResetPassword(c *gin.Context) {
 	if err != nil {
 		if errors.Is(err, ErrTokenInvalid) || errors.Is(err, ErrTokenExpired) {
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Invalid or expired reset token")
+			return
+		}
+		if isAdminPasswordError(err) {
+			respondAdminPassword(c, err)
 			return
 		}
 		logger.Logger.Errorf("[Auth] Password reset error: %v", err)
@@ -1689,6 +1700,9 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 		// Not 401: the session is fine, and clients end it on a 401.
 		server.RespondWithErrorParams(c, http.StatusBadRequest, server.ErrCodeInvalidCredentials,
 			"The current password is not correct", map[string]interface{}{"reason": "current_password_wrong"})
+		return
+	case isAdminPasswordError(err):
+		respondAdminPassword(c, err)
 		return
 	case errors.As(err, &locked), errors.Is(err, auththrottle.ErrUnavailable):
 		server.RespondWithError(c, http.StatusTooManyRequests, server.ErrCodeRateLimited, "Too many attempts. Please try again later.")

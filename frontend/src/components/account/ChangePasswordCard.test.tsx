@@ -61,6 +61,18 @@ describe("ChangePasswordCard", () => {
     expect(change).not.toHaveBeenCalled();
   });
 
+  it("tells a platform admin about the stricter rule", async () => {
+    change.mockRejectedValue(
+      refused(400, {
+        code: "VALIDATION_WEAK_PASSWORD",
+        params: { reason: "admin_password", min_length: 12 },
+      }),
+    );
+    await fill("old-password", "new-password");
+    expect(await screen.findByText("password.weakAdmin")).toBeInTheDocument();
+    expect(screen.getByLabelText(/^password\.new/)).toHaveFocus();
+  });
+
   it("puts a wrong current password on its field and keeps what was typed", async () => {
     change.mockRejectedValue(
       refused(400, {

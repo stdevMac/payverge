@@ -55,13 +55,6 @@ const ignoreDependencies = [
   // Type-only import; it must stay the exact version @sentry/nextjs pins, so
   // it is not declared separately (a range would install a second copy).
   "@sentry/core",
-  // Loaded by Next only when NEXT_OPTIMIZE_CSS=1 (docs/self-hosting/configuration.md).
-  "critters",
-  // webpack externals in next.config.mjs (optional peers of wallet SDKs).
-  "encoding",
-  "pino-pretty",
-  // Pins the jsdom that jest-environment-jsdom resolves.
-  "jsdom",
   // fontkit's own dependency; jest.config.js maps its "#binary-trie" import
   // to a file inside it.
   "unicode-properties",

@@ -26,8 +26,6 @@ const ES: Record<string, string> = {
     "Solicitud para lista de espera",
   "businessPage.info.reservationForm.summaryStatusPending":
     "Confirmación pendiente",
-  "businessPage.info.reservationForm.summaryStatusChooseSlot":
-    "Elige un horario para ver el estado",
   "businessPage.info.reservationForm.arriveTime":
     "Llega dentro de los 15 minutos de tu horario de reserva",
   "businessPage.info.reservationForm.cancellationPolicy":

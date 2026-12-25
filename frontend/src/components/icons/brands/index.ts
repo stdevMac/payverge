@@ -11,4 +11,3 @@ export { FacebookIcon } from "./FacebookIcon";
 export { LinkedinIcon } from "./LinkedinIcon";
 export { YoutubeIcon } from "./YoutubeIcon";
 export { TiktokIcon } from "./TiktokIcon";
-export { GithubIcon } from "./GithubIcon";

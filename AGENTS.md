@@ -72,7 +72,7 @@ The codebase lives in a monorepo with three main workspaces:
 - **Reverse Proxy**: Caddy (stock image; self-host config and edge test under `deploy/` and `scripts/ci/deploy-caddy-edge_test.sh`)
 - **Containerization**: Docker + Docker Compose
 - **CI/CD**: GitHub Actions (`.github/workflows/ci.yml`, `e2e.yml`, `acceptance.yml`, `codeql.yml`, `scorecard.yml`, `release.yml`)
-- **Node Version**: 26.15.1 for repository, CI, and release builds (package minimum remains >= 20.18.0)
+- **Node Version**: 26.15.1 for repository, CI, and release builds (the frontend needs at least 22.13)
 
 ---
 

@@ -11,6 +11,7 @@ import { axiosInstance } from "@/api/tools/instance";
 import { formatBusinessDateTime } from "@/utils/businessTime";
 import { resolvePluginImageSrc } from "@/utils/pluginImages";
 import { useBackToClose } from "@/components/business/modals/useBackToClose";
+import { useDiscardGuard } from "@/components/business/modals/useDiscardGuard";
 import { PanelFailure } from "@/components/ui/AsyncState";
 import { PluginConfigFooter } from "./PluginConfigFooter";
 
@@ -164,7 +165,16 @@ export default function TelegramConfig({
     onOpen: onDisconnectModalOpen,
     onClose: onDisconnectModalClose,
   } = useDisclosure();
-  useBackToClose(isTestModalOpen, onTestModalClose);
+  const { requestClose: requestTestModalClose, prompt: discardTestPrompt } =
+    useDiscardGuard({
+      isOpen: isTestModalOpen,
+      isDirty: testMessage.trim() !== "",
+      isSaving: isSendingTest,
+      onClose: () => {
+        setTestMessage("");
+        onTestModalClose();
+      },
+    });
   useBackToClose(isDisconnectModalOpen, onDisconnectModalClose);
 
   // business_name is not an operator input — derive from saved config or the
@@ -978,7 +988,7 @@ export default function TelegramConfig({
       />
 
       {/* Test Notification Modal */}
-      <Modal isOpen={isTestModalOpen} onClose={onTestModalClose}>
+      <Modal isOpen={isTestModalOpen} onClose={requestTestModalClose}>
         <ModalContent>
           <ModalHeader>{t("sendTestNotification")}</ModalHeader>
           <ModalBody>
@@ -991,7 +1001,7 @@ export default function TelegramConfig({
             />
           </ModalBody>
           <ModalFooter>
-            <Button variant="light" onPress={onTestModalClose}>
+            <Button variant="light" onPress={requestTestModalClose}>
               {tCommon("cancel")}
             </Button>
             <Button
@@ -1005,6 +1015,7 @@ export default function TelegramConfig({
           </ModalFooter>
         </ModalContent>
       </Modal>
+      {discardTestPrompt}
 
       <Modal
         isOpen={isDisconnectModalOpen}

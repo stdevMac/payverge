@@ -185,11 +185,19 @@ export function useGuestOrderStatus({
   const dismiss = useCallback(
     (row: GuestOrderRow) => {
       if (!billToken) return;
-      const next = [...readHandledOrders(billToken), `${row.id}:${row.status}`];
+      // What this page knows counts too: with storage blocked nothing is read
+      // back, and a line put away earlier would return.
+      const next = [
+        ...new Set([
+          ...readHandledOrders(billToken),
+          ...handled,
+          `${row.id}:${row.status}`,
+        ]),
+      ];
       storeHandledOrders(billToken, next);
       setHandled(next);
     },
-    [billToken],
+    [billToken, handled],
   );
 
   return { rows, dismiss, refresh, showSent };

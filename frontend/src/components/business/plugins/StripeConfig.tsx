@@ -20,6 +20,7 @@ import {
   Unlink,
 } from "lucide-react";
 import toast from "react-hot-toast";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import {
   useSimpleLocale,
   getTranslation,
@@ -125,6 +126,7 @@ export default function StripeConfig({
     onOpen: onDisconnectOpen,
     onClose: onDisconnectClose,
   } = useDisclosure();
+  useBackToClose(isDisconnectOpen, onDisconnectClose);
 
   const t = useCallback(
     (key: string): string => {

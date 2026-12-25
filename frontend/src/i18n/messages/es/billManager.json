@@ -90,7 +90,8 @@
       "request": "Reembolso solicitado",
       "approve": "Reembolso aprobado",
       "reject": "Reembolso rechazado",
-      "submit": "Hash de reembolso enviado"
+      "submit": "Hash de reembolso enviado",
+      "refused": "{action}: no permitido, sin cambios"
     },
     "voidModal": {
       "title": "Anular cuenta n.º {billNumber}",

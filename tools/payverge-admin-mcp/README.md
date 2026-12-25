@@ -11,7 +11,7 @@ instance. It lets an AI agent (Claude Code, Claude Desktop, Codex, Cursor, or an
 
 Every tool calls an HTTP endpoint the backend already serves. Nothing here needs a backend change, a
 database connection or shell access to the server. The server speaks JSON-RPC over stdio (MCP protocol
-`2025-11-25`) and runs on Node 20.18 or newer, with no `npm install`.
+`2025-11-25`) and runs on Node 22 or newer, with no `npm install`.
 
 For how this fits with the in-app AI and the coding-agent skills, see
 [docs/agents/README.md](../../docs/agents/README.md).

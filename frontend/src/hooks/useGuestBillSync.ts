@@ -31,6 +31,8 @@ function isTerminalCapacityFrame(event: Event): boolean {
 interface UseGuestBillSyncOptions {
   tableCode: string;
   hasActiveBill: boolean;
+  /** Guest token of the bill on screen, to notice that another one took over. */
+  billToken?: string | null;
   onActiveBillChange: (hasActiveBill: boolean) => void;
   /** Fired on every `table.bill_changed` after active-state handling. */
   onBillEvent?: () => void;
@@ -39,6 +41,7 @@ interface UseGuestBillSyncOptions {
 export function useGuestBillSync({
   tableCode,
   hasActiveBill,
+  billToken,
   onActiveBillChange,
   onBillEvent,
 }: UseGuestBillSyncOptions) {
@@ -48,14 +51,32 @@ export function useGuestBillSync({
   const activeRef = useRef(hasActiveBill);
   const onChangeRef = useRef(onActiveBillChange);
   const onBillEventRef = useRef(onBillEvent);
+  const billTokenRef = useRef(billToken);
+  const replacedRef = useRef(false);
   activeRef.current = hasActiveBill;
+  billTokenRef.current = billToken;
   onChangeRef.current = onActiveBillChange;
   onBillEventRef.current = onBillEvent;
 
   const recover = useCallback(async () => {
+    const shownToken = billTokenRef.current;
     try {
       const response = await getOpenBillByTableCode(tableCode);
       const nextActive = Boolean(response.bill);
+      const openToken = response.bill?.public_token;
+      // While the phone slept the bill was closed and the next guests opened
+      // theirs. The one on screen ended; the look below finds the new one.
+      if (
+        activeRef.current &&
+        shownToken &&
+        openToken &&
+        openToken !== shownToken &&
+        billTokenRef.current === shownToken
+      ) {
+        replacedRef.current = true;
+        onChangeRef.current(false);
+        return nextActive;
+      }
       if (nextActive !== activeRef.current) onChangeRef.current(nextActive);
       return nextActive;
     } catch {
@@ -140,6 +161,12 @@ export function useGuestBillSync({
       source.close();
     };
   }, [recover, tableCode, streamAttempt]);
+
+  useEffect(() => {
+    if (hasActiveBill || !replacedRef.current) return;
+    replacedRef.current = false;
+    void recover();
+  }, [hasActiveBill, recover]);
 
   useEffect(() => {
     if (!hasActiveBill) return;

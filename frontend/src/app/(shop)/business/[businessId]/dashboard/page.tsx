@@ -123,6 +123,8 @@ import {
   isRateLimitedReconcileError,
   RECONCILE_LEG_OK,
   reconcileLegFromSettled,
+  isOutdatedFailure,
+  reconcileIntervalMs,
   shouldShowStaleBanner,
   reconcileLegAccess,
   skippedReconcileLeg,
@@ -421,6 +423,8 @@ export default function BusinessDashboardPage({
   const [reconcileFailureCount, setReconcileFailureCount] = useState(0);
   const reconcileFailureCountRef = useRef(0);
   reconcileFailureCountRef.current = reconcileFailureCount;
+  const lastCleanReconcileAtRef = useRef(0);
+  const lastOrdersOkAtRef = useRef(0);
   const [staleBannerDismissed, setStaleBannerDismissed] = useState(false);
   const [sseConnected, setSseConnected] = useState(false);
   // Bumped each time the overview tab activates so the OnboardingHub re-fetches
@@ -1419,6 +1423,7 @@ export default function BusinessDashboardPage({
   }> => {
     // Kitchen board: active_bills_only=true. Leftover-kitchen occupancy for
     // Mesas is a separate /tables/status fetch (fetchOccupiedTablesCount).
+    const startedAt = Date.now();
     const feed = await fetchActiveOrdersFeed(numericBusinessId);
     if (feed.capped) {
       console.warn("Dashboard active order live data cap reached", feed.warning);
@@ -1436,8 +1441,11 @@ export default function BusinessDashboardPage({
     if (feed.liveLoaded) {
       setGlobalOrdersLoaded(true);
       setGlobalOrdersLoadedAt(Date.now());
+      lastOrdersOkAtRef.current = Date.now();
+      setGlobalOrdersFailed(false);
+    } else if (!isOutdatedFailure(startedAt, lastOrdersOkAtRef.current)) {
+      setGlobalOrdersFailed(true);
     }
-    setGlobalOrdersFailed(!feed.liveLoaded);
     if (!feed.failure) return { ok: true, rateLimited: false };
 
     console.error(
@@ -1527,6 +1535,7 @@ export default function BusinessDashboardPage({
   const loadGlobalBills = useCallback(async () => {
     if (!numericBusinessId) return;
 
+    const startedAt = Date.now();
     // A staff role without a leg's read permission (kitchen has no
     // reservations:read / crm:read / tables:read) would 403 on every cycle
     // and pin the stale banner; those legs are skipped, not failed.
@@ -1620,10 +1629,17 @@ export default function BusinessDashboardPage({
       reconcileFailureCountRef.current,
       cycleLegs,
     );
+    if (
+      !allOk &&
+      isOutdatedFailure(startedAt, lastCleanReconcileAtRef.current)
+    ) {
+      return;
+    }
     setReconcileFailureCount(
       (prev) => applyReconcileCycle(prev, cycleLegs).nextCount,
     );
     if (allOk) {
+      lastCleanReconcileAtRef.current = Date.now();
       setStaleBannerDismissed(false);
     }
   }, [
@@ -1686,7 +1702,7 @@ export default function BusinessDashboardPage({
   // tabs do not schedule. Hidden tabs pause via usePolling.
   usePolling({
     callback: loadGlobalBills,
-    interval: 60_000,
+    interval: reconcileIntervalMs(reconcileFailureCount, sseConnected),
     enabled:
       !accessLoading &&
       effectiveAccess &&

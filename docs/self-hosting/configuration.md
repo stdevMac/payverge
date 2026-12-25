@@ -99,7 +99,7 @@ work. [reverse-proxies.md](reverse-proxies.md) walks through each setup.
 | `FRONTEND_TRUSTED_PROXIES` | empty (trust no one); compose: `EDGE_SUBNET` (`172.30.0.0/24`) | | yes (frontend) | CIDRs whose `X-Forwarded-For` the frontend's same-origin proxy keeps. See [frontend-config.md](frontend-config.md#client-ip-trust). |
 | `HSTS_POLICY` | `max-age=31536000`; the installer writes `max-age=0` for `localhost`, an IP or a `.local`/`.internal`/`.home.arpa` name | | yes (Caddy) | `Strict-Transport-Security` that Caddy sends for `DOMAIN`. |
 | `FORCE_HSTS` | `false` | | yes | `true` makes the backend send HSTS itself; only matters when the backend is reached without Caddy. |
-| `ACME_EMAIL` | none | | yes (Caddy) | Let's Encrypt account email for expiry notices. Must be a real, deliverable address; Let's Encrypt rejects placeholder domains such as `example.com`. |
+| `ACME_EMAIL` | none | | yes (Caddy) | Let's Encrypt account email (optional). Caddy renews certificates on its own. Must be a real, deliverable address; Let's Encrypt rejects placeholder domains such as `example.com`. |
 | `HTTP_PORT` | `80` | | yes (Caddy) | Host port (or `127.0.0.1:port`) Caddy publishes for HTTP. |
 | `HTTPS_PORT` | `443` | | yes (Caddy) | Host port Caddy publishes for HTTPS. |
 | `EDGE_SUBNET` | `172.30.0.0/24` | | yes (compose) | Subnet of the deploy stack's edge network; the default for `TRUSTED_PROXIES` and `FRONTEND_TRUSTED_PROXIES`. |
@@ -286,11 +286,11 @@ Full guide: [ai.md](ai.md). Off until a model endpoint is configured.
 | `OPENROUTER_API_KEY` | none | | yes | OpenRouter key. Turns the AI features on. |
 | `LLM_BASE_URL` | OpenRouter | | yes | Any OpenAI-compatible endpoint (Ollama, vLLM, LiteLLM). |
 | `LLM_API_KEY` | `OPENROUTER_API_KEY` | | yes | Key for `LLM_BASE_URL`. |
-| `OPENROUTER_MODEL_CHAT` | `google/gemini-2.5-flash` | | yes | AI waiter model. |
-| `OPENROUTER_MODEL_MENU` | `google/gemini-2.5-flash` | | yes | Menu import model. |
+| `OPENROUTER_MODEL_CHAT` | `google/gemini-3.5-flash-lite` | | yes | AI waiter model. |
+| `OPENROUTER_MODEL_MENU` | `google/gemini-3.5-flash-lite` | | yes | Menu import model. |
 | `OPENROUTER_MODEL_IMAGE` | `google/gemini-2.5-flash-image` | | yes | Image model. |
-| `OPENROUTER_MODEL_DIRECTOR` | `google/gemini-2.5-flash` | | yes | Director console model. |
-| `OPENROUTER_MODEL_GUARDRAIL` | `google/gemini-2.5-flash-lite` | | yes | Prompt-injection screen model. |
+| `OPENROUTER_MODEL_DIRECTOR` | `google/gemini-3.5-flash-lite` | | yes | Director console model. |
+| `OPENROUTER_MODEL_GUARDRAIL` | `google/gemini-3.1-flash-lite` | | yes | Prompt-injection screen model. |
 | `OPENROUTER_CHAT_FALLBACKS` | none | | yes | Comma-separated fallback models for chat. |
 | `OPENROUTER_MENU_FALLBACKS` | none | | yes | Same, menu. |
 | `OPENROUTER_IMAGE_FALLBACKS` | none | | yes | Same, image. |
@@ -467,7 +467,6 @@ Build-time only (read by `next build` when you build the image yourself, see
 | `NEXT_PUBLIC_BUILD_TIMESTAMP` | `unknown` | Build time in the build info. |
 | `NEXT_OUTPUT_STANDALONE` | off (on in CI) | `1` emits the standalone server the Docker image uses. |
 | `NEXT_STRICT_BUILD` | strict | `0` relaxes type and lint errors (local work only). |
-| `NEXT_OPTIMIZE_CSS` | off | `1` enables Next's CSS optimizer. |
 | `NEXT_PROD_SOURCEMAPS` | off | `1` emits browser source maps. |
 | `SENTRY_BUILD_PLUGIN` | off | `1` runs the Sentry webpack plugin. |
 | `SENTRY_ORG` | none | Sentry org for source-map upload. |

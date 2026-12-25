@@ -7,7 +7,6 @@ const REQUIRED = [
   "businessPage.info.reservationForm.invalidEmail",
   "businessPage.info.reservationForm.invalidPhone",
   "businessPage.info.reservationForm.fillAllFields",
-  "businessPage.info.reservationForm.summaryStatusChooseSlot",
   "businessPage.info.reservationForm.waitlistDoNotArrive",
   "businessPage.info.reservationForm.waitlistWaitForContact",
   "businessPage.info.reservationForm.loadingAvailability",

@@ -165,8 +165,7 @@ tag, and `docker compose up -d`: PostgreSQL 15 runs on
 pre-upgrade state. Never remove `db` unless the operator asks, after the
 instance has run well on 18. For the public demo, copy `demo/pristine/`
 aside before re-taking the snapshot on 18: PostgreSQL 15's `pg_restore`
-cannot read the new dump. Full procedure: `docs/self-hosting/upgrades.md`,
-"PostgreSQL 18".
+cannot read the new dump. Full procedure: `docs/self-hosting/postgresql-15.md`.
 
 ## 4. Watch it start
 
@@ -187,6 +186,15 @@ instead, match the log line:
 | `Schema verification failed: VerifySchemaAtVersion: ...` | After migrating, the schema is not exactly at the newest version this binary ships | Run the release that matches the database, or roll back |
 
 ## 5. Verify
+
+In the install directory (it changes nothing and names the next step for each
+problem):
+
+```bash
+bash install.sh --check
+```
+
+From outside:
 
 ```bash
 curl -fsS https://pos.example.com/api/v1/health/live

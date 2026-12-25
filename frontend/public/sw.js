@@ -110,15 +110,41 @@ self.addEventListener("push", (event) => {
     // The default notification remains safe when an upstream payload is malformed.
   }
 
-  event.waitUntil(
-    self.registration.showNotification(data.title || "Payverge", {
-      body: data.body || "",
-      icon: "/android-chrome-192x192.png",
-      badge: "/favicon-32x32.png",
-      data: { url: data.url || "/app" },
-    }),
-  );
+  event.waitUntil(showPush(data));
 });
+
+async function showPush(data) {
+  const options = {
+    body: data.body || "",
+    icon: "/android-chrome-192x192.png",
+    badge: "/favicon-32x32.png",
+    data: { url: data.url || "/app" },
+  };
+  const title = data.title || "Payverge";
+  if (data.kind !== "order_ready" || !(await dashboardVisible(options.data.url))) {
+    return self.registration.showNotification(title, options);
+  }
+  // The open dashboard already says that this food is ready. Browsers end a
+  // subscription that shows nothing, so show it without a sound and close it.
+  const tag = `ready:${options.data.url}`;
+  await self.registration.showNotification(title, { ...options, tag, silent: true });
+  const shown = await self.registration.getNotifications({ tag });
+  shown.forEach((notification) => notification.close());
+}
+
+// The dashboard of the venue the notice is about. Another venue's dashboard does
+// not show it, so it must not silence it.
+async function dashboardVisible(url) {
+  const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  return pages.some((page) => {
+    const wanted = new URL(url, page.url).pathname;
+    return (
+      page.visibilityState === "visible" &&
+      /^\/business\/\d+\/dashboard$/.test(wanted) &&
+      new URL(page.url).pathname === wanted
+    );
+  });
+}
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();

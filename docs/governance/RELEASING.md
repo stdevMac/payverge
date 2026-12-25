@@ -276,10 +276,9 @@ Dependabot (`.github/dependabot.yml`) opens weekly PRs labelled
 `github-actions`). Their commit prefixes decide whether a merge leads to a
 release:
 
-- Runtime dependencies of what ships (backend Go modules, frontend and
-  admin MCP npm packages, the Dockerfiles' base images and the deploy
-  compose images) use `fix(deps)`, so release-please proposes a patch
-  release with them.
+- Runtime dependencies of what ships (backend Go modules, frontend npm
+  packages, the Dockerfiles' base images and the deploy compose images) use
+  `fix(deps)`, so release-please proposes a patch release with them.
 - Development dependencies use `chore(deps-dev)`, and GitHub Actions and
   the repository's internal tooling use `ci(deps)` or `chore(deps)`. These
   types are hidden in the changelog and never start a release on their own.
@@ -292,6 +291,12 @@ release:
   Tailwind 4 is a manual migration, and tailwind-scrollbar 4 needs it, so
   both majors move together in one hand-made PR; either Dependabot bump
   alone fails `npm ci`.
+- The bundled MinIO image is only published as `latest`, so Dependabot never
+  proposes a newer one. Refresh it by hand for each release: put the current
+  index digest (`docker buildx imagetools inspect
+  cgr.dev/chainguard/minio:latest`) in both `MINIO_IMAGE` defaults in
+  `deploy/docker-compose.yml`, then start the `minio` profile on a copy of
+  existing data and read one public and one protected file.
 
 Every PR that changes a Go module or an npm lockfile fails the `licenses`
 job (and with it `ci-ok`), because

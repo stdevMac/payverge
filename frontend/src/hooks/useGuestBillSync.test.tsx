@@ -196,4 +196,42 @@ describe("useGuestBillSync", () => {
     act(() => jest.advanceTimersByTime(STREAM_BACKOFF_MAX_MS));
     expect(MockEventSource.instances).toBe(1);
   });
+
+  it("notices that the next guests opened their bill while the phone slept", async () => {
+    const seen: boolean[] = [];
+    const openBill = (token: string) =>
+      (getOpenBillByTableCode as jest.Mock).mockResolvedValue({
+        bill: { id: 1, public_token: token },
+        items: [],
+      });
+    openBill("ours");
+    const { rerender } = renderHook(
+      ({ token }: { token: string | null }) =>
+        useGuestBillSync({
+          tableCode: "T1",
+          hasActiveBill: token !== null,
+          billToken: token,
+          onActiveBillChange: (active) => seen.push(active),
+        }),
+      { initialProps: { token: "ours" as string | null } },
+    );
+    const wake = async () => {
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+      });
+    };
+    await wake();
+    expect(seen).toEqual([]);
+
+    openBill("theirs");
+    await wake();
+    expect(seen).toEqual([false]);
+    // The page let go of the old bill; the new one is looked up at once.
+    rerender({ token: null });
+    await act(async () => {});
+    expect(seen).toEqual([false, true]);
+    rerender({ token: "theirs" });
+    await wake();
+    expect(seen).toEqual([false, true]);
+  });
 });

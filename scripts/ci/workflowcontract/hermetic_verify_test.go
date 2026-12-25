@@ -95,8 +95,8 @@ func TestReleaseToolchainsUseExactRepositoryVersions(t *testing.T) {
 		t.Fatalf("root package.json must not declare a non-npm packageManager")
 	}
 	frontendDockerfile := readRepoFile(t, "frontend", "Dockerfile")
-	if got := strings.Count(frontendDockerfile, "FROM node:"+nodeVersion+"-alpine"); got != 3 {
-		t.Fatalf("frontend Dockerfile exact Node base count = %d, want 3", got)
+	if got := strings.Count(frontendDockerfile, "FROM node:"+nodeVersion+"-alpine"); got != 2 {
+		t.Fatalf("frontend Dockerfile exact Node base count = %d, want 2", got)
 	}
 	backendDockerfile := readRepoFile(t, "backend", "Dockerfile")
 	if !strings.Contains(backendDockerfile, "FROM golang:"+goVersion+"-bookworm") {

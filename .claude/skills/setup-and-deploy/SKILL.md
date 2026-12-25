@@ -28,7 +28,7 @@ Ask the operator for these. Do not guess them.
    (`proxy.platform.unexpected` under `EDGE=none`,
    `cloudflare.platform.unexpected` under `EDGE=cloudflare`).
 3. **The admin email.**
-4. **Demo restaurants**: yes or no.
+4. **Demo restaurants**: yes or no (`--demo`; the installer does not ask).
 5. **Optional integrations.** All of them can wait, and none is needed for
    a first boot: an LLM provider (`docs/self-hosting/ai.md`), an email
    provider (`docs/self-hosting/email.md`), S3 storage
@@ -57,8 +57,7 @@ less install.sh          # read it before running it; it is also in the repo as 
 bash install.sh
 ```
 
-The installer checks Docker, asks for the domain, the admin email and
-whether to load demo data, generates the secrets with `openssl rand`, writes
+The installer checks Docker, asks for the domain and the admin email, generates the secrets with `openssl rand`, writes
 `.env` with mode 600, starts the stack and waits for
 `/api/v1/health/ready`. It prints the URL and the admin credentials **once**.
 
@@ -189,6 +188,15 @@ run `up -d` again.
   `docs/self-hosting/admin.md`.
 
 ## 3. Verify
+
+With path A or B, in the install directory (it changes nothing and names the next
+step for each problem):
+
+```bash
+bash install.sh --check
+```
+
+From outside:
 
 ```bash
 curl -fsS https://pos.example.com/api/v1/health/live

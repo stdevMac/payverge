@@ -164,6 +164,9 @@ type wireMessage struct {
 	ToolCalls  []wireToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string         `json:"tool_call_id,omitempty"`
 	Name       string         `json:"name,omitempty"`
+	// ReasoningDetails is sent back exactly as OpenRouter returned it. It holds
+	// Gemini's thought signatures, without which a tool loop gets a 400.
+	ReasoningDetails json.RawMessage `json:"reasoning_details,omitempty"`
 }
 
 type wirePart struct {
@@ -253,7 +256,11 @@ func buildRequestFor(req llm.GenerateRequest, compat bool) wireRequest {
 		}
 	}
 	for _, m := range req.Messages {
-		w.Messages = append(w.Messages, buildMessage(m))
+		wm := buildMessage(m)
+		if m.Role == llm.RoleAssistant && !compat {
+			wm.ReasoningDetails = m.ReasoningDetails
+		}
+		w.Messages = append(w.Messages, wm)
 	}
 
 	for _, t := range req.Tools {
@@ -363,6 +370,8 @@ type wireRespMessage struct {
 	Content   string          `json:"content"`
 	ToolCalls []wireToolCall  `json:"tool_calls"`
 	Images    []wireRespImage `json:"images"`
+	// ReasoningDetails stays opaque: its shape differs per model.
+	ReasoningDetails json.RawMessage `json:"reasoning_details"`
 }
 
 type wireRespImage struct {
@@ -481,6 +490,9 @@ func (p *Provider) doGenerate(callerCtx context.Context, req llm.GenerateRequest
 			Name: tc.Function.Name,
 			Args: args,
 		})
+	}
+	if len(out.ToolCalls) > 0 && !bytes.Equal(msg.ReasoningDetails, []byte("null")) {
+		out.ReasoningDetails = msg.ReasoningDetails
 	}
 	for _, img := range msg.Images {
 		mime, data, derr := decodeDataURI(img.ImageURL.URL)

@@ -144,9 +144,10 @@ less install.sh
 bash install.sh
 ```
 
-It asks for the domain, the admin email and whether to load demo restaurants,
-writes `.env` with fresh secrets, starts the stack behind Caddy with a Let's
-Encrypt certificate, and prints the admin password once. Everything else
+It asks for the domain and the admin email, writes `.env` with fresh secrets,
+starts the stack behind Caddy with a Let's Encrypt certificate, and prints the
+admin password once. `bash install.sh --check`, in the install directory, tells
+you at any time whether everything works. Everything else
 (flags, upgrades, backups, restore, Cloudflare, building from source) is in
 [deploy/README.md](deploy/README.md).
 

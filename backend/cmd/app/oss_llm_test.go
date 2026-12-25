@@ -194,3 +194,16 @@ func TestMainWiresLLMPortabilityHelpers(t *testing.T) {
 		t.Error("main.go must resolve the LLM key through config.LLMAPIKey()")
 	}
 }
+
+func TestLLMStartupChecksReportsRetiredModelWithoutStopping(t *testing.T) {
+	clearOSSLLMEnv(t)
+	models := llm.LoadModelConfig()
+	if r := llmStartupChecks(models, true, llmEndpointOpenRouter); len(r.Fatal) != 0 || len(r.Warnings) != 0 {
+		t.Fatalf("the defaults must start cleanly: %+v", r)
+	}
+	models.Chat = "google/gemini-2.5-flash"
+	r := llmStartupChecks(models, true, llmEndpointOpenRouter)
+	if len(r.Fatal) != 0 || len(r.Warnings) != 1 || !strings.Contains(r.Warnings[0], "OPENROUTER_MODEL_CHAT") {
+		t.Fatalf("report = %+v", r)
+	}
+}

@@ -7,7 +7,7 @@
 # Commit messages follow Conventional Commits, and the type decides whether
 # release-please cuts a release for the merge (docs/governance/RELEASING.md,
 # "Dependency updates"): "fix(deps): …" for runtime dependencies of what ships
-# (backend, frontend, admin MCP, their images and the deploy compose images),
+# (backend, frontend, their images and the deploy compose images),
 # so they lead to a patch release; "chore(deps-dev): …" for development
 # dependencies; "ci(deps): …" for GitHub Actions; and "chore(deps): …" for
 # internal tooling. The labels below must exist in the repository.
@@ -86,29 +86,6 @@ updates:
           - minor
           - patch
 
-  - package-ecosystem: npm
-    directory: /tools/payverge-admin-mcp
-    schedule:
-      interval: weekly
-      day: monday
-      time: "07:00"
-      timezone: UTC
-    open-pull-requests-limit: 3
-    labels:
-      - dependencies
-      - javascript
-    commit-message:
-      prefix: fix
-      prefix-development: chore
-      include: scope
-    groups:
-      admin-mcp-minor-patch:
-        patterns:
-          - "*"
-        update-types:
-          - minor
-          - patch
-
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -123,13 +100,6 @@ updates:
     commit-message:
       prefix: ci
       include: scope
-    ignore:
-      # v2.6.0 shipped without its ghcr.io/ossf/scorecard-action image
-      # ("manifest unknown"), so the Scorecard job cannot start. Later
-      # releases are still proposed.
-      - dependency-name: ossf/scorecard-action
-        versions:
-          - "2.6.0"
     groups:
       actions-minor-patch:
         patterns:
@@ -209,7 +179,9 @@ updates:
       day: wednesday
       time: "07:00"
       timezone: UTC
-    open-pull-requests-limit: 3
+    # A digest bump opens one pull request per directory, and a full limit
+    # stops the weekly check, so leave room for all of them.
+    open-pull-requests-limit: 10
     labels:
       - dependencies
       - docker

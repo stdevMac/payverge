@@ -1234,7 +1234,7 @@ export default function TableManager({
       )}
 
       {/* PV-LIVE-20260720-009: open service calls (table + reason + ack/handle) */}
-      <ServiceCallsQueue businessId={businessId} />
+      <ServiceCallsQueue businessId={businessId} currency={businessCurrency} />
 
       {showFirstService && (
         <FirstServiceBanner

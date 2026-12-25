@@ -109,7 +109,7 @@ font_section() {
   font_section
   printf '## Not covered here\n\n'
   printf -- '- **Container base images.** The frontend runs on `node:26-alpine`, the backend on\n'
-  printf '  `gcr.io/distroless/static-debian12`. Their OS packages carry their own licences;\n'
+  printf '  `gcr.io/distroless/static-debian13`. Their OS packages carry their own licences;\n'
   printf '  see each image'"'"'s documentation.\n'
   printf -- '- **`-tags whatsapp` builds.** The opt-in WhatsApp channel links `go.mau.fi/whatsmeow`\n'
   printf '  (MPL-2.0) and `go.mau.fi/libsignal` (GPL-3.0). A binary built with that tag is\n'

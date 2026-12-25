@@ -322,6 +322,7 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
   const { connected: streamConnected } = useGuestBillSync({
     tableCode,
     hasActiveBill: !!currentBill,
+    billToken: currentBill?.bill?.public_token,
     onActiveBillChange: () => void silentLoadTableData(),
     onBillEvent: () => {
       setOrderRevision((revision) => revision + 1);

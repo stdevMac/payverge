@@ -5,7 +5,6 @@ import toast from "react-hot-toast";
 import AskForBill from "@/components/guest/AskForBill";
 import { createServiceCall, getServiceCallStatus } from "@/api/bills";
 import { requestAlternativePayment } from "@/api/alternativePayments";
-import { PaymentMethod } from "@/types/alternativePayments";
 
 jest.mock("@/api/bills", () => ({
   createServiceCall: jest.fn(),
@@ -33,12 +32,12 @@ const pay = requestAlternativePayment as jest.Mock;
 const props = {
   tableCode: "T1",
   billToken: "tok",
-  amount: 42.5,
-  counterReady: true,
   primary: true,
   timezone: "America/Argentina/Buenos_Aires",
 };
-const show = async (extra: Partial<typeof props> = {}) => {
+const show = async (
+  extra: Partial<React.ComponentProps<typeof AskForBill>> = {},
+) => {
   const view = render(<AskForBill {...props} {...extra} />);
   await act(async () => {});
   return view;
@@ -56,39 +55,24 @@ beforeEach(() => {
   localStorage.clear();
   status.mockResolvedValue({ status: "none", reason: null });
   call.mockResolvedValue("open");
-  pay.mockResolvedValue({ success: true });
 });
 afterEach(() => jest.useRealTimers());
 
-it("calls the staff, tells them the amount and says when", async () => {
-  await show();
-  await tap("bill.askForBill");
-  expect(call).toHaveBeenCalledWith("T1", "check");
-  expect(pay).toHaveBeenCalledWith(
-    "tok",
-    "42.50",
-    PaymentMethod.CASH,
-    "bill.cashierGuestLabel",
-  );
-  expect(screen.getByRole("status")).toHaveTextContent("bill.askedForBillAt 21:05");
-  expect(screen.queryByRole("button")).toBeNull();
-});
-
-it("only calls the staff where no payment can be taken", async () => {
-  await show({ counterReady: false });
-  await tap("bill.askForBill");
-  expect(call).toHaveBeenCalledTimes(1);
-  expect(pay).not.toHaveBeenCalled();
-  expect(screen.getByRole("status")).toHaveTextContent("21:05");
-});
-
-it("does not reserve the balance while the bill can be paid from the phone", async () => {
-  await show({ primary: false });
-  await tap("bill.askForBill");
-  expect(call).toHaveBeenCalledWith("T1", "check");
-  expect(pay).not.toHaveBeenCalled();
-  expect(screen.getByRole("status")).toHaveTextContent("21:05");
-});
+it.each([true, false])(
+  "calls the staff and says when, without reserving the balance (primary: %s)",
+  async (primary) => {
+    await show({ primary });
+    await tap("bill.askForBill");
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(call).toHaveBeenCalledWith("T1", "check");
+    // A payment request would refuse the next coffee, a split and a card.
+    expect(pay).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "bill.askedForBillAt 21:05",
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+  },
+);
 
 it("can be asked again once a later call took its place", async () => {
   await show();
@@ -131,17 +115,8 @@ it("does not carry the answer over to the next bill", async () => {
   expect(screen.getByRole("button", { name: "bill.askForBill" })).toBeEnabled();
 });
 
-it("counts as told when only one of the two ways worked", async () => {
-  call.mockRejectedValue(new Error("cooling down"));
-  await show();
-  await tap("bill.askForBill");
-  expect(screen.getByRole("status")).toHaveTextContent("21:05");
-  expect(toast.error).not.toHaveBeenCalled();
-});
-
 it("never claims the staff were told when nothing got through", async () => {
   call.mockRejectedValue(new Error("offline"));
-  pay.mockRejectedValue(new Error("offline"));
   await show();
   await tap("bill.askForBill");
   expect(toast.error).toHaveBeenCalledWith("serviceCall.error");
@@ -153,7 +128,7 @@ it("says so when the staff were at the table a moment ago", async () => {
   const justHere = new Error("cooling down");
   justHere.name = "ServiceCallCooldownError";
   call.mockRejectedValue(justHere);
-  await show({ counterReady: false });
+  await show();
   await tap("bill.askForBill");
   expect(toast.error).toHaveBeenCalledWith("serviceCall.cooldown");
   expect(screen.getByRole("status")).toBeEmptyDOMElement();
@@ -167,5 +142,19 @@ it("asks once on a double tap", async () => {
     fireEvent.click(button);
   });
   expect(call).toHaveBeenCalledTimes(1);
-  expect(pay).toHaveBeenCalledTimes(1);
+});
+
+it("does not take a call of the guests who sat here before for its own", async () => {
+  status.mockResolvedValue({
+    status: "open",
+    reason: "check",
+    askedAt: "2026-06-13T23:30:00Z",
+  });
+  const { unmount } = await show({ billOpenedAt: "2026-06-13T23:50:00Z" });
+  expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  expect(screen.getByRole("button", { name: "bill.askForBill" })).toBeEnabled();
+  unmount();
+
+  await show({ billOpenedAt: "2026-06-13T22:00:00Z" });
+  expect(screen.getByRole("status")).toHaveTextContent("20:30");
 });

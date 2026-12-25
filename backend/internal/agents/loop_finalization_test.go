@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -481,4 +482,17 @@ func TestLoopToolEvidenceSurvivesMalformedStructuredRepairResponse(t *testing.T)
 	require.Equal(t, "get_demo_link", result.ToolEvidence[0].Name)
 	require.Equal(t, "/book-demo", result.ToolEvidence[0].Data["href"])
 	require.True(t, result.StructuredRepairUsed)
+}
+
+func TestLoopSendsReasoningDetailsBackWithToolCalls(t *testing.T) {
+	details := json.RawMessage(`[{"type":"reasoning.encrypted","data":"c2ln"}]`)
+	provider := &finalizationProvider{responses: []*llm.Response{
+		{ToolCalls: []llm.ToolCall{{ID: "demo-1", Name: "get_demo_link"}}, ReasoningDetails: details},
+	}, errors: []error{nil, errors.New("stop here")}}
+	_, err := runFinalizationLoop(t, provider, finalizationTool{name: "get_demo_link", result: ToolResult{Summary: "ok"}})
+	require.Error(t, err)
+	require.Len(t, provider.requests, 2)
+	history := provider.requests[1].Messages
+	require.Equal(t, llm.RoleAssistant, history[1].Role)
+	require.Equal(t, details, history[1].ReasoningDetails)
 }

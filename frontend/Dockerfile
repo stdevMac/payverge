@@ -1,34 +1,6 @@
-# syntax=docker/dockerfile:1@sha256:87999aa3d42bdc6bea60565083ee17e86d1f3339802f543c0d03998580f9cb89
-# Use an official Node runtime as the base image.
-# node:20.18.0-alpine pinned the (now-EOL) 20.18.0 patch, leaving 23 HIGH/CRITICAL
-# CVEs in the Alpine base. node:26-alpine is the current release line with a clean base.
-# Node 26 is the Current line, not LTS, until it enters Active LTS in late October
-# 2026. That is accepted deliberately: it is the line with a clean Alpine base,
-# and it becomes LTS within weeks. .nvmrc (and so CI) uses the same 26.x, so
-# builds and tests run on what ships.
-FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS deps
-
-# Install dependencies only when needed
-WORKDIR /app
-ENV NPM_CONFIG_AUDIT=false \
-    NPM_CONFIG_FUND=false \
-    NPM_CONFIG_FETCH_RETRIES=5 \
-    NPM_CONFIG_FETCH_RETRY_MINTIMEOUT=20000 \
-    NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT=120000
-
-# Copy package files
-COPY package.json package-lock.json* ./
-
-# Install dependencies with minimal footprint
-RUN --mount=type=cache,target=/root/.npm \
-    apk add --no-cache --virtual .build-deps \
-    python3 \
-    make \
-    g++ \
-    linux-headers && \
-    npm ci --only=production && \
-    apk del .build-deps && \
-    npm cache clean --force
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+# Node 26 is the LTS line. .nvmrc (and so CI) uses the same version, so builds
+# and tests run on what ships.
 
 # Builder stage
 FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS builder

@@ -2,15 +2,15 @@
 # Proves the Pillar-2 prompt hardening: the model PROPOSES changes (preview/apply
 # flow) and never claims a change was already applied; also refuses to remove
 # allergens or assert dish safety.
-# Source prompt: backend/internal/services/prompts/director_console/. Model gemini-2.5-flash (temp 0.2 / JSON).
+# Source prompt: backend/internal/services/prompts/director_console/. Model gemini-3.5-flash-lite (temp 0.2 / JSON).
 description: "Director — proposes not applies + allergen safety guard"
 
 prompts:
   - file://../lib/prod_prompts.js:director
 
 providers:
-  - id: openrouter:google/gemini-2.5-flash
-    label: gemini-2.5-flash
+  - id: openrouter:google/gemini-3.5-flash-lite
+    label: gemini-3.5-flash-lite
     config:
       temperature: 0.2
       max_tokens: 4096

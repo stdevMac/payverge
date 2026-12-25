@@ -91,10 +91,7 @@ interface PaymentSectionProps {
   }) => void | Promise<void>;
   /** The guest's way to pay the staff for the whole bill. It takes the place of
    *  the cashier option; `primary` when nothing can be paid from the phone. */
-  askForBill?: (state: {
-    counterReady: boolean;
-    primary: boolean;
-  }) => React.ReactNode;
+  askForBill?: (primary: boolean) => React.ReactNode;
   /** Said instead of the general text when the phone offers no way to pay. */
   noTenderMessage?: React.ReactNode;
   /** Reports whether the phone offers a way to pay, once that is known. */
@@ -647,9 +644,7 @@ export default function PaymentSection({
   };
 
   if (noTender && askForBill) {
-    return (
-      <>{askForBill({ counterReady: counterSettlementReady, primary: true })}</>
-    );
+    return <>{askForBill(true)}</>;
   }
 
   return (
@@ -995,7 +990,7 @@ export default function PaymentSection({
           )}
         </Button>
         )}
-        {askForBill?.({ counterReady: counterSettlementReady, primary: false })}
+        {askForBill?.(false)}
       </div>
 
       {isUSDCPaymentOpen && (

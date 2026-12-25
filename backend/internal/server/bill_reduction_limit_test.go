@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -151,6 +152,29 @@ func TestAPinSetByTheStaffMemberDoesNotReplaceAManager(t *testing.T) {
 	var audit []database.CompVoidAudit
 	require.NoError(t, database.GetDB().Find(&audit).Error)
 	require.Len(t, audit, 1, "the attempt stays in the audit")
+	require.Equal(t, "void_refused", audit[0].Action, "but not as a void")
+	require.True(t, audit[0].PinPresent)
+	require.Equal(t, waiter.ID, *audit[0].StaffID)
+}
+
+func TestAuditTellsARefusalFromAnAction(t *testing.T) {
+	newReductionVenue(t)
+	for status, want := range map[int]string{
+		http.StatusOK: "refund", http.StatusForbidden: "refund_refused", http.StatusConflict: "refund_refused",
+		// The provider may have paid before this failed.
+		http.StatusInternalServerError: "refund", http.StatusBadGateway: "refund",
+	} {
+		r := gin.New()
+		r.POST("/bills/:bill_id/refund", RequireManagerPIN("bill", "refund"), func(c *gin.Context) { c.JSON(status, gin.H{}) })
+		target := strconv.Itoa(status)
+		r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/bills/"+target+"/refund", nil))
+		var audit database.CompVoidAudit
+		require.NoError(t, database.GetDB().Where("target_id = ?", target).Take(&audit).Error)
+		require.Equal(t, want, audit.Action, target)
+	}
+	for _, action := range []string{"void", "refund", "request", "approve", "reject", "submit"} {
+		require.LessOrEqual(t, len(action+database.AuditRefusedSuffix), 16)
+	}
 }
 
 func TestReductionLimitPerPerson(t *testing.T) {

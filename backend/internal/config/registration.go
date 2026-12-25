@@ -87,8 +87,11 @@ const (
 // DemoDataEnabled reports whether DEMO_DATA asks for the demo showroom to be
 // seeded for the bootstrap admin. Default false.
 func DemoDataEnabled() bool {
-	return envTruthy(os.Getenv(DemoDataEnv))
+	return DemoDataRequested(os.Getenv(DemoDataEnv))
 }
+
+// DemoDataRequested reports whether raw, a DEMO_DATA value, turns the seed on.
+func DemoDataRequested(raw string) bool { return envTruthy(raw) }
 
 func envTruthy(raw string) bool {
 	switch strings.ToLower(strings.TrimSpace(raw)) {

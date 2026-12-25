@@ -57,6 +57,7 @@
     "currentRequired": "Escribe tu contraseña actual.",
     "currentWrong": "Esa no es tu contraseña actual.",
     "weak": "Usa al menos 8 caracteres.",
+    "weakAdmin": "Esta cuenta administra la plataforma y necesita una contraseña más segura: al menos 12 caracteres, y que no sea una común.",
     "tooLong": "Esa contraseña es demasiado larga. Usa una más corta.",
     "signOutPartial": "Tu contraseña cambió, pero no pudimos cerrar la sesión en tus otros dispositivos. Ciérrala allí a mano.",
     "tooMany": "Demasiados intentos. Espera unos minutos e inténtalo de nuevo.",

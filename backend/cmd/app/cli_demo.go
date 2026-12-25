@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/stdevmac/payverge/backend/internal/config"
@@ -18,6 +19,8 @@ import (
 type cliDemoService interface {
 	EnsureForAdmin(ctx context.Context, adminUserID uint) (*database.DemoInstance, error)
 	ResetForAdmin(ctx context.Context, adminUserID uint) (*database.DemoInstance, error)
+	RemoveForAdmin(ctx context.Context, adminUserID uint) error
+	OwnedBusinesses(ctx context.Context, adminUserID uint) ([]database.Business, error)
 }
 
 // newCLIDemoService builds the demo service without the S3 asset re-hoster:
@@ -108,10 +111,110 @@ func runDemoReset(ctx context.Context, env *cliEnv, args []string) error {
 	return errors.Join(errs...)
 }
 
-// findCLIDemoOwner resolves an active platform admin by email. Demo
-// restaurants are an admin showroom, so a non-admin is refused rather than
-// silently promoted.
-func findCLIDemoOwner(ctx context.Context, db *gorm.DB, email string) (database.User, error) {
+// runDemoRemove: `server demo remove (--owner-email E | --all) --yes`. Deletes
+// what the demo seeder made and does not seed again. Safe to repeat.
+func runDemoRemove(ctx context.Context, env *cliEnv, args []string) error {
+	fs, dbFlags := newCLIFlagSet(env, "demo remove")
+	ownerEmail := fs.String("owner-email", "", "remove this account's demo restaurants")
+	all := fs.Bool("all", false, "remove every demo restaurant")
+	yes := fs.Bool("yes", false, "really delete them")
+	if err := parseCLIFlags(fs, args); err != nil {
+		return err
+	}
+	email := strings.TrimSpace(*ownerEmail)
+	if (email == "") == !*all {
+		return fmt.Errorf("%w: pass exactly one of --owner-email or --all", errCLIUsage)
+	}
+	db, err := env.open(*dbFlags)
+	if err != nil {
+		return err
+	}
+	svc := env.newDemo(db)
+
+	// The accounts come from the leftovers themselves as well as from the
+	// instances, so a seed that stopped halfway can still be cleaned up.
+	var ownerIDs []uint
+	if email != "" {
+		owner, err := findCLIAccount(ctx, db, email)
+		if err != nil {
+			return err
+		}
+		ownerIDs = []uint{owner.ID}
+	} else if err := db.WithContext(ctx).Model(&database.DemoInstance{}).Order("admin_user_id ASC").Pluck("admin_user_id", &ownerIDs).Error; err != nil {
+		return fmt.Errorf("list demo instances: %w", err)
+	}
+	var onlyOwner uint
+	if email != "" {
+		onlyOwner = ownerIDs[0]
+	}
+	businesses, err := svc.OwnedBusinesses(ctx, onlyOwner)
+	if err != nil {
+		return fmt.Errorf("list demo restaurants: %w", err)
+	}
+	for _, b := range businesses {
+		if !slices.Contains(ownerIDs, *b.DemoOwnerUserID) {
+			ownerIDs = append(ownerIDs, *b.DemoOwnerUserID)
+		}
+	}
+	if len(businesses) == 0 {
+		fmt.Fprintln(env.stdout, "No demo restaurants exist; nothing to remove.")
+	} else {
+		fmt.Fprintln(env.stdout, "Demo restaurants, with their menus, orders, bills, staff and guests:")
+		for _, b := range businesses {
+			fmt.Fprintf(env.stdout, "  - %s (business id %d, /b/%s)\n", b.Name, b.ID, b.CustomURL)
+		}
+		if !*yes {
+			return errors.New("nothing was removed. Changes you made in these restaurants are deleted with them; to go on, run the same command with --yes")
+		}
+	}
+
+	var errs []error
+	failed := map[uint]bool{}
+	if *yes {
+		// Also without restaurants: a failed seed leaves an instance row that
+		// the hourly job would retry.
+		for _, id := range ownerIDs {
+			if err := svc.RemoveForAdmin(ctx, id); err != nil {
+				failed[id] = true
+				errs = append(errs, fmt.Errorf("account %d: %w", id, err))
+			}
+		}
+	}
+	slugs := map[string]bool{}
+	for _, b := range businesses {
+		if !failed[*b.DemoOwnerUserID] {
+			slugs[b.CustomURL] = true
+			fmt.Fprintf(env.stdout, "Removed %s.\n", b.Name)
+		}
+	}
+	if len(slugs) > 0 {
+		fmt.Fprintln(env.stdout, "Your other restaurants were not touched.")
+	}
+	if keys := demoSettingsToDelete(env, slugs); len(keys) > 0 {
+		fmt.Fprintf(env.stdout, "Now delete %s from .env and run `docker compose up -d` in the install directory. Otherwise the next start can create the demo again.\n", strings.Join(keys, " and "))
+	}
+	return errors.Join(errs...)
+}
+
+// demoSettingsToDelete names the settings of the running server that would
+// bring the demo back, or that point the home page at a removed restaurant.
+func demoSettingsToDelete(env *cliEnv, removedSlugs map[string]bool) []string {
+	var keys []string
+	plan := demoStartupPlanFrom(env.getenv("ADMIN_DEMO_AUTOMATION_ENABLED"), config.DemoDataRequested(env.getenv(config.DemoDataEnv)))
+	if plan.SeedOwner {
+		keys = append(keys, config.DemoDataEnv)
+	}
+	if plan.EnsureAllAdmins {
+		keys = append(keys, "ADMIN_DEMO_AUTOMATION_ENABLED")
+	}
+	if removedSlugs[strings.TrimSpace(env.getenv("PRIMARY_VENUE"))] {
+		keys = append(keys, "PRIMARY_VENUE")
+	}
+	return keys
+}
+
+// findCLIAccount resolves an active account by email, whatever its role.
+func findCLIAccount(ctx context.Context, db *gorm.DB, email string) (database.User, error) {
 	normalized := strings.ToLower(strings.TrimSpace(email))
 	var users []database.User
 	if err := db.WithContext(ctx).
@@ -122,10 +225,21 @@ func findCLIDemoOwner(ctx context.Context, db *gorm.DB, email string) (database.
 	if len(users) == 0 {
 		return database.User{}, fmt.Errorf("no active account with email %s (create the admin first: `server admin create`)", email)
 	}
-	if users[0].Role != "admin" {
+	return users[0], nil
+}
+
+// findCLIDemoOwner resolves an active platform admin by email. Demo
+// restaurants are an admin showroom, so a non-admin is refused rather than
+// silently promoted.
+func findCLIDemoOwner(ctx context.Context, db *gorm.DB, email string) (database.User, error) {
+	user, err := findCLIAccount(ctx, db, email)
+	if err != nil {
+		return database.User{}, err
+	}
+	if user.Role != "admin" {
 		return database.User{}, fmt.Errorf("%s is not a platform admin; demo restaurants belong to an admin. Do not run `server admin create` on this account to fix that: on an existing non-admin account it takes the account over (password replaced, other logins unlinked, sessions signed out). Seed for a dedicated admin email instead", email)
 	}
-	return users[0], nil
+	return user, nil
 }
 
 func printDemoBusinesses(ctx context.Context, env *cliEnv, db *gorm.DB, instance *database.DemoInstance) {

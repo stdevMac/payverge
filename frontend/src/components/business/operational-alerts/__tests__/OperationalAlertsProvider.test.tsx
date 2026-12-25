@@ -215,6 +215,12 @@ const settings: OperationalAlertSettings = {
       sound_enabled: true,
       repeat_interval_seconds: 10,
     },
+    order_ready_to_serve: {
+      enabled: true,
+      repeating: true,
+      sound_enabled: true,
+      repeat_interval_seconds: 10,
+    },
     ai_takeover: {
       enabled: true,
       repeating: true,
@@ -1215,6 +1221,43 @@ describe("OperationalAlertsProvider", () => {
     expect(invalidateSpy).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: ["alerts", "42", "recent"] }),
     );
+  });
+
+  it("loads the open amount again when a table asks for the bill and when its bill changes", async () => {
+    renderProvider();
+    await waitFor(() => {
+      expect(screen.getByTestId("bills-count")).toHaveTextContent("1");
+    });
+    const send = async (type: string, data: Record<string, unknown>) => {
+      const before = mockFetchOperationalAlerts.mock.calls.length;
+      await act(async () => {
+        globalThis.__lastAlertSSEOptions?.onEvent({ type, data });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      return mockFetchOperationalAlerts.mock.calls.length - before;
+    };
+    const call = (reason: string) =>
+      makeAlert({
+        id: 77,
+        alert_type: "service_call",
+        resource_type: "table",
+        last_event_at: new Date().toISOString(),
+        metadata: { reason },
+      });
+
+    // Nobody waits for a bill: a busy evening costs nothing.
+    expect(await send("bill.updated", { bill_id: 1 })).toBe(0);
+    expect(
+      await send("alert.created", { ...call("water") } as Record<string, unknown>),
+    ).toBe(0);
+
+    mockFetchOperationalAlerts.mockResolvedValue({ alerts: [call("check")] });
+    expect(
+      await send("alert.updated", { ...call("check") } as Record<string, unknown>),
+    ).toBe(1);
+    expect(await send("bill.updated", { bill_id: 1 })).toBe(1);
+    // A coffee accepted after the table asked for the bill.
+    expect(await send("order.updated", { id: 5, status: "approved" })).toBe(1);
   });
 
   it("409 claim conflict shows an 'already claimed' toast and refetches instead of throwing", async () => {

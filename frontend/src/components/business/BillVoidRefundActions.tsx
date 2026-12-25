@@ -144,8 +144,8 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
   // Operator-tier translation helper (en/es). Strings live under
   // billManager.voidRefund.* alongside the rest of the bill UI.
   const t = React.useCallback(
-    (key: string): string => {
-      const result = getTranslation(`billManager.${key}`, locale);
+    (key: string, params?: Record<string, string>): string => {
+      const result = getTranslation(`billManager.${key}`, locale, params);
       return Array.isArray(result) ? result[0] || key : (result as string);
     },
     [locale],
@@ -383,9 +383,15 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
   };
 
   const renderAuditActionLabel = (entry: BillAuditEntry) => {
-    const action = entry.action || "";
-    const color =
-      action === "refund" ? "warning" : action === "void" ? "danger" : "default";
+    const refused = entry.action?.endsWith("_refused") ?? false;
+    const action = (entry.action || "").replace(/_refused$/, "");
+    const color = refused
+      ? "default"
+      : action === "refund"
+        ? "warning"
+        : action === "void"
+          ? "danger"
+          : "default";
     const label =
       action === "refund"
         ? t("voidRefund.audit.refund")
@@ -396,7 +402,7 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
             : action || t("voidRefund.audit.action");
     return (
       <Chip size="sm" variant="flat" color={color}>
-        {label}
+        {refused ? t("voidRefund.audit.refused", { action: label }) : label}
       </Chip>
     );
   };

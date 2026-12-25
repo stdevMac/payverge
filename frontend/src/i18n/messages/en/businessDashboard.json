@@ -3513,6 +3513,7 @@
         "needsAttention": "Needs attention",
         "markHandled": "Mark handled",
         "openTable": "Open table",
+        "toPay": "{amount} to pay",
         "updating": "Updating…",
         "updateFailed": "Could not update this call. Try again.",
         "justNow": "Just now",

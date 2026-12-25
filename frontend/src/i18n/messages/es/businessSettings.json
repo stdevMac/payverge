@@ -551,6 +551,7 @@
     "operationalTypes": {
       "order_new": "Nuevos pedidos",
       "kitchen_order_ready": "Tickets de cocina",
+      "order_ready_to_serve": "Comida lista para servir",
       "reservation_new": "Nuevas reservas",
       "reservation_approval": "Aprobación de reserva pendiente",
       "delivery_new": "Pedidos de entrega",
@@ -569,6 +570,7 @@
     "operationalTypeDescriptions": {
       "order_new": "Avisa al equipo de cuentas cuando un cliente o empleado crea un pedido.",
       "kitchen_order_ready": "Avisa a cocina cuando un pedido aprobado está listo para preparar.",
+      "order_ready_to_serve": "Avisa a quien tomó el pedido que la comida está lista, en sus notificaciones y en los teléfonos que las permiten. Los pedidos de los clientes se avisan a los camareros.",
       "reservation_new": "Avisa a anfitriones cuando se confirma una reserva o se crea una solicitud de lista de espera.",
       "reservation_approval": "Avisa a anfitriones cuando una solicitud de reserva espera aprobación manual. Se repite hasta atenderse.",
       "delivery_new": "Avisa al equipo de despacho cuando se crea un pedido de entrega.",

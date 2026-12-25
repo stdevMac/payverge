@@ -930,11 +930,6 @@ export const updateBusinessTable = async (
   return response.data;
 };
 
-// Delete a table (soft delete)
-export const deleteTable = async (tableId: number): Promise<void> => {
-  await axiosInstance.delete(`/inside/tables/${tableId}`);
-};
-
 export interface QRBrandingPayload {
   qr_logo_url: string;
   qr_foreground_color: string;
@@ -1500,7 +1495,6 @@ export const businessApi = {
   createTablesBulk,
   updateTableDetails,
   updateBusinessTable,
-  deleteTable,
   applyQrBrandingToAllTables,
   getBusinessOperatingHours,
   updateBusinessOperatingHours,

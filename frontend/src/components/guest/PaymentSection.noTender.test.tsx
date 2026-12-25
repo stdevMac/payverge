@@ -146,14 +146,14 @@ it("offers no tip while there is nothing to pay with here", async () => {
 
 it("leaves the whole bill to the guest's own button when nothing can be paid here", async () => {
   getPlugins.mockResolvedValue(closed);
-  const askForBill = jest.fn(({ primary, counterReady }) => (
-    <button type="button">{`ask ${primary} ${counterReady}`}</button>
+  const askForBill = jest.fn((primary: boolean) => (
+    <button type="button">{`ask ${primary}`}</button>
   ));
   const { rerender } = render(
     <PaymentSection {...baseProps} onCashierPayment={undefined} askForBill={askForBill} />,
   );
   await act(async () => {});
-  expect(screen.getByRole("button", { name: "ask true false" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "ask true" })).toBeInTheDocument();
   expect(screen.queryByTestId("guest-no-tender")).toBeNull();
 
   // The register opens: still that one button, no cashier option beside it.
@@ -162,7 +162,7 @@ it("leaves the whole bill to the guest's own button when nothing can be paid her
   rerender(
     <PaymentSection {...baseProps} onCashierPayment={undefined} askForBill={askForBill} />,
   );
-  expect(screen.getByRole("button", { name: "ask true true" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "ask true" })).toBeInTheDocument();
   expect(screen.queryByText("bill.cashier")).toBeNull();
 });
 

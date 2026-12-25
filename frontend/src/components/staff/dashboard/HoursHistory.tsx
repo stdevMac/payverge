@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { timeclockApi, type TimeEntry } from "@/api/timeclock";
 import { SkeletonList } from "@/components/ui/skeletons";
 import { localDateKey } from "@/lib/localDate";
+import { intlLocaleFor } from "@/utils/intlLocale";
 import { rejectionReason } from "@/utils/timeEntryNote";
 import StaffLoadError from "./StaffLoadError";
 import { useVenueTimeZone } from "@/hooks/useVenueTimeZone";
@@ -41,6 +42,11 @@ function HoursHistory({ businessId, labels, locale }: HoursHistoryProps) {
   const to = useMemo(() => new Date(), []);
   const from = useMemo(() => new Date(Date.now() - 56 * 86400000), []);
   const fmt = localDateKey;
+  const hours = (minutes: number) =>
+    new Intl.NumberFormat(intlLocaleFor(locale), {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    }).format(minutes / 60);
 
   const hoursQuery = useQuery({
     queryKey: ["staff", "hours", businessId, fmt(from), fmt(to)],
@@ -84,7 +90,7 @@ function HoursHistory({ businessId, labels, locale }: HoursHistoryProps) {
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-sm font-medium text-gray-900">{week}</span>
                 <span className="text-sm text-gray-600">
-                  {labels.weekTotal}: {(bucket.minutes / 60).toFixed(1)}
+                  {labels.weekTotal}: {hours(bucket.minutes)}
                   {labels.hoursUnit}
                 </span>
               </div>
@@ -106,7 +112,7 @@ function HoursHistory({ businessId, labels, locale }: HoursHistoryProps) {
                     </span>
                     <span className="flex shrink-0 items-center gap-2">
                       <span>
-                        {((e.worked_minutes || 0) / 60).toFixed(1)}
+                        {hours(e.worked_minutes || 0)}
                         {labels.hoursUnit}
                       </span>
                       <span

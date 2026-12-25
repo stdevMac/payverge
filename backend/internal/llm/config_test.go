@@ -7,6 +7,7 @@ package llm
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -16,11 +17,11 @@ func TestLoadModelConfigDefaults(t *testing.T) {
 	t.Setenv("OPENROUTER_MODEL_DIRECTOR", "")
 	t.Setenv("OPENROUTER_CHAT_FALLBACKS", "")
 	cfg := LoadModelConfig()
-	if cfg.Chat != "google/gemini-2.5-flash" {
-		t.Fatalf("default chat model = %q, want google/gemini-2.5-flash", cfg.Chat)
+	if cfg.Chat != "google/gemini-3.5-flash-lite" {
+		t.Fatalf("default chat model = %q, want google/gemini-3.5-flash-lite", cfg.Chat)
 	}
-	if cfg.Director != "google/gemini-2.5-flash" {
-		t.Fatalf("default director model = %q, want google/gemini-2.5-flash", cfg.Director)
+	if cfg.Director != "google/gemini-3.5-flash-lite" {
+		t.Fatalf("default director model = %q, want google/gemini-3.5-flash-lite", cfg.Director)
 	}
 	if cfg.Image != "google/gemini-2.5-flash-image" {
 		t.Fatalf("default image model = %q", cfg.Image)
@@ -47,7 +48,7 @@ func TestLoadModelConfigGuardrailDefault(t *testing.T) {
 	t.Setenv("OPENROUTER_MODEL_GUARDRAIL", "")
 	t.Setenv("OPENROUTER_GUARDRAIL_FALLBACKS", "")
 	cfg := LoadModelConfig()
-	if cfg.Guardrail != "google/gemini-2.5-flash-lite" {
+	if cfg.Guardrail != "google/gemini-3.1-flash-lite" {
 		t.Fatalf("default guardrail model = %q", cfg.Guardrail)
 	}
 	if cfg.GuardrailFallbacks != nil {
@@ -87,5 +88,40 @@ func TestFeatureTimeouts(t *testing.T) {
 	}
 	if got := FeatureTimeout("unknown"); got != DefaultFeatureTimeout {
 		t.Fatalf("FeatureTimeout(unknown) = %v, want %v", got, DefaultFeatureTimeout)
+	}
+}
+
+func TestDefaultModelsArePricedAndNotRetired(t *testing.T) {
+	for _, key := range []string{"CHAT", "MENU", "IMAGE", "DIRECTOR", "GUARDRAIL"} {
+		t.Setenv("OPENROUTER_MODEL_"+key, "")
+	}
+	cfg := LoadModelConfig()
+	if err := ValidateConfiguredModelsPriced(cfg); err != nil {
+		t.Fatalf("a default model without a price stops production startup: %v", err)
+	}
+	if w := RetiredModelWarnings(cfg); len(w) != 0 {
+		t.Fatalf("defaults must not be retired models: %v", w)
+	}
+	for old, replacement := range retiredModels {
+		if !ModelPriced(old) || !ModelPriced(replacement) {
+			t.Errorf("%s and its replacement %s must both be priced", old, replacement)
+		}
+		if _, gone := retiredModels[replacement]; gone {
+			t.Errorf("%s is replaced by %s, which is retired too", old, replacement)
+		}
+	}
+}
+
+func TestRetiredModelWarningsNameTheSettingAndKeepIt(t *testing.T) {
+	t.Setenv("OPENROUTER_MODEL_CHAT", "google/gemini-2.5-flash")
+	t.Setenv("OPENROUTER_MODEL_DIRECTOR", "anthropic/claude-haiku-4.5")
+	cfg := LoadModelConfig()
+	if cfg.Chat != "google/gemini-2.5-flash" {
+		t.Fatalf("the owner's model was changed to %q", cfg.Chat)
+	}
+	w := RetiredModelWarnings(cfg)
+	if len(w) != 1 || !strings.Contains(w[0], "OPENROUTER_MODEL_CHAT=google/gemini-2.5-flash ") ||
+		!strings.Contains(w[0], "OPENROUTER_MODEL_CHAT="+DefaultTextModel) {
+		t.Fatalf("warnings = %v", w)
 	}
 }

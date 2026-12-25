@@ -23,6 +23,7 @@ function refusal(err: unknown): { field?: keyof FieldErrors; key: string } {
   )?.params?.reason;
   if (reason === "current_password_wrong")
     return { field: "current", key: "currentWrong" };
+  if (reason === "admin_password") return { field: "next", key: "weakAdmin" };
   if (getApiErrorCode(err) === "VALIDATION_WEAK_PASSWORD")
     return { field: "next", key: "weak" };
   if (getApiErrorCode(err) === "sign_out_partial")

@@ -235,6 +235,19 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
   const { dirty: configDirty, markClean: markConfigClean } =
     useDirtyForm(pluginConfig);
   const [confirmDiscardConfig, setConfirmDiscardConfig] = useState(false);
+  // Some panels fill in defaults when they open. Only what the person did in the
+  // dialog may ask before it closes.
+  const configTouchedRef = useRef(false);
+  const markConfigTouched = () => {
+    configTouchedRef.current = true;
+  };
+  const handlePanelConfigChange = useCallback(
+    (config: Record<string, any>) => {
+      setPluginConfig(config);
+      if (!configTouchedRef.current) markConfigClean(config);
+    },
+    [markConfigClean, setPluginConfig],
+  );
   const onConfigClose = useCallback(() => {
     if (configDirty) {
       setConfirmDiscardConfig(true);
@@ -428,6 +441,7 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
         }
       }
     }
+    configTouchedRef.current = false;
     setPluginConfig(nextConfig);
     markConfigClean(nextConfig);
 
@@ -1229,29 +1243,36 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
                 </div>
               )}
             {selectedPlugin && (
-              <PluginConfigFactory
-                plugin={{
-                  id: selectedPlugin.id,
-                  name: selectedPlugin.name,
-                  display_name: selectedPlugin.display_name,
-                  description: selectedPlugin.description,
-                  image: resolvePluginImageSrc(selectedPlugin) || "",
-                  category: selectedPlugin.category,
-                  version: selectedPlugin.version,
-                  features: selectedPlugin.features,
-                  is_enabled: selectedPlugin.is_enabled || false,
-                  config: JSON.stringify(pluginConfig),
-                  config_schema: selectedPlugin.config_schema,
-                }}
-                config={pluginConfig}
-                onConfigChange={setPluginConfig}
-                onSave={handleConfigSave}
-                onCancel={onConfigClose}
-                onDisconnected={handleDisconnected}
-                businessId={businessId}
-                businessProfile={businessProfile}
-                connectAvailable={connectAvailable}
-              />
+              <div
+                onPointerDownCapture={markConfigTouched}
+                onKeyDownCapture={markConfigTouched}
+                onChangeCapture={markConfigTouched}
+                onClickCapture={markConfigTouched}
+              >
+                <PluginConfigFactory
+                  plugin={{
+                    id: selectedPlugin.id,
+                    name: selectedPlugin.name,
+                    display_name: selectedPlugin.display_name,
+                    description: selectedPlugin.description,
+                    image: resolvePluginImageSrc(selectedPlugin) || "",
+                    category: selectedPlugin.category,
+                    version: selectedPlugin.version,
+                    features: selectedPlugin.features,
+                    is_enabled: selectedPlugin.is_enabled || false,
+                    config: JSON.stringify(pluginConfig),
+                    config_schema: selectedPlugin.config_schema,
+                  }}
+                  config={pluginConfig}
+                  onConfigChange={handlePanelConfigChange}
+                  onSave={handleConfigSave}
+                  onCancel={onConfigClose}
+                  onDisconnected={handleDisconnected}
+                  businessId={businessId}
+                  businessProfile={businessProfile}
+                  connectAvailable={connectAvailable}
+                />
+              </div>
             )}
           </ModalBody>
         </ModalContent>

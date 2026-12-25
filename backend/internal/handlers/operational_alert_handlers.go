@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -49,6 +50,13 @@ func (h *OperationalAlertHandlers) List(c *gin.Context) {
 		// FIND-060: never surface GORM/driver text to operators.
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Could not list alerts")
 		return
+	}
+	// Alerts reach more people than money does, so the amount is only for those
+	// who may open the bill.
+	if can, all := server.ResolveContextEventPermissions(c); all || (can != nil && can(string(server.PermBillsRead))) {
+		if err := h.svc.AttachAmountsDue(c.Request.Context(), businessID, items); err != nil {
+			log.Printf("alerts list: amounts due not loaded: business_id=%d error=%v", businessID, err)
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{"alerts": items})
 }

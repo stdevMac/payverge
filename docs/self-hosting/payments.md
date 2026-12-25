@@ -75,6 +75,8 @@ PAYMENT_PROVIDER_STRIPE_ENABLED=true
 PAYMENT_PROVIDER_PAYPAL_ENABLED=true
 ```
 
+Then run `docker compose up -d` and `bash install.sh --check`.
+
 Turn a provider on only after you have tested it end to end in that
 provider's own sandbox (Stripe test mode, PayPal sandbox) with your own test
 merchant account: connect a restaurant, take a payment, refund it, and check

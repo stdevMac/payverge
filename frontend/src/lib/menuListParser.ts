@@ -13,7 +13,7 @@ import type { ExtractedMenu } from "@/api/business";
  * review editor reads them, so a pasted list and a scanned menu follow the same
  * money rules.
  */
-export interface ParsedDish {
+interface ParsedDish {
   name: string;
   /** As typed; empty when the line had no price. */
   price: string;

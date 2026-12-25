@@ -29,7 +29,6 @@ const useStandaloneOutput =
   process.env.NEXT_OUTPUT_STANDALONE === "1" || process.env.CI === "true";
 // Builds are strict by default. Set NEXT_STRICT_BUILD=0 to relax for local WIP.
 const relaxedBuild = process.env.NEXT_STRICT_BUILD === "0";
-const optimizeCss = process.env.NEXT_OPTIMIZE_CSS === "1";
 // Production source maps add ~10–20% to JS bundle size. Default off; flip on
 // for an explicit build (NEXT_PROD_SOURCEMAPS=1) when DevTools-level
 // debugability of a deployed bundle is needed.
@@ -68,11 +67,6 @@ const nextConfig = {
       "lodash",
       "date-fns",
     ],
-    // Inline critical CSS only when explicitly requested. Critters' selector
-    // parser emits build warnings for valid web-component/Tailwind selectors
-    // used in the app, so normal local builds keep this off to stay
-    // warning-clean.
-    optimizeCss,
     // Preserve CSS import order strictly. Default ("loose") merges sibling
     // CSS chunks aggressively, which produced a single ~42 KiB chunk
     // covering every route; strict mode keeps per-route CSS distinct so
@@ -173,10 +167,7 @@ const nextConfig = {
       { module: /@prisma\/instrumentation/ },
     ];
 
-    if (isServer) {
-      config.externals = config.externals || [];
-      config.externals.push("pino-pretty", "lokijs", "encoding");
-    } else {
+    if (!isServer) {
       // Drop the legacy polyfills entry: that chunk is loaded with `nomodule`,
       // so none of the supported browsers would run it. Next's small
       // polyfill-module (Array.at, Object.hasOwn) stays in the main chunk:

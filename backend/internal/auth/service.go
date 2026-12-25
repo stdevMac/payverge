@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/config"
+	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/structs"
 	"github.com/stdevmac/payverge/backend/internal/verification"
 
 	"golang.org/x/crypto/bcrypt"
@@ -460,7 +462,7 @@ func (s *AuthService) ResetPassword(token, newPassword string) (uint, error) {
 	// paying for bcrypt. It decides nothing on the success path: the
 	// conditional UPDATE below is the only thing that consumes the token.
 	var pending UserAuth
-	if err := s.db.Select("id", "reset_expiry").Where("reset_token = ?", tokenHash).First(&pending).Error; err != nil {
+	if err := s.db.Select("id", "user_id", "reset_expiry").Where("reset_token = ?", tokenHash).First(&pending).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return 0, ErrTokenInvalid
 		}
@@ -468,6 +470,10 @@ func (s *AuthService) ResetPassword(token, newPassword string) (uint, error) {
 	}
 	if pending.ResetExpiry != nil && time.Now().After(*pending.ResetExpiry) {
 		return 0, ErrTokenExpired
+	}
+	// Before the token is used up, so the same link works for a better password.
+	if err := s.checkAdminPassword(pending.UserID, newPassword); err != nil {
+		return 0, err
 	}
 
 	hashedPassword, err := HashPassword(newPassword)
@@ -521,12 +527,38 @@ func (s *AuthService) PasswordIdentity(userID uint) (*UserAuth, error) {
 	return &auth, nil
 }
 
+// checkAdminPassword holds a platform admin to the password rule of the setup
+// and the admin commands. Everybody else passes: the ordinary rule is checked
+// where the request arrives.
+func (s *AuthService) checkAdminPassword(userID uint, password string) error {
+	var user database.User
+	err := s.db.Select("id", "role").Where("id = ?", userID).First(&user).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if user.Role != string(structs.RoleAdmin) {
+		return nil
+	}
+	return ValidateAdminPassword(password)
+}
+
+// isAdminPasswordError tells a refusal of ValidateAdminPassword from a fault.
+func isAdminPasswordError(err error) bool {
+	return errors.Is(err, ErrAdminPasswordTooShort) || errors.Is(err, ErrAdminPasswordTooLong) || errors.Is(err, ErrAdminPasswordWeak)
+}
+
 // ChangePassword sets a new password on identity, whose current password the
 // caller has checked. The checked hash is part of the condition, so a password
 // reset or another change that happened meanwhile wins and this one returns
 // ErrInvalidCredentials. Outstanding reset links and links to a corrected
 // address were asked for under the old password and end here.
 func (s *AuthService) ChangePassword(identity *UserAuth, newPassword string) error {
+	if err := s.checkAdminPassword(identity.UserID, newPassword); err != nil {
+		return err
+	}
 	hashedPassword, err := HashPassword(newPassword)
 	if err != nil {
 		return err

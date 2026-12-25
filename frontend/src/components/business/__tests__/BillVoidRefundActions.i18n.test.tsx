@@ -219,6 +219,31 @@ it("names the steps of a crypto refund in the log", async () => {
   }
 });
 
+it("does not call a refused void a void", async () => {
+  (getBillAudit as jest.Mock).mockResolvedValueOnce({
+    entries: [
+      {
+        id: 1,
+        action: "void_refused",
+        target_type: "bill",
+        created_at: "2026-06-13T12:00:00Z",
+      },
+    ],
+  });
+  render(
+    <BillVoidRefundActions
+      bill={makeBill()}
+      onRefresh={() => {}}
+      onCloseParent={() => {}}
+      currency="USD"
+    />,
+  );
+  expect(
+    await screen.findByText("billManager.voidRefund.audit.refused"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("billManager.voidRefund.audit.void")).toBeNull();
+});
+
 it("offers an interrupted card refund again and explains a refusal", async () => {
   const toast = (await import("react-hot-toast")).default;
   const showError = jest.spyOn(toast, "error").mockReturnValue("");

@@ -287,6 +287,59 @@ func (s *Service) omitEmptyTableStaleCheckPlease(ctx context.Context, alerts []d
 	return out
 }
 
+// AttachAmountsDue sets AmountDue on the live "check, please" calls of one
+// business to what their table owes now. One read for the whole list, none
+// without such a call.
+func (s *Service) AttachAmountsDue(ctx context.Context, businessID uint, alerts []database.OperationalAlert) error {
+	calls := make(map[uint][]int)
+	tableIDs := make([]uint, 0)
+	for i, alert := range alerts {
+		if alert.AlertType != database.OperationalAlertTypeServiceCall ||
+			alert.ResourceType != database.OperationalAlertResourceTypeTable || alert.ResourceID <= 0 ||
+			(alert.Status != database.OperationalAlertStatusOpen && alert.Status != database.OperationalAlertStatusClaimed) ||
+			ServiceCallReason(alert.Metadata) != "check" {
+			continue
+		}
+		tableID := uint(alert.ResourceID)
+		if _, seen := calls[tableID]; !seen {
+			tableIDs = append(tableIDs, tableID)
+		}
+		calls[tableID] = append(calls[tableID], i)
+	}
+	if len(tableIDs) == 0 {
+		return nil
+	}
+	var bills []struct {
+		TableID     uint
+		TotalAmount int64
+		PaidAmount  int64
+		CreatedAt   time.Time
+	}
+	if err := s.db.WithContext(ctx).Model(&database.Bill{}).
+		Select("table_id, total_amount, paid_amount, created_at").
+		Where("business_id = ? AND table_id IN ? AND status IN ?", businessID, tableIDs, database.ActiveBillStatuses()).
+		Find(&bills).Error; err != nil {
+		return err
+	}
+	// A table has at most one active bill.
+	for _, bill := range bills {
+		for _, i := range calls[bill.TableID] {
+			// A call left over from the guests before is not about this bill. Staff
+			// taking that call moves last_event_at, so the time of asking counts.
+			asked := alerts[i].LastEventAt
+			if _, at, _ := parseGuestServiceCall(alerts[i].Metadata); at != nil {
+				asked = *at
+			}
+			if !SameSeatingCheckPlease("check", asked, bill.CreatedAt, true) {
+				continue
+			}
+			amount := float64(max(bill.TotalAmount-bill.PaidAmount, 0)) / 100
+			alerts[i].AmountDue = &amount
+		}
+	}
+	return nil
+}
+
 func isMissingBillsRelation(err error) bool {
 	if err == nil {
 		return false

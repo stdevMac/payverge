@@ -9,7 +9,7 @@ import { authAPI } from "@/api/auth";
 import PasswordField from "@/components/auth/PasswordField";
 import { RouteLoadingFallback } from "@/components/ui/AsyncState";
 import { getSearchParam } from "@/utils/nextRouteParams";
-import { getLocalizedApiError } from "@/utils/apiError";
+import { getApiErrorData, getLocalizedApiError } from "@/utils/apiError";
 import { isPasswordTooLong } from "@/lib/fieldValidation";
 import {
   getTranslation,
@@ -64,7 +64,16 @@ function ResetPasswordInner() {
       await authAPI.resetPassword(token, newPassword);
       setIsSubmitted(true);
     } catch (err) {
-      setError(getLocalizedApiError(err, currentLocale));
+      const reason = (
+        getApiErrorData(err) as { params?: { reason?: string } } | undefined
+      )?.params?.reason;
+      if (reason === "admin_password") {
+        setError(t("request.passwordWeakAdmin"));
+        setPasswordError(t("request.passwordWeakAdmin"));
+        passwordRef.current?.focus();
+      } else {
+        setError(getLocalizedApiError(err, currentLocale));
+      }
     } finally {
       setIsSubmitting(false);
     }

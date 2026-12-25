@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-export const RESEND_COOLDOWN_SECONDS = 60;
+const RESEND_COOLDOWN_SECONDS = 60;
 
 /** Seconds until another verification email may be asked for; 0 means now. */
 export function useResendCooldown(): { secondsLeft: number; start: () => void } {

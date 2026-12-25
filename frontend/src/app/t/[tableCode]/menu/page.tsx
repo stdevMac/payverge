@@ -2208,6 +2208,7 @@ function GuestMenuPageContent() {
   const { connected: billStreamConnected } = useGuestBillSync({
     tableCode,
     hasActiveBill: Boolean(currentBill?.bill),
+    billToken: currentBill?.bill?.public_token,
     onActiveBillChange: handleActiveBillChange,
     onBillEvent: handleBillEvent,
   });

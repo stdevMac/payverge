@@ -55,7 +55,7 @@ interface PaymentSetupStep extends CountStep {
   has_settlement_address: boolean;
 }
 
-export interface SetupStatusSteps {
+interface SetupStatusSteps {
   business_profile: BusinessProfileStep;
   tables: CountStep;
   menu: MenuSetupStep;

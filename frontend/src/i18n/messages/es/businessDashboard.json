@@ -3761,6 +3761,7 @@
         "needsAttention": "Necesita atención",
         "markHandled": "Marcar atendida",
         "openTable": "Abrir mesa",
+        "toPay": "{amount} por cobrar",
         "updating": "Actualizando…",
         "updateFailed": "No se pudo actualizar esta llamada. Inténtalo de nuevo.",
         "justNow": "Justo ahora",

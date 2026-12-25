@@ -20,7 +20,7 @@ var serviceCallReasons = map[string]bool{"water": true, "order": true, "check": 
 
 // serviceCallCooldown is how long after a resolved call a table must wait
 // before it can raise a new one (guest-side anti-spam, on top of the route
-// rate limiter).
+// rate limiter). Asking for the bill waits only for an earlier call for the bill.
 const serviceCallCooldown = 2 * time.Minute
 
 type createServiceCallRequest struct {
@@ -62,7 +62,7 @@ func CreateServiceCallByTableCode(c *gin.Context) {
 	}
 
 	svc := operational_alerts.NewService(database.GetDB())
-	status, _, resolvedAt, err := svc.GetServiceCallStatus(c.Request.Context(), table.BusinessID, table.ID)
+	status, lastReason, resolvedAt, err := svc.GetServiceCallStatus(c.Request.Context(), table.BusinessID, table.ID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to check service call status"})
 		return
@@ -80,7 +80,9 @@ func CreateServiceCallByTableCode(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": status, "reason": req.Reason, "asked_at": time.Now().UTC()})
 		return
 	case operational_alerts.ServiceCallStatusResolved:
-		if resolvedAt != nil {
+		// Asking for the bill right after the water came is a new wish: only a
+		// second request for the bill has to wait.
+		if resolvedAt != nil && (req.Reason != "check" || lastReason == "check") {
 			if remaining := serviceCallCooldown - time.Since(*resolvedAt); remaining > 0 {
 				retryAfter := int(remaining.Seconds()) + 1
 				c.Header("Retry-After", strconv.Itoa(retryAfter))

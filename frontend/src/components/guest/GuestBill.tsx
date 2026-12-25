@@ -1402,12 +1402,11 @@ const GuestBill: React.FC<GuestBillProps> = ({
               transactionId: paymentDetails.transactionId,
             });
           }}
-          askForBill={({ counterReady, primary }) => (
+          askForBill={(primary) => (
             <AskForBill
               tableCode={tableCode}
               billToken={billRef}
-              amount={remainingAmount}
-              counterReady={counterReady}
+              billOpenedAt={bill.bill.created_at}
               primary={primary}
               timezone={business.timezone}
             />
@@ -1484,8 +1483,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
         <AskForBill
           tableCode={tableCode}
           billToken={billRef}
-          amount={remainingAmount}
-          counterReady={false}
+          billOpenedAt={bill.bill.created_at}
           primary={false}
           timezone={business.timezone}
         />

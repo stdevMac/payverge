@@ -551,6 +551,7 @@
     "operationalTypes": {
       "order_new": "New orders",
       "kitchen_order_ready": "Kitchen tickets",
+      "order_ready_to_serve": "Food ready to serve",
       "reservation_new": "New reservations",
       "reservation_approval": "Reservation approval needed",
       "delivery_new": "Delivery orders",
@@ -569,6 +570,7 @@
     "operationalTypeDescriptions": {
       "order_new": "Alerts bills staff when a customer or staff member creates an order.",
       "kitchen_order_ready": "Alerts kitchen staff when an approved order is ready for preparation.",
+      "order_ready_to_serve": "Tells the person who took the order that the food is ready, in their notifications and on phones that allow them. Orders placed by guests go to the servers.",
       "reservation_new": "Alerts hosts when a booking is confirmed or a waitlist request is created.",
       "reservation_approval": "Alerts hosts when a guest reservation request is waiting for manual approval. Repeats until handled.",
       "delivery_new": "Alerts dispatch staff when a delivery order is created.",

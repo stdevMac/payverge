@@ -256,6 +256,12 @@ func (r *recordingDemoService) ResetForAdmin(_ context.Context, id uint) (*datab
 	return &database.DemoInstance{ID: 1, AdminUserID: id, Status: database.DemoInstanceStatusReady}, nil
 }
 
+func (r *recordingDemoService) RemoveForAdmin(context.Context, uint) error { return nil }
+
+func (r *recordingDemoService) OwnedBusinesses(context.Context, uint) ([]database.Business, error) {
+	return nil, nil
+}
+
 func TestDemoResetTargetsOneOwnerOrAllInstances(t *testing.T) {
 	db := newCLIDemoTestDB(t)
 	a := seedCLIUser(t, db, "a@example.com", "admin")
@@ -300,4 +306,62 @@ func TestDemoResetWrapsTheRealService(t *testing.T) {
 	require.Len(t, after, 1)
 	require.Equal(t, database.DemoInstanceStatusReady, after[0].Status)
 	require.NotEmpty(t, demoBusinessesFor(t, db, admin.ID))
+}
+
+func TestDemoRemoveListsFirstAndThenDeletesOnlyTheDemo(t *testing.T) {
+	db := newCLIDemoTestDB(t)
+	admin := seedCLIUser(t, db, "owner@example.com", "admin")
+	own := database.Business{Name: "Cantina Ana", BusinessId: "cantina-ana", CustomURL: "cantina-ana", UserID: &admin.ID}
+	require.NoError(t, db.Create(&own).Error)
+	settings := map[string]string{"DEMO_DATA": "true", "PRIMARY_VENUE": "bodegon-mesa-larga"}
+	run := func(args ...string) (*cliHarness, int) {
+		h := newCLIHarness(t, db, "", settings)
+		h.env.newDemo = fastCLIDemo
+		return h, h.run(append([]string{"demo"}, args...)...)
+	}
+	h, code := run("seed", "--owner-email", "owner@example.com")
+	require.Equal(t, cliExitOK, code, h.stderr.String())
+
+	_, code = run("remove", "--yes")
+	require.Equal(t, cliExitUsage, code, "exactly one of --owner-email / --all")
+	_, code = run("remove", "--yes", "--all", "--owner-email", "owner@example.com")
+	require.Equal(t, cliExitUsage, code)
+
+	h, code = run("remove", "--all")
+	require.Equal(t, cliExitError, code)
+	require.Contains(t, h.stdout.String(), "Bodegón Mesa Larga")
+	require.NotContains(t, h.stdout.String(), "Cantina Ana")
+	require.Contains(t, h.stderr.String(), "--yes")
+	require.Len(t, demoBusinessesFor(t, db, admin.ID), 3, "without --yes nothing is deleted")
+
+	// The owner was made a normal user since, and the seed left no instance.
+	require.NoError(t, db.Model(&admin).Update("role", "user").Error)
+	require.NoError(t, db.Where("1 = 1").Delete(&database.DemoRun{}).Error)
+	require.NoError(t, db.Where("1 = 1").Delete(&database.DemoInstance{}).Error)
+	h, code = run("remove", "--all", "--yes")
+	require.Equal(t, cliExitOK, code, h.stderr.String())
+	require.Contains(t, h.stdout.String(), "Now delete DEMO_DATA and PRIMARY_VENUE from .env")
+	left := demoBusinessesFor(t, db, admin.ID)
+	require.Len(t, left, 1)
+	require.Equal(t, own.ID, left[0].ID)
+
+	settings = nil
+	h, code = run("remove", "--owner-email", "owner@example.com", "--yes")
+	require.Equal(t, cliExitOK, code, h.stderr.String())
+	require.Contains(t, h.stdout.String(), "nothing to remove")
+	require.NotContains(t, h.stdout.String(), ".env")
+	_, code = run("remove", "--owner-email", "ghost@example.com", "--yes")
+	require.Equal(t, cliExitError, code)
+}
+
+func TestDemoRemoveClearsAFailedSeed(t *testing.T) {
+	db := newCLIDemoTestDB(t)
+	admin := seedCLIUser(t, db, "owner@example.com", "admin")
+	require.NoError(t, db.Create(&database.DemoInstance{AdminUserID: admin.ID, Status: database.DemoInstanceStatusFailed, SeedVersion: "x", BaselineStartDate: time.Now(), Timezone: "UTC"}).Error)
+	h := newCLIHarness(t, db, "", nil)
+	h.env.newDemo = fastCLIDemo
+	require.Equal(t, cliExitOK, h.run("demo", "remove", "--all", "--yes"), h.stderr.String())
+	var left int64
+	require.NoError(t, db.Model(&database.DemoInstance{}).Count(&left).Error)
+	require.Zero(t, left, "the hourly job retries a failed instance, so its row must go")
 }

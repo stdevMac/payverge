@@ -344,7 +344,7 @@ works, because the backend migrates it forward on boot, but it repeats that
 migration every night.
 
 A demo installed from before the first public release runs PostgreSQL 15.
-Upgrade it as in [upgrades.md](upgrades.md#postgresql-18), and before
+Upgrade it as in [postgresql-15.md](postgresql-15.md), and before
 re-taking the snapshot on PostgreSQL 18, copy `demo/pristine/` aside (for
 example `cp -a demo/pristine demo/pristine.pg15`). PostgreSQL 15's
 `pg_restore` cannot read a dump taken by 18, so a rollback to 15 needs the

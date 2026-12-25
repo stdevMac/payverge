@@ -8,7 +8,10 @@ function requestKey(request: { url: string } | string) {
   return typeof request === "string" ? new URL(request, "https://payverge.io").href : request.url;
 }
 
-function createWorkerHarness(options: { addAll?: jest.Mock } = {}) {
+function createWorkerHarness(
+  options: { addAll?: jest.Mock; pages?: { url: string; visibilityState: string }[] } = {},
+) {
+  const closeNotification = jest.fn();
   const listeners = new Map<string, (event: any) => void>();
   const records = new Map<string, CacheRecord>();
   const fetch = jest.fn().mockResolvedValue(new Response("network"));
@@ -58,8 +61,8 @@ function createWorkerHarness(options: { addAll?: jest.Mock } = {}) {
       location: { origin: "https://payverge.io" },
       addEventListener: (type: string, listener: (event: any) => void) => listeners.set(type, listener),
       skipWaiting,
-      clients: { claim, openWindow },
-      registration: { showNotification },
+      clients: { claim, openWindow, matchAll: async () => options.pages ?? [] },
+      registration: { showNotification, getNotifications: async () => [{ close: closeNotification }] },
     },
     clients: { openWindow },
   });
@@ -88,7 +91,7 @@ function createWorkerHarness(options: { addAll?: jest.Mock } = {}) {
     return { event, response };
   }
 
-  return { addAll, caches, claim, dispatch, dispatchFetch, fetch, openWindow, records, showNotification, skipWaiting };
+  return { addAll, caches, claim, closeNotification, dispatch, dispatchFetch, fetch, openWindow, records, showNotification, skipWaiting };
 }
 
 describe("PWA service worker", () => {
@@ -249,6 +252,24 @@ describe("PWA service worker", () => {
       badge: "/favicon-32x32.png",
       data: { url: "/app/orders/12" },
     });
+  });
+
+  it.each([
+    ["the dashboard is open", "/business/1/dashboard?tab=tables", "visible", "order_ready", true],
+    ["the dashboard is behind another app", "/business/1/dashboard", "hidden", "order_ready", false],
+    ["another venue's dashboard is open", "/business/12/dashboard", "visible", "order_ready", false],
+    ["the staff app is open", "/staff/dashboard", "visible", "order_ready", false],
+    ["it is about something else", "/business/1/dashboard", "visible", "shift_changed", false],
+  ])("ready food: %s", async (_when, page, visibilityState, kind, quiet) => {
+    const worker = createWorkerHarness({
+      pages: [{ url: `https://payverge.io${page}`, visibilityState }],
+    });
+    await worker.dispatch("push", { data: { json: () => ({ title: "Food is ready", url: "/business/1/dashboard?tab=tables&order=9", kind }) } });
+
+    // Always shown: a push without a notification can end the subscription.
+    expect(worker.showNotification).toHaveBeenCalledTimes(1);
+    expect(worker.showNotification.mock.calls[0][1].silent).toBe(quiet ? true : undefined);
+    expect(worker.closeNotification).toHaveBeenCalledTimes(quiet ? 1 : 0);
   });
 
   it("opens the notification URL or app fallback after a click", async () => {

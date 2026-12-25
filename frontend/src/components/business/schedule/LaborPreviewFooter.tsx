@@ -93,7 +93,11 @@ export function LaborPreviewFooter({
   const pct =
     !hasTarget || preview.labor_cost_pct == null
       ? "—"
-      : `${(preview.labor_cost_pct * 100).toFixed(1)}%`;
+      : new Intl.NumberFormat(intlLocaleFor(locale), {
+          style: "percent",
+          minimumFractionDigits: 1,
+          maximumFractionDigits: 1,
+        }).format(preview.labor_cost_pct);
 
   const fmtMoney = (value: number): string =>
     new Intl.NumberFormat(moneyLocale(intlLocaleFor(locale), currency), {
@@ -112,7 +116,10 @@ export function LaborPreviewFooter({
         <div>
           <p className="text-xs font-medium text-ink-500">{labels.scheduledHours}</p>
           <p className="text-xl font-semibold tabular-nums text-ink-950">
-            {preview.total_hours.toFixed(1)}
+            {new Intl.NumberFormat(intlLocaleFor(locale), {
+              minimumFractionDigits: 1,
+              maximumFractionDigits: 1,
+            }).format(preview.total_hours)}
           </p>
         </div>
 

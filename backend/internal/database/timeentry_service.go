@@ -246,7 +246,8 @@ func (d *DB) ClockOut(businessID, staffID uint) (*TimeEntry, error) {
 }
 
 // AccessRemovedClockNote marks a punch that was closed because the person lost
-// access. It is stored, and shown, in English.
+// access. It is stored in English; the app knows this exact text and shows it
+// translated (ACCESS_REMOVED_NOTE in frontend/src/utils/timeEntryNote.ts).
 const AccessRemovedClockNote = "Closed when access was removed"
 
 // CloseOpenTimeEntryTx ends the running punch of a staff member who loses

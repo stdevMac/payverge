@@ -90,7 +90,8 @@
       "request": "Refund requested",
       "approve": "Refund approved",
       "reject": "Refund rejected",
-      "submit": "Refund hash submitted"
+      "submit": "Refund hash submitted",
+      "refused": "{action}: not allowed, nothing changed"
     },
     "voidModal": {
       "title": "Void bill #{billNumber}",

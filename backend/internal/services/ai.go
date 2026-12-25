@@ -51,7 +51,7 @@ func (s *AIService) Provider() llm.Provider { return s.provider }
 // DirectorModel returns the configured director model, defaulting if unset.
 func (s *AIService) DirectorModel() string {
 	if s.directorModel == "" {
-		return "google/gemini-2.0-flash-001"
+		return llm.DefaultTextModel
 	}
 	return s.directorModel
 }
@@ -119,7 +119,7 @@ func (s *AIService) GenerateMenuImage(ctx context.Context, promptData MenuImageP
 	}
 	if resp == nil || len(resp.Images) == 0 {
 		logAINoImage("generate", s.imageModel, resp)
-		return nil, fmt.Errorf("image model %q returned no image; it may not support image output (e.g. use google/gemini-2.5-flash-image, not google/gemini-2.5-flash)", s.imageModel)
+		return nil, fmt.Errorf("image model %q returned no image; it may not support image output (e.g. use google/gemini-2.5-flash-image, not a text model)", s.imageModel)
 	}
 	imageBytes := resp.Images[0].Data
 	providerMIME := resp.Images[0].MIMEType

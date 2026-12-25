@@ -215,6 +215,28 @@ func TestCreateServiceCallCooldownAfterResolve(t *testing.T) {
 	assert.EqualValues(t, 2, serviceCallAlertCount(t, table.ID))
 }
 
+// "Ask for the bill" only calls the staff, so water that was just brought must
+// not swallow it.
+func TestAskingForTheBillDoesNotWaitForAnotherWish(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupServiceCallTestDB(t)
+	business := createOwnedBusiness(t, "0xOwnerSC9", "Service Call Biz 9")
+	table := createServiceCallTable(t, business.ID, "T9", "svc-call-9")
+	resolve := func() {
+		require.NoError(t, database.GetDB().Model(&database.OperationalAlert{}).
+			Where("resource_id = ?", table.ID).
+			Updates(map[string]any{"status": database.OperationalAlertStatusResolved, "resolved_at": time.Now()}).Error)
+	}
+
+	require.Equal(t, http.StatusCreated, postServiceCall(t, table.TableCode, `{"reason":"water"}`).Code)
+	resolve()
+	require.Equal(t, http.StatusTooManyRequests, postServiceCall(t, table.TableCode, `{"reason":"order"}`).Code)
+	require.Equal(t, http.StatusCreated, postServiceCall(t, table.TableCode, `{"reason":"check"}`).Code)
+	resolve()
+	require.Equal(t, http.StatusTooManyRequests, postServiceCall(t, table.TableCode, `{"reason":"check"}`).Code)
+	require.Equal(t, http.StatusTooManyRequests, postServiceCall(t, table.TableCode, `{"reason":"water"}`).Code)
+}
+
 func TestGetServiceCallStatusByTableCode(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	setupServiceCallTestDB(t)

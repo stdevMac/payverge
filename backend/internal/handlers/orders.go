@@ -841,6 +841,8 @@ func UpdateOrderStatus(c *gin.Context) {
 		}
 	}
 
+	statusBefore := orderStatusBefore(uint(orderID), req.Status)
+
 	// Update order status
 	if err := database.UpdateOrderStatus(uint(orderID), req.Status, actor, req.Reason, server.BillReductionLimitFor(c)); err != nil {
 		log.Printf("UpdateOrderStatus failed: business_id=%d order_id=%d requested_status=%s error=%v", businessID, orderID, req.Status, err)
@@ -893,6 +895,7 @@ func UpdateOrderStatus(c *gin.Context) {
 		enqueueTelegramInventoryLowStockAlerts(updatedOrder.BusinessID)
 		enqueueKitchenTicketForApprovedOrder(c.Request.Context(), updatedOrder)
 	}
+	noticeReadyFood(c.Request.Context(), updatedOrder, statusBefore, actor)
 
 	// Kitchen progress propagates to the delivery leg: order ready means the
 	// delivery enters Dispatch's Ready column for driver assignment.

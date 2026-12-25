@@ -142,3 +142,18 @@ it("calls a voided bill closed when its orders cannot be read", async () => {
   getOrders.mockRejectedValue(new Error("offline"));
   await expect(voidedBillReason("tok")).resolves.toBe("closed");
 });
+
+it("keeps every line put away when the browser blocks storage", async () => {
+  const blocked = jest.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+    throw new DOMException("insecure", "SecurityError");
+  });
+  try {
+    serve(order("ready"), order("ready", { id: 10 }));
+    await show(<Page token="tok" />);
+    fireEvent.click(screen.getAllByRole("button")[0]);
+    fireEvent.click(screen.getAllByRole("button")[0]);
+    expect(screen.queryByTestId("guest-order-progress")).toBeNull();
+  } finally {
+    blocked.mockRestore();
+  }
+});

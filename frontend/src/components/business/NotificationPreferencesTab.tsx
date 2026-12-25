@@ -55,6 +55,7 @@ interface NotificationPreferencesTabProps {
 const OPERATIONAL_ALERT_TYPES: OperationalAlertPreferenceType[] = [
   "order_new",
   "kitchen_order_ready",
+  "order_ready_to_serve",
   "reservation_new",
   "reservation_approval",
   "delivery_new",
@@ -72,6 +73,7 @@ const DEFAULT_OPERATIONAL_EVENT_SETTINGS: Record<
 > = {
   order_new: { enabled: true, repeating: true, priority: "urgent" },
   kitchen_order_ready: { enabled: true, repeating: true, priority: "urgent" },
+  order_ready_to_serve: { enabled: true, repeating: false, priority: "high" },
   reservation_new: { enabled: true, repeating: false, priority: "normal" },
   reservation_approval: { enabled: true, repeating: true, priority: "urgent" },
   delivery_new: { enabled: true, repeating: true, priority: "urgent" },
@@ -866,6 +868,8 @@ export default function NotificationPreferencesTab({
                   const desc = tString(
                     `notifications.operationalTypeDescriptions.${alertType}`,
                   );
+                  // This one is a message to one person, never an alarm.
+                  const soundsAlarm = alertType !== "order_ready_to_serve";
 
                   return (
                     <div
@@ -879,22 +883,24 @@ export default function NotificationPreferencesTab({
                         <p className="text-xs text-warm-600">{desc}</p>
                       </div>
                       <div className="flex items-center gap-5">
-                        <Button
-                          size="sm"
-                          variant="light"
-                          isIconOnly
-                          aria-label={tString(
-                            "notifications.operationalPreviewSound",
-                          ).replace("{{type}}", label)}
-                          onPress={() => {
-                            void previewSoundEngine.playOnce({
-                              alertTypes: [alertType],
-                              volume: operationalSettings.volume,
-                            });
-                          }}
-                        >
-                          <Volume2 className="h-4 w-4 text-ink-600" />
-                        </Button>
+                        {soundsAlarm ? (
+                          <Button
+                            size="sm"
+                            variant="light"
+                            isIconOnly
+                            aria-label={tString(
+                              "notifications.operationalPreviewSound",
+                            ).replace("{{type}}", label)}
+                            onPress={() => {
+                              void previewSoundEngine.playOnce({
+                                alertTypes: [alertType],
+                                volume: operationalSettings.volume,
+                              });
+                            }}
+                          >
+                            <Volume2 className="h-4 w-4 text-ink-600" />
+                          </Button>
+                        ) : null}
                         <label className="flex items-center gap-2 text-xs font-medium text-ink-700">
                           <span>
                             {tString("notifications.operationalEventEnabled")}
@@ -915,28 +921,30 @@ export default function NotificationPreferencesTab({
                             aria-label={`${label} ${tString("notifications.operationalEventEnabled")}`}
                           />
                         </label>
-                        <label className="flex items-center gap-2 text-xs font-medium text-ink-700">
-                          <span>
-                            {tString("notifications.operationalEventRepeats")}
-                          </span>
-                          <Switch
-                            isSelected={eventSetting.repeating}
-                            isDisabled={
-                              operationalSaving ||
-                              !operationalSettings.enabled ||
-                              !eventSetting.enabled
-                            }
-                            onValueChange={(val) =>
-                              handleOperationalEventToggle(
-                                alertType,
-                                "repeating",
-                                val,
-                              )
-                            }
-                            size="sm"
-                            aria-label={`${label} ${tString("notifications.operationalEventRepeats")}`}
-                          />
-                        </label>
+                        {soundsAlarm ? (
+                          <label className="flex items-center gap-2 text-xs font-medium text-ink-700">
+                            <span>
+                              {tString("notifications.operationalEventRepeats")}
+                            </span>
+                            <Switch
+                              isSelected={eventSetting.repeating}
+                              isDisabled={
+                                operationalSaving ||
+                                !operationalSettings.enabled ||
+                                !eventSetting.enabled
+                              }
+                              onValueChange={(val) =>
+                                handleOperationalEventToggle(
+                                  alertType,
+                                  "repeating",
+                                  val,
+                                )
+                              }
+                              size="sm"
+                              aria-label={`${label} ${tString("notifications.operationalEventRepeats")}`}
+                            />
+                          </label>
+                        ) : null}
                       </div>
                     </div>
                   );

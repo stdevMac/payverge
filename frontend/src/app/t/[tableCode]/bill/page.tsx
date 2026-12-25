@@ -482,6 +482,9 @@ function GuestBillPageContent() {
   );
 
   const handleActiveBillChange = useCallback((hasActiveBill: boolean) => {
+    // The guest is looking at their receipt. The next guests' bill at this table
+    // must not take its place, neither when it opens nor when it is paid.
+    if (showThankYou) return;
     if (hasActiveBill) {
       void loadTableData();
       return;
@@ -540,7 +543,7 @@ function GuestBillPageContent() {
         }),
       )
       .catch(() => settle(() => clear()));
-  }, [currentBill, handleBillPaidAtCashier, loadTableData, t]);
+  }, [currentBill, handleBillPaidAtCashier, loadTableData, showThankYou, t]);
 
   const followedBillToken = useFollowedGuestBill(
     tableCode,
@@ -575,6 +578,7 @@ function GuestBillPageContent() {
   const { connected: liveConnected } = useGuestBillSync({
     tableCode,
     hasActiveBill: Boolean(currentBill?.bill),
+    billToken: currentBill?.bill?.public_token,
     onActiveBillChange: handleActiveBillChange,
     onBillEvent: () => setLiveRevision((revision) => revision + 1),
   });

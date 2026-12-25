@@ -126,6 +126,10 @@ The price table is `defaultPrices` in
 | `google/gemini-2.5-flash` | 0.30 | 2.50 |
 | `google/gemini-2.5-flash-image` | 0.30 | 30.00 |
 | `google/gemini-2.5-flash-lite` | 0.10 | 0.40 |
+| `google/gemini-3.1-flash-image` | 0.50 | 60.00 |
+| `google/gemini-3.1-flash-lite` | 0.25 | 1.50 |
+| `google/gemini-3.1-flash-lite-image` | 0.25 | 30.00 |
+| `google/gemini-3.5-flash-lite` | 0.30 | 2.50 |
 
 Cached input tokens are charged at 25% of the input price. Add or override
 entries with `OPENROUTER_PRICES=model=in/out,model=in/out`. An explicit `0/0`

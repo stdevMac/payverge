@@ -99,6 +99,28 @@ describe("TelegramConfig lifecycle", () => {
     setupDomAPIs();
   });
 
+  it("asks before a typed test message is lost", async () => {
+    mockAxios.get.mockResolvedValue({
+      data: { connected: true, plugin_enabled: true, health: "healthy" },
+    });
+    const user = userEvent.setup();
+    renderTelegramConfig();
+    await user.click(await screen.findByRole("button", { name: /sendTest/ }));
+    const field = await screen.findByLabelText("testMessage");
+    await user.type(field, "Hello");
+    const back = () =>
+      act(async () => {
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+    await back();
+    expect(await screen.findByText("typedLost")).toBeInTheDocument();
+    expect(field).toHaveValue("Hello");
+    await user.click(screen.getByRole("button", { name: "confirm" }));
+    await waitFor(() =>
+      expect(screen.queryByLabelText("testMessage")).toBeNull(),
+    );
+  });
+
   it("pending state starts polling after opening Telegram", async () => {
     jest.useFakeTimers();
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });

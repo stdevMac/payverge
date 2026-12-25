@@ -57,6 +57,7 @@
     "currentRequired": "Enter your current password.",
     "currentWrong": "That is not your current password.",
     "weak": "Use at least 8 characters.",
+    "weakAdmin": "This account runs the platform, so it needs a stronger password: at least 12 characters, and not a common one.",
     "tooLong": "That password is too long. Use a shorter one.",
     "signOutPartial": "Your password was changed, but we could not sign out your other devices. Sign out there yourself.",
     "tooMany": "Too many attempts. Wait a few minutes and try again.",

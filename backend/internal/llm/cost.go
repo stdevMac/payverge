@@ -24,9 +24,14 @@ var defaultPrices = map[string]modelPrice{
 	// Image output is billed at its own, higher rate: about 1290 tokens, or
 	// $0.039, per image.
 	"google/gemini-2.5-flash-image": {InputPerMTok: 0.30, OutputPerMTok: 30.00},
-	// Default guardrail primary (config.go); must stay priced so production
-	// ValidateConfiguredModelsPriced does not hard-fail on stock config.
-	"google/gemini-2.5-flash-lite": {InputPerMTok: 0.10, OutputPerMTok: 0.40},
+	"google/gemini-2.5-flash-lite":  {InputPerMTok: 0.10, OutputPerMTok: 0.40},
+	// Current defaults (config.go). Former defaults above stay priced: an
+	// install that still names one must keep starting.
+	"google/gemini-3.5-flash-lite": {InputPerMTok: 0.30, OutputPerMTok: 2.50},
+	"google/gemini-3.1-flash-lite": {InputPerMTok: 0.25, OutputPerMTok: 1.50},
+	// Alternatives for OPENROUTER_MODEL_IMAGE, at their image output rate.
+	"google/gemini-3.1-flash-lite-image": {InputPerMTok: 0.25, OutputPerMTok: 30.00},
+	"google/gemini-3.1-flash-image":      {InputPerMTok: 0.50, OutputPerMTok: 60.00},
 }
 
 var (

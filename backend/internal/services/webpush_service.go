@@ -68,7 +68,7 @@ const (
 // it cannot reach, and whether to wake the phone for it.
 func pushDelivery(key PushKey, shiftStartsAt, now time.Time) (time.Duration, webpush.Urgency) {
 	switch key {
-	case PushKeyNewOrder, PushKeyNewDeliveryOrder:
+	case PushKeyNewOrder, PushKeyNewDeliveryOrder, PushKeyOrderReady:
 		return pushTTLLive, webpush.UrgencyHigh
 	case PushKeyShiftReminder:
 		// A reminder is useless once the shift has started.
@@ -197,6 +197,7 @@ func (s *WebPushService) deliverToSubscriptions(subs []database.PushSubscription
 		"title": title,
 		"body":  body,
 		"url":   url,
+		"kind":  string(key),
 	})
 
 	for _, sub := range subs {

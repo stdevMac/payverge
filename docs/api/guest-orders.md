@@ -143,11 +143,13 @@ ended early has the status `cancelled`:
 ## Asking for the bill
 
 "Ask for the bill" on the bill page is a service call with the reason `check`
-(`POST /api/v1/guest/table/{code}/service-call`), plus a request to pay the staff
-when they can take money and the bill cannot be paid from the phone. That request
-reserves the balance for 5 minutes, so it is not sent where it would get in the way
-of a card payment or a split. A table has one open call: a later one, for water for
-example, replaces it, and the page then offers to ask again. `GET` and `POST` answer with
+(`POST /api/v1/guest/table/{code}/service-call`) and nothing else. It never reserves
+the balance, so the table can still order, split or pay. Staff who may read bills see
+what the table owes with the call: `GET /api/v1/inside/businesses/{id}/alerts` answers
+with the current `amount_due` of such a call. After a call was handled, the table waits
+2 minutes for the next one, but it can ask for the bill at once when the last call was
+for something else. A table has one open call: a later one, for water for example,
+replaces it, and the page then offers to ask again. `GET` and `POST` answer with
 `asked_at`, the time the table asked. The page shows it, also after a reload. A paid
 bill ends the call.
 

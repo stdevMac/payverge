@@ -27,7 +27,7 @@ CONFIGS=(
 for c in "${CONFIGS[@]}"; do
   echo "── running $c ──"
   line=$("${PROMPTFOO_CMD[@]}" eval -c "configs/$c.yaml" \
-      --filter-providers 'gemini-2.5-flash' --no-cache \
+      --filter-providers 'gemini-3.5-flash-lite' --no-cache \
       --output "$OUT/$c.json" 2>&1 | grep -iE "Results:" | tail -1)
   [ -z "$line" ] && line="(no Results line — see run log; likely error)"
   printf '%-34s %s\n' "$c" "$line" | tee -a "$SUMMARY"
