@@ -8,11 +8,82 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [1.3.0](https://github.com/stdevMac/payverge/compare/v1.2.0...v1.3.0) (2026-12-25)
 
+This release makes the first week with Payverge work well for everyone: the person
+who installs it, the owner, the staff and the guests who scan the codes. It also
+fixes several hundred problems, big and small, found by using the app as they would.
+
+- **Guests** choose the options of every dish in a set menu, add a note to a dish,
+  follow their order on the menu and find their receipt again later.
+- **Staff** see orders, waiter calls and payments even when a phone loses its
+  connection at the wrong moment, and can send a second round from the bill.
+- **Owners** set up faster, paste a whole menu at once, search bills and settings,
+  and two open windows no longer undo each other's changes to different settings.
+
+### Upgrade notes
+
+The database does not change in this release, and there are no new required settings.
+You can go back to 1.2.0 without restoring a backup; see
+[upgrades.md](self-hosting/upgrades.md#rolling-back) for what looks different there.
+
+**Before you upgrade**
+
+- **Browsers:** Payverge now needs Chrome, Edge or Firefox 111, or Safari 16.4, or
+  newer. Check old kitchen tablets.
+- **Upgrading by hand?** Replace all the deploy files, not only the image version.
+- **Check your limits in `.env`.** Values you set yourself still win over the new,
+  wider defaults. Remove `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` if you set it below
+  2400, or a full dining room on one Wi-Fi may be told to wait.
+- **Building the frontend yourself?** `NEXT_OPTIMIZE_CSS` no longer exists; remove it.
+
+**Right after you upgrade**
+
+- **Reload open dashboard, kitchen and staff tabs.** An old tab cannot take the full
+  amount of a bill while guests have reserved shares of it.
+- **AI models:** the default text models were replaced, because OpenRouter no longer
+  serves the old ones. Models you chose yourself are never changed.
+
+**What works differently**
+
+- Once the kitchen has accepted an order, a waiter needs a manager to remove a dish or
+  cancel a delivery. Cooks can still cancel an accepted order that is not paid.
+- Sign-in links that a manager creates for staff last one hour.
+- Dishes imported from a pasted or scanned menu need a price before they are saved.
+- Tables are deactivated instead of deleted, and not while they have an unpaid bill.
+- Delivery with its own hours is now closed on dates marked as closed.
+- The pricing currency cannot be changed while bills or the cash drawer are open.
+
+### Known limits
+
+- A refund returns a whole payment; part of a payment cannot be refunded yet.
+- Dishes cannot be removed from a bill that already has a payment. Refund it first.
+- Options cannot be grouped as "choose exactly one" yet.
+- Each counter can have one open bill at a time.
+
+### Highlights
+
+- Orders, waiter calls, payment requests, reservations, deliveries and invoices no
+  longer miss their live update, alert or kitchen ticket when the phone or computer
+  that sent them disconnects while they are being saved.
+- A table with many phones no longer gets the "We're a bit busy" screen, and a guest
+  who does reach a limit keeps the page they were on.
+- After cancelling an order that was paid, staff see how much has to go back and who
+  can refund it. Receipts show refunds and tips paid at the cashier.
+- The kitchen screen says when it is offline and puts back what could not be saved.
+- Takeaway counters keep their name in the kitchen and on the bill.
+- `install.sh --check` says whether the server works, and what to do if it does not.
+- This version was tested in the engines of Chrome, Safari and Firefox, on an upgrade
+  from 1.2.0 and back, and on a busy night with 120 phones on a small server.
+
+### Security
+
+- Staff without a PIN could remove items from a bill. Removing now follows the same
+  rules on every path.
+- Next.js 16.5.3, a Debian 13 base image for the backend, and other updated dependencies.
+
 
 ### Features
 
 * first week experience for owners, staff and guests, on Next.js 16 ([#128](https://github.com/stdevMac/payverge/issues/128)) ([509937a](https://github.com/stdevMac/payverge/commit/509937a0d3b074d28a5f29f28a69052f991fde69))
-
 
 ### Fixes
 
