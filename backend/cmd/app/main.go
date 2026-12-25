@@ -2413,6 +2413,7 @@ func main() {
 		// Crypto Payment routes (public for guests)
 		publicRoutes.POST("/guest/bill/:bill_token/crypto-payment", guestOrderRateLimiter.RateLimit(), paymentHandler.ProcessCryptoPayment)
 		publicRoutes.POST("/guest/bill/:bill_token/crypto-quote", guestOrderRateLimiter.RateLimit(), paymentHandler.IssueCryptoQuote)
+		publicRoutes.POST("/guest/bill/:bill_token/crypto-quote/submitted", guestOrderRateLimiter.RateLimit(), paymentHandler.ReportCryptoQuoteSubmitted)
 		publicRoutes.POST("/guest/bill/:bill_token/cross-chain-payment", guestOrderRateLimiter.RateLimit(), paymentHandler.ProcessCrossChainPayment)
 
 		// Public Delivery Routes (for guests)

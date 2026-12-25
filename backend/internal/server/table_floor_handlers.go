@@ -376,7 +376,7 @@ func respondFloorError(c *gin.Context, err error) {
 		})
 	case errors.Is(err, database.ErrFloorMergePaymentOnItsWay):
 		c.JSON(http.StatusConflict, gin.H{
-			"error": "A guest is paying this check with crypto right now — wait for the payment, or try again in 5 minutes",
+			"error": "A guest is paying this check with crypto right now — wait for the payment, or try again in a few minutes",
 			"code":  "merge_payment_in_progress",
 		})
 	case errors.Is(err, database.ErrFloorMergeLoyaltyBlock):

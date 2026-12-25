@@ -35,7 +35,11 @@ import {
   CrossChainWalletProvider,
   useCrossChainWallet,
 } from "../../lib/lifi/WalletConnectProvider";
-import { getCryptoQuote, updateBillPayment } from "../../api/bills";
+import {
+  getCryptoQuote,
+  reportCryptoQuoteSubmitted,
+  updateBillPayment,
+} from "../../api/bills";
 import {
   readCryptoInflight,
   writeCryptoInflight,
@@ -441,7 +445,7 @@ function PaymentProcessorInner({
     setTxHash(null);
     setTransferConfirmed(false);
     setQuotedMicrounits(null);
-    let quoteId: number | null = null;
+    let sentQuote: { id: number; token: string } | null = null;
 
     try {
       // Get the target network from config
@@ -486,7 +490,6 @@ function PaymentProcessorInner({
           t("paymentProcessor.currencyConversionUnavailable") as string,
         );
       }
-      quoteId = quote.quote_id;
       setQuotedMicrounits(quote.usd_microunits);
 
       // Get USDC contract address based on configured network
@@ -509,6 +512,15 @@ function PaymentProcessorInner({
             "Wallet account unavailable. Please reconnect your wallet.",
         );
       }
+      try {
+        await reportCryptoQuoteSubmitted(billToken, quote.quote_token);
+      } catch (err: unknown) {
+        // Voided, settled or expired since the quote: nothing may be sent.
+        // Anything else (no answer, a rate limit) does not stop a payment.
+        const status = getApiErrorStatus(err);
+        if (status === 400 || status === 409) throw err;
+      }
+      sentQuote = { id: quote.quote_id, token: quote.quote_token };
       const hash = await walletClient.writeContract({
         address: USDC_ADDRESS as `0x${string}`,
         abi: [
@@ -543,8 +555,12 @@ function PaymentProcessorInner({
       await confirmAndFinalize(record);
     } catch (err: unknown) {
       console.error("Payment failed:", err);
-      if (quoteId !== null && isWalletRejection(err)) {
-        rememberRefusedCryptoQuote(billToken, quoteId);
+      if (sentQuote && isWalletRejection(err)) {
+        rememberRefusedCryptoQuote(billToken, sentQuote.id);
+        // Lets staff void or merge the bill sooner. Nothing depends on it here.
+        reportCryptoQuoteSubmitted(billToken, sentQuote.token, true).catch(
+          () => {},
+        );
       }
       showPaymentError(err);
     } finally {

@@ -21,6 +21,7 @@ func TestGuestPaymentRoutesAreRateLimitedAndLegacyWebhookRemoved(t *testing.T) {
 		`guestOrderRateLimiter.RateLimit(), paymentHandler.RequestAlternativePayment`,
 		`guestOrderRateLimiter.RateLimit(), paymentHandler.ProcessCryptoPayment`,
 		`guestOrderRateLimiter.RateLimit(), paymentHandler.IssueCryptoQuote`,
+		`guestOrderRateLimiter.RateLimit(), paymentHandler.ReportCryptoQuoteSubmitted`,
 		`guestOrderRateLimiter.RateLimit(), paymentHandler.ProcessCrossChainPayment`,
 	}
 	for _, snippet := range required {

@@ -881,6 +881,23 @@ export const getCryptoQuote = async (
   return response.data as CryptoQuoteResponse;
 };
 
+/**
+ * Tells the backend that the wallet is about to open for this quote, so staff
+ * cannot void or merge the bill meanwhile, or (`refused`) that the guest said
+ * no there. It rejects when the quote must not be paid any more.
+ */
+export const reportCryptoQuoteSubmitted = async (
+  billToken: string,
+  quoteToken: string,
+  refused = false,
+): Promise<void> => {
+  await axiosInstance.post(
+    `/guest/bill/${billToken}/crypto-quote/submitted`,
+    { quote_token: quoteToken, refused },
+    { timeout: 5000 },
+  );
+};
+
 export const updateBillPayment = async (
   billToken: string,
   paymentData: UpdateBillPaymentRequest,

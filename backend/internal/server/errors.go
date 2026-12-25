@@ -85,6 +85,8 @@ const (
 	// messages/*/billManager.json (voidRefund.errors.kitchenTicketsLive),
 	// not in the guest apiErrors.json tree — voiding is manager-PIN only.
 	ErrCodeBillVoidKitchenTicketsLive = "bill_void_kitchen_tickets_live"
+	// The same for voidRefund.errors.paymentInProgress.
+	ErrCodeBillVoidPaymentInProgress = "bill_void_payment_in_progress"
 
 	// Operator refund codes, localized next to it (voidRefund.errors.*): another
 	// refund of the payment is still running, or the provider could not say

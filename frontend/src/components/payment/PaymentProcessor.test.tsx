@@ -21,6 +21,7 @@ jest.mock("../../api/bills", () => ({
     expires_at: Math.floor(Date.now() / 1000) + 600,
     quote_token: "tok.x",
   }),
+  reportCryptoQuoteSubmitted: jest.fn().mockResolvedValue(undefined),
 }));
 
 const updateBillPaymentMock = () =>
@@ -300,6 +301,53 @@ describe("PaymentProcessor (direct USDC)", () => {
     );
     await pay();
     expect(window.sessionStorage.getItem(key)).toBe("[9]");
+  });
+
+  it("says when the wallet opens and when the guest turned it down", async () => {
+    const { reportCryptoQuoteSubmitted } = require("../../api/bills");
+    reportCryptoQuoteSubmitted.mockClear();
+    mockWriteContract.mockImplementationOnce(async () => {
+      expect(reportCryptoQuoteSubmitted.mock.calls).toEqual([["B-77", "tok.x"]]);
+      throw Object.assign(new Error("failed"), { code: 4001 });
+    });
+    const pay = async () => {
+      const view = render(
+        <PaymentProcessor
+          isOpen
+          onClose={jest.fn()}
+          billToken="B-77"
+          totalAmount={55}
+          tipAmount={5}
+          businessName="Cafe"
+          businessAddress="0xbiz"
+          currency="USD"
+        />,
+      );
+      fireEvent.click(await screen.findByText(/Pay \$55\b/i));
+      await screen.findByText(/try again/i);
+      view.unmount();
+    };
+    await pay();
+    expect(reportCryptoQuoteSubmitted).toHaveBeenLastCalledWith(
+      "B-77",
+      "tok.x",
+      true,
+    );
+
+    // Voided in the meantime: the wallet never opens.
+    mockWriteContract.mockClear();
+    reportCryptoQuoteSubmitted.mockClear();
+    reportCryptoQuoteSubmitted.mockRejectedValueOnce({
+      response: { status: 409, data: { code: "payment_failed" } },
+    });
+    await pay();
+    expect(mockWriteContract).not.toHaveBeenCalled();
+
+    // No answer does not stop the payment.
+    reportCryptoQuoteSubmitted.mockRejectedValueOnce(new Error("timeout"));
+    mockWriteContract.mockRejectedValueOnce(new Error("wallet timed out"));
+    await pay();
+    expect(mockWriteContract).toHaveBeenCalledTimes(1);
   });
 
   it("shows the exact payer-bound USDC amount while the wallet prompt is open", async () => {

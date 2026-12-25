@@ -611,10 +611,6 @@ func authoritativeGuestPluginChargeAmount(bill *database.Bill, tipAmountCents in
 	if tipAmountCents < 0 {
 		return 0, database.ErrInvalidTipAmount
 	}
-	if bill.Status == database.BillStatusClosed || bill.Status == database.BillStatusPaid {
-		return 0, database.ErrBillNotPayable
-	}
-
 	baseAmount := bill.TotalAmount - bill.PaidAmount
 	if baseAmount <= 0 {
 		return 0, errPluginCheckoutBillFullyPaid
@@ -1730,6 +1726,14 @@ func (ph *PluginHandlers) CreatePluginPayment(c *gin.Context) {
 		cancelURL = normalized
 	}
 
+	// Before a split hold is extended or the bill is rounded. An abandoned bill
+	// is not listed: a payment for it is still booked.
+	switch bill.Status {
+	case database.BillStatusClosed, database.BillStatusPaid, database.BillStatusVoided:
+		server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "bill is not open")
+		return
+	}
+
 	tipAmountCents := dollarsToCents(request.TipAmount)
 	var splitShareID *uint
 	// Bills opened before tax and service were rounded for whole-unit
@@ -1753,8 +1757,6 @@ func (ph *PluginHandlers) CreatePluginPayment(c *gin.Context) {
 		switch {
 		case errors.Is(err, database.ErrInvalidTipAmount):
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, err.Error())
-		case errors.Is(err, database.ErrBillNotPayable):
-			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "bill is not open")
 		case errors.Is(err, errPluginCheckoutBillFullyPaid):
 			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, err.Error())
 		default:

@@ -62,6 +62,11 @@ const PaymentRefundStaleAfter = 5 * time.Minute
 // The same rule CloseBillWithHistory and ClearTable apply on their doors.
 var ErrBillVoidLiveKitchenTickets = errors.New("bill still has live kitchen tickets; bump or cancel them before voiding")
 
+// ErrBillVoidPaymentOnItsWay is returned while a guest is paying the bill with
+// USDC. The transfer cannot be stopped, so it would reach a voided bill and
+// staff would have to send it back by hand.
+var ErrBillVoidPaymentOnItsWay = errors.New("a guest is paying this bill with USDC right now")
+
 // MarkPaymentRefundPending atomically claims a confirmed payment for an
 // external provider refund. The PSP call happens outside this transaction, but
 // duplicate requests will now see refund_pending instead of confirmed and will
@@ -218,8 +223,16 @@ func VoidBill(billID uint, actor, reason string) (*Bill, error) {
 			return ErrBillVoidLiveKitchenTickets
 		}
 
-		beforeStatus := bill.Status
 		now := time.Now()
+		paying, err := CryptoQuotePaymentInProgressTx(tx, bill.ID, nil, now)
+		if err != nil {
+			return err
+		}
+		if paying {
+			return ErrBillVoidPaymentOnItsWay
+		}
+
+		beforeStatus := bill.Status
 		updates := map[string]interface{}{
 			"status":     BillStatusVoided,
 			"closed_at":  &now,
@@ -227,6 +240,10 @@ func VoidBill(billID uint, actor, reason string) (*Bill, error) {
 		}
 		if err := updateBillLifecycleTx(tx, bill.ID, updates); err != nil {
 			return fmt.Errorf("failed to mark bill voided: %w", err)
+		}
+		// Nobody can pay a voided bill any more.
+		if err := releaseBillReservationsTx(tx, bill.ID, now); err != nil {
+			return err
 		}
 
 		// The bill is unpaid (VoidBill refuses bills with captured money), so any

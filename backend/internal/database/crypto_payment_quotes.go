@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/stdevmac/payverge/backend/internal/txhash"
 )
@@ -138,6 +139,10 @@ type IssueCryptoPaymentQuoteInput struct {
 	BaseMicrounits    int64
 	IssuedAt          time.Time
 	ExpiresAt         time.Time
+	// AmountCents is the part of the bill the quote pays, without the tip. It
+	// is compared with what the bill still owes once the bill is locked. Zero
+	// skips the check.
+	AmountCents int64
 	// ClientKey identifies the requesting client for the per-client cap. It
 	// must be an opaque 32-hex-char keyed hash, never a raw address; empty
 	// skips the per-client cap (non-guest callers).
@@ -151,10 +156,13 @@ func NormalizeCryptoQuoteAddress(address string) string {
 }
 
 // IssueCryptoPaymentQuote reserves a unique exact amount for one guest quote.
-// It runs as short independent statements (no long transaction): the partial
-// unique index on (chain_id, settlement_address, exact_microunits) WHERE
-// status = 'active' is what guarantees uniqueness under concurrency; the read
-// of taken amounts only makes a collision unlikely.
+// The partial unique index on (chain_id, settlement_address, exact_microunits)
+// WHERE status = 'active' is what guarantees uniqueness under concurrency; the
+// read of taken amounts only makes a collision unlikely.
+//
+// The quote is written under the bill's row lock, and only while the bill takes
+// payments. A void, merge or redemption holds the same lock while it looks for
+// quotes, so none can appear behind its back.
 func IssueCryptoPaymentQuote(in IssueCryptoPaymentQuoteInput) (*CryptoPaymentQuote, error) {
 	return issueCryptoPaymentQuote(db, in)
 }
@@ -188,75 +196,115 @@ func issueCryptoPaymentQuote(conn *gorm.DB, in IssueCryptoPaymentQuoteInput) (*C
 		return nil, fmt.Errorf("expire stale crypto quotes: %w", err)
 	}
 
+	quote := &CryptoPaymentQuote{
+		BillID:            in.BillID,
+		BusinessID:        in.BusinessID,
+		ChainID:           in.ChainID,
+		SettlementAddress: address,
+		PaymentMethod:     strings.TrimSpace(in.PaymentMethod),
+		BaseMicrounits:    in.BaseMicrounits,
+		Status:            CryptoPaymentQuoteStatusActive,
+		IssuedAt:          now,
+		ExpiresAt:         expiresAt,
+		ClientKey:         clientKey,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}
+	err := conn.Transaction(func(tx *gorm.DB) error {
+		bill, err := lockPayableBillTx(tx, in.BillID)
+		if err != nil {
+			return err
+		}
+		if in.AmountCents > 0 && in.AmountCents > openBillRemainingCents(*bill) {
+			return ErrPaymentExceedsRemaining
+		}
+		return insertCryptoPaymentQuoteTx(tx, quote)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return quote, nil
+}
+
+// lockPayableBillTx locks a bill for a payment that is about to start, or
+// returns ErrBillNotPayable when it no longer takes one. An abandoned bill
+// still does (see applyBillPaymentAmounts).
+func lockPayableBillTx(tx *gorm.DB, billID uint) (*Bill, error) {
+	var bill Bill
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select("id", "status", "total_amount", "paid_amount").
+		Where("id = ?", billID).Take(&bill).Error; err != nil {
+		return nil, fmt.Errorf("lock bill for crypto quote: %w", err)
+	}
+	switch bill.Status {
+	case BillStatusPaid, BillStatusClosed, BillStatusVoided:
+		return nil, ErrBillNotPayable
+	}
+	return &bill, nil
+}
+
+// insertCryptoPaymentQuoteTx checks the caps and stores the quote with a unique
+// offset, which it fills in.
+func insertCryptoPaymentQuoteTx(tx *gorm.DB, quote *CryptoPaymentQuote) error {
+	now := quote.IssuedAt
 	// One read answers both caps: the bill's live quotes and, of those, the
 	// ones this client holds. NULL client keys never match.
 	// Scanned straight into two ints (Row, not Scan into a struct) so the
 	// folded count costs no more than the plain COUNT it replaced.
 	var activeForBill, activeForClient int64
 	clientKeyArg := ""
-	if clientKey != nil {
-		clientKeyArg = *clientKey
+	if quote.ClientKey != nil {
+		clientKeyArg = *quote.ClientKey
 	}
-	if err := conn.Model(&CryptoPaymentQuote{}).
+	if err := tx.Model(&CryptoPaymentQuote{}).
 		Select("COUNT(*), COALESCE(SUM(CASE WHEN client_key = ? THEN 1 ELSE 0 END), 0)", clientKeyArg).
-		Where("bill_id = ? AND status = ? AND expires_at > ?", in.BillID, CryptoPaymentQuoteStatusActive, now).
+		Where("bill_id = ? AND status = ? AND expires_at > ?", quote.BillID, CryptoPaymentQuoteStatusActive, now).
 		Row().Scan(&activeForBill, &activeForClient); err != nil {
-		return nil, fmt.Errorf("count active crypto quotes: %w", err)
+		return fmt.Errorf("count active crypto quotes: %w", err)
 	}
-	if clientKey != nil && activeForClient >= CryptoQuoteMaxActivePerClient {
-		return nil, ErrCryptoQuoteClientLimitReached
+	if quote.ClientKey != nil && activeForClient >= CryptoQuoteMaxActivePerClient {
+		return ErrCryptoQuoteClientLimitReached
 	}
 	if activeForBill >= CryptoQuoteMaxActivePerBill {
-		return nil, ErrCryptoQuoteLimitReached
+		return ErrCryptoQuoteLimitReached
 	}
 
-	low := in.BaseMicrounits + 1
-	high := in.BaseMicrounits + CryptoQuoteMaxOffsetMicrounits
+	low := quote.BaseMicrounits + 1
+	high := quote.BaseMicrounits + CryptoQuoteMaxOffsetMicrounits
 	reuseCutoff := now.Add(-CryptoQuoteAmountReuseCooldown)
 	for attempt := 0; attempt < cryptoQuoteInsertAttempts; attempt++ {
 		// Re-read on every attempt: a unique violation means another issuer
 		// committed an amount since our last read, possibly more than one.
 		var takenAmounts []int64
-		if err := conn.Model(&CryptoPaymentQuote{}).
+		if err := tx.Model(&CryptoPaymentQuote{}).
 			Where("chain_id = ? AND settlement_address = ? AND exact_microunits BETWEEN ? AND ? AND expires_at > ?",
-				in.ChainID, address, low, high, reuseCutoff).
+				quote.ChainID, quote.SettlementAddress, low, high, reuseCutoff).
 			Pluck("exact_microunits", &takenAmounts).Error; err != nil {
-			return nil, fmt.Errorf("load taken crypto quote amounts: %w", err)
+			return fmt.Errorf("load taken crypto quote amounts: %w", err)
 		}
 		taken := make(map[int64]struct{}, len(takenAmounts))
 		for _, amount := range takenAmounts {
-			taken[amount-in.BaseMicrounits] = struct{}{}
+			taken[amount-quote.BaseMicrounits] = struct{}{}
 		}
 		offset, ok := pickFreeCryptoQuoteOffset(taken)
 		if !ok {
-			return nil, ErrCryptoQuoteAmountsExhausted
+			return ErrCryptoQuoteAmountsExhausted
 		}
-		quote := &CryptoPaymentQuote{
-			BillID:            in.BillID,
-			BusinessID:        in.BusinessID,
-			ChainID:           in.ChainID,
-			SettlementAddress: address,
-			PaymentMethod:     strings.TrimSpace(in.PaymentMethod),
-			BaseMicrounits:    in.BaseMicrounits,
-			OffsetMicrounits:  offset,
-			ExactMicrounits:   in.BaseMicrounits + offset,
-			Status:            CryptoPaymentQuoteStatusActive,
-			IssuedAt:          now,
-			ExpiresAt:         expiresAt,
-			ClientKey:         clientKey,
-			CreatedAt:         now,
-			UpdatedAt:         now,
-		}
-		err := conn.Create(quote).Error
+		quote.ID = 0
+		quote.OffsetMicrounits = offset
+		quote.ExactMicrounits = quote.BaseMicrounits + offset
+		// A savepoint: on Postgres a refused insert would otherwise end the
+		// whole transaction.
+		err := tx.Transaction(func(sp *gorm.DB) error { return sp.Create(quote).Error })
 		if err == nil {
-			return quote, nil
+			return nil
 		}
 		if !isUniqueConstraintError(err) {
-			return nil, fmt.Errorf("create crypto quote: %w", err)
+			return fmt.Errorf("create crypto quote: %w", err)
 		}
 		// A concurrent issuer won this exact amount; never hand it out twice.
 	}
-	return nil, ErrCryptoQuoteAmountsExhausted
+	return ErrCryptoQuoteAmountsExhausted
 }
 
 // pickFreeCryptoQuoteOffset starts at a random offset and probes forward
@@ -423,10 +471,39 @@ func cryptoQuoteConsumeRefusal(tx *gorm.DB, quoteID uint, billID uint, exactMicr
 	return fmt.Errorf("%w: quote %d", ErrCryptoQuoteUnavailable, quoteID)
 }
 
+// SetCryptoPaymentQuoteSubmitted records that the guest's page is opening the
+// wallet to pay a quote, or, with submitted false, that the guest said no
+// there and nothing was sent. The first opening counts. It returns
+// ErrBillNotPayable or ErrCryptoQuoteUnavailable when the quote must not be
+// paid any more, so the page can stop before the wallet opens.
+func SetCryptoPaymentQuoteSubmitted(quoteID, billID uint, submitted bool, now time.Time) error {
+	now = now.UTC()
+	return db.Transaction(func(tx *gorm.DB) error {
+		quote := tx.Model(&CryptoPaymentQuote{}).
+			Where("id = ? AND bill_id = ? AND status = ?", quoteID, billID, CryptoPaymentQuoteStatusActive)
+		if !submitted {
+			return quote.Updates(map[string]any{"submitted_at": nil, "updated_at": now}).Error
+		}
+		if _, err := lockPayableBillTx(tx, billID); err != nil {
+			return err
+		}
+		res := quote.Where("expires_at > ?", now).
+			Updates(map[string]any{"submitted_at": gorm.Expr("COALESCE(submitted_at, ?)", now), "updated_at": now})
+		if res.Error != nil {
+			return fmt.Errorf("mark crypto quote submitted: %w", res.Error)
+		}
+		if res.RowsAffected == 0 {
+			return ErrCryptoQuoteUnavailable
+		}
+		return nil
+	})
+}
+
 // CryptoQuotePaymentInProgressTx reports whether a guest probably has a USDC
-// transfer for a bill on its way: a live quote issued in the last
-// AlternativePaymentRequestTTL. A quote lives longer than that and nothing
-// ends it when the guest walks away, so an older one does not count.
+// transfer for a bill on its way. A quote the guest's page opened the wallet
+// for counts for as long as a transfer could still settle it (see
+// AcceptsTransferMinedAt), swept to expired or not. One it never did counts for
+// AlternativePaymentRequestTTL: nothing ends a quote when the guest walks away.
 //
 // refusedQuoteIDs are quotes whose transfer the guest turned down in their
 // wallet; they do not count either.
@@ -436,8 +513,11 @@ func CryptoQuotePaymentInProgressTx(tx *gorm.DB, billID uint, refusedQuoteIDs []
 	}
 	now = now.UTC()
 	query := tx.Model(&CryptoPaymentQuote{}).
-		Where("bill_id = ? AND status = ? AND issued_at > ? AND expires_at > ?",
-			billID, CryptoPaymentQuoteStatusActive, now.Add(-AlternativePaymentRequestTTL), now)
+		Where("bill_id = ? AND status IN ?", billID,
+			[]CryptoPaymentQuoteStatus{CryptoPaymentQuoteStatusActive, CryptoPaymentQuoteStatusExpired}).
+		Where("(submitted_at IS NOT NULL AND expires_at > ?) OR (submitted_at IS NULL AND status = ? AND issued_at > ? AND expires_at > ?)",
+			now.Add(-CryptoQuoteLateTransferGrace),
+			CryptoPaymentQuoteStatusActive, now.Add(-AlternativePaymentRequestTTL), now)
 	if len(refusedQuoteIDs) > 0 {
 		query = query.Where("id NOT IN ?", refusedQuoteIDs)
 	}

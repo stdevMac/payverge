@@ -60,6 +60,7 @@
     "errors": {
       "selectPayment": "Seleccioná un pago para reembolsar",
       "kitchenTicketsLive": "La cocina todavía está preparando esta cuenta — cerrá o cancelá los pedidos abiertos antes de anular.",
+      "paymentInProgress": "Un cliente está pagando con USDC. Esperá unos minutos.",
       "refundInProgress": "Ya hay un reembolso de este pago en curso. Intentalo de nuevo en unos minutos.",
       "refundStateUnknown": "Un reembolso anterior de este pago se interrumpió y el proveedor no pudo confirmarlo. Ahora no se reembolsó nada. Revisá el pago en el panel del proveedor.",
       "outcomeUnknown": "El servidor no respondió, así que puede que ya esté hecho. Tocá el mismo botón otra vez sin cambiar nada: no se va a hacer dos veces."

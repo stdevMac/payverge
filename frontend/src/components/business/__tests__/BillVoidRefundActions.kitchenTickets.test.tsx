@@ -143,7 +143,10 @@ async function openVoidModalAndSubmit() {
 // check food (bill_void_kitchen_tickets_live). Without a code branch,
 // getSafeApiErrorMessage surfaces the handler's raw English at a Spanish
 // manager — the same leak b4f3c2f36 closed on the Liberar door.
-it("localizes the bill_void_kitchen_tickets_live 409 instead of leaking backend English", async () => {
+it.each([
+  ["bill_void_kitchen_tickets_live", "voidRefund.errors.kitchenTicketsLive"],
+  ["bill_void_payment_in_progress", "voidRefund.errors.paymentInProgress"],
+])("localizes the %s 409 instead of leaking backend English", async (code, key) => {
   const toast = (await import("react-hot-toast")).default;
   const backendEnglish =
     "The kitchen is still working this check — bump or cancel the open tickets before voiding";
@@ -151,7 +154,7 @@ it("localizes the bill_void_kitchen_tickets_live 409 instead of leaking backend 
     isAxiosError: true,
     response: {
       status: 409,
-      data: { error: backendEnglish, code: "bill_void_kitchen_tickets_live" },
+      data: { error: backendEnglish, code },
     },
   });
 
@@ -169,13 +172,13 @@ it("localizes the bill_void_kitchen_tickets_live 409 instead of leaking backend 
   await waitFor(() => expect(mockVoidBill).toHaveBeenCalled());
   await waitFor(() =>
     expect(toast.error).toHaveBeenCalledWith(
-      t("voidRefund.errors.kitchenTicketsLive"),
+      t(key),
     ),
   );
   // The raw handler string must never reach the manager.
   expect(toast.error).not.toHaveBeenCalledWith(backendEnglish);
   // And the key must actually resolve — an unresolved path echoes itself.
-  expect(t("voidRefund.errors.kitchenTicketsLive")).not.toContain("voidRefund.");
+  expect(t(key)).not.toContain("voidRefund.");
 });
 
 it("keeps the generic void failure copy for uncoded errors", async () => {
