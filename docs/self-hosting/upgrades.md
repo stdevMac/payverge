@@ -128,32 +128,51 @@ in two cases:
 Assistant conversations from before the upgrade do not say who started them, so
 only the venue's owner can open them.
 
+**Going back to 1.3.1 or older from a release with `000003` needs the backup
+too**, also with `--allow-downgrade`. The older backend stops at startup with
+`migration failed: no migration found for version 3`. This migration numbers the
+bills of each venue in the order they were created, and stores rates and dates
+that reports need. It changes no amount of a bill, payment or order. Three things
+look different for the past:
+
+- **Stock.** The stock an item was created with is now an "opening" movement
+  instead of a correction.
+- **Voids.** A reason that staff wrote for a void before 1.3.0 is removed from the
+  cancelled order, where the guest could read it. It stays in the bill history.
+- **Refunds and disputes** from before the upgrade have no stored date. They stay
+  on the day of the sale.
+
+It writes the whole table of bills once, so it takes longer than the earlier ones:
+about half a minute for 300,000 bills on a laptop. The database needs free
+disk space of about the size of that table, with its indexes, while it runs.
+
 ### If the upgrade was interrupted
 
-When the server or the database stops while `000002` runs, the backend can
-refuse to start with `database is in dirty state at migration version 2`. The
+When the server or the database stops while `000003` runs, the backend can
+refuse to start with `database is in dirty state at migration version 3`. The
 whole migration is one transaction, so it was applied completely or not at all.
 Look for one of its columns, in the install directory:
 
 ```sh
-docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT issuer_tax_id FROM fiscal_receipts LIMIT 1"'
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT display_number FROM bills LIMIT 1"'
 ```
 
 - No error (any number of rows): it was applied. Clear the mark:
 
   ```sh
-  docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE schema_migrations SET dirty = false WHERE version = 2"'
+  docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE schema_migrations SET dirty = false WHERE version = 3"'
   ```
 
-- `column "issuer_tax_id" does not exist`: nothing was applied. Go back one
+- `column "display_number" does not exist`: nothing was applied. Go back one
   version, and the backend runs it again:
 
   ```sh
-  docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE schema_migrations SET version = 1, dirty = false WHERE version = 2"'
+  docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE schema_migrations SET version = 2, dirty = false WHERE version = 3"'
   ```
 
 Then start the backend with `docker compose up -d`. No data is lost either way.
-For any other migration, follow the
+For version 2, look for `issuer_tax_id` in `fiscal_receipts` instead and use 2 and
+1 in place of 3 and 2. For any other migration, follow the
 [recovery runbook](../runbooks/migration-dirty-recovery.md).
 
 ## PostgreSQL 18
