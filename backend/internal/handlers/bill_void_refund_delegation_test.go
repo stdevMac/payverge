@@ -355,9 +355,11 @@ func TestAlternativePaymentRefundAuditIncludesTip(t *testing.T) {
 		"bill_amount_cents": 2500, "tip_amount_cents": 400,
 	}).Error)
 	require.NoError(t, database.GetDB().Model(bill).Update("tip_amount", 400).Error)
-	token := f.staffToken(t, f.staff(t, f.business.ID, database.StaffRoleManager, `["bills:refund"]`), time.Now().Add(time.Hour))
+	manager := f.staff(t, f.business.ID, database.StaffRoleManager, `["bills:refund"]`)
+	require.NoError(t, database.SetStaffPin(manager.ID, "4821"))
+	token := f.staffToken(t, manager, time.Now().Add(time.Hour))
 
-	resp := f.post(t, bill.ID, "refund", token, refundBody(payment), nil)
+	resp := f.post(t, bill.ID, "refund", token, refundBody(payment), map[string]string{"X-Manager-Pin": "4821"})
 	require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
 
 	var audit database.CompVoidAudit

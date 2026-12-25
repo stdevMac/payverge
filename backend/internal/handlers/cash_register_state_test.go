@@ -20,16 +20,18 @@ import (
 func TestCashDrawerStateForStaffWhoTakePayments(t *testing.T) {
 	setupHandlerTestDB(t)
 	db := database.GetDB()
-	require.NoError(t, db.AutoMigrate(&database.CashRegisterSession{}, &database.CashRegisterMovement{}, &database.Staff{}))
+	require.NoError(t, db.AutoMigrate(&database.CashRegisterSession{}, &database.CashRegisterMovement{}, &database.Staff{}, &database.StaffPermissionDeny{}, &database.StaffIdentity{}, &database.StaffMembership{}))
 	business := createTestBusiness(t)
 
 	current := func(role database.StaffRole, granted string) (int, map[string]any) {
+		staff := &database.Staff{BusinessID: business.ID, Name: string(role), Email: string(role) + "@x.test", Role: role, IsActive: true, InvitedBy: "o", CustomPermissions: granted}
+		require.NoError(t, db.Where("email = ?", staff.Email).FirstOrCreate(staff).Error)
 		r := gin.New()
 		r.Use(func(c *gin.Context) {
 			c.Set("token_type", "staff")
 			c.Set("staff_role", string(role))
 			c.Set("staff_business_id", business.ID)
-			c.Set("staff_custom_permissions", granted)
+			c.Set("staff_id", staff.ID)
 		})
 		r.GET("/businesses/:id/cash-register/current", server.RoleBasedAnyAccessMiddleware("cash_register:read", "bills:payment"), NewCashRegisterHandler(db).GetCurrent)
 		w := httptest.NewRecorder()
@@ -40,14 +42,14 @@ func TestCashDrawerStateForStaffWhoTakePayments(t *testing.T) {
 	}
 	const takesPayments = `["bills:payment"]`
 
-	code, body := current(database.StaffRoleServer, takesPayments)
+	code, body := current(database.StaffRoleHost, takesPayments)
 	require.Equal(t, http.StatusOK, code, "%v", body)
 	require.Equal(t, map[string]any{"session": nil}, body)
 
 	require.NoError(t, db.Create(&database.CashRegisterSession{
 		BusinessID: business.ID, Status: database.CashRegisterSessionStatusOpen, OpenedAt: time.Now(), OpeningFloatCents: 12300,
 	}).Error)
-	code, body = current(database.StaffRoleServer, takesPayments)
+	code, body = current(database.StaffRoleHost, takesPayments)
 	require.Equal(t, http.StatusOK, code)
 	require.Equal(t, map[string]any{"session": map[string]any{"status": "open"}}, body)
 

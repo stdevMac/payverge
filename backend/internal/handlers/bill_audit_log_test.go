@@ -60,12 +60,14 @@ func TestRefundsAreListedOnTheirOwnBillOnly(t *testing.T) {
 	createAuditTestPayment(t, collidingID+100, sameVenueBill.ID)
 	createAuditTestAlternativePayment(t, collidingID+101, otherVenueBill.ID)
 
-	token := f.staffToken(t, f.staff(t, f.business.ID, database.StaffRoleManager, `["bills:refund"]`), time.Now().Add(time.Hour))
+	manager := f.staff(t, f.business.ID, database.StaffRoleManager, `["bills:refund"]`)
+	require.NoError(t, database.SetStaffPin(manager.ID, "4821"))
+	token := f.staffToken(t, manager, time.Now().Add(time.Hour))
 	for _, body := range []map[string]any{
 		{"payment_id": payment.ID, "reason": reversalTestReason},
 		refundBody(alternative),
 	} {
-		resp := f.post(t, bill.ID, "refund", token, body, nil)
+		resp := f.post(t, bill.ID, "refund", token, body, map[string]string{"X-Manager-Pin": "4821"})
 		require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
 	}
 
