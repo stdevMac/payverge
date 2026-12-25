@@ -528,6 +528,23 @@ func TestDeductApprovedOrderInventoryTx_HardBlockCombinedDemandDeductsNothing(t 
 	assert.Len(t, movements, 0)
 }
 
+func TestCreateInventoryItem_RecordsOpeningStock(t *testing.T) {
+	setupOrderTestDB(t)
+	business := helperBusiness(t, 0, 0)
+	item := &InventoryItem{BusinessID: business.ID, Name: "Flour", Unit: "kg", CurrentQuantity: 10, IsActive: true}
+	require.NoError(t, CreateInventoryItem(item, "manager@example.com"))
+
+	var movement InventoryMovement
+	require.NoError(t, db.Where("inventory_item_id = ?", item.ID).First(&movement).Error)
+	assert.Equal(t, InventoryMovementTypeOpening, movement.MovementType)
+	assert.Equal(t, 10.0, movement.QuantityDelta)
+
+	// Staff cannot record it by hand: it would hide a loss.
+	_, movement2, err := CreateInventoryAdjustment(business.ID, item.ID, InventoryMovementTypeOpening, 1, "", "manager@example.com")
+	require.NoError(t, err)
+	assert.Equal(t, InventoryMovementTypeManualAdjustment, movement2.MovementType)
+}
+
 func TestCreateInventoryItem_RejectsNegativeCurrentQuantity(t *testing.T) {
 	setupOrderTestDB(t)
 
@@ -1000,7 +1017,7 @@ func TestUpdateInventoryItem_AuditsQuantityChangesAndDeactivation(t *testing.T) 
 	var movements []InventoryMovement
 	require.NoError(t, db.Where("inventory_item_id = ?", item.ID).Order("id ASC").Find(&movements).Error)
 	require.Len(t, movements, 2)
-	assert.Equal(t, InventoryMovementTypeCorrection, movements[0].MovementType)
+	assert.Equal(t, InventoryMovementTypeOpening, movements[0].MovementType)
 	assert.Equal(t, 5.0, movements[0].QuantityDelta)
 	assert.Equal(t, InventoryMovementTypeCorrection, movements[1].MovementType)
 	assert.Equal(t, 4.0, movements[1].QuantityDelta)

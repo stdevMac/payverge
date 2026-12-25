@@ -375,7 +375,7 @@ func CreateInventoryItem(item *InventoryItem, actor string) error {
 		}
 		if initialQuantity != 0 {
 			if err := applyInventoryMovementTx(tx, item, initialQuantity, inventoryMovementMetadata{
-				MovementType: InventoryMovementTypeCorrection,
+				MovementType: InventoryMovementTypeOpening,
 				Reason:       "Initial stock level",
 				Actor:        actor,
 			}); err != nil {
