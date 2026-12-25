@@ -1003,6 +1003,9 @@ func (ph *PluginHandlers) EnableBusinessPlugin(c *gin.Context) {
 		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeBusinessNotFound, "Plugin not found")
 		return
 	}
+	if refuseStaffPluginChange(c, plugin) {
+		return
+	}
 
 	// Preserve stored secrets when the client round-trips a masked/blank secret.
 	// Enabling an already-configured plugin (e.g. re-enable after a disable, or a
@@ -1088,6 +1091,9 @@ func (ph *PluginHandlers) DisableBusinessPlugin(c *gin.Context) {
 		return
 	}
 
+	if refuseStaffPluginChange(c, plugin) {
+		return
+	}
 	if err := ph.cleanupPluginConfiguration(businessID, plugin.Name); err != nil {
 		log.Printf("Plugin cleanup failed for business %d, plugin %s: %v", businessID, plugin.Name, err)
 	}
@@ -1134,6 +1140,9 @@ func (ph *PluginHandlers) UpdateBusinessPluginConfig(c *gin.Context) {
 	plugin, err := database.GetPluginByID(uint(pluginID))
 	if err != nil {
 		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeBusinessNotFound, "Plugin not found")
+		return
+	}
+	if refuseStaffPluginChange(c, plugin) {
 		return
 	}
 

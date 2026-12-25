@@ -18,6 +18,12 @@ import (
 
 type CoverageHandler struct{ db *database.DB }
 
+// respondOwnRequest answers staff who try to approve what they asked for
+// themselves.
+func respondOwnRequest(c *gin.Context, message string) {
+	server.RespondWithError(c, http.StatusForbidden, "own_request", message)
+}
+
 func NewCoverageHandler(db *database.DB) *CoverageHandler { return &CoverageHandler{db: db} }
 
 func itoa(u uint) string { return strconv.FormatUint(uint64(u), 10) }
@@ -82,6 +88,8 @@ func coverageError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, database.ErrCoverageNotFound):
 		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Coverage record not found")
+	case errors.Is(err, database.ErrOwnRequest):
+		respondOwnRequest(c, "The owner or another manager approves your own shift changes")
 	case errors.Is(err, database.ErrShiftNotOpen):
 		server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "Shift is not open")
 	case errors.Is(err, database.ErrNotEligible):
