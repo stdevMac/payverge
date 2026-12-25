@@ -44,6 +44,7 @@ import {
   isDispatchLoadCanceled,
   mergeDispatchBoardResults,
 } from "./dispatchBoardLoad";
+import { useCancelRefundText, useRefundDueToast } from "../cancelRefund";
 import OrderDetailDrawer from "./dispatch/OrderDetailDrawer";
 import ConfirmationModal from "@/components/business/modals/ConfirmationModal";
 
@@ -80,6 +81,12 @@ const emptyDispatchStops = [
   { icon: MapPin, className: "bg-amber-100 text-amber-700" },
   { icon: Truck, className: "bg-emerald-100 text-emerald-700" },
 ];
+
+/** What the guest already paid; 0 when the backend does not say. */
+const paidOn = (order: DeliveryOrder | null): number =>
+  order?.amount_due == null
+    ? 0
+    : Math.max(0, (order.total ?? 0) - order.amount_due);
 
 /** Kitchen ticket states in which the food is not ready yet. */
 const KITCHEN_STILL_WORKING = new Set(["pending", "approved", "in_kitchen"]);
@@ -287,6 +294,8 @@ export default function DispatchConsole({
   const canSteal = !staffData || staffData.role === "manager";
   // Said before the reason is typed instead of after it.
   const reductionLimit = useReductionLimit();
+  const showRefundDue = useRefundDueToast();
+  const refundText = useCancelRefundText();
   const canCancelOrder = useCallback(
     (o: DeliveryOrder): boolean =>
       reductionLimit === "none" ||
@@ -331,7 +340,7 @@ export default function DispatchConsole({
     order: ClaimableOrder;
     name: string;
     /** Opens after the take-over. */
-    then?: { action: EndAction; order: DeliveryOrder };
+    then?: () => void | Promise<void>;
   } | null>(null);
   // The question whether an order leaves before the kitchen is done with it.
   // Its answer settles the promise that handleAdvance waits for.
@@ -659,20 +668,46 @@ export default function DispatchConsole({
         });
         if (!goOn) return;
       }
+      const advance = async () => {
+        await deliveryApi.updateDeliveryOrderStatus(businessId, orderId, nextStatus);
+        showSuccess(tString("dispatch.toasts.statusUpdated"));
+        await load(true);
+      };
+      const fail = (err: unknown) => {
+        toastClaimConflict(err, "dispatch.toasts.statusError");
+        // Shows a claim that was taken for this, and what others changed.
+        void load(true);
+      };
+      // The backend refuses a change without the claim, so take it first.
+      // Claiming again also renews an own claim.
+      try {
+        await deliveryApi.claimDeliveryOrder(businessId, orderId, {});
+      } catch (err) {
+        const conflict = getDeliveryClaimConflict(err);
+        const order = orders.find((o) => o.id === orderId);
+        if (conflict?.code === "claim_steal_required" && canSteal && order) {
+          setStealTarget({
+            order,
+            name: conflict.claimed_by_name || "?",
+            then: () => advance().catch(fail),
+          });
+          return;
+        }
+        fail(err);
+        return;
+      }
       try {
         void operationalAlerts?.claimByResource(
           "delivery",
           orderId,
           "delivery_status_advance",
         );
-        await deliveryApi.updateDeliveryOrderStatus(businessId, orderId, nextStatus);
-        showSuccess(tString("dispatch.toasts.statusUpdated"));
-        await load(true);
+        await advance();
       } catch (err) {
-        toastClaimConflict(err, "dispatch.toasts.statusError");
+        fail(err);
       }
     },
-    [businessId, load, operationalAlerts, orders, showSuccess, tString, toastClaimConflict]
+    [businessId, canSteal, load, operationalAlerts, orders, showSuccess, tString, toastClaimConflict]
   );
 
   const handleAssignDriver = useCallback(
@@ -711,8 +746,13 @@ export default function DispatchConsole({
           cancelTarget.id,
           "delivery_cancel_confirm",
         );
-        await deliveryApi.cancelDeliveryOrder(businessId, cancelTarget.id, reason);
+        const { refund_due } = await deliveryApi.cancelDeliveryOrder(
+          businessId,
+          cancelTarget.id,
+          reason,
+        );
         showSuccess(tString("dispatch.toasts.cancelled"));
+        showRefundDue(refund_due, businessCurrency);
         autoClaimedRef.current = null;
         setCancelTarget(null);
         setDetailOrderId(null);
@@ -724,7 +764,7 @@ export default function DispatchConsole({
         throw err;
       }
     },
-    [businessId, cancelTarget, load, operationalAlerts, showSuccess, tString, toastClaimConflict]
+    [businessCurrency, businessId, cancelTarget, load, operationalAlerts, showRefundDue, showSuccess, tString, toastClaimConflict]
   );
 
   const handleClaim = useCallback(
@@ -779,13 +819,14 @@ export default function DispatchConsole({
     if (!failTarget) return;
     const target = failTarget;
     try {
-      await deliveryApi.updateDeliveryOrderStatus(
+      const { refund_due } = await deliveryApi.updateDeliveryOrderStatus(
         businessId,
         target.id,
         "failed",
       );
       autoClaimedRef.current = null;
       showSuccess(tString("dispatch.toasts.failed"));
+      showRefundDue(refund_due, businessCurrency);
       setDetailOrderId(null);
       await load(true);
     } catch (err) {
@@ -818,7 +859,7 @@ export default function DispatchConsole({
         setStealTarget({
           order,
           name: conflict.claimed_by_name || "?",
-          then: { action, order },
+          then: () => openEndAction(order, action),
         });
         return;
       }
@@ -1169,8 +1210,11 @@ export default function DispatchConsole({
         }}
         onConfirm={handleCancel}
         tString={tString}
+        paid={paidOn(cancelTarget)}
+        currency={businessCurrency}
         showPaidWarning={
           cancelTarget !== null &&
+          cancelTarget.amount_due == null &&
           cancelTarget.payment_mode_stored === "online" &&
           PAID_CANCEL_WARN_STATUSES.has(cancelTarget.status)
         }
@@ -1183,7 +1227,14 @@ export default function DispatchConsole({
           leaveEndAction();
         }}
         title={tString("dispatch.fail.title")}
-        description={tString("dispatch.fail.description")}
+        description={[
+          tString("dispatch.fail.description"),
+          paidOn(failTarget) > 0
+            ? refundText("paid", paidOn(failTarget), businessCurrency)
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
         confirmLabel={tString("dispatch.actions.markFailed")}
         cancelLabel={tString("dispatch.cancel.back")}
         isDanger
@@ -1215,9 +1266,7 @@ export default function DispatchConsole({
           const target = stealTarget;
           setStealTarget(null);
           const claimed = await handleClaim(target.order, { steal: true });
-          if (claimed && target.then) {
-            openEndAction(target.then.order, target.then.action);
-          }
+          if (claimed) await target.then?.();
         }}
       />
     </section>

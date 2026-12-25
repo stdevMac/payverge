@@ -168,8 +168,9 @@ func GetReservationSettings(businessID uint) (*ReservationSettings, error) {
 		return nil, fmt.Errorf("failed to get reservation settings: %w", err)
 	}
 
+	loaded := settings
 	if normalizeReservationSettings(&settings) {
-		if err := db.Omit(clause.Associations).Save(&settings).Error; err != nil {
+		if err := SaveChangedColumns(db, &loaded, &settings); err != nil {
 			return nil, fmt.Errorf("failed to update settings with defaults: %w", err)
 		}
 	}
@@ -210,6 +211,31 @@ func GetReservationSettingsForRead(businessID uint) (*ReservationSettings, error
 func UpdateReservationSettings(settings *ReservationSettings) error {
 	settings.UpdatedAt = time.Now()
 	return db.Omit(clause.Associations).Save(settings).Error
+}
+
+// ChangeReservationSettings applies one request's changes to the locked row, so
+// two saves at once both land. An error from apply saves nothing.
+func ChangeReservationSettings(businessID uint, apply func(*ReservationSettings) error) (*ReservationSettings, error) {
+	// Creates the row on first use.
+	if _, err := GetReservationSettings(businessID); err != nil {
+		return nil, err
+	}
+	var settings ReservationSettings
+	err := db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("business_id = ?", businessID).First(&settings).Error; err != nil {
+			return fmt.Errorf("failed to lock reservation settings: %w", err)
+		}
+		if err := apply(&settings); err != nil {
+			return err
+		}
+		settings.UpdatedAt = time.Now()
+		return tx.Omit(clause.Associations).Save(&settings).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &settings, nil
 }
 
 // LockReservationBusinessTx serializes reservation writes for one business.
@@ -291,6 +317,14 @@ func reservationClaimsNewSlot(stored, next *TableReservation) bool {
 		(!reservationStatusIsActive(stored.Status) && reservationStatusIsActive(next.Status))
 }
 
+// reservationSlotDiffers reports whether two versions of a booking take a
+// different time, table or party size.
+func reservationSlotDiffers(a, b *TableReservation) bool {
+	sameTable := (a.TableID == nil) == (b.TableID == nil) && (a.TableID == nil || *a.TableID == *b.TableID)
+	return !sameTable || a.PartySize != b.PartySize || a.Duration != b.Duration ||
+		!a.ReservationTime.Equal(b.ReservationTime)
+}
+
 func reservationStatusIsActive(status string) bool {
 	return slices.Contains(activeReservationStatuses, status)
 }
@@ -319,6 +353,14 @@ func UpdateReservationTx(tx *gorm.DB, reservation *TableReservation, bufferMinut
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&current, reservation.ID).Error; err != nil {
 		return fmt.Errorf("failed to lock reservation: %w", err)
 	}
+	if loaded := guards.Loaded; loaded != nil {
+		// A guest may have cancelled while the host was editing. An edit of the
+		// time, the table or the party was also checked against the loaded row.
+		if current.Status != loaded.Status ||
+			(reservationSlotDiffers(loaded, reservation) && reservationSlotDiffers(loaded, &current)) {
+			return ErrReservationStatusConflict
+		}
+	}
 	if reservation.TableID != nil && *reservation.TableID > 0 {
 		if reservationClaimsNewSlot(&current, reservation) {
 			available, err := checkTableAvailabilityWithBufferTx(tx, *reservation.TableID, reservation.ReservationTime, reservation.Duration, bufferMinutes, reservation.ID)
@@ -336,6 +378,9 @@ func UpdateReservationTx(tx *gorm.DB, reservation *TableReservation, bufferMinut
 	// Omit associations: the aggregate carries the partial-projection Business
 	// preload (no owner_address/user_id), and letting Save upsert it emits an
 	// owner-less businesses row that businesses_has_canonical_owner rejects.
+	if guards.Loaded != nil {
+		return SaveChangedColumns(tx, guards.Loaded, reservation)
+	}
 	return tx.Omit(clause.Associations).Save(reservation).Error
 }
 

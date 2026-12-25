@@ -162,6 +162,8 @@
     "mercadopagoDescription": "Kort, kontosaldo eller delbetalning",
     "noActiveBill": "Ingen aktiv nota",
     "noActiveBillDescription": "Det finns ingen aktiv nota för detta bord ännu. Börja med att bläddra i menyn och lägga till varor.",
+    "movedTitle": "Din nota har flyttats",
+    "movedDescription": "Fråga din servitör eller skanna koden på ditt nya bord.",
     "noItems": "Inga varor beställda ännu",
     "noItemsDescription": "Bläddra i menyn för att lägga till varor på din nota",
     "noMethodsAvailable": "Inga betalningsmetoder tillgängliga",

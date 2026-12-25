@@ -194,10 +194,8 @@ it("labels sellable item quantity and excludes bundle children and discounts", (
     </ManagerPinProvider>,
   );
 
-  // Two sellable LINES (burger + combo). Quantity 2 on the burger must not
-  // make the header say 3 — #683.
-  expect(screen.getByText("2 items")).toBeInTheDocument();
-  expect(screen.queryByText("3 items")).toBeNull();
+  // Two burgers and a combo: portions, as on the tables and the bill display.
+  expect(screen.getByText("3 items")).toBeInTheDocument();
   expect(screen.getByText("Included")).toBeInTheDocument();
   expect(screen.queryByText(/tableColumns\.items \(4\)/)).toBeNull();
 });
@@ -233,7 +231,7 @@ it("lists paid extras under the item they belong to", () => {
   );
 });
 
-it("counts bill header items as lines, not units (#683)", () => {
+it("counts bill header items as portions, like the other screens", () => {
   const bill = fakeBill();
   (bill as any).items = [
     {
@@ -274,11 +272,10 @@ it("counts bill header items as lines, not units (#683)", () => {
     </ManagerPinProvider>,
   );
 
-  expect(screen.getByText("2 items")).toBeInTheDocument();
-  expect(screen.queryByText("3 items")).toBeNull();
+  expect(screen.getByText("3 items")).toBeInTheDocument();
 });
 
-it("counts Spanish bill header as lines, not units (#683)", () => {
+it("counts the Spanish bill header as portions", () => {
   const bill = fakeBill();
   (bill as any).items = [
     {
@@ -319,8 +316,7 @@ it("counts Spanish bill header as lines, not units (#683)", () => {
     </ManagerPinProvider>,
   );
 
-  expect(screen.getByText("2 ÍTEMS")).toBeInTheDocument();
-  expect(screen.queryByText("3 ÍTEMS")).toBeNull();
+  expect(screen.getByText("3 ÍTEMS")).toBeInTheDocument();
 });
 
 // A bill carrying a loyalty discount (baked into total_amount by the backend)
@@ -1886,5 +1882,102 @@ describe("the reserved shares of a split bill", () => {
       </ManagerPinProvider>,
     );
     expect(screen.getByText("editItems.lockedByPayment")).toBeInTheDocument();
+  });
+});
+
+describe("money and splits that change while the bill is open", () => {
+  type ModalBill = NonNullable<Parameters<typeof BillDetailsModal>[0]["bill"]>;
+  const client = () => new QueryClient();
+  const modal = (bill: ModalBill, queryClient: QueryClient) => (
+    <QueryClientProvider client={queryClient}>
+      <ManagerPinProvider>
+        <BillDetailsModal
+          isOpen
+          onClose={() => {}}
+          bill={bill}
+          onCloseBill={() => {}}
+          onBillUpdated={() => {}}
+          businessId={42}
+          tString={(key) => key}
+          currency="USD"
+        />
+      </ManagerPinProvider>
+    </QueryClientProvider>
+  );
+  const withMoney = (total: number, paid: number, extra = {}): ModalBill => {
+    const bill = fakeBill() as ModalBill;
+    Object.assign(bill.bill, { total_amount: total, paid_amount: paid });
+    return Object.assign(bill, extra);
+  };
+  const split = (heldShares: object[]) => ({
+    bill_number: "B-1",
+    status: "partial",
+    total_amount: 100,
+    paid_amount: 0,
+    held_amount: heldShares.length * 25,
+    available_amount: 75,
+    updated_at: new Date().toISOString(),
+    shares: [
+      { id: 9, display_name: "Leo", mode: "items", amount: 5, status: "settled" },
+      ...heldShares,
+    ],
+  });
+  const getSplitState = SplittingAPI.getSplitState as jest.Mock;
+
+  afterEach(() => {
+    jest.useRealTimers();
+    getSplitState.mockReset().mockImplementation(() => new Promise(() => {}));
+  });
+
+  it("says what has to go back, also without any dish left", () => {
+    render(modal(withMoney(100, 100, { refund_due: 40 }), client()));
+    expect(screen.getByTestId("refund-due")).toHaveTextContent(
+      "billManager.cancelRefund.due",
+    );
+  });
+
+  it("shows no refund on a bill that owes none", () => {
+    render(modal(withMoney(100, 60), client()));
+    expect(screen.queryByTestId("refund-due")).toBeNull();
+  });
+
+  it("reads the split again when the total changes", async () => {
+    getSplitState.mockResolvedValue(split([]));
+    const queryClient = client();
+    const { rerender } = render(modal(withMoney(77, 0), queryClient));
+    await screen.findByText("Leo");
+    rerender(modal(withMoney(77, 0), queryClient));
+    expect(getSplitState).toHaveBeenCalledTimes(1);
+    rerender(modal(withMoney(81, 0), queryClient));
+    await waitFor(() => expect(getSplitState).toHaveBeenCalledTimes(2));
+  });
+
+  it("drops a reserved share when it runs out", async () => {
+    jest.useFakeTimers();
+    getSplitState
+      .mockResolvedValueOnce(
+        split([
+          {
+            id: 1,
+            display_name: "Sara",
+            mode: "items",
+            amount: 25,
+            status: "held",
+            hold_expires_at: new Date(Date.now() + 30_000).toISOString(),
+          },
+        ]),
+      )
+      .mockResolvedValue(split([]));
+    render(modal(withMoney(100, 0), client()));
+    await act(async () => {});
+    expect(screen.getByText("Sara")).toBeInTheDocument();
+    await act(async () => {
+      jest.advanceTimersByTime(32_000);
+    });
+    expect(screen.queryByText("Sara")).toBeNull();
+    await act(async () => {
+      jest.advanceTimersByTime(120_000);
+    });
+    expect(getSplitState).toHaveBeenCalledTimes(2);
   });
 });

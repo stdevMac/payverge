@@ -668,6 +668,7 @@ func UpdateOffer(c *gin.Context) {
 		targetID = nil
 	}
 
+	before := *existing
 	existing.Name = strings.TrimSpace(req.Name)
 	existing.Description = strings.TrimSpace(req.Description)
 	existing.Image = strings.TrimSpace(req.Image)
@@ -694,7 +695,7 @@ func UpdateOffer(c *gin.Context) {
 		existing.IsActive = *req.IsActive
 	}
 
-	if err := database.UpdateOffer(existing); err != nil {
+	if err := database.UpdateOffer(&before, existing); err != nil {
 		writeOfferSaveError(c, err, "Failed to update offer")
 		return
 	}
@@ -949,6 +950,7 @@ func UpdateBundle(c *gin.Context) {
 		}
 	}
 
+	before := *existing
 	existing.Name = strings.TrimSpace(req.Name)
 	existing.Description = strings.TrimSpace(req.Description)
 	existing.Price = req.Price
@@ -959,7 +961,7 @@ func UpdateBundle(c *gin.Context) {
 		existing.IsActive = *req.IsActive
 	}
 
-	if err := database.UpdateBundle(existing); err != nil {
+	if err := database.UpdateBundle(&before, existing); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update bundle"})
 		return
 	}

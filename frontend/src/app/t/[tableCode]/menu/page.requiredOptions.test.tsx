@@ -275,6 +275,39 @@ describe("a bundle with a dish that needs a choice", () => {
     ]);
   });
 
+  // The dashboard and the menu import only make options nobody has to choose.
+  it("offers options nobody has to choose, and adds without them", async () => {
+    const optional = JSON.parse(JSON.stringify(categories));
+    optional[0].items[0].options = [sauce];
+    for (const read of [getTableByCode, getMenuByTableCode] as jest.Mock[]) {
+      read.mockResolvedValue({
+        table: { table_code: "T1", name: "Table 1", capacity: 2, is_active: true },
+        business,
+        menu: { categories: "[]" },
+        categories: optional,
+        bundles: [bundle],
+      });
+    }
+    render(<GuestMenuPage />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "accessibility.addNamedBundle" }),
+    );
+    const add = await screen.findByTestId("add-bundle-choices");
+    expect(screen.getAllByRole("button", { name: /Sauce/ })).toHaveLength(2);
+    fireEvent.click(add);
+    expect(screen.getByTestId("cart")).toHaveTextContent("Dinner for two");
+
+    // The chat adds a dish with such options at once, and so a bundle.
+    let outcome: unknown;
+    act(() => {
+      outcome = mockChatAdd("Dinner for two", 20, 1, "", {
+        itemType: "bundle",
+        bundleId: 7,
+      });
+    });
+    expect(outcome).toBe("applied");
+  });
+
   it("asks as well when the chat adds the bundle", async () => {
     render(<GuestMenuPage />);
     await screen.findByTestId("open-dish");

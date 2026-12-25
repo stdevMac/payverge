@@ -159,7 +159,8 @@
     "skipExisting": "Omitir las categorías que ya tienes: {names}",
     "skipped": "Omitida",
     "confirmDeleteCategory": "¿Eliminar esta categoría y sus platos?",
-    "confirmDeleteItem": "¿Eliminar este plato?"
+    "confirmDeleteItem": "¿Eliminar este plato?",
+    "checkPrice": "Revisa este precio"
   },
   "pasteList": {
     "label": "Pega o escribe una lista",

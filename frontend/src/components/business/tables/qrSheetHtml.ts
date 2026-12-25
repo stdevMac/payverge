@@ -15,7 +15,7 @@ export interface QrSheetCard {
 }
 
 export interface QrSheetStrings {
-  /** Localized "Scan to view the menu & order" caption under each QR. */
+  /** "Scan to view the menu & order" in the venue's menu language. */
   scanCaption: string;
   /** Document title (shows in the print dialog / saved-PDF filename). */
   documentTitle: string;
@@ -56,7 +56,7 @@ export function buildQrSheetHtml(
   <p class="business">${escapeHtml(businessName)}</p>
   <img class="qr" src="${card.qrDataUrl}" alt="" />
   <p class="table">${escapeHtml(card.tableName)}</p>
-  <p class="caption">${escapeHtml(strings.scanCaption)}</p>
+  <p class="caption" dir="auto">${escapeHtml(strings.scanCaption)}</p>
   <p class="code">${escapeHtml(strings.siteAddress)}<wbr>/t/${escapeHtml(card.tableCode)}</p>
   <p class="powered">${escapeHtml(strings.poweredBy)}</p>
 </div>`,

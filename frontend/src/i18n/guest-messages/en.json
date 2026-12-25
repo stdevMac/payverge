@@ -162,6 +162,8 @@
     "mercadopagoDescription": "Cards, account balance, or installments",
     "noActiveBill": "No Active Bill",
     "noActiveBillDescription": "There's no active bill for this table yet. Start by browsing our menu and adding items.",
+    "movedTitle": "Your bill was moved",
+    "movedDescription": "Ask your server or scan the code of your new table.",
     "noItems": "No items ordered yet",
     "noItemsDescription": "Browse the menu to add items to your bill",
     "noMethodsAvailable": "No Payment Methods Available",

@@ -51,6 +51,7 @@ describe("ManageCategoriesPanel (L6-14)", () => {
   it("lets a long label wrap inside its button on a phone", () => {
     render(<ManageCategoriesPanel businessId="42" t={t} />);
     const button = screen.getByRole("button", { name: "categories.manage" });
-    expect(button).toHaveClass("!h-auto", "min-h-9");
+    expect(button).toHaveClass("min-h-9", "max-w-full");
+    expect(button).not.toHaveClass("h-9");
   });
 });

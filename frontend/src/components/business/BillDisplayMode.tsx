@@ -32,6 +32,8 @@ import {
 import { Order } from "../../api/orders";
 import { isAbortError } from "../../api/tools/abort";
 import { formatCurrency as formatCurrencyIntl } from "../../api/currency";
+import { RefundDueNotice } from "./cancelRefund";
+import { billUpdatedCopy } from "./billUpdatedCopy";
 import { formatPreparedUnits } from "@/utils/formatPreparedUnits";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import { OrderLineExtras } from "./OrderTicketLines";
@@ -54,6 +56,7 @@ import { billDisplayStatus } from "@/lib/billDisplayStatus";
 import { shouldAutoSelectBillDetail } from "@/lib/billDisplayAutoSelect";
 import {
   isDiscountBillLine,
+  countBillPortions,
   isOperatorFoodBillLine,
 } from "@/lib/billBundleGrouping";
 import { displayBillHistoryActor } from "@/lib/billHistoryActor";
@@ -615,18 +618,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
             ),
         };
       case "bill.updated":
-        return {
-          title: tString("history.events.billUpdated"),
-          body: tString("history.events.billUpdatedDescription")
-            .replace(
-              "{before}",
-              String(getNumericDetail(entry, "items_before") ?? 0),
-            )
-            .replace(
-              "{after}",
-              String(getNumericDetail(entry, "items_after") ?? 0),
-            ),
-        };
+        return billUpdatedCopy(entry, tString);
       case "bill.closed":
         return {
           title: tString("history.events.billClosed"),
@@ -1304,13 +1296,20 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                     </Button>
                   </div>
 
+                  <div className="mt-4 empty:hidden">
+                    <RefundDueNotice
+                      due={selectedBill?.refund_due ?? 0}
+                      currency={currency}
+                    />
+                  </div>
+
                   <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3">
                     <div className="rounded-2xl border border-warm-200 bg-white px-2 py-2 sm:px-3 sm:py-3">
                       <p className="text-xs uppercase tracking-wide text-ink-500">
                         {tString("display.metrics.items")}
                       </p>
                       <p className="mt-1 text-lg font-semibold text-ink-900">
-                        {selectedVisibleItems.length}
+                        {countBillPortions(selectedVisibleItems)}
                       </p>
                     </div>
                     <div className="rounded-2xl border border-warm-200 bg-white px-2 py-2 sm:px-3 sm:py-3">

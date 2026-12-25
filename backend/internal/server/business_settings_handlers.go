@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -26,11 +27,16 @@ import (
 
 type PaymentHistoryItem struct {
 	// ID is only unique within Source: each kind of payment counts its own ids.
-	ID           uint    `json:"id"`
-	Source       string  `json:"source"`
-	BillID       uint    `json:"bill_id"`
-	BillNumber   string  `json:"bill_number"`
+	ID         uint   `json:"id"`
+	Source     string `json:"source"`
+	BillID     uint   `json:"bill_id"`
+	BillNumber string `json:"bill_number"`
+	// TableName is empty for counter and delivery bills; CounterName is set for
+	// the first.
 	TableName    string  `json:"table_name"`
+	TableID      uint    `json:"table_id"`
+	CounterID    *uint   `json:"counter_id"`
+	CounterName  string  `json:"counter_name,omitempty"`
 	PayerAddress string  `json:"payer_address"`
 	Amount       float64 `json:"amount"`
 	TipAmount    float64 `json:"tip_amount"`
@@ -271,6 +277,8 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 		BillID       uint
 		BillNumber   string
 		TableName    string
+		TableID      uint
+		CounterID    *uint
 		PayerAddress string
 		Amount       int64
 		TipAmount    int64
@@ -321,7 +329,9 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 			payment_events.id,
 			payment_events.bill_id,
 			bills.bill_number,
-			COALESCE(tables.name, 'Unknown') AS table_name,
+			COALESCE(tables.name, '') AS table_name,
+			COALESCE(bills.table_id, 0) AS table_id,
+			bills.counter_id,
 			payment_events.payer_ref AS payer_address,
 			payment_events.amount_cents AS amount,
 			payment_events.tip_cents AS tip_amount,
@@ -354,13 +364,27 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 	}
 
 	paymentHistory := make([]PaymentHistoryItem, 0, len(rows))
+	var counterIDs []uint
 	for _, row := range rows {
+		if row.CounterID != nil {
+			counterIDs = append(counterIDs, *row.CounterID)
+		}
+	}
+	counterNames := database.CounterNames(database.GetDB(), counterIDs)
+	for _, row := range rows {
+		counterName := ""
+		if row.CounterID != nil {
+			counterName = counterNames[*row.CounterID]
+		}
 		paymentHistory = append(paymentHistory, PaymentHistoryItem{
 			ID:           row.ID,
 			Source:       row.SourceTable,
 			BillID:       row.BillID,
 			BillNumber:   row.BillNumber,
 			TableName:    row.TableName,
+			TableID:      row.TableID,
+			CounterID:    row.CounterID,
+			CounterName:  counterName,
 			PayerAddress: row.PayerAddress,
 			Amount:       float64(row.Amount) / 100.0,
 			TipAmount:    float64(row.TipAmount) / 100.0,
@@ -380,6 +404,57 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 	return paymentHistory, total, nil
 }
 
+// paymentHistoryLabels are the words of the export: the ones the payment
+// history screen shows.
+var paymentHistoryLabels = map[string]map[string]string{
+	"en": {
+		// No status words: files exported before had the stored ones.
+		"crypto": "Crypto", "cross_chain": "Cross-chain", "card": "Card", "cash": "Cash", "wallet": "Wallet", "other": "Other",
+		"table": "Table", "counter": "Counter", "delivery": "Delivery",
+	},
+	"es": {
+		"confirmed": "Confirmado", "pending": "Pendiente", "failed": "Fallido",
+		"refund_pending": "Reembolso sin terminar", "refunded": "Reembolsado", "reversed": "Revertido",
+		"crypto": "Cripto", "cross_chain": "Cross-chain", "card": "Tarjeta", "cash": "Efectivo", "wallet": "Billetera", "other": "Otro",
+		"table": "Mesa", "counter": "Mostrador", "delivery": "Delivery",
+	},
+}
+
+var (
+	onChainHashPattern      = regexp.MustCompile(`^0x[0-9a-fA-F]{64}$`)
+	opaqueBillNumberPattern = regexp.MustCompile(`(?i)^(B\d+-[0-9a-f-]{8,}|PENDING-.*)$`)
+	// Written where nobody named the payer; they mean nothing to a bookkeeper.
+	payerSentinelPattern = regexp.MustCompile(`(?i)^(0xguest|crypto_guest|cross_chain_guest|split_guest|staff_manual|counter|plugin|system|guest_split_share:.*)$`)
+)
+
+// screenBillNumber is the number the dashboard shows for a bill
+// (operatorBillDisplayNumber in the frontend).
+func screenBillNumber(item PaymentHistoryItem) string {
+	number := strings.TrimPrefix(strings.TrimSpace(item.BillNumber), "#")
+	if len(number) >= 5 && strings.EqualFold(number[:5], "DEMO-") {
+		number = number[5:]
+	}
+	if number == "" || len(number) > 18 || opaqueBillNumberPattern.MatchString(number) {
+		return strconv.FormatUint(uint64(item.BillID), 10)
+	}
+	return number
+}
+
+func paymentHistoryPlace(item PaymentHistoryItem, labels map[string]string) string {
+	switch {
+	case item.TableName != "":
+		return item.TableName
+	case item.CounterName != "":
+		return item.CounterName
+	case item.CounterID != nil:
+		return labels["counter"]
+	case item.TableID != 0:
+		return fmt.Sprintf("%s %d", labels["table"], item.TableID)
+	default:
+		return labels["delivery"]
+	}
+}
+
 func exportPaymentHistoryCSV(items []PaymentHistoryItem, lang string) ([]byte, error) {
 	var buffer bytes.Buffer
 	writer := csv.NewWriter(&buffer)
@@ -394,8 +469,13 @@ func exportPaymentHistoryCSV(items []PaymentHistoryItem, lang string) ([]byte, e
 		"Status",
 		"Payer Address",
 		"Transaction Hash",
+		// Later columns go to the end, so a saved import keeps working.
+		"Method",
+		"Bill On Screen",
 	}
+	labels := paymentHistoryLabels["en"]
 	if utils.NormalizeOperatorLang(lang) == "es" {
+		labels = paymentHistoryLabels["es"]
 		headers = []string{
 			"Fecha",
 			"Número de cuenta",
@@ -406,6 +486,8 @@ func exportPaymentHistoryCSV(items []PaymentHistoryItem, lang string) ([]byte, e
 			"Estado",
 			"Dirección del pagador",
 			"Hash de transacción",
+			"Método",
+			"Cuenta en pantalla",
 		}
 	}
 	if err := writer.Write(headers); err != nil {
@@ -413,20 +495,32 @@ func exportPaymentHistoryCSV(items []PaymentHistoryItem, lang string) ([]byte, e
 	}
 
 	for _, item := range items {
-		// TableName (staff/owner-set) and PayerAddress (free-form on some payment
+		status := cmp.Or(labels[item.Status], item.Status)
+		payer := item.PayerAddress
+		if payerSentinelPattern.MatchString(payer) || payer == item.BillNumber {
+			payer = ""
+		}
+		// The column also holds request keys of cash and card payments.
+		hash := item.TxHash
+		if !onChainHashPattern.MatchString(hash) {
+			hash = ""
+		}
+		// The place (staff/owner-set) and PayerAddress (free-form on some payment
 		// types) are the free-text fields here; sanitize against CSV formula
 		// injection (CWE-1236) so a crafted value can't run as a formula in the
 		// owner's spreadsheet. Generated/enum/hex fields are left as-is.
 		if err := writer.Write([]string{
 			item.CreatedAt.Format(time.RFC3339),
 			item.BillNumber,
-			utils.SanitizeCSVField(item.TableName),
+			utils.SanitizeCSVField(paymentHistoryPlace(item, labels)),
 			fmt.Sprintf("%.2f", item.Amount),
 			fmt.Sprintf("%.2f", item.TipAmount),
 			item.Currency,
-			item.Status,
-			utils.SanitizeCSVField(item.PayerAddress),
-			item.TxHash,
+			status,
+			utils.SanitizeCSVField(payer),
+			hash,
+			cmp.Or(labels[item.Method], item.Method),
+			utils.SanitizeCSVField(screenBillNumber(item)),
 		}); err != nil {
 			return nil, err
 		}
@@ -689,6 +783,8 @@ func UpdateBusinessGoogleInfo(c *gin.Context) {
 	reviewLink := placesService.GenerateReviewLink(req.PlaceID)
 	businessURL := placesService.GenerateBusinessURL(req.PlaceID)
 
+	before := *business
+
 	// Update business with Google information
 	business.GooglePlaceID = req.PlaceID
 	business.GoogleBusinessName = req.BusinessName
@@ -697,7 +793,7 @@ func UpdateBusinessGoogleInfo(c *gin.Context) {
 	business.GoogleReviewsEnabled = true
 	business.UpdatedAt = time.Now()
 
-	if err := database.UpdateBusiness(business); err != nil {
+	if err := database.UpdateBusinessChanges(&before, business); err != nil {
 		log.Printf("Error updating business Google info: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update business"})
 		return
@@ -719,6 +815,8 @@ func RemoveBusinessGoogleInfo(c *gin.Context) {
 		return
 	}
 
+	before := *business
+
 	// Clear Google business information
 	business.GooglePlaceID = ""
 	business.GoogleBusinessName = ""
@@ -727,7 +825,7 @@ func RemoveBusinessGoogleInfo(c *gin.Context) {
 	business.GoogleReviewsEnabled = false
 	business.UpdatedAt = time.Now()
 
-	if err := database.UpdateBusiness(business); err != nil {
+	if err := database.UpdateBusinessChanges(&before, business); err != nil {
 		log.Printf("Error removing business Google info: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update business"})
 		return
@@ -1087,6 +1185,8 @@ func UpdateBusinessHospitalitySettings(c *gin.Context) {
 		return
 	}
 
+	before := *business
+
 	// Apply updates to business struct
 	business.WelcomeMessage = updateData.WelcomeMessage
 	business.AboutStory = updateData.AboutStory
@@ -1096,7 +1196,7 @@ func UpdateBusinessHospitalitySettings(c *gin.Context) {
 	business.ShowOperatingHours = updateData.ShowOperatingHours
 	business.ShowSpecialFeatures = updateData.ShowSpecialFeatures
 
-	if err := database.UpdateBusiness(business); err != nil {
+	if err := database.UpdateBusinessChanges(&before, business); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update hospitality settings"})
 		return
 	}

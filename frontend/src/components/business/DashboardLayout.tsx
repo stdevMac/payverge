@@ -523,10 +523,11 @@ export default function DashboardLayout({
               (fixed z-50). Backgrounds are earlier siblings and already
               paint underneath without a z-index. */}
           <div className="relative flex h-full flex-col">
-            <OfflineBanner />
-            <LegacyOfflineQueueNotice />
             {/* Spacer for the TopMenu, which phones and tablets do not show here. */}
             <div className="hidden h-16 flex-shrink-0 lg:block" />
+            {/* Below the spacer: the menu is fixed and would cover them. */}
+            <OfflineBanner />
+            <LegacyOfflineQueueNotice />
 
             <div className="flex flex-1 overflow-hidden">
               {/* Sidebar */}

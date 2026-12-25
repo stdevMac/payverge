@@ -15,6 +15,9 @@ import {
 import { btnPrimaryNextUI } from "@/components/ui/buttonStyles";
 import { formatCurrency } from "@/api/currency";
 import { displayBillHistoryActor } from "@/lib/billHistoryActor";
+
+const cancelledBy = (order: Order) =>
+  order.cancelled_by_name || displayBillHistoryActor(order.cancelled_by);
 import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 import {
   kitchenNoteLabels,
@@ -94,6 +97,8 @@ interface PendingOrdersSectionProps {
   actionLoading: number | null;
   onApproveOrder: (orderId: number) => void;
   onRejectOrder: (orderId: number) => void;
+  /** The signed-in person may not cancel this order. */
+  needsManagerToCancel?: (order: Order) => boolean;
   tString: (key: string) => string;
   isPollingActive?: boolean;
   businessTimezone?: string | null;
@@ -111,6 +116,7 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
   actionLoading,
   onApproveOrder,
   onRejectOrder,
+  needsManagerToCancel,
   tString,
   isPollingActive: _isPollingActive = false,
   businessTimezone = null,
@@ -430,17 +436,23 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
                             {tString("approve")}
                           </Button>
                         )}
-                        <Button
-                          radius="full"
-                          color="danger"
-                          variant="light"
-                          className={`min-h-11 !text-rose-700 ${showApprove ? "" : "flex-1"}`}
-                          startContent={<XCircle className="w-4 h-4" />}
-                          onPress={() => onRejectOrder(order.id)}
-                          isLoading={actionLoading === order.id}
-                        >
-                          {tString("cancelOrder")}
-                        </Button>
+                        {needsManagerToCancel?.(order) ? (
+                          <p className="min-w-0 flex-1 self-center text-sm text-ink-600">
+                            {tString("pendingOrders.askManagerToCancel")}
+                          </p>
+                        ) : (
+                          <Button
+                            radius="full"
+                            color="danger"
+                            variant="light"
+                            className={`min-h-11 !text-rose-700 ${showApprove ? "" : "flex-1"}`}
+                            startContent={<XCircle className="w-4 h-4" />}
+                            onPress={() => onRejectOrder(order.id)}
+                            isLoading={actionLoading === order.id}
+                          >
+                            {tString("cancelOrder")}
+                          </Button>
+                        )}
                       </div>
                       ) : null}
                     </div>
@@ -533,11 +545,11 @@ export const PendingOrdersSection: React.FC<PendingOrdersSectionProps> = ({
                     ),
                   )}
                 </p>
-                {displayBillHistoryActor(order.cancelled_by) && (
+                {cancelledBy(order) && (
                   <p className="mt-1 text-xs text-ink-600">
                     {tString("cancelledByLabel").replace(
                       "{actor}",
-                      displayBillHistoryActor(order.cancelled_by) ?? "",
+                      cancelledBy(order) ?? "",
                     )}
                   </p>
                 )}

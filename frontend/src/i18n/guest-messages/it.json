@@ -162,6 +162,8 @@
     "mercadopagoDescription": "Carte, saldo account o rate",
     "noActiveBill": "Nessun conto attivo",
     "noActiveBillDescription": "Non c'è ancora un conto attivo per questo tavolo. Inizia sfogliando il nostro menu e aggiungendo articoli.",
+    "movedTitle": "Il tuo conto è stato spostato",
+    "movedDescription": "Chiedi al personale o scansiona il codice del tuo nuovo tavolo.",
     "noItems": "Nessun articolo ordinato",
     "noItemsDescription": "Sfoglia il menu per aggiungere articoli al conto",
     "noMethodsAvailable": "Nessun metodo di pagamento disponibile",

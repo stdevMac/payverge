@@ -233,7 +233,7 @@ func TestGetPaymentWindowSummaryAggregatesDashboardMetricsInSingleQuery(t *testi
 
 	assert.InDelta(t, 30.0, summary.TotalRevenue, 0.01)
 	assert.InDelta(t, 5.0, summary.TotalTips, 0.01)
-	assert.Equal(t, 3, summary.TransactionCount)
+	assert.Equal(t, 2, summary.TransactionCount, "a refund is not one more payment")
 	assert.Equal(t, 1, summary.BillCount)
 	assert.Equal(t, 2, summary.UniqueCustomers)
 	assert.InDelta(t, 30.0, summary.AverageTicket, 0.01)
@@ -486,14 +486,14 @@ func TestAnalyticsReportsNetReversedPaymentsByRecognitionDate(t *testing.T) {
 	require.NoError(t, err)
 	assert.InDelta(t, -24.0, reversalReport.TotalRevenue, 0.01)
 	assert.InDelta(t, -3.0, reversalReport.TotalTips, 0.01)
-	assert.Equal(t, 1, reversalReport.TransactionCount)
+	assert.Zero(t, reversalReport.TransactionCount, "the reversal is not a payment")
 	assert.InDelta(t, -24.0, reversalReport.HourlyBreakdown[reversedAt.Hour()].Revenue, 0.01)
 
 	period, err := service.GetPeriodReport(business.ID, "week", time.UTC)
 	require.NoError(t, err)
 	assert.Zero(t, period.TotalRevenue)
 	assert.Zero(t, period.TotalTips)
-	assert.Equal(t, 2, period.TransactionCount)
+	assert.Equal(t, 1, period.TransactionCount)
 	assert.Zero(t, period.BillCount)
 	assert.Zero(t, period.AverageTicket)
 	assert.Equal(t, 1, period.HourlyBreakdown[fmt.Sprintf("%d", confirmedAt.Hour())].BillCount)
@@ -542,13 +542,13 @@ func TestAnalyticsReportsNetRefundedPaymentsByRecognitionDate(t *testing.T) {
 	require.NoError(t, err)
 	assert.InDelta(t, -24.0, refundReport.TotalRevenue, 0.01)
 	assert.InDelta(t, -3.0, refundReport.TotalTips, 0.01)
-	assert.Equal(t, 1, refundReport.TransactionCount)
+	assert.Zero(t, refundReport.TransactionCount, "the refund is not a payment")
 
 	period, err := service.GetPeriodReport(business.ID, "week", time.UTC)
 	require.NoError(t, err)
 	assert.Zero(t, period.TotalRevenue)
 	assert.Zero(t, period.TotalTips)
-	assert.Equal(t, 2, period.TransactionCount)
+	assert.Equal(t, 1, period.TransactionCount)
 	assert.Zero(t, period.BillCount)
 }
 
@@ -1342,7 +1342,9 @@ func TestPeriodReportAndHourlySQLMatchLedgerEventsForMixedRecognizedPayments(t *
 		netRevenueByBill[event.BillID] += event.AmountCents
 		hour := event.RecognizedAt.Hour()
 		expectedHourlyRevenue[hour] += event.AmountCents
-		expectedHourlyTransactions[hour]++
+		if event.AmountCents >= 0 && event.TipCents >= 0 {
+			expectedHourlyTransactions[hour]++
+		}
 		if _, exists := expectedHourlyBillRevenue[hour]; !exists {
 			expectedHourlyBillRevenue[hour] = make(map[uint]int64)
 		}
@@ -1357,7 +1359,7 @@ func TestPeriodReportAndHourlySQLMatchLedgerEventsForMixedRecognizedPayments(t *
 
 	assert.InDelta(t, centsToDollars(summary.TotalRevenueCents), report.TotalRevenue, 0.01)
 	assert.InDelta(t, centsToDollars(summary.TotalTipCents), report.TotalTips, 0.01)
-	assert.Equal(t, int(summary.EventCount), report.TransactionCount)
+	assert.Equal(t, int(summary.PositiveEventCount), report.TransactionCount)
 	assert.Equal(t, expectedPositiveBills, report.BillCount)
 	paymentsByMethod := make(map[string]int)
 	for _, event := range events {

@@ -3,6 +3,7 @@
 import { getPublicConfig } from "@/config/publicConfig";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getOpenBillByTableCode } from "@/api/bills";
+import { forgetOpenBill } from "@/lib/guest/guestReadMemory";
 
 const RECOVERY_POLL_MS = 15_000;
 /** The live stream already reports changes; this only catches a silent gap. */
@@ -35,6 +36,12 @@ interface UseGuestBillSyncOptions {
   hasActiveBill: boolean;
   /** Guest token of the bill on screen, to notice that another one took over. */
   billToken?: string | null;
+  /**
+   * False while the page's own first look for a bill is under way. What the
+   * stream says until then is news to nobody: a second read of the same bill
+   * would only spend the table's shared budget.
+   */
+  ready?: boolean;
   onActiveBillChange: (hasActiveBill: boolean) => void;
   /** Fired on every `table.bill_changed` after active-state handling. */
   onBillEvent?: () => void;
@@ -44,6 +51,7 @@ export function useGuestBillSync({
   tableCode,
   hasActiveBill,
   billToken,
+  ready = true,
   onActiveBillChange,
   onBillEvent,
 }: UseGuestBillSyncOptions) {
@@ -55,12 +63,15 @@ export function useGuestBillSync({
   const onBillEventRef = useRef(onBillEvent);
   const billTokenRef = useRef(billToken);
   const replacedRef = useRef(false);
+  const readyRef = useRef(ready);
+  const heardBeforeReadyRef = useRef<boolean | null>(null);
   // Kept when the stream drops or comes back while the phone is in a pocket.
   const missedReadRef = useRef(false);
   // An iPhone stops timers behind a locked screen, so nothing notes the missed
   // read there; the clock does.
   const hiddenAtRef = useRef<number | null>(null);
   activeRef.current = hasActiveBill;
+  readyRef.current = ready;
   billTokenRef.current = billToken;
   onChangeRef.current = onActiveBillChange;
   onBillEventRef.current = onBillEvent;
@@ -118,7 +129,13 @@ export function useGuestBillSync({
     const apply = (event: MessageEvent) => {
       try {
         const payload = JSON.parse(event.data) as { has_active_bill?: boolean };
-        if (typeof payload.has_active_bill === "boolean" && payload.has_active_bill !== activeRef.current) {
+        if (typeof payload.has_active_bill !== "boolean") return;
+        if (!payload.has_active_bill) forgetOpenBill();
+        if (!readyRef.current) {
+          heardBeforeReadyRef.current = payload.has_active_bill;
+          return;
+        }
+        if (payload.has_active_bill !== activeRef.current) {
           onChangeRef.current(payload.has_active_bill);
         }
       } catch {
@@ -168,6 +185,14 @@ export function useGuestBillSync({
       source.close();
     };
   }, [recover, tableCode, streamAttempt]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const heard = heardBeforeReadyRef.current;
+    heardBeforeReadyRef.current = null;
+    // The page's answer and the stream's crossed each other: ask, do not guess.
+    if (heard !== null && heard !== activeRef.current) void recover();
+  }, [ready, recover]);
 
   useEffect(() => {
     if (hasActiveBill || !replacedRef.current) return;

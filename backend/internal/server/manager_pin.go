@@ -141,7 +141,7 @@ func RequireManagerPIN(targetType, action string) gin.HandlerFunc {
 		}
 
 		if supplied == "" {
-			RespondWithError(c, http.StatusForbidden, ErrCodePinRequired, "Manager PIN required")
+			RespondWithError(c, http.StatusForbidden, ErrCodePinRequired, "Enter your own PIN")
 			c.Abort()
 			return
 		}
@@ -162,12 +162,12 @@ func abortManagerPin(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, errPinCheckUnavailable):
 		RespondWithError(c, http.StatusTooManyRequests, ErrCodeRateLimited,
-			"Manager PIN verification is temporarily unavailable. Try again shortly.")
+			"The PIN cannot be checked right now. Try again shortly.")
 	case errors.Is(err, ErrKioskPinLocked):
 		RespondWithError(c, http.StatusTooManyRequests, ErrCodeRateLimited,
-			"Too many incorrect manager PIN attempts. Try again later.")
+			"Too many wrong PINs. Try again later.")
 	default:
-		RespondWithError(c, http.StatusForbidden, ErrCodePinInvalid, "Invalid manager PIN")
+		RespondWithError(c, http.StatusForbidden, ErrCodePinInvalid, "Wrong PIN")
 	}
 	c.Abort()
 }

@@ -11,6 +11,7 @@ import {
 } from "react";
 import { useUserStore } from "@/store/useUserStore";
 import { UserInterface } from "@/interface";
+import { safeLocalStorage } from "@/lib/safeStorage";
 import { getUserProfile } from "@/api/users/profile";
 import { getStaffProfile } from "@/api/staffProfile";
 import { getCurrentUser, authAPI } from "@/api/auth";
@@ -310,30 +311,30 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
 
   const getDynamicAuthIntent = useCallback((): boolean => {
     if (typeof window === "undefined") return false;
-    const raw = localStorage.getItem("dynamic_auth_intent");
+    const raw = safeLocalStorage.getItem("dynamic_auth_intent");
     if (!raw) return false;
 
     try {
       const parsed = JSON.parse(raw) as { intent?: string; timestamp?: number };
       if (parsed.intent !== "wallet" || !parsed.timestamp) {
-        localStorage.removeItem("dynamic_auth_intent");
+        safeLocalStorage.removeItem("dynamic_auth_intent");
         return false;
       }
       // Expire intent after 5 minutes
       if (Date.now() - parsed.timestamp > 5 * 60 * 1000) {
-        localStorage.removeItem("dynamic_auth_intent");
+        safeLocalStorage.removeItem("dynamic_auth_intent");
         return false;
       }
       return true;
     } catch {
-      localStorage.removeItem("dynamic_auth_intent");
+      safeLocalStorage.removeItem("dynamic_auth_intent");
       return false;
     }
   }, []);
 
   const clearDynamicAuthIntent = useCallback(() => {
     if (typeof window === "undefined") return;
-    localStorage.removeItem("dynamic_auth_intent");
+    safeLocalStorage.removeItem("dynamic_auth_intent");
   }, []);
 
   const updateStaffData = useCallback((data: StaffData | null) => {
@@ -380,7 +381,7 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
     clearAuthSource();
     apiCache.setFingerprint(null);
     if (typeof window !== "undefined") {
-      localStorage.removeItem(SESSION_HINT_KEY);
+      safeLocalStorage.removeItem(SESSION_HINT_KEY);
     }
     clearAssistantSessions();
   }, [clearAuthSource, clearUser, getAuthSource, updateStaffData]);
@@ -420,7 +421,7 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
       if (isUnprefixedPublicPagePath(window.location.pathname)) return;
       const seedLocale = resolveBackendLocaleSeed({
         saved,
-        storedLocale: localStorage.getItem("locale"),
+        storedLocale: safeLocalStorage.getItem("locale"),
       });
       if (seedLocale) {
         setLocale(seedLocale);
@@ -841,14 +842,14 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
       const hydrated = await fetchStaffProfile();
       if (!hydrated || !staffDataRef.current) {
         clearAuthSource();
-        localStorage.removeItem("staff_auth_redirect_url");
+        safeLocalStorage.removeItem("staff_auth_redirect_url");
         router.replace("/staff/login");
         return;
       }
 
-      const storedRedirectUrl = localStorage.getItem("staff_auth_redirect_url");
+      const storedRedirectUrl = safeLocalStorage.getItem("staff_auth_redirect_url");
       if (storedRedirectUrl) {
-        localStorage.removeItem("staff_auth_redirect_url");
+        safeLocalStorage.removeItem("staff_auth_redirect_url");
         if (isSafeRedirectUrl(storedRedirectUrl)) {
           router.replace(storedRedirectUrl);
           return;
@@ -859,7 +860,7 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
       if (staffData?.business_id) {
         router.replace(getOperatorDashboardPath(String(staffData.business_slug || staffData.business_id)));
       } else {
-        localStorage.removeItem("staff_auth_redirect_url");
+        safeLocalStorage.removeItem("staff_auth_redirect_url");
         router.replace("/staff/login");
       }
     };
@@ -964,7 +965,7 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
         // Mark that a session exists so subsequent visits know to attempt
         // /auth/refresh. Cleared on logout/expiry to keep anonymous loads silent.
         if (typeof window !== "undefined") {
-          localStorage.setItem("payverge_had_session", "1");
+          safeLocalStorage.setItem("payverge_had_session", "1");
         }
 
         switch (sessionInfo.type) {
@@ -1257,7 +1258,7 @@ export function HybridAuthProvider({ children }: { children: ReactNode }) {
       setAuthSource("dynamic");
       clearDynamicAuthIntent();
       if (typeof window !== "undefined") {
-        localStorage.setItem("payverge_had_session", "1");
+        safeLocalStorage.setItem("payverge_had_session", "1");
       }
       // Scope apiCache to this Dynamic session before fetching the
       // profile so responses land under the correct fingerprint.

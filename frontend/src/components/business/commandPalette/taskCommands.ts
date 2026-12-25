@@ -38,7 +38,7 @@ export const TASKS: TaskDef[] = [
     navSpec: "settings?section=localization",
     permission: "settings:write",
     iconKey: "Globe",
-    keywords: ["language", "languages", "currency", "translate", "idioma", "idiomas", "lenguaje", "moneda", "traducir"],
+    keywords: ["language", "languages", "currency", "translate", "idioma", "idiomas", "lenguaje", "moneda", "traducir", "time zone", "timezone", "huso horario", "zona horaria"],
   },
   {
     id: "refund",
@@ -46,7 +46,7 @@ export const TASKS: TaskDef[] = [
     navSpec: "bills?billTab=history",
     permission: "bills:refund",
     iconKey: "Receipt",
-    keywords: ["refund", "money back", "void", "reembolso", "reembolsar", "devolver", "devolución", "anular"],
+    keywords: ["refund", "money back", "void", "reembolso", "reembolsar", "devolver", "devolución", "devolver plata", "devolver dinero", "devolver el dinero", "anular"],
   },
   {
     id: "closeDrawer",
@@ -77,7 +77,7 @@ export const TASKS: TaskDef[] = [
     tabKey: "tables",
     navSpec: "tables",
     iconKey: "QrCode",
-    keywords: ["print one code", "print one qr", "print table code", "replace code", "lost code", "imprimir un código", "imprimir un qr", "imprimir código", "reponer código"],
+    keywords: ["print one code", "print one qr", "print table code", "replace code", "lost code", "imprimir un código", "imprimir un qr", "imprimir código", "imprimir códigos", "print codes", "print qr codes", "reponer código"],
   },
   {
     id: "hideTable",
@@ -102,6 +102,29 @@ export const TASKS: TaskDef[] = [
     permission: "menu:items",
     iconKey: "Utensils",
     keywords: ["sold out", "86", "out of stock", "unavailable", "hide dish", "agotado", "agotar", "sin stock", "no disponible"],
+  },
+  {
+    id: "changePrice",
+    tabKey: "menu",
+    navSpec: "menu",
+    permission: "menu:items",
+    iconKey: "Utensils",
+    keywords: ["change price", "change a price", "edit price", "price", "prices", "cambiar precio", "cambiar un precio", "cambiar el precio", "precio", "precios"],
+  },
+  {
+    id: "printMenu",
+    tabKey: "menu",
+    navSpec: "menu",
+    iconKey: "Utensils",
+    keywords: ["print menu", "print the menu", "paper menu", "imprimir menú", "imprimir el menú", "imprimir carta", "imprimir la carta", "carta impresa"],
+  },
+  {
+    id: "bundles",
+    tabKey: "menu",
+    navSpec: "menu",
+    permission: "menu:items",
+    iconKey: "Utensils",
+    keywords: ["combo", "combos", "bundle", "bundles", "set menu", "menú del día", "promo"],
   },
   {
     id: "discount",
@@ -141,6 +164,13 @@ export const TASKS: TaskDef[] = [
     navSpec: "plugins",
     iconKey: "CreditCard",
     keywords: ["mercado pago", "mercadopago", "stripe", "paypal", "card", "cards", "credit card", "online payments", "tarjeta", "tarjetas", "cobrar con tarjeta", "pagos en línea"],
+  },
+  {
+    id: "exportData",
+    tabKey: "accounting",
+    navSpec: "accounting?sub=entries",
+    iconKey: "FileText",
+    keywords: ["export", "download", "csv", "excel", "spreadsheet", "exportar", "descargar", "planilla", "hoja de cálculo"],
   },
   {
     id: "payroll",

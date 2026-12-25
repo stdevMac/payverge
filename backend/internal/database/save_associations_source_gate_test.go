@@ -29,24 +29,19 @@ import (
 // re-INSERT hits businesses_has_canonical_owner (SQLSTATE 23514).
 var saveAssociationsAllowlist = map[string]string{
 	// --- models with no GORM association struct fields ---
-	"internal/auth/service.go:RotateVerificationToken":                    "UserAuth has no association struct fields",
-	"internal/auth/service.go:LinkWallet":                                 "UserAuth has no association struct fields",
-	"internal/auth/service.go:issuePasswordResetToken":                    "UserAuth has no association struct fields",
-	"internal/auth/service.go:SaveAuth":                                   "UserAuth has no association struct fields",
-	"internal/llm/budget_store.go:RecordConsumed":                         "aiSpendReservation has no association struct fields",
-	"internal/llm/budget_store.go:RecordUnpricedConsumed":                 "aiSpendReservation has no association struct fields",
-	"internal/llm/budget_store.go:ReconcileConsumed":                      "aiDailySpend / aiSpendReservation have no association struct fields",
-	"internal/llm/budget_store.go:Release":                                "aiDailySpend / aiSpendReservation have no association struct fields",
-	"internal/llm/budget_store.go:ExpireStale":                            "aiDailySpend / aiSpendReservation have no association struct fields",
-	"internal/database/currency.go:SaveTranslation":                       "Translation has no association struct fields",
-	"internal/database/business.go:UpdateBusiness":                        "Business has only embedded value types; no belongs-to/has-many associations",
-	"internal/database/platform_settings.go:SetPlatformSetting":           "PlatformSettings has no association struct fields",
-	"internal/handlers/accounting_categories.go:UpdateAccountingCategory": "AccountingCategory has no association struct fields",
-	"internal/handlers/accounting_recurring.go:UpdateRecurringTemplate":   "RecurringEntryTemplate has no association struct fields",
-	"internal/handlers/printer_handlers.go:UpdatePrinter":                 "Printer has no association struct fields",
-	"internal/server/manager_pin.go:UpdateCompVoidAudit":                  "CompVoidAudit has no association struct fields",
-	"internal/crm/handlers.go:ToggleCRM":                                  "saves Business which has no association struct fields",
-	"internal/fiscal/repository.go:UpsertSettings":                        "BusinessFiscalSettings has no association struct fields",
+	"internal/auth/service.go:RotateVerificationToken":          "UserAuth has no association struct fields",
+	"internal/auth/service.go:LinkWallet":                       "UserAuth has no association struct fields",
+	"internal/auth/service.go:issuePasswordResetToken":          "UserAuth has no association struct fields",
+	"internal/auth/service.go:SaveAuth":                         "UserAuth has no association struct fields",
+	"internal/llm/budget_store.go:RecordConsumed":               "aiSpendReservation has no association struct fields",
+	"internal/llm/budget_store.go:RecordUnpricedConsumed":       "aiSpendReservation has no association struct fields",
+	"internal/llm/budget_store.go:ReconcileConsumed":            "aiDailySpend / aiSpendReservation have no association struct fields",
+	"internal/llm/budget_store.go:Release":                      "aiDailySpend / aiSpendReservation have no association struct fields",
+	"internal/llm/budget_store.go:ExpireStale":                  "aiDailySpend / aiSpendReservation have no association struct fields",
+	"internal/database/currency.go:SaveTranslation":             "Translation has no association struct fields",
+	"internal/database/platform_settings.go:SetPlatformSetting": "PlatformSettings has no association struct fields",
+	"internal/server/manager_pin.go:UpdateCompVoidAudit":        "CompVoidAudit has no association struct fields",
+	"internal/fiscal/repository.go:UpsertSettings":              "BusinessFiscalSettings has no association struct fields",
 }
 
 // TestSaveAssociationsSourceGate freezes the production GORM Save surface

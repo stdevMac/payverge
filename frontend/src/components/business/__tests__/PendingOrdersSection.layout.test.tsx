@@ -206,3 +206,57 @@ describe("PendingOrdersSection layout / discounts", () => {
     expect(screen.getByTestId("pending-order-number")).toBeInTheDocument();
   });
 });
+
+describe("who may cancel, and who did", () => {
+  const show = (order: Order, needsManager: boolean) =>
+    render(
+      <PendingOrdersSection
+        orders={{ 10: [order] }}
+        actionLoading={null}
+        onApproveOrder={jest.fn()}
+        onRejectOrder={jest.fn()}
+        needsManagerToCancel={() => needsManager}
+        tString={tString}
+      />,
+    );
+
+  it("points to a manager instead of a button that is refused", () => {
+    show(makeOrder(1), true);
+    expect(
+      screen.getByText("pendingOrders.askManagerToCancel"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel Order" })).toBeNull();
+  });
+
+  it("keeps the button for everybody else", () => {
+    show(makeOrder(1), false);
+    expect(
+      screen.getByRole("button", { name: "Cancel Order" }),
+    ).toBeInTheDocument();
+  });
+
+  it("names the person, not the email", () => {
+    const tWithActor = (key: string) =>
+      key === "cancelledByLabel" ? "By {actor}" : tString(key);
+    render(
+      <PendingOrdersSection
+        orders={{
+          10: [
+            makeOrder(2, {
+              status: "cancelled",
+              cancelled_at: new Date().toISOString(),
+              cancelled_by: "marta.m@example.test",
+              cancelled_by_name: "Marta Manager",
+            }),
+          ],
+        }}
+        actionLoading={null}
+        onApproveOrder={jest.fn()}
+        onRejectOrder={jest.fn()}
+        tString={tWithActor}
+      />,
+    );
+    expect(screen.getByText("By Marta Manager")).toBeInTheDocument();
+    expect(screen.queryByText(/example\.test/)).toBeNull();
+  });
+});

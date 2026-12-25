@@ -53,7 +53,8 @@ import EditItemModal from "../modals/EditItemModal";
 import ConfirmationModal from "../modals/ConfirmationModal";
 import { useBackToClose } from "../modals/useBackToClose";
 import { countKey } from "@/i18n/countForm";
-import { MenuItemOption } from '../../../api/business';
+import { activeBundlesWith } from "@/lib/bundleItems";
+import { businessApi, type MenuItem, MenuItemOption } from '../../../api/business';
 import { InventoryMenuItemStatus, inventoryApi } from "@/api/inventory";
 import { asDollars } from "@/types/money";
 import {
@@ -459,6 +460,34 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
     const [confirmAction, setConfirmAction] = useState<() => Promise<void> | void>(() => { });
     const [confirmTitle, setConfirmTitle] = useState("");
     const [confirmDescription, setConfirmDescription] = useState("");
+    const latestDelete = useRef(0);
+    /** Asks before a delete and names the bundles guests lose with it. */
+    const confirmMenuDelete = async (
+        title: string,
+        description: string,
+        dishes: MenuItem[],
+        action: () => Promise<void> | void,
+    ) => {
+        const asked = ++latestDelete.current;
+        // The question must not wait on a slow or failed read.
+        const bundles = dishes.length
+            ? await Promise.race([
+                  businessApi.getBundles(businessId).catch(() => null),
+                  new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+              ])
+            : null;
+        // An older question must not replace the one on screen.
+        if (asked !== latestDelete.current) return;
+        const affected = activeBundlesWith(bundles ?? [], dishes);
+        setConfirmTitle(title);
+        setConfirmDescription(
+            affected.length === 0
+                ? description
+                : `${description} ${tString("deleteAffectsBundles", { names: affected.join(", ") })}`,
+        );
+        setConfirmAction(() => action);
+        onConfirmOpen();
+    };
     const [newAllergen, setNewAllergen] = useState("");
     const [newDietaryTag, setNewDietaryTag] = useState("");
     const [newOptionName, setNewOptionName] = useState("");
@@ -1107,31 +1136,30 @@ export default function MenuBuilder({ businessId }: MenuBuilderProps) {
                             handleEditCategory={onEditCategoryClick}
                             handleDeleteCategory={(index) => {
                                 if (guardTranslatedEdit()) return;
-                                setConfirmTitle(tString("categories.deleteCategory"));
                                 const category = menu[index];
                                 const dishes = category?.items?.length ?? 0;
-                                setConfirmDescription(
+                                void confirmMenuDelete(
+                                    tString("categories.deleteCategory"),
                                     tString(
                                         dishes === 0
                                             ? "categories.confirmDeleteEmpty"
                                             : countKey("categories.confirmDelete", dishes),
                                         { name: category?.name ?? "", count: dishes },
                                     ),
+                                    category?.items ?? [],
+                                    () => handleDeleteCategory(index),
                                 );
-                                setConfirmAction(() => () => handleDeleteCategory(index));
-                                onConfirmOpen();
                             }}
                             handleEditItem={onEditItemClick}
                             handleDeleteItem={(catIndex, itemIndex) => {
                                 if (guardTranslatedEdit()) return;
-                                setConfirmTitle(tString("items.deleteItem"));
-                                setConfirmDescription(
-                                    tString("items.confirmDelete", {
-                                        name: menu[catIndex]?.items?.[itemIndex]?.name ?? "",
-                                    }),
+                                const dish = menu[catIndex]?.items?.[itemIndex];
+                                void confirmMenuDelete(
+                                    tString("items.deleteItem"),
+                                    tString("items.confirmDelete", { name: dish?.name ?? "" }),
+                                    dish ? [dish] : [],
+                                    () => handleDeleteItem(catIndex, itemIndex),
                                 );
-                                setConfirmAction(() => () => handleDeleteItem(catIndex, itemIndex));
-                                onConfirmOpen();
                             }}
                             handleToggleEightySix={(catIndex, itemIndex) => {
                                 if (guardTranslatedEdit()) return;

@@ -48,3 +48,16 @@ it("passes on a failed fetch", async () => {
   );
   expect(writeText).not.toHaveBeenCalled();
 });
+
+it("waits for the text before it fails for want of a clipboard", async () => {
+  Reflect.deleteProperty(navigator, "clipboard");
+  let arrived = false;
+  const text = new Promise<string>((resolve) =>
+    setTimeout(() => {
+      arrived = true;
+      resolve("link");
+    }, 5),
+  );
+  await expect(copyWhenReady(text)).rejects.toThrow(TypeError);
+  expect(arrived).toBe(true);
+});

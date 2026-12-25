@@ -22,5 +22,8 @@ export async function copyWhenReady(text: Promise<string>): Promise<void> {
       // Older browsers take no promise here; they allow the late write below.
     }
   }
-  await navigator.clipboard.writeText(await text);
+  // Wait first: over plain http there is no clipboard at all, and the caller
+  // then shows the text to copy by hand.
+  const value = await text;
+  await navigator.clipboard.writeText(value);
 }

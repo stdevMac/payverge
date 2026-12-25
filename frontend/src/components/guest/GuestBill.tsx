@@ -920,11 +920,12 @@ const GuestBill: React.FC<GuestBillProps> = ({
                         const cancelling = cancellingOrderIds.has(order.id);
                         const armed = armedCancelOrderId === order.id;
                         return (
+                          <>
                           <button
                             type="button"
                             onClick={() => handleGuestCancel(order.id)}
                             disabled={cancelling}
-                            aria-label={t("orders.cancel")}
+                            aria-label={cancelling ? t("orders.cancel") : undefined}
                             className={`mt-2 inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
                               cancelling
                                 ? "cursor-not-allowed text-ink-400"
@@ -939,6 +940,13 @@ const GuestBill: React.FC<GuestBillProps> = ({
                                 ? t("orders.cancelConfirmTap")
                                 : t("orders.cancel")}
                           </button>
+                          {/* The button's new text alone is not read out. */}
+                          <span aria-live="polite" className="sr-only">
+                            {armed && !cancelling
+                              ? t("orders.cancelConfirmTap")
+                              : ""}
+                          </span>
+                          </>
                         );
                       })()}
                   </li>
@@ -976,8 +984,10 @@ const GuestBill: React.FC<GuestBillProps> = ({
 
             return (
               <li key={item.id || index} className="px-5 py-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
+                {/* With large text the amount goes below a name it leaves no
+                    room for. */}
+                <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                  <div className="min-w-[min(100%,8rem)] flex-1 break-words">
                     <div className="flex items-center gap-2 flex-wrap">
                       <p className="text-sm font-semibold text-ink-900">
                         {getTranslatedItemName(item)}
@@ -1004,7 +1014,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
                       locale={moneyLocale}
                     />
                   </div>
-                  <p className="flex-shrink-0 font-mono text-sm font-semibold tabular-nums text-ink-900">
+                  <p className="ms-auto whitespace-nowrap font-mono text-sm font-semibold tabular-nums text-ink-900">
                     <CurrencyPrice
                       amount={item.subtotal}
                       fromCurrency={defaultCurrency}
@@ -1021,9 +1031,9 @@ const GuestBill: React.FC<GuestBillProps> = ({
                       return (
                       <li
                         key={child.id || `${index}-child-${childIndex}`}
-                        className="flex justify-between gap-3 text-xs text-ink-600"
+                        className="flex flex-wrap justify-between gap-x-3 text-xs text-ink-600"
                       >
-                        <div className="min-w-0">
+                        <div className="min-w-[min(100%,7rem)] flex-1 break-words">
                           {child.quantity || 1} × {getTranslatedItemName(child)}
                           <BillItemOptions
                             options={child.options}
@@ -1032,7 +1042,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
                             locale={moneyLocale}
                           />
                         </div>
-                        <span className="font-mono tabular-nums text-ink-500">
+                        <span className="ms-auto max-w-full whitespace-nowrap font-mono tabular-nums text-ink-500">
                           {included ? (
                             t("bill.includedInBundle")
                           ) : (
@@ -1062,12 +1072,12 @@ const GuestBill: React.FC<GuestBillProps> = ({
             {discountItems.map((discount: BillItem, index: number) => (
               <div
                 key={`discount-${discount.id || index}`}
-                className="flex items-center justify-between text-sm"
+                className="flex flex-wrap items-center justify-between gap-x-3 text-sm"
               >
-                <span className="text-emerald-800">
+                <span className="min-w-0 break-words text-emerald-800">
                   {discount.name || t("bill.discount")}
                 </span>
-                <span className="font-mono font-semibold tabular-nums text-emerald-800">
+                <span className="ms-auto whitespace-nowrap font-mono font-semibold tabular-nums text-emerald-800">
                   <CurrencyPrice
                     amount={discount.subtotal || discount.price || 0}
                     fromCurrency={defaultCurrency}
@@ -1440,6 +1450,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
                 defaultCurrency={defaultCurrency}
                 displayCurrency={displayCurrency}
                 defaultExpanded
+                liveRevision={liveRevision}
                 items={billItemsForSplitting}
                 onPaymentComplete={(paymentDetails) => {
                   onPaymentComplete({

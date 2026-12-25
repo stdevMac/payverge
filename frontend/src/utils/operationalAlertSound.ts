@@ -240,6 +240,9 @@ const playPattern = (
 export function createOperationalAlertSoundEngine() {
   let context: AudioContextLike | null = null;
   let intervalID: ReturnType<typeof setInterval> | null = null;
+  // Starting can take a second. A start that was stopped or replaced meanwhile
+  // must not leave a second alarm running.
+  let alarm = 0;
   let state: SoundEngineState = {
     unlocked: false,
     blocked: false,
@@ -267,6 +270,7 @@ export function createOperationalAlertSoundEngine() {
   };
 
   const stopRepeating = (): void => {
+    alarm += 1;
     if (intervalID) {
       clearInterval(intervalID);
       intervalID = null;
@@ -282,8 +286,10 @@ export function createOperationalAlertSoundEngine() {
       intervalID = null;
     }
 
+    const started = ++alarm;
     state = { ...state, repeating: true };
     const current = await unlock();
+    if (started !== alarm) return;
     if (current.unlocked && context) {
       playPattern(context, config);
     }
@@ -291,7 +297,7 @@ export function createOperationalAlertSoundEngine() {
     const intervalSeconds = Math.max(30, config.repeatIntervalSeconds);
     intervalID = setInterval(() => {
       void unlock().then((updatedState) => {
-        if (updatedState.unlocked && context && state.repeating) {
+        if (updatedState.unlocked && context && started === alarm) {
           playPattern(context, config);
         }
       });

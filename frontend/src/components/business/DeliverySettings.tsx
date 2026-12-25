@@ -464,7 +464,11 @@ export default function DeliverySettings({
                         ? tString("focused.status.activeZones", { count: zoneCount })
                         : tString("focused.status.activeZonesPlural", { count: zoneCount })
                       : partnerCount === 0
-                        ? tString("focused.status.addProviderHint")
+                        ? tString(
+                            settings.zones.length > 0
+                              ? "focused.status.turnOnZoneHint"
+                              : "focused.status.addProviderHint",
+                          )
                         : partnerCount === 1
                           ? tString("focused.status.showingProviders", {
                               count: partnerCount,

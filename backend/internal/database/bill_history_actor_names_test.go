@@ -95,3 +95,50 @@ func BenchmarkBillHistoryWithActorNames(b *testing.B) {
 		})
 	}
 }
+
+func TestNameOrderCancelActors(t *testing.T) {
+	setupHistoryNames(t)
+	orders := []Order{
+		{Status: OrderStatusApproved, CancelledBy: "owner@resto.test"},
+		{Status: OrderStatusOrderCancelled, CancelledBy: "ana@resto.test"},
+		{Status: OrderStatusOrderCancelled, CancelledBy: "owner@resto.test"},
+		{Status: OrderStatusOrderCancelled, CancelledBy: "guest"},
+	}
+	require.Equal(t, 2, countQueries(t, func() { require.NoError(t, NameOrderCancelActors(1, orders)) }))
+	assert.Empty(t, orders[0].CancelledByName)
+	assert.Equal(t, "Ana López", orders[1].CancelledByName)
+	assert.Equal(t, "Olga", orders[2].CancelledByName)
+	assert.Empty(t, orders[3].CancelledByName)
+	require.Zero(t, countQueries(t, func() { require.NoError(t, NameOrderCancelActors(1, orders[:1])) }), "a list without a cancelled order")
+}
+
+func TestDeliveryHistoryNamesPeopleKnownByEmail(t *testing.T) {
+	setupHistoryNames(t)
+	history := []DeliveryStatusHistory{{ChangedBy: "ana@resto.test"}, {ChangedBy: "owner@resto.test"}, {ChangedBy: "system"}}
+	require.NoError(t, NameDeliveryHistoryActors(1, history))
+	assert.Equal(t, "Ana López", history[0].ChangedByName)
+	assert.Equal(t, "Olga", history[1].ChangedByName)
+	assert.Empty(t, history[2].ChangedByName)
+}
+
+func BenchmarkNameOrderCancelActors(b *testing.B) {
+	setupHistoryNames(b)
+	for _, cancelled := range []int{0, 20} {
+		b.Run(fmt.Sprintf("cancelled_%d", cancelled), func(b *testing.B) {
+			orders := make([]Order, 100)
+			for i := range orders {
+				orders[i].Status = OrderStatusApproved
+				if i < cancelled {
+					orders[i] = Order{Status: OrderStatusOrderCancelled, CancelledBy: "ana@resto.test"}
+				}
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if err := NameOrderCancelActors(1, orders); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}

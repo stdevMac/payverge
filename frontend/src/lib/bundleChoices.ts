@@ -25,14 +25,13 @@ type DishLookup = (
 
 /**
  * The dishes to ask about before a bundle goes into the cart, one entry per
- * unit. Empty when no dish has a required option: such a bundle is added with
- * one tap, as it was before bundles had choices.
+ * unit. Empty when no dish has options: such a bundle is added with one tap.
  */
 export function bundleDishesToChoose(
   refs: readonly BundleItemRef[],
   dishById: DishLookup,
 ): BundleDish[] {
-  const dishes = refs.flatMap((ref): BundleDish[] => {
+  return refs.flatMap((ref): BundleDish[] => {
     const dish = dishById(ref.menu_item_id);
     const options = dish?.options ?? [];
     if (!dish || options.length === 0) return [];
@@ -45,9 +44,6 @@ export function bundleDishesToChoose(
       units,
     }));
   });
-  return dishes.some(({ options }) => options.some((o) => o.is_required))
-    ? dishes
-    : [];
 }
 
 /** Whether a bundle in the cart still misses a required option. */

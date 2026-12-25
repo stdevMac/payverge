@@ -636,6 +636,9 @@ func TestCancelDeliveryOrder_KeepsTheRefundReviewAlert(t *testing.T) {
 	business := createTestBusiness(t)
 	bill := createTestBill(t, business.ID)
 	delivery := createTestDeliveryOrder(t, business.ID, bill.ID)
+	order := &database.Order{BusinessID: business.ID, BillID: bill.ID, OrderNumber: "G-1", Status: database.OrderStatusApproved, Items: "[]", CreatedBy: "guest_delivery"}
+	require.NoError(t, db.Create(order).Error)
+	require.NoError(t, db.Model(&database.DeliveryOrder{}).Where("id = ?", delivery.ID).Update("order_id", order.ID).Error)
 	require.NoError(t, db.Model(&database.Bill{}).Where("id = ?", bill.ID).Updates(map[string]any{"paid_amount": 2450, "table_id": 0}).Error)
 	require.NoError(t, db.Create(&database.OperationalAlert{
 		BusinessID: business.ID, AlertType: database.OperationalAlertTypeDeliveryNew,
@@ -658,6 +661,10 @@ func TestCancelDeliveryOrder_KeepsTheRefundReviewAlert(t *testing.T) {
 	c.Set("staff_role", "server")
 	NewDeliveryHandler(services.NewDeliveryService(db, nil)).CancelDeliveryOrder(c)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	// Whoever cancels hears that this money has to go back.
+	var answer map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &answer))
+	assert.Equal(t, 24.5, answer["refund_due"])
 
 	var alerts []database.OperationalAlert
 	require.NoError(t, db.Where("business_id = ?", business.ID).Order("id").Find(&alerts).Error)

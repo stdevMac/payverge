@@ -1174,7 +1174,9 @@ export default function BusinessOverview({
                   <div
                     data-testid="overview-secondary-strip"
                     role="list"
-                    className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
+                    // Four, two or one column by the room the text needs, so that
+                    // large text on a laptop does not break words. Never three.
+                    className="grid grid-cols-[repeat(auto-fit,minmax(clamp(min(14rem,100%),(58.25rem_-_100%)*999,50%_-_0.5rem),1fr))] gap-3"
                   >
                     {canSeeAnalytics ? (
                       <>

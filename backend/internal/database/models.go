@@ -1554,6 +1554,9 @@ type Order struct {
 	// Delivery is populated only by the business orders list for
 	// guest-delivery orders (gorm:"-": never a column).
 	Delivery *OrderDeliveryMeta `gorm:"-" json:"delivery,omitempty"`
+
+	// CancelledByName is set only by NameOrderCancelActors.
+	CancelledByName string `gorm:"-" json:"cancelled_by_name,omitempty"`
 }
 
 // OrderDeliveryMeta is the pending-queue projection of a linked delivery order.

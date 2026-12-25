@@ -16,6 +16,8 @@ import {
   InventoryItem,
   InventoryMenuItemStatus,
 } from "@/api/inventory";
+import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
+import { formatCount } from "@/utils/formatUnit";
 import { itemStatus, selectItemValue } from "./inventorySelectors";
 import { useItemMovementHistory } from "./useInventoryMovements";
 
@@ -59,6 +61,7 @@ export default function ItemDetailDrawer({
   canEdit = true,
   t,
 }: ItemDetailDrawerProps) {
+  const { locale } = useSimpleLocale();
   // Per-item movement history is fetched server-side (scoped to this item) with
   // load-more, so physical counts and adjustments are auditable past the old
   // 25-global-row window. Only fetch while the drawer is open on an item.
@@ -212,7 +215,7 @@ export default function ItemDetailDrawer({
                             }
                           >
                             {mv.quantity_delta > 0 ? "+" : ""}
-                            {mv.quantity_delta}
+                            {formatCount(mv.quantity_delta, locale)}
                           </Chip>
                         </div>
                       ))}

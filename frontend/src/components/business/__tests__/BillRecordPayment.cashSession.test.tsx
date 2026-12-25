@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const mockMarkPayment = jest.fn(() => Promise.resolve({ success: true }));
@@ -224,4 +224,25 @@ describe("staff who may take payments but not open the drawer", () => {
       await screen.findByTestId("cash-session-open-drawer"),
     ).toBeInTheDocument();
   });
+});
+
+it("keeps the note about the drawer still while the list of methods is open", async () => {
+  let answer: (value: unknown) => void = () => {};
+  mockGetCurrent.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  renderRecordPayment();
+  openModal();
+  const trigger = screen.getByRole("button", {
+    name: /recordPayment\.modal\.method/,
+  });
+  await userEvent.click(trigger);
+  const list = await screen.findByRole("listbox");
+  await act(async () => {
+    answer({ session: null, unassigned_cash_total: 0, unassigned_cash_count: 0 });
+  });
+  expect(list).toBeInTheDocument();
+  expect(screen.getByTestId("cash-session-checking")).toBeInTheDocument();
+  expect(screen.queryByTestId("cash-session-warning")).toBeNull();
+
+  await userEvent.keyboard("{Escape}");
+  expect(await screen.findByTestId("cash-session-warning")).toBeInTheDocument();
 });

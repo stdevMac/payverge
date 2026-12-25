@@ -43,8 +43,9 @@ func TestUpdateTableAndLayoutConcurrentEdits_Postgres(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			before := *table
 			table.SetSeats(8)
-			errs[i] = UpdateTableAndLayout(table, false, true, false)
+			errs[i] = UpdateTableAndLayout(&before, table, false, true, false)
 		}()
 	}
 	wg.Wait()

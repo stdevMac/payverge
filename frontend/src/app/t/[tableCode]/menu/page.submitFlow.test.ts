@@ -22,7 +22,7 @@ describe("guest menu submit flow (G-1/G-2/G-3)", () => {
   });
 
   it("creates the initial bill and order with one atomic checkout mutation", () => {
-    expect(source).toContain('submitCartAsOrder(null, "create-bill")');
+    expect(source).toContain('submitCartAsOrder(null)');
     expect(source).not.toContain("createBillByTableCode(");
   });
 

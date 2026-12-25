@@ -120,6 +120,10 @@ jest.mock("@/contexts/ToastContext", () => ({
   }),
 }));
 
+jest.mock("@/components/ui/OfflineBanner", () => ({
+  OfflineBanner: () => <div data-testid="offline-banner" />,
+}));
+
 describe("DashboardLayout", () => {
   const mockUseBusinessAccess = useBusinessAccess as jest.Mock;
   const business = {
@@ -130,6 +134,30 @@ describe("DashboardLayout", () => {
 
   beforeEach(() => {
     mockUseBusinessAccess.mockClear();
+  });
+
+  it("shows the offline banner below the room for the fixed top menu", () => {
+    const { container, getByTestId } = renderShell(
+      <DashboardLayout
+        business={business}
+        loading={false}
+        authLoading={false}
+        error={null}
+        isConnected
+        activeTab="overview"
+        setActiveTab={() => {}}
+        sidebarOpen={false}
+        setSidebarOpen={() => {}}
+      >
+        <div />
+      </DashboardLayout>,
+    );
+    const spacer = container.querySelector(".hidden.h-16.lg\\:block");
+    expect(spacer).not.toBeNull();
+    expect(
+      spacer!.compareDocumentPosition(getByTestId("offline-banner")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("renders children and shell when business is present", () => {

@@ -124,6 +124,22 @@
       "allergens": {
         "label": "Alérgenos y dietas",
         "description": "Abre un plato en el menú"
+      },
+      "changePrice": {
+        "label": "Cambiar un precio",
+        "description": "Abre el plato en el menú"
+      },
+      "printMenu": {
+        "label": "Imprimir el menú",
+        "description": "Desde la página del menú"
+      },
+      "bundles": {
+        "label": "Crear un combo",
+        "description": "Menú, Combos"
+      },
+      "exportData": {
+        "label": "Exportar tus números",
+        "description": "Contabilidad, Entradas, en un archivo para Excel"
       }
     }
   },
@@ -751,7 +767,8 @@
       },
       "loadError": "No se pudo cargar la configuración de reservas.",
       "retry": "Reintentar",
-      "partySizeRangeError": "El tamaño mínimo del grupo no puede ser mayor que el máximo."
+      "partySizeRangeError": "El tamaño mínimo del grupo no puede ser mayor que el máximo.",
+      "emailOff": "Este servidor no envía emails. Avisa a los clientes por tu cuenta."
     },
     "toggle": {
       "label": "Reservaciones",
@@ -1013,7 +1030,7 @@
     "hintLive": "Ahora",
     "freeTables": "Mesas libres",
     "freeTablesOf": "{free} de {total}",
-    "hintLiveSplit": "{tables} mesas · {delivery} delivery",
+    "hintLiveSplit": "{tables} mesas · {delivery} mostrador o delivery",
     "hintFloorRemaining": "Restante en cuentas abiertas",
     "hintRemainingOnFloor": "{amount} restante en cuentas abiertas",
     "hintMyShift": "Mi turno",
@@ -2188,7 +2205,8 @@
         },
         "status": {
           "active": "Activo",
-          "inactive": "Inactivo"
+          "inactive": "Inactivo",
+          "missingDish": "No se muestra: falta un plato"
         },
         "price": "$ {{value}}",
         "modal": {
@@ -2212,7 +2230,8 @@
           "imageDefaultName": "Oferta combo",
           "imageDefaultDescription": "Visual promocional de combo para restaurante.",
           "generateImage": "Generar imagen con IA",
-          "priceInvalid": "Ingresa un precio mayor que 0. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos."
+          "priceInvalid": "Ingresa un precio mayor que 0. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
+          "missingDish": "Ya no está en el menú. Quítalo."
         },
         "buttons": {
           "cancel": "Cancelar",
@@ -2790,7 +2809,8 @@
         "setUpTables": "Configurar mesas",
         "seeAsGuest": "Ver como cliente",
         "livePage": "Esta es tu página real. Los pedidos que hagas aquí son reales; puedes cancelarlos."
-      }
+      },
+      "deleteAffectsBundles": "Forma parte de estos combos: {names}. Los clientes dejarán de verlos."
     },
     "counterManager": {
       "title": "Mostradores",
@@ -2940,7 +2960,7 @@
       },
       "tips": {
         "title": "Propinas por miembro del equipo",
-        "subtitle": "Propinas acreditadas a quien abrió la cuenta (dueño de la mesa). Quien cocina y solo cierra no recibe crédito. No hay tip pool / tip-out configurado: es una vista operativa, no nómina.",
+        "subtitle": "Propinas acreditadas a quien abrió la cuenta (dueño de la mesa). Quien cocina y solo cierra no recibe crédito. No hay fondo común de propinas configurado: es una vista operativa, no nómina.",
         "unattributed": "Sin atribuir (sin servidor elegible)",
         "bills": "{count} cuentas",
         "oneBill": "1 cuenta",
@@ -3394,6 +3414,7 @@
       "subtitle": "Gestiona pedidos y rastrea el progreso de cocción",
       "shell": {
         "live": "En vivo",
+        "offline": "Sin conexión",
         "off": "Desactivado"
       },
       "loading": "Cargando pedidos de cocina...",
@@ -4670,7 +4691,7 @@
       },
       "availabilitySyncMode": "Modo de sincronización de disponibilidad",
       "availabilityModes": {
-        "warn": "Alertar en stock bajo, 86 al agotarse",
+        "warn": "Alertar en stock bajo y marcar los platos como agotados al llegar a 0",
         "manual": "Solo manual",
         "hardBlock": "Bloqueo fuerte (impedir sobreventa)"
       }
@@ -4726,15 +4747,15 @@
       },
       "receiveStock": "Recibir stock",
       "blocksDishes": "Bloquea {count}: {names}",
-      "eightySixDishes": "Hacer 86 de los platos que lo usan",
-      "eightySixDishesCount": "Hacer 86 de {count} platos",
-      "eightySixConfirmTitle": "¿Hacer 86 de los platos que usan este ingrediente?",
-      "eightySixConfirmBody": "{name} está en 0. Esto marcará {dishes} como 86 en el menú. Los comensales no podrán pedirlos hasta que los restaures.",
-      "eightySixConfirm": "Hacer 86",
-      "eightySixSuccess": "Se hizo 86 de {count} platos",
-      "eightySixPartial": "Se hizo 86 de {done} de {total} platos. {failed} fallaron.",
-      "eightySixError": "No se pudo hacer 86. Inténtalo de nuevo desde el menú.",
-      "eightySixMissingMenu": "No se puede hacer 86 desde aquí: no se cargó el menú. Abre el editor de menú."
+      "eightySixDishes": "Marcar como agotados los platos que lo usan",
+      "eightySixDishesCount": "Marcar {count} platos como agotados",
+      "eightySixConfirmTitle": "¿Marcar como agotados los platos que usan este ingrediente?",
+      "eightySixConfirmBody": "{name} está en 0. Esto marcará {dishes} como agotados en el menú. Los comensales no podrán pedirlos hasta que los restaures.",
+      "eightySixConfirm": "Marcar como agotados",
+      "eightySixSuccess": "{count} platos marcados como agotados",
+      "eightySixPartial": "{done} de {total} platos marcados como agotados. {failed} fallaron.",
+      "eightySixError": "No se pudieron marcar como agotados. Inténtalo de nuevo desde el menú.",
+      "eightySixMissingMenu": "No se pueden marcar como agotados desde aquí: no se cargó el menú. Abre el editor de menú."
     },
     "warnings": {
       "title": "Alertas",
@@ -4767,8 +4788,8 @@
       "confirmSwitchConfirm": "Descartar cambios",
       "confirmSwitchCancel": "Seguir editando",
       "mappedCount": "{mapped} de {total} mapeados",
-      "coverageWarning": "Rastreas {ingredients} ingredientes, pero ningún plato del menú tiene receta — el stock no se descuenta ni se hace 86 hasta que los mapees.",
-      "incompleteCoverage": "El stock solo refleja {ingredients} ingredientes rastreados. {mapped} de {total} platos tienen receta: los no mapeados siguen vendibles y no se descontarán ni se harán 86.",
+      "coverageWarning": "Rastreas {ingredients} ingredientes, pero ningún plato del menú tiene receta — el stock no se descuenta ni se marcan platos como agotados hasta que los mapees.",
+      "incompleteCoverage": "El stock solo refleja {ingredients} ingredientes rastreados. {mapped} de {total} platos tienen receta: los no mapeados siguen vendibles y no se descontarán ni se marcarán como agotados.",
       "emptyGuideTitle": "Elige un plato para mapear ingredientes",
       "emptyGuideBody": "El mapeo de recetas indica qué stock consume cada venta. Los platos sin mapear siguen vendibles aunque los ingredientes lleguen a cero.",
       "emptyNoMenu": "Primero agrega ítems al menú y después vuelve a vincular sus ingredientes.",
@@ -4823,8 +4844,8 @@
       "review": "Revisar",
       "dismiss": "Ocultar",
       "viewInMenu": "Ver en el editor de menú",
-      "dishesHint": "Platos vinculados a ingredientes agotados o bajos — abre el Menú para marcar 86 o reponer.",
-      "blocked": "86"
+      "dishesHint": "Platos vinculados a ingredientes agotados o bajos — abre el Menú para marcarlos como agotados o reponer.",
+      "blocked": "Agotado"
     },
     "toolbar": {
       "searchPlaceholder": "Buscar por nombre o SKU",
@@ -5031,7 +5052,7 @@
       "dishCoverageHint": "Solo {mapped} de {total} platos tienen receta — trata este % como incompleto hasta mapear todos los platos.",
       "periodSelectorLabel": "Periodo de costo de insumos",
       "cogsLabel": "COGS estimado",
-      "totalRevenueLabel": "Ingresos totales (con receta)",
+      "totalRevenueLabel": "Ingresos totales",
       "periods": {
         "day": "Día",
         "week": "Semana",

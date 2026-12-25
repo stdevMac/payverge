@@ -448,7 +448,7 @@ export default function TableHostActions({
               color="primary"
               onPress={() => void handlePickerConfirm()}
               isLoading={busy}
-              isDisabled={pickerTargets.length === 0}
+              isDisabled={!targetId}
             >
               {pickerMode === "transfer"
                 ? tString("hostActions.transferConfirm")

@@ -329,9 +329,11 @@ func TransferActiveBill(input TransferBillInput) (*Bill, error) {
 			Actor:      input.Actor,
 			Reason:     "Transferred from Live View",
 			Details: map[string]interface{}{
-				"source":        "live_view_transfer",
-				"from_table_id": fromTableID,
-				"to_table_id":   target.ID,
+				"source":          "live_view_transfer",
+				"from_table_id":   fromTableID,
+				"from_table_name": source.Name,
+				"to_table_id":     target.ID,
+				"to_table_name":   target.Name,
 			},
 		}
 		if err := tx.Create(&event).Error; err != nil {
@@ -394,7 +396,7 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 			if err := refuseUnfinishedTableServiceTx(tx, target.ID); err != nil {
 				return err
 			}
-			moved, transferErr := transferBillTx(tx, srcBill, source.ID, target.ID, input.Actor)
+			moved, transferErr := transferBillTx(tx, srcBill, source, target, input.Actor)
 			if transferErr != nil {
 				return transferErr
 			}
@@ -587,11 +589,12 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 		}
 
 		targetDetails := map[string]interface{}{
-			"source":            "live_view_merge",
-			"merged_from_bill":  srcBill.ID,
-			"merged_from_table": source.ID,
-			"items_moved":       len(srcItems),
-			"orders_moved":      ordersMoved.RowsAffected,
+			"source":                 "live_view_merge",
+			"merged_from_bill":       srcBill.ID,
+			"merged_from_table":      source.ID,
+			"merged_from_table_name": source.Name,
+			"items_moved":            len(srcItems),
+			"orders_moved":           ordersMoved.RowsAffected,
 		}
 		for key, value := range customerDetails {
 			targetDetails[key] = value
@@ -702,7 +705,8 @@ func mergedBillCustomer(source, target *Bill) (columns, details map[string]inter
 	return columns, details
 }
 
-func transferBillTx(tx *gorm.DB, bill *Bill, fromTableID, toTableID uint, actor string) (*Bill, error) {
+func transferBillTx(tx *gorm.DB, bill *Bill, from, to *Table, actor string) (*Bill, error) {
+	fromTableID, toTableID := from.ID, to.ID
 	now := time.Now()
 	if err := tx.Model(&Bill{}).Where("id = ?", bill.ID).Updates(map[string]interface{}{
 		"table_id":   toTableID,
@@ -720,9 +724,11 @@ func transferBillTx(tx *gorm.DB, bill *Bill, fromTableID, toTableID uint, actor 
 		Actor:      actor,
 		Reason:     "Transferred from Live View (merge)",
 		Details: map[string]interface{}{
-			"source":        "live_view_merge_transfer",
-			"from_table_id": fromTableID,
-			"to_table_id":   toTableID,
+			"source":          "live_view_merge_transfer",
+			"from_table_id":   fromTableID,
+			"from_table_name": from.Name,
+			"to_table_id":     toTableID,
+			"to_table_name":   to.Name,
 		},
 	}
 	if err := tx.Create(&event).Error; err != nil {

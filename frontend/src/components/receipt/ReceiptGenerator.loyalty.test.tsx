@@ -57,6 +57,20 @@ it("lists paid extras under the dish", () => {
   );
 });
 
+it("adds the tip that was paid at the counter to the total", () => {
+  const data = baseData();
+  render(
+    <ReceiptGenerator
+      data={{ ...data, bill: { ...data.bill, tip_amount: 40 } } as any}
+      currency="USD"
+    />,
+  );
+  expect(screen.getByText("receipt.tip:").parentElement).toHaveTextContent("40.00");
+  expect(screen.getByText("receipt.totalPaid:").parentElement).toHaveTextContent(
+    "465.25",
+  );
+});
+
 describe("ReceiptGenerator loyalty discount line", () => {
   it("renders a negative loyalty-discount line when points were redeemed", () => {
     render(<ReceiptGenerator data={baseData(40) as any} currency="USD" />);

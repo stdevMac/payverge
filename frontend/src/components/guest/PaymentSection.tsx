@@ -649,7 +649,9 @@ export default function PaymentSection({
 
   return (
     <>
-      <div className="space-y-5 rounded-2xl border border-warm-200 bg-white p-4 min-[400px]:p-5 sm:p-6">
+      {/* Padding that does not grow with large text: it would leave a phone no
+          room for the amounts. */}
+      <div className="space-y-5 rounded-2xl border border-warm-200 bg-white p-[min(1rem,5vw)] min-[400px]:p-[min(1.25rem,5vw)] sm:p-6">
         {/* Payment Methods */}
         <div>
           <h3 className="mb-3 text-label uppercase text-ink-500" id="guest-payment-methods-label">
@@ -728,7 +730,7 @@ export default function PaymentSection({
               transient API blip doesn't silently masquerade as "cash only". */}
           {noTender ? (
             <div
-              className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-warm-200 bg-warm-50 px-4 py-3 text-sm text-ink-800"
+              className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warm-200 bg-warm-50 px-4 py-3 text-sm text-ink-800"
               data-testid="guest-no-tender"
             >
               <span role="status">
@@ -737,14 +739,14 @@ export default function PaymentSection({
               <button
                 type="button"
                 onClick={() => void loadPlugins({ autoRetry: false })}
-                className="min-h-11 flex-shrink-0 rounded-lg px-2 text-xs font-semibold text-brand transition-colors hover:text-brand-dark"
+                className="min-h-11 min-w-0 rounded-lg px-2 text-start text-xs font-semibold text-brand transition-colors hover:text-brand-dark"
               >
                 {t("paymentStatus.refreshStatus")}
               </button>
             </div>
           ) : null}
           {pluginsLoadError && (
-            <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-warm-200 bg-warm-50 px-3 py-2.5 text-xs text-ink-600">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warm-200 bg-warm-50 px-3 py-2.5 text-xs text-ink-600">
               <span role="alert">{t("payment.methodsLoadError")}</span>
               <button
                 type="button"
@@ -834,22 +836,25 @@ export default function PaymentSection({
             </div>
 
             {/* Custom Tip Input */}
-            <div className="mt-3 flex items-center gap-2">
+            <div className="mt-3">
+              {/* Above the field: a label that floats over it covers the tip
+                  buttons once it wraps in large text. */}
+              <p id="guest-custom-tip-label" className="mb-1.5 text-xs text-ink-600">
+                {/* In dual-currency venues the guest sees display-currency
+                    amounts everywhere, but the tip they type is charged in the
+                    business's charge currency. Name the charge currency in the
+                    label so "10" is unambiguously 10 of the charge currency,
+                    not the display currency. The startContent symbol alone is
+                    ambiguous when both currencies share a symbol (e.g. USD/MXN
+                    both "$"). */}
+                {defaultCurrency !== displayCurrency
+                  ? t("bill.customTipCurrencyLabel", {
+                      currency: defaultCurrency,
+                    })
+                  : t("bill.customTipLabel")}
+              </p>
               <AccessibleInput
-                label={
-                  // In dual-currency venues the guest sees display-currency
-                  // amounts everywhere, but the tip they type is charged in the
-                  // business's charge currency. Name the charge currency in the
-                  // label so "10" is unambiguously 10 of the charge currency,
-                  // not the display currency. The startContent symbol alone is
-                  // ambiguous when both currencies share a symbol (e.g. USD/MXN
-                  // both "$").
-                  defaultCurrency !== displayCurrency
-                    ? t("bill.customTipCurrencyLabel", {
-                        currency: defaultCurrency,
-                      })
-                    : t("bill.customTipLabel")
-                }
+                aria-labelledby="guest-custom-tip-label"
                 placeholder={t("bill.customTipPlaceholder")}
                 value={customTipInput}
                 inputMode={wholeUnits ? "numeric" : "decimal"}
@@ -865,10 +870,9 @@ export default function PaymentSection({
                 }
                 classNames={{
                   inputWrapper:
-                    "bg-warm-50 border border-warm-200 data-[hover=true]:border-ink-300",
+                    "h-auto min-h-11 bg-warm-50 border border-warm-200 data-[hover=true]:border-ink-300",
                   input: "font-mono tabular-nums",
                 }}
-                className="flex-1"
                 size="sm"
               />
             </div>
@@ -886,7 +890,7 @@ export default function PaymentSection({
           !(noTender && noTenderMessage) && (
           <dl
             data-testid="payment-amount-summary"
-            className="space-y-2 rounded-xl border border-warm-200 bg-warm-50 p-4 text-sm"
+            className="space-y-2 rounded-xl border border-warm-200 bg-warm-50 p-[min(1rem,5vw)] text-sm"
           >
             <div className="flex flex-wrap justify-between gap-x-3">
               {/* `amount` is the tax-inclusive balance being paid (a split share
@@ -948,8 +952,8 @@ export default function PaymentSection({
           isLoading={isProcessingPlugin || cashierPaymentLoading}
           className={
             isMercadoPagoSelected
-              ? "h-auto min-h-12 w-full whitespace-normal rounded-xl py-2 font-semibold text-white shadow-sm transition-colors active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-14 [&_svg]:shrink-0"
-              : "h-auto min-h-12 w-full whitespace-normal rounded-xl bg-brand py-2 font-semibold text-white shadow-sm transition-colors hover:bg-brand-dark active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-14 [&_svg]:shrink-0"
+              ? "h-auto min-h-12 w-full min-w-0 whitespace-normal rounded-xl px-[min(1.5rem,7vw)] py-2 [overflow-wrap:anywhere] font-semibold text-white shadow-sm transition-colors active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-14 [&_svg]:shrink-0"
+              : "h-auto min-h-12 w-full min-w-0 whitespace-normal rounded-xl bg-brand px-[min(1.5rem,7vw)] py-2 [overflow-wrap:anywhere] font-semibold text-white shadow-sm transition-colors hover:bg-brand-dark active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-14 [&_svg]:shrink-0"
           }
           style={
             // eslint-disable-next-line no-restricted-syntax -- Mercado Pago official brand blue

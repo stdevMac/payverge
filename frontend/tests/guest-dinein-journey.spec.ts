@@ -27,7 +27,7 @@ import {
   TABLE_CODE,
 } from "./helpers/journeys";
 import { orderFirstDish } from "./helpers/guest-order";
-import { prepareGuestPage } from "./helpers/guest-page";
+import { firstDishAddButton, prepareGuestPage } from "./helpers/guest-page";
 import { ensureBusinessOpenForJourney } from "./helpers/delivery-test-setup";
 
 test.describe("QR dine-in journey", () => {
@@ -38,6 +38,33 @@ test.describe("QR dine-in journey", () => {
 
   test.beforeAll(async () => {
     ensureBusinessOpenForJourney(await resolveBusinessId());
+  });
+
+  // The combo holds a dish with a required choice, so it cannot go straight to
+  // the cart like a single dish.
+  test("a bundle asks for the required choice before it goes in the cart", async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await prepareGuestPage(page);
+    await page.goto(`/t/${TABLE_CODE}/menu`);
+    await expect(firstDishAddButton(page)).toBeVisible({ timeout: 30_000 });
+    await page
+      .getByRole("button", { name: "Add Core Lunch Combo bundle" })
+      .click();
+
+    const sheet = page.getByRole("dialog", { name: "Core Lunch Combo" });
+    const add = sheet.getByTestId("add-bundle-choices");
+    await add.click();
+    await expect(sheet.getByRole("alert")).toContainText("Base choice");
+    await expect(page.getByTestId("guest-cart-bar")).toHaveCount(0);
+
+    await sheet.getByRole("button", { name: /Base choice/ }).click();
+    await add.click();
+    await expect(sheet).toHaveCount(0);
+    await expect(
+      page.getByTestId("guest-cart-bar").getByRole("button"),
+    ).toBeVisible();
   });
 
   test("guest orders from table QR and bill reaches the manager", async ({

@@ -19,6 +19,8 @@ import { useInstance } from "@/hooks/useInstance";
 import { isPasswordTooLong } from "@/lib/fieldValidation";
 import PasswordField from "@/components/auth/PasswordField";
 import { guestPaymentToastMessage } from "@/components/guest/guestPaymentToast";
+import { loadApiErrorCatalog, translateApiError } from "@/i18n/apiErrors";
+import { guestPaymentErrorInfo } from "@/lib/guestPaymentErrors";
 import { useGuestTranslation } from "@/i18n/GuestTranslationProvider";
 import { isValidEmail } from "@/lib/fieldValidation";
 import { GuestDemoPersonalDataNotice } from "@/components/demo/DemoPersonalDataNotice";
@@ -150,8 +152,14 @@ export default function CustomerAuthModal({
 
       onClose();
     } catch (err: unknown) {
-      // Use guestT (full key paths) — local `t` prefixes customerAuth.${mode}.
-      setError(guestPaymentToastMessage(err, guestT) || t("errorOccurred"));
+      const { code } = guestPaymentErrorInfo(err);
+      if (code === "AUTH_INVALID_CREDENTIALS") {
+        await loadApiErrorCatalog(currentLanguage);
+        setError(translateApiError({ code }, currentLanguage));
+      } else {
+        // Use guestT (full key paths) — local `t` prefixes customerAuth.${mode}.
+        setError(guestPaymentToastMessage(err, guestT) || t("errorOccurred"));
+      }
       setOfferReset(mode === "register");
     } finally {
       setLoading(false);

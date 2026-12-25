@@ -162,6 +162,8 @@
     "mercadopagoDescription": "Cartões, saldo na conta ou parcelamento",
     "noActiveBill": "Nenhuma conta ativa",
     "noActiveBillDescription": "Ainda não há uma conta ativa para esta mesa. Comece navegando pelo nosso menu e adicionando itens.",
+    "movedTitle": "Sua conta foi movida",
+    "movedDescription": "Pergunte ao garçom ou escaneie o código da sua nova mesa.",
     "noItems": "Nenhum item pedido ainda",
     "noItemsDescription": "Veja o menu para adicionar itens à sua conta",
     "noMethodsAvailable": "Nenhum método de pagamento disponível",

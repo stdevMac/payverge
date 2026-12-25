@@ -162,6 +162,8 @@
     "mercadopagoDescription": "Cartes, solde du compte ou paiements en plusieurs fois",
     "noActiveBill": "Aucune facture active",
     "noActiveBillDescription": "Il n'y a pas encore de facture active pour cette table. Commencez par consulter notre menu et ajouter des articles.",
+    "movedTitle": "Votre addition a été déplacée",
+    "movedDescription": "Demandez à votre serveur ou scannez le code de votre nouvelle table.",
     "noItems": "Aucun article commandé",
     "noItemsDescription": "Consultez le menu pour ajouter des articles à votre facture",
     "noMethodsAvailable": "Aucun mode de paiement disponible",

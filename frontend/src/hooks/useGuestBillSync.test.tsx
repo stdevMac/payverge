@@ -44,6 +44,26 @@ describe("useGuestBillSync", () => {
     expect(onChange).toHaveBeenCalledWith(false);
   });
 
+  it("leaves the first read to the page, and catches up when they disagree", async () => {
+    const onChange = jest.fn();
+    const { rerender } = renderHook(
+      ({ ready }) =>
+        useGuestBillSync({
+          tableCode: "T1",
+          hasActiveBill: false,
+          onActiveBillChange: onChange,
+          ready,
+        }),
+      { initialProps: { ready: false } },
+    );
+    act(() => MockEventSource.latest.emit("connected", { has_active_bill: true }));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(getOpenBillByTableCode).not.toHaveBeenCalled();
+    rerender({ ready: true });
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(true));
+    expect(getOpenBillByTableCode).toHaveBeenCalledTimes(1);
+  });
+
   it("recovers on stream errors and every 15 seconds while active", async () => {
     const onChange = jest.fn();
     (getOpenBillByTableCode as jest.Mock).mockResolvedValue({ bill: null, items: [] });

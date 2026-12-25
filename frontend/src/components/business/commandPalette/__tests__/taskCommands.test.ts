@@ -108,6 +108,12 @@ describe("words a restaurant uses", () => {
     ["cerrado", "openingHours"],
     ["close the register", "closeDrawer"],
     ["copia de seguridad", "help"],
+    ["devolver plata", "refund"],
+    ["imprimir menu", "printMenu"],
+    ["zona horaria", "languages"],
+    ["cambiar precio", "changePrice"],
+    ["exportar", "exportData"],
+    ["combo", "bundles"],
   ])("%s gives %s first in every language", (query, id) => {
     for (const locale of ["en", "es", "es-AR"] as const) {
       expect(found(query, locale)[0]).toBe(id);

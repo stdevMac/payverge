@@ -162,6 +162,8 @@
     "mercadopagoDescription": "Kartlar, hesap bakiyesi veya taksit",
     "noActiveBill": "Aktif Hesap Yok",
     "noActiveBillDescription": "Bu masa için henüz aktif bir hesap yok. Menümüze göz atarak ve ürün ekleyerek başlayın.",
+    "movedTitle": "Hesabınız taşındı",
+    "movedDescription": "Garsonunuza sorun veya yeni masanızın kodunu tarayın.",
     "noItems": "Henüz sipariş verilmedi",
     "noItemsDescription": "Menüyü inceleyip siparişinize ürün ekleyin",
     "noMethodsAvailable": "Kullanılabilir Ödeme Yöntemi Yok",

@@ -85,6 +85,6 @@
   "payment_request_expired": "Bu ödeme talebinin süresi doldu ve onaylanamaz.",
   "image_dimensions_too_large": "Bu görselde çok fazla piksel var. Kenar başına en fazla {max_side} piksel ve {max_megapixels} megapiksel olan bir görsel kullanın.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Bu rol sizde olmayan izinler içeriyor. Bunu işletme sahibinden isteyin.",
-  "manager_required": "Bu yemeği kaldırması için bir yöneticiye başvurun",
+  "manager_required": "Bunu kaldırması için bir yöneticiye başvurun",
   "order_bill_not_open": "Hesap zaten ödendi veya kapatıldı. Bu siparişi iptal edip yeni bir hesaba girin."
 }

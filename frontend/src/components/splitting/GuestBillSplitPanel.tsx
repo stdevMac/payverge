@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useReloadOnHoldExpiry } from "@/hooks/useReloadOnHoldExpiry";
 import toast from "react-hot-toast";
 import { useSuppressCookieBanner } from "@/contexts/CookieConsentContext";
 import {
@@ -19,6 +20,7 @@ import {
   Users,
   WalletCards,
 } from "lucide-react";
+import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import PaymentSection from "../guest/PaymentSection";
 import { useGuestTranslation } from "../../i18n/GuestTranslationProvider";
 import {
@@ -88,6 +90,8 @@ interface GuestBillSplitPanelProps {
    * start expanded so guests do not have to tap "Split Bill" twice.
    */
   defaultExpanded?: boolean;
+  /** Goes up with every change of the table's bill, such as a merge. */
+  liveRevision?: number;
 }
 
 const fractionOptions: FractionOption[] = ["1", "1/2", "1/3", "1/4"];
@@ -198,12 +202,15 @@ export default function GuestBillSplitPanel({
   onBillRefresh,
   onActiveChange,
   defaultExpanded = false,
+  liveRevision,
 }: GuestBillSplitPanelProps) {
   const { t, currentLanguage } = useGuestTranslation();
   const onBillRefreshRef = useRef(onBillRefresh);
   onBillRefreshRef.current = onBillRefresh;
   const moneyLocale = normalizeGuestLocale(currentLanguage);
   const splitting = useSplittingAPI();
+  const splittingRef = useRef(splitting);
+  splittingRef.current = splitting;
   // Offer discount lines and combo children are not claimable — the backend
   // folds discounts into positive menu bases, and PG-24 requires claim-parent
   // semantics for bundles (children stay kitchen-only). Filter both so a
@@ -246,12 +253,21 @@ export default function GuestBillSplitPanel({
     heldHeadingRef.current?.focus();
   }, [heldShare]);
   const [settledReceipt, setSettledReceipt] = useState<SplitShareReceipt | null>(null);
+  /** The settled share whose money went back. */
+  const [refundedShareId, setRefundedShareId] = useState<number | null>(null);
   const [isHolding, setIsHolding] = useState(false);
   const [isReleasingShare, setIsReleasingShare] = useState(false);
   // Cashier confirmation modal parity with the full-bill path (GuestBill).
   const [cashierModalOpen, setCashierModalOpen] = useState(false);
+  const closeCashierModal = () => setCashierModalOpen(false);
+  // Paid or released meanwhile: the message goes with its share, or it would
+  // take the next Back press and open again with the next share.
+  const heldShareId = heldShare?.id;
+  useEffect(() => setCashierModalOpen(false), [heldShareId]);
+  const cashierModalShown = cashierModalOpen && heldShareId !== undefined;
+  useBackToClose(cashierModalShown, closeCashierModal);
   // The cashier modal footer sits where the cookie banner is pinned on a phone.
-  useSuppressCookieBanner(cashierModalOpen);
+  useSuppressCookieBanner(cashierModalShown);
   const [cashierRequestAmount, setCashierRequestAmount] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const liveReceiptLoadingShareIDRef = useRef<number | null>(null);
@@ -272,6 +288,31 @@ export default function GuestBillSplitPanel({
     if (!splitShareActive && !recoverySettled) return;
     onActiveChange?.(splitShareActive);
   }, [splitShareActive, recoverySettled, onActiveChange]);
+
+  // The stream only speaks when a share changes. A dish, a merge or an expired
+  // reservation changes the amounts too, so read them again then.
+  const liveStateReadRef = useRef(0);
+  const hasLiveStateRef = useRef(false);
+  hasLiveStateRef.current = liveState !== null;
+  const reloadLiveState = useCallback(() => {
+    if (!hasLiveStateRef.current) return;
+    const read = ++liveStateReadRef.current;
+    void splittingRef.current
+      .getSplitState(billToken)
+      .then((state) => {
+        // A newer frame of the stream wins.
+        if (state && read === liveStateReadRef.current) setLiveState(state);
+      })
+      .catch(() => undefined);
+  }, [billToken]);
+  useReloadOnHoldExpiry(liveState?.shares, reloadLiveState);
+  const billVersion = `${remainingAmount}:${billPaidAmount ?? ""}:${liveRevision ?? ""}`;
+  const billVersionRef = useRef(billVersion);
+  useEffect(() => {
+    if (billVersionRef.current === billVersion) return;
+    billVersionRef.current = billVersion;
+    reloadLiveState();
+  }, [billVersion, reloadLiveState]);
 
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
@@ -298,6 +339,7 @@ export default function GuestBillSplitPanel({
         // compare state.bill_number (display number) to the public_token.
         const nextState = payload.data ?? payload.state ?? (payload.bill_number ? (payload as SplitState) : null);
         if (nextState) {
+          liveStateReadRef.current += 1;
           setLiveState(nextState);
         }
       } catch {
@@ -354,8 +396,6 @@ export default function GuestBillSplitPanel({
 
   // Kept in refs: the lookup below must survive every render that happens while
   // it waits, or a guest who reloads loses the share they already reserved.
-  const splittingRef = useRef(splitting);
-  splittingRef.current = splitting;
   const splitShareActiveRef = useRef(splitShareActive);
   splitShareActiveRef.current = splitShareActive;
 
@@ -621,25 +661,15 @@ export default function GuestBillSplitPanel({
     if (!heldShare) return undefined;
 
     const shareAmount = Math.max(0, Number(heldShare.amount));
-    if (heldShare.mode === "items") {
-      const itemByID = new Map(claimableItems.map((item) => [item.id, item]));
-      const itemSubtotal = (heldShare.claimed_item_ids ?? []).reduce((total, itemID) => {
-        const item = itemByID.get(itemID);
-        if (!item) return total;
-        return total + Math.max(0, Number(item.subtotal)) * fractionToNumber(heldShare.claimed_fractions?.[itemID] || "1");
-      }, 0);
-      if (itemSubtotal > 0) {
-        return asDollars(Math.min(itemSubtotal, shareAmount));
-      }
-    }
-
+    // Not the prices of the chosen dishes: offers and points lower the share
+    // below them, and the tip buttons are a percentage of what is paid.
     const subtotal = Math.max(0, Number(billSubtotal ?? 0));
     const gross = subtotal + Math.max(0, Number(billTaxAmount ?? 0)) + Math.max(0, Number(billServiceFeeAmount ?? 0));
     if (subtotal > 0 && gross > 0) {
       return asDollars(Math.min(shareAmount, shareAmount * (subtotal / gross)));
     }
     return asDollars(shareAmount);
-  }, [billServiceFeeAmount, billSubtotal, billTaxAmount, heldShare, claimableItems]);
+  }, [billServiceFeeAmount, billSubtotal, billTaxAmount, heldShare]);
   const canHoldShare =
     mode !== null &&
     (mode === "items"
@@ -801,6 +831,7 @@ export default function GuestBillSplitPanel({
     setIsReleasingShare(true);
     try {
       const response = await splitting.releaseHeldShare(billToken, heldShare.id);
+      liveStateReadRef.current += 1; // A read from before the release is old.
       setLiveState(response.state);
       setHeldShare(null);
       liveReceiptLoadingShareIDRef.current = null;
@@ -898,6 +929,35 @@ export default function GuestBillSplitPanel({
     }
   }, [billToken, heldShare, isReleasingShare, liveState, noTender, onBillRefresh, settledReceipt, splitting, t]);
 
+  // The receipt is a copy. When the bill changes, or the guest looks at the
+  // phone again, ask whether the staff gave the money back meanwhile: a refund
+  // is the only thing that releases a paid share.
+  const settledShareId = settledReceipt?.share_id;
+  const checkRefundRef = useRef<() => void>(() => undefined);
+  checkRefundRef.current = () => {
+    if (settledShareId === undefined || refundedShareId === settledShareId) return;
+    splitting
+      .getMySplitShares(billToken)
+      .then((shares) => {
+        const mine = shares.find((share) => share.id === settledShareId);
+        if (mine?.status === "released") setRefundedShareId(settledShareId);
+      })
+      .catch(() => undefined); // The next change asks again.
+  };
+  const checkedRevisionRef = useRef(liveRevision);
+  useEffect(() => {
+    if (checkedRevisionRef.current === liveRevision) return;
+    checkedRevisionRef.current = liveRevision;
+    checkRefundRef.current();
+  }, [liveRevision]);
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState === "visible") checkRefundRef.current();
+    };
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, []);
+
   // Tick wall-clock while (a) this guest's hold is counting down, or (b) any
   // live equal held share has hold_expires_at — so equal seat preview re-runs
   // when OTHER guests' holds expire without an SSE update (PG-23).
@@ -982,11 +1042,15 @@ export default function GuestBillSplitPanel({
           <div className="min-w-0">
             <p className="text-label uppercase text-brand">{t("bill.splitBill")}</p>
             <h3 className="mt-1 text-lg font-semibold text-ink-950">
-              {t("bill.splitReceiptTitle")}
+              {refundedShareId === settledReceipt.share_id
+                ? t("bill.billStatus.refunded")
+                : t("bill.splitReceiptTitle")}
             </h3>
-            <p className="mt-1 text-sm text-ink-600">
-              {t("bill.splitReceiptSubtitle")}
-            </p>
+            {refundedShareId !== settledReceipt.share_id && (
+              <p className="mt-1 text-sm text-ink-600">
+                {t("bill.splitReceiptSubtitle")}
+              </p>
+            )}
           </div>
         </div>
 
@@ -1088,7 +1152,7 @@ export default function GuestBillSplitPanel({
       ? Math.max(0, Math.ceil((holdExpiresAtMs - nowMs) / 1000))
       : null;
     return (
-      <section className="space-y-4 rounded-2xl border border-brand/20 bg-white p-4 min-[400px]:p-5 sm:p-6">
+      <section className="space-y-4 rounded-2xl border border-brand/20 bg-white p-[min(1rem,5vw)] min-[400px]:p-[min(1.25rem,5vw)] sm:p-6">
         <div aria-live="polite" className="space-y-1">
           <p className="text-label uppercase text-brand">{t("bill.splitBill")}</p>
           <h3
@@ -1163,7 +1227,14 @@ export default function GuestBillSplitPanel({
           {t("bill.splitReleaseShare")}
         </button>
         {/* Cashier confirmation — only reachable from the held-share payment path. */}
-        <Modal isOpen={cashierModalOpen} onClose={() => setCashierModalOpen(false)} size="lg" scrollBehavior="inside">
+        <Modal
+          isOpen={cashierModalOpen}
+          onClose={closeCashierModal}
+          size="lg"
+          scrollBehavior="inside"
+          // As in the cart: with large text on a small phone all of it scrolls.
+          classNames={{ base: "overflow-y-auto", body: "min-h-32" }}
+        >
           <ModalContent>
             <ModalHeader className="flex flex-col gap-1">{t("bill.payWithCashier")}</ModalHeader>
             <ModalBody>
@@ -1196,7 +1267,7 @@ export default function GuestBillSplitPanel({
               </div>
             </ModalBody>
             <ModalFooter>
-              <Button color="primary" onPress={() => setCashierModalOpen(false)} className="w-full">
+              <Button color="primary" onPress={closeCashierModal} className="w-full">
                 {t("bill.gotIt")}
               </Button>
             </ModalFooter>

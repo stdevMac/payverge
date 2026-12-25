@@ -159,7 +159,8 @@
     "skipExisting": "Skip categories you already have: {names}",
     "skipped": "Skipped",
     "confirmDeleteCategory": "Delete this category and its items?",
-    "confirmDeleteItem": "Delete this item?"
+    "confirmDeleteItem": "Delete this item?",
+    "checkPrice": "Check this price"
   },
   "pasteList": {
     "label": "Paste or type a list",

@@ -120,7 +120,7 @@ import {
   type PendingCartIntent,
 } from "@/components/guest/pendingCartIntent";
 import { getRouteParam } from "@/utils/nextRouteParams";
-import { formatEntityName, guestTableName } from "@/lib/tableLabel";
+import { guestTableName } from "@/lib/tableLabel";
 import type { AiWaiterCartActionOutcome } from "@/components/guest/AiWaiter";
 import type { DishToOpen } from "@/components/guest/GuestMenuViews";
 import { requiredOptionsNotInCart } from "@/lib/requiredOptions";
@@ -144,6 +144,13 @@ import CartBar from "./_components/CartBar";
 import CartModal from "./_components/CartModal";
 import { ORDER_CANCELLED_TOAST_ID } from "@/components/guest/guestPaymentToast";
 import GuestBusyScreen from "@/components/guest/GuestBusyScreen";
+import {
+  isRefusedRead,
+  recallOpenBill,
+  recallTable,
+  rememberOpenBill,
+  rememberTable,
+} from "@/lib/guest/guestReadMemory";
 import GuestOrderStrip from "@/components/guest/GuestOrderStrip";
 import {
   useFollowedGuestBill,
@@ -334,6 +341,9 @@ function GuestMenuPageContent() {
     setCurrentBill(null);
     setCart([]);
     setPriceChanges({});
+    setBillLookedFor(false);
+    askedLanguageRef.current = "";
+    shownLanguageRef.current = "";
   }, [tableCode]);
 
   const effectiveCategories = useMemo(
@@ -667,6 +677,15 @@ function GuestMenuPageContent() {
   const loadTableDataRef = useRef<() => void>(() => {});
   // Language the dishes in tableData came in.
   const tableLanguageRef = useRef("");
+  // Language last asked for, whichever read asked: the same one is not read
+  // again. Empty when that read failed.
+  const askedLanguageRef = useRef("");
+  // Language of the dishes on screen.
+  const shownLanguageRef = useRef("");
+  const tableDataRef = useRef(tableData);
+  tableDataRef.current = tableData;
+  // The first look for a bill has ended, with whatever answer.
+  const [billLookedFor, setBillLookedFor] = useState(false);
   const {
     secondsLeft: busySecondsLeft,
     noteFailure: noteLoadFailure,
@@ -678,6 +697,19 @@ function GuestMenuPageContent() {
       const generation = ++loadGenerationRef.current;
       const isStillActive = () => loadGenerationRef.current === generation;
       const silent = Boolean(opts?.silent);
+      askedLanguageRef.current = currentLanguage;
+      const showTable = (tableValue: TableData) => {
+        setTableData(tableValue);
+        setTableLoadError(null);
+        setAvailableOffers((tableValue.offers || []).filter((o) => !o.code));
+        setAvailableBundles(tableValue.bundles || []);
+        setItemOrderability(tableValue.menu?.item_orderability || {});
+
+        // Set business ID for translation provider
+        if (tableValue?.business?.id) {
+          setBusinessId(tableValue.business.id);
+        }
+      };
 
       // Full-page skeleton only on the first paint. A silent refresh after Place
       // Order must not unmount cart/success chrome (issue 76).
@@ -692,7 +724,7 @@ function GuestMenuPageContent() {
         const loaded = await loadGuestMenuDependencies({
           table: () => getTableByCode(tableCode, currentLanguage),
           bill: () => getOpenBillByTableCode(tableCode),
-          business: () => getBusinessByTableCode(tableCode),
+          business: () => getBusinessByTableCode(tableCode, { recent: true }),
           timeoutMs: MENU_DEPENDENCY_TIMEOUT_MS,
         });
 
@@ -706,18 +738,29 @@ function GuestMenuPageContent() {
         if (tableOutcome.kind === "ready") {
           const tableValue = tableOutcome.value;
           tableLanguageRef.current = currentLanguage;
-          setTableData(tableValue);
-          setTableLoadError(null);
+          showTable(tableValue);
+          rememberTable(tableCode, currentLanguage, tableValue);
           noteLoadSuccess();
-          setAvailableOffers((tableValue.offers || []).filter((o) => !o.code));
-          setAvailableBundles(tableValue.bundles || []);
-          setItemOrderability(tableValue.menu?.item_orderability || {});
-
-          // Set business ID for translation provider
-          if (tableValue?.business?.id) {
-            setBusinessId(tableValue.business.id);
+          // Dishes are on screen already, perhaps older ones, or in another
+          // language, kept while the server was busy: these replace them.
+          if (shownLanguageRef.current) {
+            shownLanguageRef.current = currentLanguage;
+            setTranslatedCategories(tableValue.categories);
           }
           if (!silent) setLoading(false);
+        } else if (
+          tableResponse.status === "rejected" &&
+          isRefusedRead(tableResponse.reason) &&
+          (tableDataRef.current || recallTable(tableCode, currentLanguage))
+        ) {
+          // The server asked this phone to wait. The guest keeps the menu they
+          // had, here or on the page before, and it loads again by itself.
+          if (!tableDataRef.current) {
+            tableLanguageRef.current = currentLanguage;
+            showTable(recallTable(tableCode, currentLanguage)!);
+          }
+          noteLoadFailure(tableResponse.reason);
+          setLoading(false);
         } else {
           console.error(
             "Error loading table data:",
@@ -768,6 +811,12 @@ function GuestMenuPageContent() {
           // No-active-bill now resolves to { bill: null } (H3) — coerce to a
           // falsy currentBill so downstream `!!currentBill` checks stay honest.
           setCurrentBill(billResponse.value.bill ? billResponse.value : null);
+          rememberOpenBill(tableCode, billResponse.value);
+        } else if (isRefusedRead(billResponse.reason)) {
+          setCurrentBill((shown) => shown ?? recallOpenBill(tableCode));
+          if (tableOutcome.kind === "ready") {
+            noteLoadFailure(billResponse.reason);
+          }
         }
         // A failed refresh says nothing about the bill: keep the one on screen.
         // A table change resets it in the effect above.
@@ -775,8 +824,9 @@ function GuestMenuPageContent() {
         if (!isStillActive()) return;
         console.error("Error loading data:", error);
       } finally {
-        if (isStillActive() && !silent) {
-          setLoading(false);
+        if (isStillActive()) {
+          setBillLookedFor(true);
+          if (!silent) setLoading(false);
         }
       }
     },
@@ -788,7 +838,8 @@ function GuestMenuPageContent() {
       noteLoadSuccess,
     ],
   );
-  loadTableDataRef.current = () => void loadTableData();
+  loadTableDataRef.current = () =>
+    void loadTableData({ silent: tableDataRef.current !== null });
 
   // G-10: prefetch the exchange rate so filter thresholds (Under/Over)
   // convert the amount from the business's default pricing currency to
@@ -831,6 +882,7 @@ function GuestMenuPageContent() {
     async (languageCode: string) => {
       const generation = ++translationGenerationRef.current;
       const requestedTable = tableCode;
+      askedLanguageRef.current = languageCode;
       setMenuLocaleReadyFor("");
       try {
         const menuData = await getMenuByTableCode(tableCode, languageCode);
@@ -840,6 +892,7 @@ function GuestMenuPageContent() {
         const categories = menuData.parsed_categories || menuData.categories;
 
         setTranslatedCategories(categories || []);
+        shownLanguageRef.current = languageCode;
         if (menuData.offers) {
           setAvailableOffers(menuData.offers.filter((o: Offer) => !o.code));
         }
@@ -851,8 +904,10 @@ function GuestMenuPageContent() {
         }
       } catch (error) {
         if (translationGenerationRef.current !== generation) return;
+        askedLanguageRef.current = "";
         if (tableData?.categories) {
           setTranslatedCategories(tableData.categories);
+          shownLanguageRef.current = tableLanguageRef.current;
         }
       } finally {
         if (translationGenerationRef.current === generation) {
@@ -892,6 +947,7 @@ function GuestMenuPageContent() {
           loadTranslatedMenu(preferredLanguage);
         } else {
           setTranslatedCategories(tableData.categories);
+          shownLanguageRef.current = preferredLanguage;
           setMenuLocaleReadyFor(
             `${canonicalPendingCartTableCode(tableCode) ?? ""}:${preferredLanguage}`,
           );
@@ -930,6 +986,9 @@ function GuestMenuPageContent() {
       if (businessId != null && businessId !== tableData?.business?.id) {
         return;
       }
+      // The language selector announces the language it starts with. The table
+      // read already asked for that one.
+      if (language === askedLanguageRef.current) return;
       handleLanguageChange(language);
     };
 
@@ -1539,8 +1598,12 @@ function GuestMenuPageContent() {
         metadata.itemType === "bundle"
           ? availableBundles.find(({ id: own }) => own === metadata.bundleId)
           : undefined;
+      // Like a dish from the chat: one that needs no choice is simply added.
       const dishes = bundle ? bundleDishes(bundle) : [];
-      if (bundle && dishes.length > 0 && isOrderingEnabled) {
+      const needsChoice = dishes.some(({ options }) =>
+        options.some((option) => option.is_required),
+      );
+      if (bundle && needsChoice && isOrderingEnabled) {
         const count = Math.min(quantity, GUEST_BUNDLE_QUANTITY_SOFT_MAX);
         setBundleToChoose(
           (open) =>
@@ -2225,10 +2288,7 @@ function GuestMenuPageContent() {
   // Shared submit core for both paths. Clears the idempotency key and the
   // cart ONLY here, after createGuestOrder resolved (confirmed success).
   const submitCartAsOrder = useCallback(
-    async (
-      bill: BillWithItemsResponse | null,
-      path: "create-bill" | "add-items",
-    ) => {
+    async (bill: BillWithItemsResponse | null) => {
       const items = buildGuestOrderItems(
         cart,
         (lowerName) => menuItemLookup.byName.get(lowerName)?.id,
@@ -2244,12 +2304,6 @@ function GuestMenuPageContent() {
         {
           bill_id: bill?.bill.id,
           items,
-          // English chrome is intentional: leftover tickets already store this
-          // shape. Kitchen remaps it at render via localizeKitchenOrderNote (#776).
-          notes:
-            path === "create-bill"
-              ? `${formatEntityName(t("menu.tableLabel") || "Table", tableData?.table.name || "Unknown")} - Initial Order`
-              : `${formatEntityName(t("menu.tableLabel") || "Table", tableData?.table.name || "Unknown")} - Additional Items`,
           promo_code: appliedPromo?.code || undefined,
           // The total on the button: a dearer order is refused, not billed unseen.
           expected_total: serverQuote?.total,
@@ -2277,14 +2331,12 @@ function GuestMenuPageContent() {
       cart,
       menuItemLookup,
       tableCode,
-      tableData,
       appliedPromo,
       serverQuote,
       clearCart,
       createGuestOrderIdempotencyKey,
       clearGuestOrderIdempotencyKey,
       showSentOrder,
-      t,
     ],
   );
 
@@ -2328,7 +2380,7 @@ function GuestMenuPageContent() {
     let orderRequestSent = false;
     try {
       orderRequestSent = true;
-      const checkout = await submitCartAsOrder(null, "create-bill");
+      const checkout = await submitCartAsOrder(null);
 
       // Atomic checkout returns the newly-created bill capability, so fiscal
       // identity can be persisted without a separate empty-bill mutation.
@@ -2369,7 +2421,7 @@ function GuestMenuPageContent() {
       // CUIT entered on this add-items round isn't dropped (the create-bill path
       // already does this; this is the parity fix).
       await persistFiscalIdentityToBill(guestBillRef(currentBill.bill));
-      await submitCartAsOrder(currentBill, "add-items");
+      await submitCartAsOrder(currentBill);
     } catch (error) {
       handleGuestOrderError(error, {
         path: "add-items",
@@ -2494,6 +2546,7 @@ function GuestMenuPageContent() {
     tableCode,
     hasActiveBill: Boolean(currentBill?.bill),
     billToken: currentBill?.bill?.public_token,
+    ready: billLookedFor,
     onActiveBillChange: handleActiveBillChange,
     onBillEvent: handleBillEvent,
   });

@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { Autocomplete, AutocompleteItem } from "@nextui-org/react";
 import { getTranslation, useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
-import { timezoneOptionsFor } from "@/utils/timezones";
+import { ZONE_SEARCH_WORDS, timezoneOptionsFor } from "@/utils/timezones";
 
 const plain = (text: string) =>
   text
@@ -51,7 +51,7 @@ export function TimezoneField({
   const searchText = useMemo(
     () =>
       new Map(
-        options.map(({ text, value: zone }) => [text, plain(`${text} ${zone}`)]),
+        options.map(({ text, value: zone }) => [text, plain(`${text} ${zone} ${ZONE_SEARCH_WORDS[zone] ?? ""}`)]),
       ),
     [options],
   );

@@ -630,7 +630,7 @@ export default function MenuReviewEditor({
                                                                 min={0}
                                                                 currency={currency}
                                                                 isInvalid={priceUnread(item) || priceMissing(item)}
-                                                                errorMessage={priceMissing(item) ? t("needsPrice") : undefined}
+                                                                errorMessage={priceMissing(item) ? t("needsPrice") : priceUnread(item) ? t("checkPrice") : undefined}
                                                                 aria-label={t("itemPriceAria", {
                                                                     name: fieldIdentity(item.name, "unnamedItem"),
                                                                 })}

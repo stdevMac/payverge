@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/stdevmac/payverge/backend/internal/database"
 )
 
 func TestUpdateReservationAssignsWaitlistPositionsSequentially(t *testing.T) {
@@ -61,4 +63,30 @@ func TestUpdateReservationAssignsWaitlistPositionsSequentially(t *testing.T) {
 
 	assert.Equal(t, 1, *move(firstID))
 	assert.Equal(t, 2, *move(secondID))
+}
+
+// The guest cancels between the host's read and the host's write.
+func TestUpdateReservationDoesNotReviveACancelledBooking(t *testing.T) {
+	db := setupHospitalityServiceTestDB(t)
+	service := NewReservationService(db)
+	business := createTestHospitalityBusiness(t, db, "edit-vs-cancel")
+	createTestTable(t, db, business.ID, "Only", 4)
+	configureReservationSettings(t, business.ID, nil)
+	created, err := service.CreateReservation(business.ID, CreateReservationInput{
+		CustomerName: "Ada Guest", CustomerPhone: "5550000001", CustomerEmail: "ada@example.com",
+		PartySize: 2, ReservationTime: nextDayAt(19, 0).Format(time.RFC3339), Source: "staff",
+	}, "host", false)
+	require.NoError(t, err)
+
+	service.now = func() time.Time {
+		require.NoError(t, db.Model(&database.TableReservation{}).
+			Where("id = ?", created.ID).Update("status", "cancelled").Error)
+		return time.Now()
+	}
+	party := 3
+	_, _, err = service.UpdateReservation(business.ID, created.ID, UpdateReservationInput{PartySize: &party}, "host")
+	require.ErrorIs(t, err, database.ErrReservationStatusConflict)
+	var saved database.TableReservation
+	require.NoError(t, db.First(&saved, created.ID).Error)
+	require.Equal(t, "cancelled", saved.Status)
 }

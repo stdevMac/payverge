@@ -88,7 +88,7 @@ on a partly paid bill too. Someone who only cooks (`orders:kitchen`, but no
 permission to take payments or change bills) may also cancel an accepted order while nothing is
 paid, because the kitchen is where a dish turns out to be missing. In every
 other case the server answers `403` with the code `manager_required` and the
-dashboard says "Ask a manager to remove this dish". The staff member's own PIN
+dashboard says "Ask a manager to remove this". The staff member's own PIN
 does not change this. Adding dishes is not limited.
 `BillReductionLimitFor`
 ([bill_reduction_limit.go](../../backend/internal/server/bill_reduction_limit.go))

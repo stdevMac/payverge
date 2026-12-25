@@ -306,11 +306,20 @@ func (s *ReservationService) GetPublicSettingsForBusiness(business *database.Bus
 }
 
 func (s *ReservationService) UpdateSettings(businessID uint, input UpdateReservationSettingsInput) (*ReservationSettingsDTO, error) {
-	settings, err := database.GetReservationSettings(businessID)
+	settings, err := database.ChangeReservationSettings(businessID, func(settings *database.ReservationSettings) error {
+		input.applyTo(settings)
+		if err := s.validateReservationSettings(settings); err != nil {
+			return &ReservationSettingsValidationError{msg: err.Error()}
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
+	return s.serializeReservationSettings(settings, true)
+}
 
+func (input UpdateReservationSettingsInput) applyTo(settings *database.ReservationSettings) {
 	if input.Enabled != nil {
 		settings.Enabled = *input.Enabled
 	}
@@ -371,14 +380,6 @@ func (s *ReservationService) UpdateSettings(businessID uint, input UpdateReserva
 	if input.ExternalPartnerLinks != nil {
 		settings.ExternalPartnerLinks = database.JSONRawMessage(*input.ExternalPartnerLinks)
 	}
-
-	if err := s.validateReservationSettings(settings); err != nil {
-		return nil, &ReservationSettingsValidationError{msg: err.Error()}
-	}
-	if err := database.UpdateReservationSettings(settings); err != nil {
-		return nil, err
-	}
-	return s.serializeReservationSettings(settings, true)
 }
 
 // GetPublicAvailability is the guest availability read: settings are loaded
@@ -1073,6 +1074,7 @@ func (s *ReservationService) UpdateReservation(businessID, reservationID uint, i
 			input.AllowOccupiedTableOverride,
 		)
 	}
+	writeGuards.Loaded = prior
 	if err := database.GetDB().Transaction(func(tx *gorm.DB) error {
 		if err := database.LockReservationBusinessTx(tx, businessID); err != nil {
 			return err

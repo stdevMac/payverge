@@ -162,6 +162,7 @@ func (h *AccountingHandler) UpdateAccountingCategory(c *gin.Context) {
 	}
 	var req categoryRequest
 	_ = c.ShouldBindJSON(&req)
+	before := row
 	if strings.TrimSpace(req.Label) != "" {
 		row.Label = strings.TrimSpace(req.Label)
 	}
@@ -171,7 +172,7 @@ func (h *AccountingHandler) UpdateAccountingCategory(c *gin.Context) {
 	if req.Position != nil {
 		row.Position = *req.Position
 	}
-	if err := h.db.GetGorm().Save(&row).Error; err != nil {
+	if err := database.SaveChangedColumns(h.db.GetGorm(), &before, &row); err != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to update category")
 		return
 	}

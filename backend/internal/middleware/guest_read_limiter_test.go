@@ -58,7 +58,7 @@ func TestGuestReadLimiterForgetsUnknownCodes(t *testing.T) {
 }
 
 func TestGuestReadCeiling(t *testing.T) {
-	require.Equal(t, 900, GuestReadCeiling(GlobalRequestsPerMinute, GuestTableReadRequestsPerMinute))
+	require.Equal(t, 1200, GuestReadCeiling(GlobalRequestsPerMinute, GuestTableReadRequestsPerMinute))
 	require.Equal(t, 900, GuestReadCeiling(1200, 900), "an operator's own table budget is never cut")
 }
 

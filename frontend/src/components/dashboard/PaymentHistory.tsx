@@ -18,6 +18,7 @@ import { formatCurrency as formatCurrencyIntl } from "@/api/currency";
 import { sumDollars } from "@/types/money";
 import { surfaceBackendError } from "@/utils/localizedError";
 import { getNetwork } from "@/config/network";
+import { getBillLocationLabel } from "@/lib/tableLabel";
 import { isOnChainHash, isWalletAddress, payerMethodKey } from "@/lib/payerLabel";
 import {
   methodFilterOptions,
@@ -140,6 +141,11 @@ export default function PaymentHistory({
     },
     [locale],
   );
+  const tLiveBills = (key: string) =>
+    getTranslation(
+      `businessDashboard.dashboard.liveBills.${key}`,
+      locale,
+    ) as string;
   const tDateRange = useCallback(
     (key: string): string => {
       const fullKey = `businessDashboard.dateRange.${key}`;
@@ -832,7 +838,11 @@ export default function PaymentHistory({
                       />
                     </td>
                     <td className={`${tableBodyCell} text-ink-600`}>
-                      {payment.table_name}
+                      {getBillLocationLabel(payment, {
+                        table: tString("tableHeaders.table"),
+                        counter: tLiveBills("counter"),
+                        delivery: tLiveBills("delivery"),
+                      })}
                     </td>
                     <td className={tableBodyCell}>
                       <div className="font-semibold text-ink-900">

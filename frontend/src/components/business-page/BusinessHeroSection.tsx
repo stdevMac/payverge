@@ -472,7 +472,7 @@ export default function BusinessHeroSection({
             )}
 
             <div
-              className={`flex flex-col gap-6 ${
+              className={`flex w-full min-w-0 flex-col gap-6 ${
                 isSplit ? "md:w-1/2" : "max-w-3xl"
               } ${
                 isSplit
@@ -496,7 +496,7 @@ export default function BusinessHeroSection({
 
               <h1
                 dir="auto"
-                className={`font-title tracking-tight leading-[1.05] text-4xl md:text-5xl lg:text-6xl ${onDarkOverlay ? "text-white" : "text-ink-900"}`}
+                className={`max-w-full font-title tracking-tight leading-[1.05] [overflow-wrap:anywhere] text-4xl md:text-5xl lg:text-6xl ${onDarkOverlay ? "text-white" : "text-ink-900"}`}
               >
                 {business.name}
               </h1>

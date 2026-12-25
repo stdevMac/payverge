@@ -92,7 +92,7 @@ describe("operator copy does not loosen allergen / 86 guards", () => {
     expect(en.settings.upsellingConfirmDescription).toMatch(/86/);
     expect(en.settings.upsellingConfirmDescription).toMatch(/allergen/i);
     expect(es.shell.serviceOnIdle).toMatch(/conversaciones/i);
-    expect(es.settings.upsellingConfirmDescription).toMatch(/86/);
+    expect(es.settings.upsellingConfirmDescription).toMatch(/agotados/i);
     expect(es.settings.upsellingConfirmDescription).toMatch(/alérgenos/i);
   });
 });

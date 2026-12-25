@@ -1431,3 +1431,43 @@ func migrateWalletRotationTables(t *testing.T, gdb *gorm.DB) {
 	t.Helper()
 	require.NoError(t, gdb.AutoMigrate(&database.Bill{}, &database.CryptoPaymentQuote{}))
 }
+
+// Stored amounts are not converted, so the pricing currency stays while a bill
+// is open, and the answer says what is in the way.
+func TestUpdateBusiness_RefusesPricingCurrencyWithOpenBill(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := setupStaffHandlerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&database.Bill{}, &database.CashRegisterSession{}, &database.Payment{}))
+
+	business := createBusinessHandlerTestBusiness(t, "0xOwnerA", "biz-currency")
+	require.NoError(t, db.Model(business).Update("default_currency", "USD").Error)
+	bill := &database.Bill{BusinessID: business.ID, BillNumber: "CUR-1", TotalAmount: 1000, Status: database.BillStatusOpen}
+	require.NoError(t, db.Create(bill).Error)
+
+	change := func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{{Key: "id", Value: fmt.Sprintf("%d", business.ID)}}
+		c.Request = httptest.NewRequest(http.MethodPut, "/", strings.NewReader(`{"default_currency":"EUR"}`))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("address", "0xOwnerA")
+		UpdateBusiness(c)
+		return w
+	}
+	currency := func() string {
+		var persisted database.Business
+		require.NoError(t, db.First(&persisted, business.ID).Error)
+		return persisted.DefaultCurrency
+	}
+
+	w := change()
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"code":"pricing_currency_in_use"`)
+	require.Contains(t, w.Body.String(), `"open_bills":1`)
+	require.Equal(t, "USD", currency())
+
+	require.NoError(t, db.Model(bill).Update("status", database.BillStatusPaid).Error)
+	w = change()
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, "EUR", currency())
+}

@@ -102,29 +102,37 @@ func actorStaffID(actor string) uint {
 }
 
 // NameDeliveryHistoryActors fills in the names of the staff who changed a
-// delivery, whose rows only store "staff:<id>".
+// delivery, like NameBillHistoryActors does for a bill.
 func NameDeliveryHistoryActors(businessID uint, history []DeliveryStatusHistory) error {
-	var ids []uint
-	for _, entry := range history {
-		if id := actorStaffID(entry.ChangedBy); id != 0 {
-			ids = append(ids, id)
-		}
+	events := make([]BillHistoryEvent, len(history))
+	for i, entry := range history {
+		events[i].Actor = entry.ChangedBy
 	}
-	if len(ids) == 0 {
-		return nil
-	}
-	// Unscoped: the history outlives a removed staff member.
-	var people []Staff
-	if err := db.Unscoped().Select("id", "name").
-		Where("business_id = ? AND id IN ?", businessID, ids).Find(&people).Error; err != nil {
-		return fmt.Errorf("failed to load the staff names in the delivery history: %w", err)
-	}
-	names := make(map[uint]string, len(people))
-	for _, p := range people {
-		names[p.ID] = strings.TrimSpace(p.Name)
+	if err := NameBillHistoryActors(businessID, events); err != nil {
+		return err
 	}
 	for i := range history {
-		history[i].ChangedByName = names[actorStaffID(history[i].ChangedBy)]
+		history[i].ChangedByName = events[i].ActorName
+	}
+	return nil
+}
+
+// NameOrderCancelActors fills in who cancelled the cancelled orders of a list.
+// Without one it costs no query.
+func NameOrderCancelActors(businessID uint, orders []Order) error {
+	var events []BillHistoryEvent
+	var at []int
+	for i := range orders {
+		if orders[i].Status == OrderStatusOrderCancelled {
+			events = append(events, BillHistoryEvent{Actor: orders[i].CancelledBy})
+			at = append(at, i)
+		}
+	}
+	if err := NameBillHistoryActors(businessID, events); err != nil {
+		return err
+	}
+	for j, i := range at {
+		orders[i].CancelledByName = events[j].ActorName
 	}
 	return nil
 }

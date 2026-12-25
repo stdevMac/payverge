@@ -65,11 +65,15 @@ export interface Order {
   created_by?: string | null;
   approved_by?: string | null;
   cancelled_by?: string | null;
+  /** Name of the person in `cancelled_by`; the orders list fills it in. */
+  cancelled_by_name?: string;
   notes?: string | null;
   /** Line array on the wire (#771). Legacy quoted JSON strings still parse. */
   items: string | OrderItem[];
   currency: string;
   cancel_reason?: string | null;
+  /** Answer to a cancellation only: what has to go back to the guests. */
+  refund_due?: Dollars;
   /** Guest reads only: somebody at the table took the order back. */
   cancelled_by_guest?: boolean;
   created_at: string;
@@ -696,11 +700,12 @@ export async function cancelOrder(
   businessId: number | string,
   orderId: number,
   reason: string,
-): Promise<void> {
-  await axiosInstance.patch(
+): Promise<{ refund_due?: Dollars }> {
+  const response = await axiosInstance.patch(
     `/inside/businesses/${businessId}/orders/${orderId}/cancel`,
     { reason },
   );
+  return response.data ?? {};
 }
 
 // Update order status (for staff approval/kitchen updates)
@@ -713,7 +718,8 @@ export const updateOrderStatus = async (
     `/inside/businesses/${businessId}/orders/${orderId}/status`,
     statusData,
   );
-  return response.data.order;
+  const { order, refund_due } = response.data;
+  return refund_due ? { ...order, refund_due } : order;
 };
 
 /** Marks an order as served while the page is being closed or reloaded. */

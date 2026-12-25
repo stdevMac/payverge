@@ -234,7 +234,9 @@ export function BundleChoiceDialog({
       placement="auto"
       scrollBehavior="inside"
       classNames={{
-        base: "max-h-[85vh]",
+        // As in the cart: with large text on a small phone all of it scrolls.
+        base: "max-h-[85vh] overflow-y-auto",
+        body: "min-h-32",
         closeButton: "flex h-11 w-11 items-center justify-center",
       }}
     >

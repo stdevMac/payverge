@@ -121,11 +121,12 @@ const GUEST_TABLE_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * True when the note is only what guest checkout writes by itself for a first
- * order ("Table 1 - Initial Order") and names this order's own table. The table
- * word is in the guest's language ("Mesa 1", "Tisch 1").
+ * True when the note is only what guest checkout wrote by itself up to version 1.2:
+ * "Table 1 - Initial Order" or "Table 1 - Additional Items". The table word is
+ * in the guest's language ("Mesa 1", "Tisch 1"). The name may be an older one,
+ * because the table was renamed or its bill moved; the headline has today's.
  */
-function isAutomaticFirstOrderNote(
+function isAutomaticOrderNote(
   note: string,
   tableName: string,
   labels: KitchenNoteLabels,
@@ -134,18 +135,18 @@ function isAutomaticFirstOrderNote(
   const trimmed = note.trim();
   if (!name || /[\r\n]/.test(trimmed)) return false;
   const lower = trimmed.toLowerCase();
-  const suffix = ["Initial Order", labels.initialOrder]
+  const suffix = [
+    "Initial Order",
+    "Additional Items",
+    labels.initialOrder,
+    labels.additionalItems,
+  ]
     .map((text) => ` - ${text}`.toLowerCase())
     .find((text) => lower.endsWith(text));
   if (!suffix) return false;
   const place = lower.slice(0, lower.length - suffix.length).trim();
-  const own = name.toLowerCase();
-  if (place === own) return true;
-  const seed = ENGLISH_SEED_PREFIX_RE.exec(name);
-  const ending = ` ${seed ? seed[2] : own}`;
   return (
-    place.endsWith(ending) &&
-    GUEST_TABLE_WORDS.has(place.slice(0, place.length - ending.length))
+    place === name.toLowerCase() || GUEST_TABLE_WORDS.has(place.split(" ")[0])
   );
 }
 
@@ -161,7 +162,7 @@ export function visibleKitchenOrderNote(
   if (!note?.trim()) return "";
   if (
     headlineTableName &&
-    isAutomaticFirstOrderNote(note, headlineTableName, labels)
+    isAutomaticOrderNote(note, headlineTableName, labels)
   ) {
     return "";
   }

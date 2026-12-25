@@ -40,6 +40,9 @@ import { formatCurrency as formatCurrencyIntl } from "../../api/currency";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import { useSSEEvents, type SSEEvent } from "@/hooks/useSSEEvents";
 import { BillItemEditor } from "./BillItemEditor";
+import { useReloadOnHoldExpiry } from "@/hooks/useReloadOnHoldExpiry";
+import { billUpdatedCopy } from "./billUpdatedCopy";
+import { RefundDueNotice } from "./cancelRefund";
 import { createBillPrintJob } from "@/api/print";
 import { BillVoidRefundActions } from "./BillVoidRefundActions";
 import { OrderLineExtras } from "./OrderTicketLines";
@@ -67,6 +70,7 @@ import {
   buildBundleGroupKeys,
   getBillItemType as getSharedBillItemType,
   isDiscountBillLine,
+  countBillPortions,
   isOperatorFoodBillLine,
   resolveBundleGroupKey,
 } from "@/lib/billBundleGrouping";
@@ -121,6 +125,8 @@ interface BillSplitOperatorSummaryProps {
   currency: string;
   locale: string;
   tString: (key: string) => string;
+  /** Changes with the bill's money: the split amounts follow from it. */
+  billVersion: string;
   /** Given when the viewer may take the money of a reserved share. */
   onTakePayment?: (share: { id: number; amount: number; name: string }) => void;
 }
@@ -151,6 +157,7 @@ function BillSplitOperatorSummary({
   currency,
   locale,
   tString,
+  billVersion,
   onTakePayment,
 }: BillSplitOperatorSummaryProps) {
   const [splitState, setSplitState] = useState<SplitState | null>(null);
@@ -188,6 +195,14 @@ function BillSplitOperatorSummary({
       splitStateRequestRef.current += 1;
     };
   }, [billNumber, refreshSplitState]);
+
+  const billVersionRef = useRef(billVersion);
+  useEffect(() => {
+    if (billVersionRef.current === billVersion) return;
+    billVersionRef.current = billVersion;
+    void refreshSplitState();
+  }, [billVersion, refreshSplitState]);
+  useReloadOnHoldExpiry(splitState?.shares, () => void refreshSplitState());
 
   const handleSSEEvent = useCallback(
     (event: SSEEvent) => {
@@ -695,18 +710,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
             ),
         };
       case "bill.updated":
-        return {
-          title: tString("history.events.billUpdated"),
-          body: tString("history.events.billUpdatedDescription")
-            .replace(
-              "{before}",
-              String(getNumericDetail(entry, "items_before") ?? 0),
-            )
-            .replace(
-              "{after}",
-              String(getNumericDetail(entry, "items_after") ?? 0),
-            ),
-        };
+        return billUpdatedCopy(entry, tString);
       case "bill.closed":
         return {
           title: tString("history.events.billClosed"),
@@ -896,7 +900,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
             {/* Items header */}
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-ink-950 uppercase tracking-wider">
-                {formatPreparedUnits(visibleItems.length, tString)}
+                {formatPreparedUnits(countBillPortions(visibleItems), tString)}
               </h3>
               {isEditableBill && isEditing && (
                 <Button
@@ -1173,15 +1177,6 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                               </span>
                             </div>
                           );
-                        } else if (remainingAmount < 0) {
-                          return (
-                            <div className="flex justify-between text-sm text-emerald-700">
-                              <span>{tString("overpaid")}</span>
-                              <span className="font-medium">
-                                {formatCurrency(Math.abs(remainingAmount))}
-                              </span>
-                            </div>
-                          );
                         }
                         return null;
                       })()}
@@ -1191,6 +1186,16 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
               </>
             )}
           </div>
+
+          {/* Also on a bill whose only order was cancelled. An older backend does
+              not send it, and then only a total below the payments shows it. */}
+          <RefundDueNotice
+            due={
+              bill.refund_due ??
+              (bill.bill.status === "voided" ? 0 : Math.max(0, -remainingAmount))
+            }
+            currency={currency}
+          />
 
           {billId != null && (isPayableBill || settledStepOpen || hasConfirmedPayments) ? (
             <BillRecordPayment
@@ -1264,6 +1269,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
             currency={currency}
             locale={locale}
             tString={tString}
+            billVersion={`${bill.bill.total_amount}:${bill.bill.paid_amount}`}
             onTakePayment={
               isPayableBill && canRecordPayment
                 ? (share) => {

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { parseRetryAfterSeconds } from "@/api/bills";
-import { getApiErrorStatus } from "@/utils/apiError";
+import { isRefusedRead } from "@/lib/guest/guestReadMemory";
 
 const MAX_WAIT_SECONDS = 60;
 
@@ -33,7 +33,7 @@ export function useRateLimitRetry(retry: () => void) {
 
   const noteFailure = useCallback(
     (error: unknown): boolean => {
-      if (getApiErrorStatus(error) !== 429) {
+      if (!isRefusedRead(error)) {
         stop();
         return false;
       }
@@ -42,10 +42,11 @@ export function useRateLimitRetry(retry: () => void) {
       if (!mountedRef.current) return true;
       const floor = 2 ** refusalsRef.current;
       refusalsRef.current += 1;
-      const wait = Math.min(
-        MAX_WAIT_SECONDS,
-        Math.max(1, parseRetryAfterSeconds(error, 5), floor),
-      );
+      // The bill read throws its own error, which carries the wait.
+      const asked =
+        (error as { retryAfterSeconds?: number }).retryAfterSeconds ??
+        parseRetryAfterSeconds(error, 5);
+      const wait = Math.min(MAX_WAIT_SECONDS, Math.max(1, asked, floor));
       const until = Date.now() + wait * 1000;
       setSecondsLeft(wait);
       timerRef.current = setInterval(() => {

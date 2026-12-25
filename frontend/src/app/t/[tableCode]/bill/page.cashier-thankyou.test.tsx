@@ -135,9 +135,14 @@ jest.mock("../../../../api/bills", () => ({
 }));
 
 let mockOnActiveBillChange: ((hasActiveBill: boolean) => void) | null = null;
+let mockOnBillEvent: (() => void) | null = null;
 jest.mock("@/hooks/useGuestBillSync", () => ({
-  useGuestBillSync: (opts: { onActiveBillChange: (v: boolean) => void }) => {
+  useGuestBillSync: (opts: {
+    onActiveBillChange: (v: boolean) => void;
+    onBillEvent?: () => void;
+  }) => {
     mockOnActiveBillChange = opts.onActiveBillChange;
+    mockOnBillEvent = opts.onBillEvent ?? null;
     return { refresh: jest.fn(), connected: false };
   },
 }));
@@ -173,9 +178,12 @@ const paidBillFixture = {
   items: [{ name: "Steak", quantity: 1, subtotal: 40.0 }],
 };
 
+const { clearGuestReadMemory } = require("@/lib/guest/guestReadMemory");
+
 describe("GuestBillPage — cashier-paid thank-you screen", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    clearGuestReadMemory();
     mockGuestBillProps = null;
     mockUseRealMessages = false;
     sessionStorage.clear();
@@ -276,6 +284,77 @@ describe("GuestBillPage — cashier-paid thank-you screen", () => {
     fireEvent.click(screen.getByText("bill.backToTable"));
     expect(mockPush).toHaveBeenCalledWith("/t/T1");
     expect(screen.getByText("bill.totalPaid")).toBeTruthy();
+  });
+
+  const showReceipt = async (bill: unknown) => {
+    render(<GuestBillPage />);
+    await waitFor(() => expect(mockGuestBillProps).not.toBeNull(), {
+      timeout: 3000,
+    });
+    await act(async () => {
+      (mockGuestBillProps!.onBillPaidAtCashier as (b: unknown) => void)(bill);
+    });
+    await screen.findByText("bill.totalPaid");
+  };
+
+  it("counts the tip that was paid at the counter", async () => {
+    await showReceipt({
+      ...paidBillFixture,
+      bill: { ...paidBillFixture.bill, tip_amount: 2.14 },
+    });
+    expect(screen.getByText("bill.tip").closest("div")).toHaveTextContent("price-2.14");
+    expect(screen.getByText("bill.totalPaid").closest("div")).toHaveTextContent(
+      "price-47.94",
+    );
+  });
+
+  it("lists a bundle, then its dishes, and the offers last", async () => {
+    const line = (id: string, name: string, item_type: string, subtotal = 0) => ({
+      id, name, item_type, subtotal, quantity: 1, price: subtotal, bundle_occurrence_id: "",
+    });
+    const inBundle = { bundle_id: 5, bundle_occurrence_id: "o1" };
+    await showReceipt({
+      ...paidBillFixture,
+      items: [
+        { ...line("a", "Sirloin", "bundle_item"), ...inBundle },
+        line("b", "Ten off", "discount", -4.75),
+        { ...line("c", "Lager", "bundle_item"), ...inBundle },
+        line("d", "Soup", "menu_item", 5),
+        { ...line("e", "Steak for two", "bundle", 47.5), ...inBundle },
+      ],
+    });
+    const rows = screen
+      .getAllByRole("listitem")
+      .map((row) => row.textContent ?? "");
+    expect(
+      ["Soup", "Steak for two", "Sirloin", "Lager", "Ten off"].map((name) =>
+        rows.findIndex((row) => row.startsWith(name)),
+      ),
+    ).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it("says the money went back as soon as the staff refund it", async () => {
+    const paid = {
+      ...paidBillFixture,
+      bill: { ...paidBillFixture.bill, public_token: "tok-77", status: "paid" },
+    };
+    await showReceipt(paid);
+    expect(screen.getByText("bill.billPaid")).toBeInTheDocument();
+    expect(getBillByNumber).not.toHaveBeenCalled();
+    (getBillByNumber as jest.Mock).mockResolvedValue({
+      ...paid,
+      bill: { ...paid.bill, refunded_amount: 45.8 },
+    });
+    await act(async () => mockOnBillEvent!());
+    expect(
+      (await screen.findAllByText("bill.billStatus.refunded")).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText("bill.billPaid")).toBeNull();
+    expect(getBillByNumber).toHaveBeenCalledTimes(1);
+
+    // The phone was locked: it asks again when the guest looks at it.
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(getBillByNumber).toHaveBeenCalledTimes(2);
   });
 
   it("lists the extras of a paid dish, so the line adds up", async () => {

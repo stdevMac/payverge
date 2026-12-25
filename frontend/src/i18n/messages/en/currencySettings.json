@@ -7,7 +7,10 @@
     "selectDefaultLanguage": "Please select a default language from your selected languages",
     "saveCurrencyFailed": "Failed to save currency settings",
     "saveLanguageFailed": "Failed to save language settings",
-    "saveVenueFailed": "Failed to save venue time settings"
+    "saveVenueFailed": "Failed to save venue time settings",
+    "currencyInUseBills": "Not saved. Settle or void the open bills first ({count}).",
+    "currencyInUseDrawer": "Not saved. Close the cash drawer first.",
+    "currencyInUseBoth": "Not saved. Settle or void the open bills ({count}) and close the cash drawer first."
   },
   "actions": {
     "discard": "Discard changes"
@@ -33,7 +36,10 @@
     "paymentFlowConverted": "Customers see prices in {display}, converted from your {default} pricing at checkout.",
     "paymentFlowCryptoSuffix": "Crypto payments settle in USDC at the current FX rate.",
     "savedMessage": "Currency settings saved",
-    "saveButton": "Save Currency Settings"
+    "saveButton": "Save Currency Settings",
+    "changeTitle": "Change the pricing currency to {currency}?",
+    "changeDescription": "Amounts are not converted. Menu prices and past sales keep their numbers: 10 {from} becomes 10 {to}. Check your menu prices afterwards.",
+    "changeConfirm": "Change currency"
   },
   "language": {
     "title": "Language Settings",

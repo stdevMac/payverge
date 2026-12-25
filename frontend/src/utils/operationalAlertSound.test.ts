@@ -271,6 +271,30 @@ describe("operational alert sound engine", () => {
     expect(contexts[0].oscillators).toHaveLength(2);
   });
 
+  it("leaves no second alarm behind when it is replaced or stopped while starting", async () => {
+    jest.useFakeTimers();
+    const contexts = installMockAudioContext();
+    const engine = createOperationalAlertSoundEngine();
+    const config: Parameters<typeof engine.startRepeating>[0] = {
+      alertTypes: ["order_new"],
+      volume: 0.7,
+      repeatIntervalSeconds: 30,
+    };
+
+    const replaced = engine.startRepeating(config);
+    await Promise.all([replaced, engine.startRepeating(config)]);
+    expect(contexts[0].oscillators).toHaveLength(2);
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(contexts[0].oscillators).toHaveLength(4);
+
+    engine.stopRepeating();
+    const stopped = engine.startRepeating(config);
+    engine.stopRepeating();
+    await stopped;
+    expect(jest.getTimerCount()).toBe(0);
+    expect(contexts[0].oscillators).toHaveLength(4);
+  });
+
   it("playOnce with emphasize schedules a second pattern", async () => {
     jest.useFakeTimers();
     const contexts = installMockAudioContext();

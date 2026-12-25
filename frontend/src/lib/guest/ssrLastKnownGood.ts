@@ -12,6 +12,8 @@
 export type SsrLastKnownGoodOptions = {
   ttlMs?: number;
   now?: () => number;
+  /** The oldest entry goes when there are more. No limit by default. */
+  maxEntries?: number;
 };
 
 const DEFAULT_TTL_MS = 30_000;
@@ -25,10 +27,12 @@ export class SsrLastKnownGoodCache<T> {
   private readonly entries = new Map<string, CacheEntry<T>>();
   private readonly ttlMs: number;
   private readonly now: () => number;
+  private readonly maxEntries: number;
 
   constructor(options: SsrLastKnownGoodOptions = {}) {
     this.ttlMs = options.ttlMs ?? DEFAULT_TTL_MS;
     this.now = options.now ?? Date.now;
+    this.maxEntries = options.maxEntries ?? Infinity;
   }
 
   get(slug: string): T | undefined {
@@ -42,10 +46,14 @@ export class SsrLastKnownGoodCache<T> {
   }
 
   set(slug: string, value: T): void {
+    this.entries.delete(slug);
     this.entries.set(slug, {
       value,
       expiresAt: this.now() + this.ttlMs,
     });
+    if (this.entries.size > this.maxEntries) {
+      this.entries.delete(this.entries.keys().next().value as string);
+    }
   }
 
   delete(slug: string): void {

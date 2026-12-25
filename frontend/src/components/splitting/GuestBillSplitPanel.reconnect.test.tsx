@@ -18,6 +18,7 @@ jest.mock("@/api/splitting", () => ({
       executeHeldShare: jest.fn(),
       getSplitShareReceipt: jest.fn(),
       getMySplitShares: jest.fn().mockResolvedValue([]),
+      getSplitState: jest.fn(() => new Promise(() => {})),
       releaseHeldShare: jest.fn(),
     };
     return {
@@ -231,6 +232,72 @@ describe("GuestBillSplitPanel stream reconnect", () => {
       expect(container.textContent).toBe(withShare);
     }
     getMySplitShares.mockReset().mockResolvedValue([]);
+  });
+
+  describe("amounts that change without a word from the stream", () => {
+    const getSplitState = SplittingAPI.getSplitState as jest.Mock;
+    const panel = (props: object) => (
+      <GuestBillSplitPanel
+        billId={1}
+        billToken="B42"
+        businessId={2}
+        businessName="Test Resto"
+        businessAddress="0xsettlement"
+        tipAddress="0xtip"
+        tableCode="T1"
+        remainingAmount={asDollars(50)}
+        defaultCurrency="USD"
+        displayCurrency="USD"
+        items={[]}
+        onPaymentComplete={jest.fn()}
+        {...props}
+      />
+    );
+    beforeEach(() => getSplitState.mockClear());
+
+    it("reads the split again when the bill grows or the table's bill changes", () => {
+      const { rerender } = render(panel({ liveRevision: 0 }));
+      act(() => sources[0].emit("connected", { state: { bill_number: "B42", shares: [] } }));
+      rerender(panel({ liveRevision: 0 }));
+      expect(getSplitState).not.toHaveBeenCalled();
+      rerender(panel({ liveRevision: 1 }));
+      expect(getSplitState).toHaveBeenCalledTimes(1);
+      rerender(panel({ liveRevision: 1, remainingAmount: asDollars(54) }));
+      expect(getSplitState).toHaveBeenCalledTimes(2);
+      expect(getSplitState).toHaveBeenLastCalledWith("B42");
+    });
+
+    it.each(["items", "custom"])(
+      "reads it once when another guest's %s share runs out",
+      async (mode) => {
+        getSplitState.mockResolvedValueOnce({ bill_number: "B42", shares: [] });
+        render(panel({}));
+        act(() =>
+          sources[0].emit("connected", {
+            state: {
+              bill_number: "B42",
+              shares: [
+                {
+                  id: 5,
+                  mode,
+                  amount: 25,
+                  status: "held",
+                  hold_expires_at: new Date(Date.now() + 30_000).toISOString(),
+                },
+              ],
+            },
+          }),
+        );
+        act(() => jest.advanceTimersByTime(20_000));
+        expect(getSplitState).not.toHaveBeenCalled();
+        await act(async () => {
+          jest.advanceTimersByTime(12_000);
+        });
+        expect(getSplitState).toHaveBeenCalledTimes(1);
+        act(() => jest.advanceTimersByTime(120_000));
+        expect(getSplitState).toHaveBeenCalledTimes(1);
+      },
+    );
   });
 
   it("does not tear down EventSource when onBillRefresh identity changes", () => {

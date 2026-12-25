@@ -162,6 +162,8 @@
     "mercadopagoDescription": "カード、残高、または分割払い",
     "noActiveBill": "アクティブな請求書がありません",
     "noActiveBillDescription": "このテーブルにはまだアクティブな請求書がありません。メニューを閲覧してアイテムを追加してください。",
+    "movedTitle": "お会計は別のテーブルに移されました",
+    "movedDescription": "スタッフにお尋ねいただくか、新しいテーブルのコードを読み取ってください。",
     "noItems": "まだ注文がありません",
     "noItemsDescription": "メニューを見て商品を追加してください",
     "noMethodsAvailable": "利用可能な支払い方法がありません",

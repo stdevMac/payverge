@@ -71,6 +71,11 @@ beforeEach(() => {
   mockImport.mockResolvedValue({ requires_confirmation: false });
 });
 
+it("says under a price it cannot read what to do", async () => {
+  await setup("10 / 12");
+  expect(screen.getByText(`${K}.checkPrice`)).toBeInTheDocument();
+});
+
 it.each([
   ["12.50", 12.5],
   ["12,50", 12.5],

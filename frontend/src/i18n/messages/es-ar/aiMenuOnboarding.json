@@ -72,7 +72,8 @@
     },
     "title": "Revisá tu menú",
     "joinsExisting": "Los platos nuevos de {names} se agregan a la categoría que ya tenés.",
-    "skipExisting": "Omitir las categorías que ya tenés: {names}"
+    "skipExisting": "Omitir las categorías que ya tenés: {names}",
+    "checkPrice": "Revisá este precio"
   },
   "pasteList": {
     "label": "Pegá o escribí una lista",

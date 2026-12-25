@@ -208,6 +208,8 @@ it("shows cart lines in the guest's language and keeps the names it orders with"
   await waitFor(() => expect(mockCart?.cart?.[0]?.name).toBe("Hamburger"));
   (createGuestOrder as jest.Mock).mockReturnValue(new Promise(() => {}));
   await act(async () => void mockCart.onSubmitOrder());
+  // Only the guest writes notes; the kitchen shows the table by itself.
+  expect((createGuestOrder as jest.Mock).mock.calls[0][1].notes).toBeUndefined();
   expect((createGuestOrder as jest.Mock).mock.calls[0][1].items[0]).toMatchObject({
     menu_item_id: "b",
     menu_item_name: "Burger",

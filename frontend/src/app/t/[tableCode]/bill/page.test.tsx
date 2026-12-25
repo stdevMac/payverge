@@ -207,6 +207,9 @@ const {
   RateLimitCooldownError,
 } = require("../../../../api/bills");
 const { SplittingAPI } = require("../../../../api/splitting");
+const { clearGuestReadMemory } = require("@/lib/guest/guestReadMemory");
+
+beforeEach(() => clearGuestReadMemory());
 
 describe("GuestBillPage", () => {
   beforeEach(() => {
@@ -241,7 +244,9 @@ describe("GuestBillPage", () => {
 
     await waitFor(() => {
       expect(getTableByCode).toHaveBeenCalledWith("T1", "en");
-      expect(getBusinessByTableCode).toHaveBeenCalledWith("T1");
+      expect(getBusinessByTableCode).toHaveBeenCalledWith("T1", {
+        recent: true,
+      });
       expect(getOpenBillByTableCode).toHaveBeenCalledWith("T1");
       expect(screen.getByTestId("payment-status-checker")).toHaveTextContent("pay_123");
     });
@@ -269,7 +274,9 @@ describe("GuestBillPage", () => {
 
     await waitFor(() => {
       expect(getTableByCode).toHaveBeenCalledWith("T1", "en");
-      expect(getBusinessByTableCode).toHaveBeenCalledWith("T1");
+      expect(getBusinessByTableCode).toHaveBeenCalledWith("T1", {
+        recent: true,
+      });
       expect(getOpenBillByTableCode).toHaveBeenCalledWith("T1");
     });
 
@@ -829,6 +836,24 @@ describe("GuestBillPage when the bill lookup fails", () => {
       expect(await screen.findByText("bill.noActiveBill")).toBeInTheDocument();
       expect(screen.queryByTestId("bill-load-failed")).toBeNull();
     });
+
+    it.each(["open", "partial"])(
+      "says the bill was moved while it is still %s elsewhere",
+      async (status) => {
+        await renderWithFailedRefresh();
+        (getBillByNumber as jest.Mock).mockResolvedValue({
+          bill: { ...bill, status },
+          items: [],
+        });
+        act(() => mockActiveBillChange?.(false));
+
+        expect(await screen.findByText("bill.movedTitle")).toBeInTheDocument();
+        expect(screen.getByText("bill.movedDescription")).toBeInTheDocument();
+        expect(screen.queryByText("bill.noActiveBill")).toBeNull();
+        // New dishes would go to the old table.
+        expect(screen.queryByText("bill.browseMenu")).toBeNull();
+      },
+    );
 
     it("shows the receipt, then returns to the table, once staff settle it", async () => {
       await renderWithFailedRefresh();

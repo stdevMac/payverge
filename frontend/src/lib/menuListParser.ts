@@ -103,6 +103,14 @@ const PRICE_PER_LETTER = new RegExp(
   `(?:^|\\s)\\(?(?:P|M)\\)?[\\s:\\-–—]+${NUMBER}(?=[\\s,;/]).*\\s\\(?(?:M|G|GG)\\)?$`,
 );
 
+/** "Chopp 300 ml 12 / 500 ml": a size with its own amount, and one without. */
+const UNIT = "(?:ml|cl|cc|l|lts?|litros?|liters?|litres?|oz|gr?|grs|kgs?|cm)";
+const PRICE_PER_MEASURE = new RegExp(
+  `\\d\\s?${UNIT}\\.?[\\s:\\-–—]+${NUMBER}(?=[\\s,;/|]).*\\d\\s?${UNIT}\\.?$`,
+  "iu",
+);
+const STARTS_WITH_CURRENCY = new RegExp(`^${CURRENCY}\\s?[.,]?\\d`, "u");
+
 const LEADERS = /[\s.…·_\-–—:=|,;>→]+$/u;
 const BULLET = /^(?:[•●▪◦‣*·]|[-–—](?=\s)|\d{1,3}[.)](?=\s))\s*/u;
 const DECORATION = "[~*=_\\-–—•·★☆✦]+";
@@ -196,9 +204,10 @@ function splitTrailingPrice(text: string): Split | null {
 
   // "Empanadas x 12" counts pieces and "Pizza 1/2" is a size.
   if ((/(?:^|\s)[x×]$/i.test(name) && isPlain) || FRACTION.test(price)) return unsure;
-  // "Combo 1 - 900" and "Pollo 1/4 - 4500": the first number is in the name.
+  // "Combo 1 - 900", "Pollo 1/4 - 4500" and "Moqueca para 2 — R$ 90": the first
+  // number is in the name. A range has its sign on both amounts, or behind.
   const labelled = /^([13]\/[234]|\d{1,2})\s*[-–—]\s*(.+)$/.exec(price);
-  if (labelled && (FRACTION.test(labelled[1]) || NUMBERED.test(name) || NUMBERED_MENU.test(name))) {
+  if (labelled && (FRACTION.test(labelled[1]) || NUMBERED.test(name) || NUMBERED_MENU.test(name) || STARTS_WITH_CURRENCY.test(labelled[2]))) {
     return { name: `${name} ${labelled[1]}`, price: labelled[2] };
   }
   // "Soda.75" may be 0.75 or 75. A row of dots is only a leader.
@@ -207,7 +216,7 @@ function splitTrailingPrice(text: string): Split | null {
 
   if (isPlain && price.length <= 2 && (NUMBERED.test(name) || /^men[uú]$/i.test(name))) return unsure;
   if (isPlain && price.length <= 2 && /(?:^|\s)(?:para|for|serves)$/i.test(name)) return unsure;
-  if (FROM.test(name) || EXTRA.test(name) || PRICE_PER_SIZE.test(name) || PRICE_PER_LETTER.test(name)) return unsure;
+  if (FROM.test(name) || EXTRA.test(name) || PRICE_PER_SIZE.test(name) || PRICE_PER_LETTER.test(name) || PRICE_PER_MEASURE.test(name)) return unsure;
   // "Combo 2 900 Ft", "Coca 500 900 $"
   if (/^\d{1,3} \d{3}/.test(price) && (NUMBERED.test(name) || /^\d{3} /.test(price))) return unsure;
 

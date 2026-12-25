@@ -124,6 +124,22 @@
       "allergens": {
         "label": "Allergens and diets",
         "description": "Open a dish in the menu"
+      },
+      "changePrice": {
+        "label": "Change a price",
+        "description": "Open the dish in the menu"
+      },
+      "printMenu": {
+        "label": "Print the menu",
+        "description": "From the menu page"
+      },
+      "bundles": {
+        "label": "Create a bundle",
+        "description": "Menu, Bundle deals"
+      },
+      "exportData": {
+        "label": "Export your numbers",
+        "description": "Accounting, Entries, as a file for Excel"
       }
     }
   },
@@ -751,7 +767,8 @@
       },
       "loadError": "Couldn't load reservation settings.",
       "retry": "Retry",
-      "partySizeRangeError": "Minimum party size can't be larger than the maximum."
+      "partySizeRangeError": "Minimum party size can't be larger than the maximum.",
+      "emailOff": "This server does not send email. Contact your guests yourself."
     },
     "toggle": {
       "label": "Reservations",
@@ -1013,7 +1030,7 @@
     "hintLive": "Now",
     "freeTables": "Free tables",
     "freeTablesOf": "{free} of {total}",
-    "hintLiveSplit": "{tables} tables · {delivery} delivery",
+    "hintLiveSplit": "{tables} tables · {delivery} counter or delivery",
     "hintFloorRemaining": "Remaining on open checks",
     "hintRemainingOnFloor": "{amount} remaining on open checks",
     "hintMyShift": "My shift",
@@ -2188,7 +2205,8 @@
         },
         "status": {
           "active": "Active",
-          "inactive": "Inactive"
+          "inactive": "Inactive",
+          "missingDish": "Not shown: a dish is missing"
         },
         "price": "$ {{value}}",
         "modal": {
@@ -2212,7 +2230,8 @@
           "imageDefaultName": "Bundle deal",
           "imageDefaultDescription": "A promotional food bundle visual for a restaurant.",
           "generateImage": "Generate image with AI",
-          "priceInvalid": "Enter a price above 0. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents."
+          "priceInvalid": "Enter a price above 0. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
+          "missingDish": "No longer on the menu. Remove it."
         },
         "buttons": {
           "cancel": "Cancel",
@@ -2790,7 +2809,8 @@
         "setUpTables": "Set up tables",
         "seeAsGuest": "See as a guest",
         "livePage": "This is your live page. Orders you place here are real; you can cancel them."
-      }
+      },
+      "deleteAffectsBundles": "Used in these bundles: {names}. Guests will no longer see them."
     },
     "counterManager": {
       "title": "Counters",
@@ -3394,6 +3414,7 @@
       "subtitle": "Manage orders and track cooking progress",
       "shell": {
         "live": "Live",
+        "offline": "Offline",
         "off": "Off"
       },
       "loading": "Loading kitchen orders...",
@@ -5031,7 +5052,7 @@
       "dishCoverageHint": "Only {mapped} of {total} dishes have recipes — treat this % as incomplete until every dish is mapped.",
       "periodSelectorLabel": "Food cost period",
       "cogsLabel": "Estimated COGS",
-      "totalRevenueLabel": "Total revenue (recipe-mapped)",
+      "totalRevenueLabel": "Total revenue",
       "periods": {
         "day": "Day",
         "week": "Week",

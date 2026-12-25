@@ -215,9 +215,9 @@ it("names what is about to be deleted, with the number of dishes", async () => {
   const list = () => mockMenuListProps.mock.calls.at(-1)![0];
   const question = () => JSON.stringify(mockConfirmProps.mock.calls.at(-1)![0]);
   act(() => list().handleDeleteItem(0, 1));
-  expect(question()).toContain("Dish B");
+  await waitFor(() => expect(question()).toContain("Dish B"));
   act(() => list().handleDeleteCategory(0));
-  expect(question()).toContain("confirmDelete_other");
+  await waitFor(() => expect(question()).toContain("confirmDelete_other"));
   expect(question()).toContain("Mains");
   expect(question()).toContain("2");
 });

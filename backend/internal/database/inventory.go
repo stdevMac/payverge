@@ -424,10 +424,11 @@ func UpdateInventoryItem(item *InventoryItem, previous InventoryItem, actor stri
 			quantityDelta = item.CurrentQuantity - previous.CurrentQuantity
 		}
 
-		// Persist the non-quantity edits while keeping the live quantity, so Save
-		// cannot overwrite a concurrent change; the delta is applied below.
+		// Persist only the edited fields and keep the live quantity, so another
+		// change made meanwhile stays; the delta is applied below.
 		item.CurrentQuantity = locked.CurrentQuantity
-		if err := tx.Omit(clause.Associations).Save(item).Error; err != nil {
+		previous.CurrentQuantity = locked.CurrentQuantity
+		if err := SaveChangedColumns(tx, &previous, item); err != nil {
 			return err
 		}
 

@@ -16,7 +16,7 @@ const ErrCodeManagerRequired = "manager_required"
 // be approved, because its bill was paid or closed meanwhile.
 const ErrCodeOrderBillNotOpen = "order_bill_not_open"
 
-const managerRequiredMessage = "Ask a manager to remove this dish"
+const managerRequiredMessage = "Ask a manager to remove this"
 
 // BillReductionLimitFor returns what the caller may take off a bill. Owners,
 // platform admins, managers and staff with bills:refund are not limited. Every

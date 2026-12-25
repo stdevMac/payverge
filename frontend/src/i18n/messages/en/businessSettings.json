@@ -38,6 +38,8 @@
     "loadProfileError": "Failed to load business profile",
     "error": "Error",
     "success": "Success",
+    "sectionsNotSavedTitle": "Not everything was saved",
+    "sectionsNotSaved": "Not saved: {sections}. The section shows why.",
     "someFieldsNotSavedTitle": "Some fields were not saved",
     "someFieldsNotSavedDescription": "Owner-only fields (payout wallets, AI settings) were ignored. Ask the business owner to change them."
   },

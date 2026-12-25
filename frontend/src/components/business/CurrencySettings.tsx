@@ -44,6 +44,8 @@ import {
 import { PanelFailure } from "@/components/ui/AsyncState";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { TimezoneField } from "./TimezoneField";
+import ConfirmationModal from "./modals/ConfirmationModal";
+import { getApiErrorCode, getApiErrorData } from "@/utils/apiError";
 import {
   applyUnlockedLanguageDraft,
   buildBusinessLanguagesPayload,
@@ -74,8 +76,9 @@ export interface CurrencySettingsHandle {
    * Persist any dirty Currency and/or Language sections. The page-header
    * "Save All Changes" CTA calls this — IMP-30 collapsed the previous
    * per-section save buttons into a single canonical save.
+   * Resolves to the names of the sections that were not saved.
    */
-  save: () => Promise<void>;
+  save: () => Promise<string[]>;
 }
 
 interface BusinessCurrencySettings {
@@ -90,6 +93,21 @@ function editedFields<T extends object>(next: T, loaded: T | null): Partial<T> {
       ([field, value]) => value !== loaded?.[field as keyof T],
     ),
   ) as Partial<T>;
+}
+
+/** The message for a pricing currency refused while bills or the drawer are open. */
+function currencyInUseMessage(err: unknown, tString: (key: string) => string) {
+  if (getApiErrorCode(err) !== "pricing_currency_in_use") return null;
+  const { open_bills = 0, drawer_open = false } = getApiErrorData(err) as {
+    open_bills?: number;
+    drawer_open?: boolean;
+  };
+  const key =
+    open_bills > 0 ? (drawer_open ? "Both" : "Bills") : "Drawer";
+  return tString(`errors.currencyInUse${key}`).replace(
+    "{count}",
+    String(open_bills),
+  );
 }
 
 interface SectionStatus {
@@ -350,9 +368,20 @@ const CurrencySettings = forwardRef<
     setVenueStatus(null);
   }, [venueSettings?.timezone, venueSettings?.service_day_start_minute]);
 
+  // Resolves once the owner answers the pricing currency prompt.
+  const answerCurrencyPrompt = useRef<((change: boolean) => void) | null>(null);
+  const [currencyPromptOpen, setCurrencyPromptOpen] = useState(false);
+  const closeCurrencyPrompt = (change: boolean) => {
+    answerCurrencyPrompt.current?.(change);
+    answerCurrencyPrompt.current = null;
+    setCurrencyPromptOpen(false);
+  };
+  useEffect(() => () => answerCurrencyPrompt.current?.(false), []);
+
+  // Each section handler resolves to whether its section was saved.
   const handleSaveCurrency = useCallback(async () => {
     if (!settings) {
-      return;
+      return true;
     }
     try {
       setSavingCurrency(true);
@@ -370,12 +399,16 @@ const CurrencySettings = forwardRef<
         type: "success",
         message: tString("currency.savedMessage"),
       });
+      return true;
     } catch (err: unknown) {
       console.error("Error saving currency settings:", err);
       setCurrencyStatus({
         type: "error",
-        message: tString("errors.saveCurrencyFailed"),
+        message:
+          currencyInUseMessage(err, tString) ??
+          tString("errors.saveCurrencyFailed"),
       });
+      return false;
     } finally {
       setSavingCurrency(false);
     }
@@ -383,7 +416,7 @@ const CurrencySettings = forwardRef<
 
   const handleSaveVenue = useCallback(async () => {
     if (!venueSettings) {
-      return;
+      return true;
     }
     try {
       setSavingVenue(true);
@@ -398,12 +431,14 @@ const CurrencySettings = forwardRef<
         type: "success",
         message: tString("venue.savedMessage"),
       });
+      return true;
     } catch (err: unknown) {
       console.error("Error saving venue time settings:", err);
       setVenueStatus({
         type: "error",
         message: tString("errors.saveVenueFailed"),
       });
+      return false;
     } finally {
       setSavingVenue(false);
     }
@@ -420,7 +455,7 @@ const CurrencySettings = forwardRef<
           type: "error",
           message: tString("errors.selectLanguage"),
         });
-        return;
+        return false;
       }
 
       if (
@@ -433,7 +468,7 @@ const CurrencySettings = forwardRef<
           type: "error",
           message: tString("errors.selectDefaultLanguage"),
         });
-        return;
+        return false;
       }
 
       // Save language settings
@@ -451,12 +486,14 @@ const CurrencySettings = forwardRef<
         type: "success",
         message: tString("language.savedMessage"),
       });
+      return true;
     } catch (err: unknown) {
       console.error("Error saving language settings:", err);
       setLanguageStatus({
         type: "error",
         message: tString("errors.saveLanguageFailed"),
       });
+      return false;
     } finally {
       setSavingLanguage(false);
     }
@@ -600,18 +637,27 @@ const CurrencySettings = forwardRef<
 
   // IMP-30: expose a single imperative save() so the page-header
   // "Save All Changes" CTA is the canonical save for this tab. It
-  // fans out to the existing per-section handlers — only sections
+  // runs the per-section handlers one after another — only sections
   // with dirty state hit the network.
   useImperativeHandle(
     ref,
     () => ({
       save: async () => {
-        const tasks: Promise<void>[] = [];
-        if (hasCurrencyChanges) tasks.push(handleSaveCurrency());
-        if (hasLanguageChanges) tasks.push(handleSaveLanguage());
-        if (hasVenueChanges) tasks.push(handleSaveVenue());
-        if (tasks.length === 0) return;
-        await Promise.all(tasks);
+        if (settings?.default_currency !== originalSettings?.default_currency) {
+          const change = await new Promise<boolean>((resolve) => {
+            answerCurrencyPrompt.current = resolve;
+            setCurrencyPromptOpen(true);
+          });
+          if (!change) return [];
+        }
+        const notSaved: string[] = [];
+        if (hasCurrencyChanges && !(await handleSaveCurrency()))
+          notSaved.push(tString("currency.title"));
+        if (hasLanguageChanges && !(await handleSaveLanguage()))
+          notSaved.push(tString("language.title"));
+        if (hasVenueChanges && !(await handleSaveVenue()))
+          notSaved.push(tString("venue.title"));
+        return notSaved;
       },
     }),
     [
@@ -621,6 +667,9 @@ const CurrencySettings = forwardRef<
       hasCurrencyChanges,
       hasLanguageChanges,
       hasVenueChanges,
+      originalSettings?.default_currency,
+      settings?.default_currency,
+      tString,
     ],
   );
 
@@ -707,6 +756,19 @@ const CurrencySettings = forwardRef<
 
   return (
     <div className="space-y-8 min-h-[50vh]">
+      <ConfirmationModal
+        isOpen={currencyPromptOpen}
+        onOpenChange={() => closeCurrencyPrompt(false)}
+        title={tString("currency.changeTitle").replace(
+          "{currency}",
+          settings.default_currency,
+        )}
+        description={tString("currency.changeDescription")
+          .replaceAll("{from}", originalSettings?.default_currency ?? "")
+          .replaceAll("{to}", settings.default_currency)}
+        confirmLabel={tString("currency.changeConfirm")}
+        onConfirm={() => closeCurrencyPrompt(true)}
+      />
       {loadError && (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 flex items-center gap-2 text-rose-700 text-sm">
           <X className="w-4 h-4" />

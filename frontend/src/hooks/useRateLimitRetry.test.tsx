@@ -38,3 +38,19 @@ it("does not load again for a page the guest left", () => {
   jest.advanceTimersByTime(20_000);
   expect(retry).not.toHaveBeenCalled();
 });
+
+it("waits as long as the bill read says, which throws its own error", () => {
+  const retry = jest.fn();
+  const { result } = renderHook(() => useRateLimitRetry(retry));
+  act(() => {
+    expect(
+      result.current.noteFailure(
+        Object.assign(new Error("busy"), {
+          name: "RateLimitCooldownError",
+          retryAfterSeconds: 9,
+        }),
+      ),
+    ).toBe(true);
+  });
+  expect(result.current.secondsLeft).toBe(9);
+});

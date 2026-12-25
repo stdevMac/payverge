@@ -162,6 +162,8 @@
     "mercadopagoDescription": "Karten, Guthaben oder Raten",
     "noActiveBill": "Keine aktive Rechnung",
     "noActiveBillDescription": "Es gibt noch keine aktive Rechnung für diesen Tisch. Beginnen Sie mit dem Durchsuchen unserer Speisekarte und fügen Sie Artikel hinzu.",
+    "movedTitle": "Ihre Rechnung wurde verschoben",
+    "movedDescription": "Fragen Sie das Personal oder scannen Sie den Code Ihres neuen Tisches.",
     "noItems": "Noch keine Artikel bestellt",
     "noItemsDescription": "Durchsuchen Sie die Speisekarte, um Artikel hinzuzufügen",
     "noMethodsAvailable": "Keine Zahlungsmethoden verfügbar",

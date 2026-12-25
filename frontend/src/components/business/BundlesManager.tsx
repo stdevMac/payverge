@@ -44,6 +44,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { btnPrimary } from "@/components/ui/buttonStyles";
 import { useInstance } from "@/hooks/useInstance";
 import { useSharedMenu } from "@/hooks/useSharedMenu";
+import { parseBundleItems } from "@/lib/bundleItems";
 
 interface BundleFormData {
   name: string;
@@ -60,34 +61,6 @@ interface BundlesManagerProps {
   /** Creating, editing and deleting need menu:write; without it the list is read-only. */
   canWrite?: boolean;
 }
-
-const parseBundleItems = (items: Bundle["items"]): BundleItemRef[] => {
-  if (!items) return [];
-  if (Array.isArray(items)) {
-    return items.map((item) => ({
-      menu_item_id: item.menu_item_id,
-      name: item.name,
-      quantity: item.quantity || 1,
-    }));
-  }
-
-  try {
-    const parsed = JSON.parse(items);
-    if (Array.isArray(parsed)) {
-      if (typeof parsed[0] === "string") {
-        return parsed.map((id: string) => ({ menu_item_id: id, quantity: 1 }));
-      }
-      return parsed.map((item: any) => ({
-        menu_item_id: item.menu_item_id || item.id || "",
-        name: item.name,
-        quantity: item.quantity || 1,
-      }));
-    }
-  } catch {
-    return [];
-  }
-  return [];
-};
 
 /** Order-independent identity of a bundle's lines. */
 const bundleItemsKey = (items: BundleItemRef[]): string =>
@@ -132,7 +105,7 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
 
   const [bundles, setBundles] = useState<Bundle[]>([]);
   // Menu categories come from the shared React Query cache (§3.7 fix 7).
-  const { data: sharedMenu = [] } = useSharedMenu(businessId);
+  const { data: sharedMenu = [], isSuccess: menuLoaded } = useSharedMenu(businessId);
   const menu: MenuCategory[] = sharedMenu;
   const [businessCurrency, setBusinessCurrency] = useState<string>("USD");
   const money = (amount: number, currency = businessCurrency) =>
@@ -202,6 +175,10 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
     });
     return lookup;
   }, [allMenuItems]);
+
+  // Deleted dishes; unknown until the menu has loaded.
+  const hasMissingDish = (items: BundleItemRef[]) =>
+    menuLoaded && items.some((ref) => !menuItemLookup.has(ref.menu_item_id));
 
   const regularTotal = useMemo(() => {
     return formData.items.reduce((sum, ref) => {
@@ -551,9 +528,20 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
                   <div className="min-w-0">
                     <h4 className="truncate text-lg font-semibold text-ink-950">{bundle.name}</h4>
                     <div className="mt-2 flex flex-wrap gap-2">
-                      <Chip size="sm" color={bundle.is_active ? "success" : "default"} variant="flat">
-                        {bundle.is_active ? t("status.active") : t("status.inactive")}
-                      </Chip>
+                      {bundle.is_active && hasMissingDish(items) ? (
+                        <Chip
+                          size="sm"
+                          color="warning"
+                          variant="flat"
+                          className="h-auto max-w-full whitespace-normal py-0.5"
+                        >
+                          {t("status.missingDish")}
+                        </Chip>
+                      ) : (
+                        <Chip size="sm" color={bundle.is_active ? "success" : "default"} variant="flat">
+                          {bundle.is_active ? t("status.active") : t("status.inactive")}
+                        </Chip>
+                      )}
                       <Chip size="sm" variant="bordered">
                         {t("itemsCount", { count: items.length })}
                       </Chip>
@@ -697,7 +685,11 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
                           <div key={bundleItem.menu_item_id} className="flex items-center justify-between gap-2">
                             <div>
                               <p className="text-sm font-medium">{name}</p>
-                              <p className="text-xs text-ink-700">{t("form.eachPrice", { value: money(price) })}</p>
+                              {hasMissingDish([bundleItem]) ? (
+                                <p className="text-xs text-rose-600">{t("form.missingDish")}</p>
+                              ) : (
+                                <p className="text-xs text-ink-700">{t("form.eachPrice", { value: money(price) })}</p>
+                              )}
                             </div>
                             <div className="flex items-center gap-1">
                               <Button
@@ -738,7 +730,8 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
                     <span>{t("summary.bundlePrice")}</span>
                     <span>{money(effectivePrice)}</span>
                   </div>
-                  {(() => {
+                  {/* Without the price of a deleted dish the total means nothing. */}
+                  {hasMissingDish(formData.items) ? null : (() => {
                     // L3-18: keep signed delta; tone by sign (no Math.max clamp).
                     const savings = computeBundleSavings(
                       regularTotal,
@@ -760,7 +753,7 @@ export default function BundlesManager({ businessId, canWrite = true }: BundlesM
                       </div>
                     );
                   })()}
-                  {noSavings && (
+                  {noSavings && !hasMissingDish(formData.items) && (
                     <p
                       className="mt-2 text-xs text-amber-700"
                       data-testid="bundle-no-savings-warning"

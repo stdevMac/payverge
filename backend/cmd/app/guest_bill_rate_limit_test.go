@@ -183,6 +183,45 @@ func TestGuestRateLimit_RealisticDiningSweepReachesBill(t *testing.T) {
 		"POST /guest/table/:code/bill must succeed for a diner paying an open check after normal browsing")
 }
 
+// Twelve phones at one table in a lively minute: each changes page six times
+// (table, menu, bill in turn, the reads frontend guestReads.test.tsx pins) and
+// ten orders are sent and accepted, which every phone hears about. Half as many
+// again must fit, and the staff on the same address still work.
+func TestGuestRateLimit_TwelveLivelyPhonesAtOneTable(t *testing.T) {
+	r := newGuestLimiterMirrorRouter(t)
+	r.POST("/api/v1/inside/businesses/:id/bills/:bill_id/close", func(c *gin.Context) { c.Status(http.StatusOK) })
+	const venue = "203.0.113.30"
+	const table = "/api/v1/guest/table/PARTY12"
+	pages := [][]string{
+		{"", "/bill", "/events", "/service-call"},
+		{"", "/bill", "/events", "/service-call"},
+		{"/bill", "/events", "/service-call"},
+	}
+	reads := 0
+	get := func(path string) {
+		reads++
+		require.Equal(t, http.StatusOK, guestSweepRequest(t, r, http.MethodGet, path, venue), "read %d: %s", reads, path)
+	}
+	for range 12 {
+		for change := range 6 {
+			for _, path := range pages[change%3] {
+				get(table + path)
+			}
+		}
+		for range 20 { // sent and accepted
+			get(table + "/bill")
+		}
+		for range 6 { // a waiter was called
+			get(table + "/service-call")
+		}
+		require.Equal(t, http.StatusOK, guestSweepRequest(t, r, http.MethodPost, table+"/order", venue))
+	}
+	require.LessOrEqual(t, reads*3/2, middleware.GuestTableReadRequestsPerMinute, "leave room for reloads")
+	for i := range 600 {
+		require.Equal(t, http.StatusOK, guestSweepRequest(t, r, http.MethodPost, "/api/v1/inside/businesses/1/bills/7/close", venue), "staff request %d", i+1)
+	}
+}
+
 // TestGuestRateLimit_AbusiveReadFloodStillLimited keeps the security property:
 // a single IP hammering the guest read surface far beyond any realistic dining
 // pattern must still be throttled by the shared per-IP read limiter.
@@ -192,7 +231,7 @@ func TestGuestRateLimit_AbusiveReadFloodStillLimited(t *testing.T) {
 	const attackerIP = "198.51.100.99"
 	okCount := 0
 	sawLimited := false
-	const flood = 1100
+	const flood = 1500
 	ceiling := middleware.GuestReadCeiling(middleware.GlobalRequestsPerMinute, middleware.GuestTableReadRequestsPerMinute)
 	for i := 0; i < flood; i++ {
 		// Rotate over real tables: each has its own budget, so the ceiling per

@@ -50,6 +50,9 @@
       },
       "allergens": {
         "description": "Abrí un plato en el menú"
+      },
+      "changePrice": {
+        "description": "Abrí el plato en el menú"
       }
     }
   },
@@ -180,7 +183,8 @@
         "iconRequired": "Elegí un proveedor o agregá un ícono.",
         "incomplete": "Completá los enlaces de socios marcados antes de guardar.",
         "description": "Mostrá socios de reservas alternativos cuando la reserva directa no pueda satisfacer la solicitud del cliente."
-      }
+      },
+      "emailOff": "Este servidor no envía emails. Avisales a los clientes por tu cuenta."
     },
     "toggle": {
       "updateError": "No se pudieron actualizar los ajustes. Intentá de nuevo.",
@@ -264,7 +268,7 @@
     }
   },
   "overview": {
-    "hintLiveSplit": "{tables} mesas · {delivery} delivery",
+    "hintLiveSplit": "{tables} mesas · {delivery} mostrador o delivery",
     "hintFloorRemaining": "Restante en cuentas abiertas",
     "hintRemainingOnFloor": "{amount} restante en cuentas abiertas",
     "welcome": {
@@ -752,7 +756,8 @@
           "descriptionPlaceholder": "Describí qué incluye...",
           "itemSelectionPlaceholder": "Elegí platos del menú y cantidades para crear este combo.",
           "imageDescription": "Subí o generá una imagen para representar este combo.",
-          "priceInvalid": "Ingresá un precio mayor que 0. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos."
+          "priceInvalid": "Ingresá un precio mayor que 0. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
+          "missingDish": "Ya no está en el menú. Quitalo."
         },
         "messages": {
           "validationError": "Agregá un nombre, un precio mayor que 0 y al menos un plato antes de guardar.",
@@ -1441,9 +1446,9 @@
     "items": {
       "receiveStock": "Recibir stock",
       "blocksDishes": "Bloquea {count}: {names}",
-      "eightySixConfirmBody": "{name} está en 0. Esto va a marcar {dishes} como 86 en el menú. Los comensales no van a poder pedirlos hasta que los restaures.",
-      "eightySixError": "No se pudo hacer 86. Intentalo de nuevo desde el menú.",
-      "eightySixMissingMenu": "No se puede hacer 86 desde acá: no se cargó el menú. Abrí el editor de menú."
+      "eightySixConfirmBody": "{name} está en 0. Esto va a marcar {dishes} como agotados en el menú. Los comensales no van a poder pedirlos hasta que los restaures.",
+      "eightySixError": "No se pudieron marcar como agotados. Intentalo de nuevo desde el menú.",
+      "eightySixMissingMenu": "No se pueden marcar como agotados desde acá: no se cargó el menú. Abrí el editor de menú."
     },
     "recipes": {
       "subtitle": "Vinculá productos del menú con los ingredientes que consumen en cada venta.",
@@ -1451,8 +1456,8 @@
       "inventoryItemPlaceholder": "Seleccioná un artículo de inventario",
       "confirmSwitchBody": "Tenés cambios de ingredientes sin guardar para este producto del menú. Cambiar a otro producto los descarta. Guardá la receta primero para conservar tus cambios.",
       "mappedCount": "{mapped} de {total} mapeados",
-      "coverageWarning": "Rastreás {ingredients} ingredientes, pero ningún plato del menú tiene receta — el stock no se descuenta ni se hace 86 hasta que los mapees.",
-      "incompleteCoverage": "El stock solo refleja {ingredients} ingredientes rastreados. {mapped} de {total} platos tienen receta: los no mapeados siguen vendibles y no se descontarán ni se harán 86.",
+      "coverageWarning": "Rastreás {ingredients} ingredientes, pero ningún plato del menú tiene receta — el stock no se descuenta ni se marcan platos como agotados hasta que los mapees.",
+      "incompleteCoverage": "El stock solo refleja {ingredients} ingredientes rastreados. {mapped} de {total} platos tienen receta: los no mapeados siguen vendibles y no se descontarán ni se marcarán como agotados.",
       "emptyGuideTitle": "Elegí un plato para mapear ingredientes",
       "emptyGuideBody": "El mapeo de recetas indica qué stock consume cada venta. Los platos sin mapear siguen vendibles aunque los ingredientes lleguen a cero.",
       "emptyNoMenu": "Primero agregá ítems al menú y después volvé a vincular sus ingredientes.",
@@ -1471,8 +1476,8 @@
       "summary": "{out} sin stock · {low} bajo — revisá",
       "review": "Revisar",
       "dismiss": "Ocultar",
-      "dishesHint": "Platos vinculados a ingredientes agotados o bajos — abrí el Menú para marcar 86 o reponer.",
-      "blocked": "86"
+      "dishesHint": "Platos vinculados a ingredientes agotados o bajos — abrí el Menú para marcarlos como agotados o reponer.",
+      "blocked": "Agotado"
     },
     "toolbar": {
       "searchPlaceholder": "Buscá por nombre o SKU",
@@ -1598,7 +1603,8 @@
       "states": {
         "empty": "No hay ventas con receta y costos completos en este período. Mapeá recetas y costos de ingredientes, o ampliá el rango.",
         "noSales": "No hay ventas reconocidas en este período. El % de costo de insumos y los márgenes por plato necesitan al menos una venta."
-      }
+      },
+      "dishCoverageHint": "Solo {mapped} de {total} platos tienen receta — tratá este % como incompleto hasta mapear todos los platos."
     },
     "wasteVariance": {
       "states": {

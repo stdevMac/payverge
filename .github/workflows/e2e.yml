@@ -219,6 +219,7 @@ jobs:
           cp .github/e2e/ci.env.fixture .env
           sed -i \
             -e 's#^PUBLIC_URL=.*#PUBLIC_URL=https://localhost#' \
+            -e 's#^APP_BASE_URL=.*#APP_BASE_URL=https://localhost#' \
             -e 's#^NEXT_PUBLIC_PUBLIC_URL=.*#NEXT_PUBLIC_PUBLIC_URL=https://localhost#' \
             -e 's#^ALLOWED_ORIGINS=.*#ALLOWED_ORIGINS=https://localhost#' \
             -e 's#^NEXT_PUBLIC_API_URL=.*#NEXT_PUBLIC_API_URL=#' \

@@ -25,7 +25,7 @@ export default function TableCustomerProfilePage() {
     const loadData = async () => {
       const [billResult, businessResult] = await Promise.allSettled([
         getOpenBillByTableCode(tableCode),
-        getBusinessByTableCode(tableCode),
+        getBusinessByTableCode(tableCode, { recent: true }),
       ]);
 
       if (billResult.status === "fulfilled") {

@@ -503,14 +503,15 @@ export const deliveryApi = {
     businessId: number,
     deliveryId: number,
     status: DeliveryStatus
-  ): Promise<void> => {
+  ): Promise<{ refund_due?: Dollars }> => {
     if (!isDeliveryStatus(status)) {
       throw new Error(`Invalid delivery status: ${status}`);
     }
-    await axiosInstance.put(
+    const response = await axiosInstance.put(
       `/inside/businesses/${businessId}/deliveries/${deliveryId}/status`,
       { status }
     );
+    return response?.data ?? {};
   },
 
   /**
@@ -645,11 +646,12 @@ export const deliveryApi = {
     businessId: number,
     deliveryId: number,
     reason: string
-  ): Promise<void> => {
-    await axiosInstance.post(
+  ): Promise<{ refund_due?: Dollars }> => {
+    const response = await axiosInstance.post(
       `/inside/businesses/${businessId}/deliveries/${deliveryId}/cancel`,
       { reason }
     );
+    return response?.data ?? {};
   },
 
   /**

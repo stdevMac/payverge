@@ -62,7 +62,8 @@ import { Maximize } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "../../api/queryKeys";
 import { useAuth } from "@/providers/HybridAuthProvider";
-import { useReductionLimit } from "@/hooks/useReductionLimit";
+import { useOrderCancelGate } from "@/hooks/useOrderCancelGate";
+import { PaidCancelNotice, useRefundDueToast } from "./cancelRefund";
 import { getKitchenCapabilities } from "@/utils/staffAuth";
 import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
 import { hasPerm } from "@/constants/permissions";
@@ -449,9 +450,9 @@ const Kitchen: React.FC<KitchenProps> = ({
     !isSuspended &&
     kitchenOrdersEnabled === true;
   const canUpdateOrderStatus = kitchenCaps.canUpdateOrderStatus;
-  const reductionLimit = useReductionLimit();
-  const canCancel = (order: Order) =>
-    reductionLimit !== "waiting" || order.status === "pending";
+  const { needsManager, mayCancel } = useOrderCancelGate();
+  const canCancel = (order: Order) => !needsManager(order);
+  const showRefundDue = useRefundDueToast();
   const askManagerToCancel = (
     <p className="self-center text-sm text-ink-500">
       {tString("askManagerToCancel")}
@@ -652,29 +653,43 @@ const Kitchen: React.FC<KitchenProps> = ({
     return map;
   }, [orders, pendingOrders]);
 
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
   const changeOrderStatus = async (orderId: number, status: string) => {
     void operationalAlerts?.claimByResource(
       "order",
       orderId,
       "kitchen_status_change",
     );
-    const previousOrders = orders;
-    const previousPending = pendingOrders;
+    const previousOrder = orders.find((o) => o.id === orderId);
+    const previousTab = activeTab;
     const nextStatus = status as Order["status"];
     // Keep the ticket on the board immediately so "Comenzar a Cocinar" cannot
     // drop it from Aprobados without landing it in En Cocina.
     setOrders((prev) =>
       prev.map((o) => (o.id === orderId ? { ...o, status: nextStatus } : o)),
     );
-    setPendingOrders((prev) => prev.filter((o) => o.id !== orderId));
     if (nextStatus === "in_kitchen") setActiveTab("in_kitchen");
     setActionLoading(orderId);
     try {
       await onOrderStatusChange(orderId, status, "kitchen");
       if (nextStatus !== "delivered") setShowOrderModal(false);
     } catch (error) {
-      setOrders(previousOrders);
-      setPendingOrders(previousPending);
+      // Only this order: others may have moved on meanwhile. A copy with another
+      // time came from the dashboard, which takes back its own change.
+      if (previousOrder) {
+        setOrders((prev) =>
+          prev.map((o) =>
+            o.id === orderId &&
+            o.status === nextStatus &&
+            o.updated_at === previousOrder.updated_at
+              ? previousOrder
+              : o,
+          ),
+        );
+      }
+      if (nextStatus === "in_kitchen" && activeTabRef.current === "in_kitchen")
+        setActiveTab(previousTab);
       console.error("Error updating order status:", error);
       toast.error(
         tString("failedToUpdateStatus").replace(
@@ -760,7 +775,11 @@ const Kitchen: React.FC<KitchenProps> = ({
     ) ??
       openedOrder);
 
-  const openCancelModal = (order: Order) => {
+  const openCancelModal = async (order: Order) => {
+    if (!(await mayCancel(order))) {
+      toast.error(tString("askManagerToCancel"));
+      return;
+    }
     void operationalAlerts?.claimByResource(
       "order",
       order.id,
@@ -784,7 +803,12 @@ const Kitchen: React.FC<KitchenProps> = ({
     setCancelLoading(true);
     noteOwnAction("cancel", cancelModalOrder.id);
     try {
-      await cancelOrder(businessId, cancelModalOrder.id, cancelReason);
+      const { refund_due } = await cancelOrder(
+        businessId,
+        cancelModalOrder.id,
+        cancelReason,
+      );
+      showRefundDue(refund_due, cancelModalOrder.currency);
       // Optimistically update local state
       setOrders((prev) =>
         prev.map((o) =>
@@ -1026,9 +1050,16 @@ const Kitchen: React.FC<KitchenProps> = ({
           </ModalHeader>
           <ModalBody>
             <div className="space-y-3">
-              <div className="bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 text-sm text-rose-700">
-                {tString("cancelWarning")}
-              </div>
+              {(cancelModalOrder?.bill?.paid_amount ?? 0) > 0 ? (
+                <PaidCancelNotice
+                  paid={cancelModalOrder?.bill?.paid_amount ?? 0}
+                  currency={cancelModalOrder?.currency}
+                />
+              ) : (
+                <div className="bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 text-sm text-rose-700">
+                  {tString("cancelWarning")}
+                </div>
+              )}
               <p id="cancel-reason-label" className="text-sm text-ink-700">
                 {tString("cancelReason")}
               </p>
@@ -1293,7 +1324,7 @@ const Kitchen: React.FC<KitchenProps> = ({
                     radius="full"
                     className={`min-h-11 ${btnQuietDanger}`}
                     isDisabled={actionLoading === selectedOrder.id}
-                    onPress={() => openCancelModal(selectedOrder)}
+                    onPress={() => void openCancelModal(selectedOrder)}
                   >
                     {tString("cancelOrder")}
                   </Button>
@@ -1562,7 +1593,7 @@ const Kitchen: React.FC<KitchenProps> = ({
                   radius="full"
                   className={`-mt-1 min-h-11 ${btnQuietDanger}`}
                   isDisabled={actionLoading === order.id}
-                  onPress={() => openCancelModal(order)}
+                  onPress={() => void openCancelModal(order)}
                 >
                   {tString("cancelOrder")}
                 </Button>
@@ -1579,7 +1610,9 @@ const Kitchen: React.FC<KitchenProps> = ({
       header={{
         title: tString("title"),
         subtitle: tString("subtitle"),
-        status: { label: tString("shell.live"), tone: "positive" },
+        status: isOnline
+          ? { label: tString("shell.live"), tone: "positive" }
+          : { label: tString("shell.offline"), tone: "attention" },
         actions: (
           <>
             <button
@@ -1632,24 +1665,28 @@ const Kitchen: React.FC<KitchenProps> = ({
             label: tString("tabs.approved"),
             icon: Clock,
             badge: orderCounts.approved,
+            badgeCap: 99,
           },
           {
             key: "in_kitchen",
             label: tString("tabs.inKitchen"),
             icon: ChefHat,
             badge: orderCounts.inKitchen,
+            badgeCap: 99,
           },
           {
             key: "ready",
             label: tString("tabs.ready"),
             icon: CheckCircle,
             badge: orderCounts.ready,
+            badgeCap: 99,
           },
           {
             key: "all",
             label: tString("tabs.allOrders"),
             icon: Users,
             badge: orderCounts.all,
+            badgeCap: 99,
           },
         ],
         activeKey: activeTab,
@@ -1957,7 +1994,7 @@ const Kitchen: React.FC<KitchenProps> = ({
                         variant="light"
                         radius="full"
                         className={`min-h-11 max-sm:w-full ${btnQuietDanger}`}
-                        onPress={() => openCancelModal(order)}
+                        onPress={() => void openCancelModal(order)}
                       >
                         {tString("cancelOrder")}
                       </Button>

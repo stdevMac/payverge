@@ -16,7 +16,7 @@ const dishes = new Map([
 ]);
 const byId = (id: string) => dishes.get(id);
 
-it("asks once per unit, and not at all when nothing is required", () => {
+it("asks once per unit, and not at all when no dish has options", () => {
   expect(
     bundleDishesToChoose(
       [
@@ -33,6 +33,9 @@ it("asks once per unit, and not at all when nothing is required", () => {
   ]);
   expect(
     bundleDishesToChoose([{ menu_item_id: "fries", quantity: 1 }], byId),
+  ).toHaveLength(1);
+  expect(
+    bundleDishesToChoose([{ menu_item_id: "coke", quantity: 1 }], byId),
   ).toEqual([]);
 });
 

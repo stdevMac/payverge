@@ -169,6 +169,9 @@ type UpdateOrderStatusRequest struct {
 // OrderResponse represents the response for orders
 type OrderResponse struct {
 	Order database.Order `json:"order"`
+	// RefundDue is what has to go back to the guests, in dollars, after an order
+	// on a bill with payments was cancelled.
+	RefundDue float64 `json:"refund_due,omitempty"`
 }
 
 // OrdersResponse represents the response for multiple orders
@@ -687,6 +690,11 @@ func GetOrders(c *gin.Context) {
 		return
 	}
 
+	if err := database.NameOrderCancelActors(uint(businessID), result.Data); err != nil {
+		// The list still says who by email.
+		log.Printf("name who cancelled orders of business %d: %v", businessID, err)
+	}
+
 	c.JSON(http.StatusOK, PaginatedOrdersResponse{
 		Orders:     result.Data,
 		Total:      result.Total,
@@ -840,7 +848,10 @@ func UpdateOrderStatus(c *gin.Context) {
 				server.RespondWithError(c, http.StatusInternalServerError, "", "Failed to retrieve updated order")
 				return
 			}
-			c.JSON(http.StatusOK, OrderResponse{Order: *updatedOrder})
+			server.PublishBillAfterCancel(updatedOrder.BillID)
+			c.JSON(http.StatusOK, OrderResponse{
+				Order: *updatedOrder, RefundDue: server.RefundDueAfterCancel(updatedOrder.BillID),
+			})
 			return
 		} else if derr != nil && !errors.Is(derr, services.ErrDeliveryOrderNotFound) {
 			server.RespondWithError(c, http.StatusInternalServerError, "", "Failed to check delivery linkage")
@@ -864,6 +875,11 @@ func UpdateOrderStatus(c *gin.Context) {
 		server.RespondWithError(c, http.StatusInternalServerError, "", "Failed to retrieve updated order")
 		return
 	}
+	named := []database.Order{*updatedOrder}
+	if err := database.NameOrderCancelActors(updatedOrder.BusinessID, named); err != nil {
+		log.Printf("name who cancelled order %d: %v", updatedOrder.ID, err)
+	}
+	updatedOrder.CancelledByName = named[0].CancelledByName
 
 	// Push SSE event for order status update
 	if herr := database.HydrateOrderSnapshotForWire(updatedOrder); herr != nil {
@@ -924,7 +940,11 @@ func UpdateOrderStatus(c *gin.Context) {
 		}
 	}
 
-	c.JSON(http.StatusOK, OrderResponse{Order: *updatedOrder})
+	response := OrderResponse{Order: *updatedOrder}
+	if updatedOrder.Status == database.OrderStatusOrderCancelled {
+		response.RefundDue = server.RefundDueAfterCancel(updatedOrder.BillID)
+	}
+	c.JSON(http.StatusOK, response)
 }
 
 func enqueueTelegramInventoryLowStockAlerts(businessID uint) {

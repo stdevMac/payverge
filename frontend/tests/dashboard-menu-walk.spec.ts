@@ -84,10 +84,14 @@ test.describe("Operator sign-in and side menu", () => {
       timeout: 30_000,
     });
 
-    await page.goto(`/business/${businessId}/dashboard?tab=overview`);
-    await expect(page.getByTestId("dashboard-shell")).toBeVisible({
-      timeout: 30_000,
-    });
+    // The sign-in may still be on its own way to the staff home page, and
+    // Safari then drops this navigation, so ask again.
+    await expect(async () => {
+      await page.goto(`/business/${businessId}/dashboard?tab=overview`);
+      await expect(page.getByTestId("dashboard-shell")).toBeVisible({
+        timeout: 15_000,
+      });
+    }).toPass({ timeout: 60_000 });
     const openMenu = page.getByRole("button", { name: "Open navigation menu" });
     const isPhone = await openMenu.isVisible();
     if (isPhone) await openMenu.click();

@@ -68,6 +68,8 @@ interface ReceiptData {
     total_amount: number;
     /** Returned to the guest after paying, in dollars. */
     refunded_amount?: number;
+    /** The tip on the bill, for a payment this phone did not make. */
+    tip_amount?: number;
   };
   table: {
     name: string;
@@ -220,7 +222,9 @@ export default function ReceiptGenerator({
     }
   };
 
-  const totalPaid = data.paymentDetails?.totalPaid ?? data.bill.total_amount;
+  const tip = data.paymentDetails?.tipAmount ?? data.bill.tip_amount ?? 0;
+  const totalPaid =
+    data.paymentDetails?.totalPaid ?? data.bill.total_amount + tip;
   const refunded = data.bill.refunded_amount ?? 0;
 
   const formatDate = (dateString: string) => {
@@ -398,11 +402,10 @@ export default function ReceiptGenerator({
               </span>
             </div>
           )}
-          {data.paymentDetails?.tipAmount &&
-            data.paymentDetails.tipAmount > 0 && (
+          {tip > 0 && (
               <div className="flex justify-between text-green-700 text-sm">
                 <span>{t("receipt.tip")}:</span>
-                <span>{fmtCurrency(data.paymentDetails.tipAmount, currency)}</span>
+                <span>{fmtCurrency(tip, currency)}</span>
               </div>
             )}
           {/* The space keeps the line clear of the row above: html2canvas draws

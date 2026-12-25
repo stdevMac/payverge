@@ -162,6 +162,8 @@
     "mercadopagoDescription": "Kaarten, rekeningsaldo of termijnen",
     "noActiveBill": "Geen actieve rekening",
     "noActiveBillDescription": "Er is nog geen actieve rekening voor deze tafel. Begin door ons menu te bekijken en items toe te voegen.",
+    "movedTitle": "Je rekening is verplaatst",
+    "movedDescription": "Vraag het je ober of scan de code van je nieuwe tafel.",
     "noItems": "Nog geen items besteld",
     "noItemsDescription": "Bekijk het menu om items aan je rekening toe te voegen",
     "noMethodsAvailable": "Geen betaalmethoden beschikbaar",

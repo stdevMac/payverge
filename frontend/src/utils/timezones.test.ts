@@ -5,6 +5,7 @@ import {
   TIMEZONE_OPTIONS,
   timezoneCity,
   timezoneOptionsFor,
+  ZONE_SEARCH_WORDS,
 } from "./timezones";
 
 const values = (saved?: string | null) =>
@@ -61,5 +62,14 @@ describe("venue timezone options", () => {
     expect(timezoneCity("Asia/Dubai")).toBe("Dubai / Abu Dhabi");
     expect(timezoneCity("America/El_Salvador")).toBe("El Salvador");
     expect(timezoneCity("America/Argentina/Rio_Gallegos")).toBe("Rio Gallegos");
+  });
+});
+
+describe("Spanish search words", () => {
+  it("name only zones that exist", () => {
+    for (const zone of Object.keys(ZONE_SEARCH_WORDS)) {
+      expect(() => new Intl.DateTimeFormat("en", { timeZone: zone })).not.toThrow();
+    }
+    expect(ZONE_SEARCH_WORDS["Asia/Tokyo"]).toContain("Tokio");
   });
 });

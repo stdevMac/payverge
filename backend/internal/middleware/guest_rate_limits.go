@@ -17,16 +17,18 @@ const (
 	// /business/:customUrl storefront reads, ...) per route. See
 	// GuestReadLimiter, also for the ceiling per IP over all of them.
 	//
-	// It must cover a whole table (#814): a guest's worst minute is ~55 reads
-	// (page navigations at ~7 reads each, menu refreshes, SSE reconnects, bill
-	// recovery polls) and restaurant Wi-Fi shows one public IP for every phone.
-	// This covers ten guests. At 240 six lively phones were all refused within a
-	// minute. The budget is per table so that one table cannot use up the
-	// venue's: a third of GuestReadCeiling is always left for the others.
+	// It must cover a whole table (#814), and restaurant Wi-Fi shows one public
+	// IP for every phone. A page change costs a phone 3 or 4 of these reads
+	// (frontend guestReads.test.tsx pins them), an order event one, polling a
+	// few. Twelve lively phones that change page every ten seconds while ten
+	// orders go through need about 600 a minute; the rest is room for reloads,
+	// lost connections and phones on an older version of the page. At 600 ten
+	// phones were refused. The budget is per table so that one table cannot use
+	// up the venue's: a quarter of GuestReadCeiling is always left for the others.
 	//
 	// Refused requests still count against GlobalRequestsPerMinute, which is
 	// shared with the staff on the same address and leaves room for both.
-	GuestTableReadRequestsPerMinute = 600
+	GuestTableReadRequestsPerMinute = 900
 
 	// UnknownGuestCodesPerMinute is how many reads per client IP may name a
 	// table code that does not exist. A guest with an old QR code
@@ -57,8 +59,8 @@ const (
 	// guests, staff devices and dashboards on the venue's Wi-Fi share it: it
 	// must stay well above the guest budgets, or busy guests lock staff out of
 	// payments and the kitchen screen. At 300 it did. Guests at the limit of all
-	// their budgets together leave 300 a minute to the staff.
-	GlobalRequestsPerMinute = 1800
+	// their budgets together leave 660 a minute to the staff.
+	GlobalRequestsPerMinute = 2400
 
 	// StaffAuthRequestsPerMinute and StaffAuthBurst are the defaults of the
 	// per-IP limit on staff sign-in. A code sign-in is two calls and a whole

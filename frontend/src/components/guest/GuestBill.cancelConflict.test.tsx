@@ -148,7 +148,11 @@ async function confirmCancel() {
   const user = userEvent.setup();
   const cancel = await screen.findByRole("button", { name: "orders.cancel" });
   await user.click(cancel);
-  await user.click(screen.getByRole("button", { name: "orders.cancel" }));
+  // The button and a live region both say that a second tap is needed.
+  const [button, live] = screen.getAllByText("orders.cancelConfirmTap");
+  expect(live).toHaveAttribute("aria-live", "polite");
+  expect(button).toHaveAccessibleName("orders.cancelConfirmTap");
+  await user.click(button);
 }
 
 describe("GuestBill cancel 409 (#528)", () => {

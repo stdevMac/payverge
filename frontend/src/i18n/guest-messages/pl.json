@@ -162,6 +162,8 @@
     "mercadopagoDescription": "Karty, saldo konta lub raty",
     "noActiveBill": "Brak aktywnego rachunku",
     "noActiveBillDescription": "Dla tego stolika nie ma jeszcze aktywnego rachunku. Zacznij od przejrzenia menu i dodania pozycji.",
+    "movedTitle": "Twój rachunek został przeniesiony",
+    "movedDescription": "Zapytaj obsługę lub zeskanuj kod nowego stolika.",
     "noItems": "Brak zamówionych pozycji",
     "noItemsDescription": "Przeglądaj menu, aby dodać pozycje do rachunku",
     "noMethodsAvailable": "Brak dostępnych metod płatności",

@@ -58,6 +58,11 @@ jest.mock("@/hooks/useSSEEvents", () => ({
   useSSEEvents: () => ({ retriesExhausted: false, reconnect: jest.fn() }),
 }));
 
+jest.mock("react-hot-toast", () => ({
+  __esModule: true,
+  default: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }),
+}));
+
 jest.mock("@nextui-org/react", () => {
   const React = jest.requireActual("react");
   const MockClose = React.createContext(undefined);
@@ -393,5 +398,99 @@ describe("moving a delivery on while the kitchen still cooks", () => {
         "ready",
       ),
     );
+  });
+});
+
+describe("a delivery that is already paid", () => {
+  const paid = { total: 20 as Dollars, amount_due: 0 as Dollars };
+
+  it("says so before cancelling, and afterwards what is due", async () => {
+    api.cancelDeliveryOrder.mockResolvedValue({ refund_due: 20 as Dollars });
+    show(paid);
+    await press("actions.cancel");
+    expect(await screen.findByTestId("paid-cancel-notice")).toBeInTheDocument();
+    const modal = screen.getByTestId("modal");
+    fireEvent.change(modal.querySelector("textarea")!, {
+      target: { value: "no driver" },
+    });
+    fireEvent.click(screen.getByText(T + "cancel.confirm"));
+    const toast = jest.requireMock("react-hot-toast").default;
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.stringMatching(/cancelRefund\.due/),
+        expect.anything(),
+      ),
+    );
+  });
+
+  it("says so before it is marked as failed", async () => {
+    api.updateDeliveryOrderStatus.mockResolvedValue({
+      refund_due: 20 as Dollars,
+    });
+    show({ ...paid, status: "in_transit", driver_id: 8 });
+    fireEvent.click(await screen.findByTestId("dispatch-fail-btn"));
+    expect(await screen.findByText(/cancelRefund\.paid/)).toBeInTheDocument();
+  });
+
+  it("claims nothing about an online order that is known to be unpaid", async () => {
+    show({
+      payment_mode_stored: "online",
+      total: 20 as Dollars,
+      amount_due: 20 as Dollars,
+    });
+    await press("actions.cancel");
+    await screen.findByText(T + "cancel.title");
+    expect(screen.queryByText(T + "cancelPaidWarning")).toBeNull();
+    expect(screen.queryByTestId("paid-cancel-notice")).toBeNull();
+  });
+});
+
+describe("moving a delivery on", () => {
+  const advance = async () =>
+    fireEvent.click(
+      await screen.findByRole("button", { name: /actions\.advance order/ }),
+    );
+
+  it("claims it first, so nobody is told to claim it", async () => {
+    show({ status: "picked_up", driver_id: 8 });
+    await advance();
+    await waitFor(() => expect(api.updateDeliveryOrderStatus).toHaveBeenCalled());
+    expect(api.claimDeliveryOrder).toHaveBeenCalledWith(1, 11, {});
+    expect(api.claimDeliveryOrder.mock.invocationCallOrder[0]).toBeLessThan(
+      api.updateDeliveryOrderStatus.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("asks a manager before it takes the order from a colleague", async () => {
+    api.claimDeliveryOrder.mockRejectedValueOnce({
+      response: {
+        status: 409,
+        data: { code: "claim_steal_required", claimed_by_name: "Leo" },
+      },
+    });
+    show({ status: "picked_up", driver_id: 8 });
+    await advance();
+    fireEvent.click(
+      await screen.findByText(T + "claim.steal", { selector: "button" }),
+    );
+    await waitFor(() => expect(api.updateDeliveryOrderStatus).toHaveBeenCalled());
+    expect(api.claimDeliveryOrder).toHaveBeenLastCalledWith(1, 11, {
+      steal: true,
+    });
+  });
+
+  it("changes nothing without the claim", async () => {
+    mockStaff = { id: 5, role: "server" };
+    api.claimDeliveryOrder.mockRejectedValue({
+      response: {
+        status: 409,
+        data: { code: "claim_held", claimed_by_name: "Leo" },
+      },
+    });
+    show({ status: "picked_up", driver_id: 8 });
+    await advance();
+    const { __toastFns } = jest.requireMock("@/contexts/ToastContext");
+    await waitFor(() => expect(__toastFns.showError).toHaveBeenCalled());
+    expect(api.updateDeliveryOrderStatus).not.toHaveBeenCalled();
   });
 });

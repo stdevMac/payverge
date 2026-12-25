@@ -39,14 +39,14 @@ func (t *Table) SetSeats(seats int) bool {
 // draft revision moves, so an editor that is open gets the usual conflict
 // instead of overwriting the change. The same goes for a reactivated table:
 // an editor opened before does not show it and would save the plan without it.
-func UpdateTableAndLayout(table *Table, nameChanged, seatsChanged, reactivated bool) error {
+func UpdateTableAndLayout(before, table *Table, nameChanged, seatsChanged, reactivated bool) error {
 	return db.Transaction(func(tx *gorm.DB) error {
 		if table.SpaceID != nil && (nameChanged || seatsChanged || reactivated) {
 			if err := patchTableInLayoutsTx(tx, table, nameChanged, seatsChanged); err != nil {
 				return err
 			}
 		}
-		if err := tx.Omit(clause.Associations).Save(table).Error; err != nil {
+		if err := SaveChangedColumns(tx, before, table); err != nil {
 			return fmt.Errorf("failed to update table: %w", err)
 		}
 		return nil

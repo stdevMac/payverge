@@ -6,9 +6,9 @@
   },
   "shell": {
     "serviceOn": "Chat de clientes activo",
-    "serviceOnDetail": "Los clientes pueden chatear y pedir desde el menú QR; sugiere acompañamientos y nunca empuja platos 86 o sin datos de alérgenos.",
+    "serviceOnDetail": "Los clientes pueden chatear y pedir desde el menú QR; sugiere acompañamientos y nunca empuja platos agotados o sin datos de alérgenos.",
     "serviceOnIdle": "Chat de clientes activo — todavía no hay conversaciones",
-    "serviceOnIdleDetail": "Los clientes pueden chatear y pedir desde el menú QR; sugiere acompañamientos y nunca empuja platos 86 o sin datos de alérgenos. Todavía no ocurre nada: no hay datos suficientes para mostrar.",
+    "serviceOnIdleDetail": "Los clientes pueden chatear y pedir desde el menú QR; sugiere acompañamientos y nunca empuja platos agotados o sin datos de alérgenos. Todavía no ocurre nada: no hay datos suficientes para mostrar.",
     "idleBanner": "El chat de clientes está activo, pero ningún cliente habló con la IA. Usá el chat de prueba abajo para previsualizarlo antes del servicio."
   },
   "settings": {

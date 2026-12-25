@@ -89,7 +89,8 @@
   "focused": {
     "headerDescription": "Configurá cómo tus clientes reciben sus pedidos — tus propias zonas y repartidores, socios externos, o ambos.",
     "status": {
-      "addProviderHint": "Agregá una zona de entrega o un proveedor para que tus clientes puedan pedir entrega."
+      "addProviderHint": "Agregá una zona de entrega o un proveedor para que tus clientes puedan pedir entrega.",
+      "turnOnZoneHint": "Activá una zona para que tus clientes puedan pedir entrega."
     },
     "providers": {
       "cardSubtitle": "Elegí los socios a los que tus clientes pueden pasar. Hasta cinco.",

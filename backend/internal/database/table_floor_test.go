@@ -230,3 +230,50 @@ func TestMergeTableChecks_TargetEmptyTransfers(t *testing.T) {
 	assert.Nil(t, sourceBill)
 	assert.Equal(t, target.ID, targetBill.TableID)
 }
+
+// The history of the bill names the tables: staff do not know their ids.
+func TestMovingABillKeepsTheTableNames(t *testing.T) {
+	last := func(t *testing.T, billID uint, source string) map[string]interface{} {
+		var events []BillHistoryEvent
+		require.NoError(t, db.Where("bill_id = ?", billID).Order("id").Find(&events).Error)
+		for _, event := range events {
+			if event.Details["source"] == source {
+				return event.Details
+			}
+		}
+		t.Fatalf("no %s event", source)
+		return nil
+	}
+	seat := func(t *testing.T, biz *Business, table *Table, dish string) *Bill {
+		bill, err := SeatWalkIn(SeatWalkInInput{BusinessID: biz.ID, TableID: table.ID, Actor: "host"})
+		require.NoError(t, err)
+		insertFloorItem(t, bill.ID, dish, dish, 20, 20, 1)
+		return bill
+	}
+	t.Run("transfer", func(t *testing.T) {
+		biz, source, target := setupFloorLoyaltyDB(t)
+		bill := seat(t, biz, source, "a")
+		_, err := TransferActiveBill(TransferBillInput{BusinessID: biz.ID, SourceTableID: source.ID, TargetTableID: target.ID, Actor: "host"})
+		require.NoError(t, err)
+		details := last(t, bill.ID, "live_view_transfer")
+		require.Equal(t, source.Name, details["from_table_name"])
+		require.Equal(t, target.Name, details["to_table_name"])
+	})
+	t.Run("merge into a free table", func(t *testing.T) {
+		biz, source, target := setupFloorLoyaltyDB(t)
+		bill := seat(t, biz, source, "a")
+		_, _, err := MergeTableChecks(MergeTablesInput{BusinessID: biz.ID, SourceTableID: source.ID, TargetTableID: target.ID, Actor: "host"})
+		require.NoError(t, err)
+		details := last(t, bill.ID, "live_view_merge_transfer")
+		require.Equal(t, source.Name, details["from_table_name"])
+		require.Equal(t, target.Name, details["to_table_name"])
+	})
+	t.Run("merge of two bills", func(t *testing.T) {
+		biz, source, target := setupFloorLoyaltyDB(t)
+		seat(t, biz, source, "a")
+		bill := seat(t, biz, target, "b")
+		_, _, err := MergeTableChecks(MergeTablesInput{BusinessID: biz.ID, SourceTableID: source.ID, TargetTableID: target.ID, Actor: "host"})
+		require.NoError(t, err)
+		require.Equal(t, source.Name, last(t, bill.ID, "live_view_merge")["merged_from_table_name"])
+	})
+}

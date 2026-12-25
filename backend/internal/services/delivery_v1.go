@@ -299,10 +299,61 @@ func (s *DeliveryService) GetDeliverySettingsDTO(businessID uint, public bool) (
 }
 
 func (s *DeliveryService) UpdateDeliverySettingsDTO(businessID uint, input UpdateDeliverySettingsInput) (*DeliverySettingsDTO, error) {
-	settings, err := s.GetDeliverySettings(businessID)
-	if err != nil {
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		settings, err := lockDeliverySettingsTx(tx, businessID)
+		if err != nil {
+			return err
+		}
+		input.applyTo(settings)
+		// Sync zones first so validateDeliverySettings sees the post-sync snapshot.
+		// A failed validation rolls back the zone rows with the rest of the tx (R1).
+		if input.Zones != nil {
+			serializedZones, syncErr := s.syncDeliveryZones(tx, businessID, *input.Zones)
+			if syncErr != nil {
+				return syncErr
+			}
+			settings.DeliveryZones = database.JSONRawMessage(normalizeJSONRaw(serializedZones, "[]"))
+		}
+		if err := s.validateDeliverySettings(settings); err != nil {
+			return err
+		}
+		if err := tx.Where("business_id = ?", businessID).Omit(clause.Associations).Save(settings).Error; err != nil {
+			return err
+		}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
+	return s.GetDeliverySettingsDTO(businessID, false)
+}
+
+// lockDeliverySettingsTx reads the row for a change, so two saves at once both
+// land. Without a row yet, the business row is what the first saves queue on.
+func lockDeliverySettingsTx(tx *gorm.DB, businessID uint) (*database.DeliverySettings, error) {
+	var settings database.DeliverySettings
+	read := func() error {
+		return tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("business_id = ?", businessID).First(&settings).Error
+	}
+	err := read()
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").
+			Where("id = ?", businessID).Find(&database.Business{}).Error; err != nil {
+			return nil, fmt.Errorf("failed to lock business: %w", err)
+		}
+		if err = read(); errors.Is(err, gorm.ErrRecordNotFound) {
+			return defaultDeliverySettings(businessID), nil
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get delivery settings: %w", err)
+	}
+	if len(settings.ExternalPartnerLinks) == 0 || string(settings.ExternalPartnerLinks) == "null" {
+		settings.ExternalPartnerLinks = database.JSONRawMessage("[]")
+	}
+	return &settings, nil
+}
+
+func (input UpdateDeliverySettingsInput) applyTo(settings *database.DeliverySettings) {
 	if input.DeliveryEnabled != nil {
 		settings.DeliveryEnabled = *input.DeliveryEnabled
 	}
@@ -350,27 +401,6 @@ func (s *DeliveryService) UpdateDeliverySettingsDTO(businessID uint, input Updat
 	if input.PaymentMode != nil {
 		settings.PaymentMode = strings.TrimSpace(*input.PaymentMode)
 	}
-	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		// Sync zones first so validateDeliverySettings sees the post-sync snapshot.
-		// A failed validation rolls back the zone rows with the rest of the tx (R1).
-		if input.Zones != nil {
-			serializedZones, syncErr := s.syncDeliveryZones(tx, businessID, *input.Zones)
-			if syncErr != nil {
-				return syncErr
-			}
-			settings.DeliveryZones = database.JSONRawMessage(normalizeJSONRaw(serializedZones, "[]"))
-		}
-		if err := s.validateDeliverySettings(settings); err != nil {
-			return err
-		}
-		if err := tx.Where("business_id = ?", businessID).Omit(clause.Associations).Save(settings).Error; err != nil {
-			return err
-		}
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	return s.GetDeliverySettingsDTO(businessID, false)
 }
 
 // priceDeliveryItems prices guest-sent delivery lines the same way for the

@@ -37,6 +37,13 @@ import {
   useGuestOrderStatus,
 } from "./useGuestOrderStatus";
 import { useRateLimitRetry } from "@/hooks/useRateLimitRetry";
+import {
+  isRefusedRead,
+  recallOpenBill,
+  recallTable,
+  rememberOpenBill,
+  rememberTable,
+} from "@/lib/guest/guestReadMemory";
 import CookiePreferencesButton from "./CookiePreferencesButton";
 import OpenClosedPill from "./OpenClosedPill";
 import Link from "next/link";
@@ -254,10 +261,15 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
       // No-active-bill now resolves to { bill: null } (H3) — coerce to a
       // falsy currentBill so downstream `!!currentBill` checks stay honest.
       setCurrentBill(billResponse.bill ? billResponse : null);
-    } catch {
-      // A failed look says nothing about the bill: keep the one on screen.
+      rememberOpenBill(tableCode, billResponse);
+    } catch (error) {
+      // A failed look says nothing about the bill: keep the one on screen, or
+      // the one this phone just saw on another page.
+      if (!isRefusedRead(error)) return;
+      setCurrentBill((shown) => shown ?? recallOpenBill(tableCode));
+      noteFailure(error);
     }
-  }, [tableCode]);
+  }, [tableCode, noteFailure]);
 
   const loadTableData = useCallback(
     async (isInitialLoad = false) => {
@@ -268,6 +280,7 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
       try {
         const tableResponse = await getTableByCode(tableCode, currentLanguage);
         setTableData(tableResponse);
+        rememberTable(tableCode, currentLanguage, tableResponse);
         setLoadFailure(null);
         noteSuccess();
 
@@ -280,7 +293,16 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
         console.error("Error loading table data:", error);
         // Issue 815: remember WHY the load failed so the empty-data render
         // can distinguish a dead QR (404) from throttling/transient outages.
-        setLoadFailure(classifyGuestTableFailure(error));
+        const failure = classifyGuestTableFailure(error);
+        setLoadFailure(failure);
+        if (failure === "rate_limited") {
+          const kept = recallTable(tableCode, currentLanguage);
+          if (kept) {
+            setTableData((shown) => shown ?? kept);
+            if (kept.business?.id) setBusinessId(kept.business.id);
+          }
+          setCurrentBill((shown) => shown ?? recallOpenBill(tableCode));
+        }
         noteFailure(error);
       } finally {
         if (isInitialLoad) {
@@ -347,6 +369,7 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
     tableCode,
     hasActiveBill: !!currentBill,
     billToken: currentBill?.bill?.public_token,
+    ready: !loading,
     onActiveBillChange: queueBillRead,
     onBillEvent: () => {
       setOrderRevision((revision) => revision + 1);
@@ -380,7 +403,11 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
   // 30s fallback fires.
   useEffect(() => {
     if (!tableCode) return;
+    // Coming back fires both events below at once.
+    let lastLook = 0;
     const refresh = () => {
+      if (Date.now() - lastLook < 1000) return;
+      lastLook = Date.now();
       void silentLoadTableData();
     };
     const onVisibility = () => {
@@ -593,12 +620,13 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
                 prefetch={false}
                 href={`/t/${tableCode}/menu`}
                 data-testid="landing-browse-menu"
-                className="group relative flex items-center gap-4 overflow-hidden rounded-2xl bg-brand px-5 py-7 text-white shadow-sm transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-dark focus-visible:ring-offset-2 active:translate-y-px"
+                className="group relative flex flex-wrap items-center gap-4 overflow-hidden rounded-2xl bg-brand px-5 py-7 text-white shadow-sm transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-dark focus-visible:ring-offset-2 active:translate-y-px"
               >
                 <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-2xl bg-white/15">
                   <Menu className="h-7 w-7" strokeWidth={1.75} />
                 </div>
-                <div className="flex-1">
+                {/* Too narrow for a word in large text, it goes below the icon. */}
+                <div className="min-w-[min(100%,9ch)] flex-1 basis-0 hyphens-auto break-words">
                   <p className="font-title text-heading-lg">
                     {t("table.browseMenu")}
                   </p>

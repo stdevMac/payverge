@@ -34,6 +34,8 @@ test.describe("Guest language", () => {
       await expect(bill).toBeVisible();
     };
     await isArabic();
+    // The address follows the words; a reload before that is cut off by it.
+    await expect(page).toHaveURL(/[?&]lang=ar/);
     await page.reload();
     await isArabic();
     expect(

@@ -535,12 +535,22 @@ describe("guest service call api", () => {
     );
   });
 
+  it("shares one answer between two parts of a page, not after a new call", async () => {
+    (axiosInstance.get as jest.Mock).mockResolvedValue({ data: { status: "none" } });
+    (axiosInstance.post as jest.Mock).mockResolvedValue({ data: { status: "open" } });
+    await Promise.all([getServiceCallStatus("T9"), getServiceCallStatus("T9")]);
+    expect(axiosInstance.get).toHaveBeenCalledTimes(1);
+    await createServiceCall("T9", "water");
+    await getServiceCallStatus("T9");
+    expect(axiosInstance.get).toHaveBeenCalledTimes(2);
+  });
+
   it("drops a non-enum reason from the status poll", async () => {
     (axiosInstance.get as jest.Mock).mockResolvedValue({
       data: { status: "open", reason: "<script>" },
     });
 
-    await expect(getServiceCallStatus("T42")).resolves.toEqual({
+    await expect(getServiceCallStatus("T43")).resolves.toEqual({
       status: "open",
       reason: null,
       askedAt: null,

@@ -341,6 +341,23 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
     businessId != null &&
     cashSessionOpen === null &&
     !cashSessionLookupFailed;
+  // The answer about the drawer changes the height of this form, and the open
+  // list of methods closes when its field moves: the notice waits for the list.
+  const [methodListOpen, setMethodListOpen] = useState(false);
+  useEffect(() => {
+    if (!isOpen) setMethodListOpen(false);
+  }, [isOpen]);
+  const drawerNotice =
+    cashSelected && cashSessionLookupFailed
+      ? "failed"
+      : cashSessionChecking
+        ? "checking"
+        : cashNeedsSession
+          ? "needed"
+          : null;
+  const shownDrawerNoticeRef = useRef<typeof drawerNotice>(null);
+  if (!methodListOpen) shownDrawerNoticeRef.current = drawerNotice;
+  const shownDrawerNotice = shownDrawerNoticeRef.current;
 
   const formatCurrency = useCallback(
     (value: number) => formatCurrencyIntl(value, currency, undefined, locale),
@@ -1231,6 +1248,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                   label={tString("recordPayment.modal.method")}
                   selectedKeys={[String(selectedMethod)]}
                   data-testid="record-payment-method"
+                  onOpenChange={setMethodListOpen}
                   onSelectionChange={(keys) => {
                     const key = Array.from(keys)[0];
                     if (key != null) {
@@ -1262,7 +1280,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                   })}
                 </LabelledSelect>
 
-                {cashSessionLookupFailed && cashSelected ? (
+                {shownDrawerNotice === "failed" ? (
                   <div
                     className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-900"
                     data-testid="cash-session-error"
@@ -1280,7 +1298,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                       {tString("recordPayment.loadError.retry")}
                     </Button>
                   </div>
-                ) : cashSessionChecking ? (
+                ) : shownDrawerNotice === "checking" ? (
                   <div
                     className="rounded-xl border border-warm-200 bg-warm-50 px-3 py-2 text-sm text-ink-700"
                     data-testid="cash-session-checking"
@@ -1288,7 +1306,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                   >
                     {tString("recordPayment.warnings.cashSessionChecking")}
                   </div>
-                ) : cashNeedsSession ? (
+                ) : shownDrawerNotice === "needed" ? (
                   businessId != null ? (
                     <OpenCashDrawer
                       businessId={businessId}

@@ -7,7 +7,10 @@
     "selectDefaultLanguage": "Por favor selecciona un idioma predeterminado de tus idiomas seleccionados",
     "saveCurrencyFailed": "Error al guardar la configuración de monedas",
     "saveLanguageFailed": "Error al guardar la configuración de idiomas",
-    "saveVenueFailed": "Error al guardar la hora del local"
+    "saveVenueFailed": "Error al guardar la hora del local",
+    "currencyInUseBills": "No se guardó. Primero cobra o anula las cuentas abiertas ({count}).",
+    "currencyInUseDrawer": "No se guardó. Primero cierra la caja.",
+    "currencyInUseBoth": "No se guardó. Primero cobra o anula las cuentas abiertas ({count}) y cierra la caja."
   },
   "actions": {
     "discard": "Descartar cambios"
@@ -33,7 +36,10 @@
     "paymentFlowConverted": "Los clientes ven precios en {display}, convertidos desde tus precios en {default} al momento del cobro.",
     "paymentFlowCryptoSuffix": "Los pagos en cripto se liquidan en USDC al tipo de cambio actual.",
     "savedMessage": "Configuración de monedas guardada",
-    "saveButton": "Guardar Configuración de Monedas"
+    "saveButton": "Guardar Configuración de Monedas",
+    "changeTitle": "¿Cambiar la moneda de precios a {currency}?",
+    "changeDescription": "Los importes no se convierten. Los precios del menú y las ventas pasadas conservan su número: 10 {from} pasan a ser 10 {to}. Después revisa los precios del menú.",
+    "changeConfirm": "Cambiar moneda"
   },
   "language": {
     "title": "Configuración de Idiomas",

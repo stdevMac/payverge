@@ -79,7 +79,7 @@ func TestTelegramBusinessNotificationContext_ThreadsLanguage(t *testing.T) {
 	business.Timezone = "America/New_York"
 	business.DefaultCurrency = "EUR" // amounts are sent unconverted; DisplayCurrency stays USD
 	business.DefaultLanguage = "es-AR"
-	require.NoError(t, database.UpdateBusiness(business))
+	require.NoError(t, database.GetDB().Save(business).Error)
 
 	timezone, currency, language := plugin.businessNotificationContext(business.ID)
 	assert.Equal(t, "America/New_York", timezone)
@@ -127,7 +127,7 @@ func TestTelegramSendPluginNotification_DeliversAndUpdatesState(t *testing.T) {
 func TestTelegramSendPluginNotification_RendersInBusinessLanguage(t *testing.T) {
 	plugin, business, sender := setupTelegramPluginSenderTest(t, true)
 	business.DefaultLanguage = "es"
-	require.NoError(t, database.UpdateBusiness(business))
+	require.NoError(t, database.GetDB().Save(business).Error)
 
 	result := plugin.SendPluginNotification(context.Background(), database.PluginNotificationDelivery{
 		BusinessID: business.ID,
@@ -153,7 +153,7 @@ func TestTelegramSendPluginNotification_RendersInBusinessLanguage(t *testing.T) 
 func TestTelegramConnectBusiness_SendsWelcomeInBusinessLanguage(t *testing.T) {
 	plugin, business, sender := setupTelegramPluginSenderTest(t, false)
 	business.DefaultLanguage = "es"
-	require.NoError(t, database.UpdateBusiness(business))
+	require.NoError(t, database.GetDB().Save(business).Error)
 
 	require.NoError(t, plugin.ConnectBusiness(business.ID, 555, "Bistró 21"))
 
@@ -167,7 +167,7 @@ func TestTelegramConnectBusiness_SendsWelcomeInBusinessLanguage(t *testing.T) {
 func TestTelegramSendNotification_RendersTestMessageInBusinessLanguage(t *testing.T) {
 	plugin, business, sender := setupTelegramPluginSenderTest(t, true)
 	business.DefaultLanguage = "es"
-	require.NoError(t, database.UpdateBusiness(business))
+	require.NoError(t, database.GetDB().Save(business).Error)
 
 	require.NoError(t, plugin.SendNotification(business.ID, "test", "hola equipo", nil))
 

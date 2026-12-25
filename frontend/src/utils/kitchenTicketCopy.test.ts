@@ -154,6 +154,11 @@ describe("visibleKitchenOrderNote", () => {
     ["Mesa 1 - Pedido inicial", "Mesa 1"],
     ["Tisch Patio A - Initial Order", "Patio A"],
     ["Patio A - Initial Order", "Patio A"],
+    ["Table 1 - Additional Items", "Table 1"],
+    ["Mesa 1 - Artículos adicionales", "Mesa 1"],
+    // The table was renamed, or the bill moved to another one.
+    ["Mesa 2 - Initial Order", "Mesa da janela"],
+    ["Table 2 - Additional Items", "Table 1"],
   ])("hides the automatic note %s under the headline %s", (note, table) => {
     expect(visibleKitchenOrderNote(note, es, table)).toBe("");
   });
@@ -171,19 +176,10 @@ describe("visibleKitchenOrderNote", () => {
     );
   });
 
-  it("keeps a note that names another table, or when no table is shown", () => {
-    expect(visibleKitchenOrderNote("Table 2 - Initial Order", es, "Table 1")).toBe(
-      "Mesa 2 - Pedido inicial",
-    );
+  it("keeps the note when no table is shown", () => {
     expect(visibleKitchenOrderNote("Table 1 - Initial Order", es, null)).toBe(
       "Mesa 1 - Pedido inicial",
     );
-  });
-
-  it("keeps the note of a later order, which says these are extra items", () => {
-    expect(
-      visibleKitchenOrderNote("Table 1 - Additional Items", en, "Table 1"),
-    ).toBe("Table 1 - Additional Items");
   });
 
   it("knows the word guest checkout writes in every guest language", () => {

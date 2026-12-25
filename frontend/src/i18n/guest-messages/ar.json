@@ -162,6 +162,8 @@
     "mercadopagoDescription": "بطاقات أو رصيد الحساب أو أقساط",
     "noActiveBill": "لا توجد فاتورة نشطة",
     "noActiveBillDescription": "لا توجد فاتورة نشطة لهذه الطاولة بعد. ابدأ بتصفح قائمتنا وإضافة العناصر.",
+    "movedTitle": "تم نقل فاتورتك",
+    "movedDescription": "اسأل النادل أو امسح رمز طاولتك الجديدة.",
     "noItems": "لم يتم طلب أي عناصر بعد",
     "noItemsDescription": "تصفح القائمة لإضافة عناصر إلى فاتورتك",
     "noMethodsAvailable": "لا تتوفر طرق دفع",

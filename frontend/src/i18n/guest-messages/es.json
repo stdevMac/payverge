@@ -162,6 +162,8 @@
     "mercadopagoDescription": "Tarjetas, dinero en cuenta o cuotas",
     "noActiveBill": "Sin Cuenta Activa",
     "noActiveBillDescription": "Aún no hay una cuenta activa para esta mesa. Comienza navegando nuestro menú y agregando artículos.",
+    "movedTitle": "Tu cuenta se cambió de mesa",
+    "movedDescription": "Pregunta al personal o escanea el código de tu nueva mesa.",
     "noItems": "Aún no hay artículos pedidos",
     "noItemsDescription": "Navega por el menú para agregar artículos a tu cuenta",
     "noMethodsAvailable": "No Hay Métodos de Pago Disponibles",

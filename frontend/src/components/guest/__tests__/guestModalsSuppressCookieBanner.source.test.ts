@@ -17,7 +17,7 @@ const WIRED: Array<[string, string]> = [
   ["app/t/[tableCode]/menu/_components/CartModal.tsx", "isOpen"],
   ["components/guest/GuestMenuViews.tsx", "isItemModalOpen"],
   ["components/guest/AiWaiter.tsx", "isOpen"],
-  ["components/splitting/GuestBillSplitPanel.tsx", "cashierModalOpen"],
+  ["components/splitting/GuestBillSplitPanel.tsx", "cashierModalShown"],
   ["components/payment/PaymentProcessor.tsx", "isOpen"],
   ["components/payment/CrossChainPayment.tsx", "isOpen"],
   ["components/payment/PaymentStatusChecker.tsx", "isOpen"],

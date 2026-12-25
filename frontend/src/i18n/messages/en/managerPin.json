@@ -1,9 +1,12 @@
 {
-  "title": "Manager PIN required",
+  "title": "Enter your own PIN",
+  "ownPin": "Enter your own PIN.",
+  "ownPinFor": "Signed in as {name}. Enter your own PIN.",
+  "locked": "Too many wrong PINs. Try again in a few minutes.",
   "clear": "Clear",
   "cancel": "Cancel",
   "confirm": "Confirm",
-  "invalidPin": "Invalid PIN",
+  "invalidPin": "Wrong PIN",
   "aria": {
     "display": "PIN entry display",
     "clear": "Clear PIN",

@@ -312,6 +312,8 @@ export interface BillWithItemsResponse {
   /** Part of a delivery bill's total that no line shows. Absent otherwise. */
   delivery_fee?: Dollars;
   driver_tip?: Dollars;
+  /** Collected above what the bill owes without its cancelled orders. */
+  refund_due?: Dollars;
   history?: BillHistoryEvent[];
   /** Total history events on this bill (present when the server bounded the
    * `history` list via history_limit). Lets the modal show "N of total" and a
@@ -1108,6 +1110,7 @@ export const createServiceCall = async (
   tableCode: string,
   reason: ServiceCallReason,
 ): Promise<ServiceCallStatus> => {
+  recentServiceCall = null;
   try {
     const response = await axiosInstance.post(
       `/guest/table/${tableCode}/service-call`,
@@ -1119,6 +1122,8 @@ export const createServiceCall = async (
       throw new ServiceCallCooldownError(parseRetryAfterSeconds(error, 0));
     }
     throw error;
+  } finally {
+    recentServiceCall = null;
   }
 };
 
@@ -1126,7 +1131,38 @@ export const createServiceCall = async (
 // getOpenBillByTableCode since this backs a real-time acknowledge loop.
 // Reason is the last guest-selected enum (water/order/check) so the open/acked
 // UI can echo it after a reload (#82).
-export const getServiceCallStatus = async (
+//
+// The bill page has two parts that ask, at nearly the same moment: they share
+// one answer. A call made from this phone ends that.
+let recentServiceCall: {
+  tableCode: string;
+  at: number;
+  answer: Promise<ServiceCallSnapshot>;
+} | null = null;
+
+export const getServiceCallStatus = (
+  tableCode: string,
+): Promise<ServiceCallSnapshot> => {
+  const recent = recentServiceCall;
+  if (
+    recent?.tableCode === tableCode &&
+    Date.now() - recent.at < SAME_MOMENT_MS
+  ) {
+    return recent.answer;
+  }
+  const entry = {
+    tableCode,
+    at: Date.now(),
+    answer: readServiceCallStatus(tableCode),
+  };
+  recentServiceCall = entry;
+  entry.answer.catch(() => {
+    if (recentServiceCall === entry) recentServiceCall = null;
+  });
+  return entry.answer;
+};
+
+const readServiceCallStatus = async (
   tableCode: string,
 ): Promise<ServiceCallSnapshot> => {
   const config: any = { _useCache: false, params: { _t: Date.now() } };

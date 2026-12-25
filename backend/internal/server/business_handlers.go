@@ -959,6 +959,29 @@ func (req *UpdateBusinessRequest) foldClearFlags() bool {
 	return true
 }
 
+func respondPayoutWalletsMatch(c *gin.Context) {
+	c.JSON(http.StatusBadRequest, gin.H{
+		"error": "Tip wallet must be different from the sales settlement wallet so tips can be paid out separately",
+	})
+}
+
+// respondPricingCurrencyInUse names what still counts in the old currency.
+func respondPricingCurrencyInUse(c *gin.Context, inUse *database.PricingCurrencyInUseError) {
+	message := "Close the cash drawer before you change the pricing currency"
+	if inUse.OpenBills > 0 {
+		message = "Settle or void the open bills before you change the pricing currency"
+		if inUse.DrawerOpen {
+			message = "Settle or void the open bills and close the cash drawer before you change the pricing currency"
+		}
+	}
+	c.JSON(http.StatusConflict, gin.H{
+		"error":       message,
+		"code":        "pricing_currency_in_use",
+		"open_bills":  inUse.OpenBills,
+		"drawer_open": inUse.DrawerOpen,
+	})
+}
+
 // UpdateBusiness updates an existing business
 func UpdateBusiness(c *gin.Context) {
 	business, ok := requireBusinessAccess(c, "id")
@@ -1009,6 +1032,8 @@ func UpdateBusiness(c *gin.Context) {
 		}
 	}
 
+	before := *business
+
 	// Update business fields
 	if req.Name != nil {
 		business.Name = strings.TrimSpace(*req.Name)
@@ -1020,12 +1045,8 @@ func UpdateBusiness(c *gin.Context) {
 		business.Address = *req.Address
 	}
 
-	// Track if wallet addresses changed for email notification. The two
-	// rotation flags are separate: a settlement change must not rewrite
-	// tipping_addr on open bills, and the reverse.
+	// Track if wallet addresses changed for email notification.
 	walletChanged := false
-	settlementChanged := false
-	tippingChanged := false
 
 	// "" clears a wallet (see foldClearFlags). Open and partial bills follow, so guests are
 	// refused crypto on them instead of paying a wallet the owner removed.
@@ -1037,7 +1058,6 @@ func UpdateBusiness(c *gin.Context) {
 				return
 			}
 			walletChanged = true
-			settlementChanged = true
 		}
 		business.SettlementAddr = settlement
 	}
@@ -1049,7 +1069,6 @@ func UpdateBusiness(c *gin.Context) {
 				return
 			}
 			walletChanged = true
-			tippingChanged = true
 		}
 		business.TippingAddr = tipping
 	}
@@ -1057,9 +1076,7 @@ func UpdateBusiness(c *gin.Context) {
 	// rows may already share one USDC address; profile-only saves must not
 	// lock those venues out of UpdateBusiness.
 	if walletChanged && payoutWalletsMustDiffer(business.SettlementAddr, business.TippingAddr) {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "Tip wallet must be different from the sales settlement wallet so tips can be paid out separately",
-		})
+		respondPayoutWalletsMatch(c)
 		return
 	}
 	if req.TaxRate != nil {
@@ -1223,8 +1240,16 @@ func UpdateBusiness(c *gin.Context) {
 
 	business.UpdatedAt = time.Now()
 
-	if err := database.UpdateBusinessExceptDesignRotatingWallets(business, settlementChanged, tippingChanged); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update business"})
+	if err := database.UpdateBusinessChanges(&before, business); err != nil {
+		var inUse *database.PricingCurrencyInUseError
+		switch {
+		case errors.As(err, &inUse):
+			respondPricingCurrencyInUse(c, inUse)
+		case errors.Is(err, database.ErrPayoutWalletsMatch):
+			respondPayoutWalletsMatch(c)
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update business"})
+		}
 		return
 	}
 
@@ -1726,6 +1751,13 @@ func GetBill(c *gin.Context) {
 	if deliveryFee > 0 || driverTip > 0 {
 		response["delivery_fee"] = float64(deliveryFee) / 100
 		response["driver_tip"] = float64(driverTip) / 100
+	}
+	refundDue, err := database.BillRefundDueCents(database.GetDB(), bill)
+	if err != nil {
+		log.Printf("refund due on bill %d: %v", bill.ID, err)
+	}
+	if refundDue > 0 {
+		response["refund_due"] = float64(refundDue) / 100
 	}
 	c.JSON(http.StatusOK, response)
 }

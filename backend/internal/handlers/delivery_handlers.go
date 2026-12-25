@@ -564,9 +564,10 @@ func (h *DeliveryHandler) UpdateDeliveryStatus(c *gin.Context) {
 	// alert still needs resolving.
 	if req.Status == database.DeliveryStatusCancelled || req.Status == database.DeliveryStatusFailed {
 		h.resolveDeliveryAlert(c, businessID, uint(deliveryID))
-	} else {
-		h.publishDeliveryEvent(c, businessID, uint(deliveryID), "delivery.updated")
+		c.JSON(http.StatusOK, calledOffDeliveryResponse(businessID, uint(deliveryID), "Delivery status updated successfully"))
+		return
 	}
+	h.publishDeliveryEvent(c, businessID, uint(deliveryID), "delivery.updated")
 	c.JSON(http.StatusOK, gin.H{"message": "Delivery status updated successfully"})
 }
 
@@ -668,7 +669,24 @@ func (h *DeliveryHandler) CancelDeliveryOrder(c *gin.Context) {
 	// delivery.cancelled at the state change — emitting again here doubled
 	// the event. Only the operational alert remains for the handler.
 	h.resolveDeliveryAlert(c, businessID, uint(deliveryID))
-	c.JSON(http.StatusOK, gin.H{"message": "Delivery order cancelled successfully"})
+	c.JSON(http.StatusOK, calledOffDeliveryResponse(businessID, uint(deliveryID), "Delivery order cancelled successfully"))
+}
+
+// calledOffDeliveryResponse tells the dashboard what the bill of a cancelled or
+// failed delivery comes to now, and the caller what has to go back to the guest.
+func calledOffDeliveryResponse(businessID, deliveryID uint, message string) gin.H {
+	response := gin.H{"message": message}
+	var delivery database.DeliveryOrder
+	if err := database.GetDB().Select("id", "bill_id").
+		Where("id = ? AND business_id = ?", deliveryID, businessID).First(&delivery).Error; err != nil {
+		log.Printf("load bill of called-off delivery %d: %v", deliveryID, err)
+		return response
+	}
+	serverhelpers.PublishBillAfterCancel(delivery.BillID)
+	if due := serverhelpers.RefundDueAfterCancel(delivery.BillID); due > 0 {
+		response["refund_due"] = due
+	}
+	return response
 }
 
 // ClaimDeliveryOrder assigns the delivery to the acting operator. Pass

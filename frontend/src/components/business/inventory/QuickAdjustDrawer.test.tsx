@@ -244,3 +244,8 @@ it("asks before Back drops a typed count, and keeps it when the currency loads",
   expect(await screen.findByText("Discard your changes?")).toBeInTheDocument();
   expect(onClose).not.toHaveBeenCalled();
 });
+
+it("writes the stock like the list does", () => {
+  setup({ ...item, current_quantity: -8.65432 });
+  expect(screen.getByText(/-8\.65 kg/)).toBeInTheDocument();
+});

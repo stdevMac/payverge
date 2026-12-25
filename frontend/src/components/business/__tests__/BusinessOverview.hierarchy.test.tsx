@@ -290,16 +290,15 @@ describe("BusinessOverview — visual hierarchy", () => {
   it("keeps primary strip on a balanced grid (no oversized hero)", async () => {
     renderWithQuery(<BusinessOverview business={fakeBusiness} />);
     const strip = await screen.findByTestId("overview-secondary-strip");
-    expect(strip.className).toMatch(/xl:grid-cols-4/);
-    expect(strip.className).toMatch(/sm:grid-cols-2/);
+    // The columns follow the text size: 14rem a card, else half of the width.
+    expect(strip.className).toMatch(/minmax\(clamp\(min\(14rem,100%\),.*,50%_-_0\.5rem\),1fr\)/);
+    expect(strip.className).not.toMatch(/(sm|xl):grid-cols/);
     // Cards fill their grid cell, so a card without a hint is as tall as the rest.
     for (const card of strip.querySelectorAll("[data-size=card]")) {
       expect(card.className).toMatch(/(^|\s)h-full(\s|$)/);
     }
     // Guard against the old asymmetric hero layout regression.
     expect(strip.className).not.toMatch(/2xl:grid-cols-5/);
-    expect(strip.className).not.toMatch(/auto-fit/);
-    expect(strip.className).not.toMatch(/minmax\(14rem/);
   });
 
   it("additional (non-hero) metrics with two tiles render inline, not nested", async () => {

@@ -1,4 +1,13 @@
 {
+  "pendingOrders": {
+    "askManagerToCancel": "Pedile a un gerente que cancele este pedido."
+  },
+  "cancelRefund": {
+    "paid": "Esta cuenta ya tiene {amount} pagados. Cancelar no devuelve dinero. Si hay que devolver algo, reembolsá después el pago en la cuenta.",
+    "paidStaff": "Esta cuenta ya tiene {amount} pagados. Cancelar no devuelve dinero. Si hay que devolver algo, pedile después al dueño que lo reembolse.",
+    "due": "Hay que devolver {amount} al cliente. Podés reembolsar un pago en la cuenta.",
+    "dueStaff": "Hay que devolver {amount} al cliente. Pedile al dueño que lo reembolse."
+  },
   "title": "Cuentas",
   "subtitle": "Gestioná y seguí todas tus cuentas",
   "loading": "Cargando cuentas...",

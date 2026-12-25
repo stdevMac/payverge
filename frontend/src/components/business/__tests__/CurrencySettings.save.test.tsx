@@ -16,6 +16,7 @@ jest.mock("@/api/currency", () => ({
   ...jest.requireActual("@/api/currency"),
   getSupportedCurrencies: jest.fn().mockResolvedValue([
     { code: "USD", name: "US Dollar", symbol: "$" },
+    { code: "EUR", name: "Euro", symbol: "€" },
   ]),
   getSupportedLanguages: jest.fn().mockResolvedValue([
     { code: "en", name: "English", native_name: "English" },
@@ -66,6 +67,11 @@ beforeEach(() => {
 });
 
 describe("CurrencySettings load and save", () => {
+  it("finds a timezone by its Spanish city name", async () => {
+    render(<CurrencySettings businessId={1} />);
+    await pickZone("tokio", /tokyo/i);
+  });
+
   it("offers a retry when the settings fail to load", async () => {
     getBusiness.mockRejectedValueOnce(new Error("down"));
     render(<CurrencySettings businessId={1} />);
@@ -165,5 +171,85 @@ describe("CurrencySettings load and save", () => {
       await ref.current?.save();
     });
     await pickZone("easter", /Pacific\/Easter/);
+  });
+
+  const pickCurrency = async (label: RegExp) => {
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: label }));
+    await user.click(await screen.findByRole("option", { name: /EUR/ }));
+  };
+
+  it("saves the currency and the timezone one after the other", async () => {
+    let running = 0;
+    let together = 0;
+    (businessApi.updateBusiness as jest.Mock).mockImplementation(async () => {
+      running += 1;
+      together = Math.max(together, running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running -= 1;
+    });
+    const ref = React.createRef<CurrencySettingsHandle>();
+    render(<CurrencySettings ref={ref} businessId={1} />);
+    await pickCurrency(/display currency/i);
+    await pickZone("bogota", /Bogotá/);
+    await act(async () => {
+      expect(await ref.current?.save()).toEqual([]);
+    });
+    expect(businessApi.updateBusiness).toHaveBeenCalledTimes(2);
+    expect(together).toBe(1);
+  });
+
+  it("names the section that was not saved", async () => {
+    (businessApi.updateBusiness as jest.Mock).mockImplementation(
+      async (_id: number, data: object) => {
+        if ("timezone" in data) throw new Error("down");
+      },
+    );
+    const ref = React.createRef<CurrencySettingsHandle>();
+    const onDirtyChange = jest.fn();
+    render(
+      <CurrencySettings ref={ref} businessId={1} onDirtyChange={onDirtyChange} />,
+    );
+    await pickCurrency(/display currency/i);
+    await pickZone("bogota", /Bogotá/);
+    await act(async () => {
+      expect(await ref.current?.save()).toEqual(["Venue time"]);
+    });
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+  });
+
+  it("asks before the pricing currency changes and says what is still open", async () => {
+    (businessApi.updateBusiness as jest.Mock).mockRejectedValue({
+      isAxiosError: true,
+      response: {
+        status: 409,
+        data: { code: "pricing_currency_in_use", open_bills: 2, drawer_open: true },
+      },
+    });
+    const ref = React.createRef<CurrencySettingsHandle>();
+    render(<CurrencySettings ref={ref} businessId={1} />);
+    await pickCurrency(/default currency/i);
+
+    let saving: Promise<string[]> | undefined;
+    act(() => {
+      saving = ref.current?.save();
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    await act(async () => expect(await saving).toEqual([]));
+    expect(businessApi.updateBusiness).not.toHaveBeenCalled();
+
+    act(() => {
+      saving = ref.current?.save();
+    });
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Change currency" }),
+    );
+    await act(async () => expect(await saving).toEqual(["Currency Settings"]));
+    expect(businessApi.updateBusiness).toHaveBeenCalledWith(1, {
+      default_currency: "EUR",
+    });
+    expect(
+      screen.getByText(/open bills \(2\) and close the cash drawer/),
+    ).toBeInTheDocument();
   });
 });

@@ -4495,7 +4495,7 @@ go test ./internal/services -run '^$' -bench 'GetBusinessDeliveriesSQLite' -benc
 ## What a bill event costs a guest's phone, 2026-12-25
 
 Every phone at a table reads the bill again when it changes, and all of them share one budget per
-table (now 600 a minute). The phones no longer read the table and its menu for that, and an event
+table (then 600 a minute, 900 since the section below). The phones no longer read the table and its menu for that, and an event
 that opens the bill counts once instead of twice. Two access-shape tests pin the numbers
 (`GuestTableView.billEvents.test.tsx`, `page.billEvents.test.tsx`).
 
@@ -4515,4 +4515,77 @@ and allocations rather than the times.
 ```bash
 cd frontend && npx jest billEvents
 cd backend && go test ./internal/services -run '^$' -bench '^BenchmarkGuestCheckout$' -benchmem -count=3
+```
+
+## What a page change costs a guest's phone, 2026-12-25
+
+Ten lively phones at one table used up its 600 reads a minute and saw the busy screen. Counted
+before in a browser with the backend log, and after with `guestReads.test.tsx`, which walks one
+phone through the real pages and fails when a page asks for more. The server's own lookups were
+2 or 3 per page change; a table that was found is now remembered for 30 seconds.
+
+| Reads on the table's budget, server lookups included | before | after |
+|---|---:|---:|
+| Table page | 7 | 4 |
+| Menu page | 10 | 4 |
+| Bill page | 12 | 3 |
+| Twelve phones, six page changes a minute each | about 700 a minute | about 265 a minute |
+
+The table's budget is 900 reads a minute and an address has 2400 requests, so 660 stay for the
+staff on the same Wi-Fi. `TestGuestRateLimit_TwelveLivelyPhonesAtOneTable` plays that minute with
+ten orders and waiter calls.
+
+```bash
+cd frontend && npx jest guestReads lookupGuestTable
+cd backend && go test ./cmd/app -run TwelveLivelyPhones
+```
+
+## Payment history, payment count and the settings save, 2026-12-25
+
+Payment history carries the table, the counter and the counter's name. The names come from one
+query per page, and from none without counter bills (`TestPaymentHistoryReadsCounterNamesOnce`).
+The payment count of the analytics leaves refunds out. A settings save writes only the columns that
+changed and reads the row back in the same transaction, two short statements instead of one wide
+one; it runs when an owner presses Save. SQLite, three runs each, very busy machine, so compare the
+bytes and allocations rather than the times.
+
+| Benchmark | ns/op before | ns/op after | Bytes/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `LoadPaymentHistoryItemsPaginatedSQLite` | 2,712,539–3,759,021 | 1,892,740–3,265,501 | 48.9 → 50.4 KB | 1,039 → 1,103 |
+| `LoadPaymentHistoryItemsSQLite` (500 rows) | 1,851,705–2,989,482 | 2,483,497–4,465,907 | 846 → 878 KB | 20,439 → 21,590 |
+| `GetPaymentWindowSummary` | 84,634,452–121,176,444 | 84,850,446–183,833,202 | 160–164 → 164–171 KB | 513–520 → 515–529 |
+| `GetPeriodReport` | 4,658,197–6,115,261 | 5,869,069–8,258,900 | 408 → 430 KB | 2,498 → 2,500 |
+| Settings save (`UpdateBusinessExceptDesign` → `UpdateBusinessChanges`) | 256,005–344,810 | 446,157–870,670 | 67.3 → 42.8 KB | 367 → 721 |
+
+```bash
+cd backend
+go test ./internal/server -run '^$' -bench 'LoadPaymentHistoryItems|UpdateBusiness' -benchmem -count=3
+go test ./internal/analytics -run '^$' -bench 'GetPaymentWindowSummary$|GetPeriodReport$' -benchmem -count=3
+```
+
+## What has to go back after a cancelled order, 2026-12-25
+
+The bill screen (`GET /inside/bills/:bill_id`) and the answer to a cancellation now say how much
+of the money collected has to go back. An unpaid bill, the usual case, costs no query. A paid bill
+of a table reads the ids of its cancelled orders by `bill_id`; one that may be a delivery's reads
+that delivery too. Only with a cancelled order are the lines counted again. The bill screen had
+none of this before, so its "before" is 0. `TestBillRefundDueAccessShape` pins the reads.
+
+The order lists also name who cancelled an order: no query without a cancelled order on the page,
+else one read of staff and at most one of accounts, whatever the page size
+(`TestNameOrderCancelActors`).
+
+macOS arm64, in-memory SQLite, `-count=3`, on a busy shared machine.
+
+| Benchmark | ns/op | B/op | allocs/op |
+|---|---:|---:|---:|
+| `BillRefundDue/unpaid` | 2–4 | 0 | 0 |
+| `BillRefundDue/paid` | 18,101–29,192 | 23,838 | 127 |
+| `BillRefundDue/paid_with_a_cancelled_order` | 116,999–126,730 | 59,300 | 732 |
+| `NameOrderCancelActors/cancelled_0` (100 orders) | 108–114 | 0 | 0 |
+| `NameOrderCancelActors/cancelled_20` (100 orders) | 44,634–62,090 | 227,236 | 73 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench 'BillRefundDue|NameOrderCancelActors' -benchmem -count=3
 ```

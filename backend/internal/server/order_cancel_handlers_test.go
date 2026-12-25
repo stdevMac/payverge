@@ -757,3 +757,80 @@ func TestCancelOrder_ResolvesNeedsApprovalAlert(t *testing.T) {
 	require.NoError(t, database.GetDB().First(&updatedAlert, alert.ID).Error)
 	assert.Equal(t, database.OperationalAlertStatusResolved, updatedAlert.Status)
 }
+
+// Money is on the bill: whoever cancels hears what has to go back, the
+// dashboard hears the new bill, and the bill itself keeps saying it.
+func TestCancelOrder_OnAPaidBillSaysWhatHasToGoBack(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupCancelTestDB(t)
+	gdb := database.GetDB()
+	require.NoError(t, gdb.AutoMigrate(&database.User{}, &database.Payment{}, &database.AlternativePayment{}, &database.BillSplitShare{}))
+
+	for name, paid := range map[string]int64{"paid": 3000, "unpaid": 0} {
+		t.Run(name, func(t *testing.T) {
+			owner := "0xOwner" + name
+			business := createOwnedBusiness(t, owner, "Paid Cancel "+name)
+			table := &database.Table{BusinessID: business.ID, Name: "T1", TableCode: "tc-" + name, IsActive: true}
+			require.NoError(t, gdb.Create(table).Error)
+			bill := createCancelTestBill(t, business.ID, table.ID)
+			var orders []*database.Order
+			for i, price := range []int{12, 18} {
+				order := createCancelTestOrder(t, business.ID, bill.ID, database.OrderStatusPending)
+				require.NoError(t, gdb.Model(order).Updates(map[string]any{
+					"order_number": fmt.Sprintf("P-%s-%d", name, i),
+					"items":        fmt.Sprintf(`[{"id":"%s-%d","menu_item_name":"Dish","price":%d,"quantity":1,"subtotal":%d}]`, name, i, price, price),
+				}).Error)
+				require.NoError(t, database.UpdateOrderStatus(order.ID, database.OrderStatusApproved, "s", ""))
+				orders = append(orders, order)
+			}
+			if paid > 0 {
+				require.NoError(t, gdb.Model(bill).Updates(map[string]any{"paid_amount": paid, "status": database.BillStatusPaid}).Error)
+			}
+
+			ch, _, cancel := events.GetHub().SubscribeWithReplayTopic(business.ID, 0)
+			defer cancel()
+			call := func(handler gin.HandlerFunc, params gin.Params, body string) map[string]any {
+				w := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(w)
+				c.Set("address", owner)
+				c.Set("token_type", "web3")
+				c.Params = params
+				c.Request = httptest.NewRequest(http.MethodPatch, "/", bytes.NewBufferString(body))
+				c.Request.Header.Set("Content-Type", "application/json")
+				handler(c)
+				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+				var answer map[string]any
+				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &answer))
+				return answer
+			}
+			var want any
+			if paid > 0 {
+				want = 12.0
+			}
+			answer := call(CancelOrder, gin.Params{
+				{Key: "id", Value: fmt.Sprint(business.ID)}, {Key: "orderId", Value: fmt.Sprint(orders[0].ID)},
+			}, `{"reason":"sold out"}`)
+			require.Equal(t, want, answer["refund_due"])
+
+			deadline := time.After(2 * time.Second)
+			for updated := false; !updated; {
+				select {
+				case ev := <-ch:
+					if ev.Type != "bill.updated" {
+						continue
+					}
+					var payload map[string]any
+					require.NoError(t, json.Unmarshal(ev.Data, &payload))
+					require.EqualValues(t, bill.ID, payload["bill_id"])
+					require.Equal(t, float64(paid)/100, payload["paid_amount"])
+					updated = true
+				case <-deadline:
+					t.Fatal("the dashboard was not told")
+				}
+			}
+
+			shown := call(GetBill, gin.Params{{Key: "bill_id", Value: fmt.Sprint(bill.ID)}}, "")
+			require.Equal(t, want, shown["refund_due"])
+		})
+	}
+}

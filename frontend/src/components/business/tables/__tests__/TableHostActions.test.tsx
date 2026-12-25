@@ -183,6 +183,22 @@ describe("TableHostActions", () => {
     mockMergeTable.mockReset().mockResolvedValue({ action: "merge" });
   });
 
+  it.each(["transfer", "merge"])("waits for a table before it can %s", (action) => {
+    render(
+      <TableHostActions
+        businessId={9}
+        table={occupied}
+        targets={[
+          { id: 2, name: "Patio 2", is_active: true, status: "available", has_open_bill: false },
+        ]}
+        onChanged={jest.fn()}
+        tString={tString}
+      />,
+    );
+    fireEvent.click(screen.getByText(`hostActions.${action}`));
+    expect(screen.getByText(`hostActions.${action}Confirm`)).toBeDisabled();
+  });
+
   it("seats a walk-in from an available table", async () => {
     const onChanged = jest.fn();
     render(

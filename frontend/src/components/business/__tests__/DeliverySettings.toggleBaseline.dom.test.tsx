@@ -99,3 +99,14 @@ it("keeps a pending edit unsaved across the switch", () => {
   act(() => toggle(true));
   expect(dirty()).toBe(true);
 });
+
+it("asks for a zone to be turned on when every zone is off", async () => {
+  const settings = await mockGet();
+  mockGet.mockResolvedValue({
+    ...settings,
+    zones: [{ id: 1, name: "A", is_active: false }],
+  });
+  render(<DeliverySettings businessId={1} />);
+  expect(await screen.findByText(/turnOnZoneHint$/)).toBeInTheDocument();
+  expect(screen.queryByText(/addProviderHint$/)).not.toBeInTheDocument();
+});

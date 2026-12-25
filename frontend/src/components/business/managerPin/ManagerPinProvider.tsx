@@ -10,10 +10,13 @@ import React, {
 } from "react";
 import ManagerPinModal from "./ManagerPinModal";
 import {
-  getApiErrorMessage,
   getApiErrorStatus,
   isRawValidatorDump,
 } from "@/utils/apiError";
+import {
+  getTranslation,
+  useSimpleLocale,
+} from "@/i18n/SimpleTranslationProvider";
 
 /**
  * ManagerPinProvider / useManagerPinPrompt — IMP-14
@@ -29,8 +32,7 @@ import {
  *      one digit instead of starting over.
  *
  * Anything that needs a PIN should call `withManagerPin()` rather than
- * issuing the request directly. The default copy is English-only because
- * the IMP-14 spec defers i18n — wire translations in a follow-up.
+ * issuing the request directly.
  */
 
 /** The PIN itself was refused: shown in the dialog, which stays open. */
@@ -61,8 +63,11 @@ type PendingResolver = {
 
 export function ManagerPinProvider({
   children,
+  signedInAs,
 }: {
   children: React.ReactNode;
+  /** Name of the signed-in staff member, whose PIN the backend checks. */
+  signedInAs?: string;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [activeOptions, setActiveOptions] = useState<PromptOptions>({});
@@ -157,6 +162,7 @@ export function ManagerPinProvider({
         isOpen={isOpen}
         title={activeOptions.title}
         description={activeOptions.description}
+        signedInAs={signedInAs}
         onSubmit={handleSubmit}
         onCancel={handleCancel}
       />
@@ -223,6 +229,7 @@ function extractPinError(error: unknown): PinErrorShape | null {
  * inline error and the operator can correct without restarting the flow.
  */
 export function useWithManagerPin() {
+  const { locale } = useSimpleLocale();
   const ctx = useContext(ManagerPinContext) as
     | (ManagerPinContextValue & {
         __promptWithVerifier?: (
@@ -266,14 +273,13 @@ export function useWithManagerPin() {
           try {
             result = await request(pin);
           } catch (innerErr) {
-            const innerPin = extractPinError(innerErr);
-            if (innerPin && innerPin.code === "pin_invalid") {
-              throw new PinEntryError(innerPin.message ?? "Invalid PIN");
+            const refusal = (key: string) =>
+              new PinEntryError(String(getTranslation(`managerPin.${key}`, locale)));
+            if (extractPinError(innerErr)?.code === "pin_invalid") {
+              throw refusal("invalidPin");
             }
             // Too many wrong PINs: also about the PIN.
-            if (getApiErrorStatus(innerErr) === 429) {
-              throw new PinEntryError(getApiErrorMessage(innerErr) ?? "");
-            }
+            if (getApiErrorStatus(innerErr) === 429) throw refusal("locked");
             throw innerErr;
           }
         };
@@ -292,7 +298,7 @@ export function useWithManagerPin() {
         return result;
       }
     },
-    [ctx],
+    [ctx, locale],
   );
 
   return { withManagerPin };

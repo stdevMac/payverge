@@ -85,6 +85,6 @@
   "payment_request_expired": "此付款请求已过期，无法确认。",
   "image_dimensions_too_large": "这张图片的像素过多。请使用每边不超过 {max_side} 像素、总像素不超过 {max_megapixels} 百万的图片。",
   "STAFF_ROLE_EXCEEDS_ACCESS": "此角色包含您没有的权限。请让所有者来操作。",
-  "manager_required": "请让经理移除这道菜",
+  "manager_required": "请让经理来移除",
   "order_bill_not_open": "账单已付款或已关闭。请取消此订单，并录入到新账单中。"
 }

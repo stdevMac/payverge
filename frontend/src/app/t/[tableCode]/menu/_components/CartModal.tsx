@@ -255,9 +255,11 @@ export default function CartModal({
       placement="auto"
       scrollBehavior="inside"
       classNames={{
-        base: "sm:max-w-lg !m-0 sm:mx-4 sm:my-8 max-h-[85vh] sm:max-h-[80vh] rounded-t-3xl sm:rounded-2xl border border-warm-200",
+        base: "sm:max-w-lg !m-0 sm:mx-4 sm:my-8 max-h-[85vh] sm:max-h-[80vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border border-warm-200",
         wrapper: "items-end sm:items-center",
-        body: "p-0 bg-warm-50",
+        // Large text can fill a small phone with the header and footer. The
+        // dishes keep some height then, and the whole sheet scrolls.
+        body: "min-h-32 p-0 bg-warm-50",
         header: "px-5 py-4 bg-white border-b border-warm-200",
         footer: "px-5 py-4 bg-white border-t border-warm-200",
       }}

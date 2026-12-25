@@ -39,7 +39,7 @@ jest.mock("@/api/orders", () => ({
     }),
   ),
   updateOrderStatus: jest.fn(),
-  cancelOrder: jest.fn(),
+  cancelOrder: jest.fn().mockResolvedValue({}),
   getOrderStatusText: jest.fn((status: string) => status),
   parseOrderItems: (items: string) => JSON.parse(items || "[]"),
 }));

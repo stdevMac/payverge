@@ -545,13 +545,23 @@ export default function BusinessSettings({
 
   // IMP-30: page-header save on the localization tab delegates to
   // CurrencySettings — keeps it as the single canonical save CTA on
-  // this page. Per-section error toasts come from CurrencySettings
-  // itself (currencyStatus / languageStatus banners).
+  // this page. The reason stands in the section itself; the toast names the
+  // sections, which can be far off screen.
   const handleSaveLocalization = async () => {
     if (!currencyRef.current) return;
     try {
       setIsSaving(true);
-      await currencyRef.current.save();
+      const notSaved = await currencyRef.current.save();
+      if (notSaved.length > 0) {
+        showError(
+          tString("messages.sectionsNotSavedTitle"),
+          tString("messages.sectionsNotSaved").replace(
+            "{sections}",
+            notSaved.join(", "),
+          ),
+          6000,
+        );
+      }
       // Localization dirty is owned by CurrencySettings via onDirtyChange;
       // profile baseline is unchanged by a localization save. Only the currency
       // is read back, so unsaved edits on the other tabs stay.

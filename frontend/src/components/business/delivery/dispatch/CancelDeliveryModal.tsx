@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { useBackToClose } from "@/components/business/modals/useBackToClose";
+import { PaidCancelNotice } from "@/components/business/cancelRefund";
 import { useBillCapabilities } from "@/hooks/useBillCapabilities";
 import {
   Modal,
@@ -18,6 +19,9 @@ interface CancelDeliveryModalProps {
   tString: (key: string) => string;
   /** When true, prepend a "this order may already be paid" warning. */
   showPaidWarning?: boolean;
+  /** What is already paid, when known. */
+  paid?: number;
+  currency?: string;
 }
 
 export function CancelDeliveryModal({
@@ -26,6 +30,8 @@ export function CancelDeliveryModal({
   onConfirm,
   tString,
   showPaidWarning = false,
+  paid = 0,
+  currency,
 }: CancelDeliveryModalProps) {
   const [reason, setReason] = useState("");
   const { canVoidOrRefund } = useBillCapabilities();
@@ -62,6 +68,7 @@ export function CancelDeliveryModal({
           {tString("dispatch.cancel.title")}
         </ModalHeader>
         <ModalBody>
+          <PaidCancelNotice paid={paid} currency={currency} />
           {showPaidWarning && (
             <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2 mb-3">
               {tString(

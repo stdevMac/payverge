@@ -351,18 +351,9 @@ func AdminLocked(business *Business) bool {
 	return !business.IsActive || business.ClosedAt != nil
 }
 
-// UpdateBusiness updates an existing business
-func UpdateBusiness(business *Business) error {
-	if err := db.Save(business).Error; err != nil {
-		return fmt.Errorf("failed to update business: %w", err)
-	}
-	return nil
-}
-
 // businessDesignColumns are the embedded design_* columns (BusinessDesignSettings
-// with gorm embeddedPrefix "design_"). They are listed explicitly so the general
-// business update can Omit them and the design-settings update can scope to them —
-// eliminating the lost-update race when both run concurrently (DI-1).
+// with gorm embeddedPrefix "design_"), listed so the design-settings update can
+// scope to them and never touches the rest of the row.
 var businessDesignColumns = []string{
 	"design_primary_color",
 	"design_secondary_color",
@@ -380,23 +371,49 @@ var businessDesignColumns = []string{
 	"design_section_density",
 }
 
-// UpdateBusinessExceptDesign persists all business columns (including zero values)
-// EXCEPT the design_* block, so it cannot clobber a concurrent design-settings
-// write. GetBusinessByID loads without association preloads, so the nil
-// associations are untouched — matching the prior db.Save behavior.
-func UpdateBusinessExceptDesign(business *Business) error {
-	return UpdateBusinessExceptDesignRotatingWallets(business, false, false)
+// ErrPayoutWalletsMatch is returned when the sales and the tip wallet would end
+// up being the same address.
+var ErrPayoutWalletsMatch = errors.New("tip wallet must differ from the settlement wallet")
+
+// PricingCurrencyInUseError refuses a new default_currency while money counted
+// in the old one is still open: stored amounts are not converted.
+type PricingCurrencyInUseError struct {
+	OpenBills  int64
+	DrawerOpen bool
 }
 
-// UpdateBusinessExceptDesignRotatingWallets is UpdateBusinessExceptDesign plus
-// the payout-wallet rotation that must land in the same transaction. Open and
-// partial bills copy settlement_addr and tipping_addr at open time; when an
-// owner rotates a wallet those rows have to follow, and any still-active
-// crypto quote was signed for the old recipient so it is expired.
-func UpdateBusinessExceptDesignRotatingWallets(business *Business, settlementChanged, tippingChanged bool) error {
+func (e *PricingCurrencyInUseError) Error() string {
+	return fmt.Sprintf("pricing currency in use: %d open bills, open drawer %t", e.OpenBills, e.DrawerOpen)
+}
+
+// UpdateBusinessChanges writes the columns that differ between before, the row
+// as the request loaded it, and business, then reloads business, so it also
+// carries what another request saved meanwhile.
+//
+// The payout-wallet rotation lands in the same transaction. Open and partial
+// bills copy settlement_addr and tipping_addr at open time; when an owner
+// rotates a wallet those rows have to follow, and any still-active crypto quote
+// was signed for the old recipient so it is expired.
+func UpdateBusinessChanges(before, business *Business) error {
+	settlementChanged := before.SettlementAddr != business.SettlementAddr
+	tippingChanged := before.TippingAddr != business.TippingAddr
 	if err := db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(business).Select("*").Omit(businessDesignColumns...).Updates(business).Error; err != nil {
+		if pricingCurrency(before) != pricingCurrency(business) {
+			if err := refusePricingCurrencyInUseTx(tx, business.ID); err != nil {
+				return err
+			}
+		}
+		if err := SaveChangedColumns(tx, before, business); err != nil {
 			return err
+		}
+		// The write above holds the row, so this sees every other saved change.
+		var saved Business
+		if err := tx.First(&saved, business.ID).Error; err != nil {
+			return err
+		}
+		if (settlementChanged || tippingChanged) && saved.SettlementAddr != "" &&
+			strings.EqualFold(strings.TrimSpace(saved.SettlementAddr), strings.TrimSpace(saved.TippingAddr)) {
+			return ErrPayoutWalletsMatch
 		}
 		openStatuses := []BillStatus{BillStatusOpen, BillStatusPartial}
 		if settlementChanged {
@@ -420,9 +437,42 @@ func UpdateBusinessExceptDesignRotatingWallets(business *Business, settlementCha
 				return err
 			}
 		}
+		*business = saved
 		return nil
 	}); err != nil {
 		return fmt.Errorf("failed to update business: %w", err)
+	}
+	return nil
+}
+
+// pricingCurrency is the currency stored amounts are read in; blank means USD.
+func pricingCurrency(business *Business) string {
+	if code := strings.ToUpper(strings.TrimSpace(business.DefaultCurrency)); code != "" {
+		return code
+	}
+	return "USD"
+}
+
+// refusePricingCurrencyInUseTx locks the business row, so a bill or drawer that
+// is being opened is either counted here or waits for the new currency.
+func refusePricingCurrencyInUseTx(tx *gorm.DB, businessID uint) error {
+	var locked Business
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").First(&locked, businessID).Error; err != nil {
+		return err
+	}
+	var bills, drawers int64
+	if err := tx.Model(&Bill{}).
+		Where("business_id = ? AND status IN ?", businessID, activeBillStatusStrings()).
+		Count(&bills).Error; err != nil {
+		return err
+	}
+	if err := tx.Model(&CashRegisterSession{}).
+		Where("business_id = ? AND status = ?", businessID, CashRegisterSessionStatusOpen).
+		Count(&drawers).Error; err != nil {
+		return err
+	}
+	if bills > 0 || drawers > 0 {
+		return &PricingCurrencyInUseError{OpenBills: bills, DrawerOpen: drawers > 0}
 	}
 	return nil
 }
@@ -900,63 +950,68 @@ func AddMenuCategoryVersioned(businessID uint, category MenuCategory, expectedVe
 }
 
 // AddMenuCategory adds a new category to an existing menu, creating the menu if
-// it doesn't exist. Returns the bumped version, the created category (with its
-// server-assigned ID), and its index so the handler can echo + key the async
+// it doesn't exist. Atomic under optimistic CAS with bounded retry
+// (mutateMenuUnderCAS). Returns the bumped version, the created category (with
+// its server-assigned ID), and its index so the handler can echo + key the async
 // translate goroutine without a post-write re-read.
 func AddMenuCategory(businessID uint, category MenuCategory) (uint, *MenuCategory, int, error) {
-	menu, categories, err := GetMenuByBusinessID(businessID)
-	if err != nil {
-		// If menu doesn't exist, create a new one
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			newMenu := &Menu{
-				BusinessID: businessID,
-				Categories: "",
-				IsActive:   true,
-			}
-			emptyCategories := []MenuCategory{}
-			if err := CreateMenu(newMenu, emptyCategories); err != nil {
-				return 0, nil, 0, fmt.Errorf("failed to create new menu: %w", err)
-			}
-			menu = newMenu
-			categories = emptyCategories
-		} else {
+	if _, _, err := GetMenuByBusinessID(businessID); err != nil {
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return 0, nil, 0, fmt.Errorf("failed to get menu: %w", err)
 		}
+		if err := CreateMenu(&Menu{BusinessID: businessID, IsActive: true}, []MenuCategory{}); err != nil {
+			return 0, nil, 0, fmt.Errorf("failed to create new menu: %w", err)
+		}
 	}
-
-	// Add new category
-	categories = append(categories, category)
-	newCatIdx := len(categories) - 1
-
-	// Update menu with new categories
-	if err := UpdateMenu(menu, categories); err != nil {
+	var created MenuCategory
+	index := 0
+	version, err := mutateMenuUnderCAS(businessID, func(categories []MenuCategory) ([]MenuCategory, error) {
+		categories = append(categories, category)
+		ensureMenuEntityIDs(categories)
+		index = len(categories) - 1
+		created = categories[index]
+		return categories, nil
+	})
+	if err != nil {
 		return 0, nil, 0, err
 	}
-	created := categories[newCatIdx]
-	return menu.Version, &created, newCatIdx, nil
+	return version, &created, index, nil
 }
 
-// UpdateMenuCategory updates a specific category in a menu. Returns the bumped
-// version and the mutated category.
+// mutateMenuCategoryAt retries like mutateMenuUnderCAS, but only while the index
+// still names the category it named first: a delete in between shifts the list.
+func mutateMenuCategoryAt(businessID uint, categoryIndex int, mutate func([]MenuCategory) []MenuCategory) (uint, error) {
+	var target *MenuCategory
+	return mutateMenuUnderCAS(businessID, func(categories []MenuCategory) ([]MenuCategory, error) {
+		if categoryIndex < 0 || categoryIndex >= len(categories) {
+			if target != nil {
+				return nil, ErrMenuVersionConflict
+			}
+			return nil, fmt.Errorf("category index out of range")
+		}
+		found := categories[categoryIndex]
+		if target != nil && (found.ID != target.ID || (found.ID == "" && found.Name != target.Name)) {
+			return nil, ErrMenuVersionConflict
+		}
+		target = &found
+		return mutate(categories), nil
+	})
+}
+
+// UpdateMenuCategory updates a specific category in a menu, retried when another
+// menu write lands in between. Returns the bumped version and the category.
 func UpdateMenuCategory(businessID uint, categoryIndex int, updatedCategory MenuCategory) (uint, *MenuCategory, error) {
-	menu, categories, err := GetMenuByBusinessID(businessID)
+	var mutated MenuCategory
+	version, err := mutateMenuCategoryAt(businessID, categoryIndex, func(categories []MenuCategory) []MenuCategory {
+		categories[categoryIndex] = keepOmittedCategoryItems(updatedCategory, categories[categoryIndex])
+		ensureMenuEntityIDs(categories)
+		mutated = categories[categoryIndex]
+		return categories
+	})
 	if err != nil {
-		return 0, nil, fmt.Errorf("failed to get menu: %w", err)
-	}
-
-	if categoryIndex < 0 || categoryIndex >= len(categories) {
-		return 0, nil, fmt.Errorf("category index out of range")
-	}
-
-	// Update the category
-	categories[categoryIndex] = keepOmittedCategoryItems(updatedCategory, categories[categoryIndex])
-
-	// Update menu with modified categories
-	if err := UpdateMenu(menu, categories); err != nil {
 		return 0, nil, err
 	}
-	mutated := categories[categoryIndex]
-	return menu.Version, &mutated, nil
+	return version, &mutated, nil
 }
 
 // UpdateMenuCategoryVersioned updates the category at categoryIndex under
@@ -1000,25 +1055,12 @@ func DeleteMenuCategoryVersioned(businessID uint, categoryIndex int, expectedVer
 	return menu.Version, nil
 }
 
-// DeleteMenuCategory removes a category from a menu. Returns the bumped version.
+// DeleteMenuCategory removes a category from a menu, retried when another menu
+// write lands in between. Returns the bumped version.
 func DeleteMenuCategory(businessID uint, categoryIndex int) (uint, error) {
-	menu, categories, err := GetMenuByBusinessID(businessID)
-	if err != nil {
-		return 0, fmt.Errorf("failed to get menu: %w", err)
-	}
-
-	if categoryIndex < 0 || categoryIndex >= len(categories) {
-		return 0, fmt.Errorf("category index out of range")
-	}
-
-	// Remove the category
-	categories = append(categories[:categoryIndex], categories[categoryIndex+1:]...)
-
-	// Update menu with modified categories
-	if err := UpdateMenu(menu, categories); err != nil {
-		return 0, err
-	}
-	return menu.Version, nil
+	return mutateMenuCategoryAt(businessID, categoryIndex, func(categories []MenuCategory) []MenuCategory {
+		return append(categories[:categoryIndex], categories[categoryIndex+1:]...)
+	})
 }
 
 // AddMenuItem adds a new item to a specific category. Atomic under optimistic

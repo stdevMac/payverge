@@ -227,6 +227,22 @@ describe("TableManager — print-all + no-orders banner", () => {
     await waitFor(() => expect(mockPrintAll).toHaveBeenCalledTimes(1));
   });
 
+  it("prints the cards in the venue's menu language", async () => {
+    (getBusiness as jest.Mock).mockResolvedValueOnce({
+      id: 1,
+      default_currency: "BRL",
+      name: "Biz",
+      default_language: "pt",
+    });
+    render(<TableManager businessId={1} />);
+    await screen.findByText("Main Room 1");
+    await waitFor(() =>
+      expect(mockSheetArgs.mock.calls.at(-1)![0].strings.scanCaption).toBe(
+        "Escaneie para ver o cardápio e pedir",
+      ),
+    );
+  });
+
   it("shows no banner when the server does not know about orders", async () => {
     firstService({});
     render(<TableManager businessId={1} />);

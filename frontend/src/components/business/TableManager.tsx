@@ -18,6 +18,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { qrSheetCaption } from "@/i18n/qrSheetCaption";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   useSimpleLocale,
@@ -437,6 +438,7 @@ export default function TableManager({
   // renders something sensible during the initial load.
   const [businessCurrency, setBusinessCurrency] = useState<string>("USD");
   const [businessTimezone, setBusinessTimezone] = useState<string | null>(null);
+  const [menuLanguage, setMenuLanguage] = useState<string | null>(null);
   // Business-level QR defaults (logo, colors, font) used by the drawer's
   // QR preview when the per-table override isn't set. Surfacing these
   // means the operator sees their actual branded QR — not a blank
@@ -504,7 +506,8 @@ export default function TableManager({
     })),
     defaults: qrDefaults,
     strings: {
-      scanCaption: tString("printAll.sheetScanCaption"),
+      scanCaption:
+        qrSheetCaption(menuLanguage) ?? tString("printAll.sheetScanCaption"),
       documentTitle: tString("printAll.sheetTitle", {
         businessName: resolvedBusinessName,
       }),
@@ -742,6 +745,7 @@ export default function TableManager({
           setBusinessNameState(b.name);
         }
         setBusinessTimezone(b.timezone ?? null);
+        setMenuLanguage(b.default_language ?? null);
         setQrDefaults({
           qr_logo_url: b.default_qr_logo_url,
           qr_foreground_color: b.default_qr_foreground_color,

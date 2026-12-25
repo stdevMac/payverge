@@ -20,6 +20,11 @@ jest.mock("@/api/business", () => ({
 }));
 jest.mock("../ItemCustomizer", () => ({ ItemCustomizer: () => null }));
 
+let mockStaff: { isStaff: boolean; permissions: string[] };
+jest.mock("@/contexts/StaffPermissionsContext", () => ({
+  useStaffPermissionsContext: () => mockStaff,
+}));
+
 import { BillItemEditor } from "../BillItemEditor";
 import { ManagerPinProvider } from "../managerPin";
 
@@ -56,6 +61,7 @@ const renderEditor = (onItemsChanged: () => void) =>
   );
 
 beforeEach(() => {
+  mockStaff = { isStaff: false, permissions: [] };
   jest.clearAllMocks();
   mockAdjustBillItem.mockReset().mockRejectedValueOnce(pinRequired);
 });
@@ -99,4 +105,39 @@ it("stays quiet when the PIN prompt is cancelled", async () => {
   expect(mockAdjustBillItem).toHaveBeenCalledTimes(1);
   expect(mockToastError).not.toHaveBeenCalled();
   expect(onItemsChanged).not.toHaveBeenCalled();
+});
+
+describe("an offer line", () => {
+  const show = () =>
+    render(
+      <ManagerPinProvider>
+        <BillItemEditor
+          billId={99}
+          businessId={42}
+          currentItems={
+            [
+              { id: "p", name: "Promo", price: -2, quantity: 1, subtotal: -2, item_type: "discount" },
+            ] as never
+          }
+          onItemsChanged={jest.fn()}
+          tString={(key) => key}
+        />
+      </ManagerPinProvider>,
+    );
+
+  it("can be voided by the owner", async () => {
+    show();
+    expect(
+      await screen.findByRole("button", { name: "editItems.voidItem: Promo" }),
+    ).toBeInTheDocument();
+  });
+
+  it("sends a waiter to a manager", async () => {
+    mockStaff = { isStaff: true, permissions: ["bills:items"] };
+    show();
+    expect(await screen.findByText("editItems.askManager")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "editItems.voidItem: Promo" }),
+    ).toBeNull();
+  });
 });

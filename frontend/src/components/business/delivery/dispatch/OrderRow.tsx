@@ -6,7 +6,6 @@ import { DriverAssignment } from "./DriverAssignment";
 import { ClaimControls, type ClaimableOrder } from "./ClaimControls";
 import { formatCurrency } from "@/api/currency";
 import { btnPrimaryNextUI } from "@/components/ui/buttonStyles";
-import OperationalAlertClaimStatus from "../../operational-alerts/OperationalAlertClaimStatus";
 import { formatBusinessTime } from "@/utils/businessTime";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 
@@ -246,10 +245,6 @@ export function OrderRow({
               {order.zone.name}
             </Chip>
           )}
-          <OperationalAlertClaimStatus
-            resourceType="delivery"
-            resourceId={order.id}
-          />
         </div>
         <p className="text-sm text-ink-700 font-medium truncate">
           {order.customer_name}

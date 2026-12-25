@@ -216,6 +216,30 @@ describe("HybridAuthProvider wallet bridge", () => {
       return latest;
     }
 
+    it("still opens the wallet while the browser blocks site data", async () => {
+      const connectWallet = jest.fn().mockRejectedValue(new Error("closed"));
+      mockBridge = {
+        available: true,
+        address: undefined,
+        isConnected: false,
+        chainId: undefined,
+        signMessageAsync: jest.fn(),
+        connectWallet,
+      };
+      const auth = await bootSignedOut();
+      const spies = (["getItem", "setItem", "removeItem"] as const).map((name) =>
+        jest.spyOn(Storage.prototype, name).mockImplementation(() => {
+          throw new DOMException("denied", "SecurityError");
+        }),
+      );
+      try {
+        await expect(auth.current!.signInWithWallet!()).rejects.toThrow("closed");
+        expect(connectWallet).toHaveBeenCalled();
+      } finally {
+        spies.forEach((spy) => spy.mockRestore());
+      }
+    });
+
     it("is not offered where no wallet stack is mounted", async () => {
       mockBridge = {
         available: false,

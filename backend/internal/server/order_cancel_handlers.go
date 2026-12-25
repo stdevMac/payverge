@@ -99,10 +99,8 @@ func CancelOrder(c *gin.Context) {
 				RespondWithError(c, status, code, msg)
 				return
 			}
-			c.JSON(http.StatusOK, gin.H{
-				"message":  "Order cancelled",
-				"order_id": uint(orderID),
-			})
+			PublishBillAfterCancel(order.BillID)
+			c.JSON(http.StatusOK, orderCancelledResponse(uint(orderID), order.BillID))
 			return
 		} else if derr != nil && !errors.Is(derr, services.ErrDeliveryOrderNotFound) {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to check delivery linkage"})
@@ -141,10 +139,36 @@ func CancelOrder(c *gin.Context) {
 	publishOrderCancelledEvent(business.ID, uint(orderID), order.BillID, req.Reason, actor)
 	PublishBillAfterCancel(order.BillID)
 
-	c.JSON(http.StatusOK, gin.H{
-		"message":  "Order cancelled",
-		"order_id": uint(orderID),
-	})
+	c.JSON(http.StatusOK, orderCancelledResponse(uint(orderID), order.BillID))
+}
+
+func orderCancelledResponse(orderID, billID uint) gin.H {
+	response := gin.H{"message": "Order cancelled", "order_id": orderID}
+	if due := RefundDueAfterCancel(billID); due > 0 {
+		response["refund_due"] = due
+	}
+	return response
+}
+
+// RefundDueAfterCancel returns what has to go back to the guests, in dollars,
+// so that the person who cancelled an order hears it at once. The cancellation
+// is saved already: a failure here only costs the hint.
+func RefundDueAfterCancel(billID uint) float64 {
+	db := database.GetDB()
+	if db == nil || billID == 0 {
+		return 0
+	}
+	var bill database.Bill
+	if err := db.First(&bill, billID).Error; err != nil {
+		log.Printf("load bill %d for its refund hint: %v", billID, err)
+		return 0
+	}
+	due, err := database.BillRefundDueCents(db, &bill)
+	if err != nil {
+		log.Printf("refund due on bill %d: %v", billID, err)
+		return 0
+	}
+	return float64(due) / 100
 }
 
 func respondGuestCancelConflict(c *gin.Context, status database.OrderStatus) {
@@ -310,20 +334,32 @@ func publishOrderCancelledEvent(businessID, orderID, billID uint, reason, cancel
 }
 
 // PublishBillAfterCancel tells the table's guests that an order of their bill
-// was cancelled. When it was the last thing on the bill, the bill is voided and
-// the table free, so the dashboard hears it too, as after ClearTable.
+// was cancelled, and the dashboard what the bill comes to now. When it was the
+// last thing on the bill, the bill is voided and the table free, as after
+// ClearTable.
 func PublishBillAfterCancel(billID uint) {
 	db := database.GetDB()
 	if db == nil || billID == 0 {
 		return
 	}
 	var bill database.Bill
-	if err := db.Select("id", "business_id", "table_id", "status").First(&bill, billID).Error; err != nil {
+	if err := db.Select("id", "business_id", "table_id", "status",
+		"subtotal", "tax_amount", "service_fee_amount", "total_amount", "paid_amount").First(&bill, billID).Error; err != nil {
 		log.Printf("check whether bill %d was emptied by a cancelled order: %v", billID, err)
 		return
 	}
 	events.NotifyTableBillChanged(&bill)
 	if bill.Status != database.BillStatusVoided {
+		// The dashboard's lists of bills hear about totals only through this.
+		events.GetHub().PublishJSON(bill.BusinessID, "bill.updated", gin.H{
+			"bill_id":            bill.ID,
+			"status":             string(bill.Status),
+			"subtotal":           float64(bill.Subtotal) / 100,
+			"tax_amount":         float64(bill.TaxAmount) / 100,
+			"service_fee_amount": float64(bill.ServiceFeeAmount) / 100,
+			"total_amount":       float64(bill.TotalAmount) / 100,
+			"paid_amount":        float64(bill.PaidAmount) / 100,
+		})
 		return
 	}
 	events.GetHub().PublishJSON(bill.BusinessID, "bill.closed", gin.H{"bill_id": bill.ID, "table_id": bill.TableID})

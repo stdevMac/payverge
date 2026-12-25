@@ -1892,7 +1892,8 @@ export default function PublicMenuDisplay({
           size="2xl"
           classNames={{
             wrapper: "items-end md:items-center",
-            base: "m-0 max-h-[85vh] w-full rounded-b-none rounded-t-3xl bg-white text-gray-950 md:m-4 md:w-[90%] md:rounded-3xl",
+            // As in the cart: with large text on a small phone all of it scrolls.
+            base: "m-0 max-h-[85vh] w-full overflow-y-auto rounded-b-none rounded-t-3xl bg-white text-gray-950 md:m-4 md:w-[90%] md:rounded-3xl",
             backdrop: "bg-black/60 backdrop-blur-md",
           }}
         >
@@ -1922,7 +1923,7 @@ export default function PublicMenuDisplay({
                 </ModalHeader>
 
                 {/* Scrollable Content */}
-                <ModalBody className="px-6 py-4" tabIndex={0}>
+                <ModalBody className="min-h-32 px-6 py-4" tabIndex={0}>
                   {selectedItem && (
                     <div className="space-y-6">
                       {/* Item Image with Carousel */}

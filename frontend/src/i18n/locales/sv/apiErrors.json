@@ -85,6 +85,6 @@
   "payment_request_expired": "Den här betalningsförfrågan har gått ut och kan inte bekräftas.",
   "image_dimensions_too_large": "Bilden har för många pixlar. Använd en på högst {max_side} pixlar per sida och {max_megapixels} megapixlar.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Den här rollen har behörigheter som du inte har. Be ägaren att göra det.",
-  "manager_required": "Be en chef att ta bort den här rätten",
+  "manager_required": "Be en chef att ta bort det här",
   "order_bill_not_open": "Notan är redan betald eller stängd. Avbryt beställningen och lägg in den på en ny nota."
 }

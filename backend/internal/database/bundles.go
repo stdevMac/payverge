@@ -1,7 +1,5 @@
 package database
 
-import "gorm.io/gorm/clause"
-
 // CreateBundle creates a new bundle
 func CreateBundle(bundle *Bundle) error {
 	return db.Create(bundle).Error
@@ -32,8 +30,8 @@ func GetBundleByID(id uint) (*Bundle, error) {
 }
 
 // UpdateBundle updates an existing bundle
-func UpdateBundle(bundle *Bundle) error {
-	return db.Omit(clause.Associations).Save(bundle).Error
+func UpdateBundle(before, bundle *Bundle) error {
+	return SaveChangedColumns(db, before, bundle)
 }
 
 // DeleteBundle deletes a bundle

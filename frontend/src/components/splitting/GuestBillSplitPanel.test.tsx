@@ -19,6 +19,7 @@ jest.mock("@/api/splitting", () => ({
       executeHeldShare: jest.fn(),
       getSplitShareReceipt: jest.fn(),
       getMySplitShares: jest.fn(),
+      getSplitState: jest.fn(() => new Promise(() => {})),
       releaseHeldShare: jest.fn(),
     };
     return {
@@ -1279,7 +1280,7 @@ describe("GuestBillSplitPanel", () => {
       items: [],
     });
 
-    render(
+    const panel = (liveRevision: number) => (
       <GuestBillSplitPanel
         billId={1}
         billToken="B42"
@@ -1294,8 +1295,10 @@ describe("GuestBillSplitPanel", () => {
         items={[]}
         onPaymentComplete={onPaymentComplete}
         onBillRefresh={onBillRefresh}
-      />,
+        liveRevision={liveRevision}
+      />
     );
+    const { rerender } = render(panel(1));
 
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Split Bill" }));
@@ -1321,6 +1324,22 @@ describe("GuestBillSplitPanel", () => {
     expect(screen.getByText("Tender")).toBeInTheDocument();
     expect(onPaymentComplete).not.toHaveBeenCalled();
     expect(onBillRefresh).toHaveBeenCalled();
+
+    // Another change of the bill leaves it, a refund by the staff does not.
+    (SplittingAPI.getMySplitShares as jest.Mock).mockResolvedValue([
+      { id: 4, status: "settled" },
+    ]);
+    rerender(panel(2));
+    await waitFor(() => expect(SplittingAPI.getMySplitShares).toHaveBeenCalled());
+    expect(screen.getByText("This share is paid.")).toBeInTheDocument();
+    (SplittingAPI.getMySplitShares as jest.Mock).mockResolvedValue([
+      { id: 4, status: "released" },
+    ]);
+    rerender(panel(3));
+    expect(
+      await screen.findByText("bill.billStatus.refunded"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("This share is paid.")).toBeNull();
   });
 
   it("keeps a held share local when settlement confirmation fails", async () => {
@@ -1523,6 +1542,13 @@ describe("GuestBillSplitPanel", () => {
     expect(screen.getByText("bill.cashierRequestSentNote")).toBeInTheDocument();
     // 12.50 share plus the 1.25 tip the guest chose.
     expect(screen.getByText(/13\.75/)).toBeInTheDocument();
+
+    // The phone's Back button closes the message, not the bill.
+    act(() => window.history.back());
+    await waitFor(() =>
+      expect(screen.queryByText("bill.pleasePayAtCashier")).toBeNull(),
+    );
+    expect(screen.getByTestId("share-cashier")).toBeInTheDocument();
   });
 
   it("loads the share receipt when a live update settles the held cashier share", async () => {
@@ -1656,6 +1682,10 @@ describe("GuestBillSplitPanel", () => {
       fireEvent.click(screen.getByRole("button", { name: "Hold my share" }));
 
       await screen.findByText("Your share is ready");
+      (requestAlternativePayment as jest.Mock).mockResolvedValue({ success: true });
+      fireEvent.click(await screen.findByTestId("share-cashier"));
+      await screen.findByText("bill.pleasePayAtCashier");
+      expect(window.history.state?.payvergeModal).toBe(true);
       act(() => {
         sources[0].emit("bill.split.updated", {
           data: {
@@ -1689,6 +1719,8 @@ describe("GuestBillSplitPanel", () => {
         expect(SplittingAPI.getSplitShareReceipt).toHaveBeenCalledWith("B42", 12);
       });
       expect(await screen.findByText("Your receipt")).toBeInTheDocument();
+      // The cashier message went with the share, and so did its Back press.
+      await waitFor(() => expect(window.history.state?.payvergeModal).toBeUndefined());
     } finally {
       restoreEventSource(originalEventSource);
     }
@@ -2446,6 +2478,35 @@ describe("What a guest pays and how they are told", () => {
     await userEvent.click(screen.getByRole("button", { name: /Steak/ }));
     expect(screen.getByTestId("split-your-share-amount")).toHaveTextContent("36.80");
     expect(screen.getByTestId("split-items-over-remaining")).toBeInTheDocument();
+  });
+
+  it("takes the tip from what is paid, not from the price before an offer", async () => {
+    // 10 off a dish of 40; no tax. The guest pays 30 for it.
+    (SplittingAPI.createSplitHold as jest.Mock).mockResolvedValue({
+      success: true,
+      share: {
+        id: 4,
+        mode: "items",
+        amount: asDollars(30),
+        amount_cents: 3000,
+        status: "held",
+        claimed_item_ids: ["Steak"],
+        claimed_fractions: { Steak: "1" },
+      },
+      state: null,
+    });
+    render(
+      <GuestBillSplitPanel
+        {...base}
+        remainingAmount={asDollars(30)}
+        billSubtotal={asDollars(30)}
+        items={[dish("Steak", 40)] as any}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Pay for my items" }));
+    await userEvent.click(screen.getByRole("button", { name: /Steak/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Hold my share" }));
+    expect(await screen.findByTestId("share-tip-base")).toHaveTextContent("30.00");
   });
 
   it("keeps the share on screen, without a countdown, when only the staff can take it", async () => {

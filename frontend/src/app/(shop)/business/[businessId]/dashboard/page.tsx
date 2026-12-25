@@ -44,8 +44,10 @@ import toast from "react-hot-toast";
 import { Bill, isActiveBillStatus } from "../../../../../api/bills";
 import { fetchActiveBillsFeed } from "./activeBillsFeed";
 import {
+  applyBillPaid,
   applyOrderUpdate,
   dropSettledBillOrders,
+  restoreOrder,
   fetchActiveOrdersFeed,
   mergeActiveOrders,
   withTableName,
@@ -1132,6 +1134,12 @@ export default function BusinessDashboardPage({
                 return merged;
               }),
             );
+            const paidNow = billData.paid_amount ?? nested.paid_amount;
+            if (typeof paidNow === "number") {
+              setGlobalOrders((prev) =>
+                applyBillPaid(prev, targetId, asDollars(paidNow)),
+              );
+            }
             if (billData.status && !isActiveBillStatus(billData.status)) {
               const paid = billData.status === "paid";
               setGlobalOrders((prev) =>
@@ -1287,6 +1295,9 @@ export default function BusinessDashboardPage({
       reason = "",
     ) => {
       const nowIso = new Date().toISOString();
+      const previous = Object.values(globalOrdersRef.current)
+        .flat()
+        .find((o) => o.id === orderId);
       // 1. Optimistic update: patch globalOrders right now
       setGlobalOrders((prev) => {
         const next: Record<number, Order[]> = {};
@@ -1314,14 +1325,17 @@ export default function BusinessDashboardPage({
 
       // 2. Fire the API call (SSE order.updated will confirm/correct)
       try {
-        await updateOrderStatus(numericBusinessId, orderId, {
+        return await updateOrderStatus(numericBusinessId, orderId, {
           status: newStatus as Order["status"],
           approved_by: approvedBy,
           reason: reason.trim() || undefined,
         });
       } catch (error) {
         console.error("Error updating order status:", error);
-        // On failure, trigger a full refresh so we don't stay in stale state
+        // The refresh below fails too while the device is offline.
+        if (previous) {
+          setGlobalOrders((prev) => restoreOrder(prev, previous, nowIso));
+        }
         loadGlobalBillsRef.current();
         throw error; // re-throw so callers can show UI feedback
       }
@@ -2152,7 +2166,7 @@ export default function BusinessDashboardPage({
   return (
     <ToastProvider>
       <MoneyMomentsProvider currency={billingCurrency(finalBusiness) ?? "USD"}>
-        <ManagerPinProvider>
+        <ManagerPinProvider signedInAs={staffData?.name || undefined}>
           <SSEToastBridge listenerRef={sseEventListenerRef} />
           <StaffPermissionsProvider
             businessId={staffPermsBusinessId || String(numericBusinessId || "")}

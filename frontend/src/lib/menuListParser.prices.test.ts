@@ -95,6 +95,8 @@ describe("prices as people write them", () => {
     ["Phở bò 50.000 đ", "VND", "Phở bò", 50000],
     ["Soda ($3)", "USD", "Soda", 3],
     ["Café (€ 2,50)", "EUR", "Café", 2.5],
+    // The number of people stays in the name
+    ["Moqueca capixaba para 2 — R$ 1.129,90", "BRL", "Moqueca capixaba para 2", 1129.9],
     // Year-like amounts in currencies where a dish costs that much
     ["Milanesa 1990", "ARS", "Milanesa", 1990],
     ["Ramen 1980", "JPY", "Ramen", 1980],
@@ -128,6 +130,9 @@ describe("prices as people write them", () => {
     ["Pizza (S) 8 (M) 10 (L) 12", "USD"],
     ["Café chico 900 grande 1200", "ARS"],
     ["Cup 4, bowl 6", "USD"],
+    ["Chopp 300 ml 12 / 500 ml 18", "BRL"],
+    ["Chopp 300 ml 12 500 ml 18", "BRL"],
+    ["Pizza 8 - 12 €", "EUR"],
     ["Soup $5 with bread $8", "USD"],
     ["Burger 12 add bacon 2", "USD"],
     ["Empanadas 2 x 5", "ARS"],

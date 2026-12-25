@@ -38,6 +38,14 @@ import {
   classifyTableLoadFailure,
   isTransientTableMiss,
 } from "../menu/classifyTableLoadFailure";
+import {
+  RECENT_TABLE_MS,
+  isRefusedRead,
+  recallOpenBill,
+  recallTable,
+  rememberOpenBill,
+  rememberTable,
+} from "@/lib/guest/guestReadMemory";
 import { Business, MenuCategory } from "../../../../api/business";
 import ReceiptGenerator from "../../../../components/receipt/ReceiptGenerator";
 import PaymentStatusChecker from "../../../../components/payment/PaymentStatusChecker";
@@ -47,9 +55,11 @@ import GuestFiscalReceiptCard from "../../../../components/table/GuestFiscalRece
 import CRMSignupCard from "../../../../components/guest/CRMSignupCard";
 import CallWaiterButton from "../../../../components/guest/CallWaiterButton";
 import {
+  billLinesInReadingOrder,
   getBillItemType,
   isIncludedBundleChild,
 } from "@/lib/billBundleGrouping";
+import { roundDollars } from "@/types/money";
 import { BillItemOptions } from "../../../../components/guest/BillItemOptions";
 import { ORDER_CANCELLED_TOAST_ID } from "../../../../components/guest/guestPaymentToast";
 import GuestOrderStrip from "../../../../components/guest/GuestOrderStrip";
@@ -131,7 +141,10 @@ function GuestBillPageContent() {
   const [billLoadFailed, setBillLoadFailed] = useState(false);
   // Table the last successful bill lookup belongs to.
   const billTableCodeRef = useRef<string | null>(null);
+  // The page shows this table: a reload keeps it on screen meanwhile.
+  const shownTableCodeRef = useRef<string | null>(null);
   const [liveRevision, setLiveRevision] = useState(0);
+  const receiptReadRef = useRef<{ token: string; revision: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [showThankYou, setShowThankYou] = useState(false);
   const [paidBill, setPaidBill] = useState<BillWithItemsResponse | null>(null);
@@ -161,6 +174,17 @@ function GuestBillPageContent() {
     /** Guest capability token (public_token); used for /guest/bill routes. */
     billToken: string;
   } | null>(null);
+
+  const tableDataRef = useRef(tableData);
+  tableDataRef.current = tableData;
+  const currentBillRef = useRef(currentBill);
+  currentBillRef.current = currentBill;
+  const businessWithTrustpilotRef = useRef(businessWithTrustpilot);
+  businessWithTrustpilotRef.current = businessWithTrustpilot;
+  // The next page of this phone starts from the newest bill seen here.
+  useEffect(() => {
+    if (currentBill) rememberOpenBill(tableCode, currentBill);
+  }, [currentBill, tableCode]);
 
   // Tracks whether the current load cycle is still active. Set to false by
   // the effect cleanup when tableCode changes or the component unmounts, so
@@ -192,26 +216,30 @@ function GuestBillPageContent() {
   }, []);
 
   const beginRateLimitCooldown = useCallback(
-    (seconds: number) => {
+    (seconds: number, quiet = false) => {
       const wait = Math.max(1, Math.ceil(seconds || 5));
       clearRateLimitTimers();
       const remainingAuto =
         MAX_BILL_AUTO_RETRIES - autoRetryCountRef.current;
       if (remainingAuto <= 0) {
+        // The page's own polling goes on under a bill that is shown.
+        if (quiet) return;
         // Cap hit: show busy card without auto-retry timer.
         setRateLimitManualOnly(true);
         setRateLimitSeconds(0);
         return;
       }
       setRateLimitManualOnly(false);
-      setRateLimitSeconds(wait);
-      rateLimitTickRef.current = setInterval(() => {
-        setRateLimitSeconds((prev) => {
-          if (prev == null) return prev;
-          if (prev <= 1) return 0;
-          return prev - 1;
-        });
-      }, 1000);
+      if (!quiet) {
+        setRateLimitSeconds(wait);
+        rateLimitTickRef.current = setInterval(() => {
+          setRateLimitSeconds((prev) => {
+            if (prev == null) return prev;
+            if (prev <= 1) return 0;
+            return prev - 1;
+          });
+        }, 1000);
+      }
       rateLimitTimerRef.current = setTimeout(() => {
         clearRateLimitTimers();
         setRateLimitSeconds(null);
@@ -239,19 +267,28 @@ function GuestBillPageContent() {
     const generation = ++loadGenerationRef.current;
     const isStillActive = () => loadGenerationRef.current === generation;
 
-    setLoading(true);
+    setLoading(
+      shownTableCodeRef.current !== tableCode ||
+        billTableCodeRef.current !== tableCode,
+    );
     try {
       if (!tableCode) {
         setTableData(null);
         setTableLoadError("network");
         return;
       }
-      // Load table data, bill data, and business data in parallel for better performance
+      // Table and business hardly change during a meal and the page before
+      // this one just read them: only the bill is always read again.
+      const recentTable = recallTable(
+        tableCode,
+        currentLanguage,
+        RECENT_TABLE_MS,
+      );
       let [tableResponse, billResponse, businessResponse] =
         await Promise.allSettled([
-          getTableByCode(tableCode, currentLanguage),
+          recentTable ?? getTableByCode(tableCode, currentLanguage),
           getOpenBillByTableCode(tableCode),
-          getBusinessByTableCode(tableCode),
+          getBusinessByTableCode(tableCode, { recent: true }),
         ]);
       // A live table can miss on the first hop and resolve on reload. The miss
       // is not always a rejection: an edge/proxy hiccup answers 200 with an
@@ -269,6 +306,41 @@ function GuestBillPageContent() {
       }
 
       if (!isStillActive()) return;
+
+      // Refused reads: what this phone saw a moment ago stands in for them,
+      // and the page asks again quietly once the server's wait is over.
+      let quietWait: number | null = null;
+      const standIn = <T,>(
+        response: PromiseSettledResult<T>,
+        kept: T | null,
+      ): PromiseSettledResult<T> => {
+        if (!kept || response.status !== "rejected") return response;
+        if (!isRefusedRead(response.reason)) return response;
+        quietWait = Math.max(
+          quietWait ?? 0,
+          extractRateLimitSeconds(response.reason) ?? 5,
+        );
+        return { status: "fulfilled", value: kept };
+      };
+      const shownHere = shownTableCodeRef.current === tableCode;
+      tableResponse = standIn(
+        tableResponse,
+        recallTable(tableCode, currentLanguage) ??
+          (shownHere ? tableDataRef.current : null),
+      );
+      billResponse = standIn(
+        billResponse,
+        shownHere && billTableCodeRef.current === tableCode
+          ? currentBillRef.current ??
+              ({ bill: null, items: [] } as unknown as BillWithItemsResponse)
+          : recallOpenBill(tableCode),
+      );
+      if (tableResponse.status === "fulfilled" && tableResponse.value?.business) {
+        businessResponse = standIn(businessResponse, {
+          ...businessWithTrustpilotRef.current,
+          business: tableResponse.value.business,
+        });
+      }
 
       // Prefer the longest retry window if multiple legs 429.
       let rateLimited: number | null = null;
@@ -295,10 +367,16 @@ function GuestBillPageContent() {
       clearRateLimitTimers();
       setRateLimitSeconds(null);
       setRateLimitManualOnly(false);
-      autoRetryCountRef.current = 0;
+      if (quietWait != null) beginRateLimitCooldown(quietWait, true);
+      else autoRetryCountRef.current = 0;
 
       if (tableResponse.status === "fulfilled" && tableResponse.value?.table) {
         setTableData(tableResponse.value);
+        shownTableCodeRef.current = tableCode;
+        // Not from memory: that would never grow old.
+        if (!recentTable && quietWait == null) {
+          rememberTable(tableCode, currentLanguage, tableResponse.value);
+        }
         setTableLoadError(null);
 
         // Set business ID for translation provider
@@ -310,10 +388,12 @@ function GuestBillPageContent() {
         // the code is not proven missing. Never render Mesa No Encontrada here.
         console.error("Empty table payload for", tableCode);
         setTableData(null);
+        shownTableCodeRef.current = null;
         setTableLoadError("network");
       } else {
         console.error("Error loading table data:", tableResponse.reason);
         setTableData(null);
+        shownTableCodeRef.current = null;
         setTableLoadError(classifyTableLoadFailure(tableResponse.reason));
       }
 
@@ -342,6 +422,7 @@ function GuestBillPageContent() {
         setCurrentBill(billResponse.value.bill ? billResponse.value : null);
         setBillLoadFailed(false);
         billTableCodeRef.current = tableCode;
+        rememberOpenBill(tableCode, billResponse.value);
       }
     } catch (error) {
       if (!isStillActive()) return;
@@ -488,6 +569,8 @@ function GuestBillPageContent() {
     const clear = (status?: string) => {
       setCurrentBill(null);
       setBillLoadFailed(false);
+      // Moved to another table: the empty page says so.
+      if (status === "open" || status === "partial") return;
       if (status !== "voided" || !token) {
         toast(t("bill.billClosedMessage"));
         return;
@@ -553,17 +636,52 @@ function GuestBillPageContent() {
     showThankYou && paidBill ? selectedLanguage : undefined,
     tableData?.business?.default_language,
   );
+  // The receipt is a copy. Read it again when the bill changes, or the guest
+  // looks at the phone again: the staff may have given the money back.
+  const paidBillToken =
+    showThankYou && paidBill ? tryGuestBillRef(paidBill.bill) : null;
+  useEffect(() => {
+    const read = receiptReadRef.current;
+    receiptReadRef.current = paidBillToken
+      ? { token: paidBillToken, revision: liveRevision }
+      : null;
+    if (!paidBillToken) return;
+    let cancelled = false;
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      getBillByNumber(paidBillToken)
+        .then((latest) => {
+          const status = latest?.bill?.status;
+          if (cancelled || (status !== "paid" && status !== "closed")) return;
+          setPaidBill(latest);
+          // What this phone paid no longer stands; the bill says what does.
+          if ((latest.bill.refunded_amount ?? 0) > 0) setPaymentDetails(null);
+        })
+        .catch(() => undefined); // The receipt on screen stays.
+    };
+    if (read?.token === paidBillToken && read.revision !== liveRevision) {
+      refresh();
+    }
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [liveRevision, paidBillToken]);
   const [lastBill, setLastBill] = useState<BillWithItemsResponse | null>(null);
+  // Staff moved this phone's bill to another table.
+  const [billMoved, setBillMoved] = useState(false);
   useEffect(() => {
     setLastBill(null);
+    setBillMoved(false);
     if (!endedBillToken) return;
     let cancelled = false;
     getBillByNumber(endedBillToken)
       .then((bill) => {
         const status = bill?.bill?.status;
-        if (!cancelled && (status === "paid" || status === "closed")) {
-          setLastBill(bill);
-        }
+        if (cancelled) return;
+        if (status === "paid" || status === "closed") setLastBill(bill);
+        setBillMoved(status === "open" || status === "partial");
       })
       .catch(() => undefined);
     return () => {
@@ -575,6 +693,7 @@ function GuestBillPageContent() {
     tableCode,
     hasActiveBill: Boolean(currentBill?.bill),
     billToken: currentBill?.bill?.public_token,
+    ready: !loading,
     onActiveBillChange: handleActiveBillChange,
     onBillEvent: () => setLiveRevision((revision) => revision + 1),
   });
@@ -960,6 +1079,12 @@ function GuestBillPageContent() {
 
   // Show thank you screen after payment
   if (showThankYou && paidBill) {
+    const paidLines = billLinesInReadingOrder(paidBill.items);
+    // Paid at the counter or from another phone: the tip is on the bill.
+    const paidTip = paymentDetails?.tipAmount ?? paidBill.bill.tip_amount ?? 0;
+    const paidTotal =
+      paymentDetails?.totalPaid ??
+      roundDollars(paidBill.bill.total_amount + paidTip);
     return (
       <div className="min-h-[100dvh] bg-warm-50">
         <div className="mx-auto w-full max-w-2xl px-4 py-6 sm:px-6 sm:py-8">
@@ -1017,7 +1142,7 @@ function GuestBillPageContent() {
               </div>
             </header>
             <ul className="divide-y divide-warm-200/70">
-              {paidBill.items.map((item, index) => (
+              {paidLines.map((item, index) => (
                 <li
                   key={index}
                   className="flex items-start justify-between gap-3 px-5 py-3"
@@ -1125,12 +1250,12 @@ function GuestBillPageContent() {
                   </dd>
                 </div>
               )}
-              {paymentDetails && paymentDetails.tipAmount > 0 && (
+              {paidTip > 0 && (
                 <div className="flex justify-between">
                   <dt className="text-ink-600">{t("bill.tip")}</dt>
                   <dd className="font-mono tabular-nums text-brand">
                     <CurrencyPrice
-                      amount={paymentDetails.tipAmount}
+                      amount={paidTip}
                       fromCurrency={businessCurrencies.default_currency}
                       displayCurrency={businessCurrencies.display_currency}
                       locale={moneyLocale}
@@ -1144,7 +1269,7 @@ function GuestBillPageContent() {
                 </dt>
                 <dd className="font-mono text-lg font-semibold tabular-nums text-ink-950">
                   <CurrencyPrice
-                    amount={paymentDetails ? paymentDetails.totalPaid : paidBill.bill.total_amount}
+                    amount={paidTotal}
                     fromCurrency={businessCurrencies.default_currency}
                     displayCurrency={businessCurrencies.display_currency}
                     locale={moneyLocale}
@@ -1220,11 +1345,12 @@ function GuestBillPageContent() {
                   loyalty_discount: paidBill.bill.loyalty_discount,
                   total_amount: paidBill.bill.total_amount,
                   refunded_amount: paidBill.bill.refunded_amount,
+                  tip_amount: paidTip,
                 },
                 table: {
                   name: tableData.table.name,
                 },
-                items: paidBill.items.map((item) => ({
+                items: paidLines.map((item) => ({
                   name: item.name,
                   quantity: item.quantity,
                   subtotal: item.subtotal,
@@ -1440,11 +1566,17 @@ function GuestBillPageContent() {
               <ScrollText className="h-7 w-7" strokeWidth={1.5} />
             </div>
             <h2 className="font-title text-heading-lg text-ink-950 mb-3">
-              {t("bill.noActiveBill")}
+              {t(billMoved ? "bill.movedTitle" : "bill.noActiveBill")}
             </h2>
             <p className="mx-auto mb-8 max-w-sm text-body-sm text-ink-600">
-              {t("bill.noActiveBillDescription")}
+              {t(
+                billMoved
+                  ? "bill.movedDescription"
+                  : "bill.noActiveBillDescription",
+              )}
             </p>
+            {/* New dishes would go to the old table. */}
+            {billMoved ? null : (
             <Link
               prefetch={false}
               href={`/t/${tableCode}/menu`}
@@ -1453,6 +1585,7 @@ function GuestBillPageContent() {
               <Menu className="h-4 w-4" strokeWidth={1.75} />
               {t("bill.browseMenu")}
             </Link>
+            )}
           </div>
           {lastBill ? (
             <button
@@ -1546,6 +1679,8 @@ function GuestBillPageContent() {
 
       <div className="mx-auto w-full max-w-2xl px-4 py-5 pb-[calc(var(--guest-nav-height,5.5rem)+var(--cookie-banner-height,0px)+env(safe-area-inset-bottom)+1.5rem)] sm:px-6 sm:py-8">
         <GuestBill
+          // A reload keeps this mounted: another bill starts afresh.
+          key={currentBill.bill.id}
           hero={
             // The single most important number on this screen.
             <section className="rounded-2xl border border-warm-200 bg-white p-5 sm:p-6">

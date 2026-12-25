@@ -17,6 +17,7 @@ jest.mock("@/api/splitting", () => ({
     executeHeldShare: jest.fn(),
     getSplitShareReceipt: jest.fn(),
     getMySplitShares: jest.fn(),
+    getSplitState: jest.fn(() => new Promise(() => {})),
     releaseHeldShare: jest.fn(),
   },
   useSplittingAPI: () => ({
@@ -24,6 +25,7 @@ jest.mock("@/api/splitting", () => ({
     executeHeldShare: jest.fn(),
     getSplitShareReceipt: jest.fn(),
     getMySplitShares: jest.fn(),
+    getSplitState: jest.fn(() => new Promise(() => {})),
     releaseHeldShare: jest.fn(),
   }),
   getSplitEventsURL: (billToken: string) => `/split-events/${billToken}`,

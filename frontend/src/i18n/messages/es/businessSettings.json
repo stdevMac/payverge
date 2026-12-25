@@ -37,6 +37,8 @@
     "fixValidationErrors": "Corrige los campos resaltados antes de guardar.",
     "loadProfileError": "No se pudo cargar el perfil del negocio",
     "error": "Error",
+    "sectionsNotSavedTitle": "No se guardó todo",
+    "sectionsNotSaved": "Sin guardar: {sections}. El motivo aparece en la sección.",
     "someFieldsNotSavedTitle": "Algunos campos no se guardaron",
     "someFieldsNotSavedDescription": "Los campos exclusivos del dueño (billeteras de cobro, configuración de IA) se ignoraron. Pídele al dueño del negocio que los cambie.",
     "success": "Éxito"

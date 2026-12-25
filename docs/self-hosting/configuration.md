@@ -355,7 +355,7 @@ busy service, raise `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE`.
 
 | Variable | Default | Req. | Compose | Effect |
 |---|---|---|---|---|
-| `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` | `1800` | | yes | All API requests. |
+| `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` | `2400` | | yes | All API requests. |
 | `AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE` | `10` | | yes | Login, registration, password reset and email verification. Session renewal has its own limit of 60 with a burst of 20, or these values when higher. |
 | `AUTH_RATE_LIMIT_BURST` | `3` | | yes | Burst for the above. |
 | `STAFF_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE` | `30` | | yes | Staff invitations, login codes and sign-in links. |
@@ -363,7 +363,7 @@ busy service, raise `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE`.
 | `PUBLIC_FORM_RATE_LIMIT_REQUESTS_PER_MINUTE` | `5` | | no | Public forms (contact, reservations). |
 | `PUBLIC_FORM_RATE_LIMIT_BURST` | `2` | | no | Burst for the above. |
 | `GUEST_ORDER_RATE_LIMIT_REQUESTS_PER_MINUTE` | `240` | | yes | Guest orders, waiter calls and payments from one IP, all tables together. One table may use half of it. Price quotes in the cart have fixed limits of their own: 300 per IP and 120 per table. |
-| `GUEST_TABLE_READ_RATE_LIMIT_REQUESTS_PER_MINUTE` | `600` | | no | Guest reads per table and client IP. The default covers ten busy phones at one table. All tables together may use half of `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` from one IP, so raise that one for a large room. Reads of table codes that do not exist are limited to 30 per IP. |
+| `GUEST_TABLE_READ_RATE_LIMIT_REQUESTS_PER_MINUTE` | `900` | | no | Guest reads per table and client IP. The default covers twelve busy phones at one table. All tables together may use half of `GLOBAL_RATE_LIMIT_REQUESTS_PER_MINUTE` from one IP, so raise that one for a large room. Reads of table codes that do not exist are limited to 30 per IP. |
 | `SSE_MAX_SUBSCRIBERS_PER_BUSINESS` | `200` | | no | Staff live-event connections per restaurant. |
 | `SSE_MAX_SUBSCRIBERS_PER_IP` | `30` | | no | Staff live-event connections per IP. |
 | `SSE_MAX_GUEST_SUBSCRIBERS_PER_BUSINESS` | `150` | | no | Guest live-event connections per restaurant. |

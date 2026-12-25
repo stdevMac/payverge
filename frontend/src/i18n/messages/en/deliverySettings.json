@@ -367,7 +367,7 @@
     "scrollHint": "Scroll sideways for Out for delivery and Delivered",
     "fail": {
       "title": "Mark as failed?",
-      "description": "The delivery ends here, its order is cancelled and the driver is free again. A payment has to be refunded from the bill."
+      "description": "The delivery ends here, its order is cancelled and the driver is free again."
     },
     "kitchenOpen": {
       "title": "Kitchen is not done",
@@ -454,7 +454,8 @@
       "showingProvidersPlural": "Showing {count} providers on your business page.",
       "addProviderHint": "Add a delivery zone or a provider so guests can order delivery.",
       "activeZones": "{count} active zone",
-      "activeZonesPlural": "{count} active zones"
+      "activeZonesPlural": "{count} active zones",
+      "turnOnZoneHint": "Turn on a zone so guests can order delivery."
     },
     "providers": {
       "cardTitle": "Delivery providers",

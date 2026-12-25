@@ -570,21 +570,27 @@ export const BillItemEditor = React.memo(function BillItemEditor({
                             <span className="font-medium tabular-nums">
                               {formatCurrency(discount.subtotal || 0)}
                             </span>
-                            <Button
-                              size="sm"
-                              color="danger"
-                              variant="light"
-                              isLoading={isActionLoading(`void-${discount.id}`)}
-                              onPress={() => handleVoidPrompt(discount)}
-                              startContent={
-                                !isActionLoading(`void-${discount.id}`) ? (
-                                  <Trash2 className="h-4 w-4" />
-                                ) : undefined
-                              }
-                              aria-label={`${tString("editItems.voidItem")}: ${discount.name}`}
-                            >
-                              {tString("editItems.voidItem")}
-                            </Button>
+                            {canReduce(discount) ? (
+                              <Button
+                                size="sm"
+                                color="danger"
+                                variant="light"
+                                isLoading={isActionLoading(`void-${discount.id}`)}
+                                onPress={() => handleVoidPrompt(discount)}
+                                startContent={
+                                  !isActionLoading(`void-${discount.id}`) ? (
+                                    <Trash2 className="h-4 w-4" />
+                                  ) : undefined
+                                }
+                                aria-label={`${tString("editItems.voidItem")}: ${discount.name}`}
+                              >
+                                {tString("editItems.voidItem")}
+                              </Button>
+                            ) : (
+                              <span className="text-xs text-ink-600">
+                                {tString("editItems.askManager")}
+                              </span>
+                            )}
                           </div>
                         </div>
                       );

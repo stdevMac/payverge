@@ -28,10 +28,12 @@ import {
 
 export interface ManagerPinModalProps {
   isOpen: boolean;
-  /** Heading shown above the keypad. Defaults to the localized "Manager PIN required". */
+  /** Heading shown above the keypad. Defaults to the localized "Enter your own PIN". */
   title?: string;
   /** Short description of why the PIN is required (e.g. "Voiding burger x2"). */
   description?: string;
+  /** Whose PIN is needed: the check always uses the signed-in person's. */
+  signedInAs?: string;
   /** Min/max digit constraints — kept loose by default to match the backend. */
   minLength?: number;
   maxLength?: number;
@@ -64,6 +66,7 @@ export default function ManagerPinModal({
   isOpen,
   title,
   description,
+  signedInAs,
   minLength = 4,
   maxLength = 6,
   onSubmit,
@@ -207,6 +210,13 @@ export default function ManagerPinModal({
           <ModalBody className="space-y-4">
             {description ? (
               <p className="text-sm text-ink-600">{description}</p>
+            ) : null}
+            {signedInAs || title ? (
+              <p className="text-sm font-medium text-ink-900">
+                {signedInAs
+                  ? t("ownPinFor", { name: signedInAs })
+                  : t("ownPin")}
+              </p>
             ) : null}
 
             <div

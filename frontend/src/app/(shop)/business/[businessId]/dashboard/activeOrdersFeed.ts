@@ -1,3 +1,4 @@
+import type { Dollars } from "@/types/money";
 import {
   getAllActiveOrders,
   keepOrdersOfFailedStatuses,
@@ -121,6 +122,40 @@ export function applyOrderUpdate(
   return {
     ...orders,
     [order.bill_id]: existing.map((o) => (o.id === order.id ? next : o)),
+  };
+}
+
+/**
+ * Takes back a status change that was shown before the server refused it or
+ * could not be reached. A newer copy of the order that arrived meanwhile stays.
+ */
+export function restoreOrder(
+  orders: Record<number, Order[]>,
+  previous: Order,
+  shownAt: string,
+): Record<number, Order[]> {
+  const list = orders[previous.bill_id];
+  if (!list?.some((o) => o.id === previous.id && o.updated_at === shownAt))
+    return orders;
+  return {
+    ...orders,
+    [previous.bill_id]: list.map((o) => (o.id === previous.id ? previous : o)),
+  };
+}
+
+/** The board after a bill's paid amount changed: its orders carry the bill. */
+export function applyBillPaid(
+  orders: Record<number, Order[]>,
+  billId: number,
+  paid: Dollars,
+): Record<number, Order[]> {
+  const list = orders[billId];
+  if (!list?.some((o) => o.bill && o.bill.paid_amount !== paid)) return orders;
+  return {
+    ...orders,
+    [billId]: list.map((o) =>
+      o.bill ? { ...o, bill: { ...o.bill, paid_amount: paid } } : o,
+    ),
   };
 }
 

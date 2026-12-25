@@ -162,6 +162,8 @@
     "mercadopagoDescription": "Thẻ, số dư tài khoản hoặc trả góp",
     "noActiveBill": "Không có hóa đơn",
     "noActiveBillDescription": "Chưa có hóa đơn cho bàn này. Hãy bắt đầu bằng cách xem thực đơn và thêm món.",
+    "movedTitle": "Hóa đơn của bạn đã được chuyển",
+    "movedDescription": "Hãy hỏi nhân viên hoặc quét mã của bàn mới.",
     "noItems": "Chưa có món nào",
     "noItemsDescription": "Duyệt thực đơn để thêm món vào hóa đơn",
     "noMethodsAvailable": "Không có phương thức thanh toán",

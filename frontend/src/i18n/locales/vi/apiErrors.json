@@ -85,6 +85,6 @@
   "payment_request_expired": "Yêu cầu thanh toán này đã hết hạn và không thể xác nhận.",
   "image_dimensions_too_large": "Hình ảnh này có quá nhiều điểm ảnh. Hãy dùng ảnh tối đa {max_side} điểm ảnh mỗi cạnh và {max_megapixels} megapixel.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Vai trò này có những quyền mà bạn không có. Hãy nhờ chủ quán thực hiện.",
-  "manager_required": "Hãy nhờ quản lý bỏ món này",
+  "manager_required": "Hãy nhờ quản lý bỏ mục này",
   "order_bill_not_open": "Hóa đơn đã được thanh toán hoặc đã đóng. Hãy hủy đơn này và nhập vào hóa đơn mới."
 }

@@ -26,6 +26,7 @@ import { reservationErrorMessage } from "./reservationFormHelpers";
 import { PremiumPanel } from "./premium";
 import SaveBar from "./SaveBar";
 import { keepNewerEdits } from "@/hooks/useDirtyForm";
+import { useInstance } from "@/hooks/useInstance";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 
 interface ReservationSettingsProps {
@@ -63,6 +64,7 @@ export default function ReservationSettings({
   openingHoursHref,
 }: ReservationSettingsProps) {
   const { locale } = useSimpleLocale();
+  const emailOff = useInstance().isOff("email");
   const [currentLocale, setCurrentLocale] = useState(locale);
   const [settings, setSettings] = useState<ReservationSettingsType | null>(
     null,
@@ -586,6 +588,11 @@ export default function ReservationSettings({
           <h4 className={reservationSettingsSectionTitleClass}>
             {t("notifications")}
           </h4>
+          {emailOff ? (
+            <p className={reservationSettingsOptionCopyClass}>
+              {t("emailOff")}
+            </p>
+          ) : (
           <div className="space-y-4">
             <div className={reservationSettingsSwitchRowClass}>
               <div>
@@ -660,6 +667,7 @@ export default function ReservationSettings({
               />
             )}
           </div>
+          )}
         </div>
 
         <PremiumPanel tone="accent" className="p-4 sm:p-5" withTexture={false}>

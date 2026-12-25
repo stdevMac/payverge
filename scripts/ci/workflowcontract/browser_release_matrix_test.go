@@ -84,6 +84,7 @@ func TestE2EBrowsersRunBehindTheProductionEdge(t *testing.T) {
 	requireContainsAll(t, "e2e.yml browsers", runScript(browsers),
 		"cp .github/e2e/ci.env.fixture .env",
 		"PUBLIC_URL=https://localhost#",
+		"APP_BASE_URL=https://localhost#",
 		"ALLOWED_ORIGINS=https://localhost#",
 		"bash scripts/ci/rotate-ci-secrets.sh .env",
 		"node scripts/ci/stub-base-rpc.mjs",

@@ -256,7 +256,8 @@ export default function CostAnalyticsSection({
       <div className="grid gap-3 lg:grid-cols-2">
         <FoodCostKpiCard
           label={t("foodCost.cardLabel")}
-          value={`${blendedFoodCostPct}%`}
+          // Without a single recipe there is no cost to compare, not a cost of 0%.
+          value={foodCost?.items.length === 0 ? "—" : `${blendedFoodCostPct}%`}
           trend={foodTrend}
           hint={
             coverage.kind === "dish" && dishCoverage
@@ -268,7 +269,11 @@ export default function CostAnalyticsSection({
                 ? tWith("foodCost.coverageHint", { coverage: coveragePctLabel })
                 : t("foodCost.blendedHint")
           }
-          estimatedCogs={fmtMoney(foodCost?.estimated_cogs || 0, currency)}
+          estimatedCogs={
+            foodCost?.items.length === 0
+              ? "—"
+              : fmtMoney(foodCost?.estimated_cogs || 0, currency)
+          }
           totalRevenue={fmtMoney(foodCost?.total_revenue || 0, currency)}
           hasMappedData={
             foodCostLoading || foodCostError
@@ -337,6 +342,7 @@ export default function CostAnalyticsSection({
           <WasteVarianceCard
             report={wasteVariance}
             currency={currency}
+            locale={locale}
             selectedPeriod={wvPeriod}
             onPeriodChange={handleWvPeriodChange}
             formatMoney={fmtMoney}

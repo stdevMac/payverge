@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Clock, AlertTriangle, MapPin, Phone, Package } from "lucide-react";
 import { formatCurrency } from "@/api/currency";
-import OperationalAlertClaimStatus from "../../operational-alerts/OperationalAlertClaimStatus";
 import { canFailDelivery, getOperatorNextStatus } from "./OrderRow";
 import { DriverAssignment } from "./DriverAssignment";
 import { ClaimControls, type ClaimableOrder } from "./ClaimControls";
@@ -210,10 +209,6 @@ export default function DispatchCard({
         </p>
       )}
       </div>
-      <OperationalAlertClaimStatus
-        resourceType="delivery"
-        resourceId={order.id}
-      />
       {order.awaiting_payment && (
         <p
           data-testid="dispatch-awaiting-payment"

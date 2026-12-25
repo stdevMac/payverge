@@ -29,6 +29,13 @@ export function isOperatorFoodBillLine(item: BillItem): boolean {
   return type !== "bundle_item" && type !== "discount";
 }
 
+/** How many dishes a bill has: portions, like physical_item_quantity. */
+export function countBillPortions(items: BillItem[]): number {
+  return items
+    .filter(isOperatorFoodBillLine)
+    .reduce((sum, item) => sum + (item.quantity || 1), 0);
+}
+
 /**
  * Map each bill line id → a stable group key so repeated bundle occurrences
  * (same catalog bundle_id) nest only their own children.
@@ -90,6 +97,29 @@ export function resolveBundleGroupKey(
   if (occurrenceID) return `occurrence:${occurrenceID}`;
   const bundleID = getBundleCatalogID(item);
   return bundleID ? `bundle:${bundleID}` : "";
+}
+
+/**
+ * The lines in reading order, as on the open bill: every bundle followed by its
+ * dishes, the other dishes where they were, and the discounts last.
+ */
+export function billLinesInReadingOrder(items: BillItem[]): BillItem[] {
+  const groups = buildBundleGroupKeys(items);
+  const dishes = new Map<string, BillItem[]>();
+  for (const item of items) {
+    if (getBillItemType(item) !== "bundle_item") continue;
+    const key = resolveBundleGroupKey(item, groups);
+    dishes.set(key, [...(dishes.get(key) ?? []), item]);
+  }
+  const lines = items.filter(isOperatorFoodBillLine).flatMap((item) => {
+    if (getBillItemType(item) !== "bundle") return [item];
+    const key = resolveBundleGroupKey(item, groups);
+    const own = dishes.get(key) ?? [];
+    dishes.delete(key);
+    return [item, ...own];
+  });
+  // A dish whose bundle is missing is still on the bill.
+  return [...lines, ...[...dishes.values()].flat(), ...items.filter(isDiscountBillLine)];
 }
 
 /** Guest-facing line count: parents only (no nested bundle children / discounts). */

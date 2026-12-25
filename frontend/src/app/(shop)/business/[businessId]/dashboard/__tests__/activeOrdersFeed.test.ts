@@ -1,11 +1,16 @@
 /** @jest-environment node */
+import { readFileSync } from "fs";
+import { join } from "path";
+import { asDollars } from "@/types/money";
 import { axiosInstance } from "@/api/tools/instance";
 import type { Order } from "@/api/orders";
 import {
+  applyBillPaid,
   applyOrderUpdate,
   dropSettledBillOrders,
   fetchActiveOrdersFeed,
   mergeActiveOrders,
+  restoreOrder,
   withTableName,
 } from "../activeOrdersFeed";
 
@@ -218,4 +223,42 @@ describe("withTableName", () => {
   ])("leaves %s as it is", (_name, bill) => {
     expect(withTableName(bill, names)).toBe(bill);
   });
+});
+
+describe("a status change that did not reach the server", () => {
+  const before = { ...order(1, "pending", 7), updated_at: "10:00" };
+  const shown = { ...before, status: "approved" as const, updated_at: "10:05" };
+  const other = order(2, "ready", 7);
+
+  it("is taken back for that order only", () => {
+    expect(restoreOrder({ 7: [shown, other] }, before, "10:05")).toEqual({
+      7: [before, other],
+    });
+  });
+
+  it("leaves a newer copy from the live stream alone", () => {
+    const board = { 7: [{ ...shown, updated_at: "10:06" }, other] };
+    expect(restoreOrder(board, before, "10:05")).toBe(board);
+    expect(restoreOrder({}, before, "10:05")).toEqual({});
+  });
+
+  it("is wired into the dashboard, before the refresh that also fails offline", () => {
+    const page = readFileSync(join(__dirname, "../page.tsx"), "utf8");
+    const handler = page.slice(page.indexOf("const handleOrderStatusChange"));
+    const restore = handler.indexOf("restoreOrder(prev, previous, nowIso)");
+    expect(restore).toBeGreaterThan(-1);
+    expect(restore).toBeLessThan(handler.indexOf("loadGlobalBillsRef.current"));
+  });
+});
+
+it("tells the orders of a bill what was paid on it", () => {
+  const withBill = {
+    ...order(1, "approved", 7),
+    bill: { id: 7, paid_amount: 0 },
+  } as unknown as Order;
+  const board = { 7: [withBill], 8: [order(3, "ready", 8)] };
+  const paid = applyBillPaid(board, 7, asDollars(12));
+  expect(paid[7][0].bill?.paid_amount).toBe(12);
+  expect(paid[8]).toBe(board[8]);
+  expect(applyBillPaid(paid, 7, asDollars(12))).toBe(paid);
 });

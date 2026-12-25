@@ -74,6 +74,16 @@ const row = (over: Partial<Record<string, unknown>> = {}) => ({
 describe("PaymentHistory", () => {
   afterEach(() => jest.clearAllMocks());
 
+  it("shows the counter of a counter bill and Delivery for a delivery", async () => {
+    mockGetPaymentHistory.mockResolvedValue([
+      row({ id: 1, table_name: "", table_id: 0, counter_id: 4, counter_name: "Bar 2" }),
+      row({ id: 2, table_name: "", table_id: 0, counter_id: null }),
+    ]);
+    render(<PaymentHistory businessId="42" />);
+    expect(await screen.findByText("Bar 2")).toBeInTheDocument();
+    expect(screen.getByText("Delivery")).toBeInTheDocument();
+  });
+
   it("formats amounts in the business currency, not hardcoded USD", async () => {
     mockGetPaymentHistory.mockResolvedValue([row()]);
     render(<PaymentHistory businessId="42" />);

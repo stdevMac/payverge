@@ -3,6 +3,7 @@
 import { getSafeApiErrorMessage } from "@/utils/apiError";
 import { useDiscardGuard } from "@/components/business/modals/useDiscardGuard";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
+import { formatUnit } from "@/utils/formatUnit";
 import { numberForInput } from "@/lib/amountForInput";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -252,7 +253,8 @@ export default function QuickAdjustDrawer({
               </span>
               {item && (
                 <span className="text-sm text-ink-600">
-                  {item.name} · {t("quickAdjust.currentOnHand")}: {current} {item.unit}
+                  {item.name} · {t("quickAdjust.currentOnHand")}:{" "}
+                  {formatUnit(current, item.unit, locale)}
                 </span>
               )}
             </DrawerHeader>

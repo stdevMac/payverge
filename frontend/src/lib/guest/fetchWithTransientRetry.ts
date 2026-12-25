@@ -1,4 +1,5 @@
-const TRANSIENT_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
+// Not 429: that answer says when to come back, which is not in 50 ms.
+const TRANSIENT_STATUSES = new Set([408, 425, 500, 502, 503, 504]);
 
 const wait = (ms: number) =>
   new Promise<void>((resolve) => {

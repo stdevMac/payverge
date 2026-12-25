@@ -300,6 +300,12 @@ SELECT 'global supported languages', count(*), '>= 6', count(*) >= 6
 FROM supported_languages
 WHERE code IN ('en', 'es', 'pt', 'ar', 'fr', 'zh');
 
+-- Guests pick their language by its own name.
+INSERT INTO demo_seed_checks
+SELECT 'languages carry their own names', count(*), '= 3', count(*) = 3
+FROM supported_languages
+WHERE (code, native_name) IN (('ar', 'العربية'), ('es', 'Español'), ('zh', '中文'));
+
 INSERT INTO demo_seed_checks
 SELECT 'global exchange rates', count(*), '>= 6', count(*) >= 6
 FROM exchange_rates;

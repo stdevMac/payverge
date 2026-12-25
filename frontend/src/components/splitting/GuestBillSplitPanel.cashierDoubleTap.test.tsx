@@ -15,6 +15,7 @@ jest.mock("@/api/splitting", () => ({
       executeHeldShare: jest.fn(),
       getSplitShareReceipt: jest.fn(),
       getMySplitShares: jest.fn(),
+      getSplitState: jest.fn(() => new Promise(() => {})),
       releaseHeldShare: jest.fn(),
     };
     return {

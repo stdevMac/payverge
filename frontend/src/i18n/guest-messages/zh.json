@@ -162,6 +162,8 @@
     "mercadopagoDescription": "银行卡、账户余额或分期付款",
     "noActiveBill": "无活跃账单",
     "noActiveBillDescription": "此桌位暂无活跃账单。请先浏览我们的菜单并添加菜品。",
+    "movedTitle": "您的账单已转移",
+    "movedDescription": "请询问服务员，或扫描新餐桌的二维码。",
     "noItems": "尚未下单",
     "noItemsDescription": "浏览菜单并添加菜品到账单",
     "noMethodsAvailable": "暂无可用的支付方式",

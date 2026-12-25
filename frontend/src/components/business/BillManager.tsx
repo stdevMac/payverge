@@ -67,6 +67,8 @@ import DashboardTabShell from "./shared/DashboardTabShell";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { DashboardTabTransition, PremiumPanel } from "./premium";
 import { useBillCapabilities } from "@/hooks/useBillCapabilities";
+import { useOrderCancelGate } from "@/hooks/useOrderCancelGate";
+import { PaidCancelNotice, useRefundDueToast } from "./cancelRefund";
 import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
 import { hasPerm } from "@/constants/permissions";
 import { businessDateKey } from "@/utils/businessTime";
@@ -98,7 +100,7 @@ interface BillManagerProps {
     newStatus: string,
     approvedBy?: string,
     reason?: string,
-  ) => Promise<void>;
+  ) => Promise<Order | void>;
 }
 
 export const BillManager: React.FC<BillManagerProps> = ({
@@ -1000,7 +1002,24 @@ export const BillManager: React.FC<BillManagerProps> = ({
     }
   };
 
+  const { needsManager, mayCancel } = useOrderCancelGate();
+  const showRefundDue = useRefundDueToast();
+  /** The bill lists hear about payments before the orders do. */
+  const paidOnBillOf = (order: Order): number =>
+    (
+      globalBills?.find((bill) => bill.id === order.bill_id) ??
+      bills.find((bill) => bill.id === order.bill_id) ??
+      order.bill
+    )?.paid_amount ?? 0;
+
   const handleRejectOrder = async (orderId: number) => {
+    const order = Object.values(orders)
+      .flat()
+      .find((candidate) => candidate.id === orderId);
+    if (order && !(await mayCancel(order, paidOnBillOf(order)))) {
+      toast.error(tString("pendingOrders.askManagerToCancel"));
+      return;
+    }
     void operationalAlerts?.claimByResource(
       "order",
       orderId,
@@ -1021,7 +1040,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
     setCancelOrderConfirm(null);
     setActionLoading(orderId);
     try {
-      await onOrderStatusChange(
+      const cancelled = await onOrderStatusChange(
         orderId,
         "cancelled",
         "staff",
@@ -1033,6 +1052,10 @@ export const BillManager: React.FC<BillManagerProps> = ({
           matchingOrder?.order_number || String(orderId),
         ),
       );
+      if (cancelled) {
+        showRefundDue(cancelled.refund_due, matchingOrder?.currency);
+      }
+      void loadBills();
     } catch (error) {
       console.error("Error rejecting order:", error);
       toast.error(
@@ -1566,6 +1589,9 @@ export const BillManager: React.FC<BillManagerProps> = ({
               actionLoading={actionLoading}
               onApproveOrder={handleApproveOrder}
               onRejectOrder={handleRejectOrder}
+              needsManagerToCancel={(order) =>
+                needsManager(order, paidOnBillOf(order))
+              }
               tString={tString}
               isPollingActive={true}
               businessTimezone={businessTimezone}
@@ -1590,6 +1616,12 @@ export const BillManager: React.FC<BillManagerProps> = ({
                         cancelOrderCandidate?.order_number || "",
                       )}
                     </p>
+                    {cancelOrderCandidate ? (
+                      <PaidCancelNotice
+                        paid={paidOnBillOf(cancelOrderCandidate)}
+                        currency={cancelOrderCandidate.currency}
+                      />
+                    ) : null}
                     <Textarea
                       label={tString("confirmation.cancelOrderReasonLabel")}
                       placeholder={tString(
@@ -1806,6 +1838,9 @@ export const BillManager: React.FC<BillManagerProps> = ({
               actionLoading={actionLoading}
               onApproveOrder={handleApproveOrder}
               onRejectOrder={handleRejectOrder}
+              needsManagerToCancel={(order) =>
+                needsManager(order, paidOnBillOf(order))
+              }
               tString={tString}
               businessTimezone={businessTimezone}
             />

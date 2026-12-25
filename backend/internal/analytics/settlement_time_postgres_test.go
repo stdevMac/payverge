@@ -131,7 +131,7 @@ func TestSettlementTimeReportsReconcileAcrossDailyWeeklyMonthlyAndCustom_Postgre
 	require.NoError(t, err)
 	require.InDelta(t, 50.0, month.TotalRevenue, 0.001, "month")
 	require.InDelta(t, 5.0, month.TotalTips, 0.001, "month")
-	require.Equal(t, 4, month.TransactionCount, "month")
+	require.Equal(t, 3, month.TransactionCount, "the reversal is not a payment")
 	require.Equal(t, 2, month.BillCount, "month")
 
 	// Calendar week starts Monday 2026-11-02 — only the Nov 2 reverse lands in it.
@@ -139,7 +139,7 @@ func TestSettlementTimeReportsReconcileAcrossDailyWeeklyMonthlyAndCustom_Postgre
 	require.NoError(t, err)
 	require.InDelta(t, -50.0, week.TotalRevenue, 0.001, "week")
 	require.InDelta(t, -5.0, week.TotalTips, 0.001, "week")
-	require.Equal(t, 1, week.TransactionCount, "week")
+	require.Zero(t, week.TransactionCount, "only the reversal lands in the week")
 
 	tips, err := svc.GetTipAnalytics(77, "month", ny)
 	require.NoError(t, err)

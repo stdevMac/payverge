@@ -121,3 +121,50 @@ func TestNegativeStockItemCanBeEditedAndPartlyReceived(t *testing.T) {
 	_, _, err = CreateInventoryAdjustment(business.ID, item.ID, InventoryMovementTypeWaste, 1, "", "owner")
 	require.ErrorContains(t, err, "below zero")
 }
+
+// A price and a name edited at the same time both stay.
+func TestUpdateInventoryItem_KeepsOtherFieldsEditedMeanwhile(t *testing.T) {
+	setupOrderTestDB(t)
+	business := helperBusiness(t, 0, 0)
+	item := &InventoryItem{
+		BusinessID: business.ID, Name: "Flour", Unit: "kg", CurrentQuantity: 10, CostPerUnit: 1, IsActive: true,
+	}
+	require.NoError(t, db.Create(item).Error)
+	previous, renamed, priced := *item, *item, *item
+	renamed.Name = "Bread flour"
+	priced.CostPerUnit = 2
+	priced.CurrentQuantity = 12
+
+	require.NoError(t, UpdateInventoryItem(&renamed, previous, "ana"))
+	require.NoError(t, UpdateInventoryItem(&priced, previous, "leo"))
+
+	var saved InventoryItem
+	require.NoError(t, db.First(&saved, item.ID).Error)
+	require.Equal(t, "Bread flour", saved.Name)
+	require.InDelta(t, 2, saved.CostPerUnit, 0.001)
+	require.InDelta(t, 12, saved.CurrentQuantity, 0.001)
+}
+
+// Deleting by position must not hit the neighbour when the list shifts between
+// the read and the write.
+func TestMutateMenuCategoryAt_RefusesShiftedIndex(t *testing.T) {
+	setupOrderTestDB(t)
+	business := helperBusiness(t, 0, 0)
+	helperMenu(t, business, []MenuCategory{{ID: "a", Name: "A"}, {ID: "b", Name: "B"}, {ID: "c", Name: "C"}})
+
+	raced := false
+	_, err := mutateMenuCategoryAt(business.ID, 1, func(categories []MenuCategory) []MenuCategory {
+		if !raced {
+			raced = true
+			_, deleteErr := DeleteMenuCategory(business.ID, 0)
+			require.NoError(t, deleteErr)
+		}
+		return append(categories[:1], categories[2:]...)
+	})
+	require.ErrorIs(t, err, ErrMenuVersionConflict)
+
+	_, categories, err := GetMenuByBusinessID(business.ID)
+	require.NoError(t, err)
+	require.Len(t, categories, 2)
+	require.Equal(t, "B", categories[0].Name)
+}

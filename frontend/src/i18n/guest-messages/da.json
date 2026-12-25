@@ -162,6 +162,8 @@
     "mercadopagoDescription": "Kort, kontosaldo eller afdrag",
     "noActiveBill": "Ingen aktiv regning",
     "noActiveBillDescription": "Der er ingen aktiv regning for dette bord endnu. Start med at gennemse vores menu og tilføje varer.",
+    "movedTitle": "Din regning er flyttet",
+    "movedDescription": "Spørg din tjener, eller scan koden på dit nye bord.",
     "noItems": "Ingen varer bestilt endnu",
     "noItemsDescription": "Gennemse menuen for at tilføje varer til din regning",
     "noMethodsAvailable": "Ingen betalingsmetoder tilgængelige",

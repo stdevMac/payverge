@@ -133,7 +133,18 @@ const foodCostReport = (
   overrides: Partial<FoodCostReport> = {},
 ): FoodCostReport => ({
   period: "week",
-  items: [],
+  items: [
+    {
+      menu_item_id: "a",
+      menu_item_name: "Flan",
+      unit_cost: asDollars(1),
+      avg_price: asDollars(4),
+      food_cost_pct: 0.25,
+      margin_per_unit: asDollars(3),
+      qty_sold: 2,
+      has_complete_cost: true,
+    },
+  ],
   blended_food_cost_pct: 0.32,
   estimated_cogs: asDollars(123.45),
   total_revenue: asDollars(456.78),
@@ -189,6 +200,18 @@ describe("CostAnalyticsSection", () => {
     expect(screen.queryByText("0%")).toBeNull();
   });
 
+  it("shows a dash, not 0%, when sales exist but no dish has a recipe", async () => {
+    (accountingApi.getFoodCost as jest.Mock).mockResolvedValue(
+      foodCostReport({ items: [], blended_food_cost_pct: 0, estimated_cogs: asDollars(0) }),
+    );
+    render(<CostAnalyticsSection businessId="42" currency="USD" />);
+    await waitFor(() =>
+      expect(screen.getByTestId("food-cost-kpi-value")).toHaveTextContent("—"),
+    );
+    expect(screen.queryByText("0%")).toBeNull();
+    expect(screen.getByText("$456.78")).toBeTruthy();
+  });
+
   it("names a quiet week as no sales instead of missing recipes", async () => {
     (accountingApi.getFoodCost as jest.Mock).mockResolvedValue(
       foodCostReport({
@@ -216,7 +239,7 @@ describe("CostAnalyticsSection", () => {
     render(<CostAnalyticsSection businessId="42" currency="USD" />);
 
     expect(await screen.findByText("Estimated COGS")).toBeTruthy();
-    expect(screen.getByText("$123.45")).toBeTruthy();
+    expect(screen.getByText("$456.78")).toBeTruthy();
   });
 
   it("refetches only the food-cost report when the period changes", async () => {
