@@ -1299,6 +1299,7 @@
     "orderErrorBillClosed": "Din ordre blev ikke afsendt — denne regning er ikke længere åben. Bed personalet om hjælp.",
     "orderErrorPaymentInProgress": "Din ordre blev ikke afsendt — denne regning er ved at blive betalt. Prøv igen om et par minutter, eller spørg personalet.",
     "orderErrorPriceChanged": "Prisen er steget, så din ordre blev ikke afsendt. Tjek den nye total, og bestil igen.",
+    "orderEarlierPlaced": "Din tidligere ordre nåede frem, så der blev ikke sendt noget nyt. Tjek den ordre, og bestil kun det, der stadig mangler.",
     "orderErrorItemUnavailable": "{name} er ikke længere tilgængelig. Fjern den fra kurven og prøv igen.",
     "orderErrorItemUnavailableGeneric": "En vare i din kurv er ikke længere tilgængelig. Gennemgå din kurv og prøv igen.",
     "orderErrorOptionNotFound": "En af de valgte tilføjelser er ikke længere tilgængelig. Fjern den og prøv igen.",

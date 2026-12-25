@@ -1299,6 +1299,7 @@
     "orderErrorBillClosed": "Your order wasn't placed — this bill is no longer open. Please ask staff for help.",
     "orderErrorPaymentInProgress": "Your order wasn't placed — this bill is being paid right now. Try again in a few minutes or ask staff.",
     "orderErrorPriceChanged": "The price went up, so your order wasn't placed. Check the new total and order again.",
+    "orderEarlierPlaced": "Your earlier order did arrive, so nothing new was sent. Check that order, then order only what is still missing.",
     "orderErrorItemUnavailable": "{name} is no longer available. Remove it from your cart and try again.",
     "orderErrorItemUnavailableGeneric": "An item in your cart is no longer available. Please review your cart and try again.",
     "orderErrorOptionNotFound": "One of the selected add-ons isn't available anymore. Please remove it and try again.",

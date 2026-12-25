@@ -1299,6 +1299,7 @@
     "orderErrorBillClosed": "Votre commande n'a pas été passée — cette note n'est plus ouverte. Veuillez demander de l'aide au personnel.",
     "orderErrorPaymentInProgress": "Votre commande n'a pas été passée — cette note est en cours de paiement. Réessayez dans quelques minutes ou demandez au personnel.",
     "orderErrorPriceChanged": "Le prix a augmenté, votre commande n'a donc pas été passée. Vérifiez le nouveau total et commandez à nouveau.",
+    "orderEarlierPlaced": "Votre commande précédente est bien arrivée, rien de nouveau n'a donc été envoyé. Vérifiez-la, puis commandez seulement ce qui manque.",
     "orderErrorItemUnavailable": "{name} n'est plus disponible. Retirez-le de votre panier et réessayez.",
     "orderErrorItemUnavailableGeneric": "Un article de votre panier n'est plus disponible. Veuillez vérifier votre panier et réessayer.",
     "orderErrorOptionNotFound": "L'une des options sélectionnées n'est plus disponible. Veuillez la retirer et réessayer.",

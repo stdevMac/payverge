@@ -1299,6 +1299,7 @@
     "orderErrorBillClosed": "Bestillingen din ble ikke sendt — denne regningen er ikke lenger åpen. Be personalet om hjelp.",
     "orderErrorPaymentInProgress": "Bestillingen din ble ikke sendt — denne regningen betales akkurat nå. Prøv igjen om noen minutter, eller spør personalet.",
     "orderErrorPriceChanged": "Prisen har gått opp, så bestillingen din ble ikke sendt. Sjekk den nye totalen og bestill på nytt.",
+    "orderEarlierPlaced": "Den forrige bestillingen din kom frem, så ingenting nytt ble sendt. Sjekk den bestillingen, og bestill bare det som fortsatt mangler.",
     "orderErrorItemUnavailable": "{name} er ikke lenger tilgjengelig. Fjern den fra handlekurven og prøv igjen.",
     "orderErrorItemUnavailableGeneric": "En vare i handlekurven din er ikke lenger tilgjengelig. Gå gjennom handlekurven og prøv igjen.",
     "orderErrorOptionNotFound": "Ett av de valgte tilleggene er ikke lenger tilgjengelig. Fjern det og prøv igjen.",

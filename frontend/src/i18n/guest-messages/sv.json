@@ -1299,6 +1299,7 @@
     "orderErrorBillClosed": "Din beställning skickades inte — denna nota är inte längre öppen. Be personalen om hjälp.",
     "orderErrorPaymentInProgress": "Din beställning skickades inte — denna nota betalas just nu. Försök igen om några minuter eller fråga personalen.",
     "orderErrorPriceChanged": "Priset har höjts, så din beställning skickades inte. Kontrollera den nya totalsumman och beställ igen.",
+    "orderEarlierPlaced": "Din tidigare beställning kom fram, så inget nytt skickades. Kontrollera den beställningen och beställ bara det som fortfarande saknas.",
     "orderErrorItemUnavailable": "{name} är inte längre tillgänglig. Ta bort den från varukorgen och försök igen.",
     "orderErrorItemUnavailableGeneric": "En vara i din varukorg är inte längre tillgänglig. Granska din varukorg och försök igen.",
     "orderErrorOptionNotFound": "Ett av de valda tilläggen är inte längre tillgängligt. Ta bort det och försök igen.",

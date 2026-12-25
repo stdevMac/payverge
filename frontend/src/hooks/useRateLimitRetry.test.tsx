@@ -54,3 +54,55 @@ it("waits as long as the bill read says, which throws its own error", () => {
   });
   expect(result.current.secondsLeft).toBe(9);
 });
+
+describe("a page that still shows what it remembered", () => {
+  const start = () => {
+    const retry = jest.fn();
+    const { result } = renderHook(() => useRateLimitRetry(retry));
+    const fail = (error: unknown, keepRetrying = true) =>
+      act(() => void result.current.noteFailure(error, { keepRetrying }));
+    return { retry, result, fail };
+  };
+  const wait = (seconds: number) =>
+    act(() => void jest.advanceTimersByTime(seconds * 1000));
+
+  it("goes on after a network error, each time later, at most a minute apart", () => {
+    const { retry, result, fail } = start();
+    fail(refused(1));
+    wait(1);
+    for (const seconds of [5, 5, 8, 16, 32, 60, 60]) {
+      retry.mockClear();
+      fail(new Error("Network Error"));
+      expect(result.current.secondsLeft).toBeNull();
+      wait(seconds - 1);
+      expect(retry).not.toHaveBeenCalled();
+      wait(1);
+      expect(retry).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("does not start by itself, and ends when it is told to", () => {
+    const { retry, fail } = start();
+    fail(new Error("Network Error"));
+    wait(120);
+    fail(refused(1));
+    wait(1);
+    expect(retry).toHaveBeenCalledTimes(1);
+    fail({ response: { status: 404 } }, false);
+    wait(120);
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it("tries at once when the phone is online again, but not before a refusal ends", () => {
+    const { retry, fail } = start();
+    fail(refused(30));
+    act(() => void window.dispatchEvent(new Event("online")));
+    expect(retry).not.toHaveBeenCalled();
+    wait(30);
+    fail(new Error("Network Error"));
+    act(() => void window.dispatchEvent(new Event("online")));
+    expect(retry).toHaveBeenCalledTimes(2);
+    wait(120);
+    expect(retry).toHaveBeenCalledTimes(2);
+  });
+});

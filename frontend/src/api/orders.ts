@@ -742,7 +742,12 @@ export const createGuestOrder = async (
   tableCode: string,
   // expected_total: the quoted total the guest agreed to. If the order costs
   // more by now, the server creates nothing and answers 409 price_changed.
-  orderData: OrderDraft & { expected_total?: Dollars },
+  // replaces_request_ids: earlier orders of this phone that got no answer. If
+  // one of them was placed, the answer is 409 previous_order_placed with it.
+  orderData: OrderDraft & {
+    expected_total?: Dollars;
+    replaces_request_ids?: string[];
+  },
   options?: {
     idempotencyKey?: string;
   },

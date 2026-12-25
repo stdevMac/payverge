@@ -1299,6 +1299,7 @@
     "orderErrorBillClosed": "Tu pedido no se envió: esta cuenta ya está cerrada. Pide ayuda al personal.",
     "orderErrorPaymentInProgress": "Tu pedido no se envió: esta cuenta se está pagando ahora mismo. Inténtalo de nuevo en unos minutos o pide ayuda al personal.",
     "orderErrorPriceChanged": "El precio subió, así que tu pedido no se envió. Revisa el nuevo total y pide de nuevo.",
+    "orderEarlierPlaced": "Tu pedido anterior sí llegó, así que no se envió nada nuevo. Revisa ese pedido y pide solo lo que falte.",
     "orderErrorItemUnavailable": "{name} ya no está disponible. Quítalo de tu carrito e inténtalo de nuevo.",
     "orderErrorItemUnavailableGeneric": "Un artículo de tu carrito ya no está disponible. Revisa tu carrito e inténtalo de nuevo.",
     "orderErrorOptionNotFound": "Uno de los extras seleccionados ya no está disponible. Quítalo e inténtalo de nuevo.",
