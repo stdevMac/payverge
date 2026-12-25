@@ -22,6 +22,10 @@
   "disable": "Deshabilitar",
   "enable": "Habilitar",
   "disabledBadge": "Deshabilitada",
+  "printLanguage": {
+    "label": "Idioma de los tickets impresos",
+    "hint": "Se usa en los recibos y las comandas que se imprimen solos."
+  },
   "kindLabels": {
     "bill": "Cuenta",
     "receipt": "Recibo",

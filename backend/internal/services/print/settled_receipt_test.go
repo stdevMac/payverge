@@ -1,0 +1,88 @@
+package print
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/stdevmac/payverge/backend/internal/database"
+)
+
+// A bill that was settled and closed prints its receipt; one closed unpaid
+// prints the bill.
+func TestPrintBill_ClosedBill(t *testing.T) {
+	for name, settled := range map[string]bool{"settled": true, "unpaid": false} {
+		t.Run(name, func(t *testing.T) {
+			db := setupTestDB(t)
+			business := mustCreateBusiness(t, db)
+			bill := mustCreateBill(t, db, business.ID)
+			updates := map[string]any{"status": database.BillStatusClosed, "closed_at": time.Now()}
+			if settled {
+				updates["settled_at"], updates["paid_amount"] = time.Now(), 1100
+			}
+			require.NoError(t, db.Model(bill).Updates(updates).Error)
+
+			_, html, err := NewService(db).PrintBill(context.Background(), EnqueueParams{
+				BusinessID: business.ID, Kind: database.PrintJobKindBill, SourceType: "bill", SourceID: bill.ID, Language: "en",
+			}, true)
+			require.NoError(t, err)
+			if settled {
+				require.Contains(t, html, "RECEIPT")
+				require.Contains(t, html, "*** PAID ***")
+			} else {
+				require.Contains(t, html, "PRE-BILL")
+			}
+		})
+	}
+}
+
+// The receipt of a refunded bill tells what went back and is not marked as paid.
+func TestReceiptOfARefundedBill(t *testing.T) {
+	for name, tc := range map[string]struct {
+		refunded, left int64
+		has, hasNot    []string
+	}{
+		"in full": {1100, 0,
+			[]string{"Reembolsado", "11.00", "Pagado tras el reembolso", "*** REEMBOLSADO ***"},
+			[]string{"PAGADO", "Total pagado", "Método"}},
+		"in part": {400, 700,
+			[]string{"Reembolsado", "4.00", "7.00", "*** REEMBOLSADO EN PARTE ***", "Efectivo"},
+			[]string{"PAGADO", "Total pagado"}},
+		"not": {0, 1100,
+			[]string{"Total pagado", "*** PAGADO ***", "Efectivo"},
+			[]string{"eembols", "REEMBOLS"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := setupTestDB(t)
+			business := mustCreateBusiness(t, db)
+			bill := mustCreateBill(t, db, business.ID)
+			now := time.Now()
+			require.NoError(t, db.Model(bill).Updates(map[string]any{
+				"status": database.BillStatusPaid, "closed_at": now, "settled_at": now, "paid_amount": tc.left,
+			}).Error)
+			for status, amount := range map[database.AlternativePaymentStatus]int64{
+				database.AltPaymentStatusRefunded: tc.refunded, database.AltPaymentStatusConfirmed: tc.left,
+			} {
+				if amount > 0 {
+					require.NoError(t, db.Create(&database.AlternativePayment{
+						BillID: bill.ID, PaymentMethod: "cash", Status: status, Amount: amount, ConfirmedAt: &now,
+					}).Error)
+				}
+			}
+			for _, lang := range []string{"es", "es-AR"} {
+				_, html, err := NewService(db).PrintBill(context.Background(), EnqueueParams{
+					BusinessID: business.ID, Kind: database.PrintJobKindBill, SourceType: "bill", SourceID: bill.ID, Language: lang,
+				}, true)
+				require.NoError(t, err)
+				for _, text := range tc.has {
+					require.Contains(t, html, text)
+				}
+				for _, text := range tc.hasNot {
+					require.NotContains(t, html, text)
+				}
+			}
+		})
+	}
+}

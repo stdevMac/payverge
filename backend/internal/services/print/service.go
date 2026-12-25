@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -405,7 +406,10 @@ func paidReceiptCycleStart(ctx context.Context, tx *gorm.DB, businessID, billID 
 	if err := query.First(&bill).Error; err != nil {
 		return time.Time{}, err
 	}
-	if bill.Status != database.BillStatusPaid {
+	// A closed bill with settled_at was settled too, see database.BillRemainingCents.
+	// One closed unpaid has none and keeps its pre-bill.
+	settled := bill.Status == database.BillStatusClosed && bill.SettledAt != nil
+	if bill.Status != database.BillStatusPaid && !settled {
 		return time.Time{}, ErrReceiptRequiresPaidBill
 	}
 	if bill.ClosedAt != nil && !bill.ClosedAt.IsZero() {
@@ -796,18 +800,51 @@ func (s *Service) writePrintAudit(ctx context.Context, jobID uint, actor, action
 
 // BusinessPrintLanguage resolves the print language for auto-enqueued jobs
 // (auto-receipt on paid, kitchen tickets on approve, printer test pages): the
-// business's default_language column normalized onto the label-bundle tier.
-// Fallback chain: business default language → "en" when the business row is
-// missing, the column is empty, or db is unavailable.
+// print language chosen for the venue, else its guest language normalized onto
+// the label-bundle tier, where Spanish in Argentina is es-AR. It is "en" when
+// the business row is missing, both are empty, or db is unavailable.
 func BusinessPrintLanguage(db *gorm.DB, businessID uint) string {
 	if db == nil || businessID == 0 {
 		return "en"
 	}
-	var defaultLanguage string
+	var business struct {
+		PrintLanguage   *string
+		DefaultLanguage string
+		Country         string
+	}
 	if err := db.Model(&database.Business{}).
+		Select("print_language", "default_language", "country").
 		Where("id = ?", businessID).
-		Pluck("default_language", &defaultLanguage).Error; err != nil {
+		Take(&business).Error; err != nil {
 		return "en"
 	}
-	return formatters.CanonicalPrintLanguage(defaultLanguage)
+	if chosen, ok := formatters.ParsePrintLanguage(strDeref(business.PrintLanguage)); ok {
+		return chosen
+	}
+	lang := formatters.CanonicalPrintLanguage(business.DefaultLanguage)
+	if lang == "es" && isArgentina(business.Country) {
+		return "es-AR"
+	}
+	return lang
+}
+
+// ChosenPrintLanguage is the print language someone picked for the venue, or
+// fallback when nobody did.
+func (s *Service) ChosenPrintLanguage(ctx context.Context, businessID uint, fallback string) string {
+	var chosen []*string
+	if err := s.db.WithContext(ctx).Model(&database.Business{}).
+		Where("id = ?", businessID).
+		Pluck("print_language", &chosen).Error; err != nil || len(chosen) == 0 {
+		return fallback
+	}
+	if lang, ok := formatters.ParsePrintLanguage(strDeref(chosen[0])); ok {
+		return lang
+	}
+	return fallback
+}
+
+// isArgentina also takes the country name, which older venues typed by hand.
+func isArgentina(country string) bool {
+	country = strings.TrimSpace(country)
+	return strings.EqualFold(country, "AR") || strings.EqualFold(country, "Argentina")
 }

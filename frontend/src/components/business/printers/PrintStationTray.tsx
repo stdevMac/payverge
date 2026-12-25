@@ -75,7 +75,10 @@ export function PrintStationTray({
       </p>
       {currentJob && (
         <p className="mt-0.5 text-ink-700">
-          {t("agent.currentJob", { id: currentJob.id, kind: currentJob.kind })}
+          {t("agent.currentJob", {
+            id: currentJob.id,
+            kind: t(`kindLabels.${currentJob.kind}`),
+          })}
         </p>
       )}
       {lastError && (
