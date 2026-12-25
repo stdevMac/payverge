@@ -33,15 +33,15 @@ export interface BusinessLanguage {
 }
 
 // API Response types
-export interface CurrenciesResponse {
+interface CurrenciesResponse {
   currencies: SupportedCurrency[];
 }
 
-export interface LanguagesResponse {
+interface LanguagesResponse {
   languages: SupportedLanguage[];
 }
 
-export interface BusinessLanguagesResponse {
+interface BusinessLanguagesResponse {
   languages: BusinessLanguage[];
 }
 
@@ -137,7 +137,7 @@ export const getGuestMenuTranslations = async (
 };
 
 // Batch translation interfaces
-export interface TranslateMenuRequest {
+interface TranslateMenuRequest {
   language_codes: string[];
 }
 
