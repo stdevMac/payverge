@@ -135,6 +135,40 @@ func BenchmarkPrintEnqueueReceipt(b *testing.B) {
 	}
 }
 
+// BenchmarkPrintBill is the Print button on an open bill, with a printer and
+// without one. "enqueue" is the queue step alone.
+func BenchmarkPrintBill(b *testing.B) {
+	for _, mode := range []string{"enqueue", "printer", "browser"} {
+		b.Run(mode, func(b *testing.B) {
+			db, businessID, locID, bills := setupPrintReceiptBenchDB(b)
+			if err := db.Model(&database.Bill{}).Where("1 = 1").Update("status", database.BillStatusOpen).Error; err != nil {
+				b.Fatal(err)
+			}
+			if mode == "browser" {
+				locID = nil // the only printer belongs to a location
+			}
+			svc := NewService(db)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				params := EnqueueParams{
+					BusinessID: businessID, LocationID: locID, Kind: database.PrintJobKindBill,
+					SourceType: "bill", SourceID: bills[i].ID, Language: "en", CreatedBy: "bench",
+				}
+				var err error
+				if mode == "enqueue" {
+					_, err = svc.Enqueue(context.Background(), params)
+				} else {
+					_, _, err = svc.PrintBill(context.Background(), params, true)
+				}
+				if err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 // BenchmarkLoadFiscalTicketInfo reads the fiscal block of a printed factura A
 // (no QR payload, so the reads are not hidden behind the image encoding).
 func BenchmarkLoadFiscalTicketInfo(b *testing.B) {

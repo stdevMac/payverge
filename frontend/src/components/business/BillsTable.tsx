@@ -22,7 +22,6 @@ import {
   Printer as PrinterIcon,
   CheckCircle2,
 } from "lucide-react";
-import toast from "react-hot-toast";
 import { Bill, isActiveBillStatus } from "../../api/bills";
 import { getBillLocationLabel } from "@/lib/tableLabel";
 import { isBillClosable } from "@/lib/billClosable";
@@ -31,7 +30,7 @@ import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 import { formatCurrency as formatCurrencyIntl } from "../../api/currency";
 import { StatusChip } from "../ui/StatusChip";
 import { EmptyState } from "../ui/EmptyState";
-import { createBillPrintJob } from "@/api/print";
+import { usePrintBill } from "./printers/usePrintBill";
 import OperationalAlertClaimStatus from "./operational-alerts/OperationalAlertClaimStatus";
 import { usePendingPaymentBills } from "./usePendingPaymentBills";
 import { hasPerm } from "@/constants/permissions";
@@ -142,30 +141,12 @@ export const BillsTable = React.memo(function BillsTable({
     return () => query.removeEventListener("change", updateLayout);
   }, []);
 
-  const handlePrintBill = React.useCallback(
-    async (billId: number) => {
-      if (!businessId) return;
-      setPrintingId(billId);
-      try {
-        const job = await createBillPrintJob(businessId, billId, locale);
-        if (job.payload_html) {
-          // The assigned browser station is the sole physical consumer. Printing
-          // here as well leaves the same routed row available to the background
-          // agent and produces two copies.
-          toast.success(tString("print.queued"));
-        } else {
-          toast.error(tString("print.noPrinter"));
-        }
-      } catch (e) {
-        toast.error(
-          tString("print.failed").replace("{message}", (e as Error).message),
-        );
-      } finally {
-        setPrintingId(null);
-      }
-    },
-    [businessId, locale, tString],
-  );
+  const printBill = usePrintBill(businessId, locale, tString);
+  const handlePrintBill = async (billId: number) => {
+    setPrintingId(billId);
+    await printBill(billId);
+    setPrintingId(null);
+  };
 
   const getTableLabel = (bill: Bill) =>
     getBillLocationLabel(bill, {

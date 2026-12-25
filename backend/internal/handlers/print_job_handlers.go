@@ -517,7 +517,9 @@ type createPrintJobRequest struct {
 
 // Create enqueues a new print job for the given business. Used by the
 // frontend "Print bill" button so the bill print flows through the same
-// queue + audit + reprint path as the auto-receipt.
+// queue + audit + reprint path as the auto-receipt. A paid bill gives its
+// receipt. Without a bill printer nothing is queued and the answer is 200 with
+// browser_html, which the caller prints.
 func (h *PrintJobHandlers) Create(c *gin.Context) {
 	businessID, ok := businessIDFromCtx(c)
 	if !ok {
@@ -547,7 +549,7 @@ func (h *PrintJobHandlers) Create(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "source not found"})
 		return
 	}
-	job, err := h.svc.Enqueue(c.Request.Context(), print.EnqueueParams{
+	params := print.EnqueueParams{
 		BusinessID: businessID,
 		LocationID: req.LocationID,
 		Kind:       req.Kind,
@@ -555,7 +557,20 @@ func (h *PrintJobHandlers) Create(c *gin.Context) {
 		SourceID:   req.SourceID,
 		Language:   req.Language,
 		CreatedBy:  actorFromCtx(c),
-	})
+	}
+	if req.Kind == database.PrintJobKindBill {
+		job, html, err := h.svc.PrintBill(c.Request.Context(), params, printKindAuthorized(database.PrintJobKindReceipt, kinds))
+		switch {
+		case err != nil:
+			server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Could not print the bill")
+		case job == nil:
+			c.JSON(http.StatusOK, gin.H{"browser_html": html})
+		default:
+			c.JSON(http.StatusCreated, job)
+		}
+		return
+	}
+	job, err := h.svc.Enqueue(c.Request.Context(), params)
 	if err != nil {
 		if errors.Is(err, print.ErrReceiptRequiresPaidBill) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})

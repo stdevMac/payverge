@@ -249,11 +249,16 @@ export async function rerouteJob(businessID: number, jobID: number): Promise<Pri
   });
 }
 
+/** The venue has no bill printer: nothing was queued, this browser prints. */
+export interface BrowserTicket {
+  browser_html: string;
+}
+
 export async function createBillPrintJob(
   businessID: number,
   billID: number,
   language?: string,
-): Promise<PrintJob> {
+): Promise<PrintJob | BrowserTicket> {
   return request(`/inside/businesses/${businessID}/print/jobs`, {
     method: "POST",
     body: JSON.stringify({

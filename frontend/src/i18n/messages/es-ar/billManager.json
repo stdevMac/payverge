@@ -13,8 +13,7 @@
   "loading": "Cargando cuentas...",
   "billLabel": "cuenta",
   "print": {
-    "queued": "Cuenta enviada a la estación de impresión seleccionada",
-    "noPrinter": "Todavía no hay impresora de cuentas. Agregá una en Impresoras."
+    "queued": "Cuenta enviada a la estación de impresión seleccionada"
   },
   "confirmation": {
     "closeBillTitle": "¿Cerrar esta cuenta?",

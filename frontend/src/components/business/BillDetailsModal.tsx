@@ -43,7 +43,7 @@ import { BillItemEditor } from "./BillItemEditor";
 import { useReloadOnHoldExpiry } from "@/hooks/useReloadOnHoldExpiry";
 import { billUpdatedCopy } from "./billUpdatedCopy";
 import { RefundDueNotice } from "./cancelRefund";
-import { createBillPrintJob } from "@/api/print";
+import { usePrintBill } from "./printers/usePrintBill";
 import { BillVoidRefundActions } from "./BillVoidRefundActions";
 import { OrderLineExtras } from "./OrderTicketLines";
 import { BillRecordPayment } from "./BillRecordPayment";
@@ -535,23 +535,12 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
     [mode, tString],
   );
 
+  const printBill = usePrintBill(businessId, locale, tString);
   async function handlePrintBill() {
     if (!bill) return;
     setPrinting(true);
-    try {
-      const job = await createBillPrintJob(businessId, bill.bill.id, locale);
-      if (job.payload_html) {
-        toast.success(tString("print.queued"));
-      } else {
-        toast.error(tString("print.noPrinter"));
-      }
-    } catch (e) {
-      toast.error(
-        tString("print.failed").replace("{message}", (e as Error).message),
-      );
-    } finally {
-      setPrinting(false);
-    }
+    await printBill(bill.bill.id);
+    setPrinting(false);
   }
 
   // Escape closes the bill also when focus is outside the dialog (#106). A

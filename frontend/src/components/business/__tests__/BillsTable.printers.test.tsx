@@ -25,8 +25,9 @@ jest.mock("@/contexts/StaffPermissionsContext", () => ({
   }),
 }));
 
+const mockPrint = jest.fn().mockResolvedValue(undefined);
 jest.mock("../printers/useIframePrint", () => ({
-  useIframePrint: () => ({ print: jest.fn().mockResolvedValue(undefined) }),
+  useIframePrint: () => ({ print: mockPrint }),
 }));
 
 jest.mock("@/api/print", () => ({
@@ -136,5 +137,13 @@ describe("BillsTable — Print row action", () => {
     await waitFor(() =>
       expect(createBillPrintJob).toHaveBeenCalledWith(42, 1, "es-ar"),
     );
+  });
+
+  it("prints here when the venue has no bill printer", async () => {
+    const { createBillPrintJob } = jest.requireMock("@/api/print");
+    (createBillPrintJob as jest.Mock).mockResolvedValueOnce({ browser_html: "<p>ticket</p>" });
+    render(<BillsTable {...baseProps} />);
+    fireEvent.click(await openPrintMenu());
+    await waitFor(() => expect(mockPrint).toHaveBeenCalledWith("<p>ticket</p>"));
   });
 });

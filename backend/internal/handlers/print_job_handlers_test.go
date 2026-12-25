@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -442,4 +443,88 @@ func TestPrintJobHandlers_CreateRejectsCrossTenantKitchen(t *testing.T) {
 	var job database.PrintJob
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &job))
 	require.Nil(t, job.PayloadHTML, "cross-tenant kitchen job must have nil payload_html")
+}
+
+// Without a bill printer nothing is queued: the browser that asked prints the
+// ticket, which is the receipt once the bill is paid.
+func TestPrintJobHandlers_CreateBillWithoutPrinterReturnsBrowserTicket(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, business := setupPrinterHandlerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&database.Table{}, &database.Bill{}, &database.Payment{}, &database.AlternativePayment{}))
+	require.NoError(t, db.Where("business_id = ?", business.ID).Delete(&database.PrintJob{}).Error)
+	require.NoError(t, db.Model(&database.Printer{}).Where("business_id = ?", business.ID).Update("enabled", false).Error)
+
+	table := database.Table{BusinessID: business.ID, TableCode: "tbl-browser", Name: "T1"}
+	require.NoError(t, db.Create(&table).Error)
+	bill := func(number string, status database.BillStatus, paid, tip int64) uint {
+		b := database.Bill{
+			BusinessID: business.ID, TableID: table.ID, BillNumber: number,
+			SettlementAddr: "0xs", TippingAddr: "0xt", Status: status,
+			Subtotal: 1000, TotalAmount: 1000, PaidAmount: paid, TipAmount: tip,
+		}
+		require.NoError(t, db.Create(&b).Error)
+		return b.ID
+	}
+	open := bill("BN-browser-open", database.BillStatusOpen, 0, 0)
+	paid := bill("BN-browser-paid", database.BillStatusPaid, 1000, 234)
+
+	create := func(id uint, language string, permissions ...string) (int, string) {
+		router := gin.New()
+		router.Use(func(c *gin.Context) { c.Set(authorizedAnyPermissionsContextKey, permissions) })
+		router.POST("/businesses/:id/print/jobs", NewPrintJobHandlers(db).Create)
+		body, err := json.Marshal(gin.H{"kind": "bill", "source_type": "bill", "source_id": id, "language": language})
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPost, "/businesses/"+strconv.FormatUint(uint64(business.ID), 10)+"/print/jobs", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rr := httptest.NewRecorder()
+		router.ServeHTTP(rr, req)
+		var answer struct {
+			HTML string `json:"browser_html"`
+		}
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &answer))
+		return rr.Code, answer.HTML
+	}
+
+	code, html := create(open, "en", "print:bill", "print:receipt")
+	require.Equal(t, http.StatusOK, code)
+	require.Contains(t, html, "BN-browser-open")
+	require.NotContains(t, html, "12.34")
+
+	code, html = create(paid, "es", "print:bill", "print:receipt")
+	require.Equal(t, http.StatusOK, code)
+	require.Contains(t, html, `lang="es"`)
+	require.Contains(t, html, "12.34", "the receipt shows what was paid, with the tip")
+
+	code, html = create(paid, "en", "print:bill")
+	require.Equal(t, http.StatusOK, code)
+	require.Contains(t, html, "BN-browser-paid")
+	require.NotContains(t, html, "12.34", "a receipt needs print:receipt")
+
+	code, html = create(paid, "en", "orders:kitchen")
+	require.Equal(t, http.StatusForbidden, code)
+	require.Empty(t, html)
+
+	var jobs int64
+	require.NoError(t, db.Model(&database.PrintJob{}).Where("business_id = ?", business.ID).Count(&jobs).Error)
+	require.Zero(t, jobs, "a waiting job would come out of a printer added later")
+
+	// With a printer the paid bill gives its receipt too, each time it is asked.
+	require.NoError(t, db.Create(&database.Printer{
+		BusinessID: business.ID, Name: "front", Role: "bill", Transport: "browser", PaperWidthMM: 80, Enabled: true,
+	}).Error)
+	require.NoError(t, NewPrintJobHandlers(db).Service().QueueReceiptTx(context.Background(), db, business.ID, paid))
+	for range 2 {
+		code, html = create(paid, "en", "print:bill", "print:receipt")
+		require.Equal(t, http.StatusCreated, code)
+		require.Empty(t, html, "only the station prints it")
+	}
+	code, _ = create(open, "en", "print:bill", "print:receipt")
+	require.Equal(t, http.StatusCreated, code)
+	var queued []database.PrintJob
+	require.NoError(t, db.Where("business_id = ? AND payload_html IS NOT NULL", business.ID).Order("id").Find(&queued).Error)
+	require.Len(t, queued, 3)
+	require.Equal(t, database.PrintJobKindReceipt, queued[0].Kind)
+	require.Contains(t, *queued[0].PayloadHTML, "12.34")
+	require.Equal(t, database.PrintJobKindReceipt, queued[1].Kind)
+	require.Equal(t, database.PrintJobKindBill, queued[2].Kind)
 }
