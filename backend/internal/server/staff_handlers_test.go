@@ -23,7 +23,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/structs"
 )
 
-func setupStaffHandlerTestDB(t *testing.T) *gorm.DB {
+func setupStaffHandlerTestDB(t testing.TB) *gorm.DB {
 	t.Helper()
 
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())

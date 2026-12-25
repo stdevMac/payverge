@@ -108,7 +108,7 @@ func TestBillEditTellsTheKitchenScreens(t *testing.T) {
 			}
 			require.Len(t, got["order.updated"], 1)
 			var sent struct {
-				ID    uint   `json:"id"`
+				ID    uint                 `json:"id"`
 				Items []database.OrderItem `json:"items"`
 			}
 			require.NoError(t, json.Unmarshal(got["order.updated"][0], &sent))

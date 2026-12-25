@@ -4652,3 +4652,20 @@ cd backend
 go test ./internal/services -run '^$' -bench 'GetBusinessDeliveriesSQLite' -benchmem -count=3
 go test ./internal/middleware -run '^$' -bench 'GuestTableReadLimit' -benchmem -count=3
 ```
+
+## Staff hear of every guest order once, 2026-12-25
+
+`POST /guest/table/:code/order` now claims the announcement of the order with one update by primary
+key (`orders.announced_at`), so a retry can tell the staff at once and nobody tells them twice. A
+replay no longer reads the alerts. Whole request with its alert, old and new code in turns, two runs
+of 300 orders each time, on a very busy machine (macOS arm64, 8 threads, in-memory SQLite), so
+compare the bytes and allocations.
+
+| Benchmark | ns/op before | ns/op after | Bytes/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `CreateGuestOrderSQLite` | 1,641,701–4,752,818 | 2,226,099–5,092,684 | 501–556 → 503–558 KB | 3,621–3,625 → 3,655–3,659 |
+
+```bash
+cd backend
+go test ./internal/server -run '^$' -bench 'CreateGuestOrderSQLite' -benchtime=300x -benchmem -count=2
+```
