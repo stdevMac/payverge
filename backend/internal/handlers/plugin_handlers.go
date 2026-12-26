@@ -5577,7 +5577,7 @@ func absorbMercadoPagoZeroDecimalDust(bill *database.Bill, currency, paymentID s
 		TipAmount:     0,
 		TxHash:        dustTxHash,
 		Status:        database.PaymentStatusConfirmed,
-		PaymentMethod: "mercadopago_rounding",
+		PaymentMethod: database.PaymentMethodMercadoPagoRounding,
 	}
 	// Accounting visibility: expense write-off of uncollectible sub-unit remainder.
 	ref := fmt.Sprintf("mp_dust:bill:%d:pay:%s", bill.ID, strings.TrimSpace(paymentID))

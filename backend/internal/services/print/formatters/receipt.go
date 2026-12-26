@@ -13,8 +13,11 @@ var receiptTemplateCompiled = template.Must(template.New("receipt").Funcs(templa
 // ReceiptInput extends BillInput with payment-side fields.
 type ReceiptInput struct {
 	BillInput
-	TipAmount     float64
+	TipAmount float64
+	// PaymentMethod names the only method used. A bill paid with more of them
+	// lists each with its amount in Tenders instead.
 	PaymentMethod string
+	Tenders       []TenderRow
 	TransactionID string
 	// TotalPaid is what the venue holds now, so without RefundedAmount.
 	TotalPaid float64
@@ -25,6 +28,12 @@ type ReceiptInput struct {
 	// Fiscal, when non-nil, appends the AFIP/ARCA fiscal block (CAE, número,
 	// QR, RG 5614 legend) making the printed ticket a legal comprobante.
 	Fiscal *FiscalTicketInfo
+}
+
+// TenderRow is what one payment method paid.
+type TenderRow struct {
+	Method string
+	Amount float64
 }
 
 // FiscalTicketInfo carries the legal AFIP/ARCA fields for a fiscal thermal
@@ -66,6 +75,7 @@ func Receipt(in ReceiptInput, paperWidthMM int) (string, error) {
 			mark = labels.Refunded
 		}
 	}
+	extraMM += extraRowMM * max(len(in.Tenders)-1, 0) // the first takes the method's row
 	height := 108 + extraMM + optionalRowsMM(in.BillInput, labels, paperWidthMM)
 	var buf bytes.Buffer
 	buf.Grow(1024 + len(in.Items)*96)
@@ -145,8 +155,9 @@ const receiptTemplate = `<!doctype html>
 {{if .Refunded}}<div class="row discount"><span class="label">{{.L.RefundedAmount}}</span><span class="amount">-{{money .Currency .RefundedAmount}}</span></div>
 {{end}}<div class="row total"><span>{{.TotalLabel}} {{.Currency}}</span><span class="amount">{{money .Currency .TotalPaid}}</span></div>
 <div class="sep"></div>
-{{if or .PaymentMethod (not .Refunded)}}<div class="row"><span class="label">{{.L.Method}}</span><span class="value">{{.PaymentMethod}}</span></div>
-{{end}}{{if .TransactionID}}<div><span class="label">{{.L.Txn}}</span><span class="transaction">{{.TransactionID}}</span></div>{{end}}
+{{range .Tenders}}<div class="row"><span class="item-name">{{.Method}}</span><span class="amount">{{money $.Currency .Amount}}</span></div>
+{{else}}{{if or .PaymentMethod (not .Refunded)}}<div class="row"><span class="label">{{.L.Method}}</span><span class="value">{{.PaymentMethod}}</span></div>
+{{end}}{{end}}{{if .TransactionID}}<div><span class="label">{{.L.Txn}}</span><span class="transaction">{{.TransactionID}}</span></div>{{end}}
 {{if .Fiscal}}<div class="sep"></div>
 <div class="fiscal">
 <div class="fiscal-title">{{.Fiscal.ReceiptTitle}}</div>

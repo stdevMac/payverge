@@ -118,12 +118,15 @@ func (h *PaymentHandler) EmailBillReceipt(c *gin.Context) {
 	}
 	receiptRows, receiptTotal := receiptEmailRows(h.db.GetGorm(), amounts, items, currency)
 
+	paymentMethod, transactionID := receiptEmailMethod(h.db.GetGorm(), bill.ID,
+		sanitizeReceiptPaymentMethod(req.PaymentMethod), sanitizeReceiptTransactionID(req.TransactionID))
+
 	if err := sendGuestReceiptEmail(
 		[]string{address.Address},
 		business.Name,
 		receiptEmailDate(receiptPaymentTime(bill).In(database.ResolveBusinessLocation(business)), language),
-		sanitizeReceiptPaymentMethod(req.PaymentMethod),
-		sanitizeReceiptTransactionID(req.TransactionID),
+		paymentMethod,
+		transactionID,
 		receiptRows,
 		receiptTotal,
 		language,
@@ -200,6 +203,22 @@ func sanitizeReceiptTransactionID(value string) string {
 		}
 	}
 	return trimmed
+}
+
+// receiptEmailMethod leaves out the method and the transaction of one payment when
+// the total on the receipt was paid with more than one method.
+func receiptEmailMethod(db *gorm.DB, billID uint, method, transactionID string) (string, string) {
+	tenders, err := database.ListBillTenders(db, billID)
+	if err != nil {
+		logger.Logger.Warnf("Failed to load the payments of bill %d for its receipt email: %v", billID, err)
+		return "", ""
+	}
+	for _, tender := range tenders {
+		if tender.Method != tenders[0].Method {
+			return "", ""
+		}
+	}
+	return method, transactionID
 }
 
 // guestReceiptRecipientAllowed is true only when address already appears on

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"slices"
 	"strings"
 
 	qrcode "github.com/skip2/go-qrcode"
@@ -89,24 +90,15 @@ func buildReceiptInputFromBill(ctx context.Context, db *gorm.DB, billID uint, bu
 	if err := db.WithContext(ctx).
 		Preload("Business").
 		Preload("Table").
-		Preload("Payments", func(tx *gorm.DB) *gorm.DB {
-			return tx.Where("status = ?", database.PaymentStatusConfirmed).
-				Order("confirmed_at DESC").
-				Order("id DESC")
-		}).
 		Where("business_id = ?", businessID).
 		First(&bill, billID).Error; err != nil {
 		return formatters.ReceiptInput{}, fmt.Errorf("load receipt bill %d: %w", billID, err)
 	}
 
-	// Alt tenders are best-effort: some test/minimal DBs lack the table; missing
-	// cash/card metadata is preferable to failing the whole receipt render.
-	var alts []database.AlternativePayment
-	_ = db.WithContext(ctx).
-		Where("bill_id = ? AND status = ?", billID, database.AltPaymentStatusConfirmed).
-		Order("confirmed_at DESC").
-		Order("id DESC").
-		Find(&alts).Error
+	tenders, err := database.ListBillTenders(db.WithContext(ctx), billID)
+	if err != nil {
+		return formatters.ReceiptInput{}, fmt.Errorf("load payments of bill %d: %w", billID, err)
+	}
 
 	base, err := billInputFromLoadedBill(ctx, db, bill, lang)
 	if err != nil {
@@ -118,7 +110,11 @@ func buildReceiptInputFromBill(ctx context.Context, db *gorm.DB, billID uint, bu
 		return formatters.ReceiptInput{}, fmt.Errorf("load refunds of bill %d: %w", billID, err)
 	}
 
-	paymentMethod, txID := latestTenderDetails(bill.Payments, alts)
+	rows, txID := receiptTenders(tenders, lang)
+	paymentMethod := ""
+	if len(rows) == 1 {
+		paymentMethod, rows = rows[0].Method, nil
+	}
 
 	// Ledger is the source of truth: print what was collected, not what was owed.
 	// Partial payments must not stamp the full bill total as "Total Paid".
@@ -126,7 +122,8 @@ func buildReceiptInputFromBill(ctx context.Context, db *gorm.DB, billID uint, bu
 		BillInput:     base,
 		TipAmount:     centsToDollars(bill.TipAmount),
 		TotalPaid:     centsToDollars(bill.PaidAmount + bill.TipAmount),
-		PaymentMethod: formatters.PaymentMethodLabel(lang, paymentMethod),
+		PaymentMethod: paymentMethod,
+		Tenders:       rows,
 		TransactionID: txID,
 
 		RefundedAmount: centsToDollars(refunded),
@@ -211,51 +208,19 @@ func strDeref(s *string) string {
 	return *s
 }
 
-// latestTenderDetails picks the most recently confirmed tender across crypto
-// Payments and AlternativePayments (cash/card/venmo/etc.) for method + external id.
-func latestTenderDetails(payments []database.Payment, alts []database.AlternativePayment) (method, txID string) {
-	type tender struct {
-		method string
-		txID   string
-		at     int64
-		id     uint
-	}
-	var best *tender
-	consider := func(t tender) {
-		if best == nil || t.at > best.at || (t.at == best.at && t.id > best.id) {
-			cp := t
-			best = &cp
-		}
-	}
-	for _, p := range payments {
-		if p.Status != database.PaymentStatusConfirmed {
-			continue
-		}
-		at := int64(0)
-		if p.ConfirmedAt != nil {
-			at = p.ConfirmedAt.UnixNano()
+// receiptTenders adds up the payments of a bill by the method the guest reads,
+// first paid first. It also returns the transaction of the last payment, if any.
+func receiptTenders(tenders []database.BillTender, lang string) (rows []formatters.TenderRow, transactionID string) {
+	for _, tender := range tenders {
+		transactionID = tender.Reference
+		label, amount := formatters.PaymentMethodLabel(lang, tender.Method), centsToDollars(tender.AmountCents)
+		if at := slices.IndexFunc(rows, func(row formatters.TenderRow) bool { return row.Method == label }); at >= 0 {
+			rows[at].Amount += amount
 		} else {
-			at = p.CreatedAt.UnixNano()
+			rows = append(rows, formatters.TenderRow{Method: label, Amount: amount})
 		}
-		consider(tender{method: p.PaymentMethod, txID: p.TxHash, at: at, id: p.ID})
 	}
-	for _, ap := range alts {
-		if ap.Status != database.AltPaymentStatusConfirmed {
-			continue
-		}
-		at := int64(0)
-		if ap.ConfirmedAt != nil {
-			at = ap.ConfirmedAt.UnixNano()
-		} else {
-			at = ap.CreatedAt.UnixNano()
-		}
-		// Alt tenders (cash/card/venmo) have no on-chain tx hash; method label is enough.
-		consider(tender{method: string(ap.PaymentMethod), txID: "", at: at, id: ap.ID})
-	}
-	if best == nil {
-		return "", ""
-	}
-	return best.method, best.txID
+	return rows, transactionID
 }
 
 // kitchenLineItems maps order lines to what a line cook reads: modifiers from
