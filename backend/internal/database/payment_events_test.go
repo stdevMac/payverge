@@ -131,3 +131,15 @@ func TestPaymentEventsTestViewMatchesGenesisColumns(t *testing.T) {
 	require.Len(t, want, 14)
 	require.Equal(t, want, columns(dbtest.PaymentEventsViewSQL))
 }
+
+// Both views must leave out the attempt of a recorded provider payment.
+func TestPaymentEventsTestViewHidesRecordedAttemptsLikeGenesis(t *testing.T) {
+	start := strings.Index(genesis.SchemaSQL, "CREATE VIEW public.payment_events AS")
+	require.GreaterOrEqual(t, start, 0)
+	view, _, _ := strings.Cut(genesis.SchemaSQL[start:], ";")
+	for _, sql := range []string{view, dbtest.PaymentEventsViewSQL} {
+		require.Contains(t, sql, "NOT ")
+		require.Regexp(t, `recorded\.tx_hash = \(?'plugin_'(::text)? \|\| ap\.participant_addr`, sql)
+		require.Contains(t, sql, "recorded.bill_id = ap.bill_id")
+	}
+}

@@ -44,6 +44,10 @@ SELECT
     0 AS provider_refunded_cents
 FROM alternative_payments ap
 INNER JOIN bills b ON b.id = ap.bill_id
+WHERE NOT EXISTS (
+    SELECT 1 FROM payments recorded
+    WHERE recorded.tx_hash = 'plugin_' || ap.participant_addr
+      AND recorded.bill_id = ap.bill_id)
 `
 
 // EnsurePaymentEventsView installs the payment_events view on a test

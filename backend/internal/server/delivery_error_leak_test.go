@@ -9,6 +9,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/services"
 )
 
@@ -48,6 +49,17 @@ func TestMapDeliveryActionError(t *testing.T) {
 		}
 		if msg == "" {
 			t.Fatalf("expected a generic client message, got empty string")
+		}
+	})
+
+	t.Run("an order that somebody moved first is a conflict", func(t *testing.T) {
+		status, code, msg := MapDeliveryActionError(fmt.Errorf("approve order: %w",
+			database.ValidateTransition(database.OrderStatusOrderCancelled, database.OrderStatusApproved)))
+		if status != http.StatusConflict || code != ErrCodeConflict {
+			t.Fatalf("got %d %s, want a conflict", status, code)
+		}
+		if msg == "" || strings.Contains(msg, "transition") {
+			t.Fatalf("unhelpful message %q", msg)
 		}
 	})
 

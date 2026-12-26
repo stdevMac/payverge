@@ -4980,3 +4980,41 @@ again. In-memory SQLite, a page of 20 of 6,000 bills, `-count=3`.
 cd backend
 go test ./internal/handlers -run '^$' -bench 'BenchmarkGetUnpaidBills$' -benchmem -count=3
 ```
+
+## Payment history, tips, receipts and USDC quotes of a shared bill, 2026-12-26
+
+- The payment history leaves out the attempt of a provider checkout whose payment is recorded. The
+  view does it with one hash anti join, no lookup per row (`TestPaymentEventsAccessShape_Postgres`).
+- Tip numbers net refunds per payment: one more column in the rows that are read anyway.
+- A receipt reads the counter payments of its bill once. The benchmark had no such table before,
+  and the code hid the failed query, which explains the smaller numbers.
+- A USDC quote stores the share it pays. Issuing one still asks once whether the bill is paused, and
+  reads which shares that covers (`TestCryptoQuoteBindingAccessShape`). A staff payment that needs no
+  held share asks nothing new.
+- `PUT /inside/bills/:bill_id` compares the version of the bill. It looks for removed lines only when
+  the list has ids that the bill does not know (`TestANewListOfKnownLinesDoesNotReadHistory`).
+
+macOS arm64, `-count=3`, in-memory SQLite except for the Postgres one, which has 100,000 bills. The
+machine was shared: compare the bytes and allocations.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `PaymentEventsDayPostgres` | 37.0–39.0 | 32.8–33.6 | 9.1 → 9.1 | 160 → 160 |
+| `LoadPaymentHistoryItemsSQLite` | 2.53–2.60 | 2.54–2.84 | 990 → 990 | 22,604 → 22,604 |
+| `GetTipAnalytics` | 14.9–15.1 | 15.3 | 271–273 → 275 | 661 → 661 |
+| `GetTipAnalyticsMidWeek` | 50.8–51.8 | 52.6–53.7 | 289–292 → 297–304 | 972–975 → 973–978 |
+| `PrintEnqueueReceipt` | 0.59–0.64 | 0.57–0.96 | 356–359 → 243–246 | 2,493 → 2,420 |
+| `IssueCryptoQuoteSQLite` | 0.180–0.184 | 0.177–0.179 | 112 → 113 | 1,133–1,134 → 1,136–1,137 |
+| `CreateConfirmedCashAlternativePayment/no_open_session` | 0.218–0.234 | 0.218–0.220 | 164 → 164 | 1,293 → 1,293 |
+| `CreateConfirmedCashAlternativePayment/open_session` | 0.281–0.286 | 0.280–0.281 | 197 → 197 | 1,612 → 1,612 |
+| `UpdateBill` | 0.84–1.49 | 0.76–0.77 | 870–875 → 878–881 | 4,970–4,972 → 4,994–4,999 |
+
+```bash
+cd backend
+TEST_DATABASE_URL=... go test ./internal/database -run '^$' -bench PaymentEventsDayPostgres -benchmem -count=3
+go test ./internal/analytics -run '^$' -bench GetTipAnalytics -benchmem -count=3
+go test ./internal/services/print -run '^$' -bench PrintEnqueueReceipt -benchmem -count=3
+go test ./internal/handlers -run '^$' -bench IssueCryptoQuote -benchmem -count=3
+go test ./internal/database -run '^$' -bench CreateConfirmedCashAlternativePayment -benchmem -count=3
+go test ./internal/server -run '^$' -bench 'BenchmarkUpdateBill$|LoadPaymentHistoryItemsSQLite' -benchmem -count=3
+```

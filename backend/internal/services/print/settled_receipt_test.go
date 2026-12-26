@@ -114,3 +114,38 @@ func TestReceiptOfABillTakenBackAtTheProvider(t *testing.T) {
 		})
 	}
 }
+
+// A bill paid with more than one method lists each with what it paid. A provider
+// checkout has a payment and an attempt, and is one tender.
+func TestReceiptListsEachPaymentMethod(t *testing.T) {
+	db := setupTestDB(t)
+	business := mustCreateBusiness(t, db)
+	bill := mustCreateBill(t, db, business.ID)
+	now := time.Now()
+	require.NoError(t, db.Model(bill).Updates(map[string]any{
+		"status": database.BillStatusPaid, "closed_at": now, "settled_at": now, "paid_amount": 3540, "tip_amount": 160,
+	}).Error)
+	at := func(minutes int) *time.Time { v := now.Add(time.Duration(minutes) * time.Minute); return &v }
+	for _, alt := range []database.AlternativePayment{
+		{PaymentMethod: "cash", Amount: 1000, BillAmountCents: 1000, TipAmountCents: 100, ConfirmedAt: at(-9)},
+		{PaymentMethod: "cash", Amount: 500, BillAmountCents: 500, TipAmountCents: 60, ConfirmedAt: at(-8)},
+		{PaymentMethod: "stripe", ParticipantAddr: "pi_1", Amount: 2040, ConfirmedAt: at(-1)},
+	} {
+		alt.BillID, alt.Status = bill.ID, database.AltPaymentStatusConfirmed
+		require.NoError(t, db.Create(&alt).Error)
+	}
+	require.NoError(t, db.Create(&database.Payment{
+		BillID: bill.ID, PayerAddr: "plugin", PaymentMethod: "stripe", TxHash: "plugin_pi_1", Amount: 2040,
+		Status: database.PaymentStatusConfirmed, ConfirmedAt: at(-1),
+	}).Error)
+
+	_, html, err := NewService(db).PrintBill(context.Background(), EnqueueParams{
+		BusinessID: business.ID, Kind: database.PrintJobKindBill, SourceType: "bill", SourceID: bill.ID, Language: "es-AR",
+	}, true)
+	require.NoError(t, err)
+	require.Contains(t, html, `<span class="item-name">Efectivo</span><span class="amount">16.60</span>`)
+	require.Contains(t, html, `<span class="item-name">Tarjeta (Stripe)</span><span class="amount">20.40</span>`)
+	require.Contains(t, html, `<span class="amount">37.00</span>`)
+	require.Contains(t, html, "plugin_pi_1")
+	require.NotContains(t, html, "Método", "no single method paid it")
+}

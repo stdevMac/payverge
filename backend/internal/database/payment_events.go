@@ -10,6 +10,10 @@ import (
 // `payments` (crypto/cross-chain/plugin) and `alternative_payments`
 // (cash/card/venmo/other). Money fields are integer cents.
 //
+// A provider checkout has a row in both tables once it is paid. Only the payment
+// is an event then: it follows refunds, which the attempt does not. Attempts
+// that are open, failed or expired have no payment and are events themselves.
+//
 // The view comes from the genesis baseline
 // (backend/schema/genesis/current_schema.sql). SQLite tests install an
 // equivalent one with dbtest.EnsurePaymentEventsView.

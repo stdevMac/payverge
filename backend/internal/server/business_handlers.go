@@ -1398,6 +1398,10 @@ type CreateBillRequest struct {
 // UpdateBillRequest represents the request to update a bill
 type UpdateBillRequest struct {
 	Items []database.BillItem `json:"items"`
+	// UpdatedAt is the updated_at of the bill the list was made from. With it, a
+	// bill that changed since then answers 409. Without it, a list that leaves
+	// out a whole order or brings back a removed line answers 409.
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // AddBillItemRequest represents the request to add an item to a bill
@@ -1938,7 +1942,7 @@ func UpdateBill(c *gin.Context) {
 		BusinessID: business.ID, TargetType: "bill_lines", TargetID: c.Param("bill_id"), Action: "void",
 	}, func(limit database.BillReductionLimit) (err error) {
 		updatedBill, items, orderChanges, err = database.ReplaceBillLines(bill, database.BillLinesReplacement{
-			Business: business, Actor: getBusinessActionActor(c), Limit: limit, Lines: req.Items,
+			Business: business, Actor: getBusinessActionActor(c), Limit: limit, ReadAt: req.UpdatedAt, Lines: req.Items,
 			BelowMenuPrice: dishes.lowersAny,
 		})
 		return err
@@ -1957,6 +1961,10 @@ func UpdateBill(c *gin.Context) {
 		}
 		if errors.Is(err, database.ErrBillStale) {
 			RespondWithError(c, http.StatusConflict, ErrCodeConflict, "Bill changed while you were editing; refresh and try again")
+			return
+		}
+		if errors.Is(err, database.ErrBillOrderLeftOut) {
+			RespondWithError(c, http.StatusConflict, ErrCodeConflict, "The list leaves out all dishes of an order. Load the bill again, and send its updated_at to remove them")
 			return
 		}
 		if errors.Is(err, database.ErrBillLineDish) {

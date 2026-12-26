@@ -2156,11 +2156,13 @@ func (h *PaymentHandler) IssueCryptoQuote(c *gin.Context) {
 	}
 
 	var reservedByThisQuote int64
+	var splitShareID uint
 	if share, ok := reserveGuestPaymentSplitShare(c, bill, req.SplitShareID); !ok {
 		return
 	} else if share != nil {
 		amountCents = share.AmountCents
 		reservedByThisQuote = share.AmountCents
+		splitShareID = share.ID
 	}
 
 	// Cap principal (not tip) to remaining balance before minting a signed
@@ -2204,7 +2206,7 @@ func (h *PaymentHandler) IssueCryptoQuote(c *gin.Context) {
 	// Reserve this quote's exact amount: the converted amount plus a unique
 	// sub-cent offset no other live quote for this wallet holds. The persisted
 	// row (not the token) is what settlement checks and consumes.
-	quote, ok := issueGuestCryptoQuote(c, bill, settlement, amountCents, usdMicrounits, time.Now(), guestCryptoQuoteClientKey(h.quoteSecret, c.ClientIP()))
+	quote, ok := issueGuestCryptoQuote(c, bill, settlement, splitShareID, amountCents, usdMicrounits, time.Now(), guestCryptoQuoteClientKey(h.quoteSecret, c.ClientIP()))
 	if !ok {
 		return
 	}
@@ -2930,6 +2932,8 @@ func (h *PaymentHandler) sendPaymentCompletionEmails(bill *database.Bill, custom
 
 	// Build structured items for the receipt template (engine escapes each field).
 	receiptRows, receiptTotal := receiptEmailRows(h.db.GetGorm(), bill, items, currency)
+
+	paymentMethod, transactionHash = receiptEmailMethod(h.db.GetGorm(), bill.ID, paymentMethod, transactionHash)
 
 	// Send payment receipt email
 	if err := emails.EmailServerInstance.ForReceipt(bill.BusinessID, bill.ID).SendPaymentReceiptEmail(

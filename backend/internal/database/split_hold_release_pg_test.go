@@ -94,3 +94,58 @@ func TestReleaseHoldsRacesGuestPayingTheShare_Postgres(t *testing.T) {
 	}
 	t.Logf("staff first %d, guest first %d, staff refused while the guest pays %d", staffWon, guestWon, blocked)
 }
+
+// Asking for a quote for a share and taking cash for it wait for each other, and
+// the refused payment leaves its pause behind.
+func TestStaffPaymentAndQuoteForOneShare_Postgres(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs Postgres")
+	}
+	gdb := startGenesisPostgres(t).DB
+	prev := db
+	SetTestDB(gdb)
+	t.Cleanup(func() { SetTestDB(prev) })
+	bizID := seedGenesisBusiness(t, gdb, "staff-quote")
+
+	quoteWon, staffWon := 0, 0
+	for round := range 12 {
+		bill := &Bill{BusinessID: bizID, BillNumber: fmt.Sprintf("SQ-%d", round), Status: BillStatusOpen, Items: "[]", TotalAmount: 10000}
+		require.NoError(t, gdb.Create(bill).Error)
+		share, other := holdTestShare(t, bill.ID, "g1", 6000), holdTestShare(t, bill.ID, "g2", 4000)
+
+		var wg sync.WaitGroup
+		var quoteErr, staffErr error
+		start := make(chan struct{})
+		wg.Add(2)
+		go func() { defer wg.Done(); <-start; _, quoteErr = askForShare(bill, share) }()
+		go func() {
+			defer wg.Done()
+			<-start
+			if round%4 > 1 { // let the guest come first
+				time.Sleep(20 * time.Millisecond)
+			}
+			if round%2 == 0 {
+				_, _, staffErr = CreateConfirmedAlternativePaymentForShare(staffCash(bill.ID, 6000, 0, "s"), share.ID, nil)
+			} else {
+				_, _, staffErr = CreateConfirmedAlternativePaymentReleasingHolds(staffCash(bill.ID, 10000, 0, "s"), nil)
+			}
+		}()
+		close(start)
+		wg.Wait()
+
+		require.False(t, staffErr == nil && quoteErr == nil, "the guest would pay a share that is paid")
+		if staffErr != nil {
+			quoteWon++
+			require.NoError(t, quoteErr)
+			require.ErrorIs(t, staffErr, ErrOnlineCheckoutInProgress)
+			_, err := askForShare(bill, share)
+			require.ErrorIs(t, err, ErrCryptoQuotesPaused)
+			_, err = askForShare(bill, other)
+			require.NoError(t, err)
+		} else {
+			staffWon++
+		}
+	}
+	require.Positive(t, quoteWon)
+	require.Positive(t, staffWon)
+}
