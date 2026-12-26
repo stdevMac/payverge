@@ -172,7 +172,7 @@ export default function PollComposer({ businessId }: { businessId: string }) {
           onChange={setAudience}
           departments={departments}
           t={ta}
-          className="pt-2"
+          className="!mt-8"
         />
 
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-warm-200 bg-warm-50/60 p-3">

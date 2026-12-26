@@ -1765,7 +1765,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
             ariaLabel={tString("title")}
           />
 
-          <DashboardTabTransition tabKey={activeTab} direction={0}>
+          <DashboardTabTransition tabKey={activeTab} direction={0} flow>
           <PremiumPanel className="overflow-visible" withTexture={false}>
             {/* Tab Content */}
             <div className="p-4 sm:p-6">
@@ -1905,8 +1905,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
             </div>
           </PremiumPanel>
 
-          {/* Nothing to do here until the guest pays: below the open bills,
-              inside the transition, which is as high as the page. */}
+          {/* Nothing to do here until the guest pays: below the open bills. */}
           {guestPaymentOrderCount > 0 ? (
             <div className="mt-5">
             <PendingOrdersSection

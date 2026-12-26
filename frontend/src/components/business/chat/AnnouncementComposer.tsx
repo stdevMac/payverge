@@ -301,6 +301,7 @@ export default function AnnouncementComposer({ businessId }: AnnouncementCompose
             onChange={setAudience}
             departments={departments}
             t={audienceT}
+            className="!mt-8"
           />
           {!positionsQuery.isLoading && departments.length === 0 ? (
             <p className="mt-1 text-xs text-ink-500">{t("announce.noDeptsHint")}</p>
