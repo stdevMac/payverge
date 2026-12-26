@@ -171,7 +171,6 @@ export default function AlternativePaymentsPage() {
               >
               <AlternativePaymentManager
                 billId={billId}
-                billNumber={billNumber}
                 currency={currency}
                 country={country}
                 businessTimezone={timezone}

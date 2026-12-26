@@ -55,8 +55,6 @@ import {
 
 interface AlternativePaymentManagerProps {
   billId: string;
-  /** The number staff see on the bill. */
-  billNumber?: string;
   billTotal: number;
   currency?: string;
   /** Business address / fiscal country — used to hide US-only tenders. */
@@ -74,7 +72,6 @@ interface AlternativePaymentManagerProps {
 const AlternativePaymentManager = React.memo(
   function AlternativePaymentManager({
     billId,
-    billNumber,
     billTotal,
     currency = "USD",
     country = null,
@@ -180,7 +177,8 @@ const AlternativePaymentManager = React.memo(
           method,
           requestId,
           {
-            participantName: name?.trim() || billNumber || billId,
+            // Never the bill's number: this is stored as a person's name.
+            ...(name?.trim() ? { participantName: name.trim() } : {}),
             ...(releaseHeldShares ? { releaseHeldShares: true } : {}),
           },
         );

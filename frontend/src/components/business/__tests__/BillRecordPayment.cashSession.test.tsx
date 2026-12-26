@@ -185,9 +185,29 @@ it("lets Card record while the cash session is still unknown", async () => {
       "20.00",
       PaymentMethod.CARD,
       undefined,
-      expect.objectContaining({ participantName: "B-5" }),
+      expect.not.objectContaining({ participantName: expect.anything() }),
     );
   });
+});
+
+it("sends a name only when staff typed one, never the bill's number", async () => {
+  mockGetCurrent.mockResolvedValue({ session: { status: "open" } });
+  renderRecordPayment();
+  openModal();
+  await waitFor(() => expect(submitButton()).toBeEnabled());
+  fireEvent.change(
+    screen.getByLabelText("recordPayment.modal.note"),
+    { target: { value: "  Jane  " } },
+  );
+  fireEvent.click(submitButton());
+  await waitFor(() => expect(mockMarkPayment).toHaveBeenCalledTimes(1));
+  expect(mockMarkPayment).toHaveBeenCalledWith(
+    undefined,
+    "20.00",
+    PaymentMethod.CASH,
+    undefined,
+    expect.objectContaining({ participantName: "Jane" }),
+  );
 });
 
 describe("staff who may take payments but not open the drawer", () => {
