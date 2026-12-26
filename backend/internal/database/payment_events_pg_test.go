@@ -59,7 +59,8 @@ func TestPaymentEventsAccessShape_Postgres(t *testing.T) {
 			Order("created_at DESC").Limit(20).Pluck("id", &ids)
 	})
 	var plan []string
-	require.NoError(t, db.Raw("EXPLAIN "+query).Scan(&plan).Error)
+	explain := "EXPLAIN " + query
+	require.NoError(t, db.Raw(explain).Scan(&plan).Error)
 	require.Contains(t, strings.Join(plan, "\n"), "Anti Join")
 	require.NotContains(t, strings.Join(plan, "\n"), "SubPlan")
 }
