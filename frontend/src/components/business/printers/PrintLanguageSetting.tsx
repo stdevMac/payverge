@@ -68,7 +68,6 @@ export default function PrintLanguageSetting({
         description={t("printLanguage.hint")}
         selectedKeys={[language]}
         isDisabled={!canWrite || saving}
-        disallowEmptySelection
         onSelectionChange={(keys) => {
           const next = Array.from(keys)[0] as PrintLanguage | undefined;
           if (next && next !== language) void choose(next);

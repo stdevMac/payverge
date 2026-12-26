@@ -515,7 +515,6 @@ export default function ReservationSettings({
                     : t("approvalModeAuto")
                 }
                 descriptionId={`${settingsA11yId}-approval-desc`}
-                disallowEmptySelection
                 selectedKeys={[settings.approval_mode]}
                 onChange={(e) => {
                   // Guard the empty-deselection event NextUI can still emit:

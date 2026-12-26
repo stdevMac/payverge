@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import SpecialFeaturesEditor from "@/components/business/SpecialFeaturesEditor";
 import type { BusinessSpecialFeature } from "@/api/business";
 import fs from "node:fs";
@@ -44,13 +44,17 @@ const features = [
   },
 ] as unknown as BusinessSpecialFeature[];
 
+const onFeaturesChange = jest.fn();
+
 describe("SpecialFeaturesEditor — icons resolve", () => {
+  beforeEach(() => onFeaturesChange.mockClear());
+
   it("renders a resolved UI icon for every configured feature (data-testid + data-icon)", () => {
     render(
       <SpecialFeaturesEditor
         businessId={1}
         features={features}
-        onFeaturesChange={jest.fn()}
+        onFeaturesChange={onFeaturesChange}
       />,
     );
 
@@ -70,12 +74,12 @@ describe("SpecialFeaturesEditor — icons resolve", () => {
     }
   });
 
-  it("does not allow clearing the icon select to an empty key", () => {
+  it("does not allow clearing the icon select to an empty key", async () => {
     render(
       <SpecialFeaturesEditor
         businessId={1}
         features={features}
-        onFeaturesChange={jest.fn()}
+        onFeaturesChange={onFeaturesChange}
       />,
     );
 
@@ -88,7 +92,18 @@ describe("SpecialFeaturesEditor — icons resolve", () => {
       path.resolve(__dirname, "../SpecialFeaturesEditor.tsx"),
       "utf-8",
     );
-    expect(src).toMatch(/disallowEmptySelection/);
     expect(src).toMatch(/selectedIcon\.trim\(\)\s*!==\s*["']["']/);
+
+    // Picking the current icon again closes the list and keeps it.
+    const trigger = screen
+      .getByTestId("feature-icon-wifi")
+      .closest<HTMLElement>("button")!;
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole("option", { selected: true }));
+    await waitFor(() =>
+      expect(trigger).toHaveAttribute("aria-expanded", "false"),
+    );
+    expect(onFeaturesChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId("feature-icon-wifi")).toBeInTheDocument();
   });
 });
