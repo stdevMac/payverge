@@ -265,6 +265,9 @@ func MapDeliveryActionError(err error) (int, string, string) {
 		return http.StatusBadRequest, ErrCodeInvalidInput, "Delivery is not in a state that allows this action"
 	case errors.Is(err, services.ErrDeliveryStatusTerminal):
 		return http.StatusConflict, ErrCodeConflict, "Delivery is already in a final state and cannot be cancelled"
+	case errors.Is(err, database.ErrInvalidStatusTransition):
+		// Somebody else moved or cancelled the order at the same moment.
+		return http.StatusConflict, ErrCodeConflict, "The order was changed or cancelled in the meantime. Refresh and try again"
 	default:
 		return http.StatusInternalServerError, ErrCodeInternal, "Could not process the delivery action"
 	}
