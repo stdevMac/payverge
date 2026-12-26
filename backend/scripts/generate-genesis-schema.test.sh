@@ -109,7 +109,7 @@ rm -f "${OUT_DIR}/.determinism_run1.sql" "${OUT_DIR}/.determinism_run2.sql"
 PORT="$(pick_free_port)"
 DET_NAME="${GENESIS_CONTAINER_PREFIX:-payverge-genesis}-det-$$-${PORT}"
 DSN="postgres://payverge:genesis@127.0.0.1:${PORT}/payverge?sslmode=disable"
-cleanup_det() { docker rm -f "${DET_NAME}" >/dev/null 2>&1 || true; }
+cleanup_det() { docker rm -fv "${DET_NAME}" >/dev/null 2>&1 || true; }
 trap cleanup_det EXIT
 
 docker run -d --name "${DET_NAME}" \
@@ -154,7 +154,7 @@ printf '%s\n' '{"migration_head":0,"schema_sha256":"deadbeef","postgres_major":1
 PORT_D="$(pick_free_port)"
 DIRTY_NAME="payverge-genesis-dirty-$$-${PORT_D}"
 DSN_D="postgres://payverge:genesis@127.0.0.1:${PORT_D}/payverge?sslmode=disable"
-cleanup_dirty() { docker rm -f "${DIRTY_NAME}" >/dev/null 2>&1 || true; }
+cleanup_dirty() { docker rm -fv "${DIRTY_NAME}" >/dev/null 2>&1 || true; }
 trap cleanup_dirty EXIT
 
 docker run -d --name "${DIRTY_NAME}" \
