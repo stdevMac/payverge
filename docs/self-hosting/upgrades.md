@@ -24,10 +24,12 @@ is `PAYVERGE_VERSION` in `.env`. The command reference is in
 
 ## Upgrading
 
+<!-- x-release-please-start-version -->
 ```sh
 cd /opt/payverge                 # the install directory
-bash install.sh --version 1.3.0
+bash install.sh --version 1.3.1
 ```
+<!-- x-release-please-end -->
 
 The installer takes a backup set with the old version, and stops with
 everything unchanged if that backup fails. It then replaces the release files

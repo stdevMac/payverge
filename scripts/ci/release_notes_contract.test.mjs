@@ -251,6 +251,34 @@ test("release notes and community files claim only what the code supports", () =
 
 const releaseOnly = RELEASE_VERSION ? {} : { skip: "set RELEASE_VERSION=X.Y.Z to run release-readiness checks" };
 
+// The install and pull examples must name the release they ship with. They sit
+// between release-please markers, so the release bumps them.
+test("version examples in the install guides match PAYVERGE_VERSION", () => {
+  const current = /^PAYVERGE_VERSION=(\S+)$/m.exec(read("deploy/.env.example"))[1];
+  const extraFiles = JSON.parse(read(".github/release-please-config.json")).packages["."]["extra-files"];
+  for (const file of ["deploy/README.md", "docs/self-hosting/upgrades.md"]) {
+    assert.ok(extraFiles.some((entry) => entry.path === file), `release-please does not bump ${file}`);
+    const text = read(file);
+    const marked = [
+      ...[...text.matchAll(/x-release-please-start-version([\s\S]*?)x-release-please-end/g)].map((m) => m[1]),
+      ...text.split("\n").filter((line) => line.includes("x-release-please-version")),
+    ];
+    assert.ok(marked.length > 0, `${file} has no release-please markers`);
+    for (const block of marked) {
+      for (const [version] of block.matchAll(/\d+\.\d+\.\d+/g)) assert.equal(version, current, `${file}: ${block.trim()}`);
+    }
+    // 1.2.3 is the placeholder; going back names the older release on purpose.
+    const examples = text
+      .split("\n")
+      .filter((line) => !line.includes("--allow-downgrade"))
+      .flatMap((line) => [...line.matchAll(/(?:--version |PAYVERGE_VERSION=|payverge-[$\w]+:)(\d+\.\d+\.\d+)/g)])
+      .map((m) => m[1])
+      .filter((version) => version !== "1.2.3");
+    assert.ok(examples.length > 0);
+    assert.deepEqual([...new Set(examples)], [current], `${file} shows another version`);
+  }
+});
+
 test("the changelog has a dated section for the release", releaseOnly, () => {
   const text = stripHtmlComments(read(CHANGELOG));
   const escaped = RELEASE_VERSION.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
