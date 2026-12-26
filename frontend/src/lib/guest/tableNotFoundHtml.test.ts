@@ -25,4 +25,10 @@ describe("guestTableNotFoundHtml", () => {
     expect(html).not.toMatch(/URL personalizada|custom URL/i);
     expect(html).toContain("__PAYVERGE_BUILD__");
   });
+
+  it("carries the instance's own name, escaped", () => {
+    const html = guestTableNotFoundHtml("en", "venue", "Fish & Chips OS");
+    expect(html).toContain("| Fish &amp; Chips OS</title>");
+    expect(html).not.toContain("| Payverge");
+  });
 });

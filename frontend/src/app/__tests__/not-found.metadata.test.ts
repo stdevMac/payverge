@@ -19,6 +19,7 @@ const mockHeaders = jest.fn();
 
 jest.mock("next/headers", () => ({
   headers: () => mockHeaders(),
+  cookies: async () => ({ get: () => undefined }),
 }));
 
 const ROOT_OG_TITLE = "Payverge - AI-Powered Restaurant Management System";
