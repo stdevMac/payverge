@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func seedDeliveryLinkedOrder(t *testing.T) (*Business, *Bill, *Order) {
@@ -44,14 +45,17 @@ func TestUpdateOrderStatus_RejectsDirectCancelOfDeliveryLinkedOrder(t *testing.T
 	assert.Equal(t, OrderStatusPending, fresh.Status, "guard must roll back the cancel")
 }
 
-// TestCancelDeliveryLinkedOrder_LifecycleBypassStillCancels: the delivery
+// TestCancelDeliveryLinkedOrderTx_LifecycleBypassStillCancels: the delivery
 // lifecycle's internal entry point bypasses the guard — mirroring how
 // ApproveDeliveryLinkedOrder is the approve-side bypass.
-func TestCancelDeliveryLinkedOrder_LifecycleBypassStillCancels(t *testing.T) {
+func TestCancelDeliveryLinkedOrderTx_LifecycleBypassStillCancels(t *testing.T) {
 	setupOrderTestDB(t)
 	_, _, order := seedDeliveryLinkedOrder(t)
 
-	require.NoError(t, CancelDeliveryLinkedOrder(order.ID, "staff:lifecycle", "delivery rejected"))
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		_, err := CancelDeliveryLinkedOrderTx(tx, order.ID, "staff:lifecycle", "delivery rejected")
+		return err
+	}))
 
 	var fresh Order
 	require.NoError(t, db.First(&fresh, order.ID).Error)

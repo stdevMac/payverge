@@ -90,7 +90,7 @@ func (s *DeliveryService) handlePaidDelivery(deliveryID uint) error {
 	})
 	if errors.Is(err, errDeliveryPaymentNoop) {
 		if refundReviewBill != nil {
-			s.raiseDeliveryRefundReviewAlert(&delivery, refundReviewBill, string(delivery.Status))
+			raiseDeliveryRefundReviewAlert(s.db, &delivery, refundReviewBill, string(delivery.Status))
 			if err := database.SettleBillAfterCancel(refundReviewBill.ID); err != nil {
 				log.Printf("delivery payment: bill settle failed (delivery=%d bill=%d): %v", delivery.ID, refundReviewBill.ID, err)
 			}

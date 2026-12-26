@@ -135,13 +135,13 @@ func SettleCoveredBillTx(tx *gorm.DB, bill *Bill) error {
 // SettleBillAfterCancel settles a bill after its delivery was cancelled or
 // failed, or was paid after that. Repeating it changes nothing.
 func SettleBillAfterCancel(billID uint) error {
-	return db.Transaction(func(tx *gorm.DB) error { return settleBillAfterCancelTx(tx, billID) })
+	return db.Transaction(func(tx *gorm.DB) error { return SettleBillAfterCancelTx(tx, billID) })
 }
 
-// settleBillAfterCancelTx settles a bill after one of its orders was cancelled.
+// SettleBillAfterCancelTx settles a bill after one of its orders was cancelled.
 // The order must already be saved as cancelled. A bill that never charged the
 // order is not written.
-func settleBillAfterCancelTx(tx *gorm.DB, billID uint) error {
+func SettleBillAfterCancelTx(tx *gorm.DB, billID uint) error {
 	var bill Bill
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&bill, billID).Error; err != nil {
 		return fmt.Errorf("failed to load bill of cancelled order: %w", err)

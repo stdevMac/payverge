@@ -200,7 +200,7 @@ func TestDeliveryAcceptedWhileCancelled_Postgres(t *testing.T) {
 		require.NoError(t, db.Create(delivery).Error)
 		for i, err := range atOnce(
 			func() error { return database.ApproveDeliveryLinkedOrder(order.ID, "chef") },
-			func() error { return database.CancelDeliveryLinkedOrder(order.ID, "staff", "closed") },
+			func() error { return service.RejectDeliveryByOrder(v.business.ID, order.ID, "staff", "closed") },
 			func() error {
 				return service.cancelDeliveryLinked(delivery.ID, "closed", "staff", "cancelled", database.DeliveryStatusCancelled)
 			},
@@ -210,4 +210,80 @@ func TestDeliveryAcceptedWhileCancelled_Postgres(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Two accepted deliveries of the same guest are called off while the kitchen
+// accepts an order that uses the same stock, guests pay and another one orders.
+// Each gives back its stock, its driver and the points of the guest.
+func TestDeliveriesCalledOffBesideOrders_Postgres(t *testing.T) {
+	v := newLockVenue(t)
+	db := database.GetDB()
+	service := NewDeliveryService(db, nil)
+	for _, item := range v.stock {
+		for _, dish := range v.categories[0].Items {
+			require.NoError(t, db.Create(&database.InventoryRecipe{BusinessID: v.business.ID, InventoryItemID: item.ID, MenuItemID: dish.ID, MenuItemName: dish.Name, QuantityRequired: 1}).Error)
+		}
+	}
+	guest := database.Customer{Name: "G", Email: "g@example.com"}
+	require.NoError(t, db.Create(&guest).Error)
+	require.NoError(t, db.Create(&database.CustomerBusiness{CustomerID: guest.ID, BusinessID: v.business.ID, IsActive: true}).Error)
+	const rounds = 40
+	for round := range rounds {
+		var deliveries []*database.DeliveryOrder
+		var drivers []database.DeliveryDriver
+		for i := range 2 {
+			bill := &database.Bill{BusinessID: v.business.ID, Status: database.BillStatusOpen, Subtotal: 1000, TotalAmount: 900,
+				LoyaltyDiscountCents: 100, LoyaltyPointsRedeemed: 10, LoyaltyRedeemedByCustomerID: &guest.ID}
+			require.NoError(t, database.CreateBill(bill, []database.BillItem{}))
+			order := &database.Order{BillID: bill.ID, BusinessID: v.business.ID, Status: database.OrderStatusPending, CreatedBy: "guest_delivery"}
+			require.NoError(t, database.CreateOrderTx(db, order, []database.OrderItem{{MenuItemID: "soup", MenuItemName: "Soup", Quantity: 1, Price: 10, Subtotal: 10}}))
+			driver := database.DeliveryDriver{BusinessID: v.business.ID, Name: "D", Phone: "1", IsAvailable: true, IsActive: true}
+			require.NoError(t, service.CreateDriver(&driver))
+			delivery := &database.DeliveryOrder{BusinessID: v.business.ID, BillID: bill.ID, OrderID: &order.ID, DeliveryNumber: fmt.Sprintf("C-%d-%d", round, i),
+				DeliveryType: database.DeliveryTypeInHouse, Status: database.DeliveryStatusReady, Priority: database.PriorityNormal,
+				CustomerName: "G", CustomerPhone: "1", QuoteMetadata: []byte("{}"), CreatedAt: time.Now()}
+			require.NoError(t, db.Create(delivery).Error)
+			require.NoError(t, database.ApproveDeliveryLinkedOrder(order.ID, "chef"))
+			require.NoError(t, service.AssignDriver(delivery.ID, driver.ID))
+			deliveries, drivers = append(deliveries, delivery), append(drivers, driver)
+		}
+		require.NoError(t, v.guestOrders(v.table(t), fmt.Sprint("called-off", round))())
+		var waiting database.Order
+		require.NoError(t, db.Where("client_request_id = ?", fmt.Sprint("called-off", round)).First(&waiting).Error)
+		payer := &database.Bill{BusinessID: v.business.ID, Status: database.BillStatusOpen, Subtotal: 1000, TotalAmount: 1000}
+		require.NoError(t, database.CreateBill(payer, []database.BillItem{}))
+		for i, err := range atOnce(
+			func() error { return service.CancelDeliveryOrder(deliveries[0].ID, "closed", "staff:1") },
+			func() error {
+				return service.UpdateDeliveryStatus(deliveries[1].ID, database.DeliveryStatusFailed, nil, "driver:1")
+			},
+			func() error {
+				return database.UpdateOrderStatus(waiting.ID, database.OrderStatusApproved, "chef", "")
+			},
+			func() error {
+				_, _, err := database.ApplyConfirmedPayment(database.ConfirmedPaymentInput{BillID: payer.ID, PayerAddr: "p", Amount: 1000,
+					TxHash: fmt.Sprint("plugin_off_", round), Status: database.PaymentStatusConfirmed, PaymentMethod: "stripe"}, nil)
+				return err
+			},
+			v.guestOrders(v.table(t), fmt.Sprint("beside", round)),
+		) {
+			require.NoError(t, err, "round %d step %d", round, i)
+		}
+		for i, delivery := range deliveries {
+			require.NoError(t, db.First(&drivers[i], drivers[i].ID).Error)
+			require.Equal(t, database.DriverStatusOnline, drivers[i].Status)
+			var bill database.Bill
+			require.NoError(t, db.First(&bill, delivery.BillID).Error)
+			require.Equal(t, database.BillStatusAbandoned, bill.Status)
+		}
+	}
+	var member database.CustomerBusiness
+	require.NoError(t, db.Where("customer_id = ?", guest.ID).First(&member).Error)
+	require.EqualValues(t, rounds*2*10, member.LoyaltyPoints)
+	var used, returned int64
+	count := db.Model(&database.InventoryMovement{}).Where("business_id = ?", v.business.ID).Session(&gorm.Session{})
+	require.NoError(t, count.Where("movement_type = ?", database.InventoryMovementTypeOrderConsumption).Count(&used).Error)
+	require.NoError(t, count.Where("movement_type = ?", database.InventoryMovementTypeOrderRestoration).Count(&returned).Error)
+	require.EqualValues(t, rounds*2*len(v.stock), returned)
+	require.Greater(t, used, returned)
 }

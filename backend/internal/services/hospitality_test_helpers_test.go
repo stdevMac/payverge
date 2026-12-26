@@ -53,6 +53,8 @@ func setupHospitalityServiceTestDB(t testing.TB) *gorm.DB {
 		&database.InventoryItem{},
 		&database.InventoryRecipe{},
 		&database.InventoryMovement{},
+		&database.OperationalAlert{},
+		&database.OperationalAlertEvent{},
 	)
 	require.NoError(t, err)
 

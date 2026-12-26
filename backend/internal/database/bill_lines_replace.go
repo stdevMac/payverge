@@ -131,7 +131,7 @@ func ReplaceBillLines(loaded *Bill, change BillLinesReplacement) (*Bill, []BillI
 			return err
 		}
 		if slices.ContainsFunc(changes, func(c orderLineChange) bool { return c.ticket.OrderCancelled }) {
-			if err := settleBillAfterCancelTx(tx, bill.ID); err != nil {
+			if err := SettleBillAfterCancelTx(tx, bill.ID); err != nil {
 				return err
 			}
 			if err := tx.First(&bill, bill.ID).Error; err != nil {

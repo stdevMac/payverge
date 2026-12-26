@@ -279,7 +279,7 @@ func issueCryptoPaymentQuote(conn *gorm.DB, in IssueCryptoPaymentQuoteInput) (*C
 func lockPayableBillTx(tx *gorm.DB, billID uint) (*Bill, error) {
 	var bill Bill
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Select("id", "business_id", "status", "total_amount", "paid_amount").
+		Select("id", "business_id", "table_id", "counter_id", "status", "total_amount", "paid_amount").
 		Where("id = ?", billID).Take(&bill).Error; err != nil {
 		return nil, fmt.Errorf("lock bill for payment: %w", err)
 	}
@@ -539,6 +539,9 @@ func SetCryptoPaymentQuoteSubmitted(quoteID, billID uint, submitted bool, now ti
 		if err != nil {
 			return err
 		}
+		if err := refuseCalledOffDeliveryTx(tx, bill); err != nil {
+			return err
+		}
 		var quote CryptoPaymentQuote
 		if err := tx.Select("id", "bill_id", "split_share_id", "expires_at", "issued_at", "base_microunits", "bill_cents", "payer_guest_session").
 			Where("id = ? AND bill_id = ?", quoteID, billID).Take(&quote).Error; err != nil {
@@ -573,6 +576,23 @@ func SetCryptoPaymentQuoteSubmitted(quoteID, billID uint, submitted bool, now ti
 		}
 		return giveUpOpenedQuotesTx(tx, &quote, now)
 	})
+}
+
+// refuseCalledOffDeliveryTx returns ErrBillNotPayable for the bill of a delivery
+// that was called off. Any other bill that was written off still takes money, but
+// this one has nothing left to pay for. The caller holds the bill row lock.
+func refuseCalledOffDeliveryTx(tx *gorm.DB, bill *Bill) error {
+	if bill.AtTableOrCounter() || tx.Name() != "postgres" && !tx.Migrator().HasTable(&DeliveryOrder{}) {
+		return nil
+	}
+	var last []DeliveryStatus
+	if err := tx.Model(&DeliveryOrder{}).Where("bill_id = ?", bill.ID).Order("id DESC").Limit(1).Pluck("status", &last).Error; err != nil {
+		return fmt.Errorf("look for the delivery of a bill: %w", err)
+	}
+	if len(last) > 0 && (last[0] == DeliveryStatusCancelled || last[0] == DeliveryStatusFailed) {
+		return ErrBillNotPayable
+	}
+	return nil
 }
 
 // shareID is the share the quote pays, or 0 when it pays for none.

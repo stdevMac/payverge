@@ -46,9 +46,9 @@ func TestExpire_WaitsForOpenCryptoQuote(t *testing.T) {
 
 func TestExpire_CancelsOnceCryptoQuoteCannotSettle(t *testing.T) {
 	for name, set := range map[string]map[string]any{
-		"past the grace": {"expires_at": time.Now().UTC().Add(-database.CryptoQuoteLateTransferGrace - time.Second)},
-		"used":           {"status": database.CryptoPaymentQuoteStatusConsumed},
-		"another bill":   {"bill_id": 999999},
+		"past the grace and the report": {"expires_at": time.Now().UTC().Add(-database.CryptoQuoteLateTransferGrace - 4*time.Minute)},
+		"used":                          {"status": database.CryptoPaymentQuoteStatusConsumed},
+		"another bill":                  {"bill_id": 999999},
 	} {
 		t.Run(name, func(t *testing.T) {
 			svc, businessID := newDeliveryTestService(t)

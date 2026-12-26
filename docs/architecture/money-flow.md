@@ -138,6 +138,14 @@ asks it first:
 A transfer cannot be sent back, so an opened USDC payment never gives way. The
 refusal is `409 online_checkout_in_progress`.
 
+Each of them asks and writes in one transaction. Calling off a delivery (staff
+cancel or reject it, the courier marks it failed, or its payment window ends)
+takes its order, its driver, its charges and its bill with it, all or nothing
+(`cancelDeliveryLinked` in
+[delivery_lifecycle.go](../../backend/internal/services/delivery_lifecycle.go)).
+A wallet that is opened at that moment is seen, or it is refused: on the bill of a
+delivery that was called off no wallet opens any more.
+
 **Shares guests hold.** Staff cannot take money that guests are holding for
 themselves by accident: the server answers `split_share_conflict`, and the
 dashboard names those shares and asks before it frees them
