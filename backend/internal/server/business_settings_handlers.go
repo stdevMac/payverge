@@ -47,8 +47,8 @@ type PaymentHistoryItem struct {
 	// Method is the canonical payment-method vocabulary value
 	// (reporting.Method: crypto|cross_chain|card|cash|wallet|other).
 	Method string `json:"method,omitempty"`
-	// RefundedAmount is all that went back, tip included. Amount is what is left
-	// after a refund in part; a payment refunded in full keeps it.
+	// RefundedAmount is all that went back by a refund or a dispute, tip
+	// included. Amount is what is left; a payment refunded in full keeps it.
 	RefundedAmount float64   `json:"refunded_amount,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
@@ -76,16 +76,18 @@ type paymentHistoryRow struct {
 	UpdatedAt     time.Time
 
 	ProviderRefundedCents int64
+	ProviderDisputedCents int64
 }
 
-// refundedCents adds the refunds in steps to what a refund in full, by staff or
-// at the provider, took and the row still shows.
+// refundedCents adds the refunds in steps and the disputes to what a refund in
+// full, by staff or at the provider, took and the row still shows.
 func (r paymentHistoryRow) refundedCents() int64 {
+	inSteps := r.ProviderRefundedCents + r.ProviderDisputedCents
 	switch r.Status {
 	case string(database.PaymentStatusRefunded), string(database.PaymentStatusReversed):
-		return r.ProviderRefundedCents + r.Amount + r.TipAmount
+		return inSteps + r.Amount + r.TipAmount
 	}
-	return r.ProviderRefundedCents
+	return inSteps
 }
 
 func parsePaymentHistoryDate(value string, location *time.Location) (time.Time, error) {
@@ -320,8 +322,11 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 		base = applyCanonicalMethodFilter(base, method)
 	}
 	if status := strings.TrimSpace(filter.Status); status == string(database.PaymentStatusRefunded) {
-		// One refunded in part at the provider keeps the status it had.
-		base = base.Where("(payment_events.status = ? OR payment_events.provider_refunded_cents > 0)", status)
+		// One refunded or disputed in part at the provider keeps the status it had.
+		base = base.Where(`(payment_events.status = ? OR payment_events.provider_refunded_cents > 0 OR (
+			payment_events.source_table = 'payments' AND payment_events.status <> ? AND EXISTS (
+				SELECT 1 FROM payments disputes WHERE disputes.id = payment_events.id AND disputes.provider_disputed_cents > 0)))`,
+			status, database.PaymentStatusReversed)
 	} else if status != "" {
 		base = base.Where("payment_events.status = ?", status)
 	}
@@ -371,8 +376,11 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 			payment_events.source_table AS source_table,
 			payment_events.created_at,
 			payment_events.updated_at,
-			payment_events.provider_refunded_cents
+			payment_events.provider_refunded_cents,
+			COALESCE(disputed.provider_disputed_cents, 0) AS provider_disputed_cents
 		`).
+		// The view has no disputed money, and few payments have any.
+		Joins("LEFT JOIN payments disputed ON payment_events.source_table = 'payments' AND disputed.id = payment_events.id").
 		// Newest first — without an explicit order the list surfaces in
 		// insertion order, which reads as randomly sorted on the dashboard.
 		Order("payment_events.created_at DESC, payment_events.id DESC")

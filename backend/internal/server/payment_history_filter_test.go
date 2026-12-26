@@ -485,10 +485,12 @@ func TestPaymentHistoryRefundedFindsPartialProviderRefunds(t *testing.T) {
 	set("pay_hist_008", map[string]any{"status": database.PaymentStatusRefunded, "amount": 5000, "tip_amount": 700})
 	// 10.00 at the provider, then the rest by staff.
 	set("pay_hist_009", map[string]any{"status": database.PaymentStatusRefunded, "amount": 4000, "tip_amount": 0, "provider_refunded_cents": 1000})
+	set("pay_hist_010", map[string]any{"amount": 3500, "provider_disputed_cents": 1500})
+	set("pay_hist_011", map[string]any{"status": database.PaymentStatusReversed, "amount": 0, "provider_disputed_cents": 5500})
 
 	items, total, err := loadPaymentHistoryItemsFiltered(business.ID, start, end, PaymentHistoryFilter{Status: "refunded", Page: 1, PageSize: 20})
 	require.NoError(t, err)
-	require.EqualValues(t, 3, total)
+	require.EqualValues(t, 4, total)
 	byHash := map[string]PaymentHistoryItem{}
 	for _, item := range items {
 		byHash[item.TxHash] = item
@@ -497,6 +499,7 @@ func TestPaymentHistoryRefundedFindsPartialProviderRefunds(t *testing.T) {
 	require.InDelta(t, 20, byHash["pay_hist_007"].RefundedAmount, 0.001)
 	require.InDelta(t, 57, byHash["pay_hist_008"].RefundedAmount, 0.001)
 	require.InDelta(t, 50, byHash["pay_hist_009"].RefundedAmount, 0.001)
+	require.InDelta(t, 15, byHash["pay_hist_010"].RefundedAmount, 0.001)
 }
 
 // The refunded column of the export adds up to everything that went back.
@@ -504,11 +507,14 @@ func TestPaymentHistoryExportSumsEveryRefund(t *testing.T) {
 	business, start, end := setupPaymentHistoryPerfDB(t, nil)
 	db := database.GetDB()
 	require.NoError(t, db.Where("1 = 1").Delete(&database.AlternativePayment{}).Error)
-	require.NoError(t, db.Where("tx_hash NOT IN ?", []string{"pay_hist_005", "pay_hist_006", "pay_hist_007", "pay_hist_008"}).Delete(&database.Payment{}).Error)
+	require.NoError(t, db.Where("tx_hash NOT IN ?", []string{"pay_hist_003", "pay_hist_004", "pay_hist_005", "pay_hist_006", "pay_hist_007", "pay_hist_008"}).Delete(&database.Payment{}).Error)
 	require.NoError(t, db.Model(&database.Payment{}).Where("1 = 1").Updates(map[string]any{"amount": 5000, "tip_amount": 0}).Error)
 	set := func(hash string, updates map[string]any) {
 		require.NoError(t, db.Model(&database.Payment{}).Where("tx_hash = ?", hash).Updates(updates).Error)
 	}
+	// A dispute lowers the amount. One in part leaves the payment confirmed.
+	set("pay_hist_003", map[string]any{"status": database.PaymentStatusReversed, "amount": 0, "provider_disputed_cents": 5000})
+	set("pay_hist_004", map[string]any{"amount": 3500, "provider_disputed_cents": 1500})
 	set("pay_hist_006", map[string]any{"status": database.PaymentStatusReversed})
 	set("pay_hist_007", map[string]any{"status": database.PaymentStatusRefunded})
 	set("pay_hist_008", map[string]any{"amount": 3000, "provider_refunded_cents": 2000})
@@ -521,7 +527,7 @@ func TestPaymentHistoryExportSumsEveryRefund(t *testing.T) {
 
 	items, _, err := loadPaymentHistoryItemsFiltered(business.ID, start, end, PaymentHistoryFilter{})
 	require.NoError(t, err)
-	require.Len(t, items, 6)
+	require.Len(t, items, 8)
 	data, err := exportPaymentHistoryCSV(items, "en", time.UTC)
 	require.NoError(t, err)
 	rows, err := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(data, []byte("\ufeff")))).ReadAll()
@@ -533,5 +539,5 @@ func TestPaymentHistoryExportSumsEveryRefund(t *testing.T) {
 		require.NoError(t, err)
 		sum += value
 	}
-	require.InDelta(t, 50+50+20+11, sum, 0.001)
+	require.InDelta(t, 50+15+50+50+20+11, sum, 0.001)
 }
