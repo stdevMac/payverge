@@ -86,7 +86,7 @@ func guestCryptoQuoteClientKey(secret []byte, clientIP string) string {
 
 // issueGuestCryptoQuote persists the quote row that reserves this quote's
 // exact amount. It answers the request and returns false on failure.
-func issueGuestCryptoQuote(c *gin.Context, bill *database.Bill, settlement guestSettlementContract, splitShareID uint, amountCents, baseMicrounits int64, issuedAt time.Time, clientKey string) (*database.CryptoPaymentQuote, bool) {
+func issueGuestCryptoQuote(c *gin.Context, bill *database.Bill, settlement guestSettlementContract, splitShareID uint, amountCents, tipCents, baseMicrounits int64, issuedAt time.Time, clientKey string) (*database.CryptoPaymentQuote, bool) {
 	quote, err := database.IssueCryptoPaymentQuote(database.IssueCryptoPaymentQuoteInput{
 		BillID:            bill.ID,
 		BusinessID:        bill.BusinessID,
@@ -94,6 +94,7 @@ func issueGuestCryptoQuote(c *gin.Context, bill *database.Bill, settlement guest
 		ChainID:           settlement.ChainID,
 		PaymentMethod:     settlement.PaymentMethod,
 		AmountCents:       amountCents,
+		TipCents:          tipCents,
 		SplitShareID:      splitShareID,
 		BaseMicrounits:    baseMicrounits,
 		IssuedAt:          issuedAt,

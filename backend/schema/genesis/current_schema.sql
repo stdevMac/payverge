@@ -2181,6 +2181,7 @@ CREATE TABLE public.crypto_payment_quotes (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     submitted_at timestamp with time zone,
     split_share_id bigint,
+    tip_cents bigint,
     CONSTRAINT crypto_payment_quotes_address_chk CHECK (((settlement_address)::text ~ '^0x[0-9a-f]{40}$'::text)),
     CONSTRAINT crypto_payment_quotes_amount_chk CHECK (((base_microunits > 0) AND (exact_microunits = (base_microunits + offset_microunits)))),
     CONSTRAINT crypto_payment_quotes_client_key_chk CHECK (((client_key IS NULL) OR ((client_key)::text ~ '^[0-9a-f]{32}$'::text))),

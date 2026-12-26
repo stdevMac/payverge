@@ -577,6 +577,10 @@ func TestIssueCryptoQuote_AllowsExactRemainingPlusTip(t *testing.T) {
 	claims, err := parseCryptoQuote(resp.QuoteToken, []byte("quote-test-secret"), time.Now())
 	require.NoError(t, err)
 	assert.Equal(t, int64(1250), claims.LocalCents)
+	stored, err := database.GetCryptoPaymentQuote(resp.QuoteID)
+	require.NoError(t, err)
+	require.NotNil(t, stored.TipCents, "staff take money beside the bill part only")
+	assert.Equal(t, int64(250), *stored.TipCents)
 }
 
 // Amounts are in the venue's currency: a dinner is over a million rupiah and a

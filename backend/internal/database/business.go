@@ -4253,7 +4253,7 @@ func createConfirmedAlternativePayment(payment *AlternativePayment, closingStaff
 				case !holds.release:
 					return ErrSplitAmountUnavailable
 				default:
-					if err := releaseHoldsForStaffPaymentTx(tx, updatedBill.ID, payment.Amount, remaining, now); err != nil {
+					if err := releaseHoldsForStaffPaymentTx(tx, &updatedBill, payment, now); err != nil {
 						return refuse(err)
 					}
 				}

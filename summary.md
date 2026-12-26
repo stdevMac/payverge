@@ -5101,3 +5101,22 @@ Recording a payment that no guest asked for now makes the same check. Same setup
 cd backend
 go test ./internal/database -run '^$' -bench BenchmarkCreateConfirmedAlternativePayment -benchmem -benchtime=300x -count=3
 ```
+
+## The bill part of a USDC payment, 2026-12-26
+
+Both checks above now read the stored tip of a quote and the share it pays, and always work out the
+quote when staff record a payment themselves. The number of reads is the same without a USDC payment.
+Beside one, staff cash adds the currency of the venue and, when that is not the dollar, two rates.
+Same setup as above (US dollars), `-count=3`, on a busy machine.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `CreateConfirmedAlternativePayment`, no USDC payment open | 0.58 | 0.62–0.66 | 224 → 224 | 1,697 → 1,692 |
+| `CreateConfirmedAlternativePayment`, beside one that fits | 0.60–0.69 | 0.65–0.74 | 229 → 229 | 1,760 → 1,762 |
+| `ConfirmPendingAlternativePayment`, no USDC payment open | 0.59–0.76 | 0.61–0.87 | 191 → 191 | 1,565 → 1,562 |
+| `ConfirmPendingAlternativePayment`, beside one that fits | 0.55–0.62 | 0.58–0.62 | 196 → 197 | 1,629 → 1,632 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench 'Benchmark(CreateConfirmed|ConfirmPending)AlternativePayment' -benchmem -benchtime=300x -count=3
+```
