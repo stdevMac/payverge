@@ -533,8 +533,7 @@
       "deliveryMinimum": "Минимум для доставки",
       "addMore": "Добавьте ещё {amount}, чтобы продолжить с доставкой.",
       "minimumMet": "Этот расчёт уже соответствует минимуму для доставки.",
-      "estimateLabel": "Расчёт",
-      "minutes": "min"
+      "estimateLabel": "Расчёт"
     },
     "galleryBadge": "Галерея",
     "galleryImageAlt": "Фото галереи {index}",
@@ -564,7 +563,7 @@
       "deliveryFee": "Стоимость доставки",
       "minimumToContinue": "Минимум для продолжения",
       "estimatedTime": "Примерное время",
-      "minutesValue": "{minutes} min",
+      "minutesValue": "{minutes} мин",
       "prepPlusTravel": "Подготовка {prep} мин + дорога {travel} мин",
       "matchedZone": "Подходящая зона доставки: {name}",
       "fallbackPartners": "Запасные партнёры",
@@ -1322,7 +1321,7 @@
       "docTypeCuit": "CUIT",
       "docTypeCuil": "CUIL",
       "docNumberLabel": "Номер документа",
-      "docNumberPlaceholder": "e.g. 20-12345678-3",
+      "docNumberPlaceholder": "например 20-12345678-3",
       "errorCuit": "CUIT/CUIL должен состоять из 11 цифр.",
       "errorDni": "DNI должен состоять из 7 или 8 цифр.",
       "cuitHint": "Для Factura A нужен CUIT/CUIL. Без него мы выставим Factura B.",

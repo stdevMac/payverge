@@ -533,8 +533,7 @@
       "deliveryMinimum": "Minimum teslimat tutarı",
       "addMore": "Teslimatla devam etmek için {amount} daha ekleyin.",
       "minimumMet": "Bu teklif zaten minimum teslimat tutarını karşılıyor.",
-      "estimateLabel": "Tahmini",
-      "minutes": "min"
+      "estimateLabel": "Tahmini"
     },
     "galleryBadge": "Galeri",
     "galleryImageAlt": "Galeri görüntüsü {index}",
@@ -564,7 +563,7 @@
       "deliveryFee": "Teslimat ücreti",
       "minimumToContinue": "Devam etmek için minimum",
       "estimatedTime": "Tahmini süre",
-      "minutesValue": "{minutes} min",
+      "minutesValue": "{minutes} dk",
       "prepPlusTravel": "Hazırlık {prep} dk + yol {travel} dk",
       "matchedZone": "Eşleşen teslimat bölgesi: {name}",
       "fallbackPartners": "Yedek ortaklar",
@@ -1322,7 +1321,7 @@
       "docTypeCuit": "CUIT",
       "docTypeCuil": "CUIL",
       "docNumberLabel": "Belge numarası",
-      "docNumberPlaceholder": "e.g. 20-12345678-3",
+      "docNumberPlaceholder": "örn. 20-12345678-3",
       "errorCuit": "CUIT/CUIL 11 haneli olmalıdır.",
       "errorDni": "DNI 7 veya 8 haneli olmalıdır.",
       "cuitHint": "Factura A için bir CUIT/CUIL gerekir. Yoksa Factura B düzenleriz.",

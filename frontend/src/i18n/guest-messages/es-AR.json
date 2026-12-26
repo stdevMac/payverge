@@ -533,8 +533,7 @@
       "deliveryMinimum": "Mínimo de entrega",
       "addMore": "Agregá {amount} más para continuar con la entrega.",
       "minimumMet": "Este cálculo ya cumple con el mínimo de entrega.",
-      "estimateLabel": "Estimado",
-      "minutes": "min"
+      "estimateLabel": "Estimado"
     },
     "galleryBadge": "Galería",
     "galleryImageAlt": "Imagen de la galería {index}",

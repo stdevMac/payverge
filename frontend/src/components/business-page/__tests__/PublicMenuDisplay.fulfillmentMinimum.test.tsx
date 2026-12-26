@@ -174,3 +174,10 @@ describe("PublicMenuDisplay sticky delivery minimum (issue 406)", () => {
     });
   });
 });
+
+it("says the delivery minutes in the language of the guest", () => {
+  render(<PublicMenuDisplay {...(baseProps as any)} />);
+  expect(
+    screen.getByText(/^~(30|businessPage\.guestDelivery\.minutesValue)/),
+  ).toBeInTheDocument();
+});

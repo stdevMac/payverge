@@ -533,8 +533,7 @@
       "deliveryMinimum": "ยอดสั่งซื้อขั้นต่ำ",
       "addMore": "เพิ่มอีก {amount} เพื่อสั่งจัดส่งต่อ",
       "minimumMet": "ใบเสนอราคานี้ตรงตามยอดสั่งซื้อขั้นต่ำแล้ว",
-      "estimateLabel": "ประมาณการ",
-      "minutes": "min"
+      "estimateLabel": "ประมาณการ"
     },
     "galleryBadge": "แกลเลอรี",
     "galleryImageAlt": "ภาพแกลเลอรี {index}",
@@ -564,7 +563,7 @@
       "deliveryFee": "ค่าจัดส่ง",
       "minimumToContinue": "ยอดขั้นต่ำเพื่อดำเนินการต่อ",
       "estimatedTime": "เวลาโดยประมาณ",
-      "minutesValue": "{minutes} min",
+      "minutesValue": "{minutes} นาที",
       "prepPlusTravel": "เตรียมอาหาร {prep} นาที + เดินทาง {travel} นาที",
       "matchedZone": "พื้นที่จัดส่งที่ตรงกัน: {name}",
       "fallbackPartners": "พันธมิตรสำรอง",
@@ -1322,7 +1321,7 @@
       "docTypeCuit": "CUIT",
       "docTypeCuil": "CUIL",
       "docNumberLabel": "หมายเลขเอกสาร",
-      "docNumberPlaceholder": "e.g. 20-12345678-3",
+      "docNumberPlaceholder": "เช่น 20-12345678-3",
       "errorCuit": "CUIT/CUIL ต้องมี 11 หลัก",
       "errorDni": "DNI ต้องมี 7 หรือ 8 หลัก",
       "cuitHint": "Factura A ต้องใช้ CUIT/CUIL หากไม่มี เราจะออก Factura B",

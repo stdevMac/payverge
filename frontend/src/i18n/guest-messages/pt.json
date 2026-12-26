@@ -533,8 +533,7 @@
       "deliveryMinimum": "Pedido mínimo para entrega",
       "addMore": "Adicione mais {amount} para continuar com a entrega.",
       "minimumMet": "Esta cotação já atinge o pedido mínimo para entrega.",
-      "estimateLabel": "Estimativa",
-      "minutes": "min"
+      "estimateLabel": "Estimativa"
     },
     "galleryBadge": "Galeria",
     "galleryImageAlt": "Imagem da galeria {index}",
@@ -1322,7 +1321,7 @@
       "docTypeCuit": "CUIT",
       "docTypeCuil": "CUIL",
       "docNumberLabel": "Número do documento",
-      "docNumberPlaceholder": "e.g. 20-12345678-3",
+      "docNumberPlaceholder": "ex. 20-12345678-3",
       "errorCuit": "O CUIT/CUIL deve ter 11 dígitos.",
       "errorDni": "O DNI deve ter 7 ou 8 dígitos.",
       "cuitHint": "Uma Factura A exige um CUIT/CUIL. Sem ele, emitiremos uma Factura B.",

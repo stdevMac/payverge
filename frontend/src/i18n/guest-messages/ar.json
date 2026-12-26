@@ -533,8 +533,7 @@
       "deliveryMinimum": "الحد الأدنى للتوصيل",
       "addMore": "أضف {amount} لمتابعة طلب التوصيل.",
       "minimumMet": "هذا العرض يستوفي بالفعل الحد الأدنى للتوصيل.",
-      "estimateLabel": "تقدير",
-      "minutes": "min"
+      "estimateLabel": "تقدير"
     },
     "galleryBadge": "المعرض",
     "galleryImageAlt": "صورة المعرض {index}",
@@ -1322,7 +1321,7 @@
       "docTypeCuit": "CUIT",
       "docTypeCuil": "CUIL",
       "docNumberLabel": "رقم المستند",
-      "docNumberPlaceholder": "e.g. 20-12345678-3",
+      "docNumberPlaceholder": "مثال 20-12345678-3",
       "errorCuit": "يجب أن يتكوّن CUIT/CUIL من 11 رقمًا.",
       "errorDni": "يجب أن يتكوّن DNI من 7 أو 8 أرقام.",
       "cuitHint": "تتطلب Factura A رقم CUIT/CUIL. ومن دونه سنصدر Factura B.",
