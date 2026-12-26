@@ -96,6 +96,8 @@ interface PaymentSectionProps {
   noTenderMessage?: React.ReactNode;
   /** Reports whether the phone offers a way to pay, once that is known. */
   onNoTenderChange?: (noTender: boolean) => void;
+  /** Reports whether this venue can take USDC here, once that is known. */
+  onUSDCOfferedChange?: (offered: boolean) => void;
   /** Shows loading on the pay button while a cashier request is in flight. */
   cashierPaymentLoading?: boolean;
   /** Reports checkout-in-progress so the parent can poll faster. */
@@ -157,6 +159,7 @@ export default function PaymentSection({
   askForBill,
   noTenderMessage,
   onNoTenderChange,
+  onUSDCOfferedChange,
   cashierPaymentLoading = false,
   onPaymentBusyChange,
   hideCashier = false,
@@ -594,6 +597,10 @@ export default function PaymentSection({
   useEffect(() => {
     if (pluginsReady) onNoTenderChange?.(noTender);
   }, [pluginsReady, noTender, onNoTenderChange]);
+  const usdcOffered = cryptoPlugins.some((p) => p.name === PLUGIN.usdcPayment);
+  useEffect(() => {
+    if (pluginsReady) onUSDCOfferedChange?.(usdcOffered);
+  }, [pluginsReady, usdcOffered, onUSDCOfferedChange]);
   // Auto-select the first available method so the primary CTA is never a
   // dead "Select Payment Method" when methods are already visible above.
   // Wait for pluginsReady so cashier is not locked in before card rails load.
@@ -683,7 +690,9 @@ export default function PaymentSection({
             </button>
           ) : null}
           {paymentMethods.length > 0 ? (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            // Columns by the size of the text, so that a guest with large text
+            // gets one column instead of names cut in two.
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7.5rem),1fr))] gap-2">
               {paymentMethods.map((method) => {
                 const selected = selectedMethod === method.id;
                 return (

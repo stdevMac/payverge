@@ -62,7 +62,16 @@ jest.mock("@/contexts/CustomerAuthContext", () => ({
 }));
 
 jest.mock("@/components/guest/PaymentSection", () => {
-  const MockPaymentSection = () => <div data-testid="payment-section" />;
+  const React = jest.requireActual("react") as typeof import("react");
+  // A venue that takes USDC: only then is the estimate shown.
+  const MockPaymentSection = ({
+    onUSDCOfferedChange,
+  }: {
+    onUSDCOfferedChange?: (offered: boolean) => void;
+  }) => {
+    React.useEffect(() => onUSDCOfferedChange?.(true), [onUSDCOfferedChange]);
+    return <div data-testid="payment-section" />;
+  };
   MockPaymentSection.displayName = "MockPaymentSection";
   return MockPaymentSection;
 });
