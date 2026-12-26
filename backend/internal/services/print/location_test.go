@@ -238,3 +238,23 @@ func TestBill_DeliveryRowsNeedPaper(t *testing.T) {
 		t.Errorf("heights %d, %d, %d must grow", plain, short, long)
 	}
 }
+
+func TestDeliveryAddressLine(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		in   database.DeliveryAddress
+		want string
+	}{
+		{"no country code, and the apartment staff corrected", database.DeliveryAddress{
+			Street: "Calle Mayor 5", Apartment: "4C", City: "Madrid", PostalCode: "28013", Country: "ES",
+			FormattedAddress: "Calle Mayor 5, 3B, Madrid, 28013, ES",
+		}, "Calle Mayor 5, 4C, 28013 Madrid"},
+		{"only a formatted address", database.DeliveryAddress{
+			FormattedAddress: "Calle Mayor 5, Madrid", Apartment: "3B",
+		}, "Calle Mayor 5, Madrid, 3B"},
+	} {
+		if got := deliveryAddressLine(tc.in); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

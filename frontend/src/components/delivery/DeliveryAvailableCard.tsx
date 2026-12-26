@@ -241,12 +241,13 @@ export default function DeliveryAvailableCard({
   const minimumOrder = liveQuote
     ? liveQuote.minimum_order_amount
     : deliverySettings.minimum_order_amount;
+  const quotedAddress = deliveryAddressText(
+    fulfillmentContext?.delivery_address,
+    ctx?.currentLanguage,
+  );
   const deliveryAreaLabel = liveQuote
     ? liveQuote.zone?.name ||
-      deliveryAddressText(
-        fulfillmentContext?.delivery_address,
-        ctx?.currentLanguage,
-      ) ||
+      quotedAddress ||
       t("businessPage.delivery.localArea") ||
       "Local area"
     : t("businessPage.delivery.areaUnconfirmed") ||
@@ -463,12 +464,10 @@ export default function DeliveryAvailableCard({
               data-testid="delivery-quote-meta"
             >
               {[
-                fulfillmentContext?.delivery_address?.formatted_address
+                quotedAddress
                   ? t("businessPage.delivery.quotedForAddress", {
-                      address:
-                        fulfillmentContext.delivery_address.formatted_address,
-                    }) ||
-                    `Quoted for ${fulfillmentContext.delivery_address.formatted_address}.`
+                      address: quotedAddress,
+                    }) || `Quoted for ${quotedAddress}.`
                   : t("businessPage.delivery.addressQuote") ||
                     "Quote for your address",
                 t("businessPage.delivery.refreshQuoteHint") ||

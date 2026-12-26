@@ -623,6 +623,11 @@ describe("DeliveryAvailableCard address-specific quote and edit", () => {
     expect(screen.getByText(/7\.5/)).toBeInTheDocument();
     expect(screen.getByText(/About 35 minutes/i)).toBeInTheDocument();
     expect(screen.getByTestId("delivery-quote-meta")).toHaveTextContent(/Quoted for 9 Market St/i);
+    // The country by its name, not by the code the form keeps.
+    expect(screen.getByTestId("delivery-quote-meta")).toHaveTextContent(
+      "United Arab Emirates",
+    );
+    expect(screen.getByTestId("delivery-quote-meta")).not.toHaveTextContent(/\bAE\b/);
     expect(screen.getByTestId("delivery-quote-meta")).toHaveTextContent(/Recheck your address/i);
   });
 
