@@ -43,6 +43,7 @@ func (suite *PayvergeSimpleTestSuite) SetupSuite() {
 		&database.Bill{},
 		&database.Payment{},
 		&database.BusinessCreationRequest{},
+		&database.BusinessSequence{},
 	)
 	assert.NoError(suite.T(), err)
 

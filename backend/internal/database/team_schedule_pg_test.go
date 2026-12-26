@@ -123,7 +123,10 @@ func TestApprovalKeepsThePayRate_Postgres(t *testing.T) {
 	entry := TimeEntry{BusinessID: businessID, StaffID: st.ID, ShiftID: &sh.ID, ClockInAt: in, ClockOutAt: &out, Status: TimeEntryStatusPendingReview, Source: TimeEntrySourceStaffPunch}
 	require.NoError(t, db.Create(&entry).Error)
 
-	_, err := d.ApproveTimeEntry(businessID, entry.ID, st.ID)
+	// Nobody approves their own hours.
+	manager := Staff{BusinessID: businessID, Email: "eva@approved.test", Name: "Eva", Role: "manager", IsActive: true}
+	require.NoError(t, db.Create(&manager).Error)
+	_, err := d.ApproveTimeEntry(businessID, entry.ID, manager.ID)
 	require.NoError(t, err)
 	require.NoError(t, db.Model(&StaffPosition{}).Where("staff_id = ?", st.ID).Update("pay_rate_cents", 5000).Error)
 	rows, err := d.GetApprovedWorkedMinutes(businessID, in, in.AddDate(0, 0, 7))

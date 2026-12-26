@@ -25,6 +25,7 @@ func TestSettlementTimeReportsReconcileAcrossDailyWeeklyMonthlyAndCustom_Postgre
 			id BIGSERIAL PRIMARY KEY,
 			business_id BIGINT NOT NULL,
 			bill_number TEXT NOT NULL,
+			display_number BIGINT,
 			total_amount BIGINT NOT NULL DEFAULT 0,
 			paid_amount BIGINT NOT NULL DEFAULT 0,
 			tip_amount BIGINT NOT NULL DEFAULT 0,
