@@ -141,6 +141,7 @@ var Rules = []Rule{
 	{Method: http.MethodPatch, Path: biz + "/printers/:printerId", Kind: KindIntegration, Action: "changing printers"},
 	{Method: http.MethodDelete, Path: biz + "/printers/:printerId", Kind: KindIntegration, Action: "removing printers"},
 	{Method: http.MethodPost, Path: biz + "/printers/:printerId/test", Kind: KindIntegration, Action: "test prints"},
+	{Method: http.MethodPut, Path: biz + "/printers/language", Kind: KindIntegration, Action: "changing the print language"},
 	{Method: anyWrite, Path: biz + "/fiscal/", Prefix: true, Kind: KindIntegration, Action: "fiscal (ARCA) e-invoicing"},
 	{Method: http.MethodPut, Path: "/api/v1/inside/bills/:bill_id/fiscal-customer", Kind: KindIntegration, Action: "fiscal (ARCA) e-invoicing"},
 	{Method: http.MethodPost, Path: "/api/v1/guest/bill/:bill_token/fiscal-customer", Kind: KindIntegration, Action: "fiscal (ARCA) e-invoicing"},

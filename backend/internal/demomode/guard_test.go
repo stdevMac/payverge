@@ -98,6 +98,7 @@ func TestGuardNamedAccountActionsAreRefused(t *testing.T) {
 		{http.MethodPost, biz + "/uploads", "Uploads are disabled"},
 		{http.MethodPost, "/api/v1/guest/bill/:bill_token/plugin-payment", "online card payments"},
 		{http.MethodPost, biz + "/printers/:printerId/test", "test prints"},
+		{http.MethodPut, biz + "/printers/language", "print language"},
 		{http.MethodPost, biz + "/fiscal/settings", "ARCA"},
 		{http.MethodPost, "/api/v1/admin/users/:id/role", "platform users"},
 		{http.MethodPost, "/api/v1/crm/register", "creating customer accounts"},
