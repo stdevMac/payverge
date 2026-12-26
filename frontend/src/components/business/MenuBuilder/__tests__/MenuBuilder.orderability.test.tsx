@@ -120,6 +120,7 @@ jest.mock("@/api/inventory", () => ({
 jest.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push: jest.fn() }),
+  usePathname: () => "/business/1/dashboard",
 }));
 
 jest.mock("../components/MenuPageHeader", () => ({
