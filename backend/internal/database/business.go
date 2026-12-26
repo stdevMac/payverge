@@ -4260,6 +4260,10 @@ func createConfirmedAlternativePayment(payment *AlternativePayment, closingStaff
 			}
 		}
 
+		// Unlike a card checkout, a transfer that arrives later cannot be returned.
+		if err := refuseBillBeingPaidInUSDCTx(tx, &updatedBill, payment, now); err != nil {
+			return refuse(err)
+		}
 		if err := requireChargeableAmountsTx(tx, &updatedBill, payment.Amount, payment.TipAmountCents); err != nil {
 			return err
 		}

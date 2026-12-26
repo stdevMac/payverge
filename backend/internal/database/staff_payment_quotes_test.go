@@ -355,6 +355,76 @@ func TestConfirmingARequestBesideATransferThatFits(t *testing.T) {
 	})
 }
 
+// Staff who take money that nobody asked for wait for the same transfer.
+func TestStaffPaymentWaitsForTheTransferOfTheWholeBill(t *testing.T) {
+	staffID := uint(7)
+	t.Run("the whole bill", func(t *testing.T) {
+		bill := setupStaffBesideQuotes(t)
+		openWalletForBill(t, bill, 10000, 0, time.Now())
+
+		_, _, err := CreateConfirmedAlternativePayment(staffCash(bill.ID, 10000, 0, "a"), &staffID)
+		require.ErrorIs(t, err, ErrOnlineCheckoutInProgress)
+		require.NoError(t, db.First(bill, bill.ID).Error)
+		require.Zero(t, bill.PaidAmount)
+		_, err = IssueCryptoPaymentQuote(quoteInput(bill, "0x1111111111111111111111111111111111111111", 100_000_000, time.Now()))
+		require.ErrorIs(t, err, ErrCryptoQuotesPaused, "asking again cannot keep staff waiting for good")
+
+		passMinutes(t, bill.ID, 33) // no transfer can settle the quote any more
+		updated, applied, err := CreateConfirmedAlternativePayment(staffCash(bill.ID, 10000, 0, "a"), &staffID)
+		require.NoError(t, err)
+		require.True(t, applied)
+		require.EqualValues(t, 10000, updated.PaidAmount)
+	})
+	t.Run("both fit", func(t *testing.T) {
+		bill := setupStaffBesideQuotes(t)
+		openWalletForBill(t, bill, 4000, 0, time.Now())
+		_, applied, err := CreateConfirmedAlternativePayment(staffCash(bill.ID, 6000, 0, "a"), &staffID)
+		require.NoError(t, err)
+		require.True(t, applied)
+	})
+	t.Run("one cent too many", func(t *testing.T) {
+		bill := setupStaffBesideQuotes(t)
+		openWalletForBill(t, bill, 4001, 0, time.Now())
+		_, _, err := CreateConfirmedAlternativePayment(staffCash(bill.ID, 6000, 0, "a"), &staffID)
+		require.ErrorIs(t, err, ErrOnlineCheckoutInProgress)
+	})
+	t.Run("a retry of a payment that was recorded", func(t *testing.T) {
+		bill := setupStaffBesideQuotes(t)
+		_, _, err := CreateConfirmedAlternativePayment(staffCash(bill.ID, 6000, 0, "a"), &staffID)
+		require.NoError(t, err)
+		openWalletForBill(t, bill, 4000, 0, time.Now())
+		_, applied, err := CreateConfirmedAlternativePayment(staffCash(bill.ID, 6000, 0, "a"), &staffID)
+		require.NoError(t, err)
+		require.False(t, applied)
+	})
+}
+
+// BenchmarkCreateConfirmedAlternativePayment records cash of staff, alone and
+// beside a USDC payment that fits next to it.
+func BenchmarkCreateConfirmedAlternativePayment(b *testing.B) {
+	for _, usdc := range []bool{false, true} {
+		b.Run(map[bool]string{false: "alone", true: "beside_usdc"}[usdc], func(b *testing.B) {
+			setupStaffBesideQuotes(b)
+			db.Logger = db.Logger.LogMode(logger.Silent)
+			bills := make([]uint, b.N)
+			for i := range bills {
+				bill := createBillSplitBill(b, &DB{conn: db}, fmt.Sprintf("bench-%d", i), 10000)
+				if usdc {
+					openWalletForBill(b, bill, 4000, 0, time.Now())
+				}
+				bills[i] = bill.ID
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for _, id := range bills {
+				if _, _, err := CreateConfirmedAlternativePayment(staffCash(id, 6000, 0, "a"), nil); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 // BenchmarkConfirmPendingAlternativePayment confirms a counter request, alone and
 // beside a USDC payment that fits next to it.
 func BenchmarkConfirmPendingAlternativePayment(b *testing.B) {

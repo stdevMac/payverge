@@ -5089,3 +5089,15 @@ holds the bill. In-memory SQLite, 300 confirmations per run, `-count=3`, on a bu
 cd backend
 go test ./internal/database -run '^$' -bench BenchmarkConfirmPendingAlternativePayment -benchmem -benchtime=300x -count=3
 ```
+
+Recording a payment that no guest asked for now makes the same check. Same setup, 2026-12-26.
+
+| `CreateConfirmedAlternativePayment` | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| no USDC payment open | 0.55 | 0.57–0.58 | 207 → 224 | 1,544 → 1,697 |
+| beside one that fits | 0.54–0.62 | 0.59–0.61 | 207 → 229 | 1,543 → 1,760 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench BenchmarkCreateConfirmedAlternativePayment -benchmem -benchtime=300x -count=3
+```
