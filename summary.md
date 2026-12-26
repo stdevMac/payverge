@@ -1,5 +1,29 @@
 > Short commit SHAs in this log refer to pre-release private history. They do not resolve in the public repository.
 
+# Stock of several lines, and disputes in the payment list (2026-12-26)
+
+A new list of bill lines, or a bundle taken off, now locks the stock of all changed lines before the first one
+goes back. That is one more read of the order's stock movements, only when more than one line changed. Stock
+that went back also locks the guest who redeemed points on the bill, by primary key. The payment list and its
+export join `payments` once by primary key to read disputed money.
+
+macOS arm64, GOMAXPROCS=4, in-memory SQLite, before and after in turns, `-benchtime=300x`, four runs each.
+
+| Benchmark | before | after |
+|---|---|---|
+| `LoadPaymentHistoryItemsSQLite` (500 rows) | 2.38–2.46 ms, 961 KB, 22,096 allocs | 2.51–2.55 ms, 989 KB, 22,599–22,600 allocs |
+| `LoadPaymentHistoryItemsPaginatedSQLite` | 0.83–0.85 ms, 53 KB, 1,131 allocs | 0.85–0.86 ms, 55 KB, 1,154–1,155 allocs |
+| `UpdateBill` | 0.76–0.83 ms, 822–875 KB, 4,967–4,969 allocs | 0.76–0.94 ms, 822–875 KB, 4,968–5,007 allocs |
+| `AdjustBillItem/current` | 0.25–0.27 ms, 157–158 KB, 1,428–1,431 allocs | 0.25 ms, 157–158 KB, 1,428–1,430 allocs |
+| `DeductApprovedOrderInventoryTx` | 0.20 ms, 272 KB, 1,046–1,047 allocs | 0.20–0.21 ms, 272 KB, 1,046–1,047 allocs |
+
+```bash
+cd backend
+go test ./internal/server -run '^$' -bench 'LoadPaymentHistoryItems|UpdateBill$' -benchmem -count=2 -benchtime=300x
+go test ./internal/handlers -run '^$' -bench 'AdjustBillItem' -benchmem -count=2 -benchtime=300x
+go test ./internal/database -run '^$' -bench 'DeductApprovedOrderInventoryTx' -benchmem -count=2 -benchtime=300x
+```
+
 # One lock order for money, and USDC paused by staff (2026-12-26)
 
 Payments, refunds, orders and table moves lock their rows in one order (`docs/architecture/money-flow.md`,
