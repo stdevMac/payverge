@@ -29,13 +29,15 @@ export function BillItemOptions({
           {option.name}
           {option.price_change ? (
             <span className="ms-1.5 font-mono tabular-nums text-ink-500">
-              {option.price_change > 0 ? "+" : "-"}
-              <CurrencyPrice
-                amount={Math.abs(option.price_change)}
-                fromCurrency={defaultCurrency}
-                displayCurrency={displayCurrency}
-                locale={locale}
-              />
+              <bdi dir="ltr">
+                {option.price_change > 0 ? "+" : "-"}
+                <CurrencyPrice
+                  amount={Math.abs(option.price_change)}
+                  fromCurrency={defaultCurrency}
+                  displayCurrency={displayCurrency}
+                  locale={locale}
+                />
+              </bdi>
             </span>
           ) : null}
         </li>

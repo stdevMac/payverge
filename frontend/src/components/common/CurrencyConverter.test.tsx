@@ -105,3 +105,16 @@ describe("an amount that goes to zero", () => {
     expect(screen.getByText("$0.00")).toBeInTheDocument();
   });
 });
+
+it("isolates a price, so a number beside it stays out of it in Arabic", () => {
+  const { container } = render(
+    <CurrencyPrice
+      amount={12.34}
+      fromCurrency="USD"
+      displayCurrency="USD"
+      className="font-mono"
+      locale="ar"
+    />,
+  );
+  expect(container.querySelector("bdi.font-mono")).toHaveTextContent("$12.34");
+});

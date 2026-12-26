@@ -314,7 +314,9 @@ function DriverCard({ driver, tString }: DriverCardProps) {
           <p className="text-xs font-medium uppercase tracking-[0.15em] text-ink-500 mb-1">
             {tString("deliveryTracking.driver")}
           </p>
-          <p className="font-semibold text-ink-800 truncate">{driver.name}</p>
+          <p dir="auto" className="font-semibold text-ink-800 truncate">
+            {driver.name}
+          </p>
           {/* The public tracking payload carries only name + phone (see
               PublicDeliveryTrackingDto) — vehicle/rating UI was dead code. */}
           <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-500">

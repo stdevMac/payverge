@@ -1156,13 +1156,15 @@ const GuestBill: React.FC<GuestBillProps> = ({
                 {t("bill.loyaltyDiscount")}
               </dt>
               <dd className="font-mono tabular-nums text-emerald-700">
-                {"-"}
-                <CurrencyPrice
-                  amount={bill.bill.loyalty_discount ?? 0}
-                  fromCurrency={defaultCurrency}
-                  displayCurrency={displayCurrency}
-                locale={moneyLocale}
+                <bdi dir="ltr">
+                  {"-"}
+                  <CurrencyPrice
+                    amount={bill.bill.loyalty_discount ?? 0}
+                    fromCurrency={defaultCurrency}
+                    displayCurrency={displayCurrency}
+                    locale={moneyLocale}
                   />
+                </bdi>
               </dd>
             </div>
           )}

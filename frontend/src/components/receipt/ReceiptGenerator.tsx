@@ -350,9 +350,15 @@ export default function ReceiptGenerator({
                 {item.options?.map((option, optionIndex) => (
                   <div key={optionIndex} className="text-xs text-gray-600">
                     {option.name}
-                    {option.price_change
-                      ? ` ${option.price_change > 0 ? "+" : "-"}${fmtCurrency(Math.abs(option.price_change), currency)}`
-                      : ""}
+                    {option.price_change ? (
+                      <>
+                        {" "}
+                        <bdi dir="ltr">
+                          {option.price_change > 0 ? "+" : "-"}
+                          {fmtCurrency(Math.abs(option.price_change), currency)}
+                        </bdi>
+                      </>
+                    ) : null}
                   </div>
                 ))}
               </div>
@@ -401,7 +407,7 @@ export default function ReceiptGenerator({
                   in all 21 guest bundles) rather than adding a receipt.* key. */}
               <span>{t("bill.loyaltyDiscount")}:</span>
               <span>
-                -{fmtCurrency(data.bill.loyalty_discount ?? 0, currency)}
+                {fmtCurrency(-(data.bill.loyalty_discount ?? 0), currency)}
               </span>
             </div>
           )}
