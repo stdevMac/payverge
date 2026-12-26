@@ -322,3 +322,14 @@ func TestAnalyzeWindow_PayrollDaysStartAtServiceDayCutoff(t *testing.T) {
 	require.NoError(t, err)
 	assert.InDelta(t, 100, rep.LaborCost, 0.001)
 }
+
+// The dates of a payroll run are UTC days, whatever zone the server reads them in.
+func TestContributionsSendThePayrollDates(t *testing.T) {
+	behind := time.FixedZone("BA", -3*3600)
+	pay := &fakePayroll{runs: []database.PayrollRunCost{{ID: 1, PeriodStart: day(0).In(behind), PeriodEnd: day(6).In(behind), GrossTotal: 100000}}}
+	rep, err := NewCalculator(pay, &fakeSales{}, &fakeWindow{start: day(0), end: day(7)}).Analyze(1, "week", nil)
+	require.NoError(t, err)
+	raw, err := json.Marshal(rep.Contributions[0])
+	require.NoError(t, err)
+	require.Contains(t, string(raw), `"period_start":"2026-06-01T00:00:00Z","period_end":"2026-06-07T00:00:00Z"`)
+}

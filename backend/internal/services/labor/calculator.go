@@ -164,7 +164,7 @@ func (c *Calculator) AnalyzeWindow(businessID uint, start, end time.Time, period
 		contrib := runCost * frac
 		report.LaborCost += contrib
 		report.Contributions = append(report.Contributions, RunContribution{
-			PayrollRunID: r.ID, PeriodStart: r.PeriodStart, PeriodEnd: r.PeriodEnd,
+			PayrollRunID: r.ID, PeriodStart: r.PeriodStart.UTC(), PeriodEnd: r.PeriodEnd.UTC(),
 			OverlapFraction: frac, LaborCost: contrib,
 		})
 	}
