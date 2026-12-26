@@ -104,6 +104,58 @@ it("keeps the void-reason modal open (preserving the reason) when the void fails
   expect(onItemsChanged).not.toHaveBeenCalled();
 });
 
+const refusedWith = (code: string) =>
+  Object.assign(new Error("Request failed"), {
+    isAxiosError: true,
+    response: { status: 409, data: { code, error: "English only" } },
+  });
+
+it("says that a sent order takes no more, and loads the bill again", async () => {
+  mockAdjustBillItem.mockRejectedValue(refusedWith("order_already_sent"));
+  const onItemsChanged = jest.fn();
+  render(
+    <BillItemEditor
+      billId={99}
+      businessId={42}
+      currentItems={baseItems as never}
+      onItemsChanged={onItemsChanged}
+      tString={tString}
+      currency="USD"
+    />,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "editItems.increaseQuantityAria",
+    }),
+  );
+  await waitFor(() =>
+    expect(mockToastError).toHaveBeenCalledWith("editItems.quantityOrderSent"),
+  );
+  expect(onItemsChanged).toHaveBeenCalled();
+});
+
+it("sends the last dish of a delivery to Delivery", async () => {
+  mockAdjustBillItem.mockRejectedValue(refusedWith("delivery_linked_order"));
+  render(
+    <BillItemEditor
+      billId={99}
+      businessId={42}
+      currentItems={baseItems as never}
+      onItemsChanged={jest.fn()}
+      tString={tString}
+      currency="USD"
+    />,
+  );
+  fireEvent.click(await screen.findByText("editItems.voidItem"));
+  fireEvent.change(await screen.findByLabelText("editItems.voidReasonLabel"), {
+    target: { value: "sold out" },
+  });
+  fireEvent.click(await screen.findByText("editItems.voidItemConfirm"));
+  await waitFor(() =>
+    expect(mockToastError).toHaveBeenCalledWith("editItems.lastDeliveryDish"),
+  );
+});
+
 it("closes the void-reason modal on a successful void", async () => {
   mockAdjustBillItem.mockResolvedValue({});
   const onItemsChanged = jest.fn();

@@ -63,8 +63,13 @@ func TestQuantityChangeReachesTheOrderUntilItIsServed(t *testing.T) {
 	items = savedOrderItems(t, order.ID)
 	assert.Equal(t, 4, items["Dish A"].Quantity, "the kitchen has to cook less")
 	assert.Equal(t, 40.0, items["Dish A"].Subtotal)
-	setQuantity(6)
-	assert.Equal(t, 4, savedOrderItems(t, order.ID)["Dish A"].Quantity, "more of a dish is a new order")
+	six := 6
+	_, _, err := AdjustBillItem(bill.ID, voidLineIDA, "staff", &six, false, "")
+	require.ErrorIs(t, err, ErrOrderAlreadySent, "more of a dish is a new order")
+	assert.Equal(t, 4, savedOrderItems(t, order.ID)["Dish A"].Quantity)
+	var charged Bill
+	require.NoError(t, db.First(&charged, bill.ID).Error)
+	assert.Equal(t, int64(5000), charged.TotalAmount, "nobody pays for what is not cooked")
 
 	require.NoError(t, db.Model(&Order{}).Where("id = ?", order.ID).Update("status", OrderStatusOrderDelivered).Error)
 	setQuantity(1)

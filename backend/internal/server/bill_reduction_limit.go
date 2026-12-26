@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
@@ -15,6 +16,30 @@ const ErrCodeManagerRequired = "manager_required"
 // ErrCodeOrderBillNotOpen tells the dashboard that a waiting order can no longer
 // be approved, because its bill was paid or closed meanwhile.
 const ErrCodeOrderBillNotOpen = "order_bill_not_open"
+
+// ErrCodeOrderAlreadySent answers a higher quantity on a line whose order the
+// kitchen already has.
+const ErrCodeOrderAlreadySent = "order_already_sent"
+
+// ErrCodeDeliveryLinkedOrder answers a change that would leave a delivery
+// without a dish. The delivery itself has to be cancelled.
+const ErrCodeDeliveryLinkedOrder = "delivery_linked_order"
+
+// respondOrderKeepsLine answers a bill edit that the line's order does not
+// allow, and reports whether err was one.
+func respondOrderKeepsLine(c *gin.Context, err error) bool {
+	switch {
+	case errors.Is(err, database.ErrOrderAlreadySent):
+		RespondWithError(c, http.StatusConflict, ErrCodeOrderAlreadySent,
+			"The kitchen already has this order. Add more as a new order")
+	case errors.Is(err, database.ErrDeliveryLinkedCancel):
+		RespondWithError(c, http.StatusConflict, ErrCodeDeliveryLinkedOrder,
+			"This is the last dish of a delivery. Cancel the delivery instead")
+	default:
+		return false
+	}
+	return true
+}
 
 const managerRequiredMessage = "Ask a manager to remove this"
 

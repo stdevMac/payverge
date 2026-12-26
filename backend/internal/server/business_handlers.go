@@ -2233,6 +2233,7 @@ func AdjustBillItem(c *gin.Context) {
 		switch {
 		case errors.Is(err, database.ErrReductionNeedsManager):
 			RespondManagerRequired(c)
+		case respondOrderKeepsLine(c, err):
 		case errors.Is(err, database.ErrBillNotPayable):
 			c.JSON(http.StatusConflict, gin.H{"error": "Cannot modify closed bill"})
 		case strings.Contains(err.Error(), "not found"):
