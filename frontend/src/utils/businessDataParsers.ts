@@ -1,4 +1,5 @@
 import type { BusinessDesignSettings, MenuCategory } from "@/api/business";
+import { heroLayoutOf } from "@/components/business-page/designClasses";
 
 export interface SocialMedia {
   instagram?: string;
@@ -66,7 +67,7 @@ export function parseDesignSettings(raw: unknown): BusinessDesignSettings {
       shadow_intensity: parsed.shadow_intensity || DEFAULT_DESIGN_SETTINGS.shadow_intensity,
       background_pattern: parsed.background_pattern || DEFAULT_DESIGN_SETTINGS.background_pattern,
       pattern_opacity: parsed.pattern_opacity !== undefined ? parsed.pattern_opacity : DEFAULT_DESIGN_SETTINGS.pattern_opacity,
-      hero_layout: parsed.hero_layout || DEFAULT_DESIGN_SETTINGS.hero_layout,
+      hero_layout: heroLayoutOf(parsed.hero_layout),
       section_density: parsed.section_density || DEFAULT_DESIGN_SETTINGS.section_density,
     };
   } catch {

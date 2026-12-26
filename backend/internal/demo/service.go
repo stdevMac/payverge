@@ -24,7 +24,7 @@ const (
 	// DefaultSeedVersion is stamped on every seeded demo business. Bump it
 	// whenever the generated data changes: a mismatch forces existing demo
 	// businesses to wipe and reseed onto the new data.
-	DefaultSeedVersion = "admin-demo-v11"
+	DefaultSeedVersion = "admin-demo-v12"
 	defaultTimezone    = "America/Argentina/Buenos_Aires"
 	defaultBaseline    = 30
 	defaultEmailDomain = "payverge.local"

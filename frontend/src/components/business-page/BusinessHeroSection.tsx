@@ -16,6 +16,7 @@ import {
   getRadiusClass,
   getShadowClass,
   getHeroTreatment,
+  heroLayoutOf,
   type HeroLayout,
 } from "./designClasses";
 import { Z_DROPDOWN, zStyle } from "./designLayers";
@@ -160,7 +161,7 @@ export default function BusinessHeroSection({
 
   const radiusClass = getRadiusClass(designSettings.corner_radius);
   const shadowClass = getShadowClass(designSettings.shadow_intensity);
-  const heroLayout: HeroLayout = designSettings.hero_layout || "centered";
+  const heroLayout = heroLayoutOf(designSettings.hero_layout);
   const treatment = getHeroTreatment(designSettings.header_style);
   const safePrimaryColor = sanitizeCssColor(designSettings.primary_color);
   const safeSecondaryColor = sanitizeCssColor(designSettings.secondary_color);

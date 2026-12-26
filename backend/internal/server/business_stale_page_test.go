@@ -137,6 +137,14 @@ func TestBusinessPageSavesFromAStaleWindow(t *testing.T) {
 		require.Equal(t, "#222222", design.SecondaryColor)
 		require.False(t, design.ShowImages)
 		require.Equal(t, http.StatusBadRequest, send(UpdateBusinessDesignSettings, `{"theme":"</style>"}`).Code)
+
+		// Demo venues were stored with a layout that does not exist.
+		require.NoError(t, database.GetDB().Model(&database.Business{}).Where("id = ?", business.ID).
+			Update("design_hero_layout", "immersive").Error)
+		require.Equal(t, http.StatusBadRequest, send(UpdateBusinessDesignSettings, `{"hero_layout":"immersive"}`).Code)
+		put(UpdateBusinessDesignSettings, `{"primary_color":"#333333"}`)
+		require.Equal(t, "#333333", stored().DesignSettings.PrimaryColor)
+		require.Equal(t, "centered", stored().DesignSettings.HeroLayout)
 	})
 
 	t.Run("address", func(t *testing.T) {

@@ -206,7 +206,7 @@ func (s *Service) ensureBusiness(ctx context.Context, tx *gorm.DB, adminUserID u
 			CornerRadius:      "medium",
 			ShadowIntensity:   "subtle",
 			BackgroundPattern: "none",
-			HeroLayout:        "immersive",
+			HeroLayout:        "centered",
 			SectionDensity:    "comfortable",
 		},
 		AiSettings: database.BusinessAiSettings{
@@ -1560,7 +1560,7 @@ func (s *Service) canonicalizeDemoZones(ctx context.Context, tx *gorm.DB, busine
 
 func (s *Service) ensureDelivery(ctx context.Context, tx *gorm.DB, businessID uint, staff []database.Staff) error {
 	// ARS cents: envío AR$2.900, envío gratis desde AR$40.000, pedido mínimo AR$15.000.
-	settings := database.DeliverySettings{BusinessID: businessID, DeliveryEnabled: true, InHouseDeliveryEnabled: true, ThirdPartyEnabled: true, UberEatsEnabled: true, PaymentMode: string(database.DeliveryPaymentOnline), FlatDeliveryFee: 290000, FreeDeliveryMinimum: 4000000, MinimumOrderAmount: 1500000, DeliveryRadius: 4.5, EstimatedPrepTime: 24, MaxConcurrentDeliveries: 6, DeliveryHoursSameAsBusiness: true, DeliveryInstructions: "", DeliveryZones: database.JSONRawMessage(`[]`), ExternalPartnerLinks: database.JSONRawMessage(`[{"name":"PedidosYa","url":"https://www.pedidosya.com.ar","provider_key":"pedidosya"},{"name":"Rappi","url":"https://www.rappi.com.ar","provider_key":"rappi"}]`), AutoAssignDrivers: true}
+	settings := database.DeliverySettings{BusinessID: businessID, DeliveryEnabled: true, InHouseDeliveryEnabled: true, ThirdPartyEnabled: true, UberEatsEnabled: true, PaymentMode: string(database.DeliveryPaymentOnline), FlatDeliveryFee: 290000, FreeDeliveryMinimum: 4000000, MinimumOrderAmount: 1500000, DeliveryRadius: 4.5, EstimatedPrepTime: 24, MaxConcurrentDeliveries: 6, DeliveryHoursSameAsBusiness: true, DeliveryInstructions: "", DeliveryZones: database.JSONRawMessage(`[]`), ExternalPartnerLinks: database.JSONRawMessage(`[{"name":"PedidosYa","url":"https://www.pedidosya.com.ar/restaurantes","provider_key":"pedidosya"},{"name":"Rappi","url":"https://www.rappi.com.ar/restaurantes","provider_key":"rappi"}]`), AutoAssignDrivers: true}
 	if err := tx.WithContext(ctx).Where("business_id = ?", businessID).Attrs(settings).FirstOrCreate(&settings).Error; err != nil {
 		return err
 	}

@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"regexp"
+	"slices"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 )
@@ -59,6 +60,15 @@ func applyDesignSettingsDefaults(s *database.BusinessDesignSettings) {
 	}
 	if s.SectionDensity == "" {
 		s.SectionDensity = "comfortable"
+	}
+}
+
+// healStoredDesignSettings gives a layout that no longer exists the default.
+// Demo venues were seeded with one, and it made every other change fail. Only
+// for what is stored: a request that asks for an unknown layout is refused.
+func healStoredDesignSettings(s *database.BusinessDesignSettings) {
+	if !slices.Contains(designEnumAllowed["hero_layout"], s.HeroLayout) {
+		s.HeroLayout = "centered"
 	}
 }
 

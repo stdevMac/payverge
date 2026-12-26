@@ -1196,6 +1196,7 @@ func UpdateBusinessDesignSettings(c *gin.Context) {
 	// window may have changed.
 	var unreadable, invalid error
 	err = database.ChangeBusinessDesign(business.ID, func(design *database.BusinessDesignSettings) error {
+		healStoredDesignSettings(design)
 		if unreadable = json.Unmarshal(raw, design); unreadable != nil {
 			return unreadable
 		}

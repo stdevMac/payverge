@@ -22,6 +22,8 @@ var ExternalPartnerProviderCatalog = map[string]ExternalPartnerKind{
 	"deliveroo": ExternalPartnerKindDelivery,
 	"doordash":  ExternalPartnerKindDelivery,
 	"opentable": ExternalPartnerKindReservation,
+	"pedidosya": ExternalPartnerKindDelivery,
+	"rappi":     ExternalPartnerKindDelivery,
 	"resy":      ExternalPartnerKindReservation,
 	"talabat":   ExternalPartnerKindDelivery,
 	"ubereats":  ExternalPartnerKindDelivery,
@@ -42,6 +44,14 @@ var externalPartnerAllowedHosts = map[string][]string{
 	"talabat": {"talabat.com"},
 	"careem":  {"careem.com"},
 	"zomato":  {"zomato.com"},
+	"pedidosya": {
+		"pedidosya.com", "pedidosya.com.ar", "pedidosya.com.uy", "pedidosya.cl", "pedidosya.com.bo",
+		"pedidosya.com.py", "pedidosya.com.pe", "pedidosya.com.ec", "pedidosya.com.ve", "pedidosya.com.do",
+	},
+	"rappi": {
+		"rappi.com", "rappi.com.ar", "rappi.com.br", "rappi.cl", "rappi.com.co",
+		"rappi.com.mx", "rappi.com.pe", "rappi.pe", "rappi.com.ec", "rappi.com.uy", "rappi.co.cr",
+	},
 	"opentable": {
 		"opentable.com", "opentable.co.uk", "opentable.de", "opentable.ca", "opentable.com.au",
 		"opentable.jp", "opentable.com.mx", "opentable.ie", "opentable.nl", "opentable.es", "opentable.it",
