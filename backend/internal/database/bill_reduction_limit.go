@@ -80,6 +80,11 @@ func (limit BillReductionLimit) CheckLinesReplaced(tx *gorm.DB, bill *Bill, curr
 	for _, before := range current {
 		known[before.ID] = true
 		after, kept := nextByID[before.ID]
+		// A waiting line may go down to nothing, not below: that would pay for
+		// other dishes. A discount may not grow either.
+		if kept && normalizeMoneyCents(after.Subtotal) < min(normalizeMoneyCents(before.Subtotal), 0) {
+			return ErrReductionNeedsManager
+		}
 		if kept && after.Quantity >= before.Quantity &&
 			normalizeMoneyCents(after.Subtotal) >= normalizeMoneyCents(before.Subtotal) &&
 			sameOrderID(before.OrderID, after.OrderID) {
@@ -90,7 +95,30 @@ func (limit BillReductionLimit) CheckLinesReplaced(tx *gorm.DB, bill *Bill, curr
 		}
 	}
 	for _, item := range next {
-		if !known[item.ID] && (item.Subtotal < 0 || item.OrderID != nil) {
+		if !known[item.ID] && (item.Subtotal < 0 || item.OrderID != nil || item.ItemType == billItemTypeDiscount) {
+			return ErrReductionNeedsManager
+		}
+	}
+	return nil
+}
+
+// checkDiscountsCovered refuses a change that leaves a discount larger than the
+// dishes it was given on. A discount that no offer explains keeps its amount, so
+// without its dishes it would pay for others.
+func (limit BillReductionLimit) checkDiscountsCovered(before, after []BillItem) error {
+	if limit == ReductionUnlimited {
+		return nil
+	}
+	sums := func(items []BillItem) map[billDiscountCohort]int64 {
+		out := map[billDiscountCohort]int64{}
+		for i := range items {
+			out[billDiscountCohortOf(&items[i])] += normalizeMoneyCents(items[i].Subtotal)
+		}
+		return out
+	}
+	was := sums(before)
+	for cohort, cents := range sums(after) {
+		if cents < 0 && cents < was[cohort] {
 			return ErrReductionNeedsManager
 		}
 	}

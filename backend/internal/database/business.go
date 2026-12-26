@@ -2892,22 +2892,6 @@ func UpdateBillWithHistoryFn(billID uint, mutate BillItemsMutation) (*Bill, []Bi
 	return &updated, items, nil
 }
 
-// ReplaceBillItemsWithHistoryFn is UpdateBillWithHistoryFn for a caller that
-// built the new items from loaded, as returned by GetBillByID. When the lines
-// changed since, it returns ErrBillStale without calling mutate.
-func ReplaceBillItemsWithHistoryFn(loaded *Bill, mutate BillItemsMutation) (*Bill, []BillItem, error) {
-	expected := loaded.Items
-	if loaded.loadedItemsRaw != nil {
-		expected = *loaded.loadedItemsRaw
-	}
-	return UpdateBillWithHistoryFn(loaded.ID, func(tx *gorm.DB, bill *Bill, items []BillItem) ([]BillItem, []BillHistoryEvent, error) {
-		if bill.Items != expected {
-			return nil, nil, ErrBillStale
-		}
-		return mutate(tx, bill, items)
-	})
-}
-
 // detachVoidedOrderLineTx drops a voided bill line from its kitchen ticket and
 // restores that line's inventory. Voiding a bundle takes its component dishes
 // off too. Missing, foreign, already-cancelled, or delivered orders are left
@@ -3335,6 +3319,17 @@ func AdjustBillItemWithOrderChange(
 			}
 			if err := tx.First(&bill, bill.ID).Error; err != nil {
 				return fmt.Errorf("failed to reload bill after cancelling its order: %w", err)
+			}
+		}
+		if voidItem {
+			left := items
+			if ticketChange != nil && ticketChange.OrderCancelled {
+				if left, err = parseBillSnapshotTx(tx, bill.ID, bill.Items); err != nil {
+					return err
+				}
+			}
+			if err := firstReductionLimit(limits).checkDiscountsCovered(itemsBefore, left); err != nil {
+				return err
 			}
 		}
 

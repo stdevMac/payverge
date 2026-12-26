@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"regexp"
 	"slices"
@@ -1910,20 +1911,15 @@ func UpdateBill(c *gin.Context) {
 		return
 	}
 
-	database.FillSnapshotOnlyFields(req.Items, existingItems)
+	if problem := billLinesProblem(req.Items); problem != "" {
+		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, problem)
+		return
+	}
 	if billQuantityTooLarge(req.Items, existingItems) {
 		respondBillQuantityTooLarge(c)
 		return
 	}
 
-	// Normalize every line through the shared line-subtotal rule (options
-	// included; bundle children stay $0), then ApplyBillTotals for tax/service.
-	// The old Price×Qty rewrite dropped option surcharges and billed child
-	// catalog prices — the $269 / $403.61 / $408.55 dinner-check drift.
-	for i := range req.Items {
-		database.NormalizeBillItemLineMoney(&req.Items[i])
-	}
-	actor := getBusinessActionActor(c)
 	var dishes menuPrices
 	if c.GetString("token_type") == "staff" {
 		if dishes, err = loadMenuPrices(business.ID); err != nil {
@@ -1932,46 +1928,15 @@ func UpdateBill(c *gin.Context) {
 		}
 	}
 
-	// The totals come from the locked row: a payment, a loyalty redemption or a
-	// delivery fee that landed since the read above must not be overwritten.
 	var updatedBill *database.Bill
 	var items []database.BillItem
+	var orderChanges []database.OrderTicketChange
 	answered, err := ReduceBill(c, BillReduction{
 		BusinessID: business.ID, TargetType: "bill_lines", TargetID: c.Param("bill_id"), Action: "void",
 	}, func(limit database.BillReductionLimit) (err error) {
-		updatedBill, items, err = database.ReplaceBillItemsWithHistoryFn(bill, func(tx *gorm.DB, locked *database.Bill, current []database.BillItem) ([]database.BillItem, []database.BillHistoryEvent, error) {
-			if locked.Status != database.BillStatusOpen {
-				return nil, nil, database.ErrBillNotPayable
-			}
-			if err := limit.CheckLinesReplaced(tx, locked, current, req.Items); err != nil {
-				return nil, nil, err
-			}
-			if limit != database.ReductionUnlimited && dishes.lowersAny(current, req.Items) {
-				return nil, nil, database.ErrReductionNeedsManager
-			}
-			database.KeepStoredDiscountTerms(req.Items, current)
-			beforeSubtotal := locked.Subtotal
-			beforeTotal := locked.TotalAmount
-			if err := database.ApplyBillTotals(tx, locked, req.Items, business); err != nil {
-				return nil, nil, err
-			}
-			return req.Items, []database.BillHistoryEvent{
-				{
-					BillID:     locked.ID,
-					BusinessID: locked.BusinessID,
-					EventType:  database.BillHistoryEventBillUpdated,
-					Actor:      actor,
-					Details: map[string]interface{}{
-						"items_before": database.CountDishLines(current),
-						"items_after":  database.CountDishLines(req.Items),
-						// Money keys are dollars (same contract as CreateBill/CloseBill).
-						"subtotal_before": float64(beforeSubtotal) / 100.0,
-						"subtotal_after":  money.MajorFromCents(locked.Subtotal),
-						"total_before":    float64(beforeTotal) / 100.0,
-						"total_after":     money.MajorFromCents(locked.TotalAmount),
-					},
-				},
-			}, nil
+		updatedBill, items, orderChanges, err = database.ReplaceBillLines(bill, database.BillLinesReplacement{
+			Business: business, Actor: getBusinessActionActor(c), Limit: limit, Lines: req.Items,
+			BelowMenuPrice: dishes.lowersAny,
 		})
 		return err
 	})
@@ -1991,17 +1956,68 @@ func UpdateBill(c *gin.Context) {
 			RespondWithError(c, http.StatusConflict, ErrCodeConflict, "Bill changed while you were editing; refresh and try again")
 			return
 		}
+		if errors.Is(err, database.ErrBillLineDish) {
+			RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "A line of an order keeps its dish. Remove the line and add another one")
+			return
+		}
+		if respondOrderKeepsLine(c, err) {
+			return
+		}
 		RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not update bill")
 		return
 	}
 
 	copyBillItemsWrite(bill, updatedBill)
 	publishBillUpdatedEvent(bill)
+	publishOrderChanges(c, updatedBill, orderChanges)
 
 	c.JSON(http.StatusOK, gin.H{
 		"bill":  bill,
 		"items": items,
 	})
+}
+
+// publishOrderChanges tells open screens once about each order that a new list
+// of bill lines changed.
+func publishOrderChanges(c *gin.Context, bill *database.Bill, changes []database.OrderTicketChange) {
+	last := map[uint]database.OrderTicketChange{}
+	for _, change := range changes {
+		last[change.OrderID] = change
+	}
+	for orderID, change := range last {
+		if change.OrderCancelled {
+			afterOrderCancelled(c.Request.Context(), bill.BusinessID, orderID, bill.ID, "", change.Actor)
+		} else {
+			publishOrderUpdated(orderID)
+		}
+	}
+}
+
+// maxBillAmount is the first amount that the numeric(10,2) columns of a bill
+// line cannot hold. Far larger ones also overflow the cents.
+const maxBillAmount = 1e8
+
+func billAmountsTooLarge(item database.BillItem) bool {
+	tooLarge := func(amount float64) bool { return !(math.Abs(amount) < maxBillAmount) } // NaN too
+	return tooLarge(item.Price) || tooLarge(item.Subtotal) ||
+		slices.ContainsFunc(item.Options, func(option database.MenuItemOption) bool { return tooLarge(option.PriceChange) })
+}
+
+// billLinesProblem says what makes a list of lines unusable for anybody, or "".
+func billLinesProblem(items []database.BillItem) string {
+	seen := make(map[string]bool, len(items))
+	for _, item := range items {
+		switch {
+		case item.Quantity <= 0:
+			return "Quantity must be greater than zero"
+		case billAmountsTooLarge(item):
+			return "Amount is too large"
+		case item.ID != "" && seen[item.ID]:
+			return "A line is listed twice"
+		}
+		seen[item.ID] = true
+	}
+	return ""
 }
 
 // isStoredMenuItemPrice reports whether the menu lists this dish at this price.
@@ -2043,6 +2059,11 @@ func AddBillItem(c *gin.Context) {
 	}
 	if req.Quantity > services.MaxOrderItemQuantity {
 		respondBillQuantityTooLarge(c)
+		return
+	}
+
+	if billAmountsTooLarge(database.BillItem{Price: *req.Price, Options: req.Options}) {
+		RespondWithError(c, http.StatusBadRequest, ErrCodeInvalidInput, "Amount is too large")
 		return
 	}
 

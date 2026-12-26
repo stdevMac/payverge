@@ -30,7 +30,7 @@ func performBusinessJSONRequest(t *testing.T, router *gin.Engine, method, path s
 	return w
 }
 
-func createSQLiteBusinessRegressionBillItemsTable(t *testing.T, db *gorm.DB) {
+func createSQLiteBusinessRegressionBillItemsTable(t testing.TB, db *gorm.DB) {
 	t.Helper()
 	require.NoError(t, db.Exec(`
 CREATE TABLE bill_items (
