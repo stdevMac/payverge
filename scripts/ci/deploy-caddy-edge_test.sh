@@ -22,6 +22,8 @@
 #     entrypoint refuses it with EDGE=cloudflare or an unknown value;
 #   - DOMAIN set to an IP address: a client that sends no SNI gets the
 #     certificate for that address, from outside the container;
+#   - idle connections to the backend are closed before read_timeout ends them,
+#     which would answer 504 to a request that takes one at that moment;
 #   - both Caddyfiles validate for DOMAIN=localhost, an IP address and a public
 #     name.
 #
@@ -60,6 +62,13 @@ fail() {
 	done
 	exit 1
 }
+
+# read_timeout also runs while a connection is idle, so the shortest one used
+# has to be longer than keepalive.
+keepalive="$(sed -n 's/^[[:space:]]*keepalive[[:space:]]\{1,\}\([0-9]\{1,\}\)s$/\1/p' "$DEPLOY/payverge.caddy")"
+shortest="$(sed -n 's/^[[:space:]]*import payverge_backend \([0-9]\{1,\}\)s$/\1/p' "$DEPLOY/payverge.caddy" | sort -n | head -n 1)"
+[[ -n "$keepalive" && -n "$shortest" && "$keepalive" -lt "$shortest" ]] ||
+	fail "payverge.caddy: keepalive (${keepalive:-not set}) must be shorter than the shortest read_timeout (${shortest:-not found})"
 pass() { echo "deploy-caddy-edge: ok: $*"; }
 
 caddy_files=(
