@@ -400,6 +400,13 @@ func UpdateInventoryItem(item *InventoryItem, previous InventoryItem, actor stri
 		return err
 	}
 	return db.Transaction(func(tx *gorm.DB) error {
+		// Recipes before items, the order in which an approved order takes them.
+		if previous.IsActive && !item.IsActive {
+			if err := deleteInventoryRecipesTx(tx, "business_id = ? AND inventory_item_id = ?", item.BusinessID, item.ID); err != nil {
+				return fmt.Errorf("failed to remove inventory recipes: %w", err)
+			}
+		}
+
 		// Lock and re-read the row so the operator's quantity change is applied as
 		// a delta against the LIVE quantity, not their stale (unlocked) snapshot.
 		// Otherwise a concurrent deduction/adjustment committed between the
@@ -447,19 +454,29 @@ func UpdateInventoryItem(item *InventoryItem, previous InventoryItem, actor stri
 			}
 		}
 
-		if previous.IsActive && !item.IsActive {
-			if err := tx.Where("business_id = ? AND inventory_item_id = ?", item.BusinessID, item.ID).
-				Delete(&InventoryRecipe{}).Error; err != nil {
-				return fmt.Errorf("failed to remove inventory recipes: %w", err)
-			}
-		}
-
 		return advanceGuestOrderabilityRevisionTx(tx, item.BusinessID)
 	})
 }
 
+// deleteInventoryRecipesTx deletes the recipes that match, locked by ascending
+// id as every order does.
+func deleteInventoryRecipesTx(tx *gorm.DB, query string, args ...any) error {
+	var ids []uint
+	if err := tx.Model(&InventoryRecipe{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where(query, args...).Order("id").Pluck("id", &ids).Error; err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return tx.Where("id IN ?", ids).Delete(&InventoryRecipe{}).Error
+}
+
 func DeactivateInventoryItem(businessID, itemID uint) error {
 	return db.Transaction(func(tx *gorm.DB) error {
+		if err := deleteInventoryRecipesTx(tx, "business_id = ? AND inventory_item_id = ?", businessID, itemID); err != nil {
+			return fmt.Errorf("failed to remove inventory recipes: %w", err)
+		}
 		if err := tx.Model(&InventoryItem{}).
 			Where("business_id = ? AND id = ?", businessID, itemID).
 			Updates(map[string]interface{}{
@@ -467,11 +484,6 @@ func DeactivateInventoryItem(businessID, itemID uint) error {
 				"updated_at": time.Now(),
 			}).Error; err != nil {
 			return fmt.Errorf("failed to deactivate inventory item: %w", err)
-		}
-
-		if err := tx.Where("business_id = ? AND inventory_item_id = ?", businessID, itemID).
-			Delete(&InventoryRecipe{}).Error; err != nil {
-			return fmt.Errorf("failed to remove inventory recipes: %w", err)
 		}
 
 		return advanceGuestOrderabilityRevisionTx(tx, businessID)
@@ -556,8 +568,7 @@ func ReplaceInventoryRecipeForMenuItem(businessID uint, menuItemID, menuItemName
 			}
 		}
 
-		if err := tx.Where("business_id = ? AND menu_item_id = ?", businessID, menuItemID).
-			Delete(&InventoryRecipe{}).Error; err != nil {
+		if err := deleteInventoryRecipesTx(tx, "business_id = ? AND menu_item_id = ?", businessID, menuItemID); err != nil {
 			return fmt.Errorf("failed to replace inventory recipe: %w", err)
 		}
 
@@ -890,7 +901,14 @@ func reconcileInventoryRecipeMenuItems(tx *gorm.DB, recipes []InventoryRecipe, b
 	for i := range recipes {
 		occupied[inventoryRecipeOwnerKey(recipes[i].MenuItemID, recipes[i].InventoryItemID)] = recipes[i].ID
 	}
-	for i := range recipes {
+	// Always the same order, or two orders at the same moment that both correct
+	// these rows would wait for each other.
+	byRowID := make([]int, len(recipes))
+	for i := range byRowID {
+		byRowID[i] = i
+	}
+	sort.Slice(byRowID, func(a, b int) bool { return recipes[byRowID[a]].ID < recipes[byRowID[b]].ID })
+	for _, i := range byRowID {
 		recipe := &recipes[i]
 		if inventoryRecipeMenuItemConflicted(*recipe, byID, byName) {
 			continue

@@ -41,7 +41,7 @@ func RecordPaymentMilestonesTx(tx *gorm.DB, businessID uint, billID uint, paymen
 	}
 
 	if paymentAmountCents != 0 || tipAmountCents != 0 || recognizedBillDelta != 0 {
-		previousRevenueCents, totalRevenueCents, err := incrementBusinessRevenueAggregateTx(tx, businessID, paymentAmountCents, tipAmountCents, recognizedBillDelta)
+		previousRevenueCents, totalRevenueCents, err := addToBusinessRevenueAggregateTx(tx, businessID, paymentAmountCents, tipAmountCents, recognizedBillDelta)
 		if err != nil {
 			return err
 		}
@@ -161,9 +161,13 @@ func MarkBusinessMilestoneEventFailed(eventID uint, processingToken string, err 
 		}).Error
 }
 
+// lockBusinessMilestoneAggregationTx makes the venue's payments and refunds
+// count one after another. NO KEY UPDATE and not UPDATE: a row that refers to
+// the venue (a bill, an order, a payment adjustment) holds KEY SHARE on it, and
+// two transactions that each inserted one would wait for each other.
 func lockBusinessMilestoneAggregationTx(tx *gorm.DB, businessID uint) error {
 	var business Business
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+	if err := tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).
 		Select("id").
 		First(&business, businessID).Error; err != nil {
 		return fmt.Errorf("failed to lock milestone business: %w", err)
@@ -171,7 +175,18 @@ func lockBusinessMilestoneAggregationTx(tx *gorm.DB, businessID uint) error {
 	return nil
 }
 
+// incrementBusinessRevenueAggregateTx locks the venue as a payment does, and
+// then adds to its totals.
 func incrementBusinessRevenueAggregateTx(tx *gorm.DB, businessID uint, revenueDeltaCents int64, tipDeltaCents int64, recognizedBillDelta int64) (int64, int64, error) {
+	if err := lockBusinessMilestoneAggregationTx(tx, businessID); err != nil {
+		return 0, 0, err
+	}
+	return addToBusinessRevenueAggregateTx(tx, businessID, revenueDeltaCents, tipDeltaCents, recognizedBillDelta)
+}
+
+// addToBusinessRevenueAggregateTx needs the lock of
+// lockBusinessMilestoneAggregationTx.
+func addToBusinessRevenueAggregateTx(tx *gorm.DB, businessID uint, revenueDeltaCents int64, tipDeltaCents int64, recognizedBillDelta int64) (int64, int64, error) {
 	grossRevenueDeltaCents, grossTipDeltaCents, positiveEventCountDelta := positiveRevenueAggregateDeltas(revenueDeltaCents, tipDeltaCents)
 	var aggregate BusinessRevenueAggregate
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).

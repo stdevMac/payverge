@@ -279,11 +279,7 @@ func TransferActiveBill(input TransferBillInput) (*Bill, error) {
 
 	var moved *Bill
 	err := db.Transaction(func(tx *gorm.DB) error {
-		source, err := loadFloorTableTx(tx, input.BusinessID, input.SourceTableID)
-		if err != nil {
-			return err
-		}
-		target, err := loadFloorTableTx(tx, input.BusinessID, input.TargetTableID)
+		source, target, err := loadFloorTablePairTx(tx, input.BusinessID, input.SourceTableID, input.TargetTableID)
 		if err != nil {
 			return err
 		}
@@ -367,11 +363,7 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 	}
 
 	err = db.Transaction(func(tx *gorm.DB) error {
-		source, err := loadFloorTableTx(tx, input.BusinessID, input.SourceTableID)
-		if err != nil {
-			return err
-		}
-		target, err := loadFloorTableTx(tx, input.BusinessID, input.TargetTableID)
+		source, target, err := loadFloorTablePairTx(tx, input.BusinessID, input.SourceTableID, input.TargetTableID)
 		if err != nil {
 			return err
 		}
@@ -760,6 +752,31 @@ func loadFloorTableTx(tx *gorm.DB, businessID, tableID uint) (*Table, error) {
 		return nil, ErrFloorBusinessMismatch
 	}
 	return &table, nil
+}
+
+// loadFloorTablePairTx loads two tables and locks them, and then their active
+// bills, by ascending id: two people who move checks between the same tables in
+// opposite directions follow each other.
+func loadFloorTablePairTx(tx *gorm.DB, businessID, sourceID, targetID uint) (source, target *Table, err error) {
+	if sourceID < targetID {
+		if source, err = loadFloorTableTx(tx, businessID, sourceID); err == nil {
+			target, err = loadFloorTableTx(tx, businessID, targetID)
+		}
+	} else {
+		if target, err = loadFloorTableTx(tx, businessID, targetID); err == nil {
+			source, err = loadFloorTableTx(tx, businessID, sourceID)
+		}
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	var billIDs []uint
+	if err := tx.Model(&Bill{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("table_id IN ? AND status IN ?", []uint{sourceID, targetID}, activeBillStatusStrings()).
+		Order("id").Pluck("id", &billIDs).Error; err != nil {
+		return nil, nil, fmt.Errorf("lock checks of both tables: %w", err)
+	}
+	return source, target, nil
 }
 
 func loadActiveBillForTableTx(tx *gorm.DB, tableID uint) (*Bill, error) {

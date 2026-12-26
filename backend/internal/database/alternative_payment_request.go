@@ -501,6 +501,9 @@ func resolvePendingAlternativePayment(billID, requestID uint, resolvedBy, reason
 	var payment AlternativePayment
 	var terminalErr error
 	err := db.Transaction(func(tx *gorm.DB) error {
+		if err := lockBillRowTx(tx, billID); err != nil {
+			return err
+		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&payment, requestID).Error; err != nil {
 			return fmt.Errorf("failed to get alternative payment request: %w", err)
 		}

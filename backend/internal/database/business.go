@@ -402,7 +402,17 @@ func (e *PricingCurrencyInUseError) Error() string {
 func UpdateBusinessChanges(before, business *Business, underLock ...func(stored *Business)) error {
 	settlementChanged := before.SettlementAddr != business.SettlementAddr
 	tippingChanged := before.TippingAddr != business.TippingAddr
+	openStatuses := []BillStatus{BillStatusOpen, BillStatusPartial}
 	if err := db.Transaction(func(tx *gorm.DB) error {
+		// Bills before the venue, as a payment locks them.
+		if settlementChanged || tippingChanged {
+			var openBills []uint
+			if err := tx.Model(&Bill{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("business_id = ? AND status IN ?", business.ID, openStatuses).
+				Order("id").Pluck("id", &openBills).Error; err != nil {
+				return fmt.Errorf("lock open bills: %w", err)
+			}
+		}
 		if len(underLock) > 0 {
 			var stored Business
 			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&stored, business.ID).Error; err != nil {
@@ -429,7 +439,6 @@ func UpdateBusinessChanges(before, business *Business, underLock ...func(stored 
 			strings.EqualFold(strings.TrimSpace(saved.SettlementAddr), strings.TrimSpace(saved.TippingAddr)) {
 			return ErrPayoutWalletsMatch
 		}
-		openStatuses := []BillStatus{BillStatusOpen, BillStatusPartial}
 		if settlementChanged {
 			if err := tx.Model(&Bill{}).
 				Where("business_id = ? AND status IN ?", business.ID, openStatuses).
@@ -2321,6 +2330,33 @@ func activeBillStatusStrings() []string {
 		values = append(values, string(status))
 	}
 	return values
+}
+
+// lockBillRowTx locks the bill before the payments, requests and shares on it,
+// the order everything that settles or refunds a bill keeps. A bill that does
+// not exist is not an error here.
+func lockBillRowTx(tx *gorm.DB, billID uint) error {
+	var ids []uint
+	if err := tx.Model(&Bill{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("id = ?", billID).Pluck("id", &ids).Error; err != nil {
+		return fmt.Errorf("failed to lock bill: %w", err)
+	}
+	return nil
+}
+
+// LockTableForNewBillTx is the first step of opening a bill at a table. A guest
+// who orders there locks the same row, so whoever comes second finds the bill
+// instead of failing on the index that allows one per table.
+func LockTableForNewBillTx(tx *gorm.DB, tableID uint) error {
+	if tableID == 0 {
+		return nil
+	}
+	var ids []uint
+	if err := tx.Model(&Table{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("id = ?", tableID).Pluck("id", &ids).Error; err != nil {
+		return fmt.Errorf("failed to lock table for a new bill: %w", err)
+	}
+	return nil
 }
 
 func lockCounterForBillCreationTx(tx *gorm.DB, bill *Bill) error {

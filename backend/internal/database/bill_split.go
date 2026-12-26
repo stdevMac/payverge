@@ -1927,6 +1927,9 @@ func MarkBillSplitShareSettledByPayment(input MarkBillSplitShareSettledByPayment
 
 	var settled *BillSplitShare
 	err := db.Transaction(func(tx *gorm.DB) error {
+		if err := lockBillRowTx(tx, input.BillID); err != nil {
+			return err
+		}
 		var share BillSplitShare
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&share, input.ShareID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {

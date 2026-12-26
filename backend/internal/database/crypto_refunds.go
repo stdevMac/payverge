@@ -851,6 +851,9 @@ func ConfirmCryptoRefundAndApplyLedgerWithHook(refundID uint, verifiedTxHash str
 		// Apply local ledger once.
 		if row.LedgerAppliedAt == nil {
 			// Load payment; if already refunded (partial recovery), skip ledger.
+			if err := lockBillRowTx(tx, row.BillID); err != nil {
+				return err
+			}
 			var payment Payment
 			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&payment, row.PaymentID).Error; err != nil {
 				return fmt.Errorf("failed to lock payment for refund ledger: %w", err)

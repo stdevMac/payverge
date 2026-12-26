@@ -295,6 +295,39 @@ switch. Payverge never holds a private key.
   worker verifies the outbound transfer and applies the refund and the fiscal
   credit note exactly once.
 
+## Lock order
+
+Postgres ends one of two transactions that wait for each other, and a guest or
+a waiter then sees an error. So every transaction takes its row locks in this
+order. It may skip steps, but never goes back:
+
+1. `tables`, by ascending id (`counters` directly before step 7)
+2. `bills`, by ascending id
+3. `delivery_orders`, then `orders`, then the driver
+4. `payments` and `alternative_payments`, then `bill_split_shares`
+5. `inventory_recipes` by ascending id, then `inventory_items` by ascending id
+6. the open cash register session; `customer_businesses`, then `customer_visits`
+7. `business_sequences`: the bill number, then the order number
+8. `businesses`, then `business_revenue_aggregates`
+
+Things to know when you add a step:
+
+- An order can write recipes. It corrects dish ids that the menu no longer has,
+  also when a waiter only opens a bill. So a new bill is stored, and its number
+  taken, after the menu check. A number stays locked until the commit.
+- Every insert that refers to a venue takes `FOR KEY SHARE` on its row. A
+  transaction that inserts first and then locks the venue with `FOR UPDATE`
+  waits for every other one that did the same. Use `FOR NO KEY UPDATE`, as
+  `lockBusinessMilestoneAggregationTx` does. `FOR UPDATE` is for the settings
+  that must keep new bills out, such as a currency change, and the bills come
+  before it.
+- A history row takes `FOR KEY SHARE` on its bill, so whoever writes one locks
+  the bill at the start.
+
+The tests run these at the same moment on Postgres:
+`money_lock_order_pg_test.go` in `internal/database` and
+`ordering_lock_order_postgres_test.go` in `internal/services`.
+
 ## Known limitations
 
 - **Prices are floats.** Menu and line prices are `float64` until they reach
