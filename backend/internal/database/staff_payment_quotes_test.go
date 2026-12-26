@@ -187,3 +187,52 @@ func TestVoidPausesTheBillAfterASharePause(t *testing.T) {
 	_, err = askForShare(bill, neighbour)
 	require.ErrorIs(t, err, ErrCryptoQuotesPaused)
 }
+
+func counterRequestForShare(t *testing.T, bill *Bill, share *BillSplitShare) *AlternativePayment {
+	t.Helper()
+	request := &AlternativePayment{BillID: bill.ID, ParticipantAddr: BillSplitAlternativePaymentParticipantAddr(share.ID),
+		Amount: share.AmountCents, PaymentMethod: PaymentMethodCash, Status: AltPaymentStatusPending, CreatedAt: time.Now().UTC()}
+	require.NoError(t, db.Create(request).Error)
+	return request
+}
+
+// A guest asked to pay a share at the counter and then opened the wallet for it:
+// confirming the request waits for the transfer, like any payment of that share.
+func TestConfirmingARequestWaitsForTheTransferOfItsShare(t *testing.T) {
+	bill := setupStaffBesideQuotes(t)
+	share, neighbour := holdTestShare(t, bill.ID, "g1", 6000), holdTestShare(t, bill.ID, "g2", 4000)
+	request, other := counterRequestForShare(t, bill, share), counterRequestForShare(t, bill, neighbour)
+	openWallet(t, bill, share)
+
+	_, _, err := ConfirmPendingAlternativePayment(bill.ID, request.ID, "ana@resto.test", nil)
+	require.ErrorIs(t, err, ErrOnlineCheckoutInProgress)
+	require.NoError(t, db.First(bill, bill.ID).Error)
+	require.Zero(t, bill.PaidAmount)
+	require.NoError(t, db.First(request, request.ID).Error)
+	require.Equal(t, AltPaymentStatusPending, request.Status)
+	require.Empty(t, request.ConfirmedBy)
+	_, err = askForShare(bill, share)
+	require.ErrorIs(t, err, ErrCryptoQuotesPaused, "asking again cannot keep staff waiting for good")
+	var pause BillHistoryEvent
+	require.NoError(t, db.Where("bill_id = ? AND event_type = ?", bill.ID, BillHistoryEventCryptoPaused).First(&pause).Error)
+	require.Equal(t, "ana@resto.test", pause.Actor)
+
+	_, _, err = ConfirmPendingAlternativePayment(bill.ID, other.ID, "ana@resto.test", nil)
+	require.NoError(t, err, "the share of the neighbour is not being paid online")
+}
+
+func TestConfirmingARequestWaitsForTheCardCheckoutOfItsShare(t *testing.T) {
+	bill := setupStaffBesideQuotes(t)
+	share := holdTestShare(t, bill.ID, "g1", 6000)
+	request := counterRequestForShare(t, bill, share)
+	checkout := &AlternativePayment{BillID: bill.ID, ParticipantAddr: "pi_1", ParticipantName: fmt.Sprintf("stripe|split_share_id=%d", share.ID),
+		Amount: 6000, BillAmountCents: 6000, PaymentMethod: "stripe", Status: AltPaymentStatusPending, CreatedAt: time.Now().UTC()}
+	require.NoError(t, db.Create(checkout).Error)
+
+	_, _, err := ConfirmPendingAlternativePayment(bill.ID, request.ID, "owner", nil)
+	require.ErrorIs(t, err, ErrOnlineCheckoutInProgress)
+
+	require.NoError(t, db.Model(checkout).Update("created_at", time.Now().UTC().Add(-AlternativePaymentRequestTTL-time.Minute)).Error)
+	_, _, err = ConfirmPendingAlternativePayment(bill.ID, request.ID, "owner", nil)
+	require.NoError(t, err, "an abandoned checkout does not hold staff up")
+}

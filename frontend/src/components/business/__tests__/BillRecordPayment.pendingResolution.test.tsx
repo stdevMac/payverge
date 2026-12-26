@@ -6,6 +6,7 @@ const mockRejectPayment = jest.fn(() =>
   Promise.resolve({ success: true, status: "rejected" as const }),
 );
 const mockRefresh = jest.fn();
+const mockMarkPayment = jest.fn();
 
 jest.mock("react-hot-toast", () => ({
   __esModule: true,
@@ -29,12 +30,13 @@ jest.mock("@/hooks/useAlternativePayments", () => ({
       },
     ],
     loading: false,
-    markPayment: jest.fn(),
+    markPayment: mockMarkPayment,
     rejectPayment: mockRejectPayment,
     refresh: mockRefresh,
   }),
 }));
 
+import toast from "react-hot-toast";
 import { BillRecordPayment } from "../BillRecordPayment";
 
 it("lets an authorized operator reject a pending alternative-payment request", async () => {
@@ -58,4 +60,28 @@ it("lets an authorized operator reject a pending alternative-payment request", a
   await waitFor(() => expect(mockRejectPayment).toHaveBeenCalledWith("17"));
   expect(onPaymentRecorded).toHaveBeenCalledTimes(1);
   expect(mockRefresh).toHaveBeenCalled();
+});
+
+it("says why a request cannot be confirmed while its share is paid online", async () => {
+  mockMarkPayment.mockResolvedValueOnce({
+    success: false,
+    error: { response: { status: 409, data: { code: "online_checkout_in_progress" } } },
+  });
+  render(
+    <BillRecordPayment
+      billId={5}
+      billNumber="B-5"
+      billStatus="open"
+      currency="USD"
+      remainingAmount={20}
+      onPaymentRecorded={jest.fn()}
+      tString={(key: string) => key}
+    />,
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "recordPayment.pending.confirm" }),
+  );
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith("recordPayment.heldShares.payingOnline"),
+  );
 });
