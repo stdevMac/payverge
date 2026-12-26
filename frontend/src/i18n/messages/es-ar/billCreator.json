@@ -13,7 +13,8 @@
   "menu": {
     "description": "Buscá en el menú o saltá a una categoría para agregar platos más rápido.",
     "noItemsMatch": "Ningún plato coincide con \"{query}\". Probá con otra búsqueda.",
-    "noItemsAvailable": "Agregá platos a tu menú para crear una cuenta."
+    "noItemsAvailable": "Agregá platos a tu menú para crear una cuenta.",
+    "bundleSave": "Ahorrá"
   },
   "form": {
     "chooseTable": "Elegí una mesa",

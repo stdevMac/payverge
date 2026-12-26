@@ -6,7 +6,7 @@
   },
   "setup": {
     "description": "Actualizá país, perfil fiscal o modo de emisión. Los cambios aplican a nuevas cuentas pagadas.",
-    "emptyDescription": "Configurálo una vez para que Payverge pueda encolar facturas oficiales por cada cuenta pagada.",
+    "emptyDescription": "Configuralo una vez para que Payverge pueda encolar facturas oficiales por cada cuenta pagada.",
     "fields": {
       "taxConditionPlaceholder": "Seleccioná la condición fiscal"
     },

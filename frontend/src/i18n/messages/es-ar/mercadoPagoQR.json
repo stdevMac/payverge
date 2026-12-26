@@ -24,7 +24,7 @@
     "checking": "Se acabó el tiempo. Comprobando si llegó un pago a último momento…"
   },
   "toasts": {
-    "charged": "QR listo — muéstraselo al cliente",
+    "charged": "QR listo — mostráselo al cliente",
     "completed": "Pago con QR completado",
     "cancelled": "Cobro con QR cancelado",
     "cancelFailed": "No se pudo cancelar el cobro con QR",
