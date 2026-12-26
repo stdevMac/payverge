@@ -1,6 +1,6 @@
 # Invoice / Fiscal Compliance Architecture
 
-Last updated: 2026-12-25
+Last updated: 2026-12-26
 
 This document describes the current invoice/fiscal compliance implementation in Payverge after the latest frontend productization pass. The user-facing product is now called **Invoices**. The backend still uses the word **fiscal** because it models country-specific official document issuance, audit records, provider contracts, and tax-authority integration boundaries.
 
@@ -13,7 +13,6 @@ The key product principle is operator control:
 - Businesses can leave invoice automation off.
 - Businesses can issue manually.
 - Businesses can choose automatic non-blocking issuance.
-- Businesses can choose automatic blocking behavior where appropriate.
 
 We are giving restaurants tools and auditability rather than forcing every operator into a compliance workflow by default.
 
@@ -97,7 +96,7 @@ Despite the file/package name, this component now renders the user-facing **Invo
   - Review
 - Country/provider cards:
   - Argentina / ARCA
-  - United Arab Emirates / EDICOM
+  - United Arab Emirates / EDICOM (shown, cannot be chosen)
 - Editable setup fields:
   - Country
   - Provider
@@ -107,7 +106,7 @@ Despite the file/package name, this component now renders the user-facing **Invo
   - Invoice mode
   - Environment
 - Invoice history:
-  - Bill ID manual issue control
+  - Manual issue control: choose a bill, or type the number on the bill
   - Receipt status table
   - Retry action only for retryable failures
   - Empty state when no receipts exist
@@ -135,7 +134,7 @@ Current API methods:
 getSettings(businessID)
 updateSettings(businessID, payload)
 listReceipts(businessID, status?)
-issueReceipt(businessID, billID)
+issueReceipt(businessID, bill, receiver?, reissueOf?)
 retryReceipt(businessID, receiptID)
 ```
 
@@ -299,8 +298,8 @@ Current pieces:
 Current state:
 
 - The provider is mockable and test-covered.
-- It expects an injected WSFE client.
-- Production WSAA certificate handling and real WSFE client registration are not wired into `main.go` yet.
+- `main.go` registers the provider with each venue's own certificate (`credentials.go`, `wsaa.go`, `wsfe_client.go`).
+- It is tested with a stub, not against ARCA itself. See [Current Limitations](#current-limitations).
 
 ### UAE
 
@@ -375,7 +374,11 @@ fiscal:write
 fiscal:issue
 fiscal:retry
 fiscal:export
+fiscal:credit
+fiscal:credentials
 ```
+
+The last two are for the owner only, unless the owner grants them.
 
 Why RBAC is separate:
 
@@ -397,11 +400,11 @@ Invoices UI
 
 The frontend validates point of sale as a positive safe integer when present. The backend normalizes country/provider/environment and rejects unsupported combinations.
 
-### 2. Manual Issue From Bill ID
+### 2. Manual Issue From a Bill
 
 ```text
 Invoices UI
-  -> issueReceipt(businessID, billID)
+  -> issueReceipt(businessID, bill)
   -> POST /fiscal/receipts/issue
   -> FiscalHandlers.IssueReceipt
   -> fiscal.Service.IssueReceipt

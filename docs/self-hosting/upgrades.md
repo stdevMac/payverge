@@ -70,16 +70,14 @@ when a newer release has migrated the database, it refuses with this flag too
 and shows the commands of the restore. It cannot compare when PostgreSQL is
 stopped.
 
-**From the first release after 1.2.0 back to 1.2.0, no restore is needed.** That
-release does not change the database, so you can go back and keep everything
-recorded since the upgrade:
+**Between 1.2.0, 1.3.0 and 1.3.1, no restore is needed.** These releases have the
+same database, so you can go back and keep everything recorded since the upgrade:
 
 ```sh
 bash install.sh --version 1.2.0 --allow-downgrade
 ```
 
-This is true for that one step only. From any later release, or back to a
-version before 1.2.0, restore the backup.
+From 1.4.0 or later, or back to a version before 1.2.0, restore the backup.
 
 If you use AI through OpenRouter, two things differ on 1.2.0. Its backend does
 not start with a model it does not know, so first delete any
@@ -133,10 +131,10 @@ in two cases:
 Assistant conversations from before the upgrade do not say who started them, so
 only the venue's owner can open them.
 
-**Going back to 1.3.1 or older from a release with `000003` needs the backup
-too**; the installer of that release refuses `--allow-downgrade`. If you set the
-version back by hand without the restore, the older backend stops at startup with
-`migration failed: no migration found for version 3`. This migration numbers the
+**Going back to 1.3.1 or older from 1.4.0 or later needs the backup too**; the
+installer of those releases refuses `--allow-downgrade`. If you set the version
+back by hand without the restore, the older backend stops at startup with
+`migration failed: no migration found for version 3`. Migration `000003` numbers the
 bills of each venue in the order they were created, and stores rates and dates
 that reports need. It changes no amount of a bill, payment or order. Three things
 look different for the past:
@@ -145,19 +143,24 @@ look different for the past:
   instead of a correction.
 - **Voids.** A reason that staff wrote for a void before 1.3.0 is removed from the
   cancelled order, where the guest could read it. It stays in the bill history.
-- **Refunds and disputes** from before the upgrade have no stored date. They stay
-  on the day of the sale. One of those disputes that you win later adds the money
+- **Provider refunds and disputes** from before the upgrade have no stored date.
+  They stay on the day of the sale. One of those disputes that you win later adds the money
   on the day of the win.
 
-From this release on, staff and guests see other numbers, and a print setting is
-new:
+From 1.4.0 on, staff and guests see other numbers, a print setting is new, and
+managers need a PIN:
 
+- **PINs.** Managers, and anyone else who may refund, need their own PIN for a void,
+  a refund or a cancelled order that the kitchen accepted. Set them in Team before
+  you upgrade. Without one they can choose it with a code sent by email; if the
+  server sends no email, the owner sets it.
 - **Bill numbers** count from 1 in each venue. Screens, receipts, tickets,
   emails, exports and the text a payment provider shows use this number, also
   for bills from before the upgrade. The search and "Issue invoice" by number
   expect it as well. A receipt that was printed or sent earlier still carries
   the old long number. The reports export keeps that one in "Bill Number" and
-  adds the new one in its last column, "Bill On Screen".
+  adds the new one in its last column, "Bill On Screen". The payment export has two
+  new last columns, "Refunded Amount" and "Timezone".
 - **Order numbers** start again at 1 in each venue with the first order after the
   upgrade. Earlier orders keep theirs, so a low number can appear twice in the
   history.

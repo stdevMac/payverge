@@ -2,7 +2,8 @@
 
 Guests pay a bill by card through Stripe, PayPal or MercadoPago, or in USDC on
 Base. Each restaurant connects its own provider account in the dashboard
-(**Payments & apps**); the money goes straight to that account, and Payverge
+(**Payments & apps**); only the owner can connect, change or switch off a
+provider, not a manager. The money goes straight to that account, and Payverge
 takes no fee. The wallet that receives USDC is set in
 **Settings → Payments & Taxes**. As the operator of the instance you only
 provide the platform pieces: webhook secrets, the OAuth apps behind the
@@ -271,9 +272,10 @@ takes. When a dispute is won, the money counts again on the day it comes back.
 The day of the sale keeps what was sold, so a day that is closed in your books
 does not change.
 
-Refunds in part and disputes recorded before this rule existed stay on the day
-of the sale, because their own date was not stored. Your past figures do not move
-when you upgrade.
+Provider refunds and disputes recorded before 1.4.0 stay on the day of the sale,
+because their own date was not stored. Revenue of past days does not move when
+you upgrade. Tip figures and the number of payments of past days can change,
+because refunded tips and refunds are no longer counted.
 
 ### Refunds and disputes that arrive before the payment
 
