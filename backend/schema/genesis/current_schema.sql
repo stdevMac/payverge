@@ -4686,7 +4686,7 @@ CREATE TABLE public.payment_adjustments (
     provider_reference character varying(255),
     occurred_at timestamp with time zone NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT payment_adjustments_kind_check CHECK (((kind)::text = ANY ((ARRAY['refund'::character varying, 'dispute'::character varying, 'dispute_won'::character varying])::text[]))),
+    CONSTRAINT payment_adjustments_kind_check CHECK (((kind)::text = ANY (ARRAY[('refund'::character varying)::text, ('dispute'::character varying)::text, ('dispute_won'::character varying)::text]))),
     CONSTRAINT payment_adjustments_sign_check CHECK ((((amount_cents <> 0) OR (tip_cents <> 0)) AND
 CASE
     WHEN ((kind)::text = 'dispute_won'::text) THEN ((amount_cents >= 0) AND (tip_cents >= 0))
