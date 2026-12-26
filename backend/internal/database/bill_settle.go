@@ -43,6 +43,9 @@ const (
 	// changePaymentUndone: a payment recorded a moment ago should not have
 	// counted. It reopens the bill that the payment had settled.
 	changePaymentUndone
+	// changeDeliveryCalledOff: the bill of a delivery goes on for its other
+	// orders, without the delivery.
+	changeDeliveryCalledOff
 )
 
 // settleBillTx returns the columns to write to a bill, other than paid_amount
@@ -146,12 +149,16 @@ func SettleBillAfterCancelTx(tx *gorm.DB, billID uint) error {
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&bill, billID).Error; err != nil {
 		return fmt.Errorf("failed to load bill of cancelled order: %w", err)
 	}
-	updates, status, err := settleBillTx(tx, &bill, bill.PaidAmount, changeOrderCancelled)
+	return settleLockedBillTx(tx, &bill, changeOrderCancelled)
+}
+
+func settleLockedBillTx(tx *gorm.DB, bill *Bill, change billChange) error {
+	updates, status, err := settleBillTx(tx, bill, bill.PaidAmount, change)
 	if err != nil || len(updates) == 0 {
 		return err
 	}
 	updates["updated_at"] = time.Now()
-	if err := saveSettledBillTx(tx, &bill, updates, status); err != nil {
+	if err := saveSettledBillTx(tx, bill, updates, status); err != nil {
 		return fmt.Errorf("failed to update bill after cancelling an order: %w", err)
 	}
 	return nil
@@ -215,20 +222,22 @@ func settleCancelledOrdersTx(tx *gorm.DB, bill *Bill, newPaid int64, change bill
 //
 // Up to 1.3.1 guest checkout for delivery did not link its lines to its order.
 // When such a delivery was cancelled or failed, the ids include 0, which stands
-// for the lines of no order. A delivery that was never paid is left out: its
-// bill is abandoned as it is.
+// for the lines of no order. A delivery that was never paid is left out, because
+// its bill is abandoned as it is, unless the bill goes on without it
+// (changeDeliveryCalledOff).
 func cancelledOrdersOfBillTx(tx *gorm.DB, bill *Bill, newPaid int64, change billChange) ([]uint, error) {
 	overpaid := max(bill.PaidAmount, newPaid) > bill.TotalAmount+billPaymentAmountTolerance
 	var cancelled []uint
-	if overpaid || change == changeOrderCancelled || strings.Contains(bill.Items, `"order_id"`) {
+	if overpaid || change == changeOrderCancelled || change == changeDeliveryCalledOff || strings.Contains(bill.Items, `"order_id"`) {
 		if err := tx.Model(&Order{}).Where("bill_id = ? AND status = ?", bill.ID, OrderStatusOrderCancelled).
 			Pluck("id", &cancelled).Error; err != nil {
 			return nil, fmt.Errorf("failed to load cancelled orders of bill: %w", err)
 		}
 	}
 	everPaid := bill.PaidAmount > 0 || newPaid > 0 || bill.SettledAt != nil || billStatusIsSettled(bill.Status)
+	goesOn := change == changeDeliveryCalledOff
 	if !billCanBeOfDelivery(bill) || everPaid && !overpaid && !strings.Contains(bill.Items, "{") ||
-		!everPaid && len(cancelled) == 0 {
+		!everPaid && !goesOn && len(cancelled) == 0 {
 		return cancelled, nil
 	}
 	var calledOff []uint
@@ -239,13 +248,24 @@ func cancelledOrdersOfBillTx(tx *gorm.DB, bill *Bill, newPaid int64, change bill
 		Pluck("delivery_orders.order_id", &calledOff).Error; err != nil {
 		return nil, fmt.Errorf("failed to load cancelled delivery of bill: %w", err)
 	}
-	if !everPaid {
+	if !everPaid && !goesOn {
 		return slices.DeleteFunc(cancelled, func(id uint) bool { return slices.Contains(calledOff, id) }), nil
 	}
-	if len(calledOff) > 0 {
-		cancelled = append(append(cancelled, calledOff...), 0)
+	if len(calledOff) == 0 {
+		return cancelled, nil
 	}
-	return cancelled, nil
+	cancelled = append(cancelled, calledOff...)
+	if !everPaid {
+		// Lines of no order can belong to the orders that stay.
+		var linked int64
+		if err := tx.Model(&BillItem{}).Where("bill_id = ? AND order_id IN ?", bill.ID, calledOff).Count(&linked).Error; err != nil {
+			return nil, fmt.Errorf("failed to look for lines of cancelled delivery: %w", err)
+		}
+		if linked > 0 {
+			return cancelled, nil
+		}
+	}
+	return append(cancelled, 0), nil
 }
 
 // BillRemainingCents is what is still due on a bill. A settled bill owes nothing

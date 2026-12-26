@@ -55,13 +55,27 @@ func (s *DeliveryService) handlePaidDelivery(deliveryID uint) error {
 		// settlement, not refund review.
 		if delivery.Status == database.DeliveryStatusCancelled || delivery.Status == database.DeliveryStatusFailed {
 			var bill database.Bill
-			if err := tx.Select("id", "bill_number", "display_number", "business_id", "table_id", "counter_id", "status", "paid_amount", "total_amount").
-				First(&bill, delivery.BillID).Error; err != nil {
+			if err := tx.First(&bill, delivery.BillID).Error; err != nil {
 				return err
 			}
 			// A table's check no longer charges the delivery, so paying it is
 			// normal unless more came in than it asks for.
-			if bill.PaidAmount > 0 && (!bill.AtTableOrCounter() || bill.PaidAmount > bill.TotalAmount) {
+			review := bill.PaidAmount > 0 && (!bill.AtTableOrCounter() || bill.PaidAmount > bill.TotalAmount)
+			if review && !bill.AtTableOrCounter() && bill.Status != database.BillStatusAbandoned && bill.Status != database.BillStatusVoided {
+				// So is paying the other orders of a bill that outlived its delivery.
+				goesOn, err := database.BillGoesOnWithoutDeliveryTx(tx, &bill, &delivery)
+				if err != nil {
+					return err
+				}
+				if goesOn {
+					due, err := database.BillRefundDueCents(tx, &bill)
+					if err != nil {
+						return err
+					}
+					review = due > 0
+				}
+			}
+			if review {
 				refundReviewBill = &bill
 			}
 			return errDeliveryPaymentNoop

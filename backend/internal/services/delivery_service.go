@@ -612,7 +612,7 @@ func (s *DeliveryService) UpdateDeliveryStatus(id uint, status database.Delivery
 			deliveryOrder.ActualPickupTime = &now
 		case database.DeliveryStatusDelivered:
 			deliveryOrder.ActualDeliveryTime = &now
-			clearDeliveryClaim(&deliveryOrder)
+			deliveryOrder.ClearClaim()
 		}
 		if location != nil {
 			deliveryOrder.CurrentLocation = location
@@ -622,7 +622,7 @@ func (s *DeliveryService) UpdateDeliveryStatus(id uint, status database.Delivery
 			return fmt.Errorf("failed to update delivery status: %w", err)
 		}
 		if status.IsTerminal() && deliveryOrder.DriverID != nil {
-			if err := releaseDriverTx(tx, *deliveryOrder.DriverID, deliveryOrder.ID); err != nil {
+			if err := database.ReleaseDriverTx(tx, *deliveryOrder.DriverID, deliveryOrder.ID); err != nil {
 				return err
 			}
 		}
@@ -710,7 +710,7 @@ func (s *DeliveryService) assignDriver(deliveryID, driverID uint, replaceDriverI
 					previousName = d.Name
 				}
 			}
-			if err := releaseDriverTx(tx, current, deliveryID); err != nil {
+			if err := database.ReleaseDriverTx(tx, current, deliveryID); err != nil {
 				return err
 			}
 		}

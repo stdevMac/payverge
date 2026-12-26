@@ -395,33 +395,16 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 				return err
 			}
 		}
-		delivery.Status = terminalStatus
-		delivery.CancelledAt = &now
-		delivery.CancelledBy = actor
-		delivery.CancellationReason = reason
-		// The order keeps its driver, for the driver's cancelled and failed counts.
-		delivery.PaymentExpiresAt = nil
-		clearDeliveryClaim(&delivery)
-		if err := tx.Omit(clause.Associations).Save(&delivery).Error; err != nil {
+		if err := database.SaveCalledOffDeliveryTx(tx, &delivery, database.DeliveryCallOff{
+			Status: terminalStatus, Kind: kind, Reason: reason, Actor: actor,
+		}, now); err != nil {
 			return err
-		}
-		if delivery.DriverID != nil {
-			if err := releaseDriverTx(tx, *delivery.DriverID, deliveryID); err != nil {
-				return err
-			}
 		}
 		if haveBill && bill.AtTableOrCounter() {
 			if err := database.DropDeliveryChargesTx(tx, &bill, &delivery, actor); err != nil {
 				return err
 			}
 		}
-		if err := tx.Create(&database.DeliveryStatusHistory{
-			DeliveryOrderID: deliveryID, Status: terminalStatus,
-			Notes: fmt.Sprintf("Order %s: %s", kind, reason), ChangedBy: actor,
-		}).Error; err != nil {
-			return err
-		}
-
 		// Raised first, so that settling the bill below adds the amount to this
 		// alert instead of raising a second one.
 		if haveBill && DeliveryHeldCents(&bill) > 0 {
@@ -490,11 +473,21 @@ func closeBillOfCalledOffDeliveryTx(tx *gorm.DB, delivery *database.DeliveryOrde
 	// alone and flagged for refund review instead (DEL-PAY-03) — money records
 	// are never silently stranded on a cancelled/failed delivery, and refunds are
 	// manual by design. The check of a table or counter stays open: its guests
-	// still owe their food.
-	if bill.AtTableOrCounter() || bill.Status != database.BillStatusOpen || bill.PaidAmount != 0 {
+	// still owe their food. So does a bill with other live orders, which then
+	// loses what the delivery cost, as that check did above.
+	if bill.AtTableOrCounter() || bill.Status != database.BillStatusOpen && bill.Status != database.BillStatusPartial {
 		return nil
 	}
-	var err error
+	goesOn, err := database.BillGoesOnWithoutDeliveryTx(tx, bill, delivery)
+	if err != nil {
+		return err
+	}
+	if goesOn {
+		return database.TakeDeliveryOffBillTx(tx, bill.ID, delivery, actor)
+	}
+	if bill.Status != database.BillStatusOpen || bill.PaidAmount != 0 {
+		return nil
+	}
 	if bill.TotalAmount > 0 {
 		// Operator CloseBill refuses leftover money. Delivery walk-out is
 		// the explicit abandon door for an unpaid cancelled delivery.
@@ -505,8 +498,7 @@ func closeBillOfCalledOffDeliveryTx(tx *gorm.DB, delivery *database.DeliveryOrde
 	switch {
 	case errors.Is(err, database.ErrBillNotOpen):
 		return nil
-	case errors.Is(err, database.ErrBillHasLiveKitchenTickets), errors.Is(err, database.ErrBillHasUnpaidRemaining):
-		// Other orders are still on the bill: it stays open for them.
+	case errors.Is(err, database.ErrBillHasUnpaidRemaining):
 		log.Printf("delivery cancel: bill stays open (delivery=%d bill=%d): %v", delivery.ID, bill.ID, err)
 		return nil
 	}
@@ -542,17 +534,6 @@ func raiseDeliveryRefundReviewAlert(db *gorm.DB, delivery *database.DeliveryOrde
 	}); err != nil {
 		log.Printf("delivery refund-review alert failed (delivery=%d bill=%d): %v", delivery.ID, bill.ID, err)
 	}
-}
-
-// releaseDriverTx frees a driver inside the caller's transaction: back
-// online, current delivery cleared. Fixes the permanent-busy brick (R4).
-func releaseDriverTx(tx *gorm.DB, driverID, deliveryID uint) error {
-	return tx.Model(&database.DeliveryDriver{}).
-		Where("id = ? AND current_delivery_id = ?", driverID, deliveryID).
-		Updates(map[string]interface{}{
-			"status":              database.DriverStatusOnline,
-			"current_delivery_id": nil,
-		}).Error
 }
 
 // kitchenStepsToDelivered are the steps an accepted order takes. An order nobody
