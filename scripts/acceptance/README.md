@@ -129,7 +129,8 @@ page. No restore.
    a script of the old build must not end in a server error. Then the waiting
    order is approved, the partly paid bill is finished with exactly the rest, and
    a new order is approved and paid.
-4. Write with the new version: a second round, a dish taken off by the manager,
+4. Write with the new version: a second round, a dish taken off by the manager
+   (refused until the owner has set a PIN for them),
    the same refused to the server (`manager_required`), a refund, the notice that
    food is ready, a new password (the other device is signed out), a staff
    sign-in link.

@@ -493,6 +493,7 @@ sign_in_link() { # sets LINK_TOKEN
 }
 invite manager manager
 join manager
+MANAGER_ID="$STAFF_ID"
 invite server server
 join server
 SERVER_ID="$STAFF_ID"
@@ -626,7 +627,12 @@ log "second round on the open bill: 37.40"
 line_of() { json ".items[]|select(.order_id==$OPEN_ORDER and .name==\"$1\")|.id"; }
 soup_line="$(line_of Soup)"
 steak_line="$(line_of Steak)"
-as manager PATCH "/inside/bills/$OPEN_BILL/items/$soup_line" 200 "${JSON[@]}" '{"void":true,"reason":"cold"}'
+# A manager without a PIN is stopped; the owner sets one.
+as manager PATCH "/inside/bills/$OPEN_BILL/items/$soup_line" 403 "${JSON[@]}" '{"void":true,"reason":"cold"}'
+expect '.code=="pin_not_set"' "a manager without a PIN should be asked for one"
+MANAGER_PIN="$(printf '%04d' $((RANDOM % 9000 + 1000)))"
+as owner POST "/inside/staff/$MANAGER_ID/pin" 200 "${JSON[@]}" "{\"pin\":\"$MANAGER_PIN\"}"
+as manager PATCH "/inside/bills/$OPEN_BILL/items/$soup_line" 200 -H "X-Manager-Pin: $MANAGER_PIN" "${JSON[@]}" '{"void":true,"reason":"cold"}'
 bill_is "$OPEN_BILL" 31.9 0 open
 log "the manager took a dish off: 31.90"
 as server PATCH "/inside/bills/$OPEN_BILL/items/$steak_line" 403 "${JSON[@]}" '{"void":true,"reason":"changed mind"}'
