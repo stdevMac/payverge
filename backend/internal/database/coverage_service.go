@@ -213,13 +213,19 @@ func (d *DB) ClaimOpenShift(businessID, shiftID, staffID uint, changedBy string)
 
 // RequestSwap creates a swap (kind=swap → status open, awaiting an eligible
 // coworker) or a giveup (kind=giveup → status pending_approval, straight to the
-// manager queue). The requester must currently own the (filled) shift.
+// manager queue). The requester must currently own the (filled) shift, and a
+// target must work at the same business.
 func (d *DB) RequestSwap(businessID, shiftID, staffID uint, kind, target string, targetStaffID *uint, changedBy string) (*ShiftSwapRequest, error) {
 	if kind != SwapKindSwap && kind != SwapKindGiveup {
 		return nil, ErrCoverageConflict
 	}
 	if target != SwapTargetAllInRole && target != SwapTargetSpecific {
 		target = SwapTargetAllInRole
+	}
+	if targetStaffID != nil {
+		if err := d.assertActiveStaffInBusiness(businessID, *targetStaffID); err != nil {
+			return nil, err
+		}
 	}
 	var out ShiftSwapRequest
 	err := d.GetGorm().Transaction(func(tx *gorm.DB) error {

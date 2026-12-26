@@ -32,6 +32,7 @@ func setupDeliveryAccessTestDB(t *testing.T) *gorm.DB {
 	); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
+	createDeliveryBillItemsTable(t, db)
 	return db
 }
 
@@ -143,10 +144,8 @@ func TestGetDeliveryOrder_DoesNotLeakPrivateBusinessFields(t *testing.T) {
 	require.NotNil(t, got.Driver)
 	require.Equal(t, "Dana Driver", got.Driver.Name)
 
-	// Customer, when projected, must not over-fetch the credential column.
-	if got.Customer != nil {
-		require.Empty(t, got.Customer.PasswordHash, "customer password hash must never be hydrated")
-	}
+	// The account of the guest is not part of the answer at all.
+	require.Nil(t, got.Customer)
 }
 
 // BenchmarkGetDeliveryOrder measures the dispatch detail read over a fully
@@ -168,6 +167,7 @@ func BenchmarkGetDeliveryOrder(b *testing.B) {
 	); err != nil {
 		b.Fatalf("migrate: %v", err)
 	}
+	createDeliveryBillItemsTable(b, db)
 
 	seeded := seedDeliveryWithAllRelations(b, db)
 

@@ -821,6 +821,7 @@ func AcceptInvitation(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create session"})
 		return
 	}
+	recordStaffSignIn(staff.ID)
 
 	utils.ClearAllAuthCookies(c)
 	if prepared.refreshToken != "" {
@@ -1133,13 +1134,15 @@ func issueStaffLoginResponse(c *gin.Context, staff *database.Staff) {
 	finishStaffLoginResponse(c, staff, prepared)
 }
 
-func finishStaffLoginResponse(c *gin.Context, staff *database.Staff, prepared *preparedStaffLogin) {
-	db := database.GetDBWrapper()
-
-	// Update last login time
-	if err := db.StaffService.UpdateLastLogin(staff.ID); err != nil {
-		log.Printf("WARNING: failed to update last login for staff %d: %v", staff.ID, err)
+// recordStaffSignIn keeps the time the team page counts active people by.
+func recordStaffSignIn(staffID uint) {
+	if err := database.GetDBWrapper().StaffService.UpdateLastLogin(staffID); err != nil {
+		log.Printf("WARNING: failed to update last login for staff %d: %v", staffID, err)
 	}
+}
+
+func finishStaffLoginResponse(c *gin.Context, staff *database.Staff, prepared *preparedStaffLogin) {
+	recordStaffSignIn(staff.ID)
 
 	utils.ClearAllAuthCookies(c)
 	if prepared.refreshToken != "" {

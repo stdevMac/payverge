@@ -354,6 +354,10 @@ func (h *AuthHandler) GoogleStaffCallback(c *gin.Context) {
 		}
 	}
 
+	if err := db.StaffService.UpdateLastLogin(staff.ID); err != nil {
+		log.Printf("[StaffAuth] Failed to update last login for staff %d: %v", staff.ID, err)
+	}
+
 	// Evict leftover owner/customer cookies so Hybrid/session-info resolve
 	// the just-authenticated staff principal instead of a shadowed owner.
 	utils.ClearAllAuthCookies(c)

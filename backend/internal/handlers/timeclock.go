@@ -92,7 +92,7 @@ func toTimeEntryDTOs(entries []database.TimeEntry) []timeEntryDTO {
 }
 
 // clockInDTO is the optional POST /me/clock-in body; shift_id ties the punch to
-// a scheduled shift (best-effort, stored as-is).
+// a scheduled shift of the venue.
 type clockInDTO struct {
 	ShiftID *uint `json:"shift_id"`
 }
@@ -116,6 +116,10 @@ func (h *TimeclockHandler) ClockIn(c *gin.Context) {
 	if err != nil {
 		if errors.Is(err, database.ErrAlreadyClockedIn) {
 			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "You are already clocked in")
+			return
+		}
+		if errors.Is(err, database.ErrShiftNotFound) {
+			server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Shift not found")
 			return
 		}
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to clock in")
@@ -475,6 +479,8 @@ func (h *TimeclockHandler) CreateManualEntry(c *gin.Context) {
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Break cannot exceed time worked")
 		case errors.Is(err, database.ErrStaffNotFound):
 			server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Staff member not found")
+		case errors.Is(err, database.ErrShiftNotFound):
+			server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Shift not found")
 		case errors.Is(err, database.ErrTimeEntryOpenPunchBlocksManual):
 			server.RespondWithError(c, http.StatusConflict, server.ErrCodeTimeEntryOpenPunch, "Staff is still clocked in; clock out before filing a manual entry")
 		case errors.Is(err, database.ErrTimeEntryOverlap):

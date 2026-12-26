@@ -620,3 +620,27 @@ func TestRefreshToken_SurvivesStoreRecreation(t *testing.T) {
 	require.NotEmpty(t, refresh3)
 	require.NotEqual(t, refresh2, refresh3)
 }
+
+// Someone who stays signed in never signs in again, but works every day. The
+// team page counts them by last_login_at.
+func TestRefreshToken_KeepsStaffActiveOncePerDay(t *testing.T) {
+	db, _ := setupRefreshHandlerTest(t)
+	require.NoError(t, db.AutoMigrate(&database.Staff{}))
+	longAgo, today := time.Now().Add(-10*24*time.Hour), time.Now().Add(-time.Hour)
+	for name, tc := range map[string]struct {
+		last    *time.Time
+		written bool
+	}{"never": {nil, true}, "long ago": {&longAgo, true}, "today": {&today, false}} {
+		t.Run(name, func(t *testing.T) {
+			staff := &database.Staff{BusinessID: 1, Name: "Sam", Email: name + "@x.test", Role: database.StaffRoleServer, IsActive: true, LastLoginAt: tc.last}
+			require.NoError(t, db.Create(staff).Error)
+			seedProviderRefreshSession(t, staff.ID, "staff_code", "refresh-"+name)
+			w, _ := callRefresh(t, "refresh-"+name)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var stored database.Staff
+			require.NoError(t, db.First(&stored, staff.ID).Error)
+			require.NotNil(t, stored.LastLoginAt)
+			require.Equal(t, tc.written, time.Since(*stored.LastLoginAt) < time.Minute)
+		})
+	}
+}

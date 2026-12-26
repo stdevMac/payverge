@@ -1022,6 +1022,13 @@ func TestGetTipAnalyticsAttachesCRMGuestNames(t *testing.T) {
 	require.Len(t, report.TopTippers, 1)
 	assert.Equal(t, "Demo Guest 01", report.TopTippers[0].GuestName)
 	assert.Equal(t, "0x999999999999999999999999999999999999A009", report.TopTippers[0].PayerAddress)
+
+	// A guest who left the venue is not named any more.
+	require.NoError(t, db.GetGorm().Model(&database.CustomerBusiness{}).Where("customer_id = ?", customer.ID).Update("is_active", false).Error)
+	report, err = service.GetTipAnalytics(business.ID, "week", time.UTC)
+	require.NoError(t, err)
+	require.Len(t, report.TopTippers, 1)
+	assert.Empty(t, report.TopTippers[0].GuestName)
 }
 
 func TestGetTipAnalyticsUsesSingleRecognizedPaymentQuery(t *testing.T) {

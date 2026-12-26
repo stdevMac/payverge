@@ -196,6 +196,12 @@ func TestAcceptInvitation_ReturnsBusinessContextAndSetsCookie(t *testing.T) {
 		}
 	}
 	assert.True(t, foundStaffCookie)
+
+	// Accepting signs the person in, so the team page must count them as active.
+	var accepted database.Staff
+	require.NoError(t, database.GetDB().Where("email = ?", invitation.Email).First(&accepted).Error)
+	require.NotNil(t, accepted.LastLoginAt)
+	assert.WithinDuration(t, time.Now(), *accepted.LastLoginAt, time.Minute)
 }
 
 func TestGetStaffInvitationPreview_ReturnsBusinessContext(t *testing.T) {

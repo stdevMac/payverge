@@ -939,7 +939,7 @@ export default function DispatchConsole({
         typeof o.total === "number" && Number.isFinite(o.total)
           ? o.total
           : quoteNumber(o.quote_metadata, "order_subtotal"),
-      item_count: quoteNumber(o.quote_metadata, "item_count"),
+      item_count: o.item_count ?? quoteNumber(o.quote_metadata, "item_count"),
       awaiting_payment: awaitingPayment,
       payment_expires_at: expiresAt,
       driver: o.driver

@@ -350,7 +350,9 @@ export interface DeliveryOrder {
   contactless_delivery: boolean;
   leave_at_door: boolean;
   cutoff_at?: string;
-  /** Quote snapshot — may include order_subtotal / item_count for dispatch cards. */
+  /** Items on the bill now. Absent when nobody counted them (an old bill). */
+  item_count?: number;
+  /** Quote snapshot of the checkout: order_subtotal / item_count as first ordered. */
   quote_metadata?: {
     order_subtotal?: number;
     item_count?: number;

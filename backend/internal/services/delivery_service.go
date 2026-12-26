@@ -91,6 +91,10 @@ func (s *DeliveryService) CreateDeliveryOrder(req CreateDeliveryOrderRequest) (*
 		}
 	}
 
+	if err := s.validateGuestDeliveryCustomer(req.CustomerID, req.BusinessID); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrDeliveryScopedNotFound, err)
+	}
+
 	// Generate unique delivery number
 	deliveryNumber := s.generateDeliveryNumber()
 
@@ -165,9 +169,10 @@ func (s *DeliveryService) CreateDeliveryOrder(req CreateDeliveryOrderRequest) (*
 // dispatch staff (servers/kitchen). The projection excludes every sensitive
 // field while keeping the columns the dispatch UI renders (name, currency).
 //
-// Customer is projected to display columns (no PasswordHash / reset-token over-
-// fetch). Driver is projected via the dispatch summary (keeps the email the
-// operator UI falls back to). Bill and Order are dropped: the operator
+// The linked Customer is not loaded: the order has the name, phone and email the
+// guest gave for it, and an old row can name a guest of another venue. Driver is
+// projected via the dispatch summary (keeps the email the operator UI falls back
+// to). Bill and Order are dropped: the operator
 // DeliveryOrder DTO declares neither relation and no dispatch component reads
 // delivery.bill / delivery.order — the sibling list endpoint
 // (GetBusinessDeliveries) likewise preloads only Driver. StatusHistory stays
@@ -177,7 +182,6 @@ func (s *DeliveryService) GetDeliveryOrder(id uint) (*database.DeliveryOrder, er
 	if err := s.db.
 		Preload("Business", preloadDeliveryDispatchBusinessSummary).
 		Preload("Driver", preloadDeliveryDispatchDriverSummary).
-		Preload("Customer", preloadDeliveryDispatchCustomerSummary).
 		Preload("StatusHistory").
 		First(&deliveryOrder, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -258,13 +262,6 @@ func preloadDeliveryDispatchBusinessSummary(tx *gorm.DB) *gorm.DB {
 // operator DispatchConsole falls back to when a driver has no name.
 func preloadDeliveryDispatchDriverSummary(tx *gorm.DB) *gorm.DB {
 	return tx.Select("id", "business_id", "name", "phone", "email")
-}
-
-// preloadDeliveryDispatchCustomerSummary projects the linked customer to display-only
-// columns, avoiding the full customer row (credential hashes, reset tokens,
-// verification tokens) on the dispatch detail read.
-func preloadDeliveryDispatchCustomerSummary(tx *gorm.DB) *gorm.DB {
-	return tx.Select("id", "name", "phone", "email")
 }
 
 // DeliveryListParams holds pagination and filter parameters for GetBusinessDeliveries.
@@ -372,12 +369,21 @@ type deliveryMoneyGeoRow struct {
 	BillStatus        *string    `gorm:"column:bill_status"`
 	BillSettledAt     *time.Time `gorm:"column:bill_settled_at"`
 	KitchenStatus     *string    `gorm:"column:kitchen_status"`
+	ItemCount         *int       `gorm:"column:item_count"`
 	BillDisplayNumber *int64     `gorm:"column:bill_display_number"`
 	DisplayCurrency   string     `gorm:"column:list_display_currency"`
 	DefaultCurrency   string     `gorm:"column:list_default_currency"`
 	BizLatitude       *float64   `gorm:"column:biz_latitude"`
 	BizLongitude      *float64   `gorm:"column:biz_longitude"`
 }
+
+// deliveryItemCountSQL counts the items on the bill as the guest ordered them: a
+// bundle is one item and a discount is none. It is NULL for a bill from before
+// lines had their own rows, which nobody counted.
+const deliveryItemCountSQL = `COALESCE((
+	SELECT SUM(CASE WHEN COALESCE(bill_items.item_type, '') IN ('discount', 'bundle_item') THEN 0 ELSE bill_items.quantity END)
+	FROM bill_items WHERE bill_items.bill_id = bills.id
+), CASE WHEN bills.id IS NOT NULL AND COALESCE(bills.items, '') IN ('', '[]', 'null') THEN 0 END) AS item_count`
 
 // hydrateDeliveryMoneyAndGeo attaches the bill total (in CENTS — DeliveryOrder.
 // MarshalJSON owns the cents→dollars conversion) and the resolved business
@@ -420,6 +426,7 @@ func (s *DeliveryService) hydrateDeliveryMoneyAndGeo(orders []*database.Delivery
 			"bills.settled_at as bill_settled_at",
 			"bills.display_number as bill_display_number",
 			"orders.status as kitchen_status",
+			deliveryItemCountSQL,
 			"businesses.display_currency as list_display_currency",
 			"businesses.default_currency as list_default_currency",
 			"businesses.latitude as biz_latitude",
@@ -460,6 +467,7 @@ func (s *DeliveryService) hydrateDeliveryMoneyAndGeo(orders []*database.Delivery
 			order.DispatchPaidCents = &paid
 		}
 		order.BillDisplayNumber = row.BillDisplayNumber
+		order.ItemCount = row.ItemCount
 		if row.KitchenStatus != nil {
 			order.KitchenStatus = database.OrderStatus(*row.KitchenStatus)
 		}
@@ -1262,7 +1270,7 @@ func (s *DeliveryService) CreateDriver(driver *database.DeliveryDriver) error {
 func (s *DeliveryService) GetDriverByBusiness(businessID, driverID uint) (*database.DeliveryDriver, error) {
 	var driver database.DeliveryDriver
 	if err := s.db.Where("id = ? AND business_id = ?", driverID, businessID).
-		Preload("Business").Preload("Staff").First(&driver).Error; err != nil {
+		First(&driver).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrDriverNotFound
 		}

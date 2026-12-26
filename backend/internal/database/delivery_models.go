@@ -263,6 +263,8 @@ type DeliveryOrder struct {
 	DispatchPaidCents *int64 `gorm:"-" json:"-"`
 	// KitchenStatus is the status of the kitchen ticket (list/detail projection).
 	KitchenStatus OrderStatus `gorm:"-" json:"kitchen_status,omitempty"`
+	// ItemCount is how many items the bill has now, nil when it is not known.
+	ItemCount *int `gorm:"-" json:"item_count,omitempty"`
 	// BillDisplayNumber is the number on the bill (see Bill.DisplayNumber).
 	BillDisplayNumber *int64 `gorm:"-" json:"bill_display_number,omitempty"`
 
@@ -270,11 +272,13 @@ type DeliveryOrder struct {
 	// Business is GORM-only on the model tag; DeliveryOrder.MarshalJSON optionally
 	// emits a scrubbed billPublicBusiness when the relation is actually loaded.
 	// Zero-value embeds used to dump ~3KB empty business per nested driver row.
-	Business      Business                `gorm:"foreignKey:BusinessID" json:"-"`
-	Bill          Bill                    `gorm:"foreignKey:BillID" json:"bill,omitempty"`
-	Order         *Order                  `gorm:"foreignKey:OrderID" json:"order,omitempty"`
-	Driver        *DeliveryDriver         `gorm:"foreignKey:DriverID" json:"driver,omitempty"`
-	Customer      *Customer               `gorm:"foreignKey:CustomerID" json:"customer,omitempty"`
+	Business Business        `gorm:"foreignKey:BusinessID" json:"-"`
+	Bill     Bill            `gorm:"foreignKey:BillID" json:"bill,omitempty"`
+	Order    *Order          `gorm:"foreignKey:OrderID" json:"order,omitempty"`
+	Driver   *DeliveryDriver `gorm:"foreignKey:DriverID" json:"driver,omitempty"`
+	// Customer is never sent: the venue sees the name and phone given for the
+	// order, not the account of the guest.
+	Customer      *Customer               `gorm:"foreignKey:CustomerID" json:"-"`
 	Zone          *DeliveryZone           `gorm:"foreignKey:ZoneID" json:"zone,omitempty"`
 	StatusHistory []DeliveryStatusHistory `gorm:"foreignKey:DeliveryOrderID" json:"status_history,omitempty"`
 }

@@ -186,8 +186,9 @@ func (d *DB) shiftForPunch(businessID, staffID uint, now time.Time) *uint {
 
 // ClockIn opens a fresh staff-punch entry for the caller's own staff_id. It
 // rejects with ErrAlreadyClockedIn if an open entry already exists. shiftID is
-// the optional shift the punch is associated with (stored as-is); without one the
-// punch is linked to the shift the person is on, if any. No money fields.
+// the optional shift the punch is associated with, which must be one of the
+// business (else ErrShiftNotFound); without one the punch is linked to the shift
+// the person is on, if any. No money fields.
 //
 // Atomicity: the genesis schema has a partial unique index
 // (business_id, staff_id) WHERE status='open'. Create maps unique-violation to
@@ -202,6 +203,9 @@ func (d *DB) ClockIn(businessID, staffID uint, shiftID *uint) (*TimeEntry, error
 	}
 	if open > 0 {
 		return nil, ErrAlreadyClockedIn
+	}
+	if err := d.assertShiftInBusiness(businessID, shiftID); err != nil {
+		return nil, err
 	}
 	now := time.Now().UTC()
 	if shiftID == nil {
@@ -678,6 +682,9 @@ func (d *DB) CreateManualEntry(businessID, staffID uint, shiftID *uint, clockIn 
 		return nil, ErrBreakExceedsElapsed
 	}
 	if err := d.assertActiveStaffInBusiness(businessID, staffID); err != nil {
+		return nil, err
+	}
+	if err := d.assertShiftInBusiness(businessID, shiftID); err != nil {
 		return nil, err
 	}
 	// Open punch blocks manual entry for the same staff (would leave a second

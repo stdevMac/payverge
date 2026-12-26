@@ -142,3 +142,76 @@ func BenchmarkMenuPriceCheck(b *testing.B) {
 		}
 	}
 }
+
+// A cheap dish under the name of an expensive one would pass the price check and
+// the guests would read "Steak 2.00" on the bill.
+func TestAWaiterCannotSellADishUnderAnotherName(t *testing.T) {
+	business, _, waiter := menuPriceVenue(t)
+	const kept, added = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	xl := func(id, name string, change float64) []database.MenuItemOption {
+		return []database.MenuItemOption{{ID: id, Name: name, PriceChange: change}}
+	}
+	open := func(t *testing.T) *database.Bill {
+		bill := createBillSSEOpenBill(t, business.ID, 1000)
+		raw, err := json.Marshal([]database.BillItem{{ID: kept, MenuItemID: "steak", Name: "Steak of last week", Price: 10, Quantity: 1, Subtotal: 10}})
+		require.NoError(t, err)
+		require.NoError(t, database.GetDB().Model(bill).Update("items", string(raw)).Error)
+		t.Cleanup(func() { require.NoError(t, database.GetDB().Exec("DELETE FROM bill_items").Error) })
+		return bill
+	}
+	lines := func(t *testing.T, body []byte) map[string]database.BillItem {
+		var answer struct {
+			Items []database.BillItem `json:"items"`
+		}
+		require.NoError(t, json.Unmarshal(body, &answer))
+		byDish := map[string]database.BillItem{}
+		for _, line := range answer.Items {
+			byDish[line.MenuItemID] = line
+		}
+		return byDish
+	}
+	old := database.BillItem{MenuItemID: "old", Name: "Steak", Price: 12.26, Quantity: 1, Options: []database.MenuItemOption{}}
+
+	t.Run("a new line, one by one", func(t *testing.T) {
+		w := performBusinessJSONRequest(t, reductionRouter(waiter), http.MethodPost, fmt.Sprintf("/bills/%d/items", open(t).ID), old)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		require.Equal(t, "Old price", lines(t, w.Body.Bytes())["old"].Name)
+	})
+	t.Run("the whole list", func(t *testing.T) {
+		bill := open(t)
+		next := old
+		next.ID = added
+		w := performBusinessJSONRequest(t, reductionRouter(waiter), http.MethodPut, fmt.Sprintf("/bills/%d", bill.ID), map[string]any{"items": []database.BillItem{
+			{ID: kept, MenuItemID: "steak", Name: "Lobster", Price: 10, Quantity: 1}, next,
+		}})
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		stored := lines(t, w.Body.Bytes())
+		require.Equal(t, "Old price", stored["old"].Name)
+		require.Equal(t, "Steak of last week", stored["steak"].Name, "a line that stays keeps the name it was sold under")
+	})
+	t.Run("another dish on the line", func(t *testing.T) {
+		w := performBusinessJSONRequest(t, reductionRouter(waiter), http.MethodPut, fmt.Sprintf("/bills/%d", open(t).ID), map[string]any{"items": []database.BillItem{
+			{ID: kept, MenuItemID: "old", Name: "Steak", Price: 12.26, Quantity: 1},
+		}})
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		require.Equal(t, "Old price", lines(t, w.Body.Bytes())["old"].Name)
+	})
+	t.Run("an option goes by the menu too", func(t *testing.T) {
+		line := database.BillItem{MenuItemID: "steak", Name: "Steak", Price: 10, Quantity: 1, Options: xl("small", "XL", -3)}
+		w := performBusinessJSONRequest(t, reductionRouter(waiter), http.MethodPost, fmt.Sprintf("/bills/%d/items", open(t).ID), line)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		require.Contains(t, w.Body.String(), `"Small"`)
+		require.NotContains(t, w.Body.String(), `"XL"`)
+	})
+	t.Run("a paid option under an unknown id", func(t *testing.T) {
+		line := database.BillItem{MenuItemID: "steak", Name: "Steak", Price: 10, Quantity: 1, Options: xl("zzz", " xl ", 0)}
+		w := performBusinessJSONRequest(t, reductionRouter(waiter), http.MethodPost, fmt.Sprintf("/bills/%d/items", open(t).ID), line)
+		requireAsksForAManager(t, w.Code, w.Body.Bytes())
+	})
+	t.Run("a paid option on a line that stays", func(t *testing.T) {
+		w := performBusinessJSONRequest(t, reductionRouter(waiter), http.MethodPut, fmt.Sprintf("/bills/%d", open(t).ID), map[string]any{"items": []database.BillItem{
+			{ID: kept, MenuItemID: "steak", Name: "Steak", Price: 10, Quantity: 1, Options: xl("xl", "XL", 0)},
+		}})
+		requireAsksForAManager(t, w.Code, w.Body.Bytes())
+	})
+}

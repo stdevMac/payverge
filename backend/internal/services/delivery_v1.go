@@ -860,8 +860,8 @@ func (s *DeliveryService) GuestDeliveryCheckout(businessID uint, request GuestDe
 		if marshalErr != nil {
 			return marshalErr
 		}
-		// Enrich quote metadata with bag size so dispatch cards can show an
-		// item count without joining orders/bills on every list poll.
+		// How many items the guest ordered. The dispatch cards show the current
+		// number of the bill and use this one only when the bill has no lines.
 		var quoteMeta map[string]interface{}
 		if err := json.Unmarshal(quoteJSON, &quoteMeta); err == nil {
 			itemCount := 0
@@ -1046,6 +1046,8 @@ func enqueueDeliveryTelegramOrderCreatedTx(tx *gorm.DB, order database.Order, bi
 	return nil
 }
 
+// validateGuestDeliveryCustomer refuses a guest who has no active account at the
+// venue: a request must not put any guest of the server on an order by number.
 func (s *DeliveryService) validateGuestDeliveryCustomer(customerID *uint, businessID uint) error {
 	if customerID == nil {
 		return nil
