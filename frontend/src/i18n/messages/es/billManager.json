@@ -197,7 +197,7 @@
     },
     "heldShares": {
       "held": "Hay clientes que reservaron partes de esta cuenta en su teléfono, por eso este monto no está libre.",
-      "payingOnline": "Un cliente está pagando una parte en línea ahora mismo. Espera ese pago o inténtalo de nuevo en unos minutos. Un pago con USDC puede tardar hasta media hora.",
+      "payingOnline": "Un cliente está pagando en línea ahora mismo. Espera ese pago o inténtalo de nuevo en unos minutos. Un pago con USDC puede tardar hasta media hora.",
       "release": "Liberar reservas y registrar",
       "retry": "Intentar de nuevo"
     },

@@ -197,7 +197,7 @@
     },
     "heldShares": {
       "held": "Guests are holding shares of this bill on their phones, so this amount is not free.",
-      "payingOnline": "A guest is paying a share online right now. Wait for that payment, or try again in a few minutes. A USDC payment can take up to half an hour.",
+      "payingOnline": "A guest is paying online right now. Wait for that payment, or try again in a few minutes. A USDC payment can take up to half an hour.",
       "release": "Release holds and record",
       "retry": "Try again"
     },

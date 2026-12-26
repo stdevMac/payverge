@@ -94,7 +94,7 @@
   },
   "recordPayment": {
     "heldShares": {
-      "payingOnline": "Un cliente está pagando una parte en línea ahora mismo. Esperá ese pago o intentá de nuevo en unos minutos. Un pago con USDC puede tardar hasta media hora."
+      "payingOnline": "Un cliente está pagando en línea ahora mismo. Esperá ese pago o intentá de nuevo en unos minutos. Un pago con USDC puede tardar hasta media hora."
     },
     "subtitlePayable": "Quedan {remaining} — registrá efectivo, tarjeta u otro medio.",
     "methods": {
