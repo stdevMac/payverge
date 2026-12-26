@@ -5,8 +5,9 @@ import { Input, Switch } from "@nextui-org/react";
 import type { DeliveryZoneDto } from "@/api/delivery";
 import { asDollars } from "@/types/money";
 import ConfirmationModal from "@/components/business/modals/ConfirmationModal";
-import { DecimalInput, applyDecimalBlur } from "@/components/ui/DecimalInput";
+import { DecimalInput } from "@/components/ui/DecimalInput";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { readMoneyField } from "./moneyField";
 import { canActivateZone, zoneActivationBlockReason } from "./zoneActivation";
 
 interface ZoneEditorProps {
@@ -46,6 +47,13 @@ function textToArray(text: string): string[] {
     .filter(Boolean);
 }
 
+/** The text as typed while it means the same list, else the list as text. */
+function textForList(text: string, list: string[]): string {
+  return arrayToText(textToArray(text)) === arrayToText(list)
+    ? text
+    : arrayToText(list);
+}
+
 export function ZoneEditor({
   zone,
   onChange,
@@ -67,8 +75,9 @@ export function ZoneEditor({
     [zone.boundaries],
   );
 
-  // Keep raw text while typing so commas survive; normalize to the array on
-  // blur (or when the parent zone identity changes).
+  // The raw text stays while typing so that commas survive, and is tidied when
+  // the field is left. The list is reported on every change, so Save is there
+  // at once.
   const [postalText, setPostalText] = useState(() => arrayToText(postalCodes));
   const [citiesText, setCitiesText] = useState(() => arrayToText(cities));
   // A3b: money fields as string state so "12." / "12,5" survive mid-edit
@@ -98,19 +107,18 @@ export function ZoneEditor({
     setText(text);
     const before =
       typing.current?.key === key ? typing.current.before : zone[key];
-    // Emptied or unreadable: the amount from before, as when the field is left.
-    const reported =
-      applyDecimalBlur(text, { min: 0, step: 0.01, maxFractionDigits: 2, currency })
-        .value ?? before;
+    // Unreadable: the amount from before, as when the field is left.
+    const reported = readMoneyField(text, currency) ?? before;
     typing.current = { key, before, reported };
     if (reported !== zone[key]) patch({ [key]: asDollars(reported) });
   };
   const leaveMoney = (
     key: MoneyKey,
-    amount: number | null,
+    text: string,
     setText: (text: string) => void,
   ) => {
     typing.current = undefined;
+    const amount = readMoneyField(text, currency);
     if (amount === null) return;
     setText(fieldText(amount));
     patch({ [key]: asDollars(amount) });
@@ -122,11 +130,11 @@ export function ZoneEditor({
   const [activationError, setActivationError] = useState<string | null>(null);
 
   useEffect(() => {
-    setPostalText(arrayToText(postalCodes));
+    setPostalText((text) => textForList(text, postalCodes));
   }, [zone.id, postalCodes]);
 
   useEffect(() => {
-    setCitiesText(arrayToText(cities));
+    setCitiesText((text) => textForList(text, cities));
   }, [zone.id, cities]);
 
   useEffect(() => {
@@ -139,22 +147,17 @@ export function ZoneEditor({
     setMinimumText(fieldText(zone.minimum_order_amount));
   }, [zone.id, zone.minimum_order_amount, fieldText]);
 
-  const commitPostal = () => {
+  const patchBoundary = (key: "postal_codes" | "cities", text: string) =>
     patch({
-      boundaries: {
-        ...(zone.boundaries ?? {}),
-        postal_codes: textToArray(postalText),
-      },
+      boundaries: { ...(zone.boundaries ?? {}), [key]: textToArray(text) },
     });
+  const typePostal = (text: string) => {
+    setPostalText(text);
+    patchBoundary("postal_codes", text);
   };
-
-  const commitCities = () => {
-    patch({
-      boundaries: {
-        ...(zone.boundaries ?? {}),
-        cities: textToArray(citiesText),
-      },
-    });
+  const typeCities = (text: string) => {
+    setCitiesText(text);
+    patchBoundary("cities", text);
   };
 
   const requestActiveChange = (checked: boolean) => {
@@ -163,7 +166,6 @@ export function ZoneEditor({
       patch({ is_active: false });
       return;
     }
-    // Build the zone as the operator currently sees it (incl. uncommitted text).
     const candidate: DeliveryZoneDto = {
       ...zone,
       boundaries: {
@@ -237,7 +239,7 @@ export function ZoneEditor({
           currency={currency}
           value={feeText}
           onValueChange={(text) => typeMoney("delivery_fee", text, setFeeText)}
-          onParsedChange={(n) => leaveMoney("delivery_fee", n, setFeeText)}
+          onBlur={() => leaveMoney("delivery_fee", feeText, setFeeText)}
           isInvalid={feeInvalid}
           errorMessage={feeInvalid ? moneyError : undefined}
           startContent={
@@ -256,8 +258,8 @@ export function ZoneEditor({
           onValueChange={(text) =>
             typeMoney("minimum_order_amount", text, setMinimumText)
           }
-          onParsedChange={(n) =>
-            leaveMoney("minimum_order_amount", n, setMinimumText)
+          onBlur={() =>
+            leaveMoney("minimum_order_amount", minimumText, setMinimumText)
           }
           isInvalid={minimumInvalid}
           errorMessage={minimumInvalid ? moneyError : undefined}
@@ -298,8 +300,8 @@ export function ZoneEditor({
         label={tString("focused.zones.postalCodes")}
         placeholder={tString("focused.zones.postalCodesHelp")}
         value={postalText}
-        onValueChange={setPostalText}
-        onBlur={commitPostal}
+        onValueChange={typePostal}
+        onBlur={() => setPostalText(arrayToText(postalCodes))}
         variant="bordered"
         data-testid="zone-postal-codes"
       />
@@ -308,8 +310,8 @@ export function ZoneEditor({
         label={tString("focused.zones.cities")}
         placeholder={tString("focused.zones.citiesHelp")}
         value={citiesText}
-        onValueChange={setCitiesText}
-        onBlur={commitCities}
+        onValueChange={typeCities}
+        onBlur={() => setCitiesText(arrayToText(cities))}
         variant="bordered"
         data-testid="zone-cities"
       />
