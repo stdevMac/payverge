@@ -5,6 +5,7 @@ package services
 import (
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,8 +15,8 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/database"
 )
 
-// Bills are voided at the moment their deliveries are cancelled, their tables
-// are merged and drivers are sent out. Nothing deadlocks, and no delivery ends
+// Bills are voided at the moment their deliveries are accepted and cancelled,
+// their tables are merged and drivers are sent out. Nothing deadlocks, and no delivery ends
 // half called off: its order, driver, stock and points always follow.
 func TestVoidBesideDeliveryCancelAndMerge_Postgres(t *testing.T) {
 	v := newLockVenue(t)
@@ -68,6 +69,7 @@ func TestVoidBesideDeliveryCancelAndMerge_Postgres(t *testing.T) {
 	}
 
 	var voided, merged int
+	var accepted atomic.Int64
 	for round := range rounds {
 		own := func() *database.Bill {
 			return &database.Bill{BusinessID: v.business.ID, Status: database.BillStatusOpen,
@@ -96,6 +98,13 @@ func TestVoidBesideDeliveryCancelAndMerge_Postgres(t *testing.T) {
 			void(waiting.ID), cancel(deliveries[1].ID),
 			void(cooking.ID), cancel(deliveries[2].ID),
 			v.guestOrders(v.table(t), fmt.Sprint("beside-void", round)),
+			func() error {
+				_, err := service.AcceptDeliveryByOrder(v.business.ID, *deliveries[0].OrderID, "staff:2", database.DeliveryPaymentCashOnDelivery)
+				if err == nil {
+					accepted.Add(1)
+				}
+				return allow(err, ErrDeliveryInvalidState, database.ErrInvalidStatusTransition)
+			},
 		}
 		if round%2 == 0 { // the void has to call the delivery off by itself
 			steps[4] = func() error {
@@ -135,13 +144,13 @@ func TestVoidBesideDeliveryCancelAndMerge_Postgres(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("table bills: %d merged, %d voided first", merged, voided)
+	t.Logf("table bills: %d merged, %d voided first; %d accepted", merged, voided, accepted.Load())
 	var member database.CustomerBusiness
 	require.NoError(t, db.Where("customer_id = ?", guest.ID).First(&member).Error)
 	require.EqualValues(t, rounds*2*points, member.LoyaltyPoints, "each discount came back once")
 	var used, returned int64
 	require.NoError(t, db.Model(&database.InventoryMovement{}).Where("movement_type = ?", database.InventoryMovementTypeOrderConsumption).Count(&used).Error)
 	require.NoError(t, db.Model(&database.InventoryMovement{}).Where("movement_type = ?", database.InventoryMovementTypeOrderRestoration).Count(&returned).Error)
-	require.EqualValues(t, rounds*len(v.stock), returned)
+	require.EqualValues(t, (rounds+int(accepted.Load()))*len(v.stock), returned)
 	require.Equal(t, used, returned)
 }
