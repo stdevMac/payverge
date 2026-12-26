@@ -76,6 +76,26 @@ describe("TableRow", () => {
     expect(screen.getByText("Alex Server")).toBeInTheDocument();
   });
 
+  it.each([
+    ["occupied", null],
+    ["available", null],
+    ["reserved", "7"],
+  ])("counts the covers of the next booking on a table that is %s: %s", (status, covers) => {
+    renderRow({
+      ...baseTable,
+      status,
+      next_reservation: {
+        id: 5,
+        customer_name: "Ada",
+        party_size: 7,
+        reservation_time: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        status: "confirmed",
+      },
+    } as unknown as typeof baseTable);
+    if (covers) expect(screen.getByText(covers)).toBeInTheDocument();
+    else expect(screen.queryByText("7")).toBeNull();
+  });
+
   it("dates the next booking unless it is today", () => {
     const at = (time: number) => ({
       ...baseTable,
