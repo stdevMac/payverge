@@ -49,6 +49,24 @@ export function parseExtractedPriceChange(
   return amount && DISCOUNT_SIGN.test(text) ? -amount : amount;
 }
 
+// Words on a menu that cover two allergens. The server imports both, so the
+// review shows both.
+const WIDE_ALLERGENS: Record<string, string[]> = {
+  shellfish: ["crustaceans", "mollusc"],
+  nuts: ["treenuts", "peanut"],
+};
+
+function allWideAllergens(allergens: string[]): string[] {
+  return [
+    ...new Set(
+      allergens.flatMap((name) => {
+        const word = name.trim().toLowerCase();
+        return Object.hasOwn(WIDE_ALLERGENS, word) ? WIDE_ALLERGENS[word] : [name];
+      }),
+    ),
+  ];
+}
+
 // mapExtractedMenu turns OCR/AI-extracted string prices into Dollars. Items are
 // stamped with the venue currency: the extracted one is a symbol ("$", "€").
 export function mapExtractedMenu(
@@ -66,7 +84,7 @@ export function mapExtractedMenu(
       currency,
       image: item.image_url || "",
       images: item.image_url ? [item.image_url] : [],
-      allergens: item.allergens || [],
+      allergens: allWideAllergens(item.allergens || []),
       dietary_tags: item.dietary_tags || [],
       is_available: true,
       options:
