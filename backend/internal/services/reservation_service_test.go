@@ -1061,7 +1061,7 @@ func TestReservationServiceGetPublicReservationDetailsByCode_ReturnsGuestActions
 	require.NoError(t, err)
 	require.Equal(t, "pending", reservation.Status)
 
-	details, err := service.GetPublicReservationDetailsByCode(reservation.ConfirmationCode)
+	details, err := service.GetPublicReservationDetailsByCode(reservation.ConfirmationCode, "")
 	require.NoError(t, err)
 	assert.Equal(t, business.Name, details.BusinessName)
 	assert.Equal(t, business.CustomURL, details.BusinessCustomURL)
@@ -1075,6 +1075,27 @@ func TestReservationServiceGetPublicReservationDetailsByCode_ReturnsGuestActions
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), `"table_code"`)
 	assert.NotContains(t, string(raw), `"qr_code"`)
+}
+
+// A booking made in Arabic and opened on a German page names the country in
+// German, not in Arabic script.
+func TestReservationServiceGetPublicReservationDetailsByCode_AddressInThePageLanguage(t *testing.T) {
+	db := setupHospitalityServiceTestDB(t)
+	service := NewReservationService(db)
+	business := createTestHospitalityBusiness(t, db, "reservation-page-language")
+	require.NoError(t, db.Model(business).Update("country", "DE").Error)
+	table := createTestTable(t, db, business.ID, "T12", 4)
+	reservation, err := service.CreateReservation(business.ID, CreateReservationInput{
+		TableID: &table.ID, CustomerName: "Guest", CustomerPhone: "5551212121", CustomerEmail: "g@example.com",
+		PartySize: 2, ReservationTime: nextDayAt(18, 0).Format(time.RFC3339), Source: "customer", Language: "ar",
+	}, "customer", true)
+	require.NoError(t, err)
+
+	for page, country := range map[string]string{"de": "Deutschland", "es": "Alemania", "": "ألمانيا", "zz": "ألمانيا"} {
+		details, err := service.GetPublicReservationDetailsByCode(reservation.ConfirmationCode, page)
+		require.NoError(t, err)
+		assert.Contains(t, details.BusinessAddress, country, "page %q", page)
+	}
 }
 
 func stringPtr(value string) *string {
@@ -1217,7 +1238,7 @@ func TestReservationServiceGetPublicReservationDetailsByCodeNormalizesCase(t *te
 		strings.ToLower(reservation.ConfirmationCode),
 		"  " + strings.ToLower(reservation.ConfirmationCode) + "  ",
 	} {
-		details, err := service.GetPublicReservationDetailsByCode(code)
+		details, err := service.GetPublicReservationDetailsByCode(code, "")
 		require.NoError(t, err, "code %q", code)
 		assert.Equal(t, reservation.ID, details.Reservation.ID, "code %q", code)
 		assert.Equal(t, reservation.ConfirmationCode, details.Reservation.ConfirmationCode, "code %q", code)

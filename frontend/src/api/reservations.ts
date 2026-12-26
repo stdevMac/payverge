@@ -565,11 +565,13 @@ export const guestReservationAPI = {
     return response.data;
   },
 
+  /** `lang` is the language of the page; without it the booking's is used. */
   getReservation: async (
-    confirmationCode: string
+    confirmationCode: string,
+    lang?: string,
   ): Promise<PublicReservationDetailsResponse> => {
     const response = await axiosInstance.get(
-      `/reservations/${confirmationCode}`
+      `/reservations/${confirmationCode}${lang ? `?lang=${encodeURIComponent(lang)}` : ""}`
     );
     return response.data;
   },

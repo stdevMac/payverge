@@ -75,6 +75,13 @@ describe("ReservationDetailsPage locale resolution (F4)", () => {
     expect(screen.getByText("12 Main St, Springfield").tagName).toBe("BDI");
   });
 
+  it("asks for the address in the language of the page", async () => {
+    mockGet.mockImplementation((k: string) => (k === "lang" ? "de" : null));
+    render(<ReservationDetailsPage />);
+    await screen.findByText("Le Bistro", { exact: false });
+    expect(guestReservationAPI.getReservation).toHaveBeenCalledWith("ABC123", "de");
+  });
+
   it("falls back to English when ?lang is missing or unsupported", async () => {
     mockGet.mockImplementation((k: string) =>
       k === "lang" ? "zz-not-a-locale" : null,

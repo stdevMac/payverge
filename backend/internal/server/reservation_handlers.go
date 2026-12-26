@@ -1267,7 +1267,7 @@ func respondGuestReservationCreated(c *gin.Context, reservation *database.TableR
 
 func GetPublicReservationByCode(c *gin.Context) {
 	confirmationCode := c.Param("confirmationCode")
-	details, err := getReservationService().GetPublicReservationDetailsByCode(confirmationCode)
+	details, err := getReservationService().GetPublicReservationDetailsByCode(confirmationCode, c.Query("lang"))
 	if err != nil {
 		if errors.Is(err, database.ErrReservationNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Reservation not found"})

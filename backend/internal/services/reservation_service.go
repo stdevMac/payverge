@@ -1150,7 +1150,10 @@ func (s *ReservationService) TransitionReservation(businessID, reservationID uin
 	return s.transitionReservation(ctx, reservation, normalized, input, actor)
 }
 
-func (s *ReservationService) GetPublicReservationDetailsByCode(confirmationCode string) (*PublicReservationDetailsDTO, error) {
+// GetPublicReservationDetailsByCode is what the guest sees behind the link of
+// the booking. pageLanguage is the language of that page, which can differ from
+// the one the booking was made in; empty or unknown means the booking's.
+func (s *ReservationService) GetPublicReservationDetailsByCode(confirmationCode, pageLanguage string) (*PublicReservationDetailsDTO, error) {
 	reservation, err := database.GetReservationByConfirmationCode(confirmationCode)
 	if err != nil {
 		return nil, err
@@ -1161,7 +1164,7 @@ func (s *ReservationService) GetPublicReservationDetailsByCode(confirmationCode 
 		return nil, err
 	}
 
-	return s.buildPublicReservationDetails(ctx, reservation), nil
+	return s.buildPublicReservationDetails(ctx, reservation, pageLanguage), nil
 }
 
 func (s *ReservationService) CancelReservationByCode(confirmationCode, actor string) (*database.TableReservation, bool, error) {
@@ -1208,7 +1211,11 @@ func (s *ReservationService) CancelReservationByCode(confirmationCode, actor str
 	return updatedReservation, true, nil
 }
 
-func (s *ReservationService) buildPublicReservationDetails(ctx *reservationAvailabilityContext, reservation *database.TableReservation) *PublicReservationDetailsDTO {
+func (s *ReservationService) buildPublicReservationDetails(ctx *reservationAvailabilityContext, reservation *database.TableReservation, pageLanguage string) *PublicReservationDetailsDTO {
+	addressLanguage := matchGuestLocale(pageLanguage)
+	if addressLanguage == "" {
+		addressLanguage = ResolveReservationEmailLanguage(reservation, ctx.business)
+	}
 	canCancel := ctx.settings.AllowCancellation
 	canCancelReason := ""
 
@@ -1264,7 +1271,7 @@ func (s *ReservationService) buildPublicReservationDetails(ctx *reservationAvail
 		Reservation:               record,
 		BusinessName:              ctx.business.Name,
 		BusinessPhone:             ctx.business.Phone,
-		BusinessAddress:           FormatBusinessAddress(ctx.business, ResolveReservationEmailLanguage(reservation, ctx.business)),
+		BusinessAddress:           FormatBusinessAddress(ctx.business, addressLanguage),
 		BusinessCustomURL:         ctx.business.CustomURL,
 		BusinessTimezone:          ctx.business.Timezone,
 		CanCancel:                 canCancel,
