@@ -306,7 +306,7 @@ describe("GuestDeliveryCheckout", () => {
 
   it("shows delivery address from fulfillment context", () => {
     render(<GuestDeliveryCheckout {...defaultProps} />);
-    expect(screen.getByText(/1 Main St, Dubai, AE/)).toBeInTheDocument();
+    expect(screen.getByText(/1 Main St, Dubai, United Arab Emirates/)).toBeInTheDocument();
   });
 
   it("says next to the button that the cart is empty when its last dish sold out", () => {

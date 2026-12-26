@@ -39,6 +39,7 @@ import {
   UserMinus,
 } from "lucide-react";
 import { isValidEmail } from "@/lib/fieldValidation";
+import { tryParseWholeNumber } from "@/lib/parseLocaleDecimal";
 import {
   businessCRMAPI,
   CustomerBusiness,
@@ -633,8 +634,8 @@ export default function CustomersTab({
 
   const handleAdjustPoints = async () => {
     if (!selectedCustomer) return;
-    const parsed = Number.parseInt(pointsValue.trim(), 10);
-    if (!Number.isFinite(parsed) || parsed < 0) {
+    const parsed = tryParseWholeNumber(pointsValue);
+    if (parsed === null || parsed < 0) {
       toast.error(t("toasts.pointsAdjustError"));
       return;
     }
@@ -1564,8 +1565,10 @@ export default function CustomersTab({
             <p className="text-sm text-ink-600">{t("adjustPointsDescription")}</p>
             <Input
               label={t("loyaltyPoints")}
-              type="number"
-              min={0}
+              // Text, not number: the page prints "1.500" points in Spanish and
+              // a number field would read that as one and a half.
+              type="text"
+              inputMode="numeric"
               value={pointsValue}
               onValueChange={setPointsValue}
               data-testid="crm-points-input"

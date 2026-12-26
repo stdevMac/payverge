@@ -325,7 +325,7 @@ export default async function RootLayout({
                 The provider also wraps the floating switcher so the
                 footer/banner share one consent context. */}
               <CookieConsent requestLocale={localeHeader} />
-              <DemoBanner />
+              <DemoBanner requestLocale={localeHeader} />
               <WithMaintenance>
                 {/* React Query only. wagmi mounts in the (shop) layout so diner
                   routes never download the wallet stack. */}

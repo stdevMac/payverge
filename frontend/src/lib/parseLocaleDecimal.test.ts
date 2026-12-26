@@ -1,4 +1,5 @@
 import {
+  tryParseWholeNumber,
   parseLocaleDecimal,
   parseChargedAmount, tryParseLocaleDecimal,
 } from "./parseLocaleDecimal";
@@ -317,5 +318,20 @@ describe("currencies without decimals", () => {
     expect(tryParseLocaleDecimal(`-${spaces}R$${spaces}20`, { currency: "BRL" })).toBe(-20);
     // The former patterns took seconds here.
     expect(Date.now() - started).toBeLessThan(1_000);
+  });
+});
+
+describe("tryParseWholeNumber", () => {
+  it.each([
+    ["1.500", 1500],
+    ["1,500", 1500],
+    ["1 500", 1500],
+    ["40", 40],
+    ["12.5", null],
+    ["12,5", null],
+    ["", null],
+    ["abc", null],
+  ])("reads %p as %p", (raw, value) => {
+    expect(tryParseWholeNumber(raw)).toBe(value);
   });
 });

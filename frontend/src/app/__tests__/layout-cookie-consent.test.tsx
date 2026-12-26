@@ -28,6 +28,7 @@ describe("root layout wires cookie consent globally", () => {
     const at = (tag: string) => layout.lastIndexOf(`<${tag}`);
     expect(at("CookieConsent ")).toBeGreaterThan(at("SkipToMainLink"));
     expect(at("CookieConsent ")).toBeLessThan(at("DemoBanner"));
+    expect(layout).toContain("<DemoBanner requestLocale={localeHeader} />");
     expect(at("CookieConsent ")).toBeLessThan(layout.lastIndexOf("{children}"));
   });
 });

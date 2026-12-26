@@ -999,7 +999,10 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                     data-testid="bill-discount-band"
                   >
                     {discountItems.map((discount: BillItem, index: number) => {
-                      const orderId = discount.order_id ?? discount.orderId;
+                      const orderNumber =
+                        bill.order_numbers?.[
+                          String(discount.order_id ?? discount.orderId)
+                        ];
                       return (
                         <div
                           key={discount.id || `discount-${index}`}
@@ -1010,11 +1013,11 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                             <span className="block truncate">
                               {discount.name || tString("discountLabel")}
                             </span>
-                            {orderId ? (
+                            {orderNumber ? (
                               <span className="block text-xs text-emerald-800/80">
                                 {tString("discountOrderAttribution").replace(
                                   "{orderId}",
-                                  String(orderId),
+                                  orderNumber,
                                 )}
                               </span>
                             ) : null}
@@ -1041,6 +1044,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                   currentItems={billItems}
                   onItemsChanged={onBillUpdated}
                   waitingOrderIds={waitingOrderIds ?? loadedWaitingOrderIds}
+                  orderNumbers={bill.order_numbers}
                   tString={tString}
                   currency={currency}
                   locale={locale}

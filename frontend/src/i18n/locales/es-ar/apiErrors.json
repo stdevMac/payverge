@@ -6,6 +6,7 @@
   "AUTH_SESSION_UNKNOWN": "Esta sesión ya no está activa. Volvé a iniciar sesión.",
   "AUTH_FORBIDDEN": "No tenés acceso a esta acción.",
   "DEMO_MODE_FORBIDDEN": "Esta acción está deshabilitada en la demo pública. Instalá tu propio Payverge para usarla; la demo se reinicia cada noche.",
+  "DEMO_MODE_RATE_LIMITED": "La demo pública limita la velocidad con la que un visitante puede hacer cambios. Esperá un minuto e intentá de nuevo.",
   "AUTH_NOT_ADMIN": "Necesitás acceso de administrador.",
   "AUTH_INSUFFICIENT_ROLE": "Tu rol no permite esta acción.",
   "AUTH_INVALID_CREDENTIALS": "Email o contraseña incorrectos.",

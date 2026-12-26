@@ -1261,11 +1261,11 @@ const GuestBill: React.FC<GuestBillProps> = ({
         }
         return (
           <div className="overflow-hidden rounded-2xl border border-amber-200 bg-amber-50/60">
-            <div className="flex items-center gap-3 px-5 py-4">
+            <div className="flex flex-wrap items-center gap-3 px-5 py-4">
               <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-amber-100">
                 <Gift className="h-4 w-4 text-amber-700" strokeWidth={1.75} />
               </div>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 basis-48">
                 <p className="text-sm font-semibold text-amber-900">
                   {t("bill.loyaltyPoints", { count: loyaltyPoints })}
                 </p>
@@ -1292,7 +1292,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
                 size="sm"
                 isLoading={isRedeeming}
                 onPress={handleRedeemPoints}
-                className="flex-shrink-0 rounded-lg bg-amber-700 text-xs font-semibold text-white hover:bg-amber-800"
+                className="h-auto min-h-11 w-full whitespace-normal rounded-lg bg-amber-700 py-2 sm:min-h-8 sm:w-auto text-xs font-semibold text-white hover:bg-amber-800"
               >
                 {(() => {
                   const sentence = t("bill.redeemPoints", {

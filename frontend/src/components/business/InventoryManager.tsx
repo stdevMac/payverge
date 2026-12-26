@@ -76,6 +76,7 @@ import { menuItemManualAvailable } from "./MenuBuilder/menuAvailabilityFilter";
 import QuickAdjustDrawer from "./inventory/QuickAdjustDrawer";
 import ItemDetailDrawer from "./inventory/ItemDetailDrawer";
 import {
+  ambiguousQuantityChoices,
   inventoryCostText,
   parseInventoryDecimal,
 } from "./inventory/inventoryDecimal";
@@ -1147,6 +1148,14 @@ export default function InventoryManager({
       const quantity = parseInventoryDecimal(row.quantityRequired);
       return !hasInventoryItem || quantity === null || quantity <= 0;
     });
+
+    for (const row of recipeDraft) {
+      const choices = ambiguousQuantityChoices(row.quantityRequired);
+      if (choices) {
+        setError(t("errors.ambiguousQuantity", choices));
+        return;
+      }
+    }
 
     if (hasIncompleteRow) {
       setError(t("errors.completeRecipeRows"));

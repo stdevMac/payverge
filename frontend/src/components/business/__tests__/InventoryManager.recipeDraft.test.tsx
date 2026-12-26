@@ -137,4 +137,13 @@ describe("InventoryManager — recipe editor", () => {
     fireEvent.click(screen.getByRole("button", { name: /recipes\.saveRecipe/ }));
     await waitFor(() => expect(quantity()).toHaveValue("0.5"));
   });
+
+  it("asks what 1.500 means instead of saving one and a half", async () => {
+    mockLocale = "es";
+    await openRecipe();
+    fireEvent.change(quantity(), { target: { value: "1.500" } });
+    fireEvent.click(screen.getByRole("button", { name: /recipes\.saveRecipe/ }));
+    expect(await screen.findByText(/errors\.ambiguousQuantity/)).toBeInTheDocument();
+    expect(api.replaceRecipe).not.toHaveBeenCalled();
+  });
 });

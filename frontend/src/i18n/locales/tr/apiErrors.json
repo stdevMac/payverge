@@ -6,6 +6,7 @@
   "AUTH_SESSION_UNKNOWN": "Bu oturum artık etkin değil. Lütfen yeniden oturum açın.",
   "AUTH_FORBIDDEN": "Bu işlem için erişiminiz yok.",
   "DEMO_MODE_FORBIDDEN": "Bu işlem herkese açık demoda devre dışıdır. Kullanmak için kendi Payverge kurulumunuzu yapın; demo her gece sıfırlanır.",
+  "DEMO_MODE_RATE_LIMITED": "Herkese açık demo, bir ziyaretçinin ne kadar hızlı değişiklik yapabileceğini sınırlar. Bir dakika bekleyip tekrar deneyin.",
   "AUTH_NOT_ADMIN": "Yönetici erişimi gerekir.",
   "AUTH_INSUFFICIENT_ROLE": "Rolünüz bu işleme izin vermiyor.",
   "AUTH_INVALID_CREDENTIALS": "Geçersiz e-posta veya parola.",

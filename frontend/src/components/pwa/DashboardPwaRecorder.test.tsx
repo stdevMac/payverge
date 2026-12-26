@@ -99,4 +99,10 @@ describe("DashboardPwaRecorder", () => {
       "authResolved && finalBusiness && !finalLoading && !error",
     );
   });
+
+  it("records the staff home under a language prefix", () => {
+    mockPathname = "/es-ar/staff/home";
+    render(<DashboardPwaRecorder ready />);
+    expect(mockRecordDashboardVisit).toHaveBeenCalledWith("/staff/home");
+  });
 });

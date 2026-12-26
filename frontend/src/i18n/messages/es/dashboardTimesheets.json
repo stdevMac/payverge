@@ -6,7 +6,7 @@
   "error": "No pudimos cargar las hojas de horas. Vuelve a intentarlo en un momento.",
   "emptyTitle": "Nada por revisar",
   "emptySubtitle": "Cuando tu equipo fiche su salida, sus horas aparecerán aquí para que las apruebes.",
-  "shiftLabel": "Turno",
+  "linkedShift": "Turno vinculado",
   "noShift": "Sin turno vinculado",
   "workedLabel": "Trabajado",
   "flagZeroWorked": "Fichó entrada y salida a la misma hora — revisa antes de aprobar",

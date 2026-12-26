@@ -588,3 +588,15 @@ describe("LoyaltyTab load failure", () => {
     mockGetLoyaltyImpl = okLoyalty;
   });
 });
+
+describe("LoyaltyTab rate labels", () => {
+  it("stand above the fields in the normal flow, so a long one cannot cover them", async () => {
+    render(<LoyaltyTab businessId={1} />);
+    for (const id of ["loyalty-points-rate", "loyalty-redeem-rate"]) {
+      const field = (await screen.findByTestId(id)) as HTMLInputElement;
+      const label = field.labels![0];
+      expect(label.parentElement).toHaveClass("flex", "flex-col");
+      expect(label.nextElementSibling).toContainElement(field);
+    }
+  });
+});

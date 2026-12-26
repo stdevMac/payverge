@@ -75,6 +75,25 @@ describe("L5-39 QuickAdjust error while save disabled", () => {
     expect(save).not.toBeDisabled();
   });
 
+  it.each(["1.500", "1,500"])("does not store %s as one and a half", (typed) => {
+    render(
+      <QuickAdjustDrawer
+        isOpen
+        item={item as never}
+        businessId={1}
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+        t={t}
+      />,
+    );
+    const qty = screen.getByTestId("quick-adjust-quantity");
+    fireEvent.change(qty, { target: { value: typed } });
+    fireEvent.blur(qty);
+    expect(qty).toHaveValue(typed);
+    expect(screen.getByText("errors.ambiguousQuantity")).toBeInTheDocument();
+    expect(screen.getByText("Save").closest("button")).toBeDisabled();
+  });
+
   it("shows an error (not silent) for alphabetic garbage", () => {
     render(
       <QuickAdjustDrawer

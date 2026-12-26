@@ -15,7 +15,10 @@ import { Settings, AlertTriangle } from "lucide-react";
 import type { DeliveryOrder, DeliverySettingsDto } from "@/api/delivery";
 import { asDollars } from "@/types/money";
 import { DecimalInput } from "@/components/ui/DecimalInput";
-import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import {
+  tryParseLocaleDecimal,
+  tryParseWholeNumber,
+} from "@/lib/parseLocaleDecimal";
 import { deriveCurrencyPrefix } from "./currencyPrefix";
 import { readMoneyField } from "./moneyField";
 
@@ -63,7 +66,7 @@ type MoneyKey =
   | "minimum_order_amount";
 
 function parseIntInput(raw: string): number {
-  const n = parseInt(raw, 10);
+  const n = tryParseWholeNumber(raw) ?? parseInt(raw, 10);
   return isNaN(n) ? 0 : n;
 }
 

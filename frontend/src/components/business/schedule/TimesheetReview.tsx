@@ -650,9 +650,7 @@ export default function TimesheetReview({
                       )}
                     </p>
                     <p className="mt-0.5 text-xs text-ink-500">
-                      {entry.shift_id
-                        ? `${t("shiftLabel")} #${entry.shift_id}`
-                        : t("noShift")}
+                      {t(entry.shift_id ? "linkedShift" : "noShift")}
                       {" · "}
                       <span className="font-medium text-ink-700">
                         {t("workedLabel")} {fmtWorked(entry.worked_minutes)}

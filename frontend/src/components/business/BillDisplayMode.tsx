@@ -1448,6 +1448,7 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                           onItemsChanged={handleItemsChanged}
                           onAddDishes={addDishes}
                           waitingOrderIds={selectedWaitingOrderIds}
+                          orderNumbers={selectedBill.order_numbers}
                           tString={tString}
                           currency={currency}
                           locale={locale}
@@ -1495,7 +1496,10 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                             <div className="mt-3 space-y-2">
                                 {selectedDiscountItems.map(
                                   (item: BillItem, index: number) => {
-                                    const orderId = item.order_id ?? item.orderId;
+                                    const orderNumber =
+                                      selectedBill.order_numbers?.[
+                                        String(item.order_id ?? item.orderId)
+                                      ];
                                     return (
                                       <div
                                         key={item.id || index}
@@ -1507,13 +1511,13 @@ const BillDisplayMode: React.FC<BillDisplayModeProps> = ({
                                             {item.name ||
                                               tString("discountLabel")}
                                           </span>
-                                          {orderId ? (
+                                          {orderNumber ? (
                                             <span className="block text-xs text-emerald-800/80">
                                               {tString(
                                                 "discountOrderAttribution",
                                               ).replace(
                                                 "{orderId}",
-                                                String(orderId),
+                                                orderNumber,
                                               )}
                                             </span>
                                           ) : null}

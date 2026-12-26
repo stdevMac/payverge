@@ -8,6 +8,8 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/locales"
+	"golang.org/x/text/language"
+	"golang.org/x/text/language/display"
 )
 
 // matchGuestLocale returns the canonical guest locale for lang, or "" when the
@@ -154,7 +156,31 @@ func FormatReservationEmailDateTime(reservationTime time.Time, timezone, languag
 	return localTime.Format("Monday, January 2, 2006"), localTime.Format("3:04 PM")
 }
 
-func FormatBusinessAddress(business *database.Business) string {
+// countryName is a saved country as people read it: a two-letter code by its name
+// in the given language (English when that language has no names), and anything
+// an older venue typed as it is written.
+func countryName(saved, locale string) string {
+	saved = strings.TrimSpace(saved)
+	if len(saved) != 2 || saved != strings.ToUpper(saved) {
+		return saved
+	}
+	region, err := language.ParseRegion(saved)
+	if err != nil || !region.IsCountry() {
+		return saved
+	}
+	namer := display.Regions(language.Make(locale))
+	if namer == nil {
+		namer = display.Regions(language.English)
+	}
+	if name := namer.Name(region); name != "" {
+		return name
+	}
+	return saved
+}
+
+// FormatBusinessAddress is the venue's address on one line, with the country
+// named in the reader's language.
+func FormatBusinessAddress(business *database.Business, locale string) string {
 	if business == nil {
 		return ""
 	}
@@ -177,7 +203,7 @@ func FormatBusinessAddress(business *database.Business) string {
 		}
 		address += postalCode
 	}
-	if country := strings.TrimSpace(business.Address.Country); country != "" {
+	if country := countryName(business.Address.Country, locale); country != "" {
 		if address != "" {
 			address += ", "
 		}

@@ -60,6 +60,8 @@ interface BillItemEditorProps {
   // Orders of this bill that still wait for approval. Their quantities can be
   // raised: the order changes with the bill until it is approved.
   waitingOrderIds?: number[];
+  // The shown number of each order, by id.
+  orderNumbers?: Record<string, string>;
   // Opens the order form for this bill. What is added in this editor is only
   // charged; the kitchen gets nothing.
   onAddDishes?: () => void;
@@ -88,6 +90,7 @@ export const BillItemEditor = React.memo(function BillItemEditor({
   currency = "USD",
   locale = "en-US",
   waitingOrderIds = NO_ORDERS,
+  orderNumbers,
   onAddDishes,
 }: BillItemEditorProps) {
   const [menuCategories, setMenuCategories] = useState<MenuCategory[]>([]);
@@ -559,7 +562,10 @@ export const BillItemEditor = React.memo(function BillItemEditor({
                   </p>
                   <div className="mt-3 space-y-2">
                     {autoDiscounts.map((discount) => {
-                      const orderId = discount.order_id ?? discount.orderId;
+                      const orderNumber =
+                        orderNumbers?.[
+                          String(discount.order_id ?? discount.orderId)
+                        ];
                       return (
                         <div
                           key={discount.id}
@@ -570,11 +576,11 @@ export const BillItemEditor = React.memo(function BillItemEditor({
                             <span className="block truncate font-medium">
                               {discount.name}
                             </span>
-                            {orderId ? (
+                            {orderNumber ? (
                               <span className="block text-xs text-emerald-800/80">
                                 {tString("discountOrderAttribution").replace(
                                   "{orderId}",
-                                  String(orderId),
+                                  orderNumber,
                                 )}
                               </span>
                             ) : null}

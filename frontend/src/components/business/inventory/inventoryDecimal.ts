@@ -7,6 +7,9 @@ import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
  */
 export const INVENTORY_FRACTION_DIGITS = 6;
 
+const roundStored = (value: number): number =>
+  Number(value.toFixed(INVENTORY_FRACTION_DIGITS));
+
 export const parseInventoryCost = (
   raw: string,
   currency: string,
@@ -30,15 +33,31 @@ export const ambiguousCostChoices = (
   return { decimal: `${text}0`, thousands: text.replace(/\D/, "") };
 };
 
-/** A stored 1.125 shows as "1.1250", so it is not taken for 1,125 on save. */
+/**
+ * A stored 1.125 shows as "1.1250", so it is not taken for 1,125 on save.
+ * Rounded, because stock that sales were taken from can be 0.30000000000000004.
+ */
 export const inventoryCostText = (
   cost: number,
   locale = "en",
   currency = "",
 ): string => {
-  const text = numberForInput(cost, locale, currency);
-  return /^\d+[.,]\d{3}$/.test(text) ? `${text}0` : text;
+  const text = numberForInput(roundStored(cost), locale, currency);
+  return /^-?\d+[.,]\d{3}$/.test(text) ? `${text}0` : text;
 };
 
-export const parseInventoryDecimal = (raw: string): number | null =>
-  tryParseLocaleDecimal(raw, { maxFractionDigits: INVENTORY_FRACTION_DIGITS });
+/**
+ * A stock quantity. "1.500" is refused, like an ambiguous cost: the page prints
+ * thousands that way in Spanish, and one and a half that way elsewhere.
+ */
+export const parseInventoryDecimal = (raw: string): number | null => {
+  const quantity = tryParseLocaleDecimal(raw, {
+    currency: "",
+    maxFractionDigits: 20,
+  });
+  return quantity === null ? null : roundStored(quantity);
+};
+
+/** For a refused "1.500": see ambiguousCostChoices. */
+export const ambiguousQuantityChoices = (raw: string) =>
+  ambiguousCostChoices(raw, "");

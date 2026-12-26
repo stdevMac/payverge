@@ -29,6 +29,7 @@ import {
 import { amountExampleFor } from "@/lib/currencyUnits";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { isSafeExternalTrackingUrl } from "@/lib/externalUrl";
+import { deliveryAddressText } from "@/lib/deliveryAddress";
 import { deliveryGuestPath } from "@/lib/deliveryLocale";
 import type { FulfillmentContext } from "@/hooks/useFulfillmentContext";
 import { useRouter } from "next/navigation";
@@ -431,7 +432,7 @@ export default function GuestDeliveryCheckout({
             <CardBody className="space-y-2 py-4 [&>div>span:last-child]:ms-auto [&>div>span:last-child]:whitespace-nowrap [&>div]:flex-wrap [&>div]:gap-x-3">
               <div className="flex items-center gap-2 text-sm text-emerald-800 font-medium">
                 <MapPin className="w-4 h-4" />
-                <bdi>{fulfillmentContext.delivery_address.formatted_address}</bdi>
+                <bdi>{deliveryAddressText(fulfillmentContext.delivery_address, currentLanguage)}</bdi>
               </div>
               {fulfillmentContext.quote.external_partner_links?.length ? (
                 <div className="text-sm text-ink-600" data-testid="checkout-couriers">

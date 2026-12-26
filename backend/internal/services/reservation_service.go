@@ -1264,7 +1264,7 @@ func (s *ReservationService) buildPublicReservationDetails(ctx *reservationAvail
 		Reservation:               record,
 		BusinessName:              ctx.business.Name,
 		BusinessPhone:             ctx.business.Phone,
-		BusinessAddress:           FormatBusinessAddress(ctx.business),
+		BusinessAddress:           FormatBusinessAddress(ctx.business, ResolveReservationEmailLanguage(reservation, ctx.business)),
 		BusinessCustomURL:         ctx.business.CustomURL,
 		BusinessTimezone:          ctx.business.Timezone,
 		CanCancel:                 canCancel,

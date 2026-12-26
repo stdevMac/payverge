@@ -6,6 +6,7 @@
   "AUTH_SESSION_UNKNOWN": "このセッションはもう有効ではありません。もう一度サインインしてください。",
   "AUTH_FORBIDDEN": "この操作へのアクセス権がありません。",
   "DEMO_MODE_FORBIDDEN": "この操作は公開デモでは無効になっています。ご利用になるにはご自身の Payverge をインストールしてください。デモは毎晩リセットされます。",
+  "DEMO_MODE_RATE_LIMITED": "公開デモでは、1人の訪問者が短時間に行える変更の回数に制限があります。1分ほど待ってから、もう一度お試しください。",
   "AUTH_NOT_ADMIN": "管理者アクセスが必要です。",
   "AUTH_INSUFFICIENT_ROLE": "あなたの役割ではこの操作は許可されていません。",
   "AUTH_INVALID_CREDENTIALS": "メールアドレスまたはパスワードが無効です。",

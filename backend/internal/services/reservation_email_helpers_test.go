@@ -3,6 +3,8 @@ package services
 import (
 	"testing"
 	"time"
+
+	"github.com/stdevmac/payverge/backend/internal/database"
 )
 
 // 2026-05-11 22:30 UTC == 19:30 in Buenos Aires (UTC-3), a Monday.
@@ -78,5 +80,27 @@ func TestWithLangParamAndBuildURLs(t *testing.T) {
 	// Back-compat: no language arg leaves URL bare.
 	if got := BuildReservationDetailsURL("https://payverge.io", "ABC123"); got != "https://payverge.io/reservations/ABC123" {
 		t.Fatalf("details without lang = %q", got)
+	}
+}
+
+func TestFormatBusinessAddress_NamesTheCountry(t *testing.T) {
+	venue := func(country string) *database.Business {
+		return &database.Business{Address: database.BusinessAddress{
+			Street: "Calle Mayor 5", City: "Madrid", PostalCode: "28013", Country: country,
+		}}
+	}
+	for _, tc := range []struct{ country, locale, want string }{
+		{"ES", "es", "España"},
+		{"ES", "es-AR", "España"},
+		{"US", "ja", "アメリカ合衆国"},
+		{"ES", "", "Spain"},
+		{"ES", "not a locale", "Spain"},
+		{"Spain", "es", "Spain"},
+		{"XQ", "es", "XQ"},
+	} {
+		want := "Calle Mayor 5, Madrid 28013, " + tc.want
+		if got := FormatBusinessAddress(venue(tc.country), tc.locale); got != want {
+			t.Errorf("%q in %q = %q, want %q", tc.country, tc.locale, got, want)
+		}
 	}
 }

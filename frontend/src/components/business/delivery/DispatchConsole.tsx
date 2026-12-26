@@ -27,6 +27,7 @@ import {
   getTranslation,
   useSimpleLocale,
 } from "@/i18n/SimpleTranslationProvider";
+import { deliveryAddressText } from "@/lib/deliveryAddress";
 import { StatusFilter, FilterStatus } from "./dispatch/StatusFilter";
 import { OrderRow } from "./dispatch/OrderRow";
 import { CancelDeliveryModal } from "./dispatch/CancelDeliveryModal";
@@ -123,15 +124,6 @@ const BOARD_ACTIVE_STATUSES = new Set([
   "in_transit",
   "nearby",
 ]);
-
-function formatDispatchAddress(order: DeliveryOrder): string {
-  const a = order.delivery_address;
-  if (!a) return "";
-  if (a.formatted_address) return a.formatted_address;
-  return [a.street, a.apartment, a.city, a.state, a.postal_code]
-    .filter(Boolean)
-    .join(", ");
-}
 
 function quoteNumber(
   meta: DeliveryOrder["quote_metadata"],
@@ -929,7 +921,7 @@ export default function DispatchConsole({
       status: o.status,
       customer_name: o.customer_name,
       customer_phone: o.customer_phone || undefined,
-      address: formatDispatchAddress(o) || undefined,
+      address: deliveryAddressText(o.delivery_address, locale) || undefined,
       // Guest ETA is the primary clock; cutoff is urgency-only and must not
       // masquerade as ETA (hours-close cutoff ≈ order time looked broken).
       eta: o.estimated_delivery_time ?? undefined,

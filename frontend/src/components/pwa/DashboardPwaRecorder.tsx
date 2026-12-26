@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { usePwaInstall } from "@/providers/PwaInstallProvider";
+import { stripOperatorLocalePrefix } from "@/utils/requestLocale";
 
 const BUSINESS_DASHBOARD_PATH = /^\/business\/[^/?#]+\/dashboard$/;
 
@@ -11,7 +12,9 @@ function isRecordableDashboardPath(pathname: string): boolean {
 }
 
 export default function DashboardPwaRecorder({ ready }: { ready: boolean }) {
-  const pathname = usePathname();
+  const path = usePathname();
+  // The staff home also lives under /es and /es-ar.
+  const pathname = path && stripOperatorLocalePrefix(path);
   const { recordDashboardVisit } = usePwaInstall();
   const lastRecordedVisitRef = useRef<{
     pathname: string;

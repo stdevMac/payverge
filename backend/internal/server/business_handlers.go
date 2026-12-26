@@ -1833,6 +1833,13 @@ func GetBill(c *gin.Context) {
 		response["delivery_fee"] = float64(deliveryFee) / 100
 		response["driver_tip"] = float64(driverTip) / 100
 	}
+	orderNumbers, err := database.BillDiscountOrderNumbers(bill.BusinessID, items)
+	if err != nil {
+		log.Printf("discounts of bill %d: %v", bill.ID, err)
+	}
+	if len(orderNumbers) > 0 {
+		response["order_numbers"] = orderNumbers
+	}
 	refundDue, err := database.BillRefundDueCents(database.GetDB(), bill)
 	if err != nil {
 		log.Printf("refund due on bill %d: %v", bill.ID, err)

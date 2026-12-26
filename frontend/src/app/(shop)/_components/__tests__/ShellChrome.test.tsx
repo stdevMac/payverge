@@ -147,4 +147,18 @@ describe("ShellChrome", () => {
     expect(screen.getByTestId("top-menu")).toBeInTheDocument();
     expect(screen.queryByTestId("public-footer")).toBeNull();
   });
+
+  // The staff home also has its own page under each language.
+  it.each(["/staff/home", "/es/staff/home", "/es-ar/staff/home"])(
+    "has no marketing footer on %s",
+    (path) => {
+      mockPathname.mockReturnValue(path);
+      render(
+        <ShellChrome>
+          <p>content</p>
+        </ShellChrome>,
+      );
+      expect(screen.queryByTestId("public-footer")).toBeNull();
+    },
+  );
 });

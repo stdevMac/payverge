@@ -89,7 +89,7 @@ describe("admin business api", () => {
         business: expect.objectContaining({
           id: 42,
           name: "Cafe 42",
-          address: "123 Main St, Austin, TX, 78701, US",
+          address: "123 Main St, Austin, TX, 78701, United States",
           status: "suspended",
           is_active: false,
           closed_at: null,

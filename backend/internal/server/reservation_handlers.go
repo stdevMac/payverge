@@ -1202,7 +1202,7 @@ func CreatePublicReservation(c *gin.Context) {
 		// senders drop it; the venue sees it on the dashboard.
 		guestMailer := emails.EmailServerInstance.ForReservationRequest(reservation.BusinessID, reservation.ID)
 		logger.SafeGo(func() {
-			businessAddress := services.FormatBusinessAddress(business)
+			businessAddress := services.FormatBusinessAddress(business, language)
 			var emailErr error
 			switch emailKind {
 			case "pending":
