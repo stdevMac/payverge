@@ -82,6 +82,7 @@ export interface Business {
   show_gallery?: boolean;
   show_operating_hours?: boolean;
   show_special_features?: boolean;
+  daily_briefing_enabled?: boolean;
   // AI Waiter settings
   ai_settings?: {
     ai_enabled: boolean;
@@ -235,6 +236,7 @@ export interface UpdateBusinessRequest {
   show_gallery?: boolean;
   show_operating_hours?: boolean;
   show_special_features?: boolean;
+  daily_briefing_enabled?: boolean;
   // Default QR Code Customization
   default_qr_logo_url?: string;
   default_qr_foreground_color?: string;

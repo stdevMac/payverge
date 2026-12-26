@@ -191,7 +191,7 @@ type Business struct {
 	// DailyBriefingEnabled turns the daily briefing off for this venue only. The
 	// owner's account setting stops it for all venues. A new venue starts with it
 	// on: false on create is stored as true, so turn it off with an update.
-	DailyBriefingEnabled bool `gorm:"not null;default:true" json:"-"`
+	DailyBriefingEnabled bool `gorm:"not null;default:true" json:"daily_briefing_enabled"`
 
 	// Design Customization Settings (embedded struct)
 	DesignSettings BusinessDesignSettings `gorm:"embedded;embeddedPrefix:design_" json:"design_settings"`

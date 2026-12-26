@@ -448,6 +448,8 @@ type UpdateBusinessRequest struct {
 	ShowGallery         *bool   `json:"show_gallery"`
 	ShowOperatingHours  *bool   `json:"show_operating_hours"`
 	ShowSpecialFeatures *bool   `json:"show_special_features"`
+	// DailyBriefingEnabled is the switch of this venue only (owner-only).
+	DailyBriefingEnabled *bool `json:"daily_briefing_enabled"`
 	// AI Waiter Settings
 	AiEnabled                 *bool   `json:"ai_enabled"`
 	AiName                    *string `json:"ai_name"`
@@ -909,6 +911,11 @@ func stripOwnerOnlyFieldsForStaff(req *UpdateBusinessRequest, c *gin.Context) []
 		skipped = append(skipped, "tipping_address")
 	}
 	req.TippingAddr = nil
+	// The daily briefing is the owner's email.
+	if req.DailyBriefingEnabled != nil {
+		skipped = append(skipped, "daily_briefing_enabled")
+	}
+	req.DailyBriefingEnabled = nil
 	// AI configuration is owner-only. Managers can handle live conversations
 	// (see ai_waiter:reply) but must not change the AI's identity/behavior.
 	if req.AiEnabled != nil {
@@ -1192,6 +1199,10 @@ func UpdateBusiness(c *gin.Context) {
 	}
 	if req.ShowSpecialFeatures != nil {
 		business.ShowSpecialFeatures = *req.ShowSpecialFeatures
+	}
+
+	if req.DailyBriefingEnabled != nil {
+		business.DailyBriefingEnabled = *req.DailyBriefingEnabled
 	}
 
 	// Update AI Waiter settings
