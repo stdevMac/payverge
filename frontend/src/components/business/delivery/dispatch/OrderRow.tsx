@@ -8,6 +8,7 @@ import { formatCurrency } from "@/api/currency";
 import { btnPrimaryNextUI } from "@/components/ui/buttonStyles";
 import { formatBusinessTime } from "@/utils/businessTime";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
+import { countryDisplayName } from "@/lib/isoCountries";
 
 const DELIVERY_STATUS_SEQUENCE = [
   "pending",
@@ -196,7 +197,10 @@ export function OrderRow({
 
   const street = order.delivery_address?.street ?? "";
   const city = order.delivery_address?.city ?? "";
-  const country = order.delivery_address?.country ?? "";
+  const country = countryDisplayName(
+    order.delivery_address?.country,
+    effectiveLocale,
+  );
   const location = [street, city, country].filter(Boolean).join(", ");
 
   return (

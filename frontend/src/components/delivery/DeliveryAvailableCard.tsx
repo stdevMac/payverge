@@ -8,6 +8,7 @@ import GuestDeliveryOrder, {
   GuestDeliveryQuoteContext,
 } from "./GuestDeliveryOrder";
 import { DeliveryQuoteDto, DeliverySettingsDto } from "@/api/delivery";
+import { deliveryAddressText } from "@/lib/deliveryAddress";
 import { formatGuestCurrency } from "@/utils/guestCurrencyFormatter";
 import { addLocalDays, instantToWallTime } from "@/utils/zonedDateTime";
 import { localDateTimeInputValue } from "@/lib/localDate";
@@ -242,7 +243,10 @@ export default function DeliveryAvailableCard({
     : deliverySettings.minimum_order_amount;
   const deliveryAreaLabel = liveQuote
     ? liveQuote.zone?.name ||
-      fulfillmentContext?.delivery_address?.formatted_address ||
+      deliveryAddressText(
+        fulfillmentContext?.delivery_address,
+        ctx?.currentLanguage,
+      ) ||
       t("businessPage.delivery.localArea") ||
       "Local area"
     : t("businessPage.delivery.areaUnconfirmed") ||

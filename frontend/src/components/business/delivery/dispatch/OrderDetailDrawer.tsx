@@ -1,5 +1,6 @@
 "use client";
 
+import { deliveryAddressText } from "@/lib/deliveryAddress";
 import { storedText } from "@/lib/storedText";
 import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import React, { useEffect, useState } from "react";
@@ -76,15 +77,6 @@ export interface OrderDetailDrawerProps {
   canEdit?: boolean;
   /** Optional callback after a successful detail mutation so the board refreshes. */
   onMutated?: () => void;
-}
-
-function formatAddress(order: DeliveryOrder): string {
-  const a = order.delivery_address;
-  if (!a) return "";
-  if (a.formatted_address) return a.formatted_address;
-  return [a.street, a.apartment, a.city, a.state, a.postal_code, a.country]
-    .filter(Boolean)
-    .join(", ");
 }
 
 /** Who made a change. A stored id ("staff:13") is not for people. */
@@ -338,7 +330,7 @@ export default function OrderDetailDrawer({
                   <div className="flex items-start gap-2 text-sm text-ink-800">
                     <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-ink-400" />
                     <div>
-                      <p>{formatAddress(detail)}</p>
+                      <p>{deliveryAddressText(detail.delivery_address, locale)}</p>
                       {detail.delivery_address?.apartment && (
                         <p className="mt-1 text-ink-600">
                           {tString("dispatch.detail.apartment")}:{" "}

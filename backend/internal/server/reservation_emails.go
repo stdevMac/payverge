@@ -126,7 +126,7 @@ func sendReservationUpdatedEmail(reservation *database.TableReservation, busines
 		language := services.ResolveReservationEmailLanguage(reservation, business)
 
 		reservationDate, reservationTime := services.FormatReservationEmailDateTime(reservation.ReservationTime, business.Timezone, language)
-		businessAddress := services.FormatBusinessAddress(business)
+		businessAddress := services.FormatBusinessAddress(business, language)
 		detailsURL := services.BuildReservationDetailsURL(config.FrontendBaseURL(), reservation.ConfirmationCode, language)
 		cancelURL := services.BuildReservationCancellationURL(config.FrontendBaseURL(), reservation.ConfirmationCode, language)
 
@@ -256,7 +256,7 @@ func sendReservationApprovalOutcomeEmail(kind string, reservation *database.Tabl
 				[]string{reservation.CustomerEmail},
 				reservation.CustomerName,
 				business.Name,
-				services.FormatBusinessAddress(business),
+				services.FormatBusinessAddress(business, language),
 				reservationDate,
 				reservationTime,
 				reservation.PartySize,
@@ -272,7 +272,7 @@ func sendReservationApprovalOutcomeEmail(kind string, reservation *database.Tabl
 				[]string{reservation.CustomerEmail},
 				reservation.CustomerName,
 				business.Name,
-				services.FormatBusinessAddress(business),
+				services.FormatBusinessAddress(business, language),
 				reservationDate,
 				reservationTime,
 				reservation.PartySize,

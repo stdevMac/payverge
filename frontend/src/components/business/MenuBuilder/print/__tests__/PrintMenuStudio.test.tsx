@@ -879,4 +879,13 @@ describe("PrintMenuStudio", () => {
       within(panel).getByRole("checkbox", { name: "Trucha Asada" }),
     ).toBeChecked();
   });
+
+  it("prints the country of the venue by its name", async () => {
+    const user = userEvent.setup();
+    render(<PrintMenuStudio {...baseProps} />);
+    await chooseLook(user, "print.family.gallery");
+    await personalize(user);
+    await waitFor(() => expect(previewDocument()).toContain("78701"));
+    expect(previewDocument()).toContain("United States");
+  });
 });

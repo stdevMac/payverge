@@ -1,5 +1,6 @@
 import { axiosInstance } from "@/api/tools/instance";
 import { AdminAction } from "@/api/admin";
+import { countryDisplayName } from "@/lib/isoCountries";
 import { asDollars, type Dollars } from "@/types/money";
 
 interface AdminBusinessAddress {
@@ -126,7 +127,7 @@ function formatBusinessAddress(
     address.city,
     address.state,
     address.postal_code,
-    address.country,
+    countryDisplayName(address.country),
   ]
     .map((part) => part?.trim())
     .filter(Boolean);

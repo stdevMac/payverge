@@ -32,6 +32,7 @@ import type { Orderability } from "@/api/orders";
 import { getBusinessMenuByCustomUrl } from "@/api/publicBusiness";
 import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import { useOriginalMenuTexts } from "@/hooks/useOriginalMenuTexts";
+import { deliveryAddressText } from "@/lib/deliveryAddress";
 import { missingRequiredOptions } from "@/lib/requiredOptions";
 import { normalizeStorefrontMenuPayload } from "@/lib/storefront/menuPayload";
 import { CurrencyPrice } from "@/components/common/CurrencyConverter";
@@ -1271,7 +1272,10 @@ export default function PublicMenuDisplay({
                       {t("businessPage.delivery.deliveryAddress")}
                     </dt>
                     <dd className="text-gray-900 font-medium truncate">
-                      {fulfillmentContext.delivery_address.formatted_address}
+                      {deliveryAddressText(
+                        fulfillmentContext.delivery_address,
+                        currentLanguage,
+                      )}
                     </dd>
                   </div>
                   <div>

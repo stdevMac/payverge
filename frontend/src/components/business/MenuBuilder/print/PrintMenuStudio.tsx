@@ -27,6 +27,7 @@ import {
   type ImageMeasurement,
 } from "@/lib/menuPrint/audit";
 import { getSiteUrl } from "@/config/publicConfig";
+import { countryDisplayName } from "@/lib/isoCountries";
 import { getMenuDesignFamily } from "@/lib/menuPrint/families";
 import { selectDefaultPrintImages } from "@/lib/menuPrint/directionDefaults";
 import {
@@ -134,6 +135,7 @@ function defaultPaperForBusiness(business: Business): PaperFormat {
 
 function formatBusinessAddress(
   address: Business["address"],
+  locale: string,
 ): string | undefined {
   if (!address) return undefined;
   const value = [
@@ -141,7 +143,7 @@ function formatBusinessAddress(
     address.city,
     address.state,
     address.postal_code,
-    address.country,
+    countryDisplayName(address.country, locale),
   ]
     .map((part) => (typeof part === "string" ? part.trim() : ""))
     .filter(Boolean)
@@ -343,7 +345,7 @@ export function PrintMenuStudio({
     () => ({
       name: business.name,
       logoUrl: business.logo || undefined,
-      address: formatBusinessAddress(business.address),
+      address: formatBusinessAddress(business.address, language),
       customUrl: business.custom_url,
       businessType: business.business_type,
       primaryColor: business.design_settings?.primary_color,
