@@ -115,9 +115,7 @@ func TestDemoSeedMenuEnumsAreCanonical(t *testing.T) {
 		require.NoError(t, json.Unmarshal(pair[1], &allergens))
 		require.NoError(t, json.Unmarshal(pair[2], &tags))
 		for _, value := range allergens {
-			canonical, ok := resolveAllergenID(value)
-			assert.True(t, ok, "demo allergen %q is unknown", value)
-			assert.Equal(t, value, canonical, "demo allergen %q is an alias, not canonical", value)
+			assert.Equal(t, []string{value}, resolveAllergenIDs(value), "demo allergen %q is unknown or an alias", value)
 		}
 		for _, value := range tags {
 			canonical, ok := resolveDietaryTagID(value)
@@ -127,29 +125,46 @@ func TestDemoSeedMenuEnumsAreCanonical(t *testing.T) {
 	}
 }
 
-func TestResolveAllergenID_Aliases(t *testing.T) {
-	cases := []struct {
-		in   string
-		want string
-		ok   bool
-	}{
-		{"peanut", "peanut", true},
-		{"peanuts", "peanut", true},
-		{" Peanuts ", "peanut", true},
-		{"tree_nuts", "treenuts", true},
-		{"tree-nuts", "treenuts", true},
-		{"Tree Nuts", "treenuts", true},
-		{"sulfites", "so2", true},
-		{"sulphites", "so2", true},
-		{"so2", "so2", true},
-		{"unicorn_dust", "", false},
-		{"", "", false},
+func TestResolveAllergenIDs_Aliases(t *testing.T) {
+	cases := map[string][]string{
+		"peanut":       {"peanut"},
+		"peanuts":      {"peanut"},
+		" Peanuts ":    {"peanut"},
+		"tree_nuts":    {"treenuts"},
+		"tree-nuts":    {"treenuts"},
+		"Tree Nuts":    {"treenuts"},
+		"nuts":         {"treenuts", "peanut"},
+		"Shellfish":    {"crustaceans", "mollusc"},
+		"sulfites":     {"so2"},
+		"sulphites":    {"so2"},
+		"so2":          {"so2"},
+		"unicorn_dust": nil,
+		"":             nil,
 	}
-	for _, c := range cases {
-		got, ok := resolveAllergenID(c.in)
-		assert.Equal(t, c.ok, ok, "in=%q", c.in)
-		assert.Equal(t, c.want, got, "in=%q", c.in)
+	for in, want := range cases {
+		assert.Equal(t, want, resolveAllergenIDs(in), "in=%q", in)
 	}
+}
+
+// "Shellfish" and "nuts" on a printed menu can mean either allergen, so the dish
+// gets both, each once, and the report names both.
+func TestSanitizeMenuCategories_WideAllergenKeepsEveryMeaning(t *testing.T) {
+	out, r := SanitizeMenuCategories([]database.MenuCategory{{
+		Name: "Mains",
+		Items: []database.MenuItem{{
+			Name: "Paella", Price: 12, Allergens: []string{"mollusc", "shellfish", "nuts"},
+		}},
+	}}, "EUR")
+
+	assert.Equal(t, []string{"mollusc", "crustaceans", "treenuts", "peanut"}, out[0].Items[0].Allergens)
+	assert.False(t, r.HasDrops())
+	var fromAlias []string
+	for _, d := range r.Retained {
+		if d.Reason == "alias_normalized" {
+			fromAlias = append(fromAlias, d.Value+"="+d.CanonicalValue)
+		}
+	}
+	assert.Equal(t, []string{"shellfish=crustaceans", "nuts=treenuts", "nuts=peanut"}, fromAlias)
 }
 
 // bill_items.name is a varchar(255): a longer name would make every order that
