@@ -5184,3 +5184,22 @@ cd backend   # TEST_DATABASE_URL for the Postgres one
 go test ./internal/database -run '^$' -bench 'Benchmark(CreateConfirmed|ConfirmPending)AlternativePayment|OpenWalletForCryptoQuote|HoldBillSplitShareItemsUnpaid|UpdateOrderStatusApproveCancel|StartPaymentNextToOpenCheckout' -benchmem -benchtime=300x -count=3
 go test ./internal/handlers -run '^$' -bench 'Benchmark(AdjustBillItem|IssueCryptoQuoteSQLite|ProcessCryptoPaymentSQLite|UpdateBillPaymentStatus)' -benchmem -benchtime=300x -count=3
 ```
+
+## No wallet opens for a delivery that was called off, 2026-12-26
+
+Opening a wallet for the own bill of a delivery now reads the status of that delivery, one lookup
+over `idx_delivery_orders_bill_id`. A table's bill does not. Calling off a delivery runs in one
+transaction instead of several, and holding a share writes one more row only for a guest who gave up a
+USDC payment. In-memory SQLite, 300 runs, `-count=3`, on a busy machine.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `OpenWalletForCryptoQuote/table` | 0.15 | 0.15–0.16 | 92 → 93 | 880 → 890 |
+| `OpenWalletForCryptoQuote/delivery` | 0.15 | 0.17–0.18 | 92 → 112 | 880 → 1,012 |
+| `HoldBillSplitShareItemsUnpaid`, no discount | 0.27–0.28 | 0.27–0.29 | 160 → 160 | 1,409 → 1,410 |
+| `UpdateOrderStatusApproveCancel` | 0.66–0.79 | 0.66 | 457 → 457 | 3,996 → 3,999 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench 'OpenWalletForCryptoQuote|UpdateOrderStatusApproveCancel|HoldBillSplitShareItemsUnpaid' -benchmem -benchtime=300x -count=3
+```
