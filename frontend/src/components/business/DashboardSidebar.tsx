@@ -1068,7 +1068,10 @@ export default function DashboardSidebar({
                       history with the alert-sound toggle (was two look-alike
                       icons). Wrapped so it shares the sidebar's tooltip style. */}
                   {!tutorialOpen && (
-                    <SidebarIconTooltip label={tString("recentAlerts.title")}>
+                    <SidebarIconTooltip
+                      label={tString("recentAlerts.title")}
+                      align="start"
+                    >
                       <RecentAlertsPopover
                         businessId={business.id}
                         placement="top-start"
@@ -1197,13 +1200,15 @@ export default function DashboardSidebar({
 // the whole footer row speaks one tooltip style.
 function SidebarIconTooltip({
   label,
+  align,
   children,
 }: {
   label: string;
+  align?: "center" | "start";
   children: React.ReactElement;
 }) {
   return (
-    <SidebarTooltip label={label} className="inline-flex">
+    <SidebarTooltip label={label} align={align} className="inline-flex">
       {children}
     </SidebarTooltip>
   );
