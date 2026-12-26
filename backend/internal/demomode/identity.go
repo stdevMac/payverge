@@ -57,18 +57,20 @@ func EnsureShowroomOwner(ctx context.Context, db *gorm.DB) (uint, error) {
 			"auth_method":    SessionProvider,
 			"email_verified": true,
 			"deleted_at":     nil,
+			// Every visitor shares this account: a stored language would win over
+			// the one of their browser.
+			"language_selected": "",
 		}).Error; err != nil {
 			return 0, fmt.Errorf("repair demo owner: %w", err)
 		}
 		return u.ID, nil
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		u = database.User{
-			Email:            ShowroomOwnerEmail,
-			Name:             "Demo owner",
-			Role:             "user",
-			AuthMethod:       SessionProvider,
-			EmailVerified:    true,
-			LanguageSelected: "en",
+			Email:         ShowroomOwnerEmail,
+			Name:          "Demo owner",
+			Role:          "user",
+			AuthMethod:    SessionProvider,
+			EmailVerified: true,
 		}
 		if err := db.WithContext(ctx).Create(&u).Error; err != nil {
 			return 0, fmt.Errorf("create demo owner: %w", err)

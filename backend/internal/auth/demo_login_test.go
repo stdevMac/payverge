@@ -114,7 +114,10 @@ func TestEnsureShowroomOwnerIsIdempotentAndRepairs(t *testing.T) {
 	ctx := context.Background()
 	id1, err := demomode.EnsureShowroomOwner(ctx, db)
 	require.NoError(t, err)
-	require.NoError(t, db.Model(&database.User{}).Where("id = ?", id1).Updates(map[string]interface{}{"auth_method": "email", "email_verified": false}).Error)
+	var created database.User
+	require.NoError(t, db.First(&created, id1).Error)
+	assert.Empty(t, created.LanguageSelected, "a visitor sees the demo in the language of their browser")
+	require.NoError(t, db.Model(&database.User{}).Where("id = ?", id1).Updates(map[string]interface{}{"auth_method": "email", "email_verified": false, "language_selected": "en"}).Error)
 
 	id2, err := demomode.EnsureShowroomOwner(ctx, db)
 	require.NoError(t, err)
@@ -125,4 +128,5 @@ func TestEnsureShowroomOwnerIsIdempotentAndRepairs(t *testing.T) {
 	assert.Equal(t, "user", u.Role)
 	assert.Equal(t, demomode.SessionProvider, u.AuthMethod)
 	assert.True(t, u.EmailVerified)
+	assert.Empty(t, u.LanguageSelected, "a demo that already runs is repaired too")
 }
