@@ -1299,6 +1299,7 @@
     "orderErrorBillClosed": "Siparişiniz gönderilmedi — bu hesap artık açık değil. Personelden yardım isteyin.",
     "orderErrorPaymentInProgress": "Siparişiniz gönderilmedi — bu hesap şu anda ödeniyor. Birkaç dakika sonra tekrar deneyin veya personele sorun.",
     "orderErrorPriceChanged": "Fiyat arttığı için siparişiniz gönderilmedi. Yeni toplamı kontrol edip tekrar sipariş verin.",
+    "orderEarlierPlaced": "Önceki siparişiniz ulaştı, bu yüzden yeni bir şey gönderilmedi. O siparişi kontrol edin, sonra yalnızca eksik olanları sipariş edin.",
     "orderErrorItemUnavailable": "{name} artık mevcut değil. Sepetinizden çıkarın ve tekrar deneyin.",
     "orderErrorItemUnavailableGeneric": "Sepetinizdeki bir ürün artık mevcut değil. Sepetinizi kontrol edin ve tekrar deneyin.",
     "orderErrorOptionNotFound": "Seçilen eklentilerden biri artık mevcut değil. Kaldırın ve tekrar deneyin.",

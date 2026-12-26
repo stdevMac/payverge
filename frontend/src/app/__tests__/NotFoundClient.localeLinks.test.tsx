@@ -7,26 +7,30 @@
  * when none is configured (there is no /contact page to fall back to).
  *
  * The real component + the real `@/i18n/publicPageRoutes` are exercised; only
- * the translation lookup and next/link|next/image chrome are stubbed.
+ * the next/link|next/image chrome is stubbed.
  */
 import React from "react";
 import { render, screen } from "@testing-library/react";
+import type { NotFoundCopy } from "@/i18n/notFoundPage.server";
 
-let mockLocale = "en";
+const page = (locale: NotFoundCopy["locale"]) => (
+  <NotFoundClient
+    copy={{
+      locale,
+      label: "404",
+      title: "title",
+      body: "body",
+      home: "home",
+      support: "support",
+    }}
+  />
+);
 const mockBrandLinks: { contactEmail?: string } = {};
 
 jest.mock("@/config/brand", () => ({
   get brandLinks() {
     return mockBrandLinks;
   },
-}));
-
-jest.mock("@/i18n/OperatorLocaleProvider", () => ({
-  useSimpleLocale: () => ({ locale: mockLocale }),
-}));
-
-jest.mock("@/i18n/operatorChromeCatalog", () => ({
-  getChromeTranslation: (key: string) => key,
 }));
 
 jest.mock("next/link", () => {
@@ -57,34 +61,30 @@ function hrefs(): string[] {
 
 describe("NotFoundClient recovery CTAs keep the locale prefix (#721)", () => {
   afterEach(() => {
-    mockLocale = "en";
     delete mockBrandLinks.contactEmail;
   });
 
   it("leaves the CTAs unprefixed on English", () => {
-    mockLocale = "en";
-    render(<NotFoundClient />);
+    render(page("en"));
 
     expect(hrefs()).toEqual(["/"]);
   });
 
   it("prefixes the CTAs with /es for Spanish", () => {
-    mockLocale = "es";
-    render(<NotFoundClient />);
+    render(page("es"));
 
     expect(hrefs()).toEqual(["/es"]);
   });
 
   it("prefixes the CTAs with /es-ar for Argentine Spanish", () => {
-    mockLocale = "es-AR";
-    render(<NotFoundClient />);
+    render(page("es-AR"));
 
     expect(hrefs()).toEqual(["/es-ar"]);
   });
 
   it("offers a mailto contact CTA only when SUPPORT_EMAIL is configured", () => {
     mockBrandLinks.contactEmail = "help@venue.example";
-    render(<NotFoundClient />);
+    render(page("en"));
 
     expect(hrefs()).toEqual(["/", "mailto:help@venue.example"]);
   });

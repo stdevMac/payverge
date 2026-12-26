@@ -16,6 +16,7 @@ import {
   formatBusinessDateTime,
 } from "@/utils/businessTime";
 import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
+import { countryDisplayName } from "@/lib/isoCountries";
 import { useInstance } from "@/hooks/useInstance";
 import { emailBillReceipt, getBillByNumber } from "@/api/bills";
 import { getApiErrorCode } from "@/utils/apiError";
@@ -247,7 +248,8 @@ export default function ReceiptGenerator({
       address.city,
       address.state,
       address.postal_code,
-      address.country,
+      // Saved as an ISO code; a country name typed by hand stays as it is.
+      countryDisplayName(address.country, currentLanguage || "en"),
     ].filter(Boolean);
     return parts.join(", ");
   };

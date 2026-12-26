@@ -4757,3 +4757,20 @@ compare the bytes and allocations.
 cd backend
 go test ./internal/server -run '^$' -bench 'CreateGuestOrderSQLite' -benchtime=300x -benchmem -count=2
 ```
+
+## A changed cart after a lost answer makes one order, 2026-12-25
+
+An order can name earlier orders of the phone that got no answer. Every guest checkout now looks
+once, on the unique index of `idempotency_keys`, whether a later order replaced it. The lookup of the
+earlier orders runs only when the phone names some. With and without the new lookup in turns, three
+runs of 500 orders each, on a busy machine (macOS arm64, 8 threads, in-memory SQLite), so compare the
+bytes and allocations.
+
+| Benchmark | ns/op before | ns/op after | Bytes/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `GuestCheckout` | 2,347,530–3,371,908 | 2,140,279–4,327,975 | 295 → 298 KB | 2,941–2,944 → 2,994–2,997 |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'BenchmarkGuestCheckout$' -benchtime=500x -benchmem -count=3
+```

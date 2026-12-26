@@ -317,21 +317,23 @@ export default async function RootLayout({
               requestLocale={localeHeader}
               requestLabel={skipToMainContentLabel(localeHeader)}
             />
-            <DemoBanner />
             <CookieConsentProvider>
+              {/* Global consent banner. Renders only on first visit (no stored
+                choice) and after client hydration — see CookieConsent.tsx. It
+                is fixed over the bottom of the screen, and comes before the
+                page so that the keyboard reaches it before every link under it.
+                The provider also wraps the floating switcher so the
+                footer/banner share one consent context. */}
+              <CookieConsent requestLocale={localeHeader} />
+              <DemoBanner />
               <WithMaintenance>
                 {/* React Query only. wagmi mounts in the (shop) layout so diner
                   routes never download the wallet stack. */}
                 <AppQueryProvider>
-                  <Providers>{children}</Providers>
+                  <Providers requestLocale={localeHeader}>{children}</Providers>
                 </AppQueryProvider>
               </WithMaintenance>
               <FloatingLanguageSwitcherLazy />
-              {/* Global consent banner. Renders only on first visit (no stored
-                choice) and after client hydration — see CookieConsent.tsx. The
-                provider also wraps the floating switcher so the footer/banner
-                share one consent context. */}
-              <CookieConsent />
             </CookieConsentProvider>
           </SimpleTranslationProvider>
         </InstanceProvider>

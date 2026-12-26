@@ -128,6 +128,7 @@ const answers: Record<string, unknown> = {
 };
 
 let busy = false;
+let offline = false;
 /** A guest looks at each page for a while; the test does not wait for it. */
 let clock = 0;
 const realNow = Date.now;
@@ -171,6 +172,7 @@ async function walk(to: Array<keyof typeof pages>) {
 
 beforeEach(() => {
   busy = false;
+  offline = false;
   jest.spyOn(Date, "now").mockImplementation(() => realNow() + clock);
   Stream.open = [];
   clearGuestReadMemory();
@@ -182,6 +184,7 @@ beforeEach(() => {
   mockGet.mockImplementation(async (url: string) => {
     await new Promise((done) => setTimeout(done, 5));
     const path = url.split("/guest/table/T1")[1];
+    if (offline) throw Object.assign(new Error("Network Error"), { code: "ERR_NETWORK" });
     if (path !== undefined && busy) {
       throw Object.assign(new Error("busy"), {
         status: 429,
@@ -252,12 +255,21 @@ it("keeps showing the table, the dishes and the bill while the server is busy", 
   expect(tableReads()).toEqual(expect.arrayContaining(["/", "/bill"]));
 }, 15_000);
 
-it("replaces the older dishes it showed while the server was busy", async () => {
+it.each([
+  ["", false],
+  [", also when the network fails after that", true],
+])("replaces the older dishes it showed while the server was busy%s", async (_name, fails) => {
   await walk(["menu"]);
   cleanup();
   busy = true;
   await walk(["menu"]);
   expect(screen.getAllByText("Soup").length).toBeGreaterThan(0);
+  if (fails) {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    offline = true;
+    await pause(2500);
+    offline = false;
+  }
   const before = answers[""];
   answers[""] = {
     ...(before as object),
@@ -266,11 +278,11 @@ it("replaces the older dishes it showed while the server was busy", async () => 
     ],
   };
   busy = false;
-  await pause(2500);
+  await pause(fails ? 6500 : 2500);
   answers[""] = before;
   expect(screen.queryByText("Soup")).toBeNull();
   expect(screen.getAllByText("Stew").length).toBeGreaterThan(0);
-}, 15_000);
+}, 20_000);
 
 it("still says it is busy to a phone that has nothing to show", async () => {
   busy = true;

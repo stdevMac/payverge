@@ -1299,6 +1299,7 @@
     "orderErrorBillClosed": "Il tuo ordine non è stato inviato — questo conto non è più aperto. Chiedi aiuto al personale.",
     "orderErrorPaymentInProgress": "Il tuo ordine non è stato inviato — questo conto è in fase di pagamento. Riprova tra qualche minuto o chiedi al personale.",
     "orderErrorPriceChanged": "Il prezzo è aumentato, quindi il tuo ordine non è stato inviato. Controlla il nuovo totale e ordina di nuovo.",
+    "orderEarlierPlaced": "Il tuo ordine precedente è arrivato, quindi non è stato inviato nulla di nuovo. Controlla quell'ordine e ordina solo ciò che manca.",
     "orderErrorItemUnavailable": "{name} non è più disponibile. Rimuovilo dal carrello e riprova.",
     "orderErrorItemUnavailableGeneric": "Un articolo nel tuo carrello non è più disponibile. Controlla il carrello e riprova.",
     "orderErrorOptionNotFound": "Una delle opzioni selezionate non è più disponibile. Rimuovila e riprova.",

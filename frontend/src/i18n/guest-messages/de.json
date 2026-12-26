@@ -1299,6 +1299,7 @@
     "orderErrorBillClosed": "Ihre Bestellung wurde nicht aufgegeben — diese Rechnung ist nicht mehr offen. Bitte wenden Sie sich an das Personal.",
     "orderErrorPaymentInProgress": "Ihre Bestellung wurde nicht aufgegeben — diese Rechnung wird gerade bezahlt. Versuchen Sie es in ein paar Minuten erneut oder wenden Sie sich an das Personal.",
     "orderErrorPriceChanged": "Der Preis ist gestiegen, daher wurde Ihre Bestellung nicht aufgegeben. Prüfen Sie die neue Summe und bestellen Sie erneut.",
+    "orderEarlierPlaced": "Ihre vorige Bestellung ist doch angekommen, daher wurde nichts Neues gesendet. Prüfen Sie diese Bestellung und bestellen Sie nur, was noch fehlt.",
     "orderErrorItemUnavailable": "{name} ist nicht mehr verfügbar. Entfernen Sie es aus Ihrem Warenkorb und versuchen Sie es erneut.",
     "orderErrorItemUnavailableGeneric": "Ein Artikel in Ihrem Warenkorb ist nicht mehr verfügbar. Bitte überprüfen Sie Ihren Warenkorb und versuchen Sie es erneut.",
     "orderErrorOptionNotFound": "Eine der ausgewählten Optionen ist nicht mehr verfügbar. Bitte entfernen Sie sie und versuchen Sie es erneut.",

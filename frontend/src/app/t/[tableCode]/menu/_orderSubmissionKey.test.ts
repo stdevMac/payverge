@@ -7,7 +7,10 @@ import {
   type GuestOrderItemPayload,
 } from "./_orderSubmission";
 import {
+  abandonOrderSubmission,
   clearOrderSubmission,
+  forgetOrderKeys,
+  nextOrderSubmission,
   readOrderSubmission,
   storeOrderSubmission,
 } from "./_orderSubmissionKey";
@@ -95,16 +98,63 @@ describe("unconfirmed order key across a reload", () => {
     expect(() => clearOrderSubmission("T1")).not.toThrow();
   });
 
-  it("is what the menu page uses to create, reuse and clear the key", () => {
-    const source = fs.readFileSync(path.resolve(__dirname, "page.tsx"), "utf8");
-    expect(source).toMatch(
-      /readOrderSubmission\([\s\S]{0,120}?\) \?\? \{ signature, key: randomUUID\(\) \};\s*storeOrderSubmission\(tableCode, submission\)/,
-    );
-    expect(source).toMatch(
-      /const clearCart = useCallback\([\s\S]{0,400}?clearOrderSubmission\(tableCode\)/,
-    );
-    expect(source).toMatch(
-      /const clearGuestOrderIdempotencyKey = useCallback\([\s\S]{0,300}?clearOrderSubmission\(tableCode\)/,
-    );
+  describe("keys of orders without an answer", () => {
+    let made = 0;
+    const next = (
+      signature: string,
+      current: Parameters<typeof nextOrderSubmission>[2] = null,
+    ) =>
+      nextOrderSubmission("T1", signature, current, HOUR, () => `new${++made}`);
+    beforeEach(() => {
+      made = 0;
+    });
+
+    it("sends the key of the first cart along with a changed one", () => {
+      const first = next("cart-a");
+      expect(first).toEqual({ signature: "cart-a", key: "new1", earlier: [] });
+      expect(next("cart-b", first).earlier).toEqual(["new1"]);
+      // Neither was answered.
+      expect(next("cart-c")).toEqual({
+        signature: "cart-c",
+        key: "new3",
+        earlier: ["new1", "new2"],
+      });
+      // The same cart again is a retry.
+      expect(next("cart-c").key).toBe("new3");
+    });
+
+    it("keeps the keys when the guest empties the cart, but does not reuse them", () => {
+      const left = abandonOrderSubmission("T1", next("cart-a"), HOUR);
+      expect(next("cart-a", left)).toEqual({
+        signature: "cart-a",
+        key: "new2",
+        earlier: ["new1"],
+      });
+      clearOrderSubmission("T1");
+      expect(abandonOrderSubmission("T1", null, HOUR)).toBeNull();
+    });
+
+    it("keeps the keys of another tab and works without storage", () => {
+      const here = next("cart-a");
+      storeOrderSubmission("T1", { signature: "x", key: "tab", earlier: ["old"] });
+      expect(next("cart-b", here).earlier).toEqual(["old", "tab", "new1"]);
+      jest.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+        throw new Error("denied");
+      });
+      expect(next("cart-c", here).earlier).toEqual(["new1"]);
+    });
+
+    it("forgets only what the server answered", () => {
+      const first = next("cart-a");
+      const second = next("cart-b", first);
+      expect(forgetOrderKeys("T1", second, ["new1"])).toEqual({
+        signature: "cart-b",
+        key: "new2",
+        earlier: [],
+      });
+      expect(next("cart-b").earlier).toEqual([]);
+      expect(forgetOrderKeys("T1", first, ["new1"])).toBeNull();
+      expect(readOrderSubmission("T1", "cart-b", HOUR)).toBeNull();
+    });
   });
 });

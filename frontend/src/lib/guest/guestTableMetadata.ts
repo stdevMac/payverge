@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getServerSiteName, titleWithSite } from "@/lib/instance/siteTitle";
 import { getSiteUrl } from "@/config/publicConfig";
 import {
   siteOpenGraphDefaults,
@@ -42,9 +43,12 @@ export async function guestTablePageMetadata(opts: {
   const locale = normalizeGuestLangParam(opts.locale) ?? defaultLocale;
   const messages = await loadGuestMessages(locale);
   const label = surfaceLabel(messages, opts.surface);
-  const title = opts.businessName
-    ? `${opts.businessName} – ${label} | Payverge`
-    : `${label} | Payverge`;
+  const siteName = await getServerSiteName();
+  const ownPage = opts.businessName
+    ? `${opts.businessName} – ${label}`
+    : label;
+  const title =
+    opts.businessName === siteName ? ownPage : titleWithSite(ownPage, siteName);
   const description = opts.businessName
     ? opts.surface === "menu"
       ? `Menu at ${opts.businessName}. Order from your table QR.`
@@ -52,10 +56,10 @@ export async function guestTablePageMetadata(opts: {
         ? `Table bill at ${opts.businessName}.`
         : `Your table at ${opts.businessName}.`
     : opts.surface === "menu"
-      ? "Guest table menu on Payverge."
+      ? `Guest table menu on ${siteName}.`
       : opts.surface === "bill"
-        ? "Guest table bill on Payverge."
-        : "Guest table on Payverge.";
+        ? `Guest table bill on ${siteName}.`
+        : `Guest table on ${siteName}.`;
   const path = guestTablePagePath(opts.tableCode, opts.surface);
   const baseUrl = getSiteUrl();
   const url = guestPublicUrl(locale, path, baseUrl);
@@ -79,6 +83,7 @@ export async function guestTablePageMetadata(opts: {
       title,
       description,
       locale: guestOgLocale(locale),
+      siteName,
     }),
     twitter: siteTwitterDefaults({ title, description }),
   };

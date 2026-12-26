@@ -89,6 +89,7 @@ jest.mock("../../../../api/orders", () => ({
 }));
 
 let sync: {
+  billToken?: string;
   onActiveBillChange: (active: boolean) => void;
   onBillEvent: () => void;
 };
@@ -197,4 +198,23 @@ it("says nothing about dishes when the cart was empty", async () => {
       String(text).startsWith("menu.cartNotOrdered"),
     ),
   ).toBe(false);
+});
+
+it("keeps the newer bill when an older read answers last", async () => {
+  (getBillByNumber as jest.Mock).mockResolvedValue({ bill: { status: "paid" } });
+  const answers: Array<(value: unknown) => void> = [];
+  (getOpenBillByTableCode as jest.Mock).mockImplementation(
+    () => new Promise((resolve) => answers.push(resolve)),
+  );
+  act(() => sync.onBillEvent());
+  await settle();
+  act(() => sync.onBillEvent());
+  await settle();
+  const read = (token: string) => ({
+    ...openBill,
+    bill: { ...openBill.bill, public_token: token },
+  });
+  await act(async () => answers[1](read("newer")));
+  await act(async () => answers[0](read("older")));
+  expect(sync.billToken).toBe("newer");
 });

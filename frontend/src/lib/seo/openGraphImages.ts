@@ -51,6 +51,8 @@ type SiteOpenGraphInput = {
   locale?: string;
   alternateLocale?: string[];
   imageAlt?: string;
+  /** The instance's own name; the upstream name without it. */
+  siteName?: string;
 };
 
 /**
@@ -64,7 +66,7 @@ export function siteOpenGraphDefaults(
 ): NonNullable<Metadata["openGraph"]> {
   return {
     type: SITE_OG_TYPE,
-    siteName: SITE_OG_SITE_NAME,
+    siteName: input.siteName ?? SITE_OG_SITE_NAME,
     locale: input.locale ?? SITE_OG_LOCALE_EN,
     url: input.url,
     images: input.imageAlt

@@ -1299,6 +1299,7 @@
     "orderErrorBillClosed": "您的订单未提交 — 此账单已关闭。请向工作人员寻求帮助。",
     "orderErrorPaymentInProgress": "您的订单未提交 — 此账单正在付款中。请几分钟后重试，或询问工作人员。",
     "orderErrorPriceChanged": "价格已上涨，因此您的订单未提交。请查看新的合计并重新下单。",
+    "orderEarlierPlaced": "您之前的订单已经送达，因此没有提交新的内容。请查看该订单，然后只点还缺少的菜品。",
     "orderErrorItemUnavailable": "{name} 已不再供应。请从购物车中移除并重试。",
     "orderErrorItemUnavailableGeneric": "您购物车中的某件商品已不再供应。请检查购物车并重试。",
     "orderErrorOptionNotFound": "所选的一项附加选项已不再可用。请移除并重试。",

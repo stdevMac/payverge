@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { getServerSiteName, titleWithSite } from "@/lib/instance/siteTitle";
 import { loadGuestMessages } from "./guestMessages.server";
 import { defaultLocale, isGuestLocale } from "./localeRegistry";
 
@@ -14,5 +15,6 @@ export async function guestPageTitle(
   const value = (messages[section] as Record<string, unknown> | undefined)?.[
     key
   ];
-  return typeof value === "string" ? `${value} | Payverge` : "Payverge";
+  const siteName = await getServerSiteName();
+  return typeof value === "string" ? titleWithSite(value, siteName) : siteName;
 }

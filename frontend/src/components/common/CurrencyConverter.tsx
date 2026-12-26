@@ -18,9 +18,44 @@ interface CurrencyConverterProps {
   locale: string;
 }
 
-interface ConversionRates {
-  displayAmount: number;
-  usdcAmount: number;
+/**
+ * The "≈ USDC" chip. It asks for its own rate, so a venue that takes no USDC
+ * asks for none, and the price above it never waits for it.
+ */
+function UsdcEstimate({
+  amount,
+  currency,
+  locale,
+}: {
+  amount: number;
+  currency: string;
+  locale: string;
+}) {
+  const [usdcAmount, setUsdcAmount] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false; // stale-response guard (Audit D-02)
+    setUsdcAmount(null);
+    if (amount <= 0) return;
+    convertAmount(amount, currency, "USDC")
+      .then((result) => {
+        if (!cancelled) setUsdcAmount(result.converted_amount);
+      })
+      // No estimate then: the raw amount as USDC would misstate the bill.
+      .catch((error) => console.error("USDC estimate failed:", error));
+    return () => {
+      cancelled = true;
+    };
+  }, [amount, currency]);
+
+  if (usdcAmount === null) return null;
+  return (
+    <div className="flex items-center gap-2">
+      <Chip size="sm" variant="flat" color="success">
+        ≈ {formatCurrency(usdcAmount, "USDC", undefined, locale)}
+      </Chip>
+    </div>
+  );
 }
 
 export default function CurrencyConverter({
@@ -31,10 +66,7 @@ export default function CurrencyConverter({
   className = "",
   locale,
 }: CurrencyConverterProps) {
-  const [rates, setRates] = useState<ConversionRates>({
-    displayAmount: amount,
-    usdcAmount: amount,
-  });
+  const [displayAmount, setDisplayAmount] = useState(amount);
   const [loading, setLoading] = useState(false);
   // True when the live rate fetch failed: we keep the amount in its known-
   // correct source currency (fromCurrency) instead of mislabeling the
@@ -54,8 +86,7 @@ export default function CurrencyConverter({
       try {
         setLoading(true);
 
-        let displayAmount = amount;
-        let usdcAmount = amount;
+        let converted = amount;
 
         // Convert from business default currency to display currency
         if (fromCurrency !== displayCurrency) {
@@ -64,29 +95,19 @@ export default function CurrencyConverter({
             fromCurrency,
             displayCurrency,
           );
-          displayAmount = displayResult.converted_amount;
-        }
-
-        // Convert from display currency to USDC (for payment)
-        if (displayCurrency !== "USDC") {
-          const usdcResult = await convertAmount(
-            displayAmount,
-            displayCurrency,
-            "USDC",
-          );
-          usdcAmount = usdcResult.converted_amount;
+          converted = displayResult.converted_amount;
         }
 
         if (cancelled) return;
         setConversionFailed(false);
-        setRates({ displayAmount, usdcAmount });
+        setDisplayAmount(converted);
       } catch (error) {
         console.error("Currency conversion failed:", error);
         if (cancelled) return;
         // Keep the amount in fromCurrency and flag failure so the render labels
         // it correctly and drops the (uncomputable) USDC estimate.
         setConversionFailed(true);
-        setRates({ displayAmount: amount, usdcAmount: amount });
+        setDisplayAmount(amount);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -112,7 +133,7 @@ export default function CurrencyConverter({
           in fromCurrency, so label it as such rather than as displayCurrency. */}
       <div className="font-semibold text-lg">
         {formatCurrency(
-          rates.displayAmount,
+          displayAmount,
           conversionFailed ? fromCurrency : displayCurrency,
           undefined,
           locale,
@@ -123,11 +144,11 @@ export default function CurrencyConverter({
           couldn't compute it, and showing the raw source amount as USDC would
           misstate what the guest owes. */}
       {showUSDCConversion && !conversionFailed && displayCurrency !== "USDC" && (
-        <div className="flex items-center gap-2">
-          <Chip size="sm" variant="flat" color="success">
-            ≈ {formatCurrency(rates.usdcAmount, "USDC", undefined, locale)}
-          </Chip>
-        </div>
+        <UsdcEstimate
+          amount={displayAmount}
+          currency={displayCurrency}
+          locale={locale}
+        />
       )}
     </div>
   );

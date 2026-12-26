@@ -6,10 +6,11 @@ import ReceiptGenerator from "@/components/receipt/ReceiptGenerator";
 import html2canvas from "html2canvas";
 import { jsPDF } from "jspdf";
 
+let mockLanguage = "en";
 jest.mock("@/i18n/GuestTranslationProvider", () => ({
   useGuestTranslation: () => ({
     t: (key: string) => key,
-    currentLanguage: "en",
+    currentLanguage: mockLanguage,
   }),
 }));
 
@@ -116,4 +117,30 @@ it("puts a compressed picture in the PDF", async () => {
   await waitFor(() => expect(addImage).toHaveBeenCalled());
   expect(toDataURL).toHaveBeenCalledWith("image/jpeg", 0.85);
   expect(addImage.mock.calls[0][1]).toBe("JPEG");
+});
+
+describe("the country in the address", () => {
+  afterEach(() => {
+    mockLanguage = "en";
+  });
+
+  it.each([
+    ["es", "AR", "Cali 1, Argentina"],
+    ["fr", "AR", "Cali 1, Argentine"],
+    ["fr", "Pays Basque", "Cali 1, Pays Basque"],
+  ])("in %s, %s", (language, country, shown) => {
+    mockLanguage = language;
+    render(
+      <ReceiptGenerator
+        data={{
+          ...receiptData,
+          business: {
+            ...receiptData.business,
+            address: { street: "Cali 1", country },
+          },
+        }}
+      />,
+    );
+    expect(screen.getByText(shown)).toBeInTheDocument();
+  });
 });

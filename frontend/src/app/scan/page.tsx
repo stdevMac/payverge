@@ -1,4 +1,5 @@
 import { Metadata } from "next";
+import { getServerSiteName } from "@/lib/instance/siteTitle";
 import ScanClient from "./ScanClient";
 import { GuestTranslationProvider } from "@/i18n/GuestTranslationProvider";
 import { resolveGuestLocaleFromRequest } from "@/i18n/guestLocale.server";
@@ -20,7 +21,7 @@ export async function generateMetadata(): Promise<Metadata> {
     (typeof scan?.header?.title === "string" && scan.header.title) ||
     "Scan table code";
   return {
-    title: `${heading} — Payverge`,
+    title: `${heading} — ${await getServerSiteName()}`,
     // A guest who installs this page must not get the operator app.
     manifest: null,
     robots: { index: false, follow: true },

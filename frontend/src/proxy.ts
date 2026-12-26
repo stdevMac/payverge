@@ -32,6 +32,7 @@ import {
 import { guestTableNotFoundHtml } from "@/lib/guest/tableNotFoundHtml";
 import { getServerApiUrl } from "@/lib/serverApiUrl";
 import { visitorAddressHeaders } from "@/lib/proxy/visitorAddress";
+import { getServerSiteName } from "@/lib/instance/siteTitle";
 import { getServerHome } from "@/lib/instance/serverHome";
 import { isGuestPath } from "@/utils/guestPath";
 import {
@@ -340,8 +341,9 @@ async function resolveGuestTableResponse(
     const pageLocale: StorefrontLocale = isGuestLocale(locale)
       ? (locale as StorefrontLocale)
       : defaultLocale;
+    const siteName = await getServerSiteName();
     return persistPathLocaleCookie(
-      new NextResponse(guestTableNotFoundHtml(pageLocale), {
+      new NextResponse(guestTableNotFoundHtml(pageLocale, "table", siteName), {
         status: 404,
         headers: {
           "Content-Type": "text/html; charset=utf-8",
@@ -373,8 +375,9 @@ async function resolveStorefrontResponse(
     const pageLocale: StorefrontLocale = isGuestLocale(locale)
       ? (locale as StorefrontLocale)
       : defaultLocale;
+    const siteName = await getServerSiteName();
     return persistPathLocaleCookie(
-      new NextResponse(guestTableNotFoundHtml(pageLocale, "venue"), {
+      new NextResponse(guestTableNotFoundHtml(pageLocale, "venue", siteName), {
         status: 404,
         headers: {
           "Content-Type": "text/html; charset=utf-8",

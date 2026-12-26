@@ -1299,6 +1299,7 @@
     "orderErrorBillClosed": "주문이 접수되지 않았습니다 — 이 청구서는 더 이상 열려 있지 않습니다. 직원에게 도움을 요청하세요.",
     "orderErrorPaymentInProgress": "주문이 접수되지 않았습니다 — 이 청구서는 지금 결제 중입니다. 몇 분 후 다시 시도하거나 직원에게 문의하세요.",
     "orderErrorPriceChanged": "가격이 올라 주문이 접수되지 않았습니다. 새 합계를 확인하고 다시 주문해 주세요.",
+    "orderEarlierPlaced": "이전 주문이 접수되어 있어서 새로 보낸 것은 없습니다. 그 주문을 확인하고 아직 빠진 것만 주문해 주세요.",
     "orderErrorItemUnavailable": "{name}은(는) 더 이상 이용할 수 없습니다. 장바구니에서 제거하고 다시 시도하세요.",
     "orderErrorItemUnavailableGeneric": "장바구니에 있는 항목을 더 이상 이용할 수 없습니다. 장바구니를 확인하고 다시 시도하세요.",
     "orderErrorOptionNotFound": "선택한 추가 옵션 중 하나를 더 이상 이용할 수 없습니다. 제거하고 다시 시도하세요.",

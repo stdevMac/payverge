@@ -13,9 +13,9 @@ import {
  * stable `code` field alongside the `error` string).
  *
  * Truthfulness rule (G-1): the "Order placed, but…" wording is reserved for
- * network/timeout failures of the ORDER request itself, where the request may
- * genuinely have reached the server. Any HTTP response means the order was
- * NOT placed and the guest must be told so.
+ * failures of the ORDER request itself after which the order may be stored: no
+ * answer at all, or an answer that says so (see outcomeUnknown). Any other HTTP
+ * response means the order was NOT placed and the guest must be told so.
  */
 
 // FE mirrors of the backend caps (Stage 2, shared validation constants).
@@ -111,8 +111,21 @@ export interface GuestOrderErrorPresentation {
   preserveCart: true;
   /** Offer a tap-to-remove affordance for the offending cart line(s). */
   offerRemoveItem: boolean;
-  /** Network/timeout on the order request only: the order may have landed. */
+  /** The outcome of the order request is unknown: the order may have landed. */
   maybePlaced: boolean;
+}
+
+/**
+ * A 5xx without a code comes from a proxy whose connection to the server broke
+ * after it passed the order on. INTERNAL is a crash at an unknown moment. Other
+ * codes (switched off, unavailable) are given before anything is stored.
+ */
+function outcomeUnknown({ status, code }: GuestOrderErrorInfo): boolean {
+  return (
+    status !== undefined &&
+    status >= 500 &&
+    (!code || code === "INTERNAL" || code === "order_unconfirmed")
+  );
 }
 
 export function presentGuestOrderError(
@@ -125,7 +138,7 @@ export function presentGuestOrderError(
     maybePlaced: false,
   };
 
-  if (info.isNetwork) {
+  if (info.isNetwork || outcomeUnknown(info)) {
     if (!context.orderRequestSent || info.isOffline) {
       return { ...base, messageKey: "menu.orderErrorGeneric" };
     }

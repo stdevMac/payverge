@@ -45,6 +45,8 @@ X-Request-Id: 3f1c9a4e-7b2d-4c8e-9f10-2a6b5d4e3c21
 - `expected_total` is optional: the quoted total the guest agreed to, in the
   same unit as `quote.total`. If the order costs more now, nothing is created
   and the answer is `409 price_changed`. A cheaper order goes through.
+- `replaces_request_ids` is optional: the `X-Request-Id`s of this phone's earlier
+  orders that got no answer, at most 20. See [A changed cart](#a-changed-cart-after-a-lost-answer).
 - A dish with required options needs all of them in `items[].options`. Staff
   orders are not held to this.
 - `notes` and each `special_requests` can be at most 500 characters.
@@ -68,6 +70,21 @@ The rules:
   same venue is rejected with `409 idempotency_conflict`.
 - A replay returns the original order **as it was first created**, even if the
   retried body is different. To change the cart, use a new id.
+
+### A changed cart after a lost answer
+
+When an order got no answer and the guest then changes the cart, the new order needs
+a new id. Send the old id in `replaces_request_ids`, or the table can end up with both
+orders:
+
+- If the old order was placed, nothing new is created and the answer is
+  `409 previous_order_placed`, with the old order in `bill`, `order` and `quote` and its
+  id in `request_id`. Tell the guest, then send the new order without that id if they
+  still want it. `bill`, `order` and `quote` are missing when staff moved the bill to
+  another table.
+- If it was not placed, the new order is created. Should the old request still arrive
+  later, it gets `409 order_replaced`.
+- A cancelled order does not count.
 
 The response always carries an `X-Request-Id` header. It echoes your id when
 the id is 1–64 characters of `[A-Za-z0-9-]`. Otherwise the header holds a
@@ -115,6 +132,8 @@ also carry an English `message` for API clients.
 | 409 | `item_not_orderable` | One or more items are sold out, hidden, or ordered in a larger quantity than the stock covers (reason `insufficient_stock`, only when the inventory setting `availability_sync_mode` is `hard_block`; the default is `warn`). `details.items` lists them. |
 | 409 | `price_changed` | The order costs more than `expected_total`. `quote` holds the new prices. Show them, and send the order again when the guest agrees. |
 | 409 | `idempotency_conflict` | The `X-Request-Id` was already used at another table of the same venue. |
+| 409 | `previous_order_placed` | An order named in `replaces_request_ids` was placed after all. Nothing new was created. |
+| 409 | `order_replaced` | A later order named this `X-Request-Id` in `replaces_request_ids`, so this one is not placed any more. |
 | 429 | (none) | Rate limited. |
 | 503 | `order_unconfirmed` | The database failed and did not say whether the order was stored. **Do not tell the guest that it was not placed.** Send it again with the same `X-Request-Id`: the answer is the stored order, or a new one. |
 

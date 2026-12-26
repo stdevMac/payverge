@@ -52,6 +52,7 @@ func setupPublicGuestTableHandlerTestDBWithLogger(t testing.TB, gormLogger logge
 
 	database.SetTestDB(gormDB)
 	require.NoError(t, gormDB.AutoMigrate(
+		&database.MenuImportReceipt{}, // the idempotency_keys table
 		&database.Business{},
 		&database.Table{},
 		&database.Bill{},

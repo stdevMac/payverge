@@ -1299,6 +1299,7 @@
     "orderErrorBillClosed": "Twoje zamówienie nie zostało złożone — ten rachunek nie jest już otwarty. Poproś personel o pomoc.",
     "orderErrorPaymentInProgress": "Twoje zamówienie nie zostało złożone — ten rachunek jest właśnie opłacany. Spróbuj ponownie za kilka minut lub zapytaj personel.",
     "orderErrorPriceChanged": "Cena wzrosła, więc Twoje zamówienie nie zostało złożone. Sprawdź nową sumę i zamów ponownie.",
+    "orderEarlierPlaced": "Twoje poprzednie zamówienie jednak dotarło, więc nie wysłano nic nowego. Sprawdź je i zamów tylko to, czego jeszcze brakuje.",
     "orderErrorItemUnavailable": "{name} nie jest już dostępny. Usuń go z koszyka i spróbuj ponownie.",
     "orderErrorItemUnavailableGeneric": "Produkt w koszyku nie jest już dostępny. Sprawdź koszyk i spróbuj ponownie.",
     "orderErrorOptionNotFound": "Jedna z wybranych opcji nie jest już dostępna. Usuń ją i spróbuj ponownie.",

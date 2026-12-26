@@ -58,4 +58,20 @@ describe("CurrencyConverter USDC chip", () => {
     // The old "$12.34 USDC" form must be gone.
     expect(screen.queryByText(/\$12\.34 USDC/)).toBeNull();
   });
+
+  it("asks for no USDC rate when the estimate is not shown", async () => {
+    (convertAmount as jest.Mock).mockClear();
+    render(
+      <CurrencyConverter
+        amount={12.34}
+        fromCurrency="USD"
+        displayCurrency="USD"
+        showUSDCConversion={false}
+        locale="en-US"
+      />,
+    );
+
+    expect(await screen.findByText("$12.34")).toBeInTheDocument();
+    expect(convertAmount).not.toHaveBeenCalled();
+  });
 });

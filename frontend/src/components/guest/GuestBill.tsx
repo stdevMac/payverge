@@ -24,7 +24,6 @@ import {
 import { Business } from "../../api/business";
 import { Order, OrderItem, getGuestOrdersByBillNumber, guestCancelOrder, parseOrderItems } from "../../api/orders";
 import { usePolling } from "../../hooks/usePolling";
-import { useInstance } from "@/hooks/useInstance";
 import { useGuestItemTranslations } from "@/hooks/useGuestItemTranslations";
 import AskForBill from "./AskForBill";
 import PaymentSection from "./PaymentSection";
@@ -107,10 +106,9 @@ const GuestBill: React.FC<GuestBillProps> = ({
 
   const { t, currentLanguage } = useGuestTranslation();
   const moneyLocale = normalizeGuestLocale(currentLanguage);
-  // The "≈ USDC" estimate advertises a crypto tender. The server reports
-  // crypto off when no settlement RPC is wired and on the public demo, which
-  // refuses every crypto payment route, so the estimate goes with it.
-  const cryptoOff = useInstance().isOff("crypto_payments");
+  // The "≈ USDC" estimate advertises a crypto tender, so it shows only once the
+  // payment options below say that this venue takes USDC.
+  const [usdcOffered, setUsdcOffered] = useState(false);
   // W2T9b: unguessable public_token for /guest/bill/:id capability routes.
   // Never fall back to bill_number (weakens the capability boundary).
   // tryGuestBillRef avoids a render throw when the open-bill projection
@@ -1178,7 +1176,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
                 amount={bill.bill.total_amount}
                 fromCurrency={defaultCurrency}
                 displayCurrency={displayCurrency}
-                showUSDCConversion={!cryptoOff}
+                showUSDCConversion={usdcOffered}
                 // PG-8 / PG-20: same locale as line items so guest bill does
                 // not mix en-US ($67.27) with es (68,00 US$) formats.
                 locale={moneyLocale}
@@ -1385,6 +1383,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
           defaultCurrency={defaultCurrency}
           displayCurrency={displayCurrency}
           tipBaseAmount={fullBillTipBaseAmount}
+          onUSDCOfferedChange={setUsdcOffered}
           onPaymentComplete={(paymentDetails: {
             totalPaid: number;
             tipAmount: number;
