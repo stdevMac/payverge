@@ -257,3 +257,28 @@ describe("BillItemEditor for a waiter", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("BillItemEditor discounts", () => {
+  const show = (orderNumbers?: Record<string, string>) =>
+    render(
+      <BillItemEditor
+        billId={1}
+        businessId={1}
+        currentItems={[line({ item_type: "discount", name: "Lunch", order_id: 1834 })]}
+        onItemsChanged={jest.fn()}
+        tString={(key) =>
+          key === "discountOrderAttribution" ? "From order #{orderId}" : key
+        }
+        orderNumbers={orderNumbers}
+      />,
+    );
+
+  it("names the order by its number and never by the id of the row", async () => {
+    const named = show({ "1834": "12" });
+    expect(await screen.findByText("From order #12")).toBeInTheDocument();
+    named.unmount();
+    show();
+    expect(await screen.findByText("Lunch")).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("1834");
+  });
+});

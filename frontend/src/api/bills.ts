@@ -330,6 +330,8 @@ export interface BillWithItemsResponse {
   driver_tip?: Dollars;
   /** Collected above what the bill owes without its cancelled orders. */
   refund_due?: Dollars;
+  /** The shown number of each order a discount line came from, by order id. */
+  order_numbers?: Record<string, string>;
   history?: BillHistoryEvent[];
   /** Total history events on this bill (present when the server bounded the
    * `history` list via history_limit). Lets the modal show "N of total" and a

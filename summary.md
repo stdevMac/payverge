@@ -5038,3 +5038,20 @@ SQLite, 100 of 500 deliveries with 3 lines each, `-count=3`, on a busy machine.
 cd backend
 go test ./internal/services -run '^$' -bench 'MoneyGeoHydrateSQLite|WithStatusFilterSQLite|BenchmarkGetDeliveryOrder$' -benchmem -count=3
 ```
+
+## The discounts of a bill name their order, 2026-12-26
+
+The bill details said "From order #1834", the id of the row, and not the number the venue shows. The
+read of one bill now also returns `order_numbers` for the orders its discount lines came from: one
+batched read by primary key within the business. A bill without such lines costs no query
+(`TestBillDiscountOrderNumbers`). In-memory SQLite, `-count=3`; there is no "before", the read is new.
+
+| `BillDiscountOrderNumbers` | per call | B/op | allocs/op |
+|---|---:|---:|---:|
+| no discount from an order | 2.8–3.2 ns | 0 | 0 |
+| two orders | 14.1–17.2 µs | 9,597 | 72 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench BillDiscountOrderNumbers -benchmem -count=3
+```

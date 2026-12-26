@@ -470,6 +470,9 @@ it("attributes duplicate discount lines to their source orders", () => {
     },
   ];
 
+  // The number the venue knows, not the id of the row.
+  (bill as any).order_numbers = { 101: "7", 102: "8" };
+
   renderWithClient(
     <ManagerPinProvider>
       <BillDetailsModal
@@ -488,8 +491,8 @@ it("attributes duplicate discount lines to their source orders", () => {
   );
 
   expect(screen.getAllByTestId("bill-discount-line")).toHaveLength(2);
-  expect(screen.getByText("From order #101")).toBeInTheDocument();
-  expect(screen.getByText("From order #102")).toBeInTheDocument();
+  expect(screen.getByText("From order #7")).toBeInTheDocument();
+  expect(screen.getByText("From order #8")).toBeInTheDocument();
   // Still excluded from the food list.
   expect(screen.getAllByText("Weekday Lunch 15% Off")).toHaveLength(2);
   expect(screen.getByText("Burger")).toBeInTheDocument();
