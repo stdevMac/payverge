@@ -2,6 +2,7 @@
 
 import React, { useId } from "react";
 import { Select, type SelectProps } from "@nextui-org/react";
+import { keepSelection } from "./keepSelection";
 
 /**
  * A Select whose label sits inside the trigger. NextUI names the trigger
@@ -25,7 +26,7 @@ export function LabelledSelect<T extends object>({
     // The trailing space keeps the last word of the label apart from the first
     // word of the value: they are adjacent elements without text in between.
     <Select
-      {...props}
+      {...keepSelection(props)}
       label={typeof label === "string" ? `${label} ` : <>{label} </>}
       id={id}
       aria-labelledby={id}

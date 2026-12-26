@@ -44,7 +44,7 @@ export function DriverAssignment({
         selectedKeys={selectedDriverId ? [selectedDriverId] : []}
         onSelectionChange={(keys) => {
           const key = Array.from(keys)[0];
-          setSelectedDriverId(key ? String(key) : "");
+          if (key) setSelectedDriverId(String(key));
         }}
         className="min-w-[8rem] flex-1 basis-40"
         // With no drivers there is nothing to pick — disable the control and

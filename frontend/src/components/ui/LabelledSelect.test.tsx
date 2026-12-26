@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Select, SelectItem } from "@nextui-org/react";
 import { visibleTextNotInName } from "@/__tests__/_axeNames";
 import { LabelledSelect } from "./LabelledSelect";
@@ -75,6 +75,40 @@ describe("LabelledSelect", () => {
     ).toBeInTheDocument();
     expect(await visibleTextNotInName(container)).toEqual([]);
   });
+
+  it.each(["onChange", "onSelectionChange"])(
+    "keeps the choice when it is picked again or on Escape (%s)",
+    async (handler) => {
+      const onPick = jest.fn();
+      render(
+        <LabelledSelect
+          label="Select Table"
+          selectedKeys={["1"]}
+          {...{ [handler]: onPick }}
+        >
+          {tables}
+        </LabelledSelect>,
+      );
+      const trigger = screen.getByRole("button", { name: /Select Table/ });
+      const closed = () =>
+        waitFor(() =>
+          expect(trigger).toHaveAttribute("aria-expanded", "false"),
+        );
+      fireEvent.click(trigger);
+      fireEvent.click(await screen.findByRole("option", { name: "Table 1" }));
+      await closed();
+      fireEvent.click(trigger);
+      fireEvent.keyDown(
+        await screen.findByRole("option", { name: "Table 1" }),
+        { key: "Escape" },
+      );
+      await closed();
+      expect(onPick).not.toHaveBeenCalled();
+      fireEvent.click(trigger);
+      fireEvent.click(await screen.findByRole("option", { name: "Table 2" }));
+      expect(onPick).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("still opens and reports the choice", async () => {
     const onSelectionChange = jest.fn();
