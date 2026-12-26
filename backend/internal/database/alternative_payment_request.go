@@ -64,9 +64,9 @@ func expirePendingAlternativePaymentRequestsTx(tx *gorm.DB, billID uint, now tim
 
 // expireShareCounterRequestsTx ends the requests to pay a share at the counter
 // once the share is paid: confirming one could only fail. Without a shareID it
-// ends those of every share of the bill. An online checkout is left alone,
+// ends those of every share of the bill but keep. An online checkout is left alone,
 // because the provider may still take the money.
-func expireShareCounterRequestsTx(tx *gorm.DB, billID, shareID uint, now time.Time) error {
+func expireShareCounterRequestsTx(tx *gorm.DB, billID, shareID uint, now time.Time, keep ...uint) error {
 	if tx.Name() != "postgres" && !tx.Migrator().HasTable(&AlternativePayment{}) {
 		return nil
 	}
@@ -76,6 +76,9 @@ func expireShareCounterRequestsTx(tx *gorm.DB, billID, shareID uint, now time.Ti
 		requests = requests.Where("participant_addr = ?", BillSplitAlternativePaymentParticipantAddr(shareID))
 	} else {
 		requests = requests.Where("participant_addr LIKE ?", billSplitAlternativePaymentParticipantAddrPrefix+"%")
+		for _, id := range keep {
+			requests = requests.Where("participant_addr <> ?", BillSplitAlternativePaymentParticipantAddr(id))
+		}
 	}
 	if err := requests.Updates(map[string]any{"status": AltPaymentStatusExpired, "updated_at": now}).Error; err != nil {
 		return fmt.Errorf("failed to expire payment requests of split shares: %w", err)
@@ -133,7 +136,7 @@ func releaseBillReservationsTx(tx *gorm.DB, billID uint, now time.Time) error {
 		return fmt.Errorf("failed to expire pending alternative payments: %w", err)
 	}
 	if tx.Name() == "postgres" || tx.Migrator().HasTable(&BillSplitShare{}) {
-		if _, err := releaseActiveBillSplitSharesTx(tx, now, billID); err != nil {
+		if err := releaseActiveBillSplitSharesTx(tx, now, billID); err != nil {
 			return fmt.Errorf("failed to release bill split holds: %w", err)
 		}
 	}

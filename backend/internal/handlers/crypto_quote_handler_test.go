@@ -111,6 +111,11 @@ func TestIssueCryptoQuoteUsesSplitShareAmountAndExtendsHold(t *testing.T) {
 	require.NoError(t, database.GetDB().Select("hold_expires_at").First(&reloadedShare, share.ID).Error)
 	require.NotNil(t, reloadedShare.HoldExpiresAt)
 	assert.True(t, reloadedShare.HoldExpiresAt.After(originalExpiry))
+
+	quote, err := database.GetCryptoPaymentQuote(resp.QuoteID)
+	require.NoError(t, err)
+	require.NotNil(t, quote.SplitShareID, "staff must see whose payment is under way")
+	assert.Equal(t, share.ID, *quote.SplitShareID)
 }
 
 func TestIssueCryptoQuoteRejectsSplitShareFromAnotherGuestSession(t *testing.T) {

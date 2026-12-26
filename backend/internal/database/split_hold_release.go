@@ -3,6 +3,7 @@ package database
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -12,8 +13,8 @@ import (
 // CreateConfirmedAlternativePaymentReleasingHolds records a staff payment after
 // staff were told that guests are holding shares of the bill and chose to take
 // the money anyway: the guest said "I pay you for my share" at the counter.
-// The holds go only when the payment needs what they reserve, and never while
-// one of those guests is paying online (ErrOnlineCheckoutInProgress).
+// The holds go only when the payment needs what they reserve, and never the one
+// of a guest who is paying online (ErrOnlineCheckoutInProgress).
 func CreateConfirmedAlternativePaymentReleasingHolds(payment *AlternativePayment, closingStaffID *uint) (*Bill, bool, error) {
 	return createConfirmedAlternativePayment(payment, closingStaffID, staffPaymentHolds{release: true})
 }
@@ -27,6 +28,14 @@ func CreateConfirmedAlternativePaymentForShare(payment *AlternativePayment, shar
 	}
 	payment.ParticipantAddr = BillSplitAlternativePaymentParticipantAddr(shareID)
 	return createConfirmedAlternativePayment(payment, closingStaffID, staffPaymentHolds{shareID: shareID})
+}
+
+// staffPaymentActor names who records a staff payment in the bill's history.
+func staffPaymentActor(payment *AlternativePayment, staffID *uint) string {
+	if payment.ConfirmedBy == "" && staffID != nil {
+		return fmt.Sprintf("staff:%d", *staffID)
+	}
+	return payment.ConfirmedBy
 }
 
 // staffPaymentHolds says what a staff payment does with the shares guests hold.
@@ -54,64 +63,101 @@ func lockHeldShareForStaffPaymentTx(tx *gorm.DB, payment *AlternativePayment, sh
 	case share.AmountCents != payment.Amount:
 		return nil, ErrSplitAmountUnavailable
 	}
-	paying, err := heldShareBeingPaidOnlineTx(tx, payment.BillID, shareID, now)
-	if err != nil {
+	paying, err := sharesBeingPaidOnlineTx(tx, payment.BillID, now)
+	switch {
+	case err != nil:
 		return nil, err
-	}
-	if paying {
+	case slices.Contains(paying.byProvider, shareID):
 		return nil, ErrOnlineCheckoutInProgress
+	case slices.Contains(paying.byQuote, shareID):
+		return nil, &quotesInTheWayError{shareIDs: []uint{shareID}}
 	}
 	return &share, nil
 }
 
-// releaseHoldsForStaffPaymentTx gives back the held shares of a bill unless one
-// is being paid online right now. The caller holds the bill row lock, which
-// settling a share and starting a checkout for it both take.
-func releaseHoldsForStaffPaymentTx(tx *gorm.DB, billID uint, now time.Time) error {
-	paying, err := heldShareBeingPaidOnlineTx(tx, billID, 0, now)
+// quotesInTheWayError is ErrOnlineCheckoutInProgress for a staff payment that
+// only the USDC quotes of these shares hold up. Share 0 stands for quotes that
+// pay for no share.
+type quotesInTheWayError struct{ shareIDs []uint }
+
+func (e *quotesInTheWayError) Error() string { return ErrOnlineCheckoutInProgress.Error() }
+func (e *quotesInTheWayError) Unwrap() error { return ErrOnlineCheckoutInProgress }
+
+// pauseQuotesInTheWayTx pauses the quotes that made a staff payment fail, so
+// that asking again and again cannot keep staff waiting for good. It returns nil
+// when it did, and the caller must commit the pause and still refuse the
+// payment. Any other error comes back as it is.
+func pauseQuotesInTheWayTx(tx *gorm.DB, bill *Bill, refusal error, actor string, now time.Time) error {
+	var inTheWay *quotesInTheWayError
+	if !errors.As(refusal, &inTheWay) {
+		return refusal
+	}
+	return pauseCryptoQuotesOfSharesTx(tx, bill, inTheWay.shareIDs, actor, now)
+}
+
+// releaseHoldsForStaffPaymentTx gives back the held shares of a bill for a staff
+// payment of needed cents, of the open ones the bill still owes. A share that is
+// being paid in USDC right now keeps its hold when the payment fits beside it.
+// The caller holds the bill row lock, which settling a share and starting a
+// payment for it both take.
+func releaseHoldsForStaffPaymentTx(tx *gorm.DB, billID uint, needed, open int64, now time.Time) error {
+	paying, err := sharesBeingPaidOnlineTx(tx, billID, now)
 	if err != nil {
 		return err
 	}
-	if paying {
+	if len(paying.byProvider) > 0 {
 		return ErrOnlineCheckoutInProgress
 	}
-	if _, err := releaseActiveBillSplitSharesTx(tx, now, billID); err != nil {
+	if len(paying.byQuote) > 0 {
+		var reserved int64
+		if err := tx.Model(&BillSplitShare{}).Select("COALESCE(SUM(amount_cents), 0)").
+			Where("bill_id = ? AND status = ? AND id IN ?", billID, BillSplitShareStatusHeld, paying.byQuote).
+			Scan(&reserved).Error; err != nil {
+			return fmt.Errorf("failed to total shares paid in USDC: %w", err)
+		}
+		if slices.Contains(paying.byQuote, 0) || needed > open-reserved {
+			return &quotesInTheWayError{shareIDs: paying.byQuote}
+		}
+	}
+	if err := releaseActiveBillSplitSharesTx(tx, now, billID, paying.byQuote...); err != nil {
 		return fmt.Errorf("failed to release split holds for staff payment: %w", err)
 	}
 	// Confirming a request for a share that is gone could only fail.
-	return expireShareCounterRequestsTx(tx, billID, 0, now)
+	return expireShareCounterRequestsTx(tx, billID, 0, now, paying.byQuote...)
 }
 
-// heldShareBeingPaidOnlineTx looks for a provider checkout or a USDC quote
-// started in the last AlternativePaymentRequestTTL, the window in which a
-// checkout reserves its amount everywhere else. With a shareID, checkouts of
-// other shares do not count; a quote does not say whose it is, so it always does.
-func heldShareBeingPaidOnlineTx(tx *gorm.DB, billID, shareID uint, now time.Time) (bool, error) {
+// sharesPaidOnline names the shares of a bill that guests are paying online.
+type sharesPaidOnline struct {
+	byProvider []uint
+	byQuote    []uint // 0 stands for a quote that pays for no share
+}
+
+// sharesBeingPaidOnlineTx looks for provider checkouts started in the last
+// AlternativePaymentRequestTTL, the window in which a checkout reserves its
+// amount everywhere else, and for USDC transfers that may be on their way (see
+// CryptoQuotePaymentInProgressTx).
+func sharesBeingPaidOnlineTx(tx *gorm.DB, billID uint, now time.Time) (sharesPaidOnline, error) {
+	var paying sharesPaidOnline
 	now = now.UTC()
-	since := now.Add(-AlternativePaymentRequestTTL)
 	var checkouts []AlternativePayment
 	if err := tx.Select("id", "participant_addr", "participant_name").
-		Where("bill_id = ? AND status = ? AND created_at > ?", billID, AltPaymentStatusPending, since).
+		Where("bill_id = ? AND status = ? AND created_at > ?", billID, AltPaymentStatusPending, now.Add(-AlternativePaymentRequestTTL)).
 		Where("payment_method NOT IN ? AND COALESCE(participant_name, '') LIKE ?",
 			billManagedAlternativePaymentMethods, "%split_share_id=%").
 		Find(&checkouts).Error; err != nil {
-		return false, fmt.Errorf("failed to look for online share payments: %w", err)
+		return paying, fmt.Errorf("failed to look for online share payments: %w", err)
 	}
 	for _, checkout := range checkouts {
-		if id, _ := splitShareIDFromAlternativePayment(checkout); shareID == 0 || id == shareID {
-			return true, nil
-		}
+		id, _ := splitShareIDFromAlternativePayment(checkout)
+		paying.byProvider = append(paying.byProvider, id)
 	}
 	// Focused SQLite tests own only some of these tables.
 	if tx.Name() != "postgres" && !tx.Migrator().HasTable(&CryptoPaymentQuote{}) {
-		return false, nil
+		return paying, nil
 	}
-	var quotes int64
-	if err := tx.Model(&CryptoPaymentQuote{}).
-		Where("bill_id = ? AND status = ? AND issued_at > ? AND expires_at > ?",
-			billID, CryptoPaymentQuoteStatusActive, since, now).
-		Limit(1).Count(&quotes).Error; err != nil {
-		return false, fmt.Errorf("failed to look for USDC share payments: %w", err)
+	if err := cryptoQuotesInProgress(tx, billID, now).Distinct().
+		Pluck("COALESCE(split_share_id, 0)", &paying.byQuote).Error; err != nil {
+		return paying, fmt.Errorf("failed to look for USDC share payments: %w", err)
 	}
-	return quotes > 0, nil
+	return paying, nil
 }

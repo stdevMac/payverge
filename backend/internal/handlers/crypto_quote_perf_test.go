@@ -122,7 +122,7 @@ func TestCryptoQuoteBindingAccessShape(t *testing.T) {
 		}
 	}
 	require.Len(t, pauseReads, 1, "issuance asks once whether staff paused USDC on the bill: %v", pauseReads)
-	assert.Regexp(t, "(?i)select .?id.? from .*bill_id = .* and created_at > .* limit 1", pauseReads[0], "one bill's recent events, no rows hydrated")
+	assert.Regexp(t, "(?i)select coalesce\\(details, ''\\) from .*bill_id = .* and created_at > .* limit 3", pauseReads[0], "one bill's recent events, only which shares they cover")
 
 	token := signTestQuote(t, "quote-test-secret", billID, 100, centsToMicrounits(100))
 	recorder.statements = nil

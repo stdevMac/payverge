@@ -86,7 +86,7 @@ func guestCryptoQuoteClientKey(secret []byte, clientIP string) string {
 
 // issueGuestCryptoQuote persists the quote row that reserves this quote's
 // exact amount. It answers the request and returns false on failure.
-func issueGuestCryptoQuote(c *gin.Context, bill *database.Bill, settlement guestSettlementContract, amountCents, baseMicrounits int64, issuedAt time.Time, clientKey string) (*database.CryptoPaymentQuote, bool) {
+func issueGuestCryptoQuote(c *gin.Context, bill *database.Bill, settlement guestSettlementContract, splitShareID uint, amountCents, baseMicrounits int64, issuedAt time.Time, clientKey string) (*database.CryptoPaymentQuote, bool) {
 	quote, err := database.IssueCryptoPaymentQuote(database.IssueCryptoPaymentQuoteInput{
 		BillID:            bill.ID,
 		BusinessID:        bill.BusinessID,
@@ -94,6 +94,7 @@ func issueGuestCryptoQuote(c *gin.Context, bill *database.Bill, settlement guest
 		ChainID:           settlement.ChainID,
 		PaymentMethod:     settlement.PaymentMethod,
 		AmountCents:       amountCents,
+		SplitShareID:      splitShareID,
 		BaseMicrounits:    baseMicrounits,
 		IssuedAt:          issuedAt,
 		ExpiresAt:         issuedAt.Add(cryptoQuoteTTL),
@@ -108,6 +109,8 @@ func issueGuestCryptoQuote(c *gin.Context, bill *database.Bill, settlement guest
 		respondGuestCryptoPaused(c)
 	case errors.Is(err, database.ErrPaymentExceedsRemaining):
 		server.RespondWithError(c, http.StatusConflict, "payment_failed", "Payment exceeds remaining bill balance")
+	case errors.Is(err, database.ErrSplitShareNotFound), errors.Is(err, database.ErrSplitShareAlreadyFinal), errors.Is(err, database.ErrSplitHoldExpired):
+		server.RespondWithError(c, http.StatusConflict, "split_share_conflict", "Split share is no longer available")
 	case errors.Is(err, database.ErrCryptoQuoteClientLimitReached):
 		server.RespondWithError(c, http.StatusTooManyRequests, "crypto_quote_limit", "You already have several open payment quotes for this bill. Finish an open payment or wait a few minutes for one to expire.")
 	case errors.Is(err, database.ErrCryptoQuoteLimitReached):

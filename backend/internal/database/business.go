@@ -4187,8 +4187,13 @@ func createConfirmedAlternativePayment(payment *AlternativePayment, closingStaff
 	var updatedBill Bill
 	now := time.Now()
 	applied := false
+	var refused error // set when the refusal still has a pause to commit
 
 	err := db.Transaction(func(tx *gorm.DB) error {
+		refuse := func(err error) error {
+			refused = err
+			return pauseQuotesInTheWayTx(tx, &updatedBill, err, staffPaymentActor(payment, closingStaffID), now)
+		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&updatedBill, payment.BillID).Error; err != nil {
 			return fmt.Errorf("failed to lock bill: %w", err)
 		}
@@ -4226,7 +4231,7 @@ func createConfirmedAlternativePayment(payment *AlternativePayment, closingStaff
 		if holds.shareID != 0 {
 			share, err := lockHeldShareForStaffPaymentTx(tx, payment, holds.shareID, now)
 			if err != nil {
-				return err
+				return refuse(err)
 			}
 			paidShare = share
 		}
@@ -4248,8 +4253,8 @@ func createConfirmedAlternativePayment(payment *AlternativePayment, closingStaff
 				case !holds.release:
 					return ErrSplitAmountUnavailable
 				default:
-					if err := releaseHoldsForStaffPaymentTx(tx, updatedBill.ID, now); err != nil {
-						return err
+					if err := releaseHoldsForStaffPaymentTx(tx, updatedBill.ID, payment.Amount, remaining, now); err != nil {
+						return refuse(err)
 					}
 				}
 			}
@@ -4308,6 +4313,9 @@ func createConfirmedAlternativePayment(payment *AlternativePayment, closingStaff
 
 		return nil
 	})
+	if err == nil {
+		err = refused
+	}
 	if err != nil {
 		return nil, false, err
 	}

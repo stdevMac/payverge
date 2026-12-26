@@ -592,6 +592,8 @@
       "pointsRetakenDescription": "El pago volvió, así que se descontaron de nuevo {points} puntos al cliente.",
       "cryptoPaused": "USDC en pausa",
       "cryptoPausedDescription": "El personal intentó anular o unir la cuenta mientras un cliente pagaba con USDC. Durante {minutes} minutos no se puede empezar otro pago con USDC.",
+      "cryptoPausedShareDescription": "Un cliente estaba pagando con USDC cuando el personal intentó registrar un pago por el mismo dinero. Ese cliente no puede empezar otro pago con USDC durante {minutes} minutos.",
+      "cryptoPausedByPaymentDescription": "Los clientes seguían empezando pagos con USDC mientras el personal intentaba registrar un pago. Durante {minutes} minutos no se puede empezar otro pago con USDC en esta cuenta.",
       "billReopened": "Cuenta abierta de nuevo",
       "billReopenedDescription": "Se quitó un pago. La cuenta estaba en {place}, que ya tiene una cuenta nueva.",
       "billReopenedNoPlace": "Se quitó un pago. El lugar de la cuenta ya tiene una cuenta nueva.",

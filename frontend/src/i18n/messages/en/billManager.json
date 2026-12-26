@@ -592,6 +592,8 @@
       "pointsRetakenDescription": "The payment came back, so {points} points were taken from the guest again.",
       "cryptoPaused": "USDC paused",
       "cryptoPausedDescription": "Staff tried to void or merge the bill while a guest was paying with USDC. No new USDC payment can start on it for {minutes} minutes.",
+      "cryptoPausedShareDescription": "A guest was paying with USDC when staff tried to record a payment for the same money. That guest cannot start another USDC payment for {minutes} minutes.",
+      "cryptoPausedByPaymentDescription": "Guests kept starting USDC payments while staff tried to record a payment. No new USDC payment can start on this bill for {minutes} minutes.",
       "billReopened": "Bill opened again",
       "billReopenedDescription": "A payment was removed. The bill was at {place}, which already has a new bill.",
       "billReopenedNoPlace": "A payment was removed. The place of the bill already has a new bill.",

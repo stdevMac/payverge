@@ -96,7 +96,13 @@ export function moneyHistoryCopy(
     case "bill.crypto_paused":
       return {
         title: t("history.events.cryptoPaused"),
-        body: t("history.events.cryptoPausedDescription").replace(
+        body: t(
+          details.cause !== "staff_payment"
+            ? "history.events.cryptoPausedDescription"
+            : details.split_share_ids
+              ? "history.events.cryptoPausedShareDescription"
+              : "history.events.cryptoPausedByPaymentDescription",
+        ).replace(
           "{minutes}",
           () => String(details.minutes ?? 0),
         ),

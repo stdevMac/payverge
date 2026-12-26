@@ -96,6 +96,16 @@ describe("moneyHistoryCopy", () => {
     expect(body).toContain("for 45 minutes");
   });
 
+  it("says who cannot pay in USDC after staff recorded a payment", () => {
+    const paused = (extra: Record<string, unknown>) =>
+      copy({
+        event_type: "bill.crypto_paused",
+        details: { minutes: 45, cause: "staff_payment", ...extra },
+      }).body;
+    expect(paused({ split_share_ids: [3] })).toContain("That guest cannot");
+    expect(paused({})).toContain("on this bill for 45 minutes");
+  });
+
   it("never shows a raw event code", () => {
     expect(copy({ event_type: "bill.abandoned", reason: "system" }).title).toBe(
       "Bill closed unpaid",

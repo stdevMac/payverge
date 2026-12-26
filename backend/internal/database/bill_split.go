@@ -626,19 +626,19 @@ func activeHeldSplitCentsTx(tx *gorm.DB, billID uint, now time.Time) (int64, err
 	return heldCents, err
 }
 
-func releaseActiveBillSplitSharesTx(tx *gorm.DB, now time.Time, billID uint) (int64, error) {
-	result := tx.Model(&BillSplitShare{}).
-		Where("bill_id = ? AND status = ? AND (hold_expires_at IS NULL OR hold_expires_at > ?)", billID, BillSplitShareStatusHeld, now).
-		Updates(map[string]interface{}{
-			"status":          BillSplitShareStatusReleased,
-			"hold_expires_at": gorm.Expr("NULL"),
-			"released_at":     now,
-			"updated_at":      now,
-		})
-	if result.Error != nil {
-		return 0, result.Error
+// releaseActiveBillSplitSharesTx gives back every held share of a bill but keep.
+func releaseActiveBillSplitSharesTx(tx *gorm.DB, now time.Time, billID uint, keep ...uint) error {
+	held := tx.Model(&BillSplitShare{}).
+		Where("bill_id = ? AND status = ? AND (hold_expires_at IS NULL OR hold_expires_at > ?)", billID, BillSplitShareStatusHeld, now)
+	if len(keep) > 0 {
+		held = held.Where("id NOT IN ?", keep)
 	}
-	return result.RowsAffected, nil
+	return held.Updates(map[string]interface{}{
+		"status":          BillSplitShareStatusReleased,
+		"hold_expires_at": gorm.Expr("NULL"),
+		"released_at":     now,
+		"updated_at":      now,
+	}).Error
 }
 
 func existingItemFractionsTx(tx *gorm.DB, billID uint, now time.Time) (map[string]*big.Rat, error) {
