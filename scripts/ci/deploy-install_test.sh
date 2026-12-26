@@ -58,6 +58,8 @@
 #     before the backup, the new files and the new version;
 #   - an older --version is refused before anything changes, except with
 #     --allow-downgrade or after PAYVERGE_VERSION was set back by hand;
+#   - a version that cannot run on the database is refused with every flag,
+#     before anything is stopped, with the commands of the restore;
 #   - a symlinked .env stays a link, and its target gets the new version;
 #   - a trial or internal-CA name withdraws HSTS (HSTS_POLICY=max-age=0); a
 #     public domain keeps the compose default;
@@ -160,6 +162,12 @@ case "$*" in
 "logs --tail 40 backend") echo "stub: backend logs"; exit 0 ;;
 "logs --tail 40 caddy") echo "stub: caddy logs"; exit 0 ;;
 "logs --no-log-prefix backend") cat "${STUB_BACKEND_LOG:-/dev/null}"; exit 0 ;;
+# STUB_SCHEMA: the migration version of the database. Empty = PostgreSQL is stopped.
+"exec -T postgres sh -c psql "*schema_migrations*)
+	[[ -n ${STUB_SCHEMA:-} ]] || { echo 'service "postgres" is not running' >&2; exit 1; }
+	printf '%s\n' "$STUB_SCHEMA"
+	exit 0
+	;;
 # A Caddy that is not running cannot be used to reach the backend.
 # STUB_READY_STATUS=1: the backend is not ready.
 "exec -T caddy wget "*) [[ ${STUB_READY_STATUS:-0} == 0 && ${STUB_CADDY_STATE:-running} == running ]]; exit ;;
@@ -584,6 +592,43 @@ cp "$WORK/downgrade.env" "$dir/.env"
 sed -i.bak 's/^PAYVERGE_VERSION=.*/PAYVERGE_VERSION=1.0.3/' "$dir/.env"
 STUB_DB_VOLUME=1 install "$dir" --yes --version 1.0.3
 [[ $status -eq 0 ]] && pass "documented rollback: no flag needed" || fail "documented rollback: exit $status"
+# A database that a newer release has migrated: refused with every flag, while
+# the app still runs, and also when only .env was set back.
+upgrade_checkout downgrade-schema
+STUB_DB_VOLUME=1 install "$dir" --yes --version 1.3.1
+set_version() { sed -i.bak "s/^PAYVERGE_VERSION=.*/PAYVERGE_VERSION=$1/" "$dir/.env" && rm -f "$dir/.env.bak"; }
+# INSTALLED DATABASE TARGET KNOWN: TARGET knows migrations up to KNOWN.
+for row in "1.4.0 3 1.3.1 2" "1.4.0 3 1.2.0 2" "1.3.1 2 1.1.0 1" "1.3.1 2 v1.0.3 0" "1.3.1 3 1.3.1 2"; do
+	read -r installed schema older known <<<"$row"
+	set_version "$installed"
+	cp "$dir/.env" "$WORK/downgrade-schema.env"
+	what="database $schema, $installed to $older"
+	STUB_DB_VOLUME=1 STUB_SCHEMA=$schema install "$dir" --yes --version "$older" --allow-downgrade
+	[[ $status -ne 0 ]] && pass "$what: refused" || fail "$what: exit 0"
+	expect_contains "$what: says why" "$out" "${older#v} cannot run on this database"
+	expect_contains "$what: names both versions" "$out" "the database is at version $schema, and ${older#v} knows versions up to $known"
+	expect_contains "$what: shows the restore" "$out" "docker compose --profile restore run --rm restore daily/SET --yes"
+	cmp -s "$dir/.env" "$WORK/downgrade-schema.env" && pass "$what: .env unchanged" || fail "$what: .env changed"
+	for call in "backup once" "compose stop" "compose pull" "compose up"; do
+		expect_absent "$what: no $call" "$calls" "$call"
+	done
+done
+# INSTALLED DATABASE TARGET: the target knows the database, or cannot be judged.
+for row in "1.3.1 2 1.2.0" "1.5.0 3 1.4.0" "1.3.1 2 1.3.1" "1.3.1 2 1.4.0"; do
+	read -r installed schema target <<<"$row"
+	set_version "$installed"
+	STUB_DB_VOLUME=1 STUB_SCHEMA=$schema install "$dir" --yes --version "$target" --allow-downgrade
+	[[ $status -eq 0 && $(env_value PAYVERGE_VERSION "$dir/.env") == "$target" ]] &&
+		pass "database $schema, $installed to $target: goes on" || fail "database $schema, $installed to $target: exit $status"
+done
+# The list in install.sh must know every migration but the newest, which only the
+# release that is being made has. A new migration needs a line for the releases
+# before it.
+newest=$(find "$REPO/backend/migrations" -name '*.up.sql' | sed 's|.*/0*\([0-9]*\)_.*|\1|' | sort -n | tail -n 1)
+listed=$(sed -n '/^schema_of_release()/,/^}/s/^[[:space:]]*echo \([0-9]*\)$/\1/p' "$REPO/deploy/install.sh" | sort -n | tail -n 1)
+[[ -n $listed && $listed -ge $((newest - 1)) ]] && pass "schema_of_release: lists the releases before migration $newest" ||
+	fail "schema_of_release in deploy/install.sh ends at migration $listed, and backend/migrations at $newest: add the releases that end at $((newest - 1))"
+
 # 1.10.0 is newer than 1.9.0, and a release is newer than its pre-release.
 for pair in "1.9.0 1.10.0" "1.10.0-rc.1 1.10.0" "1.0.0-pg15 1.0.0" \
 	"1.1.0-rc.1 1.1.0-rc.2" "1.1.0-rc.9 1.1.0-rc.10" "1.1.0-beta.2 1.1.0-rc.1" "1.1.0-rc 1.1.0-rc.1" \

@@ -579,6 +579,8 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
       return;
     }
 
+    // Never the bill's number: this is stored as the name of the person who paid.
+    const participantName = note.trim() || share?.name;
     setSubmitting(true);
     setSubmittedDue(due);
     let refused = false;
@@ -589,7 +591,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
         selectedMethod,
         undefined,
         {
-          participantName: note.trim() || share?.name || billNumber,
+          ...(participantName ? { participantName } : {}),
           ...(share ? { splitShareId: share.id } : {}),
           tipAmount: normalizedTip ? asMoneyString(normalizedTip) : undefined,
           ...(releaseHeldShares ? { releaseHeldShares: true } : {}),

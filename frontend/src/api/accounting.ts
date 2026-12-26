@@ -148,6 +148,9 @@ export interface ProfitLossStatement {
  */
 export interface UnpaidBill {
   id: number;
+  /** The venue's own number, the one staff read on the bill. */
+  display_number?: number | null;
+  bill_number?: string;
   created_at: string;
   table_id?: number;
   table_label?: string;

@@ -28,6 +28,7 @@ func setupAdminFiscalTestDB(t *testing.T) {
 	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, gormDB.AutoMigrate(
 		&database.Business{},
+		&database.Bill{},
 		&database.BusinessFiscalSettings{},
 		&database.FiscalJob{},
 		&database.FiscalReceipt{},

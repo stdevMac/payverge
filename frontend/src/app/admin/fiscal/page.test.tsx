@@ -47,6 +47,7 @@ beforeEach(() => {
         business_id: 7,
         business_name: "Real Bistro",
         bill_id: 99,
+        bill_display_number: 23,
         action: "issue_receipt",
         status: "failed_retryable",
         attempts: 2,
@@ -80,6 +81,12 @@ describe("AdminFiscalPage — Task 15 operable queue", () => {
     const nameCell = screen.getByTestId("fiscal-job-business-42");
     expect(nameCell).toHaveTextContent("Real Bistro");
     expect(nameCell).not.toHaveTextContent(/^#\d+$/);
+  });
+
+  it("names the bill by the venue's own number", async () => {
+    render(<AdminFiscalPage />);
+    expect(await screen.findByText("#23")).toBeInTheDocument();
+    expect(screen.queryByText("#99")).not.toBeInTheDocument();
   });
 
   it("shows an enabled Requeue control for failed jobs", async () => {

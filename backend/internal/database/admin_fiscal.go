@@ -21,7 +21,8 @@ type AdminFiscalSummary struct {
 }
 
 // AdminFiscalJobRow is the admin fiscal queue projection: the job columns plus
-// the business display name so operators never see raw "#1" / "#2" IDs alone.
+// the business display name and the bill's own number, so operators never see raw
+// "#1" / "#2" IDs alone.
 type AdminFiscalJobRow struct {
 	ID                   uint         `json:"id"`
 	BusinessID           uint         `json:"business_id"`
@@ -29,6 +30,7 @@ type AdminFiscalJobRow struct {
 	SettingsID           uint         `json:"settings_id"`
 	ReceiptID            *uint        `json:"receipt_id"`
 	BillID               uint         `json:"bill_id"`
+	BillDisplayNumber    *int64       `json:"bill_display_number,omitempty"`
 	PaymentID            *uint        `json:"payment_id"`
 	AlternativePaymentID *uint        `json:"alternative_payment_id"`
 	Action               string       `json:"action"`
@@ -160,7 +162,8 @@ func ListAdminFiscalJobsWithKind(limit, offset int, status, kind string) ([]Admi
 
 	var rows []AdminFiscalJobRow
 	err := base.
-		Select("fiscal_jobs.*, businesses.name AS business_name").
+		Joins("LEFT JOIN bills ON bills.id = fiscal_jobs.bill_id").
+		Select("fiscal_jobs.*, businesses.name AS business_name, bills.display_number AS bill_display_number").
 		Order("fiscal_jobs.updated_at DESC").
 		Limit(limit).
 		Offset(offset).

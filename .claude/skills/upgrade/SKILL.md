@@ -234,7 +234,8 @@ upgrade. Say this plainly before you start.
    to the release you recorded in step 1 (image-based install), or
    `git checkout <previous tag>` (source checkout). Do not use
    `install.sh --version <older>` here: it refuses a downgrade, and
-   `--allow-downgrade` does not make the database fit.
+   `--allow-downgrade` does not make the database fit (the installer refuses
+   it when a newer release has migrated the database).
    If the upgrade crossed PostgreSQL 15 to 18, do not restore into 18:
    follow the rollback in "Crossing PostgreSQL 15 to 18" instead.
 3. Restore the database from the backup taken in step 2. Ask the operator
