@@ -678,7 +678,6 @@ function BusinessRegisterPageInner() {
             description={t("businessInfo.fields.menuLanguage.description")}
             selectedKeys={[menuLanguage]}
             onChange={(e) => setField("default_language", e.target.value)}
-            disallowEmptySelection
             isDisabled={creating}
             variant="bordered"
             size="lg"

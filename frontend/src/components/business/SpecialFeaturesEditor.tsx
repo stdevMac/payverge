@@ -270,7 +270,6 @@ export default function SpecialFeaturesEditor({
                   }}
                   size="sm"
                   variant="bordered"
-                  disallowEmptySelection
                   renderValue={() => (
                     <div className="flex items-center gap-1" data-testid={`feature-icon-${feature.icon || "award"}`}>
                       <IconComponent className="h-4 w-4 text-ink-700" data-icon={feature.icon || "award"} />

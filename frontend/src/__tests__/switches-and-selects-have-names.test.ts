@@ -85,7 +85,7 @@ describe("Switch and Select names", () => {
 
   // Picking the chosen option again, or Escape, sends an empty choice.
   // LabelledSelect and NamedSelect leave it out; a plain Select has to look at
-  // what it got (`if` or `&&`) or refuse it with disallowEmptySelection.
+  // what it got (`if` or `&&`).
   it("does not let a plain Select lose its choice", () => {
     const MAY_BE_EMPTY: Record<string, string> = {
       "components/ui/LabelledSelect.tsx": "goes through keepSelection",
@@ -101,9 +101,7 @@ describe("Switch and Select names", () => {
       for (const match of src.matchAll(/<Select(?=\s)/g)) {
         const tag = openingTag(src, match.index!);
         seen++;
-        if (/\sdisallowEmptySelection|selectionMode="multiple"/.test(tag)) {
-          continue;
-        }
+        if (/selectionMode="multiple"/.test(tag)) continue;
         const name = path.relative(SRC, file);
         // The handler, up to the next prop.
         const handler =
@@ -123,5 +121,24 @@ describe("Switch and Select names", () => {
     }
     expect(seen).toBeGreaterThan(0);
     expect(emptied).toEqual([]);
+  });
+
+  // It keeps the choice, but picking the chosen option again then leaves the
+  // list open.
+  it("uses disallowEmptySelection on no Select", () => {
+    const stuckOpen: string[] = [];
+    let seen = 0;
+    for (const file of sources(SRC)) {
+      const src = fs.readFileSync(file, "utf8");
+      for (const match of src.matchAll(/<(?:Labelled|Named)?Select(?=[\s<])/g)) {
+        seen++;
+        if (/\sdisallowEmptySelection/.test(openingTag(src, match.index!))) {
+          const line = src.slice(0, match.index!).split("\n").length;
+          stuckOpen.push(`${path.relative(SRC, file)}:${line}`);
+        }
+      }
+    }
+    expect(seen).toBeGreaterThan(0);
+    expect(stuckOpen).toEqual([]);
   });
 });

@@ -644,13 +644,14 @@ export default function PaymentHistory({
               variant="bordered"
               aria-label={tString("methodOptions.label")}
               selectionMode="single"
-              disallowEmptySelection
               selectedKeys={new Set([methodFilter])}
               onSelectionChange={(keys) => {
                 const key = Array.from(keys as Set<string>)[0];
+                // Picking the shown method again sends an empty choice.
+                if (!key) return;
                 // Commit immediately — selectedKeys tracks this same state, so
                 // the checkmark cannot lag on "All Methods" after a pick.
-                setMethodFilter(key || "all");
+                setMethodFilter(key);
               }}
               classNames={{
                 trigger:

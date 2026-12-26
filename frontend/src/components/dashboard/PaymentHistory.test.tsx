@@ -284,6 +284,29 @@ describe("PaymentHistory", () => {
 
   // Task 8 / findings 5+43: every money row drills into BillDetailsModal so
   // refund/void (already wired there) are reachable from Payment History.
+  it("closes the method filter and keeps it when the shown method is picked again", async () => {
+    mockGetPaymentHistoryPage.mockResolvedValue({
+      items: [row()],
+      total: 1,
+      page: 1,
+      page_size: 20,
+      available_methods: ["cash"],
+    });
+    render(<PaymentHistory businessId="42" />);
+    await screen.findAllByText("#1001", { exact: false });
+    const trigger = screen.getByRole("button", { name: /Method/i });
+    const pick = async (name: RegExp) => {
+      await userEvent.click(trigger);
+      await userEvent.click(await screen.findByRole("option", { name }));
+      await waitFor(() =>
+        expect(trigger).toHaveAttribute("aria-expanded", "false"),
+      );
+      expect(trigger).toHaveTextContent(name);
+    };
+    await pick(/cash/i);
+    await pick(/cash/i);
+  });
+
   it("exposes a View control on every payment row that opens BillDetailsModal", async () => {
     mockGetPaymentHistory.mockResolvedValue([
       row({ id: 11, bill_id: 501, bill_number: "B2-0d60c280-49f" }),

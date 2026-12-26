@@ -70,12 +70,11 @@ jest.mock("@nextui-org/react", () => {
     Card: Box,
     CardBody: Box,
     Switch: () => null,
-    // Without disallowEmptySelection NextUI lets a second click clear the choice.
+    // NextUI sends an empty choice when the chosen option is picked again.
     Select: ({
       children,
       selectedKeys,
       onChange,
-      disallowEmptySelection,
       ...rest
     }: any) => (
       <select
@@ -83,7 +82,7 @@ jest.mock("@nextui-org/react", () => {
         value={selectedKeys[0]}
         onChange={onChange}
       >
-        {disallowEmptySelection ? null : <option value="">none</option>}
+        <option value="">none</option>
         {children}
       </select>
     ),
@@ -169,7 +168,10 @@ describe("saving a report plugin", () => {
     const hour = screen.getByLabelText("timeOfDay");
     expect(hour).toHaveValue("0");
     for (const select of screen.getAllByRole("combobox")) {
-      expect(select).not.toHaveTextContent("none");
+      const shown = (select as HTMLSelectElement).value;
+      expect(shown).not.toBe("");
+      fireEvent.change(select, { target: { value: "" } });
+      expect(select).toHaveValue(shown);
     }
     fireEvent.change(hour, { target: { value: "5" } });
     fireEvent.click(screen.getByText("saveConfiguration"));
