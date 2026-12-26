@@ -1053,14 +1053,29 @@ func (s *AnalyticsService) aggregateRecognizedTipMetrics(
 					OR (recognized_events.recognized_at >= ? AND recognized_events.recognized_at <= ? AND recognized_events.recognized_at < ?))
 			GROUP BY bucket
 		),
+		-- What is left of each payment made in the period, after what went back in
+		-- it. Money back after a dispute is not a tip of its own.
+		payment_tips AS (
+			SELECT
+				CASE WHEN period_events.source_table = 'payment_adjustments' THEN 'payments' ELSE period_events.source_table END AS source_table,
+				MAX(period_events.customer_id) AS payer_addr,
+				SUM(period_events.amount_cents) AS amount_cents,
+				SUM(period_events.tip_cents) AS tip_cents
+			FROM period_events
+			WHERE period_events.tip_cents <> 0 OR period_events.amount_cents < 0 OR period_events.source_table = 'payment_adjustments'
+			GROUP BY
+				CASE WHEN period_events.source_table = 'payment_adjustments' THEN 'payments' ELSE period_events.source_table END,
+				period_events.payment_id
+			HAVING SUM(period_events.tip_cents) > 0
+				AND MAX(CASE WHEN period_events.source_table <> 'payment_adjustments' THEN period_events.tip_cents ELSE 0 END) > 0
+		),
 		tip_totals AS (
 			SELECT
-				COALESCE(SUM(period_events.tip_cents), 0) AS total_tip_cents,
-				COALESCE(SUM(CASE WHEN period_events.tip_cents > 0 AND period_events.source_table <> 'payment_adjustments' THEN period_events.tip_cents ELSE 0 END), 0) AS positive_tip_cents,
-				COALESCE(SUM(CASE WHEN period_events.tip_cents > 0 AND period_events.amount_cents > 0 AND period_events.source_table <> 'payment_adjustments' THEN period_events.amount_cents ELSE 0 END), 0) AS positive_amount_cents,
-				COALESCE(SUM(CASE WHEN period_events.tip_cents > 0 AND period_events.source_table <> 'payment_adjustments' THEN 1 ELSE 0 END), 0) AS positive_tip_count
-			FROM period_events
-			WHERE period_events.tip_cents <> 0
+				(SELECT COALESCE(SUM(period_events.tip_cents), 0) FROM period_events) AS total_tip_cents,
+				COALESCE(SUM(payment_tips.tip_cents), 0) AS positive_tip_cents,
+				COALESCE(SUM(CASE WHEN payment_tips.amount_cents > 0 THEN payment_tips.amount_cents ELSE 0 END), 0) AS positive_amount_cents,
+				COUNT(*) AS positive_tip_count
+			FROM payment_tips
 		),
 		hourly_tips AS (
 			SELECT
@@ -1073,28 +1088,24 @@ func (s *AnalyticsService) aggregateRecognizedTipMetrics(
 		tip_distribution AS (
 			SELECT
 				CASE
-					WHEN period_events.tip_cents < 500 THEN '0_5'
-					WHEN period_events.tip_cents < 1000 THEN '5_10'
-					WHEN period_events.tip_cents < 2000 THEN '10_20'
-					WHEN period_events.tip_cents < 5000 THEN '20_50'
+					WHEN payment_tips.tip_cents < 500 THEN '0_5'
+					WHEN payment_tips.tip_cents < 1000 THEN '5_10'
+					WHEN payment_tips.tip_cents < 2000 THEN '10_20'
+					WHEN payment_tips.tip_cents < 5000 THEN '20_50'
 					ELSE '50_plus'
 				END AS bucket,
 				COUNT(*) AS tip_count
-			FROM period_events
-			WHERE period_events.tip_cents > 0 AND period_events.source_table <> 'payment_adjustments'
+			FROM payment_tips
 			GROUP BY bucket
 		),
 		top_tippers AS (
 			SELECT
-				period_events.customer_id AS payer_addr,
-				COALESCE(SUM(period_events.tip_cents), 0) AS tip_cents,
+				payment_tips.payer_addr AS payer_addr,
+				SUM(payment_tips.tip_cents) AS tip_cents,
 				COUNT(*) AS tip_count
-			FROM period_events
-			WHERE period_events.source_table = 'payments'
-				AND period_events.customer_id <> ''
-				AND period_events.tip_cents > 0
-			GROUP BY period_events.customer_id
-			HAVING SUM(period_events.tip_cents) > 0
+			FROM payment_tips
+			WHERE payment_tips.source_table = 'payments' AND payment_tips.payer_addr <> ''
+			GROUP BY payment_tips.payer_addr
 			ORDER BY tip_cents DESC, tip_count DESC
 			LIMIT 10
 		)
@@ -1229,6 +1240,7 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 		fmt.Sprintf(`
 			SELECT
 				payments.bill_id AS bill_id,
+				payments.id AS payment_id,
 				%s AS amount_cents,
 				%s AS tip_cents,
 				payments.confirmed_at AS recognized_at,
@@ -1245,6 +1257,7 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 		fmt.Sprintf(`
 			SELECT
 				payments.bill_id AS bill_id,
+				payments.id AS payment_id,
 				%s AS amount_cents,
 				%s AS tip_cents,
 				payments.updated_at AS recognized_at,
@@ -1261,6 +1274,7 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 		fmt.Sprintf(`
 			SELECT
 				payments.bill_id AS bill_id,
+				payments.id AS payment_id,
 				%s AS amount_cents,
 				%s AS tip_cents,
 				payments.created_at AS recognized_at,
@@ -1277,6 +1291,7 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 		fmt.Sprintf(`
 			SELECT
 				payments.bill_id AS bill_id,
+				payments.id AS payment_id,
 				(-COALESCE(payments.amount, 0)) AS amount_cents,
 				(-COALESCE(payments.tip_amount, 0)) AS tip_cents,
 				payments.reversed_at AS recognized_at,
@@ -1294,6 +1309,7 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 		fmt.Sprintf(`
 			SELECT
 				payments.bill_id AS bill_id,
+				payments.id AS payment_id,
 				(-COALESCE(payments.amount, 0)) AS amount_cents,
 				(-COALESCE(payments.tip_amount, 0)) AS tip_cents,
 				payments.updated_at AS recognized_at,
@@ -1311,6 +1327,7 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 		fmt.Sprintf(`
 			SELECT
 				payment_adjustments.bill_id AS bill_id,
+				payment_adjustments.payment_id AS payment_id,
 				payment_adjustments.amount_cents AS amount_cents,
 				payment_adjustments.tip_cents AS tip_cents,
 				payment_adjustments.occurred_at AS recognized_at,
@@ -1325,6 +1342,7 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 		fmt.Sprintf(`
 			SELECT
 				alternative_payments.bill_id AS bill_id,
+				alternative_payments.id AS payment_id,
 				COALESCE(alternative_payments.amount, 0) AS amount_cents,
 				COALESCE(alternative_payments.tip_amount_cents, 0) AS tip_cents,
 				alternative_payments.confirmed_at AS recognized_at,
@@ -1342,6 +1360,7 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 		fmt.Sprintf(`
 			SELECT
 				alternative_payments.bill_id AS bill_id,
+				alternative_payments.id AS payment_id,
 				COALESCE(alternative_payments.amount, 0) AS amount_cents,
 				COALESCE(alternative_payments.tip_amount_cents, 0) AS tip_cents,
 				alternative_payments.created_at AS recognized_at,
@@ -1359,6 +1378,7 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 		fmt.Sprintf(`
 			SELECT
 				alternative_payments.bill_id AS bill_id,
+				alternative_payments.id AS payment_id,
 				(-COALESCE(alternative_payments.amount, 0)) AS amount_cents,
 				(-COALESCE(alternative_payments.tip_amount_cents, 0)) AS tip_cents,
 				alternative_payments.updated_at AS recognized_at,
@@ -1375,6 +1395,7 @@ func (s *AnalyticsService) recognizedPaymentRowsSubquerySQL(businessID uint, sta
 		fmt.Sprintf(`
 			SELECT
 				bills.id AS bill_id,
+				bills.id AS payment_id,
 				CASE
 					WHEN COALESCE(bills.paid_amount, 0) > 0 THEN COALESCE(bills.paid_amount, 0)
 					ELSE COALESCE(bills.total_amount, 0)
