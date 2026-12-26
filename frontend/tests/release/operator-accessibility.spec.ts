@@ -44,6 +44,8 @@ let staffToken = "";
 let businessID = 0;
 let tableCode = "";
 let billID = 0;
+// The venue's own number, which staff see. The id is counted over all venues.
+let billNumber = 0;
 
 const ownerHeaders = () => ({
   Authorization: `Bearer ${ownerToken}`,
@@ -350,7 +352,12 @@ test.describe.serial("operator accessibility release gate", () => {
       data: {},
     });
     expect(bill.status(), await bill.text()).toBe(201);
-    billID = Number((await bill.json()).bill.id);
+    const billPayload = (await bill.json()) as {
+      bill: { id: number; display_number: number };
+    };
+    billID = Number(billPayload.bill.id);
+    billNumber = Number(billPayload.bill.display_number);
+    expect(billNumber).toBeGreaterThan(0);
     const order = await api.post(`${API_BASE}/guest/table/${tableCode}/order`, {
       headers: {
         Origin: ORIGIN,
@@ -635,7 +642,7 @@ test.describe.serial("operator accessibility release gate", () => {
     await expect(approvedTab).toHaveAttribute("aria-selected", "true");
     const viewBill = page
       .getByRole("button", {
-        name: `View bill #${billID}`,
+        name: `View bill #${billNumber}`,
         exact: true,
       })
       .filter({ visible: true });
