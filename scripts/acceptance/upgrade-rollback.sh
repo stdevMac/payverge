@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Upgrade and rollback test: a restaurant that runs the published release goes
-# to the version of this checkout, back again without a restore, and up again.
+# Upgrade and rollback test: a restaurant that runs a published release goes to
+# the version of this checkout, back again by restoring the backup from before
+# the upgrade, and up again.
 #
 #   scripts/acceptance/upgrade-rollback.sh             # build, run, tear down
 #   scripts/acceptance/upgrade-rollback.sh --keep      # leave the stack running
@@ -14,7 +15,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 KEEP=0
 NO_BUILD=0
-FROM="${UPGRADE_FROM_VERSION:-1.2.0}"
+FROM="${UPGRADE_FROM_VERSION:-1.3.1}"
 # Never published, so the pull that install.sh tries finds nothing and it goes
 # on with the images built here, as it does on a server without a connection.
 TO="${UPGRADE_TO_VERSION:-99.0.0-acceptance}"
@@ -26,13 +27,14 @@ RELEASES="${UPGRADE_RELEASES_URL:-https://github.com/stdevMac/payverge/releases}
 IMAGES="ghcr.io/stdevmac/payverge"
 
 usage() {
-  sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
   cat <<'EOF'
 Options:
   --keep          do not tear the stack down at the end
   --no-build      reuse the images that an earlier run built and tagged
-Environment: UPGRADE_FROM_VERSION (1.2.0), UPGRADE_HTTP_PORT (28081),
-UPGRADE_HTTPS_PORT (28444), UPGRADE_EDGE_SUBNET (172.30.253.0/24),
+Environment: UPGRADE_FROM_VERSION (1.3.1; 1.2.0 works too),
+UPGRADE_HTTP_PORT (28081), UPGRADE_HTTPS_PORT (28444),
+UPGRADE_EDGE_SUBNET (172.30.253.0/24),
 UPGRADE_PROJECT (upgrade-acceptance-<pid>), UPGRADE_RELEASES_URL.
 EOF
 }
@@ -58,6 +60,9 @@ BASE="https://localhost:$HTTPS_PORT"
 API="$BASE/api/v1"
 STEP="setup"
 MIRROR_PID=""
+# The newest migration of this checkout: where the upgrade must end.
+SCHEMA_TO="$(find "$ROOT/backend/migrations" -name '*.up.sql' | sed 's|.*/0*\([0-9]*\)_.*|\1|' | sort -n | tail -n 1)"
+SCHEMA_FROM="" # read from the database of the published release
 SECRETS=()
 
 log() { printf '[%s] %s\n' "$(date -u +%H:%M:%S)" "$*"; }
@@ -90,21 +95,31 @@ for var in DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG DOCKER_CERT_PATH DOCKER_TLS_
 done
 compose() { (cd "$DIR" && "${clean_env[@]}" docker compose "$@"); }
 
-# installer LABEL [VAR=value...] -- SCRIPT ARGS...: run an install.sh the way an
+# run_installer [VAR=value...] -- SCRIPT ARGS...: run an install.sh the way an
 # owner does, and show its output without the admin password.
-installer() {
-  local label="$1" extra=() status=0 from="$WORK"
-  shift
+run_installer() {
+  local extra=() status=0 from="$WORK"
   while [[ "$1" != -- ]]; do extra+=("$1"); shift; done
   shift
   [[ ! -d "$DIR" ]] || from="$DIR"
   (cd "$from" && "${clean_env[@]}" ${extra[@]+"${extra[@]}"} bash "$@") \
     >"$WORK/install.log" 2>&1 </dev/null || status=$?
   redact <"$WORK/install.log" | sed 's/^/    | /'
+  return "$status"
+}
+installer() { # installer LABEL [VAR=value...] -- SCRIPT ARGS...: it must succeed
+  local label="$1" status=0
+  shift
+  run_installer "$@" || status=$?
   ((status == 0)) || fail "$label: install.sh exited with $status"
 }
 
 env_value() { sed -n "s/^$1=//p" "$DIR/.env" | tail -n 1; }
+set_version() { # set_version VERSION: edit .env by hand, as the owner does
+  sed "s/^PAYVERGE_VERSION=.*/PAYVERGE_VERSION=$1/" "$DIR/.env" >"$WORK/env.new"
+  cat "$WORK/env.new" >"$DIR/.env" # keeps the mode of the file
+  rm -f "$WORK/env.new"
+}
 
 services_healthy() { # services_healthy VERSION
   local deadline=$((SECONDS + 240)) rows bad svc
@@ -134,6 +149,14 @@ services_healthy() { # services_healthy VERSION
 sql() {
   # shellcheck disable=SC2016 # expanded inside the container
   compose exec -T postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At' <<<"$1"
+}
+
+# schema_is VERSION: the database is at this migration, which finished.
+schema_is() {
+  local got
+  got="$(sql "select version, dirty from schema_migrations")"
+  [[ "$got" == "$1|f" ]] || fail "the database should be at migration $1, finished; it says \"$got\""
+  log "the database is at migration $1"
 }
 
 # The configured key must reach the server, or "starts with AI" proves nothing.
@@ -172,7 +195,7 @@ cleanup() {
     fi
     rm -rf "$WORK"
   fi
-  [[ $rc -ne 0 ]] || log "PASS: upgrade $FROM -> this checkout -> $FROM -> this checkout"
+  [[ $rc -ne 0 ]] || log "PASS: upgrade $FROM -> this checkout -> $FROM from the backup -> this checkout"
   exit "$rc"
 }
 trap cleanup EXIT
@@ -286,7 +309,7 @@ pages() {
 
 # snapshot NAME: what the owner sees, through the API, plus counts and sums from
 # the database. Only facts that no upgrade may change, so two files compare with
-# diff.
+# diff. What this release changes on purpose is checked by intended_changes.
 snapshot() {
   local out="$WORK/$1.snapshot" id
   : >"$out"
@@ -322,12 +345,18 @@ snapshot() {
   jq -S '.custom_grants|sort' "$WORK/body" >>"$out"
   {
     for id in users businesses menus tables bills bill_items orders alternative_payments bill_history_events staff \
-      staff_invitations staff_notifications table_reservations cash_register_sessions business_alert_settings; do
+      staff_invitations staff_notifications table_reservations cash_register_sessions business_alert_settings \
+      inventory_items inventory_movements comp_void_audit; do
       printf "select '%s rows', count(*) from %s;\n" "$id" "$id"
     done
     echo "select 'bill cents', sum(subtotal), sum(tax_amount), sum(total_amount), sum(paid_amount) from bills;"
     echo "select 'payment cents', status, sum(amount) from alternative_payments group by status order by status;"
-    echo "select 'migration', version, dirty from schema_migrations;"
+    echo "select 'tip cents', sum(tip_amount_cents) from alternative_payments;"
+    # The reason of a void moved out of the order in migration 3 (intended_changes).
+    echo "select 'cancel reason', id, cancel_reason from orders where status='cancelled' and id<>$VOID_ORDER order by id;"
+    echo "select 'void reason', count(*) from bill_history_events where event_type='bill_item.voided' and reason='$VOID_REASON';"
+    echo "select 'stock', id, name, current_quantity from inventory_items order by id;"
+    echo "select 'stock moved', count(*), sum(quantity_delta) from inventory_movements;"
   } >"$WORK/facts.sql"
   sql "$(cat "$WORK/facts.sql")" >>"$out" || fail "the facts could not be read from the database"
 }
@@ -336,7 +365,48 @@ same_as() { # same_as BEFORE AFTER
     redact <"$WORK/diff" >&2
     fail "the data changed between \"$1\" and \"$2\" (see the difference above)"
   fi
-  log "bills, orders, menu, tables, drawer, alerts, reservation, staff, permission and row counts are the same"
+  log "bills, payments, orders, menu, tables, drawer, stock, alerts, reservation, staff, permission and row counts are the same"
+}
+
+# lost_cent_is_noticed BEFORE: take one cent from a payment. The comparison must
+# see it, or "the same" above proves nothing.
+lost_cent_is_noticed() {
+  local id
+  id="$(sql "select max(id) from alternative_payments where bill_id=$PAID_BILL")"
+  sql "update alternative_payments set amount=amount-1 where id=$id" >/dev/null
+  snapshot one-cent-less
+  sql "update alternative_payments set amount=amount+1 where id=$id" >/dev/null
+  ! cmp -s "$WORK/$1.snapshot" "$WORK/one-cent-less.snapshot" || fail "the comparison does not notice a lost cent"
+  [[ "$(diff "$WORK/$1.snapshot" "$WORK/one-cent-less.snapshot" | grep -c '^>')" == 1 ]] ||
+    fail "one lost cent should change one fact"
+  log "the comparison notices one lost cent"
+}
+
+# intended_changes: what migration 3 changes in the data of an older release
+# (docs/self-hosting/upgrades.md), and nothing else of it.
+intended_changes() {
+  local count id number
+  ((SCHEMA_FROM < 3 && SCHEMA_TO >= 3)) || return 0
+  count="$(sql "select count(*) from bills")"
+  [[ "$(sql "select string_agg(display_number::text, ',' order by created_at, id) from bills")" == "$(seq -s, 1 "$count" | sed 's/,$//')" ]] ||
+    fail "the bills should be numbered 1 to $count in the order they were created"
+  [[ "$(sql "select last_value from business_sequences where business_id=$BIZ and name='bill'")" == "$count" ]] ||
+    fail "the next bill should get number $((count + 1))"
+  number=0
+  for id in "${BILLS[@]}"; do
+    number=$((number + 1))
+    as owner GET "/inside/bills/$id" 200
+    expect ".bill.display_number==$number" "staff should read number $number on bill $id"
+  done
+  as guest GET "/guest/bill/$OPEN_TOKEN" 200
+  expect '(.bill // .).display_number==1' "the guest should read the same number as staff"
+  log "bills have the numbers 1 to $count, for staff and for the guest"
+  [[ -z "$(sql "select cancel_reason from orders where id=$VOID_ORDER")" ]] ||
+    fail "the reason of a void is still on the order, where the guest reads it"
+  log "the reason of a void is only in the bill history"
+  [[ "$(sql "select distinct movement_type from inventory_movements")" == opening ]] ||
+    fail "the stock an item started with should be an opening movement"
+  log "the stock an item started with is an opening movement"
 }
 
 # ---- 1. images and the stand-in release ------------------------------------------
@@ -460,14 +530,14 @@ SOUP="$ITEM"
 
 CODES=()
 TABLE_IDS=()
-for n in 1 2 3 4 5 6; do
+for n in 1 2 3 4 5 6 7 8 9; do
   as owner POST "/inside/businesses/$BIZ/tables" '200|201' "${JSON[@]}" "{\"name\":\"Table $n\",\"capacity\":4}"
   CODES+=("$(json '.table_code')")
   TABLE_IDS+=("$(json '.id')")
   # The printed address is /t/<code>; it is opened after every move below.
   [ -n "${CODES[$((n - 1))]}" ] && [ "${CODES[$((n - 1))]}" != null ] || fail "table $n has no code"
 done
-T1="${CODES[0]}" T2="${CODES[1]}" T3="${CODES[2]}" T4="${CODES[3]}" T5="${CODES[4]}"
+T1="${CODES[0]}" T2="${CODES[1]}" T3="${CODES[2]}" T4="${CODES[3]}" T5="${CODES[4]}" T7="${CODES[6]}" T8="${CODES[7]}" T9="${CODES[8]}"
 
 invite() { # invite NAME ROLE: sets INVITE_TOKEN
   as owner POST "/inside/businesses/$BIZ/staff/invite" 201 "${JSON[@]}" \
@@ -542,12 +612,44 @@ guest_order "$T4" "[$(dish soup 1)]" waiting
 expect '.order.status=="pending"' "a guest's order should wait for approval"
 WAITING_ORDER="$ORDER" WAITING_BILL="$BILL"
 remember
+# A dish that is taken off, so that its order is cancelled. Before 1.3.0 the
+# reason was also written on the order.
+VOID_REASON="burnt in the pan"
+guest_order "$T7" "[$(dish soup 1)]" void
+VOID_ORDER="$ORDER"
+status owner "$ORDER" approved
+as owner GET "/inside/bills/$BILL" 200
+as owner PATCH "/inside/bills/$BILL/items/$(json '.items[0].id')" 200 "${JSON[@]}" \
+  "{\"void\":true,\"reason\":\"$VOID_REASON\"}"
+[[ "$(sql "select status from orders where id=$VOID_ORDER")" == cancelled ]] || fail "the order without dishes should be cancelled"
+remember
+# An order that staff cancel keeps its reason, and a refund keeps its amount.
+guest_order "$T8" "[$(dish steak 1),$(dish soup 1)]" refunded
+status owner "$ORDER" approved
+pay server "$BILL" 18.70 refunded
+REFUNDED_BILL="$BILL"
+remember
+payment="$(sql "select id from alternative_payments where bill_id=$REFUNDED_BILL")"
+as owner POST "/inside/bills/$REFUNDED_BILL/refund" 200 -H "Idempotency-Key: $PROJECT-first-refund" "${JSON[@]}" \
+  "{\"alternative_payment_id\":$payment,\"reason\":\"guest left\"}"
+guest_order "$T9" "[$(dish soup 2)]" cancelled
+as owner PUT "/inside/businesses/$BIZ/orders/$ORDER/status" 200 "${JSON[@]}" \
+  '{"status":"cancelled","reason":"kitchen closed"}'
+[[ "$(sql "select cancel_reason from orders where id=$ORDER")" == "kitchen closed" ]] || fail "the reason of a cancelled order is not stored"
+remember
+as owner PUT "/inside/businesses/$BIZ/inventory/settings" 200 "${JSON[@]}" '{"inventory_enabled":true}'
+as owner POST "/inside/businesses/$BIZ/inventory/items" '200|201' "${JSON[@]}" \
+  '{"name":"Flour","unit":"kg","current_quantity":12.5,"cost_per_unit":2}'
 curl -sSk --max-time 60 -o "$WORK/page.html" "$BASE/t/$T1/menu" || fail "the table page of $FROM did not load"
 OLD_ASSET="$(grep -oE '/_next/static/[A-Za-z0-9_./%-]+\.js' "$WORK/page.html" | grep -v '%' | sort -u | tail -n 1)"
 [[ -n "$OLD_ASSET" ]] || fail "no script found in the table page of $FROM"
 pages
+SCHEMA_FROM="$(sql "select version from schema_migrations")"
+schema_is "$SCHEMA_FROM"
+((SCHEMA_FROM <= SCHEMA_TO)) || fail "$FROM has a newer database than this checkout"
 snapshot "$FROM"
-log "data is in place: ${#BILLS[@]} bills, ${#ORDERS[@]} orders, 6 tables, 2 staff, 1 open invitation"
+OLD_BILLS=("${BILLS[@]}") OLD_ORDERS=("${ORDERS[@]}")
+log "data is in place: ${#BILLS[@]} bills, ${#ORDERS[@]} orders, 9 tables, 2 staff, 1 open invitation"
 
 # still_there WHEN: checks that hold after each change of version.
 still_there() {
@@ -570,6 +672,7 @@ still_there() {
 }
 
 # new_backup VERSION: the last installer run left a complete set of VERSION.
+# Sets SET, its name.
 new_backup() {
   local set
   ls "$DIR/backups/daily" >"$WORK/sets.after"
@@ -581,6 +684,7 @@ new_backup() {
     >/dev/null || fail "backup set $set: a checksum is wrong"
   [[ "$(compose exec -T postgres pg_restore -l <"$DIR/backups/daily/$set/db.dump" | grep -c 'TABLE DATA public bills ')" == 1 ]] ||
     fail "backup set $set does not hold the bills"
+  SET="$set"
   log "backup set $set was taken with $1 and is readable"
 }
 fresh() { # sessions with a full 15 minutes, and the list of backup sets
@@ -589,10 +693,16 @@ fresh() { # sessions with a full 15 minutes, and the list of backup sets
   ls "$DIR/backups/daily" >"$WORK/sets.before" 2>/dev/null || : >"$WORK/sets.before"
 }
 upgrade() {
+  local who
   fresh
+  # Devices that are not used until after the rollback.
+  for who in owner manager server; do cp "$WORK/$who.jar" "$WORK/$who.idle"; done
   installer "upgrade" "${mirror_env[@]}" -- install.sh --version "$TO"
   services_healthy "$TO"
   new_backup "$FROM"
+  grep -qF -- "docker compose --profile restore run --rm restore daily/$SET --yes" "$WORK/install.log" ||
+    fail "the installer did not show how to restore daily/$SET"
+  schema_is "$SCHEMA_TO"
   installer "check" -- install.sh --check
   ai_configured
 }
@@ -600,10 +710,13 @@ upgrade() {
 # ---- 3. upgrade ----------------------------------------------------------------
 step "upgrade in place: bash install.sh --version $TO"
 upgrade
+OLD_SET="$SET" # taken before the upgrade: the way back
 step "after the upgrade: everything is still there"
 still_there
 snapshot upgraded
 same_as "$FROM" upgraded
+intended_changes
+lost_cent_is_noticed upgraded
 
 step "after the upgrade: work goes on"
 status manager "$WAITING_ORDER" approved
@@ -614,6 +727,7 @@ expect '.payment_breakdown.is_complete==true and .payment_breakdown.remaining==0
 bill_is "$PARTLY_BILL" 18.7 18.7 'paid|closed'
 log "the partly paid bill was finished with 8.70"
 order_paid_on "$T5" after-upgrade
+NEW_BILL="$BILL"
 log "a new order was approved and paid"
 
 # ---- 4. rows written by the new version --------------------------------------------
@@ -668,40 +782,85 @@ sign_in_link
 as server2 POST /staff/redeem-sign-in-link 200 "${JSON[@]}" "{\"token\":\"$LINK_TOKEN\"}"
 as server2 GET "/inside/businesses/$BIZ/orders" 200
 log "a staff sign-in link works"
-snapshot before-rollback
-sign_in_link # used after the rollback
 
 # ---- 5. rollback ---------------------------------------------------------------
-step "go back, no restore: bash install.sh --version $FROM --allow-downgrade"
-fresh
-installer "rollback" -- install.sh --version "$FROM" --allow-downgrade
-services_healthy "$FROM"
-new_backup "$TO"
-ai_configured
-as server2 POST /staff/redeem-sign-in-link 200 "${JSON[@]}" "{\"token\":\"$LINK_TOKEN\"}"
-log "a sign-in link made by the new version works on $FROM"
+if ((SCHEMA_FROM < SCHEMA_TO)); then
+  step "without a restore the installer refuses: bash install.sh --version $FROM --allow-downgrade"
+  running() { docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$(compose ps -q backend)" "$(compose ps -q frontend)"; }
+  running >"$WORK/running.before"
+  ls "$DIR/backups/daily" >"$WORK/sets.before"
+  ! run_installer -- install.sh --version "$FROM" --allow-downgrade || fail "the installer put $FROM on a database at migration $SCHEMA_TO"
+  grep -qF "$FROM cannot run on this database" "$WORK/install.log" || fail "the installer did not say why it refused"
+  running | cmp -s - "$WORK/running.before" || fail "the refused downgrade restarted the app"
+  ls "$DIR/backups/daily" >"$WORK/sets.after"
+  cmp -s "$WORK/sets.before" "$WORK/sets.after" || fail "the refused downgrade took a backup"
+  services_healthy "$TO"
+  log "refused with a plain message, and the app went on running"
 
-step "after the rollback: $FROM reads what the new version wrote"
+  step "without a restore $FROM does not start, also when .env is set back by hand"
+  sql "$(cat "$WORK/facts.sql")" >"$WORK/facts.before"
+  set_version "$FROM"
+  compose up -d --no-deps backend >/dev/null 2>&1 || true
+  message="no migration found for version $SCHEMA_TO"
+  for ((i = 0; ; i++)); do
+    compose logs --no-color backend >"$WORK/backend.log" 2>&1 || true
+    ! grep -qF "$message" "$WORK/backend.log" || break
+    ((i < 60)) || fail "$FROM should stop with \"$message\""
+    sleep 2
+  done
+  [[ "$(call guest GET /health/ready)" != 200 ]] || fail "$FROM answers on a database at migration $SCHEMA_TO"
+  schema_is "$SCHEMA_TO"
+  sql "$(cat "$WORK/facts.sql")" | cmp -s - "$WORK/facts.before" || fail "$FROM changed the database before it stopped"
+  log "$FROM stops with \"$message\", as documented, and changes nothing"
+fi
+
+step "go back: restore daily/$OLD_SET, taken before the upgrade"
+# The commands of docs/self-hosting/upgrades.md and deploy/README.md.
+compose stop backend frontend >/dev/null 2>&1 || fail "the app could not be stopped"
+set_version "$FROM"
+compose --profile restore run --rm -T restore "daily/$OLD_SET" --yes >"$WORK/restore.log" 2>&1 </dev/null || {
+  redact <"$WORK/restore.log" >&2
+  fail "the restore failed"
+}
+compose up -d >/dev/null 2>&1 || fail "$FROM did not start on the restored data"
+services_healthy "$FROM"
+# The deploy files of the old version, last. .env names it, so no flag is needed.
+installer "old files" -- install.sh --version "$FROM"
+services_healthy "$FROM"
+schema_is "$SCHEMA_FROM"
+ai_configured
+
+step "after the rollback: $FROM has everything from before the upgrade"
+BILLS=("${OLD_BILLS[@]}") ORDERS=("${OLD_ORDERS[@]}")
+# The owner's password from before is the valid one again.
+login owner "$PASSWORD"
+as guest POST /auth/login 401 "${JSON[@]}" \
+  "$(jq -n --arg e "$ADMIN_EMAIL" --arg p "$NEW_PASSWORD" '{email:$e,password:$p}')"
+log "the password from before the upgrade signs in, the later one does not"
+for who in owner manager server; do
+  cp "$WORK/$who.idle" "$WORK/$who.jar"
+  as "$who" POST /auth/refresh 200
+done
 still_there
 snapshot rolled-back
-same_as before-rollback rolled-back
-login owner2 "$NEW_PASSWORD"
-as guest POST /auth/login 401 "${JSON[@]}" \
-  "$(jq -n --arg e "$ADMIN_EMAIL" --arg p "$PASSWORD" '{email:$e,password:$p}')"
-log "the new password signs in, the old one does not"
+same_as "$FROM" rolled-back
+[[ "$(sql "select count(*) from bills where id=$NEW_BILL")" == 0 ]] || fail "bill $NEW_BILL from after the upgrade should be gone, as documented"
 for path in "bills?page=1&page_size=50" "bills/open?page=1&page_size=100" "orders?page=1&page_size=100" \
   "alerts" "cash-register/sessions" "tables/status"; do
   as owner GET "/inside/businesses/$BIZ/$path" 200
 done
 for id in "${BILLS[@]}"; do as owner GET "/inside/bills/$id/audit" 200; done
-as server GET "/inside/businesses/$BIZ/me/notifications" 200
-expect '[.data[]|select(.kind=="order.ready")]|length==1' "$FROM should still list the ready food notice"
-log "bill lists, order lists, history, alerts, drawer and notices answer"
+sign_in_link
+as server2 POST /staff/redeem-sign-in-link 200 "${JSON[@]}" "{\"token\":\"$LINK_TOKEN\"}"
+log "bill lists, order lists, history, alerts and drawer answer; a new staff sign-in link works"
+
+step "after the rollback: work goes on"
+status manager "$WAITING_ORDER" approved
+bill_is "$WAITING_BILL" 5.5 0 open
+pay server "$PARTLY_BILL" 8.70 rest-again
+bill_is "$PARTLY_BILL" 18.7 18.7 'paid|closed'
 order_paid_on "$T5" after-rollback
-log "a new order was approved and paid on $FROM"
-# $FROM does not know the ready food switch, so saving the settings drops it.
-as owner GET "/inside/businesses/$BIZ/alerts/settings" 200
-as owner PUT "/inside/businesses/$BIZ/alerts/settings" 200 "${JSON[@]}" "$(jq -c '.volume=0.5' "$WORK/body")"
+log "the partly paid bill was finished, and a new order was approved and paid on $FROM"
 snapshot second-time
 
 # ---- 6. upgrade again ------------------------------------------------------------
@@ -710,8 +869,7 @@ upgrade
 still_there
 snapshot upgraded-again
 same_as second-time upgraded-again
-as owner GET "/inside/businesses/$BIZ/alerts/settings" 200
-expect '.event_settings.order_ready_to_serve.enabled==true' "the ready food notice should be on again"
+intended_changes
 as newcomer POST /staff/accept-invitation 201 "${JSON[@]}" "{\"token\":\"$INVITE_TOKEN\",\"name\":\"newcomer\"}"
 log "the invitation sent on $FROM was accepted"
 order_paid_on "$T5" after-second-upgrade

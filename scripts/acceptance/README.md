@@ -6,7 +6,7 @@ Three tests of a whole self-hosted server, each a separate job of
 | Test | Script | Proves |
 |---|---|---|
 | [Zero accounts](#zero-accounts) | `zero-accounts.sh` | A fresh install runs a restaurant without any third-party account |
-| [Upgrade and rollback](#upgrade-and-rollback) | `upgrade-rollback.sh` | An owner on the published release can upgrade, go back without a restore, and upgrade again |
+| [Upgrade and rollback](#upgrade-and-rollback) | `upgrade-rollback.sh` | An owner on a published release can upgrade, go back by restoring the backup from before it, and upgrade again |
 | [Busy night](#busy-night) | `busy-night.sh` | A full restaurant on 2 CPUs and 4 GB loses no order and stays fast |
 
 ## Zero accounts
@@ -89,6 +89,7 @@ No images, no Docker-in-Docker. The frontend smoke is skipped in this mode.
 scripts/acceptance/upgrade-rollback.sh            # build, run, tear down
 scripts/acceptance/upgrade-rollback.sh --keep     # leave the installation running
 scripts/acceptance/upgrade-rollback.sh --no-build # reuse the images of an earlier run
+UPGRADE_FROM_VERSION=1.2.0 scripts/acceptance/upgrade-rollback.sh # start from 1.2.0, not 1.3.1
 ```
 
 Needs Docker with Compose v2, `curl`, `git`, `jq`, `openssl`, `python3` and a
@@ -97,7 +98,7 @@ connection to GitHub (the release is public, no login). It listens on
 temporary directory. It can run next to a real installation.
 
 **How the upgrade is done.** The way an owner does it: `bash install.sh
---version X` in the install directory, with the installer that 1.2.0 left there.
+--version X` in the install directory, with the installer that the old release left there.
 That installer reads releases from `PAYVERGE_RELEASES_URL`. The script serves a
 release page on this machine over https with a throwaway certificate; it holds
 the `deploy/` files of this checkout, packed like a real release. Version
@@ -106,44 +107,56 @@ and uses the ones the script built and tagged with that version. The backup, the
 checksum, the file replacement and the restart are the installer's own. Not
 covered: the image download and the cosign signature of a real release.
 
-**How the rollback is done.** The command in
-[docs/self-hosting/upgrades.md](../../docs/self-hosting/upgrades.md#rolling-back),
-`bash install.sh --version 1.2.0 --allow-downgrade`, against the real release
-page. No restore.
+**How the rollback is done.** The steps in
+[deploy/README.md](../../deploy/README.md#upgrades): stop the app, set
+`PAYVERGE_VERSION` back, restore the set the installer took before the upgrade,
+start, and run `install.sh --version OLD` last for the old deploy files. The down
+migrations are not used: they are not a documented way back.
 
-1. Install 1.2.0 with the `install.sh` of its GitHub release, with an
+1. Install the old release with the `install.sh` of its GitHub release, with an
    `OPENROUTER_API_KEY` that is obviously fake: the server must start with AI
    configured.
-2. Create data on 1.2.0 over its API: venue, menu with a photo, six tables, a
+2. Create data on it over its API: venue, menu with a photo, nine tables, a
    manager and a server who are signed in, an unanswered invitation, an extra
    permission (it signs the server out on purpose, who comes back with a sign-in
-   link), an open bill with an order in the kitchen, a partly paid bill, a
-   paid bill, an order that waits for approval, an open cash drawer, saved alert
-   settings and a reservation.
+   link), an open bill with an order in the kitchen, a partly paid bill, a paid
+   bill, a refunded one, an order that waits for approval, one cancelled by staff,
+   one cancelled because its only dish was voided, an inventory item, an open cash
+   drawer, saved alert settings and a reservation.
 3. Upgrade. A new backup set must exist, pass its checksums and hold the bills;
-   the containers must be healthy on the new version; `install.sh --check` must
-   exit 0. The cookies from before must still sign everyone in. A snapshot of
-   all of the above through the API, plus row counts and sums from the database,
-   must equal the one taken before. Guest bill link, printed table addresses,
-   invitation link, photo and saved page addresses must open, and a request for
-   a script of the old build must not end in a server error. Then the waiting
-   order is approved, the partly paid bill is finished with exactly the rest, and
-   a new order is approved and paid.
+   the containers must be healthy on the new version; the database must be at the
+   newest migration of this checkout; `install.sh --check` must exit 0. The
+   cookies from before must still sign everyone in. A snapshot of all of the above
+   through the API, plus row counts and sums from the database, must equal the one
+   taken before. What the release changes on purpose is checked by itself: bills
+   are numbered from 1 in the order they were created, the reason of the void is
+   only in the bill history, and the first stock is an opening movement. To show
+   that the comparison works, one cent is taken from a payment: it must be
+   noticed. Guest bill link, printed table addresses, invitation link, photo and
+   saved page addresses must open, and a request for a script of the old build must
+   not end in a server error. Then the waiting order is approved, the partly paid
+   bill is finished with exactly the rest, and a new order is approved and paid.
 4. Write with the new version: a second round, a dish taken off by the manager
    (refused until the owner has set a PIN for them),
    the same refused to the server (`manager_required`), a refund, the notice that
    food is ready, a new password (the other device is signed out), a staff
    sign-in link.
-5. Go back. The same snapshot comparison, the sessions, the new password, a
-   sign-in link made by the new version, bill lists, order lists, bill history,
-   alerts, drawer and notices must work on 1.2.0, and a new order can be paid.
-6. Upgrade again, compare again, accept the invitation from step 2 and pay one
+5. Try to go back without a restore. `install.sh --version OLD --allow-downgrade`
+   must refuse with a plain message, with the same containers still running and no
+   new backup. With the version set back by hand, the old backend must stop with
+   the documented `no migration found for version N` and change nothing.
+6. Go back with the restore. The snapshot must equal the one from step 2, and the
+   bill from after the upgrade must be gone. The old password signs in and the
+   later one does not; devices that were not used since then are still signed in.
+   Bill lists, order lists, bill history, alerts, drawer and a new sign-in link
+   must work on the old release, and a new order can be paid.
+7. Upgrade again, compare again, accept the invitation from step 2 and pay one
    more order.
 
-The rollback half is valid for as long as the documentation promises it: from
-the first release after 1.2.0. When a release adds a migration, set
-`UPGRADE_FROM_VERSION` to a release with the same schema, or remove that half
-together with the promise.
+The weekly run does this from 1.2.0 and from 1.3.1. Step 5 is skipped when both
+versions have the same migrations. When a release adds a migration, add what it
+changes in existing data to `intended_changes` in the script, and the releases
+before it to `schema_of_release` in `deploy/install.sh`.
 
 ## Busy night
 
