@@ -1046,6 +1046,8 @@ func enqueueDeliveryTelegramOrderCreatedTx(tx *gorm.DB, order database.Order, bi
 	return nil
 }
 
+// validateGuestDeliveryCustomer refuses a guest who has no active account at the
+// venue: a request must not put any guest of the server on an order by number.
 func (s *DeliveryService) validateGuestDeliveryCustomer(customerID *uint, businessID uint) error {
 	if customerID == nil {
 		return nil

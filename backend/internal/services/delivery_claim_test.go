@@ -33,6 +33,7 @@ func setupDeliveryClaimTestDB(t *testing.T) *gorm.DB {
 		&database.DeliveryDriver{},
 		&database.RBACAuditLog{},
 	))
+	createDeliveryBillItemsTable(t, db)
 	return db
 }
 
