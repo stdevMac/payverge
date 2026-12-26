@@ -6,7 +6,10 @@ import type { DeliveryZoneDto } from "@/api/delivery";
 import { asDollars } from "@/types/money";
 import ConfirmationModal from "@/components/business/modals/ConfirmationModal";
 import { DecimalInput } from "@/components/ui/DecimalInput";
-import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import {
+  tryParseLocaleDecimal,
+  tryParseWholeNumber,
+} from "@/lib/parseLocaleDecimal";
 import { readMoneyField } from "./moneyField";
 import { canActivateZone, zoneActivationBlockReason } from "./zoneActivation";
 
@@ -25,7 +28,7 @@ interface ZoneEditorProps {
 type MoneyKey = "delivery_fee" | "minimum_order_amount";
 
 function parseIntInput(raw: string): number {
-  const n = parseInt(raw, 10);
+  const n = tryParseWholeNumber(raw) ?? parseInt(raw, 10);
   return isNaN(n) ? 0 : n;
 }
 

@@ -523,6 +523,19 @@ describe("CRM list chrome, loyalty rules, and row actions", () => {
     await waitFor(() => expect(unlinkCustomerMock).toHaveBeenCalledWith(1, 1));
   });
 
+  it.each(["1.500", "1,500"])("saves %s points as fifteen hundred", async (typed) => {
+    render(<CustomersTab businessId={1} />);
+    fireEvent.click(await screen.findByRole("button", { name: "AI Guest 16" }));
+    fireEvent.click(await screen.findByTestId("crm-adjust-points"));
+    fireEvent.change(await screen.findByTestId("crm-points-input"), {
+      target: { value: typed },
+    });
+    fireEvent.click(screen.getByTestId("crm-points-save"));
+    await waitFor(() =>
+      expect(adjustPointsMock).toHaveBeenCalledWith(1, 1, 1500, ""),
+    );
+  });
+
   it("adjusts points through the existing loyalty-points API", async () => {
     adjustPointsMock.mockResolvedValue({
       message: "Loyalty points updated",
