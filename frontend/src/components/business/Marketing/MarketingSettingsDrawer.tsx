@@ -437,12 +437,12 @@ export function MarketingSettingsDrawer({
             trigger:
               "border border-warm-200 bg-white shadow-sm hover:border-warm-300 data-[open=true]:border-brand data-[focus=true]:border-brand data-[focus=true]:ring-2 data-[focus=true]:ring-brand/20 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:bg-warm-50",
           }}
-          onChange={(event) =>
-            commitProfile(
-              key,
-              event.target.value as MarketingCreativeProfile[Key],
-            )
-          }
+          onSelectionChange={(keys) => {
+            // "" is the automatic choice; no key at all means nothing was chosen.
+            const [value] = Array.from(keys);
+            if (value !== undefined)
+              commitProfile(key, value as MarketingCreativeProfile[Key]);
+          }}
         >
           {(option) => (
             <SelectItem key={option.value}>{option.label}</SelectItem>

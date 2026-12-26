@@ -284,7 +284,7 @@ export default function AdminEscalationsPage() {
             <LabelledSelect
               label="Status"
               selectedKeys={[editStatus]}
-              onChange={(e) => setEditStatus(e.target.value)}
+              onChange={(e) => e.target.value && setEditStatus(e.target.value)}
             >
               {ESCALATION_STATUSES.map((s) => (
                 <SelectItem key={s} value={s}>

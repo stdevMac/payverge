@@ -267,9 +267,10 @@ export default function EmailManagementPage() {
                 label="Recipient Group"
                 placeholder="Select recipient group"
                 selectedKeys={recipients}
-                onSelectionChange={(keys) =>
-                  setRecipients(Array.from(keys) as string[])
-                }
+                onSelectionChange={(keys) => {
+                  const next = Array.from(keys) as string[];
+                  if (next.length > 0) setRecipients(next);
+                }}
                 className="mb-4"
               >
                 {recipientOptions.map((option) => (
@@ -341,9 +342,10 @@ export default function EmailManagementPage() {
                 label="Language"
                 placeholder="Select language"
                 selectedKeys={[language]}
-                onSelectionChange={(keys) =>
-                  setLanguage(Array.from(keys)[0] as string)
-                }
+                onSelectionChange={(keys) => {
+                  const next = Array.from(keys)[0];
+                  if (next) setLanguage(String(next));
+                }}
               >
                 <SelectItem key="en" value="en">
                   English

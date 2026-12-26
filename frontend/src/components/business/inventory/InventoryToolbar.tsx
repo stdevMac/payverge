@@ -72,9 +72,10 @@ export default function InventoryToolbar({
           <Select
             className="w-full min-w-0 lg:max-w-[220px]"
             selectedKeys={state.category ? [state.category] : [""]}
-            onSelectionChange={(keys) =>
-              onChange({ category: (Array.from(keys)[0] as string) || "" })
-            }
+            onSelectionChange={(keys) => {
+              const [category] = Array.from(keys);
+              if (category !== undefined) onChange({ category: String(category) });
+            }}
             placeholder={t("toolbar.allCategories")}
             aria-label={t("toolbar.allCategories")}
           >
@@ -86,9 +87,10 @@ export default function InventoryToolbar({
           <Select
             className="w-full min-w-0 lg:max-w-[220px]"
             selectedKeys={[state.sort]}
-            onSelectionChange={(keys) =>
-              onChange({ sort: (Array.from(keys)[0] as InventorySort) || "attention" })
-            }
+            onSelectionChange={(keys) => {
+              const sort = Array.from(keys)[0] as InventorySort | undefined;
+              if (sort) onChange({ sort });
+            }}
             // Named by its own content, "Sort by" then the value, as it is shown.
             id={sortId}
             aria-labelledby={sortId}

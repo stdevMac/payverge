@@ -271,9 +271,10 @@ export default function MenuPanel({
             variant="bordered"
             aria-label={tString("sortBy")}
             selectedKeys={[sortBy]}
-            onSelectionChange={(keys) =>
-              setSortBy(Array.from(keys)[0] as string)
-            }
+            onSelectionChange={(keys) => {
+              const next = Array.from(keys)[0];
+              if (next) setSortBy(String(next));
+            }}
             className="w-full sm:w-48"
           >
             {sortOptions.map((opt) => (

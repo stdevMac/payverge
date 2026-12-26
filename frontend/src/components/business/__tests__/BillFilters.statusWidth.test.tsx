@@ -21,6 +21,28 @@ const t = (key: string) =>
     "filters.toDateAria": "To date",
   })[key] ?? key;
 
+it("keeps the status when the one in use is chosen again", async () => {
+  const onStatusFilterChange = jest.fn();
+  render(
+    <BillFilters
+      searchQuery=""
+      onSearchChange={jest.fn()}
+      dateFrom=""
+      onDateFromChange={jest.fn()}
+      dateTo=""
+      onDateToChange={jest.fn()}
+      statusFilter="paid"
+      onStatusFilterChange={onStatusFilterChange}
+      showStatusFilter
+      onReset={jest.fn()}
+      tString={t}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /Filter by status/ }));
+  fireEvent.click(await screen.findByRole("option", { name: "Paid" }));
+  expect(onStatusFilterChange).not.toHaveBeenCalled();
+});
+
 it("gives the status filter enough width for All Statuses", () => {
   render(
     <BillFilters

@@ -317,7 +317,9 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
             aria-label={t("categoryLabel")}
             placeholder={t("categoryLabel")}
             selectedKeys={[categoryFilter]}
-            onChange={(e) => setCategoryFilter(e.target.value || "all")}
+            onChange={(e) =>
+              e.target.value && setCategoryFilter(e.target.value)
+            }
           >
             {[
               { key: "all", label: t("allCategories") },
@@ -729,12 +731,11 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
               <LabelledSelect
                 label={t("form.category")}
                 selectedKeys={[formData.category]}
-                onSelectionChange={(keys) =>
-                  setFormData({
-                    ...formData,
-                    category: Array.from(keys)[0] as string,
-                  })
-                }
+                onSelectionChange={(keys) => {
+                  const category = Array.from(keys)[0];
+                  if (category)
+                    setFormData({ ...formData, category: String(category) });
+                }}
               >
                 {PLUGIN_CATEGORIES.map((category) => (
                   <SelectItem key={category.key} value={category.key}>
@@ -842,12 +843,11 @@ export const PluginsTableManagement = React.memo(function PluginsTableManagement
               <LabelledSelect
                 label={t("form.category")}
                 selectedKeys={[formData.category]}
-                onSelectionChange={(keys) =>
-                  setFormData({
-                    ...formData,
-                    category: Array.from(keys)[0] as string,
-                  })
-                }
+                onSelectionChange={(keys) => {
+                  const category = Array.from(keys)[0];
+                  if (category)
+                    setFormData({ ...formData, category: String(category) });
+                }}
               >
                 {PLUGIN_CATEGORIES.map((category) => (
                   <SelectItem key={category.key} value={category.key}>

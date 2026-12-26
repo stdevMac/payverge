@@ -1400,7 +1400,9 @@ function EditablePostEditorDrawer({
                       size="sm"
                       label={t("editor.captionLanguage")}
                       selectedKeys={[c.language]}
-                      onChange={(event) => c.setLanguage(event.target.value)}
+                      onChange={(event) =>
+                        event.target.value && c.setLanguage(event.target.value)
+                      }
                     >
                       {CAPTION_LANGUAGES.map((language) => (
                         <SelectItem key={language}>

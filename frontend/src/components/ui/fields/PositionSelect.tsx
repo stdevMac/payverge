@@ -15,7 +15,7 @@ export interface PositionSelectProps {
   positions: Position[];
   /** Selected position id, or null when nothing is chosen. */
   value: number | null;
-  onChange: (positionId: number | null) => void;
+  onChange: (positionId: number) => void;
   placeholder?: string;
   isRequired?: boolean;
   isDisabled?: boolean;
@@ -68,7 +68,7 @@ export function PositionSelect({
       label={label}
       placeholder={placeholder ?? "—"}
       selectedKeys={value != null ? [String(value)] : []}
-      onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}
+      onChange={(e) => e.target.value && onChange(Number(e.target.value))}
       isRequired={isRequired}
       isDisabled={isDisabled}
       isInvalid={isInvalid}

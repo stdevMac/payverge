@@ -112,7 +112,8 @@ export const BillFilters: React.FC<BillFiltersProps> = ({
             <Select
               selectedKeys={[statusFilter]}
               onChange={(e) =>
-                onStatusFilterChange((e.target.value as BillHistoryStatus) || "all")
+                e.target.value &&
+                onStatusFilterChange(e.target.value as BillHistoryStatus)
               }
               size="sm"
               aria-label={tString("filters.filterByStatusAria")}

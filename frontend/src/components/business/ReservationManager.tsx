@@ -699,6 +699,7 @@ export default function ReservationManager({
     // not the setter itself, so it has to be declared — it is memoized with an
     // empty dep list, so this stays referentially stable.
     (event: React.ChangeEvent<HTMLSelectElement>) => {
+      if (!event.target.value) return;
       setReservationPage(1);
       setDateFilter(event.target.value);
     },
@@ -707,6 +708,7 @@ export default function ReservationManager({
 
   const handleStatusFilterChange = useCallback(
     (event: React.ChangeEvent<HTMLSelectElement>) => {
+      if (!event.target.value) return;
       setReservationPage(1);
       setStatusFilter(event.target.value);
     },

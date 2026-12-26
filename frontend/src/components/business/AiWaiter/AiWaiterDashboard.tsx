@@ -791,6 +791,7 @@ export default function AiWaiterDashboard({
   const liveChats = liveChatsHeaderValue(activeCount);
 
   const handlePriorityChange = (next: string) => {
+    if (!next) return;
     const plan = planAiPriorityChange(aiPriority, next);
     if (plan === "confirm-upselling") {
       setShowUpsellConfirm(true);
@@ -1439,7 +1440,8 @@ export default function AiWaiterDashboard({
                         className="w-36"
                         selectedKeys={[statusFilter || "all"]}
                         onSelectionChange={(keys) => {
-                          const key = Array.from(keys)[0] as string;
+                          const key = Array.from(keys)[0] as string | undefined;
+                          if (!key) return;
                           setStatusFilter(
                             key === "all"
                               ? ""
