@@ -58,6 +58,7 @@ func TestSettlementTimeReportsReconcileAcrossDailyWeeklyMonthlyAndCustom_Postgre
 			business_id BIGINT NOT NULL,
 			bill_id BIGINT NOT NULL,
 			payment_id BIGINT NOT NULL,
+			kind VARCHAR(32) NOT NULL,
 			amount_cents BIGINT NOT NULL DEFAULT 0,
 			tip_cents BIGINT NOT NULL DEFAULT 0,
 			occurred_at TIMESTAMPTZ NOT NULL
