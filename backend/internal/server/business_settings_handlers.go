@@ -47,11 +47,45 @@ type PaymentHistoryItem struct {
 	// Method is the canonical payment-method vocabulary value
 	// (reporting.Method: crypto|cross_chain|card|cash|wallet|other).
 	Method string `json:"method,omitempty"`
-	// RefundedAmount is what the provider sent back in part; Amount is what is
-	// left.
+	// RefundedAmount is all that went back, tip included. Amount is what is left
+	// after a refund in part; a payment refunded in full keeps it.
 	RefundedAmount float64   `json:"refunded_amount,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+type paymentHistoryRow struct {
+	ID            uint
+	BillID        uint
+	BillNumber    string
+	DisplayNumber *int64
+	TableName     string
+	TableID       uint
+	CounterID     *uint
+	SettledAt     *time.Time
+	ClosedAt      *time.Time
+	PayerAddress  string
+	Amount        int64
+	TipAmount     int64
+	Currency      string
+	TxHash        string
+	Status        string
+	RawMethod     string
+	SourceTable   string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+
+	ProviderRefundedCents int64
+}
+
+// refundedCents adds the refunds in steps to what a refund in full, by staff or
+// at the provider, took and the row still shows.
+func (r paymentHistoryRow) refundedCents() int64 {
+	switch r.Status {
+	case string(database.PaymentStatusRefunded), string(database.PaymentStatusReversed):
+		return r.ProviderRefundedCents + r.Amount + r.TipAmount
+	}
+	return r.ProviderRefundedCents
 }
 
 func parsePaymentHistoryDate(value string, location *time.Location) (time.Time, error) {
@@ -276,30 +310,6 @@ func escapePaymentHistoryLike(value string) string {
 // Reads from the payment_events view so crypto rows in
 // `payments` and cash/card rows in `alternative_payments` share one ledger.
 func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Time, filter PaymentHistoryFilter) ([]PaymentHistoryItem, int64, error) {
-	type paymentHistoryRow struct {
-		ID            uint
-		BillID        uint
-		BillNumber    string
-		DisplayNumber *int64
-		TableName     string
-		TableID       uint
-		CounterID     *uint
-		SettledAt     *time.Time
-		ClosedAt      *time.Time
-		PayerAddress  string
-		Amount        int64
-		TipAmount     int64
-		Currency      string
-		TxHash        string
-		Status        string
-		RawMethod     string
-		SourceTable   string
-		CreatedAt     time.Time
-		UpdatedAt     time.Time
-
-		ProviderRefundedCents int64
-	}
-
 	base := database.PaymentEventsQuery(nil).
 		Joins("JOIN bills ON payment_events.bill_id = bills.id").
 		Joins("JOIN businesses ON businesses.id = payment_events.business_id").
@@ -420,7 +430,7 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 			CreatedAt:     row.CreatedAt,
 			UpdatedAt:     row.UpdatedAt,
 
-			RefundedAmount: float64(row.ProviderRefundedCents) / 100.0,
+			RefundedAmount: float64(row.refundedCents()) / 100.0,
 		})
 	}
 

@@ -28,7 +28,7 @@ export interface PaymentHistoryItem {
    * (crypto|cross_chain|card|cash|wallet|other). See `@/lib/paymentMethod`.
    */
   method?: string;
-  /** Sent back in part at the provider; `amount` is what is left. */
+  /** All that went back, tip included. After a refund in part `amount` is what is left. */
   refunded_amount?: Dollars;
   created_at: string;
   updated_at: string;
