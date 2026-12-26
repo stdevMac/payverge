@@ -405,9 +405,21 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 				return err
 			}
 		}
+		// A partly paid bill that goes on keeps its money for the rest. Settling it
+		// below asks for a refund only when that is more than the rest costs.
+		var goesOn bool
+		if haveBill && !bill.AtTableOrCounter() {
+			if err := database.LinkDeliveryLinesTx(tx, bill.ID); err != nil {
+				return err
+			}
+			var err error
+			if goesOn, err = database.BillGoesOnWithoutDeliveryTx(tx, &bill, &delivery); err != nil {
+				return err
+			}
+		}
 		// Raised first, so that settling the bill below adds the amount to this
 		// alert instead of raising a second one.
-		if haveBill && DeliveryHeldCents(&bill) > 0 {
+		if haveBill && DeliveryHeldCents(&bill) > 0 && !(goesOn && bill.Status == database.BillStatusPartial) {
 			raiseDeliveryRefundReviewAlert(tx, &delivery, &bill, kind)
 		}
 		if haveOrder {
@@ -422,7 +434,7 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 		if !haveBill {
 			return nil
 		}
-		return closeBillOfCalledOffDeliveryTx(tx, &delivery, &bill, actor, kind)
+		return closeBillOfCalledOffDeliveryTx(tx, &delivery, &bill, goesOn, actor, kind)
 	}
 	var err error
 	for range callOffTries {
@@ -452,43 +464,48 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 
 // closeBillOfCalledOffDeliveryTx settles the bill of a delivery that was called
 // off with its order. bill is the row as it was locked, less the delivery's own
-// charges.
-func closeBillOfCalledOffDeliveryTx(tx *gorm.DB, delivery *database.DeliveryOrder, bill *database.Bill, actor, kind string) error {
+// charges. goesOn tells that a delivery's own bill stays open for something else.
+func closeBillOfCalledOffDeliveryTx(tx *gorm.DB, delivery *database.DeliveryOrder, bill *database.Bill, goesOn bool, actor, kind string) error {
 	// Cancelling the order settles its bill, but a failed delivery's order can
 	// already be delivered.
 	if err := database.SettleBillAfterCancelTx(tx, bill.ID); err != nil {
 		return err
 	}
 	if tableCheckOverpaid(bill, delivery) {
-		// The alert of a cancelled order asks for the delivery's charges too.
-		asked, err := database.CancelledOrderRefundAsked(tx, bill)
-		if err != nil {
-			return fmt.Errorf("look for the refund alert of a delivery: %w", err)
-		}
-		if !asked {
-			raiseDeliveryRefundReviewAlert(tx, delivery, bill, kind)
+		if err := askDeliveryRefundTx(tx, delivery, bill, kind); err != nil {
+			return err
 		}
 	}
 	// An unpaid open bill is closed; a bill carrying ANY guest money is left
 	// alone and flagged for refund review instead (DEL-PAY-03) — money records
 	// are never silently stranded on a cancelled/failed delivery, and refunds are
 	// manual by design. The check of a table or counter stays open: its guests
-	// still owe their food. So does a bill with other live orders, which then
-	// loses what the delivery cost, as that check did above.
+	// still owe their food. So does a bill that goes on for something else, which
+	// then loses what the delivery cost, as that check did above.
 	if bill.AtTableOrCounter() || bill.Status != database.BillStatusOpen && bill.Status != database.BillStatusPartial {
 		return nil
 	}
-	goesOn, err := database.BillGoesOnWithoutDeliveryTx(tx, bill, delivery)
-	if err != nil {
-		return err
+	if goesOn {
+		if err := database.TakeDeliveryOffBillTx(tx, bill.ID, delivery, actor); err != nil {
+			return err
+		}
+	}
+	// Cancelling the order can have taken its lines off.
+	var now database.Bill
+	if err := tx.Select("id", "total_amount").First(&now, bill.ID).Error; err != nil {
+		return fmt.Errorf("reload bill of called-off delivery: %w", err)
 	}
 	if goesOn {
-		return database.TakeDeliveryOffBillTx(tx, bill.ID, delivery, actor)
+		if bill.PaidAmount > now.TotalAmount {
+			return askDeliveryRefundTx(tx, delivery, bill, kind)
+		}
+		return nil
 	}
 	if bill.Status != database.BillStatusOpen || bill.PaidAmount != 0 {
 		return nil
 	}
-	if bill.TotalAmount > 0 {
+	var err error
+	if now.TotalAmount > 0 {
 		// Operator CloseBill refuses leftover money. Delivery walk-out is
 		// the explicit abandon door for an unpaid cancelled delivery.
 		err = database.AbandonUnpaidOpenBillTx(tx, bill.ID, actor, "delivery cancelled unpaid")
@@ -503,6 +520,19 @@ func closeBillOfCalledOffDeliveryTx(tx *gorm.DB, delivery *database.DeliveryOrde
 		return nil
 	}
 	return err
+}
+
+// askDeliveryRefundTx raises the refund alert of a delivery, unless the one of a
+// cancelled order is there: it asks for the delivery's charges too.
+func askDeliveryRefundTx(tx *gorm.DB, delivery *database.DeliveryOrder, bill *database.Bill, kind string) error {
+	asked, err := database.CancelledOrderRefundAsked(tx, bill)
+	if err != nil {
+		return fmt.Errorf("look for the refund alert of a delivery: %w", err)
+	}
+	if !asked {
+		raiseDeliveryRefundReviewAlert(tx, delivery, bill, kind)
+	}
+	return nil
 }
 
 // raiseDeliveryRefundReviewAlert flags guest money stranded on a delivery that

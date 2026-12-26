@@ -370,7 +370,7 @@ func RefuseDeliveryCallOffTx(tx *gorm.DB, delivery *DeliveryOrder, billID uint, 
 		return reserved.inTheWay()
 	}
 	if delivery.OrderID != nil {
-		left, _, err := billWithoutOrdersTx(tx, &bill, []uint{*delivery.OrderID})
+		left, _, err := billWithoutOrdersTx(tx, &bill, []uint{*delivery.OrderID}, false)
 		if err != nil {
 			return err
 		}

@@ -266,6 +266,7 @@ func (w *billWalk) seed(scenario billScenario) billModel {
 		}
 		require.NoError(t, w.db.Create(&row).Error)
 		w.orderIDs = append(w.orderIDs, row.ID)
+		var items []database.OrderItem
 		for i := 0; i < order.lines; i++ {
 			price := float64(order.dishes) / 100 / float64(order.lines)
 			line := database.BillItem{ID: fmt.Sprintf("%08d-0000-4000-8000-%012d", n, i), BillID: bill.ID, MenuItemID: "dish", Name: "Dish",
@@ -278,9 +279,19 @@ func (w *billWalk) seed(scenario billScenario) billModel {
 				}
 			}
 			if scenario.delivery == "" {
-				line.OrderID = &w.orderIDs[n] // guest delivery checkout does not link them
+				line.OrderID = &w.orderIDs[n]
+			} else {
+				// Guest delivery checkout did not link them up to 1.3.1. The order has
+				// the same ids.
+				items = append(items, database.OrderItem{ID: line.ID, MenuItemID: "dish", MenuItemName: "Dish", Quantity: 1,
+					Price: line.Price, Subtotal: line.Subtotal, ItemType: line.ItemType})
 			}
 			lines = append(lines, line)
+		}
+		if len(items) > 0 {
+			raw, err := json.Marshal(items)
+			require.NoError(t, err)
+			require.NoError(t, w.db.Model(&row).Update("items", string(raw)).Error)
 		}
 		model.cancelled, model.onBill = append(model.cancelled, false), append(model.onBill, true)
 	}

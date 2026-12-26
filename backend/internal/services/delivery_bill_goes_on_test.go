@@ -42,9 +42,12 @@ func newSharedDeliveryBillIn(t *testing.T, svc *DeliveryService, businessID uint
 	}
 	require.NoError(t, svc.db.Omit("table_id").Create(&s.bill).Error)
 	addOrder := func(number, by string, status database.OrderStatus, price float64, link bool) (database.Order, database.BillItem) {
-		order := database.Order{BillID: s.bill.ID, BusinessID: businessID, OrderNumber: number, Status: status, CreatedBy: by, Items: "[]"}
-		require.NoError(t, svc.db.Create(&order).Error)
 		line := database.BillItem{ID: uuid.NewString(), BillID: s.bill.ID, MenuItemID: "dish", Name: "Dish", Quantity: 1, Price: price, Subtotal: price}
+		// Both have the same id, also in versions that did not link them.
+		items, err := json.Marshal([]database.OrderItem{{ID: line.ID, MenuItemID: "dish", MenuItemName: "Dish", Quantity: 1, Price: price, Subtotal: price}})
+		require.NoError(t, err)
+		order := database.Order{BillID: s.bill.ID, BusinessID: businessID, OrderNumber: number, Status: status, CreatedBy: by, Items: string(items)}
+		require.NoError(t, svc.db.Create(&order).Error)
 		if link {
 			line.OrderID = &order.ID
 		}
@@ -154,6 +157,116 @@ func TestPartPaidBillLosesTheFeeOfAStaffDelivery(t *testing.T) {
 	got := loadTestBill(t, s.svc.db, s.bill.ID)
 	require.Equal(t, s.withoutDelivery(t, 0).TotalAmount, got.TotalAmount)
 	require.Equal(t, database.BillStatusPartial, got.Status)
+}
+
+// addByHand puts a dish of 100 on the bill that no kitchen order knows.
+func (s *sharedDeliveryBill) addByHand(t *testing.T) database.BillItem {
+	t.Helper()
+	line := database.BillItem{ID: uuid.NewString(), BillID: s.bill.ID, MenuItemID: "dish", Name: "Dish", Quantity: 1, Price: 1, Subtotal: 1}
+	require.NoError(t, s.svc.db.Create(&line).Error)
+	bill := loadTestBill(t, s.svc.db, s.bill.ID)
+	var lines []database.BillItem
+	require.NoError(t, json.Unmarshal([]byte(bill.Items), &lines))
+	lines = append(lines, line)
+	raw, err := json.Marshal(lines)
+	require.NoError(t, err)
+	bill.Items = string(raw)
+	require.NoError(t, database.ApplyBillTotals(s.svc.db, &bill, lines, &s.business))
+	require.NoError(t, s.svc.db.Save(&bill).Error)
+	s.bill = bill
+	return line
+}
+
+// A dish that staff added by hand stays on the bill, whatever was paid and
+// however often the bill is settled again.
+func TestDishAddedByHandOutlivesTheDelivery(t *testing.T) {
+	for _, linked := range []bool{true, false} {
+		for _, paid := range []int64{0, 100} {
+			s := newSharedDeliveryBill(t, linked, 0)
+			s.kept = append(s.kept, s.addByHand(t))
+			if paid > 0 {
+				require.NoError(t, s.svc.db.Model(&s.bill).Updates(map[string]any{"paid_amount": paid, "status": database.BillStatusPartial}).Error)
+			}
+			require.NoError(t, s.svc.CancelDeliveryOrder(s.delivery.ID, "closed", "owner"))
+			want := s.withoutDelivery(t, 0)
+			require.Equal(t, want.TotalAmount, loadTestBill(t, s.svc.db, s.bill.ID).TotalAmount, "linked %v, paid %d", linked, paid)
+
+			require.NoError(t, s.svc.db.Model(&s.bill).Updates(map[string]any{"paid_amount": 200, "status": database.BillStatusPartial}).Error)
+			require.NoError(t, database.SettleBillAfterCancel(s.bill.ID))
+			got := loadTestBill(t, s.svc.db, s.bill.ID)
+			require.Equal(t, want.TotalAmount, got.TotalAmount, "settled again: linked %v, paid %d", linked, paid)
+			var lines int64
+			require.NoError(t, s.svc.db.Model(&database.BillItem{}).Where("bill_id = ?", s.bill.ID).Count(&lines).Error)
+			require.EqualValues(t, 2, lines)
+		}
+	}
+}
+
+// What the guests still owe keeps an unpaid bill open: food that was served, an
+// order that waits for approval, a dish that staff added by hand.
+func TestUnpaidBillStaysOpenForWhatIsStillOwed(t *testing.T) {
+	arrived := func(status database.DeliveryStatus) func(*testing.T, *sharedDeliveryBill) {
+		return func(t *testing.T, s *sharedDeliveryBill) {
+			require.NoError(t, s.svc.db.Model(&s.other).Update("status", database.OrderStatusOrderDelivered).Error)
+			require.NoError(t, s.svc.db.Create(&database.DeliveryOrder{BusinessID: s.business.ID, BillID: s.bill.ID, OrderID: &s.other.ID,
+				DeliveryNumber: "DEL-S3", DeliveryType: database.DeliveryTypeInHouse, Status: status, CustomerName: "h", CustomerPhone: "2"}).Error)
+		}
+	}
+	cases := []struct {
+		name string
+		prep func(*testing.T, *sharedDeliveryBill)
+		want database.BillStatus
+	}{
+		{"served", func(t *testing.T, s *sharedDeliveryBill) {
+			require.NoError(t, s.svc.db.Model(&s.other).Update("status", database.OrderStatusOrderDelivered).Error)
+		}, database.BillStatusOpen},
+		{"waits for approval", func(t *testing.T, s *sharedDeliveryBill) {
+			require.NoError(t, s.svc.db.Model(&s.other).Update("status", database.OrderStatusPending).Error)
+		}, database.BillStatusOpen},
+		{"another delivery that arrived", arrived(database.DeliveryStatusDelivered), database.BillStatusOpen},
+		{"another delivery that failed", arrived(database.DeliveryStatusFailed), database.BillStatusAbandoned},
+		{"cancelled", func(t *testing.T, s *sharedDeliveryBill) {
+			require.NoError(t, database.UpdateOrderStatus(s.other.ID, database.OrderStatusOrderCancelled, "owner", ""))
+		}, database.BillStatusAbandoned},
+		{"added by hand", func(t *testing.T, s *sharedDeliveryBill) {
+			require.NoError(t, database.UpdateOrderStatus(s.other.ID, database.OrderStatusOrderCancelled, "owner", ""))
+			s.kept = []database.BillItem{s.addByHand(t)}
+		}, database.BillStatusOpen},
+	}
+	for _, linked := range []bool{true, false} {
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				s := newSharedDeliveryBill(t, linked, 0)
+				c.prep(t, s)
+				require.NoError(t, s.svc.CancelDeliveryOrder(s.delivery.ID, "closed", "owner"))
+				got := loadTestBill(t, s.svc.db, s.bill.ID)
+				require.Equal(t, c.want, got.Status)
+				if c.want == database.BillStatusOpen {
+					require.Equal(t, s.withoutDelivery(t, 0).TotalAmount, got.TotalAmount)
+				}
+			})
+		}
+	}
+}
+
+// Part of the bill is paid, and what is left to pay is more than that: there is
+// nothing to refund.
+func TestPartPaidBillThatGoesOnAsksForNoRefund(t *testing.T) {
+	for _, paid := range []int64{100, 401, 500} { // 400 is left
+		for _, by := range []string{"guest_delivery", "staff:1"} {
+			s := newSharedDeliveryBill(t, true, 0)
+			require.NoError(t, s.svc.db.Model(&database.Order{}).Where("id = ?", *s.delivery.OrderID).Update("created_by", by).Error)
+			require.NoError(t, s.svc.db.Model(&s.bill).Updates(map[string]any{"paid_amount": paid, "status": database.BillStatusPartial}).Error)
+			require.NoError(t, s.svc.CancelDeliveryOrder(s.delivery.ID, "closed", "owner"))
+			left := loadTestBill(t, s.svc.db, s.bill.ID).TotalAmount
+			require.EqualValues(t, 400, left)
+			want := 0
+			if paid > left {
+				want = 1
+			}
+			require.Len(t, findRefundReviewAlerts(t, s.svc, s.business.ID), want, "paid %d", paid)
+		}
+	}
 }
 
 // A table merge can move a delivery to another bill while it is being called

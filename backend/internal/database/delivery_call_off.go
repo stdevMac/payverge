@@ -138,27 +138,37 @@ func notifyDeliveriesCalledOff(deliveries []DeliveryOrder) {
 }
 
 // BillGoesOnWithoutDeliveryTx tells whether the own bill of a delivery that was
-// just called off stays open for something else: another delivery, an order that
-// the kitchen accepted or, once there is money on the bill, any other order. The
-// caller holds the row lock of the bill.
+// just called off stays open for something else that guests owe, paid or not:
+// another delivery, any other order that was not cancelled, also one that waits
+// for approval or was served, or a dish that staff added by hand. The order of
+// another delivery that was called off too is no reason. The caller holds the row
+// lock of the bill, and called LinkDeliveryLinesTx before the call-off.
 func BillGoesOnWithoutDeliveryTx(tx *gorm.DB, bill *Bill, delivery *DeliveryOrder) (bool, error) {
 	if live, err := billHasLiveDeliveryTx(tx, bill.ID); err != nil || live {
 		return live, err
 	}
-	others := tx.Model(&Order{}).Where("bill_id = ?", bill.ID)
-	if delivery.OrderID != nil {
-		others = others.Where("id <> ?", *delivery.OrderID)
-	}
-	if bill.PaidAmount > 0 {
-		others = others.Where("status <> ?", OrderStatusOrderCancelled)
-	} else {
-		others = others.Where("status IN ?", KitchenLiveOrderStatuses())
-	}
+	calledOff := tx.Model(&DeliveryOrder{}).Select("order_id").Where("bill_id = ? AND order_id IS NOT NULL AND status IN ?",
+		bill.ID, []DeliveryStatus{DeliveryStatusCancelled, DeliveryStatusFailed})
 	var count int64
-	if err := others.Count(&count).Error; err != nil {
+	if err := tx.Model(&Order{}).Where("bill_id = ? AND status <> ? AND id NOT IN (?)", bill.ID, OrderStatusOrderCancelled, calledOff).
+		Count(&count).Error; err != nil {
 		return false, fmt.Errorf("count other orders of delivery bill: %w", err)
 	}
+	if count > 0 || delivery.OrderID == nil {
+		return count > 0, nil // without an order, the lines of no order are the delivery's
+	}
+	if err := tx.Model(&BillItem{}).Where("bill_id = ? AND order_id IS NULL AND subtotal > 0", bill.ID).Count(&count).Error; err != nil {
+		return false, fmt.Errorf("count other dishes of delivery bill: %w", err)
+	}
 	return count > 0, nil
+}
+
+// LinkDeliveryLinesTx gives the order of a delivery the lines that charge it, when
+// guest checkout did not (up to 1.3.1). Afterwards the lines of no order are the
+// dishes that staff added by hand, and calling off the delivery leaves them. The
+// caller holds the row lock of the bill, and the order is not cancelled yet.
+func LinkDeliveryLinesTx(tx *gorm.DB, billID uint) error {
+	return linkOrdersOfBillTx(tx, billID)
 }
 
 // TakeDeliveryOffBillTx takes what a called-off delivery cost off the bill it
