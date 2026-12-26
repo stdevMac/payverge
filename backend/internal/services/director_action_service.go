@@ -207,6 +207,7 @@ func (s *DirectorActionService) Apply(ctx context.Context, in ApplyDirectorActio
 		}
 		return nil, fmt.Errorf("apply: txn: %w", err)
 	}
+	InvalidatePricingCache(in.BusinessID)
 
 	return &ApplyDirectorActionResult{
 		NewMenuVersion: newVersion,
@@ -307,6 +308,7 @@ func (s *DirectorActionService) Undo(ctx context.Context, in UndoDirectorActionI
 		}
 		return nil, fmt.Errorf("undo: txn: %w", err)
 	}
+	InvalidatePricingCache(in.BusinessID)
 
 	return &ApplyDirectorActionResult{
 		NewMenuVersion: newVersion,
