@@ -11,7 +11,17 @@ const PaymentHistoryItemSchema = z.object({
   tip_amount: z.number(),
   currency: z.string(),
   tx_hash: z.string(),
-  status: z.enum(['pending', 'confirmed', 'failed', 'reversed', 'refunded']),
+  status: z.enum([
+    'pending',
+    'confirmed',
+    'failed',
+    'reversed',
+    'refund_pending',
+    'refunded',
+    'rejected',
+    'cancelled',
+    'expired',
+  ]),
   created_at: z.string(),
   updated_at: z.string(),
 }).loose();

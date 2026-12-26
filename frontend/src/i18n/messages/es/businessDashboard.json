@@ -1670,7 +1670,10 @@
         "failed": "Fallido",
         "refund_pending": "Reembolso sin terminar",
         "refunded": "Reembolsado",
-        "reversed": "Revertido"
+        "reversed": "Revertido",
+        "rejected": "Rechazado",
+        "cancelled": "Cancelado",
+        "expired": "Vencido"
       },
       "noPayments": "No se encontraron pagos",
       "summary": {

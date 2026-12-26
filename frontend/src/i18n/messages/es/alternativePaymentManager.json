@@ -11,7 +11,7 @@
   },
   "fields": {
     "amount": {
-      "label": "Monto (USD)",
+      "label": "Monto",
       "placeholder": "0.00"
     },
     "paymentMethod": {
@@ -36,7 +36,7 @@
   },
   "breakdown": {
     "total": "Total de la Cuenta",
-    "cryptoPaid": "Pagado en Cripto",
+    "cryptoPaid": "Pagado en Línea",
     "alternativePaid": "Pagado Alternativo",
     "remaining": "Restante"
   },
@@ -98,7 +98,7 @@
     "howItWorks": {
       "title": "Cómo funciona",
       "step1": "Los clientes pueden solicitar pagos alternativos desde la interfaz de invitados",
-      "step2": "Recibís solicitudes de pago en tiempo real",
+      "step2": "Recibes solicitudes de pago en tiempo real",
       "step3": "Confirma los pagos después de recibir efectivo, tarjeta u otros métodos",
       "step4": "La cuenta se completa automáticamente cuando está totalmente pagada"
     },

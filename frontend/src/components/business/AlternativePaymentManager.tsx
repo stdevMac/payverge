@@ -419,18 +419,18 @@ const AlternativePaymentManager = React.memo(
                   return (
                   <div
                     key={payment.id}
-                    className={`flex items-center justify-between rounded-xl border p-3 transition-colors ${
+                    className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3 transition-colors ${
                       expired
                         ? "border-rose-200 bg-rose-50"
                         : "border-warm-200 bg-warm-50/40 hover:bg-white"
                     }`}
                   >
-                    <div className="flex items-center space-x-3">
-                      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-2xl shadow-sm shadow-warm-900/5">
+                    <div className="flex min-w-0 items-center space-x-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-2xl shadow-sm shadow-warm-900/5">
                         {getPaymentMethodIcon(payment.paymentMethod)}
                       </span>
-                      <div>
-                        <p className="font-medium text-ink-900">
+                      <div className="min-w-0">
+                        <p className="break-words font-medium text-ink-900">
                           {payment.participantName ||
                             // Anything but a wallet is our own reference.
                             (/^0x[0-9a-f]{40}$/i.test(payment.participantAddress)
@@ -479,7 +479,7 @@ const AlternativePaymentManager = React.memo(
                       </div>
                     </div>
                     {canRecordPayment ? (
-                    <div className="flex items-center gap-2">
+                    <div className="ms-auto flex items-center gap-2">
                       <Button
                         variant="flat"
                         size="sm"
@@ -599,7 +599,8 @@ const AlternativePaymentManager = React.memo(
                   label={tString("fields.paymentMethod.label")}
                   selectedKeys={[selectedMethod.toString()]}
                   onSelectionChange={(keys) => {
-                    const key = Array.from(keys)[0] as string;
+                    const key = Array.from(keys)[0] as string | undefined;
+                    if (!key) return;
                     setSelectedMethod(parseInt(key, 10) as PaymentMethod);
                   }}
                 >

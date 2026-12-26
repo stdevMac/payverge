@@ -490,6 +490,9 @@ export default function PaymentHistory({
       "refund_pending",
       "refunded",
       "reversed",
+      "rejected",
+      "cancelled",
+      "expired",
     ];
     return known.includes(status) ? tString(`statusOptions.${status}`) : status;
   };
@@ -544,7 +547,7 @@ export default function PaymentHistory({
       <div className="rounded-2xl border border-warm-200/80 bg-warm-50/80 p-4 shadow-[0_18px_42px_rgba(46,42,37,0.05)]">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:flex-wrap">
           {/* Period control (shared PeriodTabs) + custom toggle */}
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 max-w-full items-center gap-2">
             {/*
               L6-9: while Personalizado is active, do not mount controlled
               PeriodTabs with a blank/sentinel selectedKey — NextUI Tabs emits
@@ -553,7 +556,7 @@ export default function PaymentHistory({
             */}
             {customActive ? (
               <div
-                className="inline-flex shrink-0 items-center gap-0 rounded-full bg-warm-100 p-0.5 max-w-full overflow-x-auto"
+                className="inline-flex min-w-0 items-center gap-0 rounded-full bg-warm-100 p-0.5 max-w-full overflow-x-auto"
                 role="presentation"
                 data-testid="payment-history-period-inert"
               >
@@ -574,7 +577,7 @@ export default function PaymentHistory({
                 value={((sharedPeriod ?? localPeriod) || "") as Exclude<Period, "custom">}
                 onChange={(k) => setPeriod(k)}
                 ariaLabel={tDateRange("presetsAriaLabel")}
-                className="shrink-0"
+                className="min-w-0"
               />
             )}
             <button
@@ -619,9 +622,10 @@ export default function PaymentHistory({
               variant="bordered"
               aria-label={tString("status")}
               selectedKeys={[statusFilter]}
-              onSelectionChange={(keys) =>
-                setStatusFilter((Array.from(keys)[0] as string) || "all")
-              }
+              onSelectionChange={(keys) => {
+                const next = Array.from(keys)[0];
+                if (next) setStatusFilter(String(next));
+              }}
               classNames={{
                 trigger:
                   "border border-warm-200/90 bg-white shadow-sm hover:border-brand/35 data-[open=true]:border-brand",
