@@ -17,7 +17,7 @@ import { getApiErrorCode, getApiErrorStatus } from "@/utils/apiError";
 import { btnSecondaryNextUI } from "../ui/buttonStyles";
 
 /** The dishes of a bill that no kitchen order has. */
-export function unsentDishes(items: BillItem[]): BillItem[] {
+function unsentDishes(items: BillItem[]): BillItem[] {
   return items.filter(
     (item) => isOperatorFoodBillLine(item) && !(item.order_id ?? item.orderId),
   );

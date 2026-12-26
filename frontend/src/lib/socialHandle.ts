@@ -23,7 +23,7 @@ export type NormalizeSocialHandleResult =
   | { ok: false; error: SocialHandleError; belongsTo?: SocialNetwork };
 
 /** Why a value was refused; the editor translates it. */
-export type SocialHandleError = "wrongNetwork" | "noPage" | "invalidHandle";
+type SocialHandleError = "wrongNetwork" | "noPage" | "invalidHandle";
 
 type NetworkConfig = {
   /** Hostnames owned by this network (lowercase, no www.). */
