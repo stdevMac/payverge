@@ -22,6 +22,10 @@
         "required": "Selecciona tu país. Define tu moneda y zona horaria.",
         "noMatch": "No encontramos ese país. Revisa cómo está escrito."
       },
+      "menuLanguage": {
+        "label": "Idioma del menú",
+        "description": "El idioma en el que escribes tus platos."
+      },
       "city": {
         "label": "Ciudad (opcional)",
         "placeholder": "Tu ciudad"

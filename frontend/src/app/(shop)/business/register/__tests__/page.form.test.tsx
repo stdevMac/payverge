@@ -160,6 +160,34 @@ describe("signed in", () => {
     expect(mockRouter.push).toHaveBeenCalledTimes(1);
   });
 
+  it("sends the menu language of the country, or the one picked by hand", async () => {
+    draft({ name: "Botequim", business_type: "bar", address: { country: "BR" } });
+    await renderPage();
+    fireEvent.click(cta());
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+    expect(mockCreate.mock.calls[0][0]).toMatchObject({
+      default_language: "pt",
+      source_language: "pt",
+    });
+  });
+
+  it("keeps a menu language picked by hand, also over a sign-in", async () => {
+    draft({ name: "Botequim", business_type: "bar", address: { country: "BR" } });
+    const view = await renderPage();
+    fireEvent.change(
+      document.querySelector("select:has(option[value='pt'])")!,
+      { target: { value: "fr" } },
+    );
+    view.unmount();
+    await renderPage();
+    fireEvent.click(cta());
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+    expect(mockCreate.mock.calls[0][0]).toMatchObject({
+      default_language: "fr",
+      source_language: "fr",
+    });
+  });
+
   it("keeps the button pressable and leads to the first missing field", async () => {
     await renderPage();
     expect(cta()).toBeEnabled();
