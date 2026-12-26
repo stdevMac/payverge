@@ -82,7 +82,7 @@ func closeBillOutlivingDeliveryTx(tx *gorm.DB, bill *Bill) error {
 		tx.Name() != "postgres" && !tx.Migrator().HasTable(&DeliveryOrder{}) { // focused SQLite tests own only some tables
 		return nil
 	}
-	var calledOff []DeliveryOrder
+	calledOff := make([]DeliveryOrder, 0, 1) // or gorm makes room for 20
 	if err := tx.Select("id", "order_id").
 		Where("bill_id = ? AND status IN ?", bill.ID, []DeliveryStatus{DeliveryStatusCancelled, DeliveryStatusFailed}).
 		Order("id DESC").Limit(1).Find(&calledOff).Error; err != nil {
