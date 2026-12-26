@@ -25,17 +25,22 @@ import (
 //
 // TableID rides the LEFT JOIN that already produces TableLabel, so a row can be
 // linked back to the table it belongs to instead of matching on a display name.
+//
+// DisplayNumber and BillNumber name the bill as staff read it on every other
+// screen. The id is only for opening it.
 type UnpaidBillRow struct {
-	ID          uint      `json:"id"`
-	CreatedAt   time.Time `json:"created_at"`
-	TableID     *uint     `json:"table_id,omitempty"`
-	TableLabel  string    `json:"table_label,omitempty"`
-	Total       float64   `json:"total"`
-	Paid        float64   `json:"paid"`
-	Outstanding float64   `json:"outstanding"`
-	Currency    string    `json:"currency"`
-	Status      string    `json:"status"`
-	AgeDays     int       `json:"age_days"`
+	ID            uint      `json:"id"`
+	DisplayNumber *int64    `json:"display_number,omitempty"`
+	BillNumber    string    `json:"bill_number"`
+	CreatedAt     time.Time `json:"created_at"`
+	TableID       *uint     `json:"table_id,omitempty"`
+	TableLabel    string    `json:"table_label,omitempty"`
+	Total         float64   `json:"total"`
+	Paid          float64   `json:"paid"`
+	Outstanding   float64   `json:"outstanding"`
+	Currency      string    `json:"currency"`
+	Status        string    `json:"status"`
+	AgeDays       int       `json:"age_days"`
 }
 
 // GetUnpaidBills GET /accounting/unpaid-bills?start&end&page&page_size
@@ -74,13 +79,15 @@ func (h *AccountingHandler) GetUnpaidBills(c *gin.Context) {
 	// the page query). Same remaining-due predicate on bills only so total
 	// stays correct while the set does not pay for a join on every count.
 	type row struct {
-		ID         uint
-		CreatedAt  time.Time
-		TableID    *uint
-		TableLabel string
-		TotalCents int64
-		PaidCents  int64
-		Status     string
+		ID            uint
+		DisplayNumber *int64
+		BillNumber    string
+		CreatedAt     time.Time
+		TableID       *uint
+		TableLabel    string
+		TotalCents    int64
+		PaidCents     int64
+		Status        string
 	}
 	billsPredicate := accounting.RemainingDueInRange(
 		h.db.GetGorm().Table("bills"), businessID, start, end, "bills")
@@ -110,6 +117,8 @@ func (h *AccountingHandler) GetUnpaidBills(c *gin.Context) {
 	pageQ := h.db.GetGorm().Table("bills").
 		Select(`
 			bills.id AS id,
+			bills.display_number AS display_number,
+			bills.bill_number AS bill_number,
 			bills.created_at AS created_at,
 			bills.table_id AS table_id,
 			COALESCE(tables.name, '') AS table_label,
@@ -140,16 +149,18 @@ func (h *AccountingHandler) GetUnpaidBills(c *gin.Context) {
 			age = 0
 		}
 		out = append(out, UnpaidBillRow{
-			ID:          r.ID,
-			CreatedAt:   r.CreatedAt,
-			TableID:     r.TableID,
-			TableLabel:  r.TableLabel,
-			Total:       float64(r.TotalCents) / 100.0,
-			Paid:        float64(r.PaidCents) / 100.0,
-			Outstanding: outStanding,
-			Currency:    currency,
-			Status:      r.Status,
-			AgeDays:     age,
+			ID:            r.ID,
+			DisplayNumber: r.DisplayNumber,
+			BillNumber:    r.BillNumber,
+			CreatedAt:     r.CreatedAt,
+			TableID:       r.TableID,
+			TableLabel:    r.TableLabel,
+			Total:         float64(r.TotalCents) / 100.0,
+			Paid:          float64(r.PaidCents) / 100.0,
+			Outstanding:   outStanding,
+			Currency:      currency,
+			Status:        r.Status,
+			AgeDays:       age,
 		})
 	}
 	totalPages := 0

@@ -10,6 +10,7 @@ import type { UnpaidBill } from "@/api/accounting";
 import { getBill, type BillWithItemsResponse } from "@/api/bills";
 import { getTranslation } from "@/i18n/SimpleTranslationProvider";
 import { useUnpaidBills } from "@/hooks/accounting/useAccountingQueries";
+import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 import { formatDay, formatMoney } from "@/components/business/accounting/format";
 import DataTable, { type DataTableColumn } from "../shared/DataTable";
 import { PremiumPanel } from "../premium";
@@ -119,7 +120,7 @@ export default function OutstandingTab({
         key: "bill",
         header: t("outstanding.bill"),
         render: (b) => (
-          <span className="font-medium text-ink-900">#{b.id}</span>
+          <span className="font-medium text-ink-900">#{operatorBillDisplayNumber(b)}</span>
         ),
       },
       {

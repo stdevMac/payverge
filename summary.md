@@ -4875,3 +4875,21 @@ machine: compare the bytes and allocations.
 cd backend
 go test ./internal/services -run '^$' -bench 'PublicAvailabilitySQLite|GuestReservationCreateSQLite' -benchmem -count=3
 ```
+
+## The unpaid bills carry the venue's own number, 2026-12-26
+
+`GET /accounting/unpaid-bills` returned only the id of a bill, so Accounting > Outstanding named it
+by a number that no other screen shows. The page query now also reads `bills.display_number` and
+`bills.bill_number`: two more columns of rows it reads anyway, no extra query or join
+(`TestGetUnpaidBillsCurrencyCostsNoExtraQuery`, `TestGetUnpaidBills_CountSkipsTableJoin`). The
+benchmark had stopped working when the count began to look at delivery orders; it creates that table
+again. In-memory SQLite, a page of 20 of 6,000 bills, `-count=3`.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `GetUnpaidBills` | 0.71–0.72 | 0.73–0.74 | 87 → 94 | 1,487 → 1,597 |
+
+```bash
+cd backend
+go test ./internal/handlers -run '^$' -bench 'BenchmarkGetUnpaidBills$' -benchmem -count=3
+```
