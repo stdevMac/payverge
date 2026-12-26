@@ -6,6 +6,7 @@
   "AUTH_SESSION_UNKNOWN": "Deze sessie is niet meer actief. Meld je opnieuw aan.",
   "AUTH_FORBIDDEN": "Je hebt geen toegang tot deze actie.",
   "DEMO_MODE_FORBIDDEN": "Deze actie is uitgeschakeld in de openbare demo. Installeer je eigen Payverge om deze te gebruiken; de demo wordt elke nacht teruggezet.",
+  "DEMO_MODE_RATE_LIMITED": "De openbare demo beperkt hoe snel één bezoeker wijzigingen kan maken. Wacht een minuut en probeer het opnieuw.",
   "AUTH_NOT_ADMIN": "Beheerderstoegang is vereist.",
   "AUTH_INSUFFICIENT_ROLE": "Je rol staat deze actie niet toe.",
   "AUTH_INVALID_CREDENTIALS": "Ongeldig e-mailadres of wachtwoord.",

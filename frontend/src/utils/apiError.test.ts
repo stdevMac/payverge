@@ -1,3 +1,5 @@
+/** @jest-environment jsdom */
+import { translateApiError } from "@/i18n/apiErrors";
 import {
   apiErrorDetail,
   errMessage,
@@ -192,6 +194,34 @@ describe("apiError helpers", () => {
           sanitized(400, { error: "Business is already suspended" }),
         ),
       ).toBe("Business is already suspended");
+    });
+  });
+
+  describe("a refusal of the public demo", () => {
+    afterEach(() => document.documentElement.removeAttribute("lang"));
+    const refusal = sanitized(403, {
+      code: "DEMO_MODE_FORBIDDEN",
+      error: `This is the public demo. ${"It cannot do that here. ".repeat(12)}`,
+    });
+
+    it.each([
+      ["es", /demo/i],
+      ["es-AR", /demo/i],
+      ["en", /demo/i],
+    ])("comes in the language of the page (%s)", (lang, text) => {
+      document.documentElement.lang = lang;
+      const want = translateApiError({ code: "DEMO_MODE_FORBIDDEN" }, lang);
+      expect(want).toMatch(text);
+      expect(getApiErrorMessage(refusal)).toBe(want);
+      expect(getSafeApiErrorMessage(refusal, "fallback")).toBe(want);
+      expect(apiErrorDetail(refusal)).toBe(want);
+    });
+
+    it("also names the rate limit", () => {
+      document.documentElement.lang = "es";
+      expect(
+        getSafeApiErrorMessage(sanitized(429, { code: "DEMO_MODE_RATE_LIMITED", error: "x" }), "fallback"),
+      ).toMatch(/demo pública/);
     });
   });
 });

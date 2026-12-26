@@ -71,9 +71,21 @@ export function getApiErrorData(err: unknown): unknown {
   return apiErrorShape(err).response?.data;
 }
 
-/** The backend error-envelope string (`response.data.error`), or undefined. */
+// The public demo's refusals: English from the server, and often longer than
+// the helpers below let through.
+const DEMO_REFUSALS = new Set(["DEMO_MODE_FORBIDDEN", "DEMO_MODE_RATE_LIMITED"]);
+
+/**
+ * The backend error-envelope string (`response.data.error`), or undefined. A
+ * refusal of the public demo comes in the language of the page.
+ */
 export function getApiErrorMessage(err: unknown): string | undefined {
   const body = apiErrorBody(err);
+  if (typeof body?.code === "string" && DEMO_REFUSALS.has(body.code)) {
+    const locale =
+      typeof document === "undefined" ? "en" : document.documentElement.lang;
+    return translateApiError({ code: body.code }, locale);
+  }
   return typeof body?.error === "string" ? body.error : undefined;
 }
 
