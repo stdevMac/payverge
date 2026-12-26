@@ -126,9 +126,10 @@ online the server refuses with `online_checkout_in_progress`. A share that is
 being paid in USDC keeps its hold instead, when the payment fits beside it. Staff
 can also take the payment of one held share: `split_share_id` names it, and the
 payment settles that share, so its guest is not asked again. Only an online
-payment of that same share holds it up, and it holds up confirming a waiting
-counter request for the share too. A share has one waiting counter request;
-asking again renews it.
+payment of that same share holds it up. Confirming a waiting counter request for
+a share waits only for a USDC payment of it: a provider checkout that is paid
+after the cash is refunded, a transfer cannot be. A share has one waiting counter
+request; asking again renews it.
 
 ## Splitting
 

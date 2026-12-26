@@ -4355,8 +4355,11 @@ func ConfirmPendingAlternativePayment(billID, requestID uint, confirmedBy string
 		if err != nil {
 			return err
 		}
+		// A transfer that comes in after the cash cannot be sent back. A late
+		// card or PayPal checkout is refunded, so a guest who left one open and
+		// went to the counter does not have to wait for it to end.
 		if splitShare != nil {
-			if err := refuseShareBeingPaidOnlineTx(tx, billID, splitShare.ID, now); err != nil {
+			if err := refuseShareBeingPaidInUSDCTx(tx, billID, splitShare.ID, now); err != nil {
 				refused = err
 				payment.ConfirmedBy = confirmedBy
 				return pauseQuotesInTheWayTx(tx, &updatedBill, err, staffPaymentActor(&payment, closingStaffID), now)

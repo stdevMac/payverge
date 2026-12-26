@@ -62,7 +62,10 @@ func TestMarkAlternativePayment_TellsStaffAGuestIsPayingOnline(t *testing.T) {
 	require.Equal(t, http.StatusConflict, w.Code)
 	require.Contains(t, w.Body.String(), `"online_checkout_in_progress"`)
 
-	// So does confirming the request the same guest sent to the counter.
+	// So does confirming the request the same guest sent to the counter, while a
+	// USDC transfer for the share may be on its way.
+	quote := persistTestCryptoQuote(t, f.bill.ID, "usdc", 20_000_001, time.Now())
+	require.NoError(t, database.GetDB().Model(quote).Update("split_share_id", share.ID).Error)
 	request := &database.AlternativePayment{
 		BillID: f.bill.ID, ParticipantAddr: database.BillSplitAlternativePaymentParticipantAddr(share.ID),
 		Amount: 2000, PaymentMethod: database.PaymentMethodCard, Status: database.AltPaymentStatusPending, CreatedAt: time.Now().UTC(),

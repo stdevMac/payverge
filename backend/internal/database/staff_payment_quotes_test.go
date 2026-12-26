@@ -221,7 +221,9 @@ func TestConfirmingARequestWaitsForTheTransferOfItsShare(t *testing.T) {
 	require.NoError(t, err, "the share of the neighbour is not being paid online")
 }
 
-func TestConfirmingARequestWaitsForTheCardCheckoutOfItsShare(t *testing.T) {
+// A card checkout that is paid after the cash is refunded, so the guest who left
+// one open and went to the counter does not wait (TestLateCheckoutIsRecordedOrReturned).
+func TestConfirmingARequestDoesNotWaitForTheCardCheckoutOfItsShare(t *testing.T) {
 	bill := setupStaffBesideQuotes(t)
 	share := holdTestShare(t, bill.ID, "g1", 6000)
 	request := counterRequestForShare(t, bill, share)
@@ -229,10 +231,7 @@ func TestConfirmingARequestWaitsForTheCardCheckoutOfItsShare(t *testing.T) {
 		Amount: 6000, BillAmountCents: 6000, PaymentMethod: "stripe", Status: AltPaymentStatusPending, CreatedAt: time.Now().UTC()}
 	require.NoError(t, db.Create(checkout).Error)
 
-	_, _, err := ConfirmPendingAlternativePayment(bill.ID, request.ID, "owner", nil)
-	require.ErrorIs(t, err, ErrOnlineCheckoutInProgress)
-
-	require.NoError(t, db.Model(checkout).Update("created_at", time.Now().UTC().Add(-AlternativePaymentRequestTTL-time.Minute)).Error)
-	_, _, err = ConfirmPendingAlternativePayment(bill.ID, request.ID, "owner", nil)
-	require.NoError(t, err, "an abandoned checkout does not hold staff up")
+	_, updated, err := ConfirmPendingAlternativePayment(bill.ID, request.ID, "owner", nil)
+	require.NoError(t, err)
+	require.EqualValues(t, 6000, updated.PaidAmount)
 }
