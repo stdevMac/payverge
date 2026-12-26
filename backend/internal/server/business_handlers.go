@@ -1929,6 +1929,7 @@ func UpdateBill(c *gin.Context) {
 			RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not update bill")
 			return
 		}
+		req.Items = dishes.nameLines(existingItems, req.Items)
 	}
 
 	var updatedBill *database.Bill
@@ -2113,13 +2114,14 @@ func AddBillItem(c *gin.Context) {
 	}
 	database.NormalizeBillItemLineMoney(&newItem)
 	lowersBill := newItem.Subtotal < 0
-	if !lowersBill && c.GetString("token_type") == "staff" {
+	if c.GetString("token_type") == "staff" {
 		dishes, err := loadMenuPrices(business.ID)
 		if err != nil {
 			RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not add bill item")
 			return
 		}
-		lowersBill = dishes.lowers(newItem)
+		dishes.nameLine(&newItem)
+		lowersBill = lowersBill || dishes.lowers(newItem)
 	}
 	actor := getBusinessActionActor(c)
 
