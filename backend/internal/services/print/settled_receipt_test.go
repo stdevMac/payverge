@@ -86,3 +86,31 @@ func TestReceiptOfARefundedBill(t *testing.T) {
 		})
 	}
 }
+
+// Money that a provider took back, or that a dispute took, is not "PAID" either.
+func TestReceiptOfABillTakenBackAtTheProvider(t *testing.T) {
+	for name, payment := range map[string]database.Payment{
+		"reversed in full":                           {Status: database.PaymentStatusReversed, Amount: 1100},
+		"lost in a dispute":                          {Status: database.PaymentStatusReversed, ProviderDisputedCents: 1100},
+		"in part at the provider, the rest by staff": {Status: database.PaymentStatusRefunded, Amount: 700, ProviderRefundedCents: 400},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := setupTestDB(t)
+			business := mustCreateBusiness(t, db)
+			bill := mustCreateBill(t, db, business.ID)
+			now := time.Now()
+			require.NoError(t, db.Model(bill).Updates(map[string]any{
+				"status": database.BillStatusPaid, "closed_at": now, "settled_at": now, "paid_amount": 0,
+			}).Error)
+			payment.BillID, payment.TxHash, payment.PaymentMethod = bill.ID, "plugin_back", "stripe"
+			require.NoError(t, db.Create(&payment).Error)
+			_, html, err := NewService(db).PrintBill(context.Background(), EnqueueParams{
+				BusinessID: business.ID, Kind: database.PrintJobKindBill, SourceType: "bill", SourceID: bill.ID, Language: "en",
+			}, true)
+			require.NoError(t, err)
+			require.Contains(t, html, "11.00")
+			require.Contains(t, html, "*** REFUNDED ***")
+			require.NotContains(t, html, "PAID ***")
+		})
+	}
+}

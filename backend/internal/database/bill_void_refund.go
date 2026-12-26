@@ -668,10 +668,10 @@ func ListCompVoidAuditForBill(billID uint, limit int) ([]CompVoidAudit, error) {
 }
 
 // SettledBillRefundCents returns how much of a paid or closed bill went back to
-// the guests, or 0. It reads payments only when less than the total is left on
-// the bill, so an ordinary paid bill costs no query. A bill that was closed
-// before it was paid in full lacks money too, so no more counts than the
-// refunded payments held.
+// the guests, by a refund or a dispute, or 0. It reads payments only when less
+// than the total is left on the bill, so an ordinary paid bill costs no query. A
+// bill that was closed before it was paid in full lacks money too, so no more
+// counts than the refunded payments held.
 func SettledBillRefundCents(db *gorm.DB, bill *Bill) (int64, error) {
 	if bill.Status != BillStatusPaid && bill.Status != BillStatusClosed {
 		return 0, nil
@@ -680,15 +680,19 @@ func SettledBillRefundCents(db *gorm.DB, bill *Bill) (int64, error) {
 	if missing <= billPaymentAmountTolerance {
 		return 0, nil
 	}
-	// A payment refunded in steps has its amount lowered to what is left, and
-	// the steps added up in provider_refunded_cents.
+	// Refunds in steps and disputes lower the amount of a payment and add up in
+	// their own columns. A refund by staff or a full reversal leaves on the
+	// payment the amount it took. The bill never counted a double payment.
 	var refunded int64
 	err := db.Raw(`SELECT CAST(COALESCE((
-			SELECT SUM(CASE WHEN status = ? AND amount > provider_refunded_cents THEN amount ELSE provider_refunded_cents END)
-			FROM payments WHERE bill_id = ? AND (status = ? OR provider_refunded_cents > 0)
+			SELECT SUM(provider_refunded_cents + provider_disputed_cents + CASE WHEN status IN ? THEN amount ELSE 0 END)
+			FROM payments WHERE bill_id = ? AND NOT EXISTS (
+				SELECT 1 FROM alternative_payments trackers
+				WHERE trackers.bill_id = payments.bill_id AND trackers.resolution_reason = ?
+					AND payments.tx_hash = 'plugin_' || trackers.participant_addr)
 		), 0) + COALESCE((
 			SELECT SUM(amount) FROM alternative_payments WHERE bill_id = ? AND status = ?
-		), 0) AS BIGINT)`, PaymentStatusRefunded, bill.ID, PaymentStatusRefunded, bill.ID, AltPaymentStatusRefunded).Scan(&refunded).Error
+		), 0) AS BIGINT)`, ReversedOrRefundedPaymentStatuses, bill.ID, SplitShareDoublePaidReason, bill.ID, AltPaymentStatusRefunded).Scan(&refunded).Error
 	if err != nil {
 		return 0, err
 	}
