@@ -222,6 +222,86 @@ describe("ConvertingBusinessLandingPage storefront navigation", () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  describe("a link to a tab", () => {
+    // The tab bar scrolls its own tabs into view as well.
+    const scrolls = () =>
+      (
+        Element.prototype.scrollIntoView as jest.Mock
+      ).mock.contexts.filter((el) => (el as HTMLElement).id === "tab-content");
+    const linkTo = (address: string) =>
+      window.history.replaceState(null, "", `/b/core-kitchen${address}`);
+
+    afterEach(() => {
+      Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
+    });
+
+    it.each(["#menu", "?tab=menu", "#contact"])(
+      "brings %s into view, once",
+      (address) => {
+        linkTo(address);
+        renderPage();
+        expect(scrolls()).toHaveLength(1);
+        // Back and forward between tabs: the bar does not scroll then.
+        for (const tab of ["about", "menu", "contact"]) {
+          act(() => {
+            linkTo(`#${tab}`);
+            window.dispatchEvent(new HashChangeEvent("hashchange"));
+          });
+        }
+        expect(scrolls()).toHaveLength(1);
+      },
+    );
+
+    it("waits until the menu is there", () => {
+      useBusinessPageDataMock.mockReturnValue(
+        pageData({ menuLoading: true }) as ReturnType<typeof useBusinessPageData>,
+      );
+      linkTo("#menu");
+      const { rerender } = renderPage();
+      expect(scrolls()).toHaveLength(0);
+
+      useBusinessPageDataMock.mockReturnValue(
+        pageData() as ReturnType<typeof useBusinessPageData>,
+      );
+      rerender(
+        <QueryClientProvider client={new QueryClient()}>
+          <ConvertingBusinessLandingPage
+            business={{ ...business }}
+            customUrl="core-kitchen"
+          />
+        </QueryClientProvider>,
+      );
+      expect(scrolls()).toHaveLength(1);
+    });
+
+    it("leaves the page alone without a link to a tab", () => {
+      linkTo("");
+      renderPage();
+      linkTo("#about");
+      renderPage();
+      expect(scrolls()).toHaveLength(0);
+    });
+
+    it("leaves a guest who has already scrolled where they are", () => {
+      Object.defineProperty(window, "scrollY", { value: 300, configurable: true });
+      linkTo("#menu");
+      renderPage();
+      expect(scrolls()).toHaveLength(0);
+    });
+
+    it.each(["reload", "back_forward"])("does not scroll after %s", (type) => {
+      const original = performance.getEntriesByType;
+      performance.getEntriesByType = (() => [{ type }]) as never;
+      try {
+        linkTo("#menu");
+        renderPage();
+        expect(scrolls()).toHaveLength(0);
+      } finally {
+        performance.getEntriesByType = original;
+      }
+    });
+  });
+
   it("keeps a #reservations deep link when the settings request failed", () => {
     window.history.replaceState(null, "", "/b/core-kitchen#reservations");
     useBusinessPageDataMock.mockReturnValue(
