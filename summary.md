@@ -5203,3 +5203,21 @@ USDC payment. In-memory SQLite, 300 runs, `-count=3`, on a busy machine.
 cd backend
 go test ./internal/database -run '^$' -bench 'OpenWalletForCryptoQuote|UpdateOrderStatusApproveCancel|HoldBillSplitShareItemsUnpaid' -benchmem -benchtime=300x -count=3
 ```
+
+## Voiding or closing a bill calls off its delivery, 2026-12-26
+
+Voiding a bill, and closing one, now looks for its live deliveries: one lookup over
+`idx_delivery_orders_bill_id` that reads ids only, because GORM makes room for 20 rows and whole
+delivery rows cost 115 KB more. When there is a delivery, it is called off in the same transaction.
+In-memory SQLite, 300 runs, `-count=3`, on a busy machine.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `EndBill/void/table` | 0.33–0.34 | 0.36–0.39 | 350 → 370 | 1,716 → 1,845 |
+| `EndBill/void/delivery` | 0.33–0.71 | 0.51 | 350 → 584 | 1,714 → 2,530 |
+| `EndBill/close/table` | 0.27–0.28 | 0.29 | 309 → 329 | 1,415 → 1,543 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench EndBill -benchmem -benchtime=300x -count=3
+```

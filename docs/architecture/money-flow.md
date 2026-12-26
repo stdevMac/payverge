@@ -146,7 +146,32 @@ takes its order, its driver, its charges and its bill with it, all or nothing
 (`cancelDeliveryLinked` in
 [delivery_lifecycle.go](../../backend/internal/services/delivery_lifecycle.go)).
 A wallet that is opened at that moment is seen, or it is refused: on the bill of a
-delivery that was called off no wallet opens any more.
+delivery that was called off no wallet opens any more (`409 bill_not_payable`).
+When tables are merged at that moment, calling off starts again with the bill the
+delivery moved to. After three such merges the answer is `409 delivery_moved`:
+nothing was changed, and staff can try again.
+
+**What happens to the bill of a called-off delivery.**
+
+- Nothing was paid and nothing else is on it: it is abandoned, or voided when it
+  is empty.
+- It has another live delivery, or an order the kitchen is still working on: it
+  goes on for them. The lines and charges of the called-off delivery come off it,
+  paid or not, as on the bill of a table. On a partly paid bill any other order
+  that was not cancelled is enough.
+- It was paid and nothing else is on it: it stays as it is, and staff see an alert
+  to check the refund.
+
+**A bill that ends with a live delivery.** Voiding a bill calls off its deliveries
+that have not gone out, in the same transaction: the order is cancelled, the
+driver is free again and the points go back. The voided bill keeps its lines, as a
+record of what was voided. Food in the kitchen still stops the void
+(`bill_void_kitchen_tickets_live`), and so does a driver who is on the way
+(`409 bill_void_delivery_out`): first mark the delivery delivered, failed or
+cancelled. A delivery that arrived stays delivered. A bill that is closed calls off
+the deliveries of the orders it cancels. So does a guest who cancels a waiting
+order. A table is not cleared while its bill has a live delivery. A merge moves
+deliveries to the other bill.
 
 **Shares guests hold.** Staff cannot take money that guests are holding for
 themselves by accident: the server answers `split_share_conflict`, and the
@@ -421,7 +446,8 @@ Things to know when you add a step:
 
 The tests run these at the same moment on Postgres:
 `money_lock_order_pg_test.go` in `internal/database` and
-`ordering_lock_order_postgres_test.go` in `internal/services`.
+`ordering_lock_order_postgres_test.go` and
+`delivery_void_lock_order_postgres_test.go` in `internal/services`.
 
 ## Known limitations
 
