@@ -3429,7 +3429,8 @@ func CloseBill(billID uint) error {
 // CloseBillTx is CloseBill inside the caller's transaction. It writes nothing
 // when it refuses.
 func CloseBillTx(tx *gorm.DB, billID uint) error {
-	return closeBillWithHistoryTx(tx, billID, nil)
+	_, err := closeBillWithHistoryTx(tx, billID, nil)
+	return err
 }
 
 // CloseBillWithHistory closes a bill and appends history events atomically.
@@ -3440,10 +3441,19 @@ func CloseBillTx(tx *gorm.DB, billID uint) error {
 // RowsAffected is 0 we return ErrBillNotOpen so callers can map the race
 // to a 409 instead of reporting misleading success.
 func CloseBillWithHistory(billID uint, historyEvents []BillHistoryEvent) error {
-	return db.Transaction(func(tx *gorm.DB) error { return closeBillWithHistoryTx(tx, billID, historyEvents) })
+	var calledOff []DeliveryOrder
+	if err := db.Transaction(func(tx *gorm.DB) (err error) {
+		calledOff, err = closeBillWithHistoryTx(tx, billID, historyEvents)
+		return err
+	}); err != nil {
+		return err
+	}
+	notifyDeliveriesCalledOff(calledOff)
+	return nil
 }
 
-func closeBillWithHistoryTx(tx *gorm.DB, billID uint, historyEvents []BillHistoryEvent) error {
+// closeBillWithHistoryTx returns the deliveries that it called off.
+func closeBillWithHistoryTx(tx *gorm.DB, billID uint, historyEvents []BillHistoryEvent) ([]DeliveryOrder, error) {
 	now := time.Now()
 
 	var current Bill
@@ -3451,9 +3461,9 @@ func closeBillWithHistoryTx(tx *gorm.DB, billID uint, historyEvents []BillHistor
 		Where("id = ? AND status = ?", billID, BillStatusOpen).
 		First(&current).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrBillNotOpen
+			return nil, ErrBillNotOpen
 		}
-		return fmt.Errorf("failed to load bill for close: %w", err)
+		return nil, fmt.Errorf("failed to load bill for close: %w", err)
 	}
 
 	var liveKitchen int64
@@ -3462,10 +3472,10 @@ func closeBillWithHistoryTx(tx *gorm.DB, billID uint, historyEvents []BillHistor
 			OrderStatusApproved, OrderStatusInKitchen, OrderStatusOrderReady,
 		}).
 		Count(&liveKitchen).Error; err != nil {
-		return fmt.Errorf("failed to check kitchen tickets: %w", err)
+		return nil, fmt.Errorf("failed to check kitchen tickets: %w", err)
 	}
 	if liveKitchen > 0 {
-		return ErrBillHasLiveKitchenTickets
+		return nil, ErrBillHasLiveKitchenTickets
 	}
 
 	terminalStatus := BillStatusClosed
@@ -3476,13 +3486,13 @@ func closeBillWithHistoryTx(tx *gorm.DB, billID uint, historyEvents []BillHistor
 	if remaining > 0 {
 		// Leftover money is settle, not abandon. Closing after a kitchen bump
 		// used to flip $37.82 unpaid to abandoned and free the table (#704 / 762).
-		return ErrBillHasUnpaidRemaining
+		return nil, ErrBillHasUnpaidRemaining
 	} else if current.TotalAmount == 0 && !billCoveredByPoints(&current) {
 		// Empty $0 walk-ins are voids, not closed service (#712/#704). Dishes that
 		// an offer covers in full were served, so that check closes.
 		lines, err := allBillLinesTx(tx, &current)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if CountDishLines(lines) == 0 {
 			terminalStatus = BillStatusVoided
@@ -3504,37 +3514,37 @@ func closeBillWithHistoryTx(tx *gorm.DB, billID uint, historyEvents []BillHistor
 		Where("id = ? AND status = ? AND total_amount = ? AND paid_amount = ?", billID, BillStatusOpen, current.TotalAmount, current.PaidAmount).
 		Updates(closeUpdates)
 	if result.Error != nil {
-		return fmt.Errorf("failed to close bill: %w", result.Error)
+		return nil, fmt.Errorf("failed to close bill: %w", result.Error)
 	}
 	if result.RowsAffected == 0 {
-		return ErrBillNotOpen
+		return nil, ErrBillNotOpen
 	}
 	if err := syncCounterOccupancyForBillTx(tx, billID); err != nil {
-		return fmt.Errorf("failed to release counter after closing bill: %w", err)
+		return nil, fmt.Errorf("failed to release counter after closing bill: %w", err)
 	}
 
 	var bill Bill
 	if err := tx.First(&bill, billID).Error; err != nil {
-		return fmt.Errorf("failed to load bill after close: %w", err)
+		return nil, fmt.Errorf("failed to load bill after close: %w", err)
+	}
+	// B-7: a closed bill can never have its pending orders approved (409
+	// forever) — cancel them in the same transaction.
+	calledOff, err := cancelPendingOrdersForClosedBillTx(tx, &bill, "system", false)
+	if err != nil {
+		return nil, err
 	}
 	// A close that waits behind a guest payment request must not leave durable
 	// capacity reserved on a terminal bill. Expire pending requests and release
 	// split holds in the same transaction as the status transition.
 	if err := releaseBillReservationsTx(tx, bill.ID, now); err != nil {
-		return err
+		return nil, err
 	}
 	if terminalStatus == BillStatusVoided {
 		if err := ReturnRedeemedPointsTx(tx, &bill); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	// B-7: a closed bill can never have its pending orders approved (409
-	// forever) — cancel them in the same transaction.
-	if err := cancelPendingOrdersForClosedBillTx(tx, &bill, "system"); err != nil {
-		return err
-	}
-
-	return createBillHistoryEventsTx(tx, &bill, historyEvents)
+	return calledOff, createBillHistoryEventsTx(tx, &bill, historyEvents)
 }
 
 // AbandonUnpaidOpenBill terminals an unpaid open check as abandoned. Delivery
@@ -3547,7 +3557,9 @@ func AbandonUnpaidOpenBill(billID uint, actor, reason string) error {
 }
 
 // AbandonUnpaidOpenBillTx is AbandonUnpaidOpenBill inside the caller's
-// transaction. It writes nothing when it refuses.
+// transaction. It writes nothing when it refuses. Deliveries of the orders that
+// still wait on the bill are called off without telling anybody, so the caller
+// makes sure that there are none.
 func AbandonUnpaidOpenBillTx(tx *gorm.DB, billID uint, actor, reason string) error {
 	now := time.Now()
 	trimmedReason := strings.TrimSpace(reason)
@@ -3590,6 +3602,9 @@ func AbandonUnpaidOpenBillTx(tx *gorm.DB, billID uint, actor, reason string) err
 		}).Error; err != nil {
 		return fmt.Errorf("failed to abandon unpaid bill: %w", err)
 	}
+	if _, err := cancelPendingOrdersForClosedBillTx(tx, &bill, actor, false); err != nil {
+		return err
+	}
 	if err := ReturnRedeemedPointsTx(tx, &bill); err != nil {
 		return err
 	}
@@ -3606,9 +3621,6 @@ func AbandonUnpaidOpenBillTx(tx *gorm.DB, billID uint, actor, reason string) err
 	}
 	if err := tx.Create(&event).Error; err != nil {
 		return fmt.Errorf("failed to record abandon history: %w", err)
-	}
-	if err := cancelPendingOrdersForClosedBillTx(tx, &bill, actor); err != nil {
-		return err
 	}
 	return nil
 }
@@ -5329,14 +5341,20 @@ func CancelPendingGuestOrder(order *Order, reason string, now time.Time) (bool, 
 	}
 	updated := false
 	var billBefore Bill
+	var calledOff []DeliveryOrder
 	err := db.Transaction(func(tx *gorm.DB) error {
 		// Bill before order, as in updateOrderStatus: the conditional UPDATE
 		// below takes the order's row lock, so the bill lock must come first.
 		// Pinning bill_id makes a ticket a merge just moved a lost race.
 		if order.BillID != 0 {
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "total_amount").First(&billBefore, order.BillID).Error; err != nil {
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&billBefore, order.BillID).Error; err != nil {
 				return fmt.Errorf("failed to lock bill for guest cancel: %w", err)
 			}
+			deliveries, err := lockLiveDeliveriesTx(tx, order.BillID)
+			if err != nil {
+				return err
+			}
+			calledOff = slices.DeleteFunc(deliveries, func(d DeliveryOrder) bool { return d.OrderID == nil || *d.OrderID != order.ID })
 		}
 		res := tx.Model(&Order{}).
 			Where("id = ? AND status = ? AND bill_id = ?", order.ID, OrderStatusPending, order.BillID).
@@ -5356,6 +5374,18 @@ func CancelPendingGuestOrder(order *Order, reason string, now time.Time) (bool, 
 		updated = true
 
 		if order.BillID != 0 {
+			// Staff may have made a delivery from the order.
+			bill := billBefore
+			for i := range calledOff {
+				if err := SaveCalledOffDeliveryTx(tx, &calledOff[i], DeliveryCallOff{
+					Status: DeliveryStatusCancelled, Kind: "cancelled", Reason: reason, Actor: "guest",
+				}, now); err != nil {
+					return err
+				}
+				if err := DropDeliveryChargesTx(tx, &bill, &calledOff[i], "guest"); err != nil {
+					return err
+				}
+			}
 			// Pending guest orders do not deduct inventory (deduction is on approve).
 			// Restore is still safe: no consumption rows → no-op.
 			if err := RestoreCancelledOrderInventoryTx(tx, order, "guest"); err != nil {
@@ -5396,6 +5426,9 @@ func CancelPendingGuestOrder(order *Order, reason string, now time.Time) (bool, 
 		}
 		return voidBillEmptiedByCancelTx(tx, order, "guest")
 	})
+	if err == nil && updated {
+		notifyDeliveriesCalledOff(calledOff)
+	}
 	return updated, err
 }
 

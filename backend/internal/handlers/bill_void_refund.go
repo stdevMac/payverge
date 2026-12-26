@@ -99,6 +99,9 @@ func (h *PaymentHandler) VoidBill(c *gin.Context) {
 		case errors.Is(err, database.ErrBillVoidPaymentOnItsWay):
 			server.RespondWithError(c, http.StatusConflict, server.ErrCodeBillVoidPaymentInProgress,
 				"A guest is paying with USDC. No new USDC payment can start on this bill now, so try again in a few minutes. It can take up to 35 minutes.")
+		case errors.Is(err, database.ErrBillVoidDeliveryOut):
+			server.RespondWithError(c, http.StatusConflict, server.ErrCodeBillVoidDeliveryOut,
+				"The delivery of this bill is on its way. Mark it delivered, failed or cancelled before voiding the bill")
 		case errors.Is(err, database.ErrBillCannotBeVoided):
 			server.RespondWithError(c, http.StatusConflict, server.ErrCodeInvalidInput, err.Error())
 		case strings.Contains(err.Error(), "not found"):

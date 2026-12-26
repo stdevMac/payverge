@@ -224,6 +224,11 @@ func ClearTable(input ClearTableInput) (*Bill, error) {
 		if liveBillItemCount(items) > 0 {
 			return ErrFloorSettleRequired
 		}
+		if live, err := billHasLiveDeliveryTx(tx, bill.ID); err != nil {
+			return err
+		} else if live {
+			return ErrFloorSettleRequired
+		}
 
 		now := time.Now()
 		result := tx.Model(&Bill{}).

@@ -100,6 +100,9 @@ func emptyBillIsInUseTx(tx *gorm.DB, billID uint, atCounter bool, now time.Time)
 			return true, nil
 		}
 	}
+	if live, err := billHasLiveDeliveryTx(tx, billID); err != nil || live {
+		return live, err
+	}
 	return BillAwaitsCryptoTransfer(tx, billID, now)
 }
 

@@ -3,6 +3,7 @@ package database
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -20,11 +21,41 @@ const CancelReasonBillClosed = "bill_closed"
 // orders never deducted inventory, so none is restored. Lines that guest
 // checkout already put on the bill stay with it: a voided bill holds no money
 // and a closed one is a finished record.
-func cancelPendingOrdersForClosedBillTx(tx *gorm.DB, bill *Bill, actor string) error {
+//
+// The deliveries of those orders are called off with them. voided calls off every
+// delivery that is not over, because nobody pays for it, and refuses while the
+// driver has the food. The caller holds the row lock of the bill, calls this
+// before it locks payments or points, and passes what it returns to
+// notifyDeliveriesCalledOff after the commit.
+func cancelPendingOrdersForClosedBillTx(tx *gorm.DB, bill *Bill, actor string, voided bool) ([]DeliveryOrder, error) {
+	deliveries, err := lockLiveDeliveriesTx(tx, bill.ID)
+	if err != nil {
+		return nil, err
+	}
+	if voided && slices.ContainsFunc(deliveries, func(d DeliveryOrder) bool { return d.Status.IsOut() }) {
+		return nil, ErrBillVoidDeliveryOut
+	}
 	var pending []Order
 	if err := tx.Where("bill_id = ? AND status = ?", bill.ID, OrderStatusPending).Find(&pending).Error; err != nil {
-		return fmt.Errorf("failed to load pending orders for closed bill: %w", err)
+		return nil, fmt.Errorf("failed to load pending orders for closed bill: %w", err)
 	}
+	if err := cancelOrdersOfClosedBillTx(tx, bill, pending, actor); err != nil {
+		return nil, err
+	}
+	calledOff := slices.DeleteFunc(deliveries, func(d DeliveryOrder) bool {
+		return !voided && (d.OrderID == nil || !slices.ContainsFunc(pending, func(o Order) bool { return o.ID == *d.OrderID }))
+	})
+	for i := range calledOff {
+		if err := SaveCalledOffDeliveryTx(tx, &calledOff[i], DeliveryCallOff{
+			Status: DeliveryStatusCancelled, Kind: "cancelled", Reason: CancelReasonBillClosed, Actor: actor,
+		}, time.Now()); err != nil {
+			return nil, err
+		}
+	}
+	return calledOff, nil
+}
+
+func cancelOrdersOfClosedBillTx(tx *gorm.DB, bill *Bill, pending []Order, actor string) error {
 	if len(pending) == 0 {
 		return nil
 	}

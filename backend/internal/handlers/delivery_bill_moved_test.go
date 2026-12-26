@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/events"
 	"github.com/stdevmac/payverge/backend/internal/services"
 )
 
@@ -48,4 +49,35 @@ func TestCallingOffADeliveryWhoseBillKeepsMoving(t *testing.T) {
 		require.Contains(t, w.Body.String(), "delivery_moved")
 		require.Contains(t, w.Body.String(), "try again")
 	}
+}
+
+func TestVoidBillHandlerWithADelivery(t *testing.T) {
+	setupPaymentRegressionDB(t)
+	require.NoError(t, database.GetDB().AutoMigrate(&database.Order{}, &database.DeliveryOrder{}, &database.DeliveryDriver{},
+		&database.DeliveryStatusHistory{}, &database.OperationalAlert{}, &database.OperationalAlertEvent{}))
+	service := services.NewDeliveryService(database.GetDB(), nil)
+	database.SetDeliveryCalledOffPublisher(service.DeliveryCalledOffWithBill)
+	t.Cleanup(func() { database.SetDeliveryCalledOffPublisher(nil) })
+	business := createPaymentRegressionBusiness(t, "void-delivery", nil, "")
+	bill := createPaymentRegressionBill(t, business.ID, 50)
+	delivery := createTestDeliveryOrder(t, business.ID, bill.ID)
+	require.NoError(t, database.GetDB().Model(delivery).UpdateColumn("status", database.DeliveryStatusInTransit).Error)
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("token_type", "web3")
+		c.Set("address", business.OwnerAddress)
+	})
+	router.POST("/inside/bills/:bill_id/void", NewPaymentHandler(database.GetDBWrapper(), nil, nil, nil).VoidBill)
+	path, body := fmt.Sprintf("/inside/bills/%d/void", bill.ID), map[string]any{"reason": "guest left"}
+
+	w := performPaymentRegressionRequest(t, router, http.MethodPost, path, body)
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), "bill_void_delivery_out")
+
+	require.NoError(t, database.GetDB().Model(delivery).UpdateColumn("status", database.DeliveryStatusAssigned).Error)
+	told, _, stop := events.GetHub().SubscribeWithReplayTopic(business.ID, 0)
+	defer stop()
+	w = performPaymentRegressionRequest(t, router, http.MethodPost, path, body)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, 1, countHubEvents(drainHubEvents(told), "delivery.cancelled"))
 }

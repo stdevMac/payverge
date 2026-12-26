@@ -1,12 +1,23 @@
 package database
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+// ErrBillVoidDeliveryOut is returned when VoidBill is called while the driver
+// has the food. It is with the guest or comes back: staff first mark the
+// delivery delivered, failed or cancelled.
+var ErrBillVoidDeliveryOut = errors.New("the delivery of this bill is on its way; mark it delivered, failed or cancelled before voiding")
+
+// IsOut tells that the driver has the food.
+func (s DeliveryStatus) IsOut() bool {
+	return s == DeliveryStatusPickedUp || s == DeliveryStatusInTransit || s == DeliveryStatusNearby
+}
 
 // ClearClaim ends the claim of a delivery that is being finished: nobody works on
 // it any more.
@@ -81,6 +92,49 @@ func billHasLiveDeliveryTx(tx *gorm.DB, billID uint) (bool, error) {
 		return false, fmt.Errorf("look for a delivery of bill %d: %w", billID, err)
 	}
 	return count > 0, nil
+}
+
+// lockLiveDeliveriesTx locks the deliveries of a bill that are not over. The
+// caller holds the row lock of the bill and has not locked an order yet.
+func lockLiveDeliveriesTx(tx *gorm.DB, billID uint) ([]DeliveryOrder, error) {
+	if tx.Name() != "postgres" && !tx.Migrator().HasTable(&DeliveryOrder{}) {
+		return nil, nil // focused SQLite tests own only some tables
+	}
+	// Most bills have none, and GORM makes room for 20 of these large rows.
+	var ids []uint
+	if err := liveDeliveries(tx, billID).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Order("id").Pluck("id", &ids).Error; err != nil {
+		return nil, fmt.Errorf("lock deliveries of bill %d: %w", billID, err)
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var deliveries []DeliveryOrder
+	if err := tx.Order("id").Find(&deliveries, ids).Error; err != nil {
+		return nil, fmt.Errorf("load deliveries of bill %d: %w", billID, err)
+	}
+	return deliveries, nil
+}
+
+// deliveryCalledOffPublisher tells the dashboards and the guest about deliveries
+// that went with their bill or order. The delivery service imports this package,
+// so it registers itself here.
+var deliveryCalledOffPublisher func(delivery DeliveryOrder)
+
+// SetDeliveryCalledOffPublisher registers the callback invoked for each delivery
+// that was called off together with its bill or order, after the commit. Call it
+// during startup; nil removes it.
+func SetDeliveryCalledOffPublisher(fn func(delivery DeliveryOrder)) {
+	deliveryCalledOffPublisher = fn
+}
+
+func notifyDeliveriesCalledOff(deliveries []DeliveryOrder) {
+	if deliveryCalledOffPublisher == nil {
+		return
+	}
+	for _, delivery := range deliveries {
+		deliveryCalledOffPublisher(delivery)
+	}
 }
 
 // BillGoesOnWithoutDeliveryTx tells whether the own bill of a delivery that was

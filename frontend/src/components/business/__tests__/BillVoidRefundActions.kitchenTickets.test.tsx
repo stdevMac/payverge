@@ -146,6 +146,7 @@ async function openVoidModalAndSubmit() {
 it.each([
   ["bill_void_kitchen_tickets_live", "voidRefund.errors.kitchenTicketsLive"],
   ["bill_void_payment_in_progress", "voidRefund.errors.paymentInProgress"],
+  ["bill_void_delivery_out", "voidRefund.errors.deliveryOut"],
 ])("localizes the %s 409 instead of leaking backend English", async (code, key) => {
   const toast = (await import("react-hot-toast")).default;
   const backendEnglish =

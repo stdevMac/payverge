@@ -10,6 +10,7 @@ describe("storedText", () => {
     ["Order rejected: sin gas", "Pedido rechazado: sin gas"],
     ["operator edit: street, city", "Datos de la entrega modificados"],
     ["bill_closed", "La cuenta se cerró"],
+    ["Order cancelled: bill_closed", "La cuenta se cerró"],
     ["Rounded to whole CLP", "Redondeado a CLP sin decimales"],
     ["Transferred from Live View (merge)", "Pasada a otra mesa"],
     ["the printer was disabled", "La impresora se desactivó en la configuración"],

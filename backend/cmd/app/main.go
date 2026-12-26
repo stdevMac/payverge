@@ -940,6 +940,7 @@ func main() {
 	// Initialize Delivery Service
 	deliveryService := services.NewDeliveryService(db.GetDB(), notificationManager)
 	server.SetDeliveryService(deliveryService)
+	database.SetDeliveryCalledOffPublisher(deliveryService.DeliveryCalledOffWithBill)
 	logger.Logger.Info("Delivery service initialized")
 
 	// Initialize AI Service (OpenRouter provider behind the neutral llm interface)

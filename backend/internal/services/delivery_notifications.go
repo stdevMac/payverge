@@ -97,7 +97,7 @@ const (
 // has its own words for an order that was not paid in time.
 func GuestCancellationReason(reason string) string {
 	switch reason = strings.TrimSpace(reason); reason {
-	case deliveryReasonStatusUpdate, deliveryReasonFailed:
+	case deliveryReasonStatusUpdate, deliveryReasonFailed, database.CancelReasonBillClosed:
 		return ""
 	default:
 		return reason

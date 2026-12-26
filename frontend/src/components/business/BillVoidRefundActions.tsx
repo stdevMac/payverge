@@ -100,6 +100,9 @@ function voidErrorMessage(err: unknown, t: (key: string) => string): string {
   if (getApiErrorCode(err) === "bill_void_payment_in_progress") {
     return t("voidRefund.errors.paymentInProgress");
   }
+  if (getApiErrorCode(err) === "bill_void_delivery_out") {
+    return t("voidRefund.errors.deliveryOut");
+  }
   return getSafeApiErrorMessage(err, t("voidRefund.errors.voidFailed"));
 }
 

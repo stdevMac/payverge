@@ -690,6 +690,18 @@ func (s *DeliveryService) notifyDeliveryTerminated(delivery *database.DeliveryOr
 	s.notifyCancellation(delivery)
 }
 
+// DeliveryCalledOffWithBill does what follows when a delivery went with its bill,
+// which was voided or closed, or with its order, which the guest cancelled. Those
+// who did that announce the bill and the order themselves.
+func (s *DeliveryService) DeliveryCalledOffWithBill(delivery database.DeliveryOrder) {
+	events.GetHub().PublishJSON(delivery.BusinessID, "delivery.cancelled", &delivery)
+	if err := operational_alerts.NewService(s.db).ResolveAlertForResource(context.Background(), delivery.BusinessID,
+		database.OperationalAlertResourceTypeDelivery, delivery.ID, operational_alerts.Actor{Name: delivery.CancelledBy}, string(delivery.Status)); err != nil {
+		log.Printf("delivery called off with its bill: alert resolve failed (delivery=%d): %v", delivery.ID, err)
+	}
+	s.notifyCancellation(&delivery)
+}
+
 func (s *DeliveryService) emitDeliveryUpdated(delivery *database.DeliveryOrder) {
 	events.GetHub().PublishJSON(delivery.BusinessID, "delivery.updated", delivery)
 }

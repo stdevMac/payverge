@@ -181,7 +181,8 @@ func ListUnreportedInterruptedRefunds(ctx context.Context, cutoff time.Time, lim
 
 // VoidBill marks an unpaid bill as voided and appends a history event. It
 // refuses to operate on bills with confirmed payments — those must go through
-// RefundBillPayment first (one call per payment row).
+// RefundBillPayment first (one call per payment row). A delivery on the bill that
+// has not left yet is called off with it.
 func VoidBill(billID uint, actor, reason string) (*Bill, error) {
 	trimmedReason := strings.TrimSpace(reason)
 	if trimmedReason == "" {
@@ -189,6 +190,7 @@ func VoidBill(billID uint, actor, reason string) (*Bill, error) {
 	}
 
 	var result *Bill
+	var calledOff []DeliveryOrder
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var bill Bill
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&bill, billID).Error; err != nil {
@@ -243,6 +245,11 @@ func VoidBill(billID uint, actor, reason string) (*Bill, error) {
 		if err := updateBillLifecycleTx(tx, bill.ID, updates); err != nil {
 			return fmt.Errorf("failed to mark bill voided: %w", err)
 		}
+		// B-7: voiding the bill orphans its pending orders and its delivery the
+		// same way a close does — call them off in the same transaction.
+		if calledOff, err = cancelPendingOrdersForClosedBillTx(tx, &bill, actor, true); err != nil {
+			return err
+		}
 		// Nobody can pay a voided bill any more.
 		if err := releaseBillReservationsTx(tx, bill.ID, now); err != nil {
 			return err
@@ -251,12 +258,6 @@ func VoidBill(billID uint, actor, reason string) (*Bill, error) {
 		// The bill is unpaid (VoidBill refuses bills with captured money), so any
 		// points the guest redeemed on it come back.
 		if err := ReturnRedeemedPointsTx(tx, &bill); err != nil {
-			return err
-		}
-
-		// B-7: voiding the bill orphans its pending orders the same way a
-		// close does — cancel them in the same transaction.
-		if err := cancelPendingOrdersForClosedBillTx(tx, &bill, actor); err != nil {
 			return err
 		}
 
@@ -287,6 +288,9 @@ func VoidBill(billID uint, actor, reason string) (*Bill, error) {
 	})
 	if errors.Is(err, ErrBillVoidPaymentOnItsWay) {
 		pauseCryptoQuotes(billID, nil, actor)
+	}
+	if err == nil {
+		notifyDeliveriesCalledOff(calledOff)
 	}
 	return result, err
 }
