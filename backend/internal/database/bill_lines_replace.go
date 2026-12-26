@@ -384,7 +384,7 @@ func ordersAfterReplacingTx(tx *gorm.DB, bill *Bill, current, next []BillItem, a
 func lockOrdersOfChangedLinesTx(tx *gorm.DB, businessID uint, current []BillItem, after map[string]BillItem) error {
 	var orderIDs []uint
 	for _, was := range current {
-		if line, kept := after[was.ID]; was.OrderID != nil && !(kept && sameQuantityAndMoney(was, line)) {
+		if line, kept := after[was.ID]; was.OrderID != nil && (!kept || !sameQuantityAndMoney(was, line)) {
 			orderIDs = append(orderIDs, *was.OrderID)
 		}
 	}
