@@ -363,4 +363,18 @@ describe("CustomerProfile preferences", () => {
       }),
     );
   });
+
+  it("never breaks a long amount inside the number", async () => {
+    mockProfileLocale = "es";
+    (crmAPI.getBusinesses as jest.Mock).mockResolvedValue([
+      { id: 1, total_spent: 1284500.5, visit_count: 2, loyalty_points: 0, business: { name: "A", default_currency: "ARS" } },
+    ]);
+    render(<CustomerProfile />);
+    const amounts = await screen.findAllByText(/284500/);
+    expect(amounts).toHaveLength(2);
+    for (const amount of amounts) {
+      expect(amount).toHaveClass("whitespace-nowrap");
+      expect(amount).not.toHaveClass("text-lg");
+    }
+  });
 });

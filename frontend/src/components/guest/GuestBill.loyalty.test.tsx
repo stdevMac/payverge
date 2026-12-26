@@ -185,6 +185,13 @@ describe("GuestBill loyalty-redemption card", () => {
       ),
     ).toBeInTheDocument();
 
+    // On a phone the button goes under the text instead of squeezing it to one
+    // letter a line.
+    const redeem = screen.getByRole("button", { name: /Use 500 pts/ });
+    expect(redeem.parentElement).toHaveClass("flex-wrap");
+    expect(redeem).toHaveClass("w-full", "whitespace-normal");
+    expect(redeem).not.toHaveClass("flex-shrink-0");
+
     // No literal placeholders or hardcoded dollar discount survive.
     expect(screen.queryByText(/\{points\}|\{discount\}|\{count\}|\{amount\}/)).toBeNull();
     expect(screen.queryByText(/\$5\.00/)).toBeNull();

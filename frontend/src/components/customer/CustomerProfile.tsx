@@ -23,6 +23,19 @@ const savedPreferences = (customer: Customer | null) => ({
   share_data_with_businesses: customer?.preferences?.share_data_with_businesses ?? false,
 });
 
+/** Money in a narrow tile: smaller when long, and never broken in the number. */
+function SpentAmount({ text }: { text: string }) {
+  const size =
+    text.length > 14 ? "text-xs" : text.length > 9 ? "text-sm" : "text-lg";
+  return (
+    <p
+      className={`flex min-h-7 items-center justify-center whitespace-nowrap font-semibold text-ink-900 ${size}`}
+    >
+      {text}
+    </p>
+  );
+}
+
 export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
   const { t, currentLanguage } = useGuestTranslation();
   const intlLocale = intlLocaleFor(currentLanguage);
@@ -303,10 +316,10 @@ export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
               </CardBody>
             </Card>
             <Card className="shadow-sm">
-              <CardBody className="p-3 text-center">
+              <CardBody className="px-1 py-3 text-center">
                 <DollarSign className="w-5 h-5 text-ink-400 mx-auto mb-1" />
-                <p className="text-lg font-semibold text-ink-900">
-                  {(() => {
+                <SpentAmount
+                  text={(() => {
                     // Customers can spend across businesses with different
                     // currencies; if every business uses the same currency,
                     // format with that currency. Otherwise fall back to a
@@ -330,7 +343,7 @@ export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
                       { maximumFractionDigits: 0 },
                     ).format(total);
                   })()}
-                </p>
+                />
                 <p className="text-xs text-ink-600">{translate("spent")}</p>
               </CardBody>
             </Card>
@@ -516,12 +529,12 @@ export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
                         </p>
                       </div>
                       <div>
-                        <p className="text-lg font-semibold text-ink-900">
-                          {fmtCurrency(
+                        <SpentAmount
+                          text={fmtCurrency(
                             business.total_spent,
                             business.business?.default_currency || "USD",
                           )}
-                        </p>
+                        />
                         <p className="text-xs text-ink-600">
                           {translate("spent")}
                         </p>
