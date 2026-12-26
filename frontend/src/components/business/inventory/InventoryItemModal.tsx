@@ -2,7 +2,6 @@
 
 import { getSafeApiErrorMessage } from "@/utils/apiError";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
-import { numberForInput } from "@/lib/amountForInput";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -22,6 +21,7 @@ import { InventoryItem, inventoryApi } from "@/api/inventory";
 import {
   INVENTORY_FRACTION_DIGITS,
   ambiguousCostChoices,
+  ambiguousQuantityChoices,
   inventoryCostText,
   parseInventoryCost,
   parseInventoryDecimal,
@@ -71,12 +71,12 @@ function formStateFrom(
     sku: initial.sku || "",
     category: initial.category || "",
     unit: initial.unit || unitDefault,
-    currentQuantity: numberForInput(
+    currentQuantity: inventoryCostText(
       initial.current_quantity ?? 0,
       locale,
       currency,
     ),
-    reorderThreshold: numberForInput(
+    reorderThreshold: inventoryCostText(
       initial.reorder_threshold ?? 0,
       locale,
       currency,
@@ -225,6 +225,23 @@ export default function InventoryItemModal({
       : t("errors.invalidCostPerUnit");
   }, [form.costPerUnit, currency, t]);
 
+  const quantityError = (text: string, negative: string, allowNegative = false) => {
+    if (!text.trim()) return undefined;
+    const quantity = parseInventoryDecimal(text);
+    if (quantity !== null && (allowNegative || quantity >= 0)) return undefined;
+    const choices = ambiguousQuantityChoices(text);
+    return choices ? t("errors.ambiguousQuantity", choices) : negative;
+  };
+  const currentQuantityError = quantityError(
+    form.currentQuantity,
+    t("errors.invalidCurrentQuantity"),
+    !includeQuantity,
+  );
+  const reorderThresholdError = quantityError(
+    form.reorderThreshold,
+    t("errors.invalidReorderThreshold"),
+  );
+
   const handleSubmit = useCallback(async () => {
     if (saving) return; // double-submit guard; the audit flagged this pattern.
 
@@ -240,7 +257,14 @@ export default function InventoryItemModal({
       (currentQuantity !== undefined && !Number.isFinite(currentQuantity)) ||
       (reorderThreshold !== undefined && !Number.isFinite(reorderThreshold))
     ) {
-      setFieldError(t("errors.invalidNumber"));
+      const choices =
+        ambiguousQuantityChoices(form.currentQuantity) ??
+        ambiguousQuantityChoices(form.reorderThreshold);
+      setFieldError(
+        choices
+          ? t("errors.ambiguousQuantity", choices)
+          : t("errors.invalidNumber"),
+      );
       return;
     }
     if (
@@ -434,22 +458,9 @@ export default function InventoryItemModal({
                   normalizeOnBlur={includeQuantity}
                   isDisabled={mode === "edit" && !canAdjust}
                   maxFractionDigits={INVENTORY_FRACTION_DIGITS}
-                  isInvalid={
-                    form.currentQuantity.trim() !== "" &&
-                    (() => {
-                      const n = parseInventoryDecimal(form.currentQuantity);
-                      return n === null || (includeQuantity && n < 0);
-                    })()
-                  }
-                  errorMessage={
-                    form.currentQuantity.trim() !== "" &&
-                    (() => {
-                      const n = parseInventoryDecimal(form.currentQuantity);
-                      return n === null || (includeQuantity && n < 0);
-                    })()
-                      ? t("errors.invalidCurrentQuantity")
-                      : undefined
-                  }
+                  currency=""
+                  isInvalid={currentQuantityError !== undefined}
+                  errorMessage={currentQuantityError}
                   data-testid="inventory-current-quantity"
                 />
                 <DecimalInput
@@ -460,22 +471,9 @@ export default function InventoryItemModal({
                   }
                   min={0}
                   maxFractionDigits={INVENTORY_FRACTION_DIGITS}
-                  isInvalid={
-                    form.reorderThreshold.trim() !== "" &&
-                    (() => {
-                      const n = parseInventoryDecimal(form.reorderThreshold);
-                      return n === null || n < 0;
-                    })()
-                  }
-                  errorMessage={
-                    form.reorderThreshold.trim() !== "" &&
-                    (() => {
-                      const n = parseInventoryDecimal(form.reorderThreshold);
-                      return n === null || n < 0;
-                    })()
-                      ? t("errors.invalidReorderThreshold")
-                      : undefined
-                  }
+                  currency=""
+                  isInvalid={reorderThresholdError !== undefined}
+                  errorMessage={reorderThresholdError}
                   data-testid="inventory-reorder-threshold"
                 />
                 <DecimalInput
