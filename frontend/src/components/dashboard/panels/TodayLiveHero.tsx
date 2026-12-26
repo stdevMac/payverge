@@ -35,7 +35,7 @@ export default function TodayLiveHero({
 
   return (
     <div className="overflow-hidden rounded-2xl border border-warm-200 bg-white">
-      <div className="grid gap-0 lg:grid-cols-[1.4fr_1fr]">
+      <div className="grid grid-cols-1 gap-0 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <div className="bg-brand/[0.04] px-6 py-6 lg:px-8 lg:py-8">
           {revenueEmpty ? (
             <Metric
@@ -45,7 +45,7 @@ export default function TodayLiveHero({
               reason={labels.noSalesYet ?? "—"}
               format={formatRevenue}
               size="lg"
-              className="[&_[data-testid]]:text-display-xl"
+              className="[&_[data-testid]]:text-3xl sm:[&_[data-testid]]:text-display-lg xl:[&_[data-testid]]:text-display-xl"
               data-testid="today-live-revenue"
             />
           ) : (
@@ -55,7 +55,7 @@ export default function TodayLiveHero({
               state="ok"
               format={formatRevenue}
               size="lg"
-              className="[&_[data-testid]]:text-display-xl [&_[data-state=ok]]:text-brand"
+              className="[&_[data-testid]]:text-3xl [&_[data-state=ok]]:text-brand sm:[&_[data-testid]]:text-display-lg xl:[&_[data-testid]]:text-display-xl"
               data-testid="today-live-revenue"
             />
           )}

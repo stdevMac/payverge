@@ -153,3 +153,13 @@ describe("PollComposer", () => {
     expect(await screen.findByText("Tacos")).toBeInTheDocument();
   });
 });
+
+// The browser prints "dd/mm/yyyy" in an empty field, where the label rests.
+it("keeps the label above the empty closing date", async () => {
+  renderComposer();
+  const date = await screen.findByLabelText("dashboard.engagement.polls.closesAt");
+  expect(date.closest("[data-slot=base]")).toHaveAttribute(
+    "data-filled-within",
+    "true",
+  );
+});

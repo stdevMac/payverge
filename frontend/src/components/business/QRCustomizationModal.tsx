@@ -352,7 +352,7 @@ export default function QRCustomizationModal({
                         size="sm"
                         aria-label={t("textFont")}
                         selectedKeys={[textFont]}
-                        onChange={(e) => setTextFont(e.target.value)}
+                        onChange={(e) => e.target.value && setTextFont(e.target.value)}
                         classNames={{
                           trigger: "border-warm-200 bg-white/90 shadow-sm",
                           value: "text-ink-900",
@@ -396,7 +396,7 @@ export default function QRCustomizationModal({
             </div>
           </div>
         </ModalBody>
-        <ModalFooter className="border-t border-warm-200/70 bg-white">
+        <ModalFooter className="flex-col-reverse border-t border-warm-200/70 bg-white sm:flex-row">
           <Button variant="light" onPress={onClose} isDisabled={isSaving} className="rounded-xl">
             {t("cancel")}
           </Button>

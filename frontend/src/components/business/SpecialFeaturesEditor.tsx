@@ -254,7 +254,7 @@ export default function SpecialFeaturesEditor({
           return (
             <div
               key={feature.id ?? `draft-${index}`}
-              className={`flex items-start gap-3 px-4 py-3 transition-colors hover:bg-warm-50/50 ${
+              className={`flex flex-wrap items-start gap-3 px-4 py-3 sm:flex-nowrap transition-colors hover:bg-warm-50/50 ${
                 index !== features.length - 1 ? "border-b border-warm-100" : ""
               }`}
             >
@@ -276,7 +276,12 @@ export default function SpecialFeaturesEditor({
                       <IconComponent className="h-4 w-4 text-ink-700" data-icon={feature.icon || "award"} />
                     </div>
                   )}
-                  classNames={{ trigger: "h-9 min-h-9" }}
+                  classNames={{
+                    trigger: "h-9 min-h-9",
+                    // As wide as its names, not as the small icon button.
+                    popoverContent: "w-56",
+                  }}
+                  popoverProps={{ placement: "bottom-start" }}
                 >
                   {ICON_OPTIONS.map((option) => (
                     <SelectItem
@@ -293,7 +298,7 @@ export default function SpecialFeaturesEditor({
                 </Select>
               </div>
 
-              <div className="flex-1 space-y-2">
+              <div className="order-last min-w-0 basis-full space-y-2 sm:order-none sm:flex-1 sm:basis-0">
                 <Input
                   aria-label={t("titlePlaceholder")}
                   placeholder={t("titlePlaceholder")}
@@ -319,7 +324,7 @@ export default function SpecialFeaturesEditor({
                 />
               </div>
 
-              <div className="flex flex-col items-center justify-center pt-1">
+              <div className="ml-auto flex flex-col items-center justify-center pt-1 sm:ml-0">
                 <Switch
                   size="sm"
                   aria-label={t("activeAria")}

@@ -192,11 +192,12 @@ export function EditorToolbar({
         <span className="sr-only sm:not-sr-only">{t("editor.backToSpaces")}</span>
       </button>
 
-      <div className="min-w-0 flex-1">
+      {/* The toolbar scrolls sideways on a phone; the name keeps some room. */}
+      <div className="min-w-28 flex-1">
         <h1 className="truncate text-sm font-semibold text-ink-900">
           {spaceName}
         </h1>
-        <p className="text-[11px] text-ink-500">{t("editor.title")}</p>
+        <p className="truncate text-[11px] text-ink-500">{t("editor.title")}</p>
       </div>
 
       <PreviewModes

@@ -1904,10 +1904,11 @@ export const BillManager: React.FC<BillManagerProps> = ({
               )}
             </div>
           </PremiumPanel>
-          </DashboardTabTransition>
 
-          {/* Nothing to do here until the guest pays: below the open bills. */}
+          {/* Nothing to do here until the guest pays: below the open bills,
+              inside the transition, which is as high as the page. */}
           {guestPaymentOrderCount > 0 ? (
+            <div className="mt-5">
             <PendingOrdersSection
               compact
               waitingFor="guest"
@@ -1921,7 +1922,9 @@ export const BillManager: React.FC<BillManagerProps> = ({
               tString={tString}
               businessTimezone={businessTimezone}
             />
+            </div>
           ) : null}
+          </DashboardTabTransition>
         </>
       )}
 

@@ -30,6 +30,7 @@ import { setOperatorAccessError } from "@/hooks/useOperatorAccessError";
 import { useDialogBehavior } from "@/hooks/useDialogBehavior";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { afterBackToClose, useBackToClose } from "./modals/useBackToClose";
+import { printStationSlotRef } from "./printers/PrintStationSlot";
 import { useTabScrollRestore } from "@/hooks/useTabScrollRestore";
 import { shouldReplaceDashboardWithFetchError } from "./dashboardFetchErrorPolicy";
 import { touchIconBtn } from "@/components/ui/buttonStyles";
@@ -230,6 +231,17 @@ export default function DashboardLayout({
     },
     [mobileDrawerOpen, setActiveTab, setSidebarOpen, tutorialOpen],
   );
+  // The open menu makes the page inert and lies above the assistant, so it has
+  // to be gone before the assistant opens.
+  const openAssistant = React.useCallback(() => {
+    const open = () => setOpsOpenSignal((n) => n + 1);
+    if (!mobileDrawerOpen) {
+      open();
+      return;
+    }
+    afterBackToClose(open);
+    setSidebarOpen(false);
+  }, [mobileDrawerOpen, setSidebarOpen]);
 
   const tutorialPanelRef = React.useRef<HTMLDivElement>(null);
   const tutorialTitleId = React.useId();
@@ -551,9 +563,7 @@ export default function DashboardLayout({
                   tutorialSteps.length > 0 ? handleTutorialRestart : undefined
                 }
                 accountSlot={<DrawerAccountLinks />}
-                onOpenOpsAssistant={
-                  aiOff ? undefined : () => setOpsOpenSignal((n) => n + 1)
-                }
+                onOpenOpsAssistant={aiOff ? undefined : openAssistant}
               />
 
               {/* Main Content */}
@@ -623,6 +633,9 @@ export default function DashboardLayout({
                 >
                   {children}
                 </div>
+                {/* The print station's status line, in the flow so that it
+                    never lies over a save bar or the end of a list. */}
+                <div ref={printStationSlotRef} className="empty:hidden" />
                 {/* M4: thumb-reachable TODAY rails on phones (sidebar is
                     behind a hamburger there); desktop keeps the rail. */}
                 {business ? (

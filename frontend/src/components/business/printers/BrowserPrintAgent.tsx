@@ -28,6 +28,7 @@ import {
 } from "./presentedPrintJobs";
 import { useIframePrint } from "./useIframePrint";
 import { getOrCreatePrintClientId, usePrintLeader } from "./usePrintLeader";
+import { PrintStationSlot } from "./PrintStationSlot";
 import { PrintStationTray } from "./PrintStationTray";
 import { useSSEEvents, type SSEEvent } from "@/hooks/useSSEEvents";
 
@@ -488,27 +489,32 @@ export default function BrowserPrintAgent({
       onResumeStation !== undefined;
     if (!canResume) return null;
     return (
-      <div
+      <PrintStationSlot
         role="status"
         data-testid="print-station-stopped"
-        className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-40 flex lg:bottom-4 max-w-xs flex-wrap items-center gap-2 rounded-xl border border-warm-200 bg-white/95 p-3 text-xs text-ink-700 shadow-md backdrop-blur"
+        cardClassName="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-40 flex lg:bottom-4 max-w-xs flex-wrap items-center gap-2 rounded-xl border border-warm-200 bg-white/95 p-3 text-xs text-ink-700 shadow-md backdrop-blur"
+        barClassName="flex flex-wrap items-center gap-2 border-t border-warm-200 bg-white px-3 py-2 text-xs text-ink-700 sm:px-4"
       >
-        <span>{t("agent.stationStopped")}</span>
-        <button
-          type="button"
-          onClick={onResumeStation}
-          className="rounded-lg bg-brand px-2.5 py-1.5 font-semibold text-white hover:bg-brand-dark"
-        >
-          {t("agent.resumeStation")}
-        </button>
-        <button
-          type="button"
-          onClick={() => onStopStation?.()}
-          className="rounded-lg border border-warm-300 px-2.5 py-1.5 font-medium text-ink-700 hover:bg-warm-50"
-        >
-          {getTranslation("common.dismiss", locale) as string}
-        </button>
-      </div>
+        {() => (
+          <>
+            <span>{t("agent.stationStopped")}</span>
+            <button
+              type="button"
+              onClick={onResumeStation}
+              className="rounded-lg bg-brand px-2.5 py-1.5 font-semibold text-white hover:bg-brand-dark"
+            >
+              {t("agent.resumeStation")}
+            </button>
+            <button
+              type="button"
+              onClick={() => onStopStation?.()}
+              className="rounded-lg border border-warm-300 px-2.5 py-1.5 font-medium text-ink-700 hover:bg-warm-50"
+            >
+              {getTranslation("common.dismiss", locale) as string}
+            </button>
+          </>
+        )}
+      </PrintStationSlot>
     );
   }
 

@@ -46,7 +46,7 @@ export default function SaveBar({ mode, isSaving, dirty, onSave, labels }: SaveB
           ) : null}
           <Button
             radius="full"
-            className="bg-brand font-medium text-white hover:bg-brand-dark"
+            className="shrink-0 bg-brand font-medium text-white hover:bg-brand-dark"
             startContent={<Save className="w-4 h-4" />}
             isLoading={isSaving}
             isDisabled={!dirty || isSaving}

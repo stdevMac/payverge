@@ -183,7 +183,7 @@ export default function TierEditor({
   return (
     <div className="space-y-3">
       {tiers.map((tier, i) => (
-        <div key={i} className="flex items-end gap-2">
+        <div key={i} className="flex flex-wrap items-end gap-2">
           <Input
             label={t("tierName")}
             labelPlacement="outside"
@@ -194,7 +194,8 @@ export default function TierEditor({
             variant="bordered"
             radius="lg"
             size="sm"
-            className="flex-1"
+            // On a phone the name has the first line to itself.
+            className="min-w-0 basis-full sm:flex-1 sm:basis-0"
           />
           <DecimalInput
             min={0}
@@ -239,7 +240,7 @@ export default function TierEditor({
             variant="bordered"
             radius="lg"
             size="sm"
-            className="w-40 tabular-nums"
+            className="min-w-0 flex-1 tabular-nums sm:w-40 sm:flex-none"
             data-testid={`tier-threshold-${i}`}
           />
           <div className="flex flex-col gap-1">

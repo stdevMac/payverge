@@ -372,12 +372,12 @@ export default function AnnouncementComposer({ businessId }: AnnouncementCompose
                 key={a.id}
                 className="rounded-2xl border border-warm-200/90 bg-white/75 p-3 shadow-sm"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-ink-950">{a.title}</p>
+                <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 sm:flex-nowrap">
+                  <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
+                    <p className="break-words text-sm font-semibold text-ink-950">{a.title}</p>
                     <p className="text-xs text-ink-500">{formatDate(a.created_at)}</p>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1">
+                  <div className="ml-auto flex shrink-0 items-center gap-1">
                     {a.require_ack ? (
                       <Chip size="sm" variant="flat" color="warning">
                         {t("announce.requireAckBadge")}

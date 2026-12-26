@@ -36,7 +36,7 @@ export default function PeriodTabs<K extends string>({
   value,
   onChange,
   ariaLabel,
-  className = "shrink-0",
+  className = "max-w-full shrink-0",
 }: PeriodTabsProps<K>) {
   // Sentinel / empty value (L6-9 custom range) must not match a real option —
   // NextUI Tabs with selectedKey="" auto-picks the first tab and fires

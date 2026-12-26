@@ -885,6 +885,7 @@ export default function TimesheetReview({
                     type="datetime-local"
                     label={t("manualClockIn")}
                     aria-label={t("manualClockIn")}
+                    placeholder=" "
                     value={editForm.clockIn}
                     onValueChange={(v) => setEditForm((f) => ({ ...f, clockIn: v }))}
                     labelPlacement="outside"
@@ -896,6 +897,7 @@ export default function TimesheetReview({
                     type="datetime-local"
                     label={t("manualClockOut")}
                     aria-label={t("manualClockOut")}
+                    placeholder=" "
                     value={editForm.clockOut}
                     onValueChange={(v) => setEditForm((f) => ({ ...f, clockOut: v }))}
                     labelPlacement="outside"
