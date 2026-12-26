@@ -5038,3 +5038,21 @@ SQLite, 100 of 500 deliveries with 3 lines each, `-count=3`, on a busy machine.
 cd backend
 go test ./internal/services -run '^$' -bench 'MoneyGeoHydrateSQLite|WithStatusFilterSQLite|BenchmarkGetDeliveryOrder$' -benchmem -count=3
 ```
+
+## Shift requests that double-book the taker, 2026-12-26
+
+`GET /coverage/open` tells for each open shift, swap and pending approval whether its taker already
+works then. It reads the shifts of those people in the listed time span once, by
+`idx_shifts_biz_staff_starts`, however many rows there are
+(`TestCoverageListReadsTheShiftsOfTakersOnce`). In-memory SQLite, `-count=3`, on a busy machine. The
+approver case is a large one: 40 claims of 10 people over 10 days. That one read is the added cost.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `ListOpenCoverage` (100 open shifts) | 0.22–0.25 | 0.24–0.26 | 70 → 88 | 1,304 → 1,390 |
+| `ListOpenCoverageApprover` | 0.25–0.26 | 0.45–0.53 | 75–76 → 162–163 | 1,713 → 3,496 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench BenchmarkListOpenCoverage -benchmem -count=3
+```

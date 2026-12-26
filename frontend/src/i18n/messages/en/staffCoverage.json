@@ -16,6 +16,8 @@
   "acceptSuccess": "Swap accepted — pending manager approval",
   "cancelSuccess": "Request cancelled",
   "actionError": "We couldn't complete that. Try again in a moment.",
+  "overlap": "You already work then",
+  "overlapError": "You already have a shift then. Try again if you still want this one.",
   "offerAction": "Hand off shift",
   "requested": "Requested",
   "offerSuccess": "Sent — your team was notified",

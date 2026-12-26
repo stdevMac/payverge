@@ -34,6 +34,7 @@ import MyScheduleView from "./MyScheduleView";
 import StaffMore, { isStaffMoreSection, type Section } from "./StaffMore";
 import AvailabilityEditor from "./AvailabilityEditor";
 import TimeOffRequests from "./TimeOffRequests";
+import { getApiErrorCode } from "@/utils/apiError";
 import CoverageBoard, { type CoverageBoardLabels } from "./CoverageBoard";
 import ChatList from "./ChatList";
 import AnnouncementsFeed from "./AnnouncementsFeed";
@@ -399,6 +400,8 @@ export default function StaffDashboardShell() {
               claiming: tt("claiming"),
               claimPending: tcv("status.pendingApproval"),
               claimSuccess: tt("claimSuccess"),
+              overlap: tcv("overlap"),
+              overlapError: tcv("overlapError"),
               seeAllOpen: tt("seeAllOpen"),
               pendingTitle: tt("pendingTitle"),
               pendingCoverage: tt("pendingCoverage"),
@@ -624,6 +627,7 @@ export default function StaffDashboardShell() {
                   myRequests: tcv("myRequests"),
                   claim: tcv("claim"),
                   accept: tcv("accept"),
+                  overlap: tcv("overlap"),
                   cancel: tcv("cancel"),
                   rowSwap: tcv("row.swap"),
                   rowGiveup: tcv("row.giveup"),
@@ -648,6 +652,7 @@ export default function StaffDashboardShell() {
                   acceptSuccess: tcv("acceptSuccess"),
                   cancelSuccess: tcv("cancelSuccess"),
                   actionError: tcv("actionError"),
+                  overlapError: tcv("overlapError"),
                 }}
               />
             )}
@@ -752,6 +757,7 @@ interface CoverageSectionLabels extends CoverageBoardLabels {
   acceptSuccess: string;
   cancelSuccess: string;
   actionError: string;
+  overlapError: string;
 }
 
 /**
@@ -817,16 +823,26 @@ function CoverageSection({
     return map;
   }, [positionsQuery.data]);
 
+  // The list was read before the other shift was there: it is refreshed now, and
+  // the row then tells about it.
+  const showTakeError = (err: unknown) =>
+    toast.showError(
+      getApiErrorCode(err) === "shift_overlap"
+        ? labels.overlapError
+        : labels.actionError,
+    );
   const claimMutation = useMutation({
-    mutationFn: (shiftId: number) => coverageApi.claim(businessId, shiftId),
+    mutationFn: ({ id, overlapSeen }: { id: number; overlapSeen: boolean }) =>
+      coverageApi.claim(businessId, id, overlapSeen),
     onSuccess: () => toast.showSuccess(labels.claimSuccess),
-    onError: () => toast.showError(labels.actionError),
+    onError: showTakeError,
     onSettled: () => invalidateCoverage(),
   });
   const acceptMutation = useMutation({
-    mutationFn: (swapId: number) => coverageApi.acceptSwap(businessId, swapId),
+    mutationFn: ({ id, overlapSeen }: { id: number; overlapSeen: boolean }) =>
+      coverageApi.acceptSwap(businessId, id, overlapSeen),
     onSuccess: () => toast.showSuccess(labels.acceptSuccess),
-    onError: () => toast.showError(labels.actionError),
+    onError: showTakeError,
     onSettled: () => invalidateCoverage(),
   });
   const cancelMutation = useMutation({
@@ -839,9 +855,9 @@ function CoverageSection({
 
   // Only the row whose mutation is in flight is disabled.
   const busyId = claimMutation.isPending
-    ? (claimMutation.variables ?? null)
+    ? (claimMutation.variables?.id ?? null)
     : acceptMutation.isPending
-      ? (acceptMutation.variables ?? null)
+      ? (acceptMutation.variables?.id ?? null)
       : null;
 
   // The cancel row key mirrors CoverageBoard's My-requests keys ("sw-"/"cl-"), so
@@ -888,8 +904,8 @@ function CoverageSection({
       onRetry={() => failedQueries.forEach((query) => void query.refetch())}
       busyId={busyId}
       cancelBusyKey={cancelBusyKey}
-      onClaim={(shiftId) => claimMutation.mutate(shiftId)}
-      onAccept={(swapId) => acceptMutation.mutate(swapId)}
+      onClaim={(id, overlapSeen) => claimMutation.mutate({ id, overlapSeen })}
+      onAccept={(id, overlapSeen) => acceptMutation.mutate({ id, overlapSeen })}
       onCancel={(requestId, kind) => cancelMutation.mutate({ requestId, kind })}
       positionName={positionName}
       formatRange={formatRange}

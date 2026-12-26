@@ -253,3 +253,40 @@ func TestCoverageHistoryAllowsEmailOwner(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	require.NotNil(t, resp.Data)
 }
+
+// The client shows the double booking and asks again with allow_overlap.
+func TestCoverageOverlapHTTP(t *testing.T) {
+	do, cleanup := newCoverageTestServer(t, 6, "manager", "staff")
+	defer cleanup()
+	g := database.GetDBWrapper().GetGorm()
+	start := time.Now().UTC().Add(48 * time.Hour)
+	require.NoError(t, g.Create(&database.Business{ID: 1, BusinessId: "biz-1"}).Error)
+	require.NoError(t, g.Create(&database.StaffPosition{BusinessID: 1, StaffID: 6, PositionID: 9}).Error)
+	for id, staff := range map[uint]*uint{10: ptrUintH(5), 11: nil, 12: nil, 20: ptrUintH(6), 21: ptrUintH(7)} {
+		status := database.ShiftStatusFilled
+		if staff == nil {
+			status = database.ShiftStatusOpen
+		}
+		require.NoError(t, g.Create(&database.Shift{ID: id, BusinessID: 1, ScheduleID: 1, PositionID: 9, StaffID: staff, Status: status,
+			StartsAt: start, EndsAt: start.Add(6 * time.Hour), CreatedByStaffID: 1}).Error)
+	}
+	require.NoError(t, g.Create(&database.ShiftSwapRequest{ID: 1, BusinessID: 1, ShiftID: 10, RequestingStaffID: 5, Kind: database.SwapKindSwap, Status: database.SwapStatusOpen}).Error)
+	require.NoError(t, g.Create(&database.OpenShiftClaim{ID: 7, BusinessID: 1, ShiftID: 12, ClaimingStaffID: 7, Status: database.OpenClaimStatusPending}).Error)
+
+	for _, tc := range []struct {
+		path   string
+		body   map[string]interface{}
+		status int
+	}{
+		{"/b/1/swaps/1/accept", map[string]interface{}{}, http.StatusOK},
+		{"/b/1/shifts/11/claim", map[string]interface{}{}, http.StatusCreated},
+		{"/b/1/swaps/7/decision", map[string]interface{}{"kind": "open_claim", "decision": "approve"}, http.StatusOK},
+	} {
+		w := do(http.MethodPost, tc.path, tc.body)
+		require.Equal(t, http.StatusConflict, w.Code, tc.path)
+		require.Contains(t, w.Body.String(), `"shift_overlap"`)
+		tc.body["allow_overlap"] = true
+		w = do(http.MethodPost, tc.path, tc.body)
+		require.Equal(t, tc.status, w.Code, "%s: %s", tc.path, w.Body.String())
+	}
+}
