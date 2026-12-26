@@ -1,6 +1,7 @@
 package database
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -132,6 +133,31 @@ func linkWaitingOrdersTx(tx *gorm.DB, billID uint, lines []BillItem) (bool, erro
 		changed = changed || ok
 	}
 	return changed, nil
+}
+
+// LinkOrdersFromBeforeLinks runs when the server starts. A bill that was open
+// during the upgrade from 1.0.3 shows dishes without an order although their
+// order waits, and offers to send them to the kitchen. This links them before
+// anybody opens the bill. It returns how many bills it looked at.
+func LinkOrdersFromBeforeLinks() (int, error) {
+	var billIDs []uint
+	if err := db.Raw(`SELECT DISTINCT orders.bill_id FROM orders
+		JOIN bills ON bills.id = orders.bill_id AND bills.status IN ?
+		JOIN bill_items ON bill_items.bill_id = orders.bill_id AND bill_items.order_id IS NULL
+		WHERE orders.status = ? AND COALESCE(orders.created_by, '') NOT IN ? AND orders.items NOT LIKE ?
+			AND NOT EXISTS (SELECT 1 FROM bill_items own WHERE own.bill_id = orders.bill_id AND own.order_id = orders.id)
+		ORDER BY orders.bill_id`,
+		activeBillStatusStrings(), OrderStatusPending, []string{"guest", createdByGuestDelivery}, `%"not_on_bill":true%`).
+		Scan(&billIDs).Error; err != nil {
+		return 0, fmt.Errorf("failed to find bills with unlinked orders: %w", err)
+	}
+	var failed []error
+	for _, billID := range billIDs {
+		if err := LinkOrdersOfBill(billID); err != nil {
+			failed = append(failed, fmt.Errorf("bill %d: %w", billID, err))
+		}
+	}
+	return len(billIDs), errors.Join(failed...)
 }
 
 // linkDeliveryOrderToBillLinesTx links the order of a guest delivery to the

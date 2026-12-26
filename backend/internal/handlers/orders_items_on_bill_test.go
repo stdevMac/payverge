@@ -184,3 +184,44 @@ func TestCreateOrder_ItemsOfAnOldWaitingOrderCannotReachTheKitchenTwice(t *testi
 	saved, _ = billAndLines(t, bill.ID)
 	assert.Equal(t, int64(2400), saved.TotalAmount, "charged once")
 }
+
+// A server that starts after the upgrade links such an order at once, so the
+// bill does not offer its dishes to the kitchen at all.
+func TestStartLinksOrdersFromBeforeLinks(t *testing.T) {
+	bizID, bill := setupBilledOrderDB(t)
+	db := database.GetDB()
+	line := func(name string, extra bool) string {
+		items, err := json.Marshal([]database.OrderItem{
+			{ID: "item-1", MenuItemID: "item-1", MenuItemName: name, ItemType: "menu_item", Quantity: 1, Price: 10, NotOnBill: extra,
+				Options: []database.MenuItemOption{{ID: "cheese", Name: "Cheese", PriceChange: 2}}, Subtotal: 12},
+			{ID: "item-2", MenuItemID: "item-1", MenuItemName: name, ItemType: "menu_item", Quantity: 1, Price: 10, NotOnBill: extra,
+				Options: []database.MenuItemOption{{ID: "cheese", Name: "Cheese", PriceChange: 2}}, Subtotal: 12},
+		})
+		require.NoError(t, err)
+		return string(items)
+	}
+	extra := database.Order{BillID: bill.ID, BusinessID: bizID, OrderNumber: "O-extra", Status: database.OrderStatusPending,
+		CreatedBy: "staff@example.test", Items: line("Burger", true)}
+	require.NoError(t, db.Create(&extra).Error)
+	seen, err := database.LinkOrdersFromBeforeLinks()
+	require.NoError(t, err)
+	assert.Zero(t, seen, "an order that says its dishes are extra")
+
+	old := database.Order{BillID: bill.ID, BusinessID: bizID, OrderNumber: "O-old", Status: database.OrderStatusPending,
+		CreatedBy: "staff@example.test", Items: line("Burger", false)}
+	require.NoError(t, db.Create(&old).Error)
+	seen, err = database.LinkOrdersFromBeforeLinks()
+	require.NoError(t, err)
+	assert.Equal(t, 1, seen)
+	saved, lines := billAndLines(t, bill.ID)
+	require.Len(t, lines, 2)
+	for _, line := range lines {
+		require.NotNil(t, line.OrderID)
+		assert.Equal(t, old.ID, *line.OrderID)
+	}
+	assert.Equal(t, int64(2400), saved.TotalAmount)
+
+	seen, err = database.LinkOrdersFromBeforeLinks()
+	require.NoError(t, err)
+	assert.Zero(t, seen, "the next start has nothing to do")
+}

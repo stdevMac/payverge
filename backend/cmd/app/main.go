@@ -568,6 +568,10 @@ func main() {
 	} else if fpSHA != "" {
 		logger.Logger.Infof("Schema fingerprint matches the genesis baseline (SHA-256 %s)", fpSHA)
 	}
+	if _, err := database.LinkOrdersFromBeforeLinks(); err != nil {
+		// The next change of such a bill links its order as well.
+		logger.Logger.Warnf("Could not link waiting orders to their bills: %v", err)
+	}
 	// The suppression table is versioned schema. Attach it only after
 	// migration verification so every application email, including the explicit
 	// Postmark rollback transport, fails closed for bounced/complained addresses.
