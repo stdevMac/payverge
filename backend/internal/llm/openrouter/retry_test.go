@@ -3,7 +3,9 @@ package openrouter
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -177,6 +179,101 @@ func (b *failingFinalizeBudget) FinalizeRequest(context.Context, string, *llm.Re
 }
 
 func (b *failingFinalizeBudget) ReleaseRequest(context.Context, string) error { return nil }
+
+func (b *failingFinalizeBudget) ChargeUnanswered(context.Context, string) error { return nil }
+
+type settleBudget struct {
+	failingFinalizeBudget
+	settled []string
+}
+
+func (b *settleBudget) FinalizeRequest(context.Context, string, *llm.Response, string) error {
+	b.settled = append(b.settled, "finalized")
+	return nil
+}
+
+func (b *settleBudget) ReleaseRequest(context.Context, string) error {
+	b.settled = append(b.settled, "released")
+	return nil
+}
+
+func (b *settleBudget) ChargeUnanswered(context.Context, string) error {
+	b.settled = append(b.settled, "charged")
+	return nil
+}
+
+// A request that was sent and got no answer may be billed, so it counts against
+// the daily limit. One that was refused or never sent does not.
+func TestGenerate_ChargesUnansweredCallsAndReleasesRefusedOnes(t *testing.T) {
+	timeout := func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		<-r.Context().Done()
+	}
+	hangUp := func(w http.ResponseWriter, r *http.Request) {
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			_ = conn.Close()
+		}
+	}
+	halfAnswer := func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "500")
+		_, _ = w.Write([]byte(`{"choices":`))
+	}
+	refuse := func(status int) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }
+	}
+	ok := func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"model":"m","choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":2,"completion_tokens":1}}`))
+	}
+	for name, tc := range map[string]struct {
+		attempts []http.HandlerFunc // the last one repeats
+		want     string
+	}{
+		"timeout":                      {[]http.HandlerFunc{timeout}, "charged"},
+		"connection lost":              {[]http.HandlerFunc{hangUp}, "charged"},
+		"connection lost, then a 429":  {[]http.HandlerFunc{hangUp, refuse(http.StatusTooManyRequests)}, "charged"},
+		"connection lost, then answer": {[]http.HandlerFunc{hangUp, ok}, "finalized"},
+		"half an answer":               {[]http.HandlerFunc{halfAnswer}, "charged"},
+		"429":                          {[]http.HandlerFunc{refuse(http.StatusTooManyRequests)}, "released"},
+		"400":                          {[]http.HandlerFunc{refuse(http.StatusBadRequest)}, "released"},
+		"503":                          {[]http.HandlerFunc{refuse(http.StatusServiceUnavailable)}, "released"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var calls atomic.Int32
+			p, _ := newTestProvider(t, func(w http.ResponseWriter, r *http.Request) {
+				n := int(calls.Add(1))
+				tc.attempts[min(n, len(tc.attempts))-1](w, r)
+			})
+			budget := &settleBudget{}
+			p.budget = budget
+			p.sleep = func(context.Context, time.Duration) error { return nil }
+			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+			defer cancel()
+			_, _ = p.Generate(ctx, llm.GenerateRequest{
+				Feature: "test", Model: "m",
+				Messages: []llm.Message{{Role: llm.RoleUser, Text: "x"}},
+			})
+			if !slices.Equal(budget.settled, []string{tc.want}) {
+				t.Fatalf("settled = %v, want %s", budget.settled, tc.want)
+			}
+		})
+	}
+
+	t.Run("not sent", func(t *testing.T) {
+		p, srv := newTestProvider(t, ok)
+		srv.Close()
+		budget := &settleBudget{}
+		p.budget = budget
+		p.sleep = func(context.Context, time.Duration) error { return nil }
+		_, _ = p.Generate(context.Background(), llm.GenerateRequest{
+			Feature: "test", Model: "m",
+			Messages: []llm.Message{{Role: llm.RoleUser, Text: "x"}},
+		})
+		if !slices.Equal(budget.settled, []string{"released"}) {
+			t.Fatalf("settled = %v, want released", budget.settled)
+		}
+	})
+}
 
 func TestGenerate_SurfacesFinalizeFailureAfterProviderSpend(t *testing.T) {
 	want := errors.New("ledger unavailable")

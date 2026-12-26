@@ -99,8 +99,10 @@ sequenceDiagram
   and refuses with `ErrBudgetExceeded` if the worst case would cross any of
   them.
 - **Finalize or release.** After a response, the reservation is replaced by
-  the real cost from the reported token usage. After a provider failure, the
-  reservation is released.
+  the real cost from the reported token usage. A request that was refused or
+  never sent releases its reservation. A request that was sent and got no
+  readable answer (a timeout or a lost connection) keeps its full worst-case
+  charge, because the provider may still bill it.
 - **Crash recovery.** A reservation has a 6-minute TTL
   (`DefaultReservationTTL`). An hourly sweep (`ExpireStale`) settles stale
   rows. A call whose outcome is unknown keeps its full worst-case charge, so a
