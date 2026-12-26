@@ -785,6 +785,9 @@ func (s *Service) CreatePaymentRefundReviewAlert(ctx context.Context, bill datab
 	if paymentID == 0 {
 		hash, _ := metadata["transaction_hash"].(string)
 		resourceType, resourceID = database.OperationalAlertResourceTypeProviderPayment, providerPaymentResourceID(bill.ID, hash)
+		if err := s.takeOverLatePaymentAlert(ctx, bill, hash, resourceID); err != nil {
+			return err
+		}
 	}
 	metadata["bill_id"] = bill.ID
 	metadata["bill_number"] = bill.BillNumber
@@ -819,6 +822,38 @@ func (s *Service) CreatePaymentRefundReviewAlert(ctx context.Context, bill datab
 		Body:         body,
 		Metadata:     metadata,
 	})
+	return err
+}
+
+// takeOverLatePaymentAlert moves an active alert that version 1.3.1 or older
+// filed under the bill's id to the key of its payment, so the event at hand
+// updates it instead of opening a second one.
+func (s *Service) takeOverLatePaymentAlert(ctx context.Context, bill database.Bill, transactionHash string, resourceID uint) error {
+	if transactionHash == "" {
+		return nil
+	}
+	active := s.db.WithContext(ctx).Model(&database.OperationalAlert{}).
+		Where("business_id = ? AND alert_type = ? AND resource_type = ? AND resource_id = ? AND status IN ?",
+			bill.BusinessID, database.OperationalAlertTypePaymentRefundReview,
+			database.OperationalAlertResourceTypePayment, bill.ID,
+			[]database.OperationalAlertStatus{database.OperationalAlertStatusOpen, database.OperationalAlertStatusClaimed}).
+		Session(&gorm.Session{})
+	var old []database.OperationalAlert
+	if err := active.Select("id", "metadata").Limit(1).Find(&old).Error; err != nil {
+		return err
+	}
+	// The id may also be that of a payment, or the alert about another one.
+	if len(old) == 0 || decodeAlertMetadata(old[0].Metadata)["transaction_hash"] != transactionHash {
+		return nil
+	}
+	err := active.Where("id = ?", old[0].ID).Updates(map[string]any{
+		"resource_type": database.OperationalAlertResourceTypeProviderPayment,
+		"resource_id":   resourceID,
+	}).Error
+	if isUniqueViolation(err) {
+		// The payment has an alert under its own key already; that one is updated.
+		return nil
+	}
 	return err
 }
 
