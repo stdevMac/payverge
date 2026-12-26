@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 )
@@ -88,6 +89,22 @@ func (v *putVenue) lines() map[string]map[string]any {
 func (v *putVenue) put(staff *database.Staff, lines ...map[string]any) *httptest.ResponseRecorder {
 	v.t.Helper()
 	return performBusinessJSONRequest(v.t, reductionRouter(staff), http.MethodPut, fmt.Sprintf("/bills/%d", v.bill.ID), map[string]any{"items": lines})
+}
+
+// putRead is put by a client that says which state of the bill it read.
+func (v *putVenue) putRead(staff *database.Staff, version string, lines ...map[string]any) *httptest.ResponseRecorder {
+	v.t.Helper()
+	return performBusinessJSONRequest(v.t, reductionRouter(staff), http.MethodPut, fmt.Sprintf("/bills/%d", v.bill.ID), map[string]any{"items": lines, "updated_at": version})
+}
+
+// version is the bill's updated_at as the API sends it.
+func (v *putVenue) version() string {
+	v.t.Helper()
+	bill, _, err := database.GetBillByID(v.bill.ID)
+	require.NoError(v.t, err)
+	raw, err := bill.UpdatedAt.MarshalText()
+	require.NoError(v.t, err)
+	return string(raw)
 }
 
 func (v *putVenue) subtotal() int64 {
@@ -199,7 +216,7 @@ func TestANewListOfLinesReachesTheWaitingOrder(t *testing.T) {
 func TestANewListWithoutAnOrdersDishesCancelsTheOrder(t *testing.T) {
 	v := newPutVenue(t)
 	stored := v.lines()
-	w := v.put(v.waiter, stored[putSteak], stored[putDiscount])
+	w := v.putRead(v.waiter, v.version(), stored[putSteak], stored[putDiscount])
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	_, status := v.ordered(v.waiting)
 	require.Equal(t, database.OrderStatusOrderCancelled, status)
@@ -211,6 +228,106 @@ func TestANewListWithoutAnOrdersDishesCancelsTheOrder(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &answer))
 	require.Len(t, answer.Items, 1)
+}
+
+// A list read before somebody else changed the bill must not undo the change.
+func TestAnOldListDoesNotBringBackWhatIsGone(t *testing.T) {
+	for name, remove := range map[string]func(*putVenue){
+		"a cancelled order": func(v *putVenue) {
+			require.NoError(v.t, database.UpdateOrderStatus(v.waiting.ID, database.OrderStatusOrderCancelled, "chef", ""))
+		},
+		"a removed dish": func(v *putVenue) {
+			w := performBusinessJSONRequest(v.t, reductionRouter(v.waiter), http.MethodPatch,
+				fmt.Sprintf("/bills/%d/items/%s", v.bill.ID, putSoup), map[string]any{"void": true, "reason": "mistake"})
+			require.Equal(v.t, http.StatusOK, w.Code, w.Body.String())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := newPutVenue(t)
+			stored, version := v.lines(), v.version()
+			old := []map[string]any{stored[putSteak], stored[putSoup], stored[putSoda], stored[putDiscount]}
+			remove(v)
+			left, lines := v.subtotal(), len(v.lines())
+			for _, w := range []*httptest.ResponseRecorder{v.put(nil, old...), v.putRead(nil, version, old...)} {
+				require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+				require.Equal(t, left, v.subtotal())
+				require.Len(t, v.lines(), lines)
+			}
+			// A dish that is new to the bill still goes on it, under an id of the client.
+			w := v.put(nil, append([]map[string]any{{"id": "55555555-5555-4555-8555-555555555555", "menu_item_id": "steak", "name": "Steak", "price": 100, "quantity": 1}},
+				func() (kept []map[string]any) {
+					for _, line := range v.lines() {
+						kept = append(kept, line)
+					}
+					return kept
+				}()...)...)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			require.Equal(t, left+10000, v.subtotal())
+		})
+	}
+}
+
+func TestAnOldListDoesNotCancelAnOrderItNeverSaw(t *testing.T) {
+	v := newPutVenue(t)
+	seen, version := v.lines(), v.version()
+	const wine = "88888888-8888-4888-8888-888888888888"
+	order := createCancelTestOrder(t, v.business.ID, v.bill.ID, database.OrderStatusPending)
+	raw, err := json.Marshal([]database.OrderItem{{ID: wine, MenuItemID: "wine", MenuItemName: "Wine", ItemType: "menu_item", Quantity: 1, Price: 9, Subtotal: 9}})
+	require.NoError(t, err)
+	require.NoError(t, database.GetDB().Model(order).Update("items", string(raw)).Error)
+	bill, items, err := database.GetBillByID(v.bill.ID)
+	require.NoError(t, err)
+	bill.Subtotal, bill.TotalAmount = 12600, 12600
+	require.NoError(t, database.UpdateBill(bill, append(items,
+		database.BillItem{ID: wine, MenuItemID: "wine", Name: "Wine", ItemType: "menu_item", Quantity: 1, Price: 9, Subtotal: 9, OrderID: &order.ID})))
+
+	old := []map[string]any{seen[putSteak], seen[putSoup], seen[putSoda], seen[putDiscount]}
+	unversioned, versioned := v.put(nil, old...), v.putRead(nil, version, old...)
+	require.Equal(t, http.StatusConflict, unversioned.Code, unversioned.Body.String())
+	require.Contains(t, unversioned.Body.String(), "updated_at", "it says how to remove the order's dishes on purpose")
+	require.Equal(t, http.StatusConflict, versioned.Code, versioned.Body.String())
+	require.EqualValues(t, 12600, v.subtotal())
+	_, status := v.ordered(order)
+	require.Equal(t, database.OrderStatusPending, status)
+
+	// Whoever read the bill with the wine on it may take it off.
+	w := v.putRead(nil, v.version(), old...)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.EqualValues(t, 11700, v.subtotal())
+	_, status = v.ordered(order)
+	require.Equal(t, database.OrderStatusOrderCancelled, status)
+
+	// The answer carries the version for the next change.
+	var answer struct {
+		Bill struct {
+			UpdatedAt string `json:"updated_at"`
+		} `json:"bill"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &answer))
+	w = v.putRead(nil, answer.Bill.UpdatedAt, old[0])
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.EqualValues(t, 10000, v.subtotal())
+}
+
+// Looking for lines that are gone costs nothing when the bill has every line.
+func TestANewListOfKnownLinesDoesNotReadHistory(t *testing.T) {
+	v := newPutVenue(t)
+	stored := v.lines()
+	var history int
+	db := database.GetDB()
+	require.NoError(t, db.Callback().Query().After("gorm:query").Register("test:history", func(tx *gorm.DB) {
+		if tx.Statement.Table == "bill_history_events" || strings.Contains(tx.Statement.SQL.String(), "SELECT `items` FROM `orders`") {
+			history++
+		}
+	}))
+	t.Cleanup(func() { _ = db.Callback().Query().Remove("test:history") })
+	kept := []map[string]any{stored[putSteak], stored[putSoda], stored[putDiscount]}
+	w := v.put(nil, kept...)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Zero(t, history)
+	w = v.put(nil, append(kept, stored[putSoup])...)
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	require.Equal(t, 1, history, "one read by the bill and the unknown ids")
 }
 
 // The kitchen gets one change ticket for each dish that it no longer cooks.

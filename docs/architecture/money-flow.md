@@ -111,6 +111,14 @@ so a payment or an approval that arrives at the same moment is seen. It covers
 the item, order and delivery routes, and a refused attempt stays in the audit
 log.
 
+**A whole new list of lines.** `PUT /inside/bills/:bill_id` replaces all lines
+of a bill. A client sends `updated_at` as it read it with the bill, and gets
+`409` when the bill changed since. For a client that does not send it, the server
+refuses with `409` the two lists that can only come from an older bill: one with a
+line that was removed or whose order was cancelled, and one that leaves out every
+dish of an order
+([bill_lines_replace.go](../../backend/internal/database/bill_lines_replace.go)).
+
 **Shares guests hold.** Staff cannot take money that guests are holding for
 themselves by accident: the payment window names those shares and asks before it
 frees them (`release_held_shares`). While one of them is being paid by card

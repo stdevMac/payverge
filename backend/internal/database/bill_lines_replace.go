@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -16,11 +18,19 @@ import (
 // and the guests pay for another.
 var ErrBillLineDish = errors.New("a line of an order keeps its dish")
 
+// ErrBillOrderLeftOut is returned when a new list of lines has none of the
+// dishes of an order, and the client did not say which bill it read. The order
+// may be one it never saw, so its dishes are not taken off the bill.
+var ErrBillOrderLeftOut = errors.New("the list leaves out a whole order")
+
 // BillLinesReplacement is a whole new list of lines for a bill.
 type BillLinesReplacement struct {
 	Business *Business
 	Actor    string
 	Limit    BillReductionLimit
+	// ReadAt is the updated_at of the bill that the lines were made from. It is
+	// zero when the client did not send it.
+	ReadAt time.Time
 	// Lines must have positive quantities and no id twice. It is not changed.
 	Lines []BillItem
 	// BelowMenuPrice reports whether a line that is new or cheaper costs less
@@ -35,7 +45,10 @@ type BillLinesReplacement struct {
 // the bill, never from the request.
 //
 // It returns the changed orders, and ErrBillStale when the bill changed since
-// loaded was read.
+// loaded was read or since change.ReadAt. Without ReadAt it refuses the two
+// lists that would undo what others did: one that brings back a line that is
+// gone (ErrBillStale) and one that leaves out a whole order
+// (ErrBillOrderLeftOut).
 func ReplaceBillLines(loaded *Bill, change BillLinesReplacement) (*Bill, []BillItem, []OrderTicketChange, error) {
 	expected := loaded.Items
 	if loaded.loadedItemsRaw != nil {
@@ -54,6 +67,10 @@ func ReplaceBillLines(loaded *Bill, change BillLinesReplacement) (*Bill, []BillI
 			return ErrBillNotPayable
 		}
 		if bill.Items != expected {
+			return ErrBillStale
+		}
+		// Postgres keeps microseconds, and an answer can carry nanoseconds.
+		if !change.ReadAt.IsZero() && bill.UpdatedAt.Sub(change.ReadAt).Abs() > time.Microsecond {
 			return ErrBillStale
 		}
 		current, err := billItemsForBillSnapshotConn(tx, bill.ID, bill.Items)
@@ -77,6 +94,12 @@ func ReplaceBillLines(loaded *Bill, change BillLinesReplacement) (*Bill, []BillI
 				if next, err = adoptStoredLines(current, change.Lines); err != nil {
 					return err
 				}
+			}
+		}
+
+		if change.ReadAt.IsZero() {
+			if err := checkNothingUndoneTx(tx, bill.ID, current, change.Lines); err != nil {
+				return err
 			}
 		}
 
@@ -164,6 +187,61 @@ func linesByID(items []BillItem) map[string]BillItem {
 		byID[item.ID] = item
 	}
 	return byID
+}
+
+// checkNothingUndoneTx refuses a list of lines from a client that did not say
+// which bill it read, when the list can only come from an older one.
+func checkNothingUndoneTx(tx *gorm.DB, billID uint, current, requested []BillItem) error {
+	after := linesByID(requested)
+	kept := map[uint]bool{}
+	for _, line := range current {
+		if line.OrderID == nil || line.ItemType == billItemTypeDiscount {
+			continue
+		}
+		_, listed := after[line.ID]
+		kept[*line.OrderID] = kept[*line.OrderID] || listed
+	}
+	for _, some := range kept {
+		if !some {
+			return ErrBillOrderLeftOut
+		}
+	}
+
+	stored := linesByID(current)
+	var unknown []string
+	for _, line := range requested {
+		// Any other id is not one that a line of a bill ever had.
+		if _, known := stored[line.ID]; !known && uuid.Validate(line.ID) == nil {
+			unknown = append(unknown, line.ID)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	var voided int64
+	if err := tx.Model(&BillHistoryEvent{}).
+		Where("bill_id = ? AND event_type = ? AND bill_item_id IN ?", billID, BillHistoryEventItemVoided, unknown).
+		Count(&voided).Error; err != nil {
+		return fmt.Errorf("failed to look for removed lines: %w", err)
+	}
+	if voided > 0 {
+		return ErrBillStale
+	}
+	// A cancelled order keeps its dishes, under the ids its lines had.
+	var tickets []string
+	if err := tx.Model(&Order{}).Where("bill_id = ?", billID).Pluck("items", &tickets).Error; err != nil {
+		return fmt.Errorf("failed to look for lines of cancelled orders: %w", err)
+	}
+	for _, ticket := range tickets {
+		dishes, err := parseOrderItemsSnapshot(ticket)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(dishes, func(dish OrderItem) bool { return slices.Contains(unknown, dish.ID) }) {
+			return ErrBillStale
+		}
+	}
+	return nil
 }
 
 // adoptStoredLines copies the requested lines, gives the ones the bill already

@@ -112,7 +112,7 @@ func TestOnlyManagersTakeADishOffAfterTheKitchenAcceptedIt(t *testing.T) {
 			return http.MethodPatch, fmt.Sprintf("/bills/%d/items/%s", bill.ID, reductionLine(bill)), map[string]any{"quantity": 1}
 		},
 		"new list of lines": func(bill *database.Bill, _ *database.Order) (string, string, map[string]any) {
-			return http.MethodPut, fmt.Sprintf("/bills/%d", bill.ID), map[string]any{"items": []map[string]any{}}
+			return http.MethodPut, fmt.Sprintf("/bills/%d", bill.ID), map[string]any{"items": []map[string]any{}, "updated_at": bill.UpdatedAt}
 		},
 		"cancel the order": func(bill *database.Bill, order *database.Order) (string, string, map[string]any) {
 			return http.MethodPatch, fmt.Sprintf("/businesses/%d/orders/%d/cancel", bill.BusinessID, order.ID), map[string]any{"reason": "mistake"}
