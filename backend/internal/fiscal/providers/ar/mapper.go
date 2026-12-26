@@ -194,14 +194,11 @@ func MapIssueInputToWSFE(input fiscal.IssueInput) (*WSFEPayload, error) {
 	}
 
 	// factura_c stays IVA-exento (rate 0, ImpOpEx 0). factura_a/b take the
-	// business alícuota when it is one AFIP publishes, and IVA from the bill
+	// bill's alícuota when it is one AFIP publishes, and IVA from the bill
 	// when tax was itemized. Otherwise the inclusive total is split at 21%.
 	rt := strings.ToLower(strings.TrimSpace(input.ReceiptType))
-	// The rate the bill was charged at, when it stored one, not a newer one.
-	taxRate := input.Business.TaxRate
-	if input.Bill.TaxRate != nil && *input.Bill.TaxRate > 0 {
-		taxRate = *input.Bill.TaxRate
-	}
+	// The rate the bill was opened with, also when that is 0, not a newer one.
+	taxRate, _ := input.Bill.PriceRates(&input.Business)
 	vatRate := issueVATRate(rt, taxRate)
 	var netCents, vatCents, opExCents int64
 	if rt == "factura_c" {
@@ -238,17 +235,17 @@ func MapIssueInputToWSFE(input fiscal.IssueInput) (*WSFEPayload, error) {
 	}, nil
 }
 
-// issueVATRate is the alícuota used for factura A/B. A business tax rate is
+// issueVATRate is the alícuota used for factura A/B. The bill's tax rate is
 // used only when it is an AFIP alícuota other than 0 (27, 21, 10.5, 5, 2.5);
-// anything else, including an unset 0, falls back to the 21% standard rate.
-// factura_c is always 0.
-func issueVATRate(receiptType string, businessTaxRate float64) float64 {
+// anything else, including 0 (the tax is in the prices), falls back to the 21%
+// standard rate. factura_c is always 0.
+func issueVATRate(receiptType string, taxRate float64) float64 {
 	if strings.EqualFold(strings.TrimSpace(receiptType), "factura_c") {
 		return 0
 	}
-	switch businessTaxRate {
+	switch taxRate {
 	case 27, 21, 10.5, 5, 2.5:
-		return businessTaxRate
+		return taxRate
 	default:
 		return fiscal.DefaultArgentinaVATRate
 	}
