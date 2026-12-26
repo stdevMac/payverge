@@ -276,7 +276,16 @@ switch. Payverge never holds a private key.
   [payments.go](../../backend/internal/handlers/payments.go),
   `ProcessCryptoPayment`). The page reports when it opens the wallet
   (`…/crypto-quote/submitted`). From then until the quote and its two minutes
-  of grace are over, staff cannot void the bill or merge it into another.
+  of grace are over, staff cannot void the bill or merge it into another. A
+  quote whose wallet was never reported counts for its first five minutes.
+- **Staff's way out.** A guest could ask for one quote after another and so
+  keep the bill open for good. The void or merge that is refused therefore also
+  pauses USDC on the bill for 45 minutes (`CryptoQuotePauseDuration`): no new
+  quote, and no wallet opens for one already given out
+  (`409 crypto_payments_paused`). The bill's history records it as
+  `bill.crypto_paused`. A transfer already sent still pays the bill. After 32
+  minutes at most, no quote can be paid any more and the void or merge goes
+  through.
 - **Verification.**
   [blockchain/service.go](../../backend/internal/blockchain/service.go)
   reads the receipt and requires a successful USDC `Transfer` to the expected

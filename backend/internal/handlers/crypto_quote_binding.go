@@ -104,6 +104,8 @@ func issueGuestCryptoQuote(c *gin.Context, bill *database.Bill, settlement guest
 		return quote, true
 	case errors.Is(err, database.ErrBillNotPayable):
 		respondGuestBillNotPayable(c)
+	case errors.Is(err, database.ErrCryptoQuotesPaused):
+		respondGuestCryptoPaused(c)
 	case errors.Is(err, database.ErrPaymentExceedsRemaining):
 		server.RespondWithError(c, http.StatusConflict, "payment_failed", "Payment exceeds remaining bill balance")
 	case errors.Is(err, database.ErrCryptoQuoteClientLimitReached):

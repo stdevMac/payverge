@@ -239,6 +239,7 @@ describe("errors that say what to do before retrying", () => {
   it.each([
     ["amount_not_representable", "payment.errors.amountNotRepresentable"],
     ["rate_limited", "payment.errors.rateLimited"],
+    ["crypto_payments_paused", "payment.errors.pluginUnavailable"],
     ["online_checkout_in_progress", "payment.errors.onlineCheckoutInProgress"],
   ])("explains %s in every guest language", (code, key) => {
     const { messageKey } = presentGuestPaymentError({ code, isNetwork: false });

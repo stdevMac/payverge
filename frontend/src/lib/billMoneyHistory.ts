@@ -93,6 +93,14 @@ export function moneyHistoryCopy(
         title: t("history.events.billAbandoned"),
         body: t("history.events.billAbandonedDescription"),
       };
+    case "bill.crypto_paused":
+      return {
+        title: t("history.events.cryptoPaused"),
+        body: t("history.events.cryptoPausedDescription").replace(
+          "{minutes}",
+          () => String(details.minutes ?? 0),
+        ),
+      };
     case "loyalty.points_returned":
       return {
         title: t("history.events.pointsReturned"),

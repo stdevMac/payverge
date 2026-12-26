@@ -30,7 +30,7 @@ func BenchmarkIssueCryptoQuoteSQLite(b *testing.B) {
 	b.Setenv("CRYPTO_QUOTE_SECRET", "quote-test-secret")
 	_, billToken, _ := setupCryptoPaymentPerfDB(b, logger.Default.LogMode(logger.Silent))
 	gormDB := database.GetDB()
-	if err := gormDB.AutoMigrate(&database.DeliveryOrder{}); err != nil {
+	if err := gormDB.AutoMigrate(&database.DeliveryOrder{}, &database.BillHistoryEvent{}); err != nil {
 		b.Fatalf("migrate delivery orders: %v", err)
 	}
 	hasQuoteTable := gormDB.Migrator().HasTable("crypto_payment_quotes")
@@ -87,7 +87,7 @@ func TestCryptoQuoteBindingAccessShape(t *testing.T) {
 	t.Setenv("CRYPTO_QUOTE_SECRET", "quote-test-secret")
 	recorder := &paymentDetailsSQLRecorder{Interface: logger.Default.LogMode(logger.Silent)}
 	handler, billToken, billID := setupCryptoPaymentPerfDB(t, recorder)
-	require.NoError(t, database.GetDB().AutoMigrate(&database.DeliveryOrder{}))
+	require.NoError(t, database.GetDB().AutoMigrate(&database.DeliveryOrder{}, &database.BillHistoryEvent{}))
 	issuer := NewPaymentHandler(database.GetDBWrapper(), nil, &mockGuestPaymentVerifier{}, services.NewExchangeRateService(database.GetDBWrapper()))
 
 	payload, _ := json.Marshal(map[string]any{"amount_paid": 1.0, "tip_amount": 0.0, "payment_method": "usdc_payment"})
@@ -115,6 +115,14 @@ func TestCryptoQuoteBindingAccessShape(t *testing.T) {
 	}
 	require.NotEmpty(t, takenRead, "taken-amount read not found in %v", issued["select"])
 	assert.Contains(t, takenRead, "between", "taken-amount read must stay inside the offset window")
+	var pauseReads []string
+	for _, statement := range recorder.statements {
+		if strings.Contains(statement, "bill_history_events") && !strings.Contains(statement, "sqlite_master") {
+			pauseReads = append(pauseReads, statement)
+		}
+	}
+	require.Len(t, pauseReads, 1, "issuance asks once whether staff paused USDC on the bill: %v", pauseReads)
+	assert.Regexp(t, "(?i)select .?id.? from .*bill_id = .* and created_at > .* limit 1", pauseReads[0], "one bill's recent events, no rows hydrated")
 
 	token := signTestQuote(t, "quote-test-secret", billID, 100, centsToMicrounits(100))
 	recorder.statements = nil

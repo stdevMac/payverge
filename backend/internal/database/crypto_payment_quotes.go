@@ -63,6 +63,11 @@ const (
 	// minus the handler's block-time skew, so one transfer can never fall in
 	// the window of two quotes that shared an exact amount.
 	CryptoQuoteLateTransferGrace = 2 * time.Minute
+	// CryptoQuotePauseDuration is how long a bill gives out no new quote after a
+	// transfer that may be on its way kept staff from voiding or merging it. It
+	// outlasts every quote the bill already had, grace included, so staff get
+	// the bill to themselves at the end however often a guest asks.
+	CryptoQuotePauseDuration = 45 * time.Minute
 	// cryptoQuoteInsertAttempts bounds retries when a concurrent issuer took
 	// the same exact amount between our read and our insert. Each failed
 	// attempt implies another issuer succeeded, so with the random start
@@ -88,6 +93,9 @@ var (
 	// ErrCryptoQuoteClientLimitReached: the requesting client already holds
 	// CryptoQuoteMaxActivePerClient active quotes on this bill.
 	ErrCryptoQuoteClientLimitReached = errors.New("too many active crypto payment quotes from this client for this bill")
+	// ErrCryptoQuotesPaused: staff are about to void or merge the bill, so no
+	// new USDC payment may start on it (see CryptoQuotePauseDuration).
+	ErrCryptoQuotesPaused = errors.New("new crypto payments are paused for this bill")
 	// ErrCryptoQuoteAmountsExhausted: every exact amount near this base amount
 	// is held by another live quote for the same wallet.
 	ErrCryptoQuoteAmountsExhausted = errors.New("no unique crypto payment amount available")
@@ -217,6 +225,9 @@ func issueCryptoPaymentQuote(conn *gorm.DB, in IssueCryptoPaymentQuoteInput) (*C
 		}
 		if in.AmountCents > 0 && in.AmountCents > openBillRemainingCents(*bill) {
 			return ErrPaymentExceedsRemaining
+		}
+		if err := refusePausedCryptoQuotesTx(tx, in.BillID, now); err != nil {
+			return err
 		}
 		return insertCryptoPaymentQuoteTx(tx, quote)
 	})
@@ -475,8 +486,8 @@ func cryptoQuoteConsumeRefusal(tx *gorm.DB, quoteID uint, billID uint, exactMicr
 // SetCryptoPaymentQuoteSubmitted records that the guest's page is opening the
 // wallet to pay a quote, or, with submitted false, that the guest said no
 // there and nothing was sent. The first opening counts. It returns
-// ErrBillNotPayable or ErrCryptoQuoteUnavailable when the quote must not be
-// paid any more, so the page can stop before the wallet opens.
+// ErrBillNotPayable, ErrCryptoQuotesPaused or ErrCryptoQuoteUnavailable when
+// the quote must not be paid any more, so the page can stop before the wallet opens.
 func SetCryptoPaymentQuoteSubmitted(quoteID, billID uint, submitted bool, now time.Time) error {
 	now = now.UTC()
 	return db.Transaction(func(tx *gorm.DB) error {
@@ -486,6 +497,9 @@ func SetCryptoPaymentQuoteSubmitted(quoteID, billID uint, submitted bool, now ti
 			return quote.Updates(map[string]any{"submitted_at": nil, "updated_at": now}).Error
 		}
 		if _, err := lockPayableBillTx(tx, billID); err != nil {
+			return err
+		}
+		if err := refusePausedCryptoQuotesTx(tx, billID, now); err != nil {
 			return err
 		}
 		res := quote.Where("expires_at > ?", now).
@@ -527,4 +541,49 @@ func CryptoQuotePaymentInProgressTx(tx *gorm.DB, billID uint, refusedQuoteIDs []
 		return false, fmt.Errorf("check open crypto quotes: %w", err)
 	}
 	return live > 0, nil
+}
+
+// pauseCryptoQuotesTx stops new USDC payments on a bill that staff want to void
+// or merge while a transfer may be on its way. Without it a guest who asks for
+// quote after quote keeps the bill for good. A transfer already sent still
+// settles. The history event is the record of the pause; the caller holds the
+// bill row lock and must commit.
+func pauseCryptoQuotesTx(tx *gorm.DB, bill *Bill, actor string, now time.Time) error {
+	now = now.UTC()
+	switch err := refusePausedCryptoQuotesTx(tx, bill.ID, now); {
+	case errors.Is(err, ErrCryptoQuotesPaused):
+		return nil
+	case err != nil:
+		return err
+	}
+	if err := tx.Create(&BillHistoryEvent{
+		BillID:     bill.ID,
+		BusinessID: bill.BusinessID,
+		EventType:  BillHistoryEventCryptoPaused,
+		Actor:      actor,
+		Details:    map[string]interface{}{"minutes": int(CryptoQuotePauseDuration / time.Minute)},
+		CreatedAt:  now,
+	}).Error; err != nil {
+		return fmt.Errorf("pause crypto quotes: %w", err)
+	}
+	return nil
+}
+
+// refusePausedCryptoQuotesTx returns ErrCryptoQuotesPaused while a bill gives
+// out no new quotes. The caller holds the bill row lock.
+func refusePausedCryptoQuotesTx(tx *gorm.DB, billID uint, now time.Time) error {
+	if tx.Name() != "postgres" && !tx.Migrator().HasTable(&BillHistoryEvent{}) {
+		return nil
+	}
+	var ids []uint
+	if err := tx.Model(&BillHistoryEvent{}).
+		Where("bill_id = ? AND created_at > ? AND event_type = ?",
+			billID, now.UTC().Add(-CryptoQuotePauseDuration), BillHistoryEventCryptoPaused).
+		Limit(1).Pluck("id", &ids).Error; err != nil {
+		return fmt.Errorf("check paused crypto quotes: %w", err)
+	}
+	if len(ids) > 0 {
+		return ErrCryptoQuotesPaused
+	}
+	return nil
 }

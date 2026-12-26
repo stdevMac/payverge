@@ -31,6 +31,7 @@ import (
 // IMP-15 actions in the timeline alongside item voids and bill closures.
 const (
 	BillHistoryEventBillVoided      = "bill.voided"
+	BillHistoryEventCryptoPaused    = "bill.crypto_paused"
 	BillHistoryEventPaymentRecorded = "payment.recorded"
 	BillHistoryEventPaymentRefunded = "payment.refunded"
 )
@@ -64,7 +65,8 @@ var ErrBillVoidLiveKitchenTickets = errors.New("bill still has live kitchen tick
 
 // ErrBillVoidPaymentOnItsWay is returned while a guest is paying the bill with
 // USDC. The transfer cannot be stopped, so it would reach a voided bill and
-// staff would have to send it back by hand.
+// staff would have to send it back by hand. The bill takes no new USDC payment
+// after this refusal, so the void goes through within CryptoQuotePauseDuration.
 var ErrBillVoidPaymentOnItsWay = errors.New("a guest is paying this bill with USDC right now")
 
 // MarkPaymentRefundPending atomically claims a confirmed payment for an
@@ -187,6 +189,7 @@ func VoidBill(billID uint, actor, reason string) (*Bill, error) {
 	}
 
 	var result *Bill
+	paying := false
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var bill Bill
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&bill, billID).Error; err != nil {
@@ -224,12 +227,13 @@ func VoidBill(billID uint, actor, reason string) (*Bill, error) {
 		}
 
 		now := time.Now()
-		paying, err := CryptoQuotePaymentInProgressTx(tx, bill.ID, nil, now)
+		paying, err = CryptoQuotePaymentInProgressTx(tx, bill.ID, nil, now)
 		if err != nil {
 			return err
 		}
 		if paying {
-			return ErrBillVoidPaymentOnItsWay
+			// Nothing else is written yet; the pause must be committed.
+			return pauseCryptoQuotesTx(tx, &bill, actor, now)
 		}
 
 		beforeStatus := bill.Status
@@ -283,6 +287,9 @@ func VoidBill(billID uint, actor, reason string) (*Bill, error) {
 		result = &refreshed
 		return nil
 	})
+	if err == nil && paying {
+		return nil, ErrBillVoidPaymentOnItsWay
+	}
 	return result, err
 }
 
