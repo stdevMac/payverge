@@ -2634,6 +2634,18 @@ func getBillListRowsByBusinessIDFilteredPaginated(businessID uint, filters BillL
 			rows[i].CounterName = names[*rows[i].CounterID]
 		}
 	}
+	var reopened []uint
+	for i := range rows {
+		if ReopenedWithoutPlace(rows[i].TableID, rows[i].CounterID, rows[i].SettledAt, rows[i].ClosedAt) {
+			reopened = append(reopened, rows[i].ID)
+		}
+	}
+	places := FormerPlaces(db, reopened)
+	for i := range rows {
+		if place := places[rows[i].ID]; place != "" {
+			rows[i].CounterName = place
+		}
+	}
 	return &PaginatedResult[BillListRow]{Data: rows, Total: total, Page: p.Page, PageSize: p.PageSize, TotalPages: totalPages}, nil
 }
 
@@ -2968,15 +2980,20 @@ func detachVoidedOrderLineTx(tx *gorm.DB, bill *Bill, targetItem BillItem, actor
 	// Approval consumed stock for the ordered quantity, which a later edit of
 	// the bill line does not change, so restore from the order lines.
 	for _, item := range removed {
-		menuItemID := strings.TrimSpace(item.MenuItemID)
-		if menuItemID == "" {
-			menuItemID = item.MenuItemName
-		}
-		if err := RestoreOrderLineInventoryTx(tx, &order, menuItemID, item.Quantity, actor); err != nil {
+		if err := restoreOrderItemStockTx(tx, &order, item, actor); err != nil {
 			return nil, false, err
 		}
 	}
 	return removed, cancelled, nil
+}
+
+// restoreOrderItemStockTx puts back the stock of units taken off an order.
+func restoreOrderItemStockTx(tx *gorm.DB, order *Order, item OrderItem, actor string) error {
+	menuItemID := strings.TrimSpace(item.MenuItemID)
+	if menuItemID == "" {
+		menuItemID = item.MenuItemName
+	}
+	return RestoreOrderLineInventoryTx(tx, order, menuItemID, item.Quantity, actor)
 }
 
 // findOrderLineForBillItem returns the index of the order line a bill line was
@@ -3051,8 +3068,8 @@ func AdjustBillItem(
 	return bill, items, err
 }
 
-// AdjustBillItemWithOrderChange is AdjustBillItem that also returns what a void
-// did to the line's kitchen order, or nil when no order changed.
+// AdjustBillItemWithOrderChange is AdjustBillItem that also returns what the
+// edit did to the line's kitchen order, or nil when no order changed.
 func AdjustBillItemWithOrderChange(
 	billID uint,
 	itemID string,
@@ -3064,7 +3081,7 @@ func AdjustBillItemWithOrderChange(
 ) (*Bill, []BillItem, *OrderTicketChange, error) {
 	var updatedBill *Bill
 	var updatedItems []BillItem
-	// Set when a void took a line off a kitchen ticket.
+	// Set when the edit changed a kitchen order.
 	var ticketChange *OrderTicketChange
 
 	err := db.Transaction(func(tx *gorm.DB) error {
@@ -3239,7 +3256,8 @@ func AdjustBillItemWithOrderChange(
 			if err := ApplyBillTotals(tx, &bill, items, &business); err != nil {
 				return err
 			}
-			if err := updateWaitingOrderQuantityTx(tx, bill.ID, items, editedItem); err != nil {
+			orderChange, err := updateOrderQuantityTx(tx, bill.ID, items, targetItem, editedItem, actor)
+			if err != nil {
 				return err
 			}
 
@@ -3261,6 +3279,19 @@ func AdjustBillItemWithOrderChange(
 					"total_before":         beforeTotal,
 					"total_after":          bill.TotalAmount,
 				},
+			}
+			if orderChange.changed {
+				ticketChange = &OrderTicketChange{
+					BusinessID:   bill.BusinessID,
+					OrderID:      *editedItem.OrderID,
+					OrderWaiting: orderChange.waiting,
+					Actor:        actor,
+				}
+			}
+			if len(orderChange.removed) > 0 {
+				// For the kitchen's change ticket, as with a void.
+				historyEvent.Details["order_id"] = *editedItem.OrderID
+				historyEvent.Details["order_items"] = orderChange.removed
 			}
 		}
 
@@ -3292,7 +3323,7 @@ func AdjustBillItemWithOrderChange(
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if ticketChange != nil {
+	if ticketChange != nil && !ticketChange.OrderWaiting {
 		notifyOrderTicketChanged(*ticketChange)
 	}
 
@@ -4550,6 +4581,7 @@ func preloadOrderListBillSummary(tx *gorm.DB) *gorm.DB {
 		"created_at",
 		"updated_at",
 		"closed_at",
+		"settled_at",
 		"feedback_email_sent_at",
 	)
 }
@@ -5013,7 +5045,7 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 			}
 			newTotalAmount := NetBillTotalCents(newGrossTotal, bill.LoyaltyDiscountCents) + deliveryCharges
 
-			// Same paid-vs-total rule as settledBillStatusTx: the
+			// Same paid-vs-total rule as settledBillStatus: the
 			// share already collected may now cover the larger total, fall
 			// short of it, or be only rounding dust.
 			approvedBillStatus := BillStatusOpen
@@ -5340,7 +5372,7 @@ func CounterNames(db *gorm.DB, ids []uint) map[uint]string {
 }
 
 // LabelBillCounters puts the counter's name on takeaway bills, so staff can
-// tell two of them apart.
+// tell two of them apart, and the former place on bills reopened without one.
 func LabelBillCounters(db *gorm.DB, bills ...*Bill) {
 	var ids []uint
 	for _, bill := range bills {
@@ -5352,6 +5384,18 @@ func LabelBillCounters(db *gorm.DB, bills ...*Bill) {
 	for _, bill := range bills {
 		if bill.TableID == 0 && bill.CounterID != nil {
 			bill.CounterName = names[*bill.CounterID]
+		}
+	}
+	var reopened []uint
+	for _, bill := range bills {
+		if ReopenedWithoutPlace(bill.TableID, bill.CounterID, bill.SettledAt, bill.ClosedAt) {
+			reopened = append(reopened, bill.ID)
+		}
+	}
+	places := FormerPlaces(db, reopened)
+	for _, bill := range bills {
+		if place := places[bill.ID]; place != "" {
+			bill.CounterName = place
 		}
 	}
 }

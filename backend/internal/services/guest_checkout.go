@@ -137,6 +137,7 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 	}
 
 	var result GuestCheckoutResult
+	committing := false
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var table database.Table
 		// Serialize checkout against reservation assignment and other table-scoped
@@ -306,32 +307,28 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 		}
 
 		result = GuestCheckoutResult{Bill: bill, Order: order, Quote: quote, TableName: table.Name}
+		committing = true
 		return nil
 	})
 	if err != nil {
-		lower := strings.ToLower(err.Error())
-		if strings.Contains(lower, "unique") || strings.Contains(lower, "duplicate") {
-			var replay GuestCheckoutResult
-			replayErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-				var lockedTable database.Table
-				if lockErr := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-					Where("id = ? AND table_code = ? AND is_active = ?", tableIdentity.ID, input.TableCode, true).
-					First(&lockedTable).Error; lockErr != nil {
-					return lockErr
-				}
-				var replayErr error
-				replay, replayErr = loadGuestCheckoutReplayTx(tx, &lockedTable, input.ClientRequestID)
-				return replayErr
-			})
-			if replayErr == nil {
-				return replay, nil
-			}
-			var conflict *GuestCheckoutReplayConflictError
-			if errors.As(replayErr, &conflict) {
-				return GuestCheckoutResult{}, conflict
-			}
+		if refusedGuestCheckout(err) {
+			return GuestCheckoutResult{}, err
 		}
-		return GuestCheckoutResult{}, err
+		stored, lookupErr := s.findStoredCheckout(ctx, tableIdentity.ID, input)
+		var conflict *GuestCheckoutReplayConflictError
+		switch {
+		case lookupErr == nil:
+			// Stored by this request when only its COMMIT failed, else by another
+			// request with the same id.
+			stored.Replay = !committing
+			return stored, nil
+		case errors.As(lookupErr, &conflict):
+			return GuestCheckoutResult{}, conflict
+		case errors.Is(lookupErr, gorm.ErrRecordNotFound):
+			return GuestCheckoutResult{}, err
+		default:
+			return GuestCheckoutResult{}, &GuestCheckoutUnconfirmedError{Err: errors.Join(err, lookupErr)}
+		}
 	}
 	return result, nil
 }

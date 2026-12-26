@@ -116,6 +116,7 @@ also carry an English `message` for API clients.
 | 409 | `price_changed` | The order costs more than `expected_total`. `quote` holds the new prices. Show them, and send the order again when the guest agrees. |
 | 409 | `idempotency_conflict` | The `X-Request-Id` was already used at another table of the same venue. |
 | 429 | (none) | Rate limited. |
+| 503 | `order_unconfirmed` | The database failed and did not say whether the order was stored. **Do not tell the guest that it was not placed.** Send it again with the same `X-Request-Id`: the answer is the stored order, or a new one. |
 
 The two `X-Request-Id` errors look like this:
 

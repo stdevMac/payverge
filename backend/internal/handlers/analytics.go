@@ -568,18 +568,22 @@ func (h *AnalyticsHandler) GetLiveBills(c *gin.Context) {
 		}
 	}
 
-	var counterIDs []uint
+	var counterIDs, reopened []uint
 	for _, bill := range bills {
+		if database.ReopenedWithoutPlace(bill.TableID, bill.CounterID, bill.SettledAt, nil) {
+			reopened = append(reopened, bill.ID)
+		}
 		if bill.TableID == 0 && bill.CounterID != nil {
 			counterIDs = append(counterIDs, *bill.CounterID)
 		}
 	}
 	counterNames := database.CounterNames(database.GetDB(), counterIDs)
+	formerPlaces := database.FormerPlaces(database.GetDB(), reopened)
 
 	var liveBills []gin.H
 	for _, bill := range bills {
 		table := tableByID[bill.TableID]
-		counterName := ""
+		counterName := formerPlaces[bill.ID]
 		if bill.TableID == 0 && bill.CounterID != nil {
 			counterName = counterNames[*bill.CounterID]
 		}

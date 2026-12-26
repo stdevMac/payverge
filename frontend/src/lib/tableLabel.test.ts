@@ -93,6 +93,16 @@ describe("getBillLocationLabel", () => {
     );
   });
 
+  it("shows the former place of a bill reopened without one", () => {
+    const es = { table: "Mesa", counter: "Mostrador", delivery: "Entrega" };
+    const label = (counter_name?: string) =>
+      getBillLocationLabel({ table_id: 0, counter_id: null, counter_name }, es);
+    expect(label("Patio 1")).toBe("Patio 1");
+    expect(label("Table 5")).toBe("Mesa 5");
+    expect(label("Counter 2")).toBe("Mostrador 2");
+    expect(label("")).toBe("Entrega");
+  });
+
   it("returns the counter label for a counter bill (table_id 0)", () => {
     expect(
       getBillLocationLabel({ table_id: 0, counter_id: 3 }, labels),

@@ -24,6 +24,12 @@
     "noBills": "Sin cuentas",
     "itemsSubtitle": "Revisá la cuenta en vivo y editala solo cuando haga falta."
   },
+  "unsentDishes": {
+    "hint": "Envialos solo si la cocina todavía tiene que prepararlos. No se cobran otra vez. Las notas para la cocina no se incluyen.",
+    "changed": "Estos platos ya están en un pedido de cocina, o la cuenta cambió. Revisá la cuenta.",
+    "refused": "Los platos no se enviaron. Fijate que sigan en el menú e intentá de nuevo.",
+    "unclear": "El servidor no respondió. Si los platos siguen apareciendo acá, envialos de nuevo."
+  },
   "editItems": {
     "itemAddNeedsManager": "{item} ahora cuesta más en el menú. Recargá la página o pedile a un gerente que lo agregue.",
     "currentItemsSubtitle": "Revisá la cuenta en vivo antes de hacer cambios manuales.",

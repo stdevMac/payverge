@@ -325,6 +325,16 @@
     "preparedUnitsOther": "{count} artículos",
     "emptySearch": "Ninguna cuenta coincide con esta búsqueda."
   },
+  "unsentDishes": {
+    "titleOne": "{count} plato de esta cuenta no tiene pedido de cocina",
+    "title": "{count} platos de esta cuenta no tienen pedido de cocina",
+    "hint": "Envíalos solo si la cocina todavía tiene que prepararlos. No se cobran otra vez. Las notas para la cocina no se incluyen.",
+    "send": "Enviar a cocina",
+    "sent": "Enviado a cocina",
+    "changed": "Estos platos ya están en un pedido de cocina, o la cuenta cambió. Revisa la cuenta.",
+    "refused": "Los platos no se enviaron. Comprueba que sigan en el menú e inténtalo de nuevo.",
+    "unclear": "El servidor no respondió. Si los platos siguen apareciendo aquí, envíalos de nuevo."
+  },
   "editItems": {
     "title": "Editar artículos",
     "lockedByPayment": "No se pueden quitar platos después de un pago. Primero reembolsa el pago.",
@@ -578,6 +588,9 @@
       "pointsReturnedDescription": "Reembolso total: se devolvieron {points} puntos al cliente.",
       "pointsRetaken": "Puntos de fidelidad usados de nuevo",
       "pointsRetakenDescription": "El pago volvió, así que se descontaron de nuevo {points} puntos al cliente.",
+      "billReopened": "Cuenta abierta de nuevo",
+      "billReopenedDescription": "Se quitó un pago. La cuenta estaba en {place}, que ya tiene una cuenta nueva.",
+      "billReopenedNoPlace": "Se quitó un pago. El lugar de la cuenta ya tiene una cuenta nueva.",
       "unknown": "Actividad de la cuenta",
       "paymentRecorded": "Pago recibido",
       "paymentRecordedDescription": "{method}: {amount} recibidos."

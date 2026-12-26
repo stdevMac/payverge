@@ -964,7 +964,7 @@ func isDuplicateKeyError(err error) bool {
 // enqueueDeliveryTelegramOrderCreatedTx writes the order.created Telegram
 // outbox row on the guest-delivery checkout transaction (transactional
 // outbox, DELIV-NOTIF-2 follow-up). The payload mirrors the dine-in builders
-// (orders.go enqueueTelegramOrderCreatedNotificationTx / guest_handlers.go
+// (EnqueueStaffOrderCreatedTx / guest_handlers.go
 // enqueueGuestTelegramOrderCreatedNotificationTx) with source "delivery";
 // delivery bills have no table, so the table fields carry the zero/placeholder
 // values the renderer already handles. The EventID "order:<id>" plus the

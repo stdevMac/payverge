@@ -1995,3 +1995,37 @@ describe("money and splits that change while the bill is open", () => {
     expect(getSplitState).toHaveBeenCalledTimes(2);
   });
 });
+
+it("offers to send dishes without an order only to who may order", () => {
+  const bill = fakeBill();
+  (bill as any).items = [
+    { id: "a", menu_item_id: "burger", name: "Burger", price: 10, quantity: 1, subtotal: 10, options: [] },
+  ];
+  const modal = (
+    <ManagerPinProvider>
+      <BillDetailsModal
+        isOpen
+        onClose={jest.fn()}
+        bill={bill}
+        onCloseBill={jest.fn()}
+        onBillUpdated={jest.fn()}
+        businessId={42}
+        tString={(key) => key}
+        onAddDishes={jest.fn()}
+      />
+    </ManagerPinProvider>
+  );
+  try {
+    mockIsStaffUser = true;
+    mockStaffPermissions = ["bills:read"];
+    const { unmount } = renderWithClient(modal);
+    expect(screen.queryByTestId("bill-unsent-dishes")).toBeNull();
+    unmount();
+    mockStaffPermissions = ["bills:read", "orders:create"];
+    renderWithClient(modal);
+    expect(screen.getByTestId("bill-unsent-dishes")).toBeInTheDocument();
+  } finally {
+    mockIsStaffUser = false;
+    mockStaffPermissions = [];
+  }
+});

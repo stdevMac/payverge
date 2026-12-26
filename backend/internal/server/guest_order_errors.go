@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"log"
 	"net/http"
 
 	"github.com/stdevmac/payverge/backend/internal/services"
@@ -26,6 +27,15 @@ func respondGuestOrderValidationError(c *gin.Context, err error) {
 			status = http.StatusConflict
 		}
 		c.JSON(status, gin.H{"error": ve.Message, "code": ve.Code})
+		return
+	}
+	var unconfirmed *services.GuestCheckoutUnconfirmedError
+	if errors.As(err, &unconfirmed) {
+		log.Printf("guest order outcome unknown: %v", unconfirmed)
+		c.JSON(http.StatusServiceUnavailable, gin.H{
+			"error": "We could not confirm your order. It may have been placed.",
+			"code":  services.GuestCheckoutUnconfirmedCode,
+		})
 		return
 	}
 	// Never surface raw internals to guests.

@@ -124,6 +124,7 @@ type ReviewReason =
   | "late_payment_refunded"
   | "late_payment_refund_failed"
   | "undo_table_taken"
+  | "undo_bill_reopened"
   | "delivery_called_off";
 
 function reviewReason(v: Params): ReviewReason | null {
@@ -138,6 +139,7 @@ function reviewReason(v: Params): ReviewReason | null {
     case "late_payment_refunded":
     case "late_payment_refund_failed":
     case "undo_table_taken":
+    case "undo_bill_reopened":
       return v.reason;
     case "cancelled":
     case "rejected":
@@ -243,6 +245,11 @@ const REVIEW_EN: Record<ReviewReason, AlertCopy> = {
     body: (v) =>
       `A payment on bill${billRef(v)} was removed because it should not have counted, so ${missingAmount(v)} is missing. The bill stays closed because bill #${v.open_bill_number ?? ""} is already open at the same place. If the guest still owes the money, add it to a bill that is open.`,
   },
+  undo_bill_reopened: {
+    title: () => "Payment removed from a closed bill",
+    body: (v) =>
+      `A payment on bill${billRef(v)} was removed because it should not have counted. The bill is open again${v.former_place ? ` (it was at ${v.former_place})` : ""} and shows what is due. Collect it on bill${billRef(v)}, not on bill #${v.open_bill_number ?? ""}, which is open at the same place.`,
+  },
   delivery_called_off: {
     title: () => "Paid delivery called off: review the refund",
     body: (v) =>
@@ -312,6 +319,11 @@ const REVIEW_ES: Record<ReviewReason, AlertCopy> = {
     body: (v) =>
       `Se quitó un pago de la cuenta${billRef(v)} porque no debía contar, así que faltan ${missingAmount(v)}. La cuenta sigue cerrada porque la cuenta #${v.open_bill_number ?? ""} ya está abierta en el mismo lugar. Si el cliente todavía debe ese dinero, hay que sumarlo a una cuenta abierta.`,
   },
+  undo_bill_reopened: {
+    title: () => "Se quitó un pago de una cuenta cerrada",
+    body: (v) =>
+      `Se quitó un pago de la cuenta${billRef(v)} porque no debía contar. La cuenta está abierta de nuevo${v.former_place ? ` (estaba en ${v.former_place})` : ""} y muestra lo que falta pagar. Hay que cobrarlo en la cuenta${billRef(v)}, no en la cuenta #${v.open_bill_number ?? ""}, que está abierta en el mismo lugar.`,
+  },
   delivery_called_off: {
     title: () => "Envío pagado sin entregar: hay que revisar el reembolso",
     body: (v) =>
@@ -358,6 +370,7 @@ const REVIEW_ES_AR: Record<ReviewReason, AlertCopy> = {
       `Un pago en línea no se pudo sumar a la cuenta${billRef(v)}, por ejemplo porque ya estaba pagada, y el reembolso automático falló. Revisá el pago en el panel del proveedor y reembolsalo ahí si todavía no está reembolsado.`,
   },
   undo_table_taken: REVIEW_ES.undo_table_taken,
+  undo_bill_reopened: REVIEW_ES.undo_bill_reopened,
   delivery_called_off: REVIEW_ES.delivery_called_off,
 };
 

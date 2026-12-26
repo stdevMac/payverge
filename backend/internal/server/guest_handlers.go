@@ -604,7 +604,7 @@ func orderWithBillForStaff(result services.GuestCheckoutResult, currency string)
 }
 
 // announceGuestOrder shows a stored guest order on the staff screens and raises
-// its alert, in this order: the alert is the proof that both happened.
+// its alert. The caller claimed it with claimGuestOrderAnnouncement.
 func announceGuestOrder(c *gin.Context, result *services.GuestCheckoutResult, business *database.Business) {
 	if herr := database.HydrateOrderSnapshotForWire(&result.Order); herr != nil {
 		log.Printf("guest order.created snapshot hydrate failed: order_id=%d error=%v", result.Order.ID, herr)
@@ -618,28 +618,9 @@ func announceGuestOrder(c *gin.Context, result *services.GuestCheckoutResult, bu
 		})
 	}
 	if alertErr := operational_alerts.NewService(database.GetDB()).CreateOrderNewAlert(c.Request.Context(), staffOrder); alertErr != nil {
+		forgetGuestOrderAnnouncement(c, result.Order.ID) // the phone's next try tells staff again
 		log.Printf("failed to create guest order operational alert: business_id=%d order_id=%d error=%v", result.Order.BusinessID, result.Order.ID, alertErr)
 	}
-}
-
-// guestOrderAnnounceGrace is longer than a checkout and its alert may take, so
-// a request that is still announcing its own order is left to finish.
-const guestOrderAnnounceGrace = 30 * time.Second
-
-// staffNeverHeardOfOrder reports that a replayed order still waits for approval
-// although no alert was ever raised for it, for example because the server
-// stopped right after it was stored. An alert that staff claimed or resolved
-// counts, so an order that was announced is never announced again.
-func staffNeverHeardOfOrder(c *gin.Context, order database.Order) bool {
-	if order.Status != database.OrderStatusPending || time.Since(order.CreatedAt) < guestOrderAnnounceGrace {
-		return false
-	}
-	raised, err := operational_alerts.NewService(database.GetDB()).OrderNewAlertExists(c.Request.Context(), order.BusinessID, order.ID)
-	if err != nil {
-		log.Printf("failed to check the alert of replayed order: business_id=%d order_id=%d error=%v", order.BusinessID, order.ID, err)
-		return false
-	}
-	return !raised
 }
 
 // CreateGuestOrder creates an order from a guest (public endpoint)
@@ -760,16 +741,14 @@ func CreateGuestOrder(c *gin.Context) {
 			return
 		}
 
-		if !result.Replay {
+		if claimGuestOrderAnnouncement(c, &result) {
 			_ = events.NotifyTableBillChangedByBillID(database.GetDB(), result.Bill.ID)
 			if result.Bill.Status == database.BillStatusPaid {
 				RecordVisitIfBillPaid(result.Bill.ID)
 			}
-			announceGuestOrder(c, &result, business)
+			told := result // the answer to the phone stays as it is
+			announceGuestOrder(c, &told, business)
 			emitGuestOrderPlaced(business.BusinessId, len(result.Quote.Lines))
-		} else if staffNeverHeardOfOrder(c, result.Order) {
-			missed := result // the replayed answer stays as it is
-			announceGuestOrder(c, &missed, business)
 		}
 
 		// GuestCheckoutService loads the bill with a plain read on both the

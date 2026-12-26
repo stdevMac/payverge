@@ -1155,6 +1155,7 @@ export default function BusinessDashboardPage({
           queryClient.invalidateQueries({ queryKey: queryKeys.payments.all });
           break;
         }
+        case "bill.abandoned":
         case "bill.closed": {
           const billData = data as { bill_id?: number };
           if (billData.bill_id) {

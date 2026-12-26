@@ -372,7 +372,7 @@ func TestEnqueueTelegramOrderCreatedNotificationTx_UsesItemsPlusTaxAndServiceFee
 
 	items := []database.OrderItem{{MenuItemName: "Burger", Quantity: 2, Price: 10.0, Subtotal: 20.00}}
 
-	require.NoError(t, enqueueTelegramOrderCreatedNotificationTx(db, order, bill, "5", biz, items, "staff"))
+	require.NoError(t, services.EnqueueStaffOrderCreatedTx(db, order, bill, "5", biz, items, "staff"))
 
 	var row database.PluginNotificationDelivery
 	require.NoError(t, db.Where("event_id = ?", fmt.Sprintf("order:%d", order.ID)).First(&row).Error)
@@ -442,7 +442,7 @@ func TestCreateOrder_TelegramNamesThePlace(t *testing.T) {
 
 // A discounted combo is its dishes: not the header, and not the offer.
 func TestSummarizeOrderItemsForNotification_CountsDishes(t *testing.T) {
-	count, subtotalCents := summarizeOrderItemsForNotification([]database.OrderItem{
+	count, subtotalCents := services.SummarizeOrderItemsForNotification([]database.OrderItem{
 		{MenuItemName: "Combo", ItemType: services.OrderItemTypeBundle, Quantity: 1, Subtotal: 30},
 		{MenuItemName: "Pizza", ItemType: services.OrderItemTypeBundleItem, Quantity: 1},
 		{MenuItemName: "Beer", ItemType: services.OrderItemTypeBundleItem, Quantity: 2},

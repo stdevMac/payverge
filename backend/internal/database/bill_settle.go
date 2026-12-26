@@ -27,8 +27,8 @@ import (
 //     when nothing is.
 //   - A settled bill stays settled, whoever sends the money back: its guests
 //     have left, and an open bill would take the orders of the next ones. Only a
-//     payment that is undone as never made reopens it, unless its table or
-//     counter already has a new bill.
+//     payment that is undone as never made reopens it, without its table or
+//     counter when that already has a new bill.
 //   - An abandoned bill keeps its lines and total. Without money on it, it stays
 //     abandoned.
 
@@ -66,7 +66,7 @@ func settleBillTx(tx *gorm.DB, bill *Bill, newPaid int64, change billChange) (ma
 			return nil, "", err
 		}
 	}
-	status, err := settledBillStatusTx(tx, bill, newPaid, change)
+	status, err := reopenBesideNewBillTx(tx, bill, settledBillStatus(bill, newPaid, change), bill.TotalAmount-newPaid, updates)
 	if err != nil {
 		return nil, "", err
 	}
@@ -157,8 +157,8 @@ func settleBillAfterCancelTx(tx *gorm.DB, billID uint) error {
 	return nil
 }
 
-// settledBillStatusTx returns the status of a bill that holds newPaid.
-func settledBillStatusTx(tx *gorm.DB, bill *Bill, newPaid int64, change billChange) (BillStatus, error) {
+// settledBillStatus returns the status of a bill that holds newPaid.
+func settledBillStatus(bill *Bill, newPaid int64, change billChange) BillStatus {
 	settled := billStatusIsSettled(bill.Status)
 	collected := newPaid > billPaymentAmountTolerance
 	status := BillStatusOpen
@@ -170,60 +170,10 @@ func settledBillStatusTx(tx *gorm.DB, bill *Bill, newPaid int64, change billChan
 	case collected:
 		status = BillStatusPartial
 	}
-	if !settled {
-		return status, nil
+	if settled && (change != changePaymentUndone || bill.Status != BillStatusPaid) {
+		return bill.Status
 	}
-	if status == BillStatusPaid || change != changePaymentUndone || bill.Status != BillStatusPaid {
-		return bill.Status, nil
-	}
-	// Two active checks on one table or counter would trip the unique index
-	// and lose the change, and new orders could land on the wrong one.
-	open, err := otherActiveBillOfSlotTx(tx, bill)
-	if err != nil {
-		return "", err
-	}
-	if open != nil {
-		return bill.Status, alertUndoneBillStaysClosedTx(tx, bill, open, bill.TotalAmount-newPaid)
-	}
-	return status, nil
-}
-
-const (
-	undoneBillAlertTitle = "Payment removed from a closed bill"
-	undoneBillAlertEnd   = "The closed bill cannot be opened again."
-)
-
-// alertUndoneBillStaysClosedTx tells staff that a bill lost a payment and could
-// not be opened again, because the table or counter already has the bill open.
-// Nothing else shows it: a paid bill owes nothing.
-func alertUndoneBillStaysClosedTx(tx *gorm.DB, bill, open *Bill, missing int64) error {
-	body := fmt.Sprintf("A payment on bill %s was removed because it should not have counted, so %d¢ is missing. "+
-		"Bill %s is already open at the same place. If the guest still owes the money, add it to a bill that is open. %s",
-		bill.BillNumber, missing, open.BillNumber, undoneBillAlertEnd)
-	metadata := map[string]interface{}{
-		"reason": "undo_table_taken", "missing_cents": missing, "bill_id": bill.ID, "bill_number": bill.BillNumber,
-		"open_bill_id": open.ID, "open_bill_number": open.BillNumber,
-	}
-	var active []OperationalAlert
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("business_id = ? AND alert_type = ? AND status IN ? AND resource_type = ? AND resource_id = ?",
-			bill.BusinessID, OperationalAlertTypePaymentRefundReview,
-			[]OperationalAlertStatus{OperationalAlertStatusOpen, OperationalAlertStatusClaimed},
-			OperationalAlertResourceTypeBill, int64(bill.ID)).
-		Limit(1).Find(&active).Error; err != nil {
-		return fmt.Errorf("failed to load refund alert: %w", err)
-	}
-	if len(active) == 0 {
-		return createRefundAlertTx(tx, bill, undoneBillAlertTitle, body, metadata)
-	}
-	// A bill has one active refund alert, so what it already says stays behind.
-	alert, rest := &active[0], active[0].Body
-	if alert.Title == undoneBillAlertTitle {
-		_, rest, _ = strings.Cut(rest, undoneBillAlertEnd)
-	} else if err := tx.Model(&OperationalAlert{}).Where("id = ?", alert.ID).Update("title", undoneBillAlertTitle).Error; err != nil {
-		return fmt.Errorf("failed to update refund alert: %w", err)
-	}
-	return saveRefundAlertTx(tx, alert, strings.TrimSpace(body+" "+strings.TrimSpace(rest)), metadata)
+	return status
 }
 
 // settleCancelledOrdersTx applies the rules above for the lines of cancelled

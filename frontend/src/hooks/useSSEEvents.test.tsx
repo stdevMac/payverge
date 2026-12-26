@@ -64,15 +64,17 @@ const latest = () =>
 function Harness({
   onEvent,
   onReconnect,
+  onConnectionChange,
   businessId = 42,
   enabled = true,
 }: {
   onEvent: (event: SSEEvent) => void;
   onReconnect?: () => void;
+  onConnectionChange?: (connected: boolean) => void;
   businessId?: number;
   enabled?: boolean;
 }) {
-  useSSEEvents({ businessId, enabled, onEvent, onReconnect });
+  useSSEEvents({ businessId, enabled, onEvent, onReconnect, onConnectionChange });
   return null;
 }
 
@@ -579,5 +581,81 @@ describe("useSSEEvents", () => {
     act(() => latest().emit("connected", { business_id: 42 }));
     expect(onReconnect).toHaveBeenCalledTimes(1);
     now.mockRestore();
+  });
+
+  // A kitchen screen that never sleeps gets no focus, visibility or online event.
+  describe("on a screen that never sleeps", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => {
+      jest.restoreAllMocks();
+      jest.useRealTimers();
+    });
+
+    it("replaces a dead stream by itself and catches up once", () => {
+      jest.spyOn(Math, "random").mockReturnValue(0.5);
+      const onReconnect = jest.fn();
+      const onConnectionChange = jest.fn();
+      render(
+        <Harness
+          onEvent={jest.fn()}
+          onReconnect={onReconnect}
+          onConnectionChange={onConnectionChange}
+        />,
+      );
+      const dead = latest();
+      act(() => dead.emit("connected", { business_id: 42 }));
+      // Pings keep a quiet evening alive.
+      for (let i = 0; i < 10; i++) {
+        act(() => {
+          jest.advanceTimersByTime(15_000);
+          dead.emit("ping", {});
+        });
+      }
+      act(() => void jest.advanceTimersByTime(59_000));
+      expect(MockEventSource.instances).toHaveLength(1);
+
+      act(() => void jest.advanceTimersByTime(7_000));
+      expect(dead.closed).toBe(true);
+      expect(MockEventSource.instances).toHaveLength(2);
+      expect(onConnectionChange).toHaveBeenLastCalledWith(false);
+      act(() => latest().emit("connected", { business_id: 42 }));
+      expect(onReconnect).toHaveBeenCalledTimes(1);
+      expect(onConnectionChange).toHaveBeenLastCalledWith(true);
+    });
+
+    it("leaves the retries of a failing server to their backoff", () => {
+      jest.spyOn(Math, "random").mockReturnValue(0);
+      const fail = () => latest().onerror?.({ data: "" } as MessageEvent);
+      render(<Harness onEvent={jest.fn()} />);
+      for (let i = 0; i < 8; i++) {
+        act(() => {
+          fail();
+          jest.advanceTimersByTime(30_000);
+        });
+      }
+      // Quiet for 40 s, then down: the next try comes 15 s later, not at 45 s.
+      act(() => void jest.advanceTimersByTime(25_000));
+      act(fail);
+      const opened = MockEventSource.instances.length;
+      act(() => void jest.advanceTimersByTime(14_900));
+      expect(MockEventSource.instances).toHaveLength(opened);
+      act(() => void jest.advanceTimersByTime(100));
+      expect(MockEventSource.instances).toHaveLength(opened + 1);
+    });
+
+    it("stops checking when blocked and when nobody listens", () => {
+      const { unmount } = render(<Harness onEvent={jest.fn()} />);
+      act(() => latest().emit("error", { code: "business_suspended" }));
+      act(() => void jest.advanceTimersByTime(300_000));
+      expect(MockEventSource.instances).toHaveLength(1);
+      unmount();
+
+      const second = render(<Harness onEvent={jest.fn()} />);
+      expect(MockEventSource.instances).toHaveLength(2);
+      second.unmount();
+      act(() => void jest.advanceTimersByTime(300_000));
+      expect(MockEventSource.instances).toHaveLength(2);
+      expect(jest.getTimerCount()).toBe(0);
+    });
   });
 });

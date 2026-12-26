@@ -253,9 +253,15 @@ const isOwnAlert = (alert: OperationalAlert): boolean => {
       return isOwnAction("payment", alert.metadata?.client_key);
     case "order_new":
       // One note, one order: the next one on this bill is someone else's.
-      return takeOwnAction("bill", alert.metadata?.bill_id);
+      return (
+        isOwnAction("bill", alert.metadata?.client_key) ||
+        takeOwnAction("bill", alert.metadata?.bill_id)
+      );
     case "bill_new":
-      return isOwnAction("bill", alert.resource_id);
+      return (
+        isOwnAction("bill", alert.metadata?.client_key) ||
+        isOwnAction("bill", alert.resource_id)
+      );
     case "kitchen_order_ready":
       return isOwnAction("approval", alert.resource_id);
     default:

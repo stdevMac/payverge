@@ -5726,6 +5726,10 @@ func settlePluginSplitShareOrReverse(bill *database.Bill, shareID uint, paymentI
 		log.Printf("Failed to reverse double-paid split-share plugin payment %s on bill %d: %v", paymentID, bill.ID, err)
 		return fmt.Errorf("%w: %w", errPluginDoublePaymentNotReversed, err)
 	}
+	// The bill may be open again. bill still has the payment on it, so send its
+	// id, not the row.
+	events.GetHub().PublishJSON(bill.BusinessID, "bill.updated", gin.H{"bill_id": bill.ID, "source": "payment_undone"})
+	events.NotifyTableBillChanged(bill)
 	return splitErr
 }
 

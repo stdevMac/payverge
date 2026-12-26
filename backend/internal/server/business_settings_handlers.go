@@ -282,6 +282,8 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 		TableName    string
 		TableID      uint
 		CounterID    *uint
+		SettledAt    *time.Time
+		ClosedAt     *time.Time
 		PayerAddress string
 		Amount       int64
 		TipAmount    int64
@@ -340,6 +342,8 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 			COALESCE(tables.name, '') AS table_name,
 			COALESCE(bills.table_id, 0) AS table_id,
 			bills.counter_id,
+			bills.settled_at,
+			bills.closed_at,
 			payment_events.payer_ref AS payer_address,
 			payment_events.amount_cents AS amount,
 			payment_events.tip_cents AS tip_amount,
@@ -373,15 +377,19 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 	}
 
 	paymentHistory := make([]PaymentHistoryItem, 0, len(rows))
-	var counterIDs []uint
+	var counterIDs, reopened []uint
 	for _, row := range rows {
+		if database.ReopenedWithoutPlace(row.TableID, row.CounterID, row.SettledAt, row.ClosedAt) {
+			reopened = append(reopened, row.BillID)
+		}
 		if row.CounterID != nil {
 			counterIDs = append(counterIDs, *row.CounterID)
 		}
 	}
 	counterNames := database.CounterNames(database.GetDB(), counterIDs)
+	formerPlaces := database.FormerPlaces(database.GetDB(), reopened)
 	for _, row := range rows {
-		counterName := ""
+		counterName := formerPlaces[row.BillID]
 		if row.CounterID != nil {
 			counterName = counterNames[*row.CounterID]
 		}

@@ -105,6 +105,7 @@ const TABLE_EVENTS = new Set([
   // Also sent when a bill moves to another table, joins another or is voided.
   "bill.updated",
   "bill.closed",
+  "bill.abandoned",
   "payment.received",
 ]);
 

@@ -21,7 +21,7 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-func setupPublicGuestTableHandlerTestDB(t *testing.T) {
+func setupPublicGuestTableHandlerTestDB(t testing.TB) {
 	t.Helper()
 
 	gormDB := setupStaffHandlerTestDB(t)
@@ -39,7 +39,7 @@ func setupPublicGuestTableHandlerTestDB(t *testing.T) {
 	createSQLitePublicGuestBillItemsTable(t)
 }
 
-func setupPublicGuestTableHandlerTestDBWithLogger(t *testing.T, gormLogger logger.Interface) {
+func setupPublicGuestTableHandlerTestDBWithLogger(t testing.TB, gormLogger logger.Interface) {
 	t.Helper()
 
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())

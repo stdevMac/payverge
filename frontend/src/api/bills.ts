@@ -251,8 +251,13 @@ export interface CreateBillRequest {
   table_id?: number;
   counter_id?: number;
   notes?: string;
-  items: BillItem[];
+  /** Creates the kitchen order with the bill; the answer then has `order`. */
+  send_to_kitchen?: boolean;
+  items: (BillItem & { special_requests?: string })[];
 }
+
+/** `order` is missing without `send_to_kitchen`, and from servers up to 1.3.1. */
+export type CreateBillResponse = BillResponse & { order?: { id: number } };
 
 /** Returns the bill an operator should open after losing an occupancy race. */
 export function getActiveBillConflictID(error: unknown): number | null {
@@ -402,7 +407,7 @@ export const createBill = async (
   data: CreateBillRequest,
   // Repeating a request with the same key and body returns the first bill.
   options?: { idempotencyKey?: string },
-): Promise<BillResponse> => {
+): Promise<CreateBillResponse> => {
   const response = await axiosInstance.post(
     `/inside/businesses/${businessId}/bills`,
     data,

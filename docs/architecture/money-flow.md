@@ -171,6 +171,10 @@ arrives, never when the browser returns.
      the event is booked. The books are never reduced twice. A bill that was
      paid stays paid with the lower paid amount, whoever sends the money back
      ([bill_settle.go](../../backend/internal/database/bill_settle.go)).
+     Only a payment undone as never made (a double payment of a split share)
+     opens it again. When its table or counter already has a new bill, it opens
+     without a place and an alert tells staff on which bill to collect
+     ([bill_reopen.go](../../backend/internal/database/bill_reopen.go)).
    - **Disputed**: an operator alert only. The money stays settled until the
      provider decides.
 

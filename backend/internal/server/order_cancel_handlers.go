@@ -140,17 +140,7 @@ func CancelOrder(c *gin.Context) {
 		return
 	}
 
-	// B-5: resolve the needs-approval operational alert raised at create time.
-	alertSvc := operational_alerts.NewService(database.GetDB())
-	if err := alertSvc.ResolveAlertForResource(c.Request.Context(), business.ID,
-		database.OperationalAlertResourceTypeOrder, uint(orderID),
-		operational_alerts.Actor{Name: actor}, string(database.OrderStatusOrderCancelled)); err != nil {
-		log.Printf("failed to resolve order operational alert on cancel: business_id=%d order_id=%d error=%v",
-			business.ID, orderID, err)
-	}
-
-	RecordVisitIfBillPaid(order.BillID)
-	publishOrderCancelledEvent(business.ID, uint(orderID), order.BillID, req.Reason, actor)
+	afterOrderCancelled(c.Request.Context(), business.ID, uint(orderID), order.BillID, req.Reason, actor)
 	PublishBillAfterCancel(order.BillID)
 
 	c.JSON(http.StatusOK, orderCancelledResponse(uint(orderID), order.BillID))

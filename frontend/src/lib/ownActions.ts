@@ -5,7 +5,7 @@
  */
 type OwnAction = "payment" | "approval" | "bill" | "cancel";
 
-/** An order or bill id; for a payment, the key sent with the request. */
+/** An order or bill id; for a payment or a new bill, the key sent with the request. */
 type OwnActionId = number | string;
 
 const KEEP_MS = 10_000;

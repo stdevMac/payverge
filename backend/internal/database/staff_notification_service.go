@@ -1,6 +1,9 @@
 package database
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // StaffNotification is one durable inbox row: the source of truth behind the
 // staff notification bell. SSE + web push are best-effort layers on top; this
@@ -84,14 +87,16 @@ func (d *DB) ListStaffNotifications(businessID, staffID uint, limit int, beforeI
 	return out, err
 }
 
-// DeleteStaffNotifications removes the notices of one kind that point at url, and
-// those of the kind older than before, at one venue. It returns whose inbox
-// changed. For notices that are worthless once the thing is done.
-func (d *DB) DeleteStaffNotifications(businessID uint, kind, url string, before time.Time) ([]uint, error) {
+// DeleteOrderNotifications removes the notices of one kind whose link opens the
+// order, and those of the kind older than before, at one venue. It returns whose
+// inbox changed. For notices that are worthless once the thing is done. The link
+// also names the table, which can have changed since, so only the order counts.
+func (d *DB) DeleteOrderNotifications(businessID uint, kind string, orderID uint, before time.Time) ([]uint, error) {
+	link := fmt.Sprintf("%%&order=%d", orderID)
 	var gone []struct{ StaffID uint }
 	if err := d.GetGorm().Raw(
-		"DELETE FROM staff_notifications WHERE business_id = ? AND kind = ? AND (url = ? OR created_at < ?) RETURNING staff_id",
-		businessID, kind, url, before,
+		"DELETE FROM staff_notifications WHERE business_id = ? AND kind = ? AND (url LIKE ? OR url LIKE ? OR created_at < ?) RETURNING staff_id",
+		businessID, kind, link, link+"&%", before,
 	).Scan(&gone).Error; err != nil {
 		return nil, err
 	}

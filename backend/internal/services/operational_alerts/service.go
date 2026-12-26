@@ -585,6 +585,10 @@ func (s *Service) CreateOrderNewAlert(ctx context.Context, order database.Order)
 	if tableName := s.orderTableName(ctx, order); tableName != "" {
 		metadata["table_name"] = tableName
 	}
+	if order.CreatedBy != "guest" && order.ClientRequestID != nil {
+		// The browser that sent the order leaves out its own toast.
+		metadata["client_key"] = *order.ClientRequestID
+	}
 	_, err := s.UpsertAlert(ctx, UpsertAlertInput{
 		BusinessID:   order.BusinessID,
 		AlertType:    database.OperationalAlertTypeOrderNew,
@@ -596,17 +600,6 @@ func (s *Service) CreateOrderNewAlert(ctx context.Context, order database.Order)
 		Metadata:     metadata,
 	})
 	return err
-}
-
-// OrderNewAlertExists reports whether the order was ever announced to staff,
-// also when its alert is claimed or resolved by now.
-func (s *Service) OrderNewAlertExists(ctx context.Context, businessID, orderID uint) (bool, error) {
-	var ids []uint
-	err := s.db.WithContext(ctx).Model(&database.OperationalAlert{}).
-		Where("resource_type = ? AND resource_id = ? AND business_id = ? AND alert_type = ?",
-			database.OperationalAlertResourceTypeOrder, int64(orderID), businessID, database.OperationalAlertTypeOrderNew).
-		Limit(1).Pluck("id", &ids).Error
-	return len(ids) > 0, err
 }
 
 // orderTableName names the table an order came from, or "" for counter and
@@ -699,7 +692,16 @@ func (s *Service) CreateDeliveryNewAlert(ctx context.Context, delivery database.
 	return err
 }
 
-func (s *Service) CreateBillNewAlert(ctx context.Context, bill database.Bill) error {
+// CreateBillNewAlert announces a new bill. clientKey, which may be empty, lets
+// the browser that created the bill leave out its own toast.
+func (s *Service) CreateBillNewAlert(ctx context.Context, bill database.Bill, clientKey string) error {
+	metadata := map[string]any{
+		"bill_id":     bill.ID,
+		"bill_number": bill.BillNumber,
+	}
+	if clientKey != "" {
+		metadata["client_key"] = clientKey
+	}
 	_, err := s.UpsertAlert(ctx, UpsertAlertInput{
 		BusinessID:   bill.BusinessID,
 		AlertType:    database.OperationalAlertTypeBillNew,
@@ -708,10 +710,7 @@ func (s *Service) CreateBillNewAlert(ctx context.Context, bill database.Bill) er
 		Priority:     database.OperationalAlertPriorityNormal,
 		Title:        fmt.Sprintf("New bill #%s", bill.BillNumber),
 		Body:         "A new bill was created",
-		Metadata: map[string]any{
-			"bill_id":     bill.ID,
-			"bill_number": bill.BillNumber,
-		},
+		Metadata:     metadata,
 	})
 	return err
 }

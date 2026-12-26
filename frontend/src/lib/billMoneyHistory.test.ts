@@ -74,6 +74,19 @@ describe("moneyHistoryCopy", () => {
     ).toContain("50 points");
   });
 
+  it("says where a bill opened again was before", () => {
+    expect(
+      copy({
+        event_type: "bill.reopened",
+        details: { former_place: "Patio 1" },
+      }),
+    ).toEqual({
+      title: "Bill opened again",
+      body: "A payment was removed. The bill was at Patio 1, which already has a new bill.",
+    });
+    expect(copy({ event_type: "bill.reopened" }).body).not.toContain("{place}");
+  });
+
   it("never shows a raw event code", () => {
     expect(copy({ event_type: "bill.abandoned", reason: "system" }).title).toBe(
       "Bill closed unpaid",
