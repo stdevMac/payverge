@@ -370,3 +370,21 @@ it("shows every diet tag of a dish", () => {
   );
   expect(screen.getByText(/gluten/i)).toBeInTheDocument();
 });
+
+it("never breaks the name of an allergen between its letters", () => {
+  render(
+    <MobileMenuItem
+      item={{ ...item, allergens: ["gluten"] } as MenuItem}
+      isAnimating={false}
+      isAdded={false}
+      quantity={0}
+      defaultCurrency="USD"
+      displayCurrency="USD"
+      locale="ja"
+      onItemClick={jest.fn()}
+      t={(key) => (key.includes("luten") ? "グルテン" : key)}
+    />,
+  );
+  // Japanese may break after any letter, so the chip shrank to one per line.
+  expect(screen.getByText("グルテン")).toHaveClass("whitespace-nowrap");
+});

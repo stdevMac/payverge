@@ -64,3 +64,34 @@ it.each<ViewMode>(["detailed", "compact", "grid", "category-tabs"])(
     ).toBeGreaterThan(0);
   },
 );
+
+it.each<ViewMode>(["detailed", "compact", "category-tabs"])(
+  "a long dish name gives way to the price in the %s view",
+  (viewMode) => {
+    render(
+      <GuestMenuViews
+        categories={categories}
+        business={{ name: "Testaurant" } as unknown as Business}
+        tableCode="T1"
+        currentBill={null}
+        viewMode={viewMode}
+        activeCategory={0}
+        onAddToCart={jest.fn()}
+        onItemClick={jest.fn()}
+        isOrderingEnabled
+      />,
+    );
+    // Without min-width 0 a one-line name widens its column and pushes the
+    // price out of the card.
+    // The detailed view also renders the phone card, first.
+    const name = screen
+      .getAllByText("Harvest Bowl", { selector: "button" })
+      .at(-1);
+    let column: Element | null = name!.closest(".flex-1:not(h3)");
+    expect(column).not.toBeNull();
+    while (column) {
+      expect(column).toHaveClass("min-w-0");
+      column = column.parentElement?.closest(".flex-1") ?? null;
+    }
+  },
+);
