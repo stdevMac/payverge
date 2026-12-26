@@ -24,6 +24,33 @@ const baseZone: DeliveryZoneDto = {
 };
 
 describe("ZoneEditor", () => {
+  it.each(["priority", "estimatedTime", "cutoffBuffer"] as const)(
+    "reads 1.440 typed key by key in %s as 1440",
+    async (field) => {
+      const user = userEvent.setup();
+      let saved = baseZone;
+      function Harness() {
+        const [zone, setZone] = React.useState(baseZone);
+        saved = zone;
+        return <ZoneEditor zone={zone} onChange={setZone} tString={t} />;
+      }
+      render(<Harness />);
+      const input = screen.getByLabelText(`focused.zones.${field}`);
+      await user.clear(input);
+      await user.type(input, "1.440");
+      expect(input).toHaveValue("1.440");
+      await user.tab();
+      expect(input).toHaveValue("1440");
+      expect(
+        {
+          priority: saved.priority,
+          estimatedTime: saved.estimated_time,
+          cutoffBuffer: saved.cutoff_buffer_minutes,
+        }[field],
+      ).toBe(1440);
+    },
+  );
+
   it("renders form fields with zone values", () => {
     const { container } = render(
       <ZoneEditor zone={baseZone} onChange={jest.fn()} tString={t} />,

@@ -21,6 +21,7 @@ import {
 } from "@/api/marketing";
 import { normalizeMarketingSettings } from "./hooks/useMarketingSettings";
 import { kitBiasFromVisualMood } from "./brandLock";
+import { isNestedEscapeTarget } from "./nestedEscape";
 
 const VISUAL_MOODS = [
   "natural",
@@ -141,17 +142,6 @@ function useFocusReturn(isOpen: boolean) {
   }, [isOpen]);
 }
 
-function isNestedEscapeTarget(target: EventTarget | null) {
-  return (
-    target instanceof Element &&
-    Boolean(
-      target.closest(
-        'select,[role="combobox"],[role="listbox"],[role="option"],[aria-haspopup="listbox"]',
-      ),
-    )
-  );
-}
-
 function Toggle({
   checked,
   disabled,
@@ -245,7 +235,7 @@ function SettingsSkeleton() {
 
 export function MarketingSettingsDrawer({
   isOpen,
-  onClose,
+  onClose: closeDrawer,
   settings,
   hasSnapshot,
   loading,
@@ -262,6 +252,18 @@ export function MarketingSettingsDrawer({
   t,
   brandPreview,
 }: MarketingSettingsDrawerProps) {
+  // Text is saved when its field is left, and closing with Escape or the back
+  // button does not leave it.
+  const onClose = React.useCallback(() => {
+    const active = document.activeElement;
+    if (
+      active instanceof HTMLInputElement ||
+      active instanceof HTMLTextAreaElement
+    ) {
+      active.blur();
+    }
+    closeDrawer();
+  }, [closeDrawer]);
   useFocusReturn(isOpen);
   useBackToClose(isOpen, onClose);
   // The settings query is mounted by the dashboard, not by this drawer, so a
@@ -373,7 +375,7 @@ export function MarketingSettingsDrawer({
     const shared = {
       id,
       value: draft.creative_profile?.[key] ?? "",
-      disabled: !canEdit || saving,
+      disabled: !canEdit,
       "aria-describedby": `${id}-helper`,
       maxLength: 200,
       onChange: (
@@ -427,7 +429,7 @@ export function MarketingSettingsDrawer({
           aria-label={label}
           aria-describedby={`${id}-helper`}
           selectedKeys={[current]}
-          isDisabled={!canEdit || saving}
+          isDisabled={!canEdit}
           radius="lg"
           variant="bordered"
           items={options}
@@ -647,7 +649,7 @@ export function MarketingSettingsDrawer({
                       </div>
                       <Toggle
                         checked={draft.enabled}
-                        disabled={!canEdit || saving}
+                        disabled={!canEdit}
                         label={t("settings.autonomy.master")}
                         onChange={() =>
                           commit({ ...draft, enabled: !draft.enabled })
@@ -673,7 +675,7 @@ export function MarketingSettingsDrawer({
                           </div>
                           <Toggle
                             checked={!draft.disabled_plays.includes(play)}
-                            disabled={!canEdit || saving}
+                            disabled={!canEdit}
                             label={t(`plays.${play}`)}
                             onChange={() => togglePlay(play)}
                           />
@@ -741,7 +743,7 @@ export function MarketingSettingsDrawer({
                         id="marketing-settings-avoid-phrases"
                         type="text"
                         value={avoidPhrasesDraft}
-                        disabled={!canEdit || saving}
+                        disabled={!canEdit}
                         aria-invalid={!!avoidPhrasesError}
                         aria-describedby={`marketing-settings-avoid-phrases-helper${
                           avoidPhrasesError

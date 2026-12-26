@@ -109,6 +109,34 @@ it("shows covers = total - cancelled - no_show from stats, plus pending", async 
   expect(card.textContent).toMatch(/todayCard\.(nextAt|nextOn|noneUpcoming)/);
 });
 
+it("finds the next guest behind a full waitlist", async () => {
+  const at = (minutes: number) =>
+    new Date(Date.now() + minutes * 60_000).toISOString();
+  const rows = [1, 2, 3, 4, 5].map((id) => ({
+    id,
+    status: "waitlist",
+    reservation_time: at(60),
+    customer_name: `Waiting ${id}`,
+    party_size: 2,
+  }));
+  rows.push({
+    id: 6,
+    status: "confirmed",
+    reservation_time: at(120),
+    customer_name: "Ana",
+    party_size: 2,
+  });
+  mockGetUpcoming.mockImplementation(((_business: number, limit = 10) => {
+    const reservations = rows.slice(0, limit);
+    return Promise.resolve({ reservations, total: reservations.length });
+  }) as never);
+  render(<ReservationsTodayCard businessId={1} onNavigate={jest.fn()} />);
+
+  const card = await screen.findByTestId("reservations-today-card");
+  expect(card).toHaveTextContent(/todayCard\.next(At|On)/);
+  expect(card).not.toHaveTextContent(/noneUpcoming/);
+});
+
 it("counts pending approvals across the whole horizon, not just today", async () => {
   render(<ReservationsTodayCard businessId={1} onNavigate={jest.fn()} />);
 
@@ -138,7 +166,7 @@ it("queries stats for local today and a bounded upcoming list", async () => {
 
   await waitFor(() => expect(mockGetStats).toHaveBeenCalledTimes(1));
   // L9-2: third arg is AbortSignal for real cancel-on-unmount
-  expect(mockGetUpcoming).toHaveBeenCalledWith(7, 5, expect.any(AbortSignal));
+  expect(mockGetUpcoming).toHaveBeenCalledWith(7, 50, expect.any(AbortSignal));
 
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, "0");

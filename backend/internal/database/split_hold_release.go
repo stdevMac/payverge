@@ -3,7 +3,9 @@ package database
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -86,6 +88,67 @@ func refuseShareBeingPaidInUSDCTx(tx *gorm.DB, billID, shareID uint, now time.Ti
 		return &quotesInTheWayError{shareIDs: []uint{shareID}}
 	}
 	return nil
+}
+
+// refuseBillBeingPaidInUSDCTx is a quotesInTheWayError while a guest is paying
+// the bill in USDC, for no held share, and the bill cannot take that transfer
+// any more once it has taken request. The caller holds the bill row lock.
+func refuseBillBeingPaidInUSDCTx(tx *gorm.DB, bill *Bill, request *AlternativePayment, now time.Time) error {
+	// Focused SQLite tests own only some of these tables.
+	if tx.Name() != "postgres" && !tx.Migrator().HasTable(&CryptoPaymentQuote{}) {
+		return nil
+	}
+	rest := bill.TotalAmount - bill.PaidAmount - request.Amount
+	if rest < 0 {
+		return nil // the bill does not take the request itself
+	}
+	var quotes []CryptoPaymentQuote
+	if err := cryptoQuotesInProgress(tx, bill.ID, now).Where("split_share_id IS NULL").
+		Select("base_microunits", "issued_at").Find(&quotes).Error; err != nil {
+		return fmt.Errorf("failed to look for USDC payments: %w", err)
+	}
+	for _, quote := range quotes {
+		if rest > 0 {
+			// A new quote has to fit beside the waiting requests, so this one
+			// does as long as the bill is what it was then.
+			if quote.IssuedAt.After(request.CreatedAt) && !bill.UpdatedAt.After(quote.IssuedAt) {
+				continue
+			}
+			cents, err := quoteBillCentsTx(tx, bill.BusinessID, quote)
+			if err != nil {
+				return err
+			}
+			if cents <= rest {
+				continue
+			}
+		}
+		return &quotesInTheWayError{shareIDs: []uint{0}}
+	}
+	return nil
+}
+
+// quoteBillCentsTx is what a USDC quote is worth in the currency of the bill at
+// the rate it was made with. The quote does not store its tip apart, so the tip
+// is included. Without a rate it is more than any bill.
+func quoteBillCentsTx(tx *gorm.DB, businessID uint, quote CryptoPaymentQuote) (int64, error) {
+	var currency string
+	if err := tx.Model(&Business{}).Where("id = ?", businessID).Pluck("default_currency", &currency).Error; err != nil {
+		return 0, fmt.Errorf("load currency of business %d: %w", businessID, err)
+	}
+	currency = strings.ToUpper(strings.TrimSpace(currency))
+	if currency == "" || currency == "USD" {
+		return quote.BaseMicrounits / 10_000, nil
+	}
+	rate, err := (&CurrencyService{db: tx}).GetExchangeRateAtOrBefore("USDC", currency, quote.IssuedAt)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return math.MaxInt64, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("load rate of USDC quote: %w", err)
+	}
+	// The quote was converted through dollars and rounded, so this can come out a
+	// little high. Half a percent less keeps an exact fit an exact fit.
+	return int64(float64(quote.BaseMicrounits) * rate.Rate / 10_000 * 0.995), nil
 }
 
 // quotesInTheWayError is ErrOnlineCheckoutInProgress for a staff payment that

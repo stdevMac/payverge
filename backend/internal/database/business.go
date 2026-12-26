@@ -4358,12 +4358,17 @@ func ConfirmPendingAlternativePayment(billID, requestID uint, confirmedBy string
 		// A transfer that comes in after the cash cannot be sent back. A late
 		// card or PayPal checkout is refunded, so a guest who left one open and
 		// went to the counter does not have to wait for it to end.
+		var inTheWay error
 		if splitShare != nil {
-			if err := refuseShareBeingPaidInUSDCTx(tx, billID, splitShare.ID, now); err != nil {
-				refused = err
-				payment.ConfirmedBy = confirmedBy
-				return pauseQuotesInTheWayTx(tx, &updatedBill, err, staffPaymentActor(&payment, closingStaffID), now)
-			}
+			inTheWay = refuseShareBeingPaidInUSDCTx(tx, billID, splitShare.ID, now)
+		}
+		if inTheWay == nil {
+			inTheWay = refuseBillBeingPaidInUSDCTx(tx, &updatedBill, &payment, now)
+		}
+		if inTheWay != nil {
+			refused = inTheWay
+			payment.ConfirmedBy = confirmedBy
+			return pauseQuotesInTheWayTx(tx, &updatedBill, inTheWay, staffPaymentActor(&payment, closingStaffID), now)
 		}
 		// A guest tip on the pending request stands unless the held share
 		// declares a larger one. A zero share tip must not wipe it.

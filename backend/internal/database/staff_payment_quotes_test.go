@@ -6,9 +6,10 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm/logger"
 )
 
-func setupStaffBesideQuotes(t *testing.T) *Bill {
+func setupStaffBesideQuotes(t testing.TB) *Bill {
 	t.Helper()
 	wrapper := setupCryptoQuoteTestDB(t)
 	bill := createBillSplitBill(t, wrapper, "staff-quotes", 10000)
@@ -234,4 +235,148 @@ func TestConfirmingARequestDoesNotWaitForTheCardCheckoutOfItsShare(t *testing.T)
 	_, updated, err := ConfirmPendingAlternativePayment(bill.ID, request.ID, "owner", nil)
 	require.NoError(t, err)
 	require.EqualValues(t, 6000, updated.PaidAmount)
+}
+
+// counterRequest asks to pay cents of the bill, for no share, as a guest does.
+func counterRequest(t testing.TB, bill *Bill, cents int64) *AlternativePayment {
+	t.Helper()
+	service := &AlternativePaymentService{repo: &Repository[AlternativePayment]{db: db}}
+	request, _, err := service.CreatePendingRequest(&AlternativePayment{BillID: bill.ID, ParticipantAddr: "table", Amount: cents,
+		PaymentMethod: PaymentMethodCash, IdempotencyKeyHash: fmt.Sprintf("%064x", cents), PayloadHash: fmt.Sprintf("%064x", cents)}, time.Now().UTC(), "", 0, nil)
+	require.NoError(t, err)
+	return request
+}
+
+func openWalletForBill(t testing.TB, bill *Bill, cents, tipCents int64, at time.Time) *CryptoPaymentQuote {
+	t.Helper()
+	in := quoteInput(bill, "0x1111111111111111111111111111111111111111", (cents+tipCents)*10_000, at)
+	in.AmountCents = cents
+	quote, err := IssueCryptoPaymentQuote(in)
+	require.NoError(t, err)
+	require.NoError(t, SetCryptoPaymentQuoteSubmitted(quote.ID, bill.ID, true, time.Now()))
+	return quote
+}
+
+// A guest sent USDC for the whole bill and then asked to pay it at the counter:
+// the cash waits, because the transfer could not be recorded after it.
+func TestConfirmingARequestWaitsForTheTransferOfTheWholeBill(t *testing.T) {
+	bill := setupStaffBesideQuotes(t)
+	openWalletForBill(t, bill, 10000, 0, time.Now())
+	request := counterRequest(t, bill, 10000)
+
+	_, _, err := ConfirmPendingAlternativePayment(bill.ID, request.ID, "ana@resto.test", nil)
+	require.ErrorIs(t, err, ErrOnlineCheckoutInProgress)
+	require.NoError(t, db.First(bill, bill.ID).Error)
+	require.Zero(t, bill.PaidAmount)
+	require.NoError(t, db.First(request, request.ID).Error)
+	require.Equal(t, AltPaymentStatusPending, request.Status)
+	_, err = IssueCryptoPaymentQuote(quoteInput(bill, "0x1111111111111111111111111111111111111111", 100_000_000, time.Now()))
+	require.ErrorIs(t, err, ErrCryptoQuotesPaused, "asking again cannot keep staff waiting for good")
+	var pause BillHistoryEvent
+	require.NoError(t, db.Where("bill_id = ? AND event_type = ?", bill.ID, BillHistoryEventCryptoPaused).First(&pause).Error)
+	require.Equal(t, "ana@resto.test", pause.Actor)
+
+	passMinutes(t, bill.ID, 33) // no transfer can settle the quote any more
+	_, updated, err := ConfirmPendingAlternativePayment(bill.ID, request.ID, "ana@resto.test", nil)
+	require.NoError(t, err)
+	require.EqualValues(t, 10000, updated.PaidAmount)
+}
+
+// The request waits only for a transfer that would not fit after it.
+func TestConfirmingARequestBesideATransferThatFits(t *testing.T) {
+	refused := func(t *testing.T, bill *Bill, request *AlternativePayment) {
+		t.Helper()
+		_, _, err := ConfirmPendingAlternativePayment(bill.ID, request.ID, "owner", nil)
+		require.ErrorIs(t, err, ErrOnlineCheckoutInProgress)
+	}
+	confirmed := func(t *testing.T, bill *Bill, request *AlternativePayment) {
+		t.Helper()
+		_, _, err := ConfirmPendingAlternativePayment(bill.ID, request.ID, "owner", nil)
+		require.NoError(t, err)
+		var pauses int64
+		require.NoError(t, db.Model(&BillHistoryEvent{}).Where("event_type = ?", BillHistoryEventCryptoPaused).Count(&pauses).Error)
+		require.Zero(t, pauses)
+	}
+	t.Run("both fit", func(t *testing.T) {
+		bill := setupStaffBesideQuotes(t)
+		openWalletForBill(t, bill, 4000, 0, time.Now())
+		confirmed(t, bill, counterRequest(t, bill, 6000))
+	})
+	t.Run("one cent too many", func(t *testing.T) {
+		bill := setupStaffBesideQuotes(t)
+		openWalletForBill(t, bill, 4001, 0, time.Now())
+		refused(t, bill, counterRequest(t, bill, 6000))
+	})
+	t.Run("a tip on a quote that was made beside the request", func(t *testing.T) {
+		bill := setupStaffBesideQuotes(t)
+		request := counterRequest(t, bill, 6000)
+		openWalletForBill(t, bill, 4000, 800, time.Now().Add(2*time.Second))
+		confirmed(t, bill, request)
+	})
+	t.Run("the bill was paid down since the quote", func(t *testing.T) {
+		bill := setupStaffBesideQuotes(t)
+		request := counterRequest(t, bill, 6000)
+		openWalletForBill(t, bill, 4000, 0, time.Now().Add(2*time.Second))
+		_, _, err := CreateConfirmedAlternativePayment(staffCash(bill.ID, 3000, 0, "neighbour"), nil)
+		require.NoError(t, err)
+		require.NoError(t, db.Model(&Bill{}).Where("id = ?", bill.ID).UpdateColumn("updated_at", time.Now().UTC().Add(5*time.Second)).Error)
+		refused(t, bill, request)
+	})
+	t.Run("a share", func(t *testing.T) {
+		bill := setupStaffBesideQuotes(t)
+		openWalletForBill(t, bill, 10000, 0, time.Now())
+		refused(t, bill, counterRequestForShare(t, bill, holdTestShare(t, bill.ID, "g1", 6000)))
+	})
+	t.Run("a card checkout", func(t *testing.T) {
+		bill := setupStaffBesideQuotes(t)
+		request := counterRequest(t, bill, 10000)
+		require.NoError(t, db.Create(&AlternativePayment{BillID: bill.ID, ParticipantAddr: "pi_2", Amount: 10000, BillAmountCents: 10000,
+			PaymentMethod: "stripe", Status: AltPaymentStatusPending, CreatedAt: time.Now().UTC()}).Error)
+		confirmed(t, bill, request)
+	})
+	t.Run("another currency", func(t *testing.T) {
+		for _, tc := range []struct {
+			quoted int64
+			fits   bool
+		}{{4000, true}, {5000, false}} {
+			bill := setupStaffBesideQuotes(t)
+			require.NoError(t, db.AutoMigrate(&ExchangeRate{}))
+			require.NoError(t, db.Model(&Business{}).Where("id = ?", bill.BusinessID).Update("default_currency", "ARS").Error)
+			require.NoError(t, NewCurrencyService(db).RecordRateObservation("USDC", "ARS", 1500, "coinbase", time.Now().Add(-time.Minute)))
+			in := quoteInput(bill, "0x1111111111111111111111111111111111111111", tc.quoted*10_000/1500, time.Now())
+			_, err := IssueCryptoPaymentQuote(in)
+			require.NoError(t, err)
+			if request := counterRequest(t, bill, 6000); tc.fits {
+				confirmed(t, bill, request)
+			} else {
+				refused(t, bill, request)
+			}
+		}
+	})
+}
+
+// BenchmarkConfirmPendingAlternativePayment confirms a counter request, alone and
+// beside a USDC payment that fits next to it.
+func BenchmarkConfirmPendingAlternativePayment(b *testing.B) {
+	for _, usdc := range []bool{false, true} {
+		b.Run(map[bool]string{false: "alone", true: "beside_usdc"}[usdc], func(b *testing.B) {
+			setupStaffBesideQuotes(b)
+			db.Logger = db.Logger.LogMode(logger.Silent)
+			requests := make([]*AlternativePayment, b.N)
+			for i := range requests {
+				bill := createBillSplitBill(b, &DB{conn: db}, fmt.Sprintf("bench-%d", i), 10000)
+				if usdc {
+					openWalletForBill(b, bill, 4000, 0, time.Now())
+				}
+				requests[i] = counterRequest(b, bill, 6000)
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for _, request := range requests {
+				if _, _, err := ConfirmPendingAlternativePayment(request.BillID, request.ID, "owner", nil); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
 }

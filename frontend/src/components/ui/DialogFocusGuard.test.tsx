@@ -141,3 +141,33 @@ it.each([true, false])(
     );
   },
 );
+
+/** What NextUI leaves on the page while a dialog is open. */
+function Covered() {
+  return (
+    <>
+      <DialogFocusGuard />
+      <div aria-hidden="true">
+        <button type="button">View bill</button>
+      </div>
+      <section role="dialog" aria-modal="true" aria-label="Bill" tabIndex={-1}>
+        <button type="button">Edit items</button>
+      </section>
+      <button type="button">Option in a list opened from the dialog</button>
+    </>
+  );
+}
+
+// After a dish was voided, the focus went to the button behind the bill.
+it("takes the focus back from the page behind an open dialog", async () => {
+  render(<Covered />);
+  const edit = screen.getByRole("button", { name: "Edit items" });
+  act(() => edit.focus());
+  act(() => screen.getByText("View bill").focus());
+  await waitFor(() => expect(edit).toHaveFocus());
+
+  const option = screen.getByText("Option in a list opened from the dialog");
+  act(() => option.focus());
+  await act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+  expect(option).toHaveFocus();
+});

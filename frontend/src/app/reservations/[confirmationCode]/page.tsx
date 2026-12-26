@@ -90,7 +90,10 @@ function ReservationDetailsView() {
 
     async function loadReservation() {
       try {
-        const response = await guestReservationAPI.getReservation(confirmationCode);
+        const response = await guestReservationAPI.getReservation(
+          confirmationCode,
+          langQuery ? resolveReservationInitialLanguage(langQuery) : undefined,
+        );
         setDetails(response);
         // Prefer ?lang= (email deep link). Otherwise adopt the language stored
         // on the reservation row so confirmation chrome stays localized even

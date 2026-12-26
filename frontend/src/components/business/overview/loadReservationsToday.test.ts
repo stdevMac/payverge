@@ -45,7 +45,7 @@ describe("loadReservationsToday (L9-2 cancel + no fabricate)", () => {
     );
     expect(getUpcomingReservations).toHaveBeenCalledWith(
       9,
-      5,
+      50,
       controller.signal,
     );
     expect(getReservations).toHaveBeenCalledWith(

@@ -5073,3 +5073,19 @@ batched read by primary key within the business. A bill without such lines costs
 cd backend
 go test ./internal/database -run '^$' -bench BillDiscountOrderNumbers -benchmem -count=3
 ```
+
+## A counter request beside a USDC payment of the bill, 2026-12-26
+
+Confirming a counter request now waits when a guest is paying the bill in USDC and both amounts would
+not fit. That is one more read of the open quotes of the bill, inside the transaction that already
+holds the bill. In-memory SQLite, 300 confirmations per run, `-count=3`, on a busy machine.
+
+| `ConfirmPendingAlternativePayment` | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| no USDC payment open | 0.76–0.85 | 1.01–1.07 | 175 → 191 | 1,414 → 1,566 |
+| beside one that fits | 0.86–1.18 | 1.11–1.37 | 175 → 196 | 1,414 → 1,629 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench BenchmarkConfirmPendingAlternativePayment -benchmem -benchtime=300x -count=3
+```

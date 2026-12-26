@@ -128,8 +128,9 @@ can also take the payment of one held share: `split_share_id` names it, and the
 payment settles that share, so its guest is not asked again. Only an online
 payment of that same share holds it up. Confirming a waiting counter request for
 a share waits only for a USDC payment of it: a provider checkout that is paid
-after the cash is refunded, a transfer cannot be. A share has one waiting counter
-request; asking again renews it.
+after the cash is refunded, a transfer cannot be. Confirming any request also
+waits for a USDC payment of the bill, for no share, that would not fit after it.
+A share has one waiting counter request; asking again renews it.
 
 ## Splitting
 

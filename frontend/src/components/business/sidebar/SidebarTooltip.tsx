@@ -38,6 +38,11 @@ interface SidebarTooltipProps {
   description?: string;
   /** "right" floats beside the collapsed icon rail; "top" hovers above. */
   side?: "top" | "right";
+  /**
+   * For "top": "start" lines the bubble up with the left edge of the trigger,
+   * for one so close to the window edge that a centred bubble is cut off.
+   */
+  align?: "center" | "start";
   className?: string;
   /** Extra classes for the bubble itself (e.g. breakpoint gating). */
   bubbleClassName?: string;
@@ -81,6 +86,7 @@ export function SidebarTooltip({
   label,
   description,
   side = "top",
+  align = "center",
   className = "",
   bubbleClassName = "",
   children,
@@ -167,7 +173,8 @@ export function SidebarTooltip({
       className={[
         BUBBLE_BASE,
         "absolute z-[70] opacity-0 group-hover/tip:opacity-100 group-focus-within/tip:opacity-100 group-has-[[aria-expanded=true]]/tip:!opacity-0 group-has-[[data-open=true]]/tip:!opacity-0",
-        "bottom-full left-1/2 mb-2 -translate-x-1/2",
+        "bottom-full mb-2",
+        align === "start" ? "left-0" : "left-1/2 -translate-x-1/2",
         bubbleClassName,
       ]
         .filter(Boolean)
