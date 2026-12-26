@@ -244,6 +244,17 @@ export const BillItemEditor = React.memo(function BillItemEditor({
     }
   };
 
+  const editFailure = (error: unknown, fallbackKey: string): string => {
+    switch (getApiErrorCode(error)) {
+      case "order_already_sent":
+        return tString("editItems.quantityOrderSent");
+      case "delivery_linked_order":
+        return tString("editItems.lastDeliveryDish");
+      default:
+        return managerRequiredOr(error, appLocale, tString(fallbackKey));
+    }
+  };
+
   const handleQuantityChange = async (item: BillItem, nextQuantity: number) => {
     setActionLoading(`qty-${item.id}`);
     try {
@@ -270,13 +281,9 @@ export const BillItemEditor = React.memo(function BillItemEditor({
         return;
       }
       console.error("Error adjusting item quantity:", error);
-      toast.error(
-        managerRequiredOr(
-          error,
-          appLocale,
-          tString("editItems.quantityUpdateFailed"),
-        ),
-      );
+      toast.error(editFailure(error, "editItems.quantityUpdateFailed"));
+      // The order moved on since this list was loaded.
+      if (getApiErrorCode(error) === "order_already_sent") onItemsChanged();
     } finally {
       setActionLoading(null);
     }
@@ -352,13 +359,7 @@ export const BillItemEditor = React.memo(function BillItemEditor({
         return false;
       }
       console.error("Error voiding bill item:", error);
-      toast.error(
-        managerRequiredOr(
-          error,
-          appLocale,
-          tString("editItems.itemVoidFailed"),
-        ),
-      );
+      toast.error(editFailure(error, "editItems.itemVoidFailed"));
       return false;
     } finally {
       setActionLoading(null);

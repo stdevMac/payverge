@@ -177,7 +177,7 @@ func TestAdjustBillItem_EmitsBillUpdatedSSE(t *testing.T) {
 func TestAdjustBillItem_VoidOfLastDishEmitsOrderCancelledSSE(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	gormDB := setupBillSSEEmitTestDB(t)
-	require.NoError(t, gormDB.AutoMigrate(&database.Order{}, &database.PrintJob{}, &database.Menu{}, &database.Offer{},
+	require.NoError(t, gormDB.AutoMigrate(&database.Order{}, &database.DeliveryOrder{}, &database.PrintJob{}, &database.Menu{}, &database.Offer{},
 		&database.InventorySettings{}, &database.InventoryItem{}, &database.InventoryRecipe{}, &database.InventoryMovement{}))
 	business := createOwnedBusiness(t, "0xSSEOwner9", "SSE Void Biz")
 	bill := createBillSSEOpenBill(t, business.ID, 0)

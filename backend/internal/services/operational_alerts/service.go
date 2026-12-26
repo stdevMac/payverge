@@ -602,6 +602,17 @@ func (s *Service) CreateOrderNewAlert(ctx context.Context, order database.Order)
 	return err
 }
 
+// OrderNewAlertExists reports whether the order was ever announced to staff,
+// also when its alert is claimed or resolved by now.
+func (s *Service) OrderNewAlertExists(ctx context.Context, businessID, orderID uint) (bool, error) {
+	var ids []uint
+	err := s.db.WithContext(ctx).Model(&database.OperationalAlert{}).
+		Where("resource_type = ? AND resource_id = ? AND business_id = ? AND alert_type = ?",
+			database.OperationalAlertResourceTypeOrder, int64(orderID), businessID, database.OperationalAlertTypeOrderNew).
+		Limit(1).Pluck("id", &ids).Error
+	return len(ids) > 0, err
+}
+
 // orderTableName names the table an order came from, or "" for counter and
 // delivery orders. The name is a convenience for staff, so a failed lookup is
 // ignored rather than losing the alert.

@@ -184,7 +184,11 @@ func TestOrderTicketChange_QuantityEditStaysSilent(t *testing.T) {
 			require.NoError(t, db.Model(order).Update("status", tc.status).Error)
 			got := captureTicketChanges(t)
 			_, _, change, err := AdjustBillItemWithOrderChange(bill.ID, voidLineIDA, "manager@example.com", &tc.quantity, false, "")
-			require.NoError(t, err)
+			if name == "more of a dish" {
+				require.ErrorIs(t, err, ErrOrderAlreadySent)
+			} else {
+				require.NoError(t, err)
+			}
 			assert.Empty(t, *got)
 			if tc.status == OrderStatusPending {
 				require.NotNil(t, change, "the order list still has to hear of it")

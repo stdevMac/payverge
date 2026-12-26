@@ -164,3 +164,49 @@ func TestLimitedReductionRacesAnApproval(t *testing.T) {
 	require.ErrorIs(t, voidErr, database.ErrReductionNeedsManager)
 	require.EqualValues(t, 999, v.bill(t, bill.ID).TotalAmount)
 }
+
+// Accepting a delivery and editing its bill lock the same bill and order, so
+// they must take them in the same sequence. The order ends with what the bill
+// charges, also when it is from before the lines carried their order.
+func TestAcceptingADeliveryRacesAnEditOfItsBill(t *testing.T) {
+	v := newMoneyRaceVenue(t)
+	require.NoError(t, v.db.Model(&v.business).Update("business_page_enabled", true).Error)
+	createDeliverySettings(t, v.db, v.business.ID, nil)
+	createDeliveryZone(t, v.db, v.business.ID, "Everywhere", func(zone *database.DeliveryZone) {
+		zone.Boundaries = `{"postal_codes":["99999"]}`
+		zone.MinimumOrderAmount = 0
+	})
+	for _, linked := range []bool{true, false} {
+		for _, editFirst := range []bool{true, false} {
+			t.Run(fmt.Sprintf("linked %v, edit first %v", linked, editFirst), func(t *testing.T) {
+				request := tipCheckoutRequest(0)
+				request.Items[0].Quantity = 3
+				checkout, err := NewDeliveryService(v.db, nil).GuestDeliveryCheckout(v.business.ID, request)
+				require.NoError(t, err)
+				billID, orderID := checkout.Bill.ID, checkout.Order.ID
+				lineID := deliveryLine(t, billID, "burger").ID
+				if !linked {
+					unlinkDeliveryLines(t, v.db, billID)
+				}
+				one := 1
+				edit := func() error {
+					_, _, err := database.AdjustBillItem(billID, lineID, "staff:1", &one, false, "")
+					return err
+				}
+				accept := func() error { return database.ApproveDeliveryLinkedOrder(orderID, "staff:1") }
+				first, second := accept, edit
+				if editFirst {
+					first, second = edit, accept
+				}
+				firstErr, secondErr := v.lineUp(t, "bills", billID, first, second)
+				require.NoError(t, firstErr)
+				require.NoError(t, secondErr)
+				require.Equal(t, database.OrderStatusApproved, v.orderStatus(t, orderID))
+				require.Equal(t, map[string]int{"burger": 1}, orderQuantities(t, orderID))
+				line := deliveryLine(t, billID, "burger")
+				require.Equal(t, 1, line.Quantity)
+				require.NotNil(t, line.OrderID)
+			})
+		}
+	}
+}

@@ -17,7 +17,12 @@ import (
 // nothing has been sent, and it simply takes the bill's quantities. Once the
 // kitchen has it, only a lower quantity counts: the units taken off are not
 // cooked, their stock goes back and the kitchen gets a change ticket. More of a
-// dish is a new order. Food that was served stays on its order.
+// dish is a new order, so raising the quantity is refused: the guests would pay
+// for units that nobody cooks. Food that was served stays on its order.
+
+// ErrOrderAlreadySent is returned for a higher quantity on a bill line whose
+// order no longer waits for approval.
+var ErrOrderAlreadySent = errors.New("the kitchen already has this order")
 
 // orderQuantityChange says what a quantity edit on the bill did to the order.
 type orderQuantityChange struct {
@@ -48,6 +53,9 @@ func updateOrderQuantityTx(tx *gorm.DB, billID uint, lines []BillItem, before, e
 	}
 	if order.BillID != billID {
 		return none, nil
+	}
+	if order.Status != OrderStatusPending && edited.Quantity > before.Quantity {
+		return none, ErrOrderAlreadySent
 	}
 	items, err := parseOrderItemsSnapshot(order.Items)
 	if err != nil {

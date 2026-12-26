@@ -70,7 +70,7 @@ func prepareNewBillOrder(c *gin.Context, business *database.Business, placeName,
 // transaction, and links the lines to it.
 func (o *newBillOrder) createTx(tx *gorm.DB, bill *database.Bill, billItems []database.BillItem, lines []database.OrderItem) error {
 	o.order.BillID = bill.ID
-	if err := database.CreateOrderForBilledLinesTx(tx, &o.order, lines); err != nil {
+	if err := database.CreateOrderForNewBillTx(tx, &o.order, lines); err != nil {
 		return err
 	}
 	for i := range billItems {

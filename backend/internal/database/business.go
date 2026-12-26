@@ -2928,22 +2928,6 @@ func UpdateBillWithHistoryFn(billID uint, mutate BillItemsMutation) (*Bill, []Bi
 	return &updated, items, nil
 }
 
-// ReplaceBillItemsWithHistoryFn is UpdateBillWithHistoryFn for a caller that
-// built the new items from loaded, as returned by GetBillByID. When the lines
-// changed since, it returns ErrBillStale without calling mutate.
-func ReplaceBillItemsWithHistoryFn(loaded *Bill, mutate BillItemsMutation) (*Bill, []BillItem, error) {
-	expected := loaded.Items
-	if loaded.loadedItemsRaw != nil {
-		expected = *loaded.loadedItemsRaw
-	}
-	return UpdateBillWithHistoryFn(loaded.ID, func(tx *gorm.DB, bill *Bill, items []BillItem) ([]BillItem, []BillHistoryEvent, error) {
-		if bill.Items != expected {
-			return nil, nil, ErrBillStale
-		}
-		return mutate(tx, bill, items)
-	})
-}
-
 // detachVoidedOrderLineTx drops a voided bill line from its kitchen ticket and
 // restores that line's inventory. Voiding a bundle takes its component dishes
 // off too. Missing, foreign, already-cancelled, or delivered orders are left
@@ -3013,6 +2997,18 @@ func detachVoidedOrderLineTx(tx *gorm.DB, bill *Bill, targetItem BillItem, actor
 		"updated_at": now,
 	}
 	if cancelled {
+		// A delivery without an order would keep its driver, its fee and a guest
+		// who waits. Its own cancel ends all of that.
+		var deliveries int64
+		if err := tx.Model(&DeliveryOrder{}).
+			Where("order_id = ? AND status NOT IN ?", order.ID,
+				[]DeliveryStatus{DeliveryStatusDelivered, DeliveryStatusCancelled, DeliveryStatusFailed}).
+			Count(&deliveries).Error; err != nil {
+			return nil, false, fmt.Errorf("failed to check delivery of voided line: %w", err)
+		}
+		if deliveries > 0 {
+			return nil, false, ErrDeliveryLinkedCancel
+		}
 		updates["status"] = OrderStatusOrderCancelled
 		updates["cancelled_by"] = actor
 		updates["cancelled_at"] = now
@@ -3359,6 +3355,17 @@ func AdjustBillItemWithOrderChange(
 			}
 			if err := tx.First(&bill, bill.ID).Error; err != nil {
 				return fmt.Errorf("failed to reload bill after cancelling its order: %w", err)
+			}
+		}
+		if voidItem {
+			left := items
+			if ticketChange != nil && ticketChange.OrderCancelled {
+				if left, err = parseBillSnapshotTx(tx, bill.ID, bill.Items); err != nil {
+					return err
+				}
+			}
+			if err := firstReductionLimit(limits).checkDiscountsCovered(itemsBefore, left); err != nil {
+				return err
 			}
 		}
 

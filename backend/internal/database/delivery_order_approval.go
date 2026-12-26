@@ -37,10 +37,20 @@ func ApproveDeliveryLinkedOrder(orderID uint, actor string) error {
 		}
 	}()
 
-	// Bill before order, as a cancel does: the history row below takes the bill.
-	if _, err := lockOrderBillTx(tx, orderID); err != nil {
+	// Bill before order, as every other change of an order that has a bill: an
+	// edit of the bill locks both, and the history row below takes the bill.
+	billID, err := lockOrderBillTx(tx, orderID)
+	if err != nil {
 		tx.Rollback()
 		return err
+	}
+	if billID != 0 {
+		// Orders placed with 1.3.1 or earlier are not linked to their lines, so
+		// an edit of the bill has not reached them.
+		if err := linkOrdersOfBillTx(tx, billID); err != nil {
+			tx.Rollback()
+			return err
+		}
 	}
 
 	// Read current order with a real FOR UPDATE row lock to prevent concurrent

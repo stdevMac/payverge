@@ -31,6 +31,38 @@ go test ./internal/analytics -run '^$' -bench 'GetPaymentWindowSummary|GetPeriod
 go test -tags integration_postgres ./internal/database -run '^$' -bench 'PaymentSummary_Postgres' -benchmem -benchtime=30x -count=3
 ```
 
+# Delivery bills carry their order, and a new list of bill lines reaches the kitchen (2026-12-26)
+
+A guest's delivery now writes the lines of its bill after the order, with the order's id: one more
+update of the new bill, whatever the number of dishes. Accepting a delivery locks its bill first and
+reads its lines once. The phone's repeated request for a table order that is still waiting, and was
+announced more than 30 seconds ago, asks once whether staff got the alert. Saving a whole list of bill
+lines (`PUT /inside/bills/:id`, which the dashboard does not use) now also changes the orders, so it
+reads and writes each changed order and loads it again for open screens.
+
+macOS arm64, 8 threads (GOMAXPROCS=4), in-memory SQLite, `-count=3`, on a busy shared machine: most
+times went up after the change also where the code is the same, so compare the memory.
+
+| Benchmark | before | after |
+|---|---|---|
+| `GuestDeliveryCheckoutSQLite` (new) | 1.30–1.50 ms, 391 KB, 3,299–3,300 allocs | 1.60–1.62 ms, 403–404 KB, 3,370–3,372 allocs |
+| `GuestCheckout` | 1.17–1.33 ms, 303–305 KB, 3,095–3,096 allocs | 0.96–1.19 ms, 304–305 KB, 3,095–3,096 allocs |
+| `AdjustBillItem/current` | 0.25–0.29 ms, 157 KB, 1,424 allocs | 0.34–0.35 ms, 157 KB, 1,429 allocs |
+| `AdjustBillItem/1.0.3` | 0.31–0.32 ms, 175 KB, 1,790 allocs | 0.44–0.45 ms, 175 KB, 1,794 allocs |
+| `CreateOrderAtTableSQLite` | 0.42–0.46 ms, 311–314 KB, 1,419 allocs | 0.47–0.54 ms, 309–314 KB, 1,417–1,419 allocs |
+| `UpdateOrderStatusApproveCancel` (a bill without a table) | 0.61–0.66 ms, 421–422 KB, 3,786–3,787 allocs | 0.90–1.44 ms, 436 KB, 3,856–3,859 allocs |
+| `MenuPriceCheck` | 0.30–0.32 ms, 378 KB, 764 allocs | 0.51–0.69 ms, 378 KB, 764 allocs |
+| `CreateGuestOrderSQLite` | 0.89–1.19 ms, 562–565 KB, 3,826 allocs | 1.69–2.53 ms, 562–567 KB, 3,823–3,828 allocs |
+| `UpdateBill` (new, one of ten dishes changed) | 0.47–0.52 ms, 495–499 KB, 3,001 allocs | 0.76 ms, 873–875 KB, 4,969–4,972 allocs |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'GuestDeliveryCheckoutSQLite|GuestCheckout$' -benchmem -count=3
+go test ./internal/handlers -run '^$' -bench 'AdjustBillItem|CreateOrderAtTable' -benchmem -count=3
+go test ./internal/database -run '^$' -bench 'UpdateOrderStatusApproveCancel' -benchmem -count=3
+go test ./internal/server -run '^$' -bench 'CreateGuestOrderSQLite|MenuPriceCheck|UpdateBill' -benchmem -count=3
+```
+
 # Reports: closed bills, real guests, kept pay rates, hidden phones (2026-12-25)
 
 The dashboard poll reads one more number, the bills that were fully paid today. The guest counts skip
