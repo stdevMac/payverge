@@ -112,8 +112,11 @@ func TestReportCryptoQuoteSubmitted(t *testing.T) {
 	post(bill, path, map[string]any{"quote_token": quote.QuoteToken, "refused": true}, http.StatusNoContent)
 	require.False(t, submitted())
 
+	createRegressionDeliveryOrder(t, business.ID, bill.ID, database.DeliveryStatusCancelled, nil)
+	require.Contains(t, string(post(bill, path, map[string]any{"quote_token": quote.QuoteToken}, http.StatusConflict)), "bill_not_payable")
+	require.NoError(t, database.GetDB().Where("bill_id = ?", bill.ID).Delete(&database.DeliveryOrder{}).Error)
 	require.NoError(t, database.GetDB().Model(bill).Update("status", database.BillStatusVoided).Error)
-	require.Contains(t, string(post(bill, path, map[string]any{"quote_token": quote.QuoteToken}, http.StatusConflict)), "payment_failed")
+	require.Contains(t, string(post(bill, path, map[string]any{"quote_token": quote.QuoteToken}, http.StatusConflict)), "bill_not_payable")
 }
 
 func TestVoidBillHandlerWithGuestsPaying(t *testing.T) {

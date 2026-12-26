@@ -53,7 +53,8 @@ func (h *PaymentHandler) ReportCryptoQuoteSubmitted(c *gin.Context) {
 	case err == nil:
 		c.Status(http.StatusNoContent)
 	case errors.Is(err, database.ErrBillNotPayable):
-		respondGuestBillNotPayable(c)
+		// The same code as when the quote does not fit: trying again cannot help.
+		server.RespondWithError(c, http.StatusConflict, "bill_not_payable", "This bill is no longer accepting payments")
 	case errors.Is(err, database.ErrCryptoQuotesPaused):
 		respondGuestCryptoPaused(c)
 	case errors.Is(err, database.ErrCryptoQuoteUnavailable):
