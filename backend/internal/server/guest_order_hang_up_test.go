@@ -146,6 +146,19 @@ func TestCreateGuestOrderReplayAnnouncesOnlyAnOrderStaffNeverHeardOf(t *testing.
 	age(time.Second, database.OrderStatusPending)
 	require.Equal(t, 2, replay(), "the order and its alert, also when the phone tries again at once")
 	require.Zero(t, replay(), "only once")
+
+	// The server stopped after it claimed the announcement and before the alert.
+	forget()
+	claimed := func(ago time.Duration) {
+		require.NoError(t, db.Model(&database.Order{}).Where("id = ?", stored.ID).
+			UpdateColumn("announced_at", time.Now().Add(-ago)).Error)
+	}
+	claimed(time.Second)
+	require.Zero(t, replay(), "the request that claimed it can still be at work")
+	claimed(time.Minute)
+	require.Equal(t, 2, replay(), "nobody was told, so this try tells them")
+	claimed(time.Minute)
+	require.Zero(t, replay(), "staff have the alert")
 }
 
 // The time limit, or a lost connection, can end the wait for COMMIT although the
