@@ -226,6 +226,7 @@ export interface BillHistoryEvent {
     | "bill.closed"
     | "bill.voided"
     | "bill.abandoned"
+    | "bill.crypto_paused"
     | "payment.recorded"
     | "payment.refunded"
     | "loyalty.points_returned"

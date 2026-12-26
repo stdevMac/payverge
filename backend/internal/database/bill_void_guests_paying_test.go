@@ -151,3 +151,89 @@ func TestCryptoQuoteWaitsForAVoid_Postgres(t *testing.T) {
 	}))
 	require.ErrorIs(t, <-asked, ErrBillNotPayable)
 }
+
+// passMinutes moves everything written about a bill's quotes back in time.
+func passMinutes(t *testing.T, billID uint, minutes int) {
+	t.Helper()
+	back := func(at time.Time) time.Time { return at.Add(-time.Duration(minutes) * time.Minute).UTC() }
+	var quotes []CryptoPaymentQuote
+	require.NoError(t, db.Where("bill_id = ?", billID).Find(&quotes).Error)
+	for _, quote := range quotes {
+		changes := map[string]any{"issued_at": back(quote.IssuedAt), "expires_at": back(quote.ExpiresAt)}
+		if quote.SubmittedAt != nil {
+			changes["submitted_at"] = back(*quote.SubmittedAt)
+		}
+		require.NoError(t, db.Model(&CryptoPaymentQuote{}).Where("id = ?", quote.ID).Updates(changes).Error)
+	}
+	var events []BillHistoryEvent
+	require.NoError(t, db.Where("bill_id = ?", billID).Find(&events).Error)
+	for _, event := range events {
+		require.NoError(t, db.Model(&BillHistoryEvent{}).Where("id = ?", event.ID).Update("created_at", back(event.CreatedAt)).Error)
+	}
+}
+
+// A guest who opens the wallet for one USDC quote after another must not keep
+// the bill from staff for good.
+func TestVoidBillGoesThroughHoweverOftenAGuestAsksForAQuote(t *testing.T) {
+	_, bill := setupVoidWithGuestsPaying(t)
+	ask := func() (*CryptoPaymentQuote, error) {
+		return IssueCryptoPaymentQuote(quoteInput(bill, "0x1111111111111111111111111111111111111111", 20_000_000, time.Now()))
+	}
+	opened, err := ask()
+	require.NoError(t, err)
+	waiting, err := ask()
+	require.NoError(t, err)
+	require.NoError(t, SetCryptoPaymentQuoteSubmitted(opened.ID, bill.ID, true, time.Now()))
+
+	refusals := 0
+	for minute := 0; ; minute += 4 {
+		require.Less(t, minute, 45, "staff never get the bill")
+		_, err := VoidBill(bill.ID, "staff:1", "guest left")
+		if err == nil {
+			break
+		}
+		require.ErrorIs(t, err, ErrBillVoidPaymentOnItsWay)
+		refusals++
+
+		// The guest keeps asking. The transfer that may be under way is the only
+		// thing left to wait for.
+		_, err = ask()
+		require.ErrorIs(t, err, ErrCryptoQuotesPaused)
+		require.ErrorIs(t, SetCryptoPaymentQuoteSubmitted(waiting.ID, bill.ID, true, time.Now()), ErrCryptoQuotesPaused)
+		passMinutes(t, bill.ID, 4)
+	}
+	require.Equal(t, 8, refusals, "a transfer for the first quote may arrive for 32 minutes")
+
+	var pauses []BillHistoryEvent
+	require.NoError(t, db.Where("bill_id = ? AND event_type = ?", bill.ID, BillHistoryEventCryptoPaused).Find(&pauses).Error)
+	require.Len(t, pauses, 1)
+	require.Equal(t, "staff:1", pauses[0].Actor)
+}
+
+func TestCryptoQuotePauseEndsByItself(t *testing.T) {
+	_, bill := setupVoidWithGuestsPaying(t)
+	ask := func() error {
+		_, err := IssueCryptoPaymentQuote(quoteInput(bill, "0x1111111111111111111111111111111111111111", 20_000_000, time.Now()))
+		return err
+	}
+	require.NoError(t, ask())
+	_, err := VoidBill(bill.ID, "staff:1", "guest left")
+	require.ErrorIs(t, err, ErrBillVoidPaymentOnItsWay)
+	passMinutes(t, bill.ID, 44)
+	require.ErrorIs(t, ask(), ErrCryptoQuotesPaused)
+	passMinutes(t, bill.ID, 2)
+	require.NoError(t, ask())
+}
+
+func TestRefusedMergePausesQuotesOfTheCheckThatGoesAway(t *testing.T) {
+	var source, target *Bill
+	_, _, err := mergeTwoSeatedTables(t, func(src, tgt *Bill) {
+		source, target = src, tgt
+		insertCryptoQuote(t, src, time.Now())
+	})
+	require.ErrorIs(t, err, ErrFloorMergePaymentOnItsWay)
+	_, err = IssueCryptoPaymentQuote(quoteInput(source, "0x1111111111111111111111111111111111111111", 20_000_000, time.Now()))
+	require.ErrorIs(t, err, ErrCryptoQuotesPaused)
+	_, err = IssueCryptoPaymentQuote(quoteInput(target, "0x1111111111111111111111111111111111111111", 20_000_000, time.Now()))
+	require.NoError(t, err)
+}

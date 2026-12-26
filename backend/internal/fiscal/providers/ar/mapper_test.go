@@ -257,6 +257,42 @@ func TestMapIssueInput_UsesTheRateOfTheBill(t *testing.T) {
 	require.Equal(t, 5, p.IVAAlicuotaID)
 }
 
+// The declared rate is the one the bill was opened with, whatever the venue
+// charges when the invoice goes out. A venue at 0 has the tax in its prices, and
+// those are declared at the standard rate.
+func TestMapIssueInputToWSFE_KeepsTheRateTheBillWasOpenedWith(t *testing.T) {
+	rate := func(r float64) *float64 { return &r }
+	pos := 1
+	for name, tc := range map[string]struct {
+		bill     *float64
+		tax      int64
+		venue    float64
+		alicuota int
+		net, vat int64
+	}{
+		"opened at 0, the venue charges 10.5 now": {rate(0), 0, 10.5, 5, 10000, 2100},
+		"opened at 0, the venue charges 21 now":   {rate(0), 0, 21, 5, 10000, 2100},
+		"opened at 0, nothing changed":            {rate(0), 0, 0, 5, 10000, 2100},
+		"opened at 21, the venue is at 0 now":     {rate(21), 2100, 0, 5, 10000, 2100},
+		"opened at 10.5, the venue is at 0 now":   {rate(10.5), 1150, 0, 4, 10950, 1150},
+		"from before rates were stored":           {nil, 1150, 10.5, 4, 10950, 1150},
+	} {
+		t.Run(name, func(t *testing.T) {
+			payload, err := MapIssueInputToWSFE(fiscal.IssueInput{
+				Settings:         fiscal.Settings{TaxID: "20111111112", PointOfSale: &pos},
+				Business:         database.Business{TaxRate: tc.venue},
+				Bill:             database.Bill{Subtotal: 12100 - tc.tax, TaxAmount: tc.tax, TotalAmount: 12100, TaxRate: tc.bill},
+				ReceiptType:      "factura_b",
+				Currency:         "ARS",
+				TotalAmountCents: 12100,
+			})
+			require.NoError(t, err)
+			require.Equal(t, tc.alicuota, payload.IVAAlicuotaID)
+			require.EqualValues(t, []int64{tc.net, tc.vat, 0}, []int64{payload.NetCents, payload.VATCents, payload.OpExCents})
+		})
+	}
+}
+
 func TestMapIssueInput_FacturaC_NoVAT(t *testing.T) {
 	in := fiscal.IssueInput{
 		Settings:         fiscal.Settings{TaxID: "20111111112", PointOfSale: intPtr(1)},

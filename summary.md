@@ -1,5 +1,36 @@
 > Short commit SHAs in this log refer to pre-release private history. They do not resolve in the public repository.
 
+# One lock order for money, and USDC paused by staff (2026-12-26)
+
+Payments, refunds, orders and table moves lock their rows in one order (`docs/architecture/money-flow.md`,
+"Lock order"). A guest checkout that opens a bill does so after the prices are known, so it holds the
+venue's bill number for less time. The adjustments sum of the payment reports counts a dispute from before
+the upgrade that was won later, with one sub-query on `payment_adjustments`. Issuing a USDC quote reads one
+row more: whether staff paused USDC on the bill, by the index on `(bill_id, created_at)`.
+
+macOS arm64, GOMAXPROCS=4, `-count=3`, on a busy shared machine. Unchanged benchmarks also moved by up to
+twice between runs, so the times only show that nothing got slower by an order; memory and allocations are
+steady. SQLite in memory, except the last row (Postgres 18, 40,000 payments, 400 of them with a won dispute).
+
+| Benchmark | before | after |
+|---|---|---|
+| `GuestCheckout` | 0.89–1.01 ms, 305 KB, 3,093 allocs | 1.06–1.29 ms, 304–305 KB, 3,093 allocs |
+| `GuestCheckoutOnStaffBill/bundles=false` | 1.21–1.50 ms, 329–331 KB, 3,556–3,557 allocs | 1.60–1.95 ms, 333–335 KB, 3,558–3,560 allocs |
+| `GuestCheckoutOnStaffBill/bundles=true` | 1.17–1.50 ms, 345–347 KB, 3,574–3,576 allocs | 1.66–1.88 ms, 349 KB, 3,576–3,577 allocs |
+| `IssueCryptoQuoteSQLite`, in turns | 0.26–0.36 ms, 97 KB, 1,018–1,019 allocs | 0.27–0.43 ms, 112 KB, 1,133–1,134 allocs |
+| `GetPaymentWindowSummary` | 108–180 ms, 213–214 KB, 557–562 allocs | 99–161 ms, 216–219 KB, 556–559 allocs |
+| `GetPeriodReport` | 8.2–9.1 ms, 543–545 KB, 2,733–2,734 allocs | 9.1–14.5 ms, 563–567 KB, 2,736–2,738 allocs |
+| `GetDailySeries` | 116–187 ms, 215–217 KB, 665–672 allocs | 125–221 ms, 220–223 KB, 666–674 allocs |
+| `PaymentSummary_Postgres` (new) | 233–293 ms, 361–368 KB, 2,307–2,311 allocs | 234–340 ms, 382–389 KB, 2,308–2,310 allocs |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'GuestCheckout' -benchmem -benchtime=500x -count=3
+go test ./internal/handlers -run '^$' -bench 'IssueCryptoQuoteSQLite' -benchmem -benchtime=1000x -count=3
+go test ./internal/analytics -run '^$' -bench 'GetPaymentWindowSummary|GetPeriodReport|GetDailySeries' -benchmem -count=3
+go test -tags integration_postgres ./internal/database -run '^$' -bench 'PaymentSummary_Postgres' -benchmem -benchtime=30x -count=3
+```
+
 # Reports: closed bills, real guests, kept pay rates, hidden phones (2026-12-25)
 
 The dashboard poll reads one more number, the bills that were fully paid today. The guest counts skip

@@ -16,7 +16,8 @@ import (
 
 // PaymentSoldAmountSQL and PaymentSoldTipSQL are what a payment brought in on
 // the day of the sale: what is left of it now, without the adjustments since.
-// Few payments have any, so the others do not look for them.
+// Few payments have any, so the others do not look for them. The list of won
+// disputes is read once per query: winning one clears the disputed cents.
 var (
 	PaymentSoldAmountSQL = paymentSoldSQL("amount", "amount_cents")
 	PaymentSoldTipSQL    = paymentSoldSQL("tip_amount", "tip_cents")
@@ -28,7 +29,8 @@ const PaymentReversalLeftSQL = "(payments.amount <> 0 OR payments.tip_amount <> 
 
 func paymentSoldSQL(paymentColumn, adjustmentColumn string) string {
 	return fmt.Sprintf(`(COALESCE(payments.%s, 0) - CASE
-		WHEN payments.provider_refunded_cents > 0 OR payments.provider_disputed_cents > 0 THEN (
+		WHEN payments.provider_refunded_cents > 0 OR payments.provider_disputed_cents > 0
+			OR payments.id IN (SELECT won_disputes.payment_id FROM payment_adjustments won_disputes WHERE won_disputes.kind = 'dispute_won') THEN (
 			SELECT CAST(COALESCE(SUM(sale_adjustments.%s), 0) AS BIGINT)
 			FROM payment_adjustments sale_adjustments
 			WHERE sale_adjustments.payment_id = payments.id)

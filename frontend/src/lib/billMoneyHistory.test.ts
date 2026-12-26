@@ -87,6 +87,15 @@ describe("moneyHistoryCopy", () => {
     expect(copy({ event_type: "bill.reopened" }).body).not.toContain("{place}");
   });
 
+  it("says that staff paused USDC on a bill", () => {
+    const { title, body } = copy({
+      event_type: "bill.crypto_paused",
+      details: { minutes: 45 },
+    });
+    expect(title).toBe("USDC paused");
+    expect(body).toContain("for 45 minutes");
+  });
+
   it("never shows a raw event code", () => {
     expect(copy({ event_type: "bill.abandoned", reason: "system" }).title).toBe(
       "Bill closed unpaid",

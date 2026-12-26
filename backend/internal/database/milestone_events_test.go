@@ -158,7 +158,8 @@ func TestRecordPaymentMilestonesLocksBusinessBeforeAggregating(t *testing.T) {
 		}
 		businessQueryObserved.Store(true)
 		if locking, ok := tx.Statement.Clauses["FOR"]; ok {
-			if l, ok := locking.Expression.(clause.Locking); ok && l.Strength == "UPDATE" {
+			// Conflicts with itself, but not with the KEY SHARE of an insert.
+			if l, ok := locking.Expression.(clause.Locking); ok && l.Strength == "NO KEY UPDATE" {
 				businessQueryLocked.Store(true)
 			}
 		}

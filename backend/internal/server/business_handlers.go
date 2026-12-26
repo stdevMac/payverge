@@ -1585,6 +1585,9 @@ func CreateBill(c *gin.Context) {
 	}
 
 	if err := database.GetDB().Transaction(func(tx *gorm.DB) error {
+		if err := database.LockTableForNewBillTx(tx, bill.TableID); err != nil {
+			return err
+		}
 		if err := services.ValidateOperatorOrderableLinesTx(tx, business, categories, promotionResult.Lines); err != nil {
 			return err
 		}

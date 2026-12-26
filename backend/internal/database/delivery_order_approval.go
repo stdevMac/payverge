@@ -18,7 +18,7 @@ import (
 // total_amount from item subtotals alone — silently erasing the fee and tip.
 //
 // This function mirrors UpdateOrderStatus for everything that still applies:
-//   - FOR UPDATE row locking to prevent TOCTOU races
+//   - FOR UPDATE row locking, bill then order, to prevent TOCTOU races
 //   - ValidateTransition state-machine check
 //   - Inventory deduction (the kitchen-start moment)
 //   - approved_by / approved_at stamping (matching the UpdateOrderStatus convention
@@ -36,6 +36,12 @@ func ApproveDeliveryLinkedOrder(orderID uint, actor string) error {
 			tx.Rollback()
 		}
 	}()
+
+	// Bill before order, as a cancel does: the history row below takes the bill.
+	if _, err := lockOrderBillTx(tx, orderID); err != nil {
+		tx.Rollback()
+		return err
+	}
 
 	// Read current order with a real FOR UPDATE row lock to prevent concurrent
 	// double-approval (the old gorm:query_option Set was a v1 no-op, B-1).

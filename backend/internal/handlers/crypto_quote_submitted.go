@@ -16,6 +16,10 @@ func respondGuestBillNotPayable(c *gin.Context) {
 	server.RespondWithError(c, http.StatusConflict, "payment_failed", "This bill is no longer accepting payments")
 }
 
+func respondGuestCryptoPaused(c *gin.Context) {
+	server.RespondWithError(c, http.StatusConflict, "crypto_payments_paused", "USDC is unavailable for this bill right now. Choose another way to pay.")
+}
+
 // ReportCryptoQuoteSubmitted is called by the guest page right before it opens
 // the wallet for a quote, and again with refused when the guest said no there.
 // In between, staff cannot void or merge the bill away from the transfer. The
@@ -50,6 +54,8 @@ func (h *PaymentHandler) ReportCryptoQuoteSubmitted(c *gin.Context) {
 		c.Status(http.StatusNoContent)
 	case errors.Is(err, database.ErrBillNotPayable):
 		respondGuestBillNotPayable(c)
+	case errors.Is(err, database.ErrCryptoQuotesPaused):
+		respondGuestCryptoPaused(c)
 	case errors.Is(err, database.ErrCryptoQuoteUnavailable):
 		respondGuestCryptoQuoteExpired(c)
 	default:

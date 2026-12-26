@@ -148,6 +148,9 @@ func ResolvePendingPluginPayment(billID uint, provider, providerPaymentID string
 
 	resolved := false
 	err := db.Transaction(func(tx *gorm.DB) error {
+		if err := lockBillRowTx(tx, billID); err != nil {
+			return err
+		}
 		var payment AlternativePayment
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("bill_id = ? AND payment_method = ? AND participant_addr = ?", billID, AlternativePaymentMethod(strings.TrimSpace(provider)), strings.TrimSpace(providerPaymentID)).

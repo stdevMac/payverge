@@ -172,6 +172,7 @@
     "payment_request_pending": "bill.cashierRequestSentNote",
     "idempotency_conflict": "payment.errors.idempotencyConflict",
     "plugin_unavailable": "payment.errors.pluginUnavailable",
+    "crypto_payments_paused": "payment.errors.pluginUnavailable",
     "quantity_exceeded": "menu.orderErrorQuantityExceeded",
     "quote_invalid": "payment.errors.generic",
     "settlement_wallet_changed": "payment.errors.billNotPayable",

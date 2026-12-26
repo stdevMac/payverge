@@ -172,9 +172,10 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 			return err
 		}
 
-		// Lock or create the bill before validating mutable menu state so a
+		// Lock the bill before validating mutable menu state so a
 		// closed/mismatched bill receives the stable lifecycle error and the
-		// transaction has one authoritative aggregate from this point onward.
+		// transaction has one authoritative aggregate from this point onward. A
+		// free table has no bill yet: it is created below.
 		bill, existingItems, err := s.resolveCheckoutBill(tx, business, &table, input.BillID)
 		if err != nil {
 			return err
@@ -241,6 +242,14 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 		quoteSnapshot, err := marshalOrderQuoteSnapshot(quote)
 		if err != nil {
 			return err
+		}
+
+		// The projection may write recipes, and the venue's bill number comes
+		// after those in the lock order (docs/architecture/money-flow.md).
+		if bill.ID == 0 {
+			if err := database.CreateBillTx(tx, &bill, nil); err != nil {
+				return err
+			}
 		}
 
 		now := time.Now()
@@ -816,10 +825,12 @@ func (s *GuestCheckoutService) quoteForBusiness(ctx context.Context, business *d
 	return result, err
 }
 
+// resolveCheckoutBill locks the bill the guest orders on. For a free table it
+// returns a new one that is not stored yet: its ID is 0.
 func (s *GuestCheckoutService) resolveCheckoutBill(tx *gorm.DB, business *database.Business, table *database.Table, billID *uint) (database.Bill, []database.BillItem, error) {
 	if billID == nil {
 		// A guest may retry from another tab/device without the locally cached
-		// bill ID. The locked table row makes this lookup/create atomic and keeps
+		// bill ID. The locked table row makes this lookup and the create atomic and keeps
 		// the invariant at one active bill per table. The bill row itself must be
 		// locked too: payments, approvals, voids and loyalty lock only the bill,
 		// and the totals written below come from this read. Postgres re-checks the
@@ -842,9 +853,6 @@ func (s *GuestCheckoutService) resolveCheckoutBill(tx *gorm.DB, business *databa
 			SettlementAddr: business.SettlementAddr, TippingAddr: business.TippingAddr,
 		}
 		bill.KeepRates(business)
-		if err := database.CreateBillTx(tx, &bill, nil); err != nil {
-			return database.Bill{}, nil, err
-		}
 		return bill, []database.BillItem{}, nil
 	}
 	var bill database.Bill

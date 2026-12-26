@@ -41,6 +41,8 @@ const CODE_TO_KEY: Record<string, string> = {
   split_share_conflict: "payment.errors.splitShareConflict",
   split_not_open: "payment.errors.splitNotOpen",
   plugin_unavailable: "payment.errors.pluginUnavailable",
+  // Staff are about to void or merge the bill (see money-flow.md).
+  crypto_payments_paused: "payment.errors.pluginUnavailable",
   // A server administrator suspended or closed the venue.
   business_unavailable: "menu.orderingDisabled",
   crypto_quote_expired: "payment.errors.cryptoQuoteExpired",

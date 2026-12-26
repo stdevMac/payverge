@@ -142,7 +142,8 @@ look different for the past:
 - **Voids.** A reason that staff wrote for a void before 1.3.0 is removed from the
   cancelled order, where the guest could read it. It stays in the bill history.
 - **Refunds and disputes** from before the upgrade have no stored date. They stay
-  on the day of the sale.
+  on the day of the sale. One of those disputes that you win later adds the money
+  on the day of the win.
 
 From this release on, staff and guests see other numbers, and a print setting is
 new:

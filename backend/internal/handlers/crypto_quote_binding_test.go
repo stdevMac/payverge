@@ -993,3 +993,40 @@ func TestGuestCrossChainRail_IsDisabledWithClearError(t *testing.T) {
 	// rail is off) read one source, so they cannot drift apart.
 	assert.Equal(t, services.CrossChainGuestSettlementAvailable, guestCrossChainSettlementEnabled)
 }
+
+// A refused void stops new USDC payments on the bill. One that is already on
+// its way still pays it.
+func TestRefusedVoidPausesNewQuotesAndKeepsTheTransferOnItsWay(t *testing.T) {
+	f := newPayerBindingFixture(t, "binding-void-pause")
+	require.NoError(t, database.GetDB().AutoMigrate(&database.Order{}, &database.BillHistoryEvent{}))
+	bill := createPaymentRegressionBill(t, f.business.ID, 30)
+	sent, late := f.quote(bill, 30), f.quote(bill, 30)
+	tx := f.chain.send("void-pause", bindingGuestA, bindingVenueWallet, sent.USDMicrounits)
+
+	_, err := database.VoidBill(bill.ID, "staff:1", "guest left")
+	require.ErrorIs(t, err, database.ErrBillVoidPaymentOnItsWay)
+
+	router := gin.New()
+	router.POST("/guest/bill/:bill_token/crypto-quote", f.handler.IssueCryptoQuote)
+	router.POST("/guest/bill/:bill_token/crypto-quote/submitted", f.handler.ReportCryptoQuoteSubmitted)
+	for path, body := range map[string]map[string]any{
+		"":           {"amount_paid": 30},
+		"/submitted": {"quote_token": late.QuoteToken},
+	} {
+		w := performPaymentRegressionRequest(t, router, http.MethodPost, "/guest/bill/"+bill.PublicToken+"/crypto-quote"+path, body)
+		require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+		require.Contains(t, w.Body.String(), "crypto_payments_paused")
+	}
+
+	w := f.pay(bill, 30, tx, sent.QuoteToken)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var paid database.Bill
+	require.NoError(t, database.GetDB().First(&paid, bill.ID).Error)
+	require.EqualValues(t, 3000, paid.PaidAmount)
+}
+
+// Staff get the bill after the last quote is over and before a new one can be
+// issued.
+func TestCryptoQuotePauseOutlastsEveryQuote(t *testing.T) {
+	require.Greater(t, database.CryptoQuotePauseDuration, cryptoQuoteTTL+database.CryptoQuoteLateTransferGrace+10*time.Minute)
+}

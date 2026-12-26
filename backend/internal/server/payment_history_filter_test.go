@@ -1,7 +1,11 @@
 package server
 
 import (
+	"bytes"
+	"encoding/csv"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -478,14 +482,56 @@ func TestPaymentHistoryRefundedFindsPartialProviderRefunds(t *testing.T) {
 		require.NoError(t, database.GetDB().Model(&database.Payment{}).Where("tx_hash = ?", hash).Updates(updates).Error)
 	}
 	set("pay_hist_007", map[string]any{"amount": 3000, "provider_refunded_cents": 2000})
-	set("pay_hist_008", map[string]any{"status": database.PaymentStatusRefunded})
+	set("pay_hist_008", map[string]any{"status": database.PaymentStatusRefunded, "amount": 5000, "tip_amount": 700})
+	// 10.00 at the provider, then the rest by staff.
+	set("pay_hist_009", map[string]any{"status": database.PaymentStatusRefunded, "amount": 4000, "tip_amount": 0, "provider_refunded_cents": 1000})
 
 	items, total, err := loadPaymentHistoryItemsFiltered(business.ID, start, end, PaymentHistoryFilter{Status: "refunded", Page: 1, PageSize: 20})
 	require.NoError(t, err)
-	require.EqualValues(t, 2, total)
-	require.Equal(t, "pay_hist_008", items[0].TxHash)
-	require.Zero(t, items[0].RefundedAmount)
-	require.Equal(t, "pay_hist_007", items[1].TxHash)
-	require.InDelta(t, 30, items[1].Amount, 0.001)
-	require.InDelta(t, 20, items[1].RefundedAmount, 0.001)
+	require.EqualValues(t, 3, total)
+	byHash := map[string]PaymentHistoryItem{}
+	for _, item := range items {
+		byHash[item.TxHash] = item
+	}
+	require.InDelta(t, 30, byHash["pay_hist_007"].Amount, 0.001)
+	require.InDelta(t, 20, byHash["pay_hist_007"].RefundedAmount, 0.001)
+	require.InDelta(t, 57, byHash["pay_hist_008"].RefundedAmount, 0.001)
+	require.InDelta(t, 50, byHash["pay_hist_009"].RefundedAmount, 0.001)
+}
+
+// The refunded column of the export adds up to everything that went back.
+func TestPaymentHistoryExportSumsEveryRefund(t *testing.T) {
+	business, start, end := setupPaymentHistoryPerfDB(t, nil)
+	db := database.GetDB()
+	require.NoError(t, db.Where("1 = 1").Delete(&database.AlternativePayment{}).Error)
+	require.NoError(t, db.Where("tx_hash NOT IN ?", []string{"pay_hist_005", "pay_hist_006", "pay_hist_007", "pay_hist_008"}).Delete(&database.Payment{}).Error)
+	require.NoError(t, db.Model(&database.Payment{}).Where("1 = 1").Updates(map[string]any{"amount": 5000, "tip_amount": 0}).Error)
+	set := func(hash string, updates map[string]any) {
+		require.NoError(t, db.Model(&database.Payment{}).Where("tx_hash = ?", hash).Updates(updates).Error)
+	}
+	set("pay_hist_006", map[string]any{"status": database.PaymentStatusReversed})
+	set("pay_hist_007", map[string]any{"status": database.PaymentStatusRefunded})
+	set("pay_hist_008", map[string]any{"amount": 3000, "provider_refunded_cents": 2000})
+	var kept database.Payment
+	require.NoError(t, db.Where("tx_hash = ?", "pay_hist_005").First(&kept).Error)
+	for _, status := range []database.AlternativePaymentStatus{database.AltPaymentStatusRefunded, database.AltPaymentStatusConfirmed} {
+		require.NoError(t, db.Create(&database.AlternativePayment{BillID: kept.BillID, Amount: 1000, TipAmountCents: 100,
+			PaymentMethod: database.PaymentMethodCash, Status: status, CreatedAt: kept.CreatedAt}).Error)
+	}
+
+	items, _, err := loadPaymentHistoryItemsFiltered(business.ID, start, end, PaymentHistoryFilter{})
+	require.NoError(t, err)
+	require.Len(t, items, 6)
+	data, err := exportPaymentHistoryCSV(items, "en", time.UTC)
+	require.NoError(t, err)
+	rows, err := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(data, []byte("\ufeff")))).ReadAll()
+	require.NoError(t, err)
+	column, sum := slices.Index(rows[0], "Refunded Amount"), 0.0
+	require.Positive(t, column)
+	for _, row := range rows[1:] {
+		value, err := strconv.ParseFloat(row[column], 64)
+		require.NoError(t, err)
+		sum += value
+	}
+	require.InDelta(t, 50+50+20+11, sum, 0.001)
 }
