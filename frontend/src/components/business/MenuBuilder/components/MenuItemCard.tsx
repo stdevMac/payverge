@@ -539,10 +539,10 @@ export function MenuItemCard({
         );
     }
 
-    // List view — one row; on a phone the price and the buttons get a second one
+    // List view — one row; on a phone the price and the buttons go below
     return (
         <div
-            className="group flex flex-wrap items-center gap-3 rounded-2xl border border-warm-200/80 bg-white/90 p-2.5 sm:flex-nowrap shadow-[0_10px_26px_rgba(46,42,37,0.045)] transition-all duration-200 hover:-translate-y-0.5 hover:border-brand/30 hover:shadow-[0_16px_34px_rgba(26,107,106,0.10)]"
+            className="group flex flex-wrap items-center gap-3 rounded-2xl border border-warm-200/80 bg-white/90 p-2.5 md:flex-nowrap shadow-[0_10px_26px_rgba(46,42,37,0.045)] transition-all duration-200 hover:-translate-y-0.5 hover:border-brand/30 hover:shadow-[0_16px_34px_rgba(26,107,106,0.10)]"
         >
             <div
                 className="flex-shrink-0 cursor-grab rounded-xl p-1 text-ink-400 transition hover:bg-warm-100 hover:text-ink-700"
@@ -584,7 +584,7 @@ export function MenuItemCard({
             </div>
 
             <div className="min-w-0 flex-1">
-                <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 sm:flex-nowrap">
+                <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
                     {(showStatusBadge || inventoryWarning) && (
                         <StatusPill
                             showStatusBadge={showStatusBadge}
@@ -595,11 +595,13 @@ export function MenuItemCard({
                             tString={tString}
                         />
                     )}
-                    <h4 className="order-first min-w-0 basis-full break-words text-sm font-semibold text-ink-950 sm:order-none sm:basis-auto sm:truncate">
+                    {/* The name keeps a line of its own until the row is wide;
+                        chips never take its room. */}
+                    <h4 className="order-first min-w-0 basis-full break-words text-sm font-semibold text-ink-950 xl:order-none xl:basis-auto">
                         {item.name}
                     </h4>
                     {chips.length > 0 && (
-                        <div className="hidden md:flex items-center gap-1 ml-1">
+                        <div className="hidden min-w-0 flex-wrap items-center gap-1 md:flex">
                             {visibleChips.map((chip) => (
                                 <ChipBadge key={chip.key} chip={chip} />
                             ))}
@@ -619,7 +621,7 @@ export function MenuItemCard({
                 )}
             </div>
 
-            <div className="flex basis-full items-center justify-between gap-3 sm:shrink-0 sm:basis-auto">
+            <div className="flex basis-full flex-wrap items-center justify-between gap-x-3 md:shrink-0 md:basis-auto md:flex-nowrap">
                 <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-ink-950">
                     {formatCurrency(item.price || 0, currency, undefined, intlLocale)}
                 </span>
