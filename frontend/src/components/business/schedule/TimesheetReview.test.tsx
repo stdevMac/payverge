@@ -188,6 +188,9 @@ describe("TimesheetReview", () => {
           .length,
       ).toBe(3),
     );
+    // Linked entries say so, without the id of the shift.
+    expect(screen.getAllByText(/dashboardTimesheets\.linkedShift/)).toHaveLength(2);
+    expect(document.body.textContent).not.toMatch(/#9/);
     // One flag per anomaly, each naming its specific reason.
     expect(
       screen.getByText("dashboardTimesheets.flagZeroWorked"),

@@ -6,7 +6,7 @@
   "error": "We couldn't load timesheets. Try again in a moment.",
   "emptyTitle": "Nothing to review",
   "emptySubtitle": "When your team clocks out, their hours show up here for you to approve.",
-  "shiftLabel": "Shift",
+  "linkedShift": "Linked shift",
   "noShift": "No linked shift",
   "workedLabel": "Worked",
   "flagZeroWorked": "Clocked in and out at the same time — check before approving",
