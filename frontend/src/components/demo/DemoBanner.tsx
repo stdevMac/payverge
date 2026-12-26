@@ -5,7 +5,7 @@ import { useInstance } from "@/hooks/useInstance";
 import { isPublicDemo } from "@/lib/instance/instanceInfo";
 import { PROJECT_REPO_URL } from "@/config/brand";
 import { fetchDemoTables, type DemoVenue } from "@/api/demo";
-import { useSimpleLocale } from "@/i18n/OperatorLocaleProvider";
+import { usePageChromeLocale } from "@/i18n/useChromeLocale";
 
 export const DEMO_INSTALL_URL = `${PROJECT_REPO_URL}/blob/main/docs/self-hosting/install.md`;
 
@@ -179,9 +179,14 @@ function useHeaderOffset(ref: React.RefObject<HTMLDivElement | null>, active: bo
  * operator, staff, admin and storefront — so nobody mistakes the shared demo
  * for a private install. Renders nothing on a normal install.
  */
-export default function DemoBanner() {
+export default function DemoBanner({
+  requestLocale,
+}: {
+  /** Language of the first request; counts on diner pages only. */
+  requestLocale?: string | null;
+}) {
   const { instance } = useInstance();
-  const { locale } = useSimpleLocale();
+  const locale = usePageChromeLocale(requestLocale);
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const bannerRef = useRef<HTMLDivElement>(null);
