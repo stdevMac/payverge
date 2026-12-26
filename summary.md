@@ -5155,3 +5155,32 @@ machine: the times overlap, the bytes and allocations do not depend on the load.
 cd backend
 go test ./internal/database -run '^$' -bench 'Benchmark(CreateConfirmed|ConfirmPending)AlternativePayment' -benchmem -benchtime=300x -count=3
 ```
+
+## One rule for everything reserved on a bill, 2026-12-26
+
+`billReservationsTx` reads the held shares and the opened USDC payments of a bill with two small
+indexed queries. Every payment, hold and reduction asks it, so paths that did not check before do now;
+opening a wallet used to check nothing. The shares are read into two fields: GORM makes room for 20
+rows, and whole share rows cost 70 KB more. In-memory SQLite and, for "next to an open checkout",
+Postgres 18; 300 runs, `-count=3`, on a busy machine. Bytes and allocations do not depend on the load.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `OpenWalletForCryptoQuote` | 0.05 | 0.15–0.39 | 37 → 90 | 376 → 881 |
+| `IssueCryptoQuoteSQLite` | 0.18–0.25 | 0.25–0.26 | 111 → 136 | 1,138 → 1,358 |
+| `CreateConfirmedAlternativePayment`, no USDC payment open | 0.59–0.74 | 0.66–0.69 | 219 → 226 | 1,696 → 1,729 |
+| `CreateConfirmedAlternativePayment`, beside one that fits | 0.59–0.60 | 0.64–0.75 | 220 → 226 | 1,719 → 1,753 |
+| `ConfirmPendingAlternativePayment`, no USDC payment open | 0.54–0.57 | 0.59–0.61 | 187 → 203 | 1,566 → 1,679 |
+| `HoldBillSplitShareItemsUnpaid`, no discount | 0.26–0.27 | 0.27–0.36 | 146 → 156 | 1,325 → 1,409 |
+| `StartPaymentNextToOpenCheckout`, counter request (Postgres) | 1.54–1.71 | 1.86–2.05 | 109 → 119 | 742 → 806 |
+| `StartPaymentNextToOpenCheckout`, share (Postgres) | 1.53–1.57 | 1.91–2.43 | 110 → 120 | 846 → 911 |
+| `AdjustBillItem` | 0.25–0.26 | 0.25–0.27 | 153 → 160 | 1,429 → 1,482 |
+| `UpdateOrderStatusApproveCancel` | 0.63–0.64 | 0.68–1.00 | 426 → 446 | 3,811 → 3,997 |
+| `ProcessCryptoPaymentSQLite` | 0.69 | 0.86–1.03 | 626 → 655 | 5,553 → 5,832 |
+| `UpdateBillPaymentStatus`, whole bill | 0.61–0.70 | 0.75–0.76 | 497 → 518 | 3,181 → 3,350 |
+
+```bash
+cd backend   # TEST_DATABASE_URL for the Postgres one
+go test ./internal/database -run '^$' -bench 'Benchmark(CreateConfirmed|ConfirmPending)AlternativePayment|OpenWalletForCryptoQuote|HoldBillSplitShareItemsUnpaid|UpdateOrderStatusApproveCancel|StartPaymentNextToOpenCheckout' -benchmem -benchtime=300x -count=3
+go test ./internal/handlers -run '^$' -bench 'Benchmark(AdjustBillItem|IssueCryptoQuoteSQLite|ProcessCryptoPaymentSQLite|UpdateBillPaymentStatus)' -benchmem -benchtime=300x -count=3
+```

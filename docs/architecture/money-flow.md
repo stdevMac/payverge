@@ -119,22 +119,40 @@ line that was removed or whose order was cancelled, and one that leaves out ever
 dish of an order
 ([bill_lines_replace.go](../../backend/internal/database/bill_lines_replace.go)).
 
+**What guests have reserved.** One rule covers every payment that is not finished:
+everything reserved on a bill fits what is still owed. Two things reserve money: a
+share a guest holds or is paying, and a USDC payment for no share whose wallet was
+opened. A share with a USDC payment is one reservation. `billReservationsTx`
+([bill_reservations.go](../../backend/internal/database/bill_reservations.go))
+adds them up under the row lock of the bill, and everybody who could break the rule
+asks it first:
+
+| Who | What has to fit |
+|---|---|
+| A guest who holds a share, opens the USDC wallet, asks to pay at the counter or starts a card checkout | the payment beside all reservations |
+| Staff who take money, directly or by confirming a counter request | the same; with `release_held_shares`, idle shares give way |
+| Staff who charge a card with Mercado Pago Point or QR | the charge beside opened USDC payments |
+| Everything that lowers the total: a dish removed or lowered, a cancelled or rejected order or delivery, a new list of lines, a whole-unit change, loyalty points | opened USDC payments in what is owed after it |
+| A void, or a merge into another table | no opened USDC payment at all |
+
+A transfer cannot be sent back, so an opened USDC payment never gives way. The
+refusal is `409 online_checkout_in_progress`.
+
 **Shares guests hold.** Staff cannot take money that guests are holding for
-themselves by accident: the payment window names those shares and asks before it
-frees them (`release_held_shares`). While one of them is being paid by card
-online the server refuses with `online_checkout_in_progress`. A share that is
-being paid in USDC keeps its hold instead, when the payment fits beside it. Staff
-can also take the payment of one held share: `split_share_id` names it, and the
-payment settles that share, so its guest is not asked again. Only an online
+themselves by accident: the server answers `split_share_conflict`, and the
+dashboard names those shares and asks before it frees them
+(`release_held_shares`). A share that is being paid in USDC keeps its hold. One
+that is being paid by card stops the release with `online_checkout_in_progress`.
+Staff can also take the payment of one held share: `split_share_id` names it, and
+the payment settles that share, so its guest is not asked again. Only an online
 payment of that same share holds it up. Confirming a waiting counter request for
 a share waits only for a USDC payment of it: a provider checkout that is paid
 after the cash is refunded, a transfer cannot be. A share has one waiting
-counter request; asking again renews it.
+counter request; asking again renews it. A guest cannot give back a share while a
+USDC payment for it can still settle.
 
-**USDC payments of the bill, for no share.** Money that staff take waits unless
-each of them still fits beside it and beside the shares that are being paid in
-USDC. Those whose wallet was opened must also still fit all together with these
-shares, if they did before the staff payment.
+**Card checkouts** reserve nothing by themselves, except for the share they pay.
+When two of them are paid and only one fits, the other one is refunded.
 
 ## Splitting
 
@@ -291,31 +309,44 @@ switch. Payverge never holds a private key.
   wallet to the business's settlement address, and submits the transaction
   hash (`…/crypto-payment`,
   [payments.go](../../backend/internal/handlers/payments.go),
-  `ProcessCryptoPayment`). The page reports when it opens the wallet
-  (`…/crypto-quote/submitted`). From then until the quote and its two minutes
-  of grace are over, staff cannot void the bill or merge it into another. A
-  quote whose wallet was never reported counts for its first five minutes.
-- **Staff's way out.** A guest could ask for one quote after another and so
-  keep the bill open for good. The void or merge that is refused therefore also
-  pauses USDC on the bill for 45 minutes (`CryptoQuotePauseDuration`): no new
-  quote, and no wallet opens for one already given out
-  (`409 crypto_payments_paused`). The bill's history records it as
-  `bill.crypto_paused`. A transfer already sent still pays the bill. After 32
-  minutes at most, no quote can be paid any more and the void or merge goes
-  through.
+  `ProcessCryptoPayment`). A quote alone reserves nothing.
+- **Opening the wallet.** Right before the wallet, the page reports it
+  (`…/crypto-quote/submitted`). The server then checks that the quote fits beside
+  everything reserved on the bill, and answers `409 online_checkout_in_progress`
+  or `409 bill_not_payable` when it does not. The page opens the wallet only
+  after a yes: with any other answer, or none, nothing is sent. From then on the
+  bill keeps room for the transfer until the quote, its two minutes of grace and
+  three minutes for the report are over, about 35 minutes. When the guest says no
+  in the wallet, the page reports that (`refused`) and the room is free at once.
+- **Trying again.** A quote stores a fingerprint of the guest's session
+  (`crypto_payment_quotes.payer_guest_session`). A quote that is opened replaces
+  what the same guest opened before for the same purpose (the same share, or no
+  share), so an attempt somebody gave up neither blocks the next one nor counts
+  twice. When the money of the earlier one arrives after all, it still settles if
+  it fits beside the reservations of the others. It then takes the place of the
+  new attempt, whose transfer, if that comes too, goes to staff for review.
+- **Staff's way out.** A guest could open one quote after another and so keep
+  staff waiting for good. Whatever staff are refused because of a USDC payment
+  therefore also pauses USDC on the bill for 45 minutes
+  (`CryptoQuotePauseDuration`): no new quote, and no wallet opens for one already
+  given out (`409 crypto_payments_paused`). The bill's history records it as
+  `bill.crypto_paused`. A transfer already sent still pays the bill. After about
+  35 minutes no quote can be paid any more and staff can go on.
 - **A share of a split bill.** The quote stores the share it pays
   (`crypto_payment_quotes.split_share_id`; empty for one that pays what nobody
   reserved). Opening the wallet keeps the share held for as long as a transfer
-  can still settle, and is refused when the share is gone. A staff payment that
-  is refused because of a quote pauses USDC for that share only, for the same 45
+  can still settle, and is refused when the share is gone. When only quotes for
+  shares are in the way of staff, the pause covers those shares only, for the same 45
   minutes, so the rest of the table can go on paying. The third such pause on a
   bill covers the whole bill: a guest who keeps taking new shares does not keep
   staff waiting either.
 - **The bill part of a quote.** One transfer carries the bill part and the tip.
   The quote stores the bill part in cents (`crypto_payment_quotes.bill_cents`, in
   the currency of the bill), so that staff are held up only by that, and nothing
-  is converted back. It is empty for a quote from before the upgrade, which then
-  counts with its whole worth.
+  is converted back. It is empty for a quote from before the upgrade. Nobody knows
+  whether its wallet was opened, so it counts as if it was, with its whole worth.
+  Such quotes can add up to more than the bill owes; staff money then waits until
+  they have run out.
 - **Verification.**
   [blockchain/service.go](../../backend/internal/blockchain/service.go)
   reads the receipt and requires a successful USDC `Transfer` to the expected
