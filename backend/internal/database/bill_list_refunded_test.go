@@ -106,7 +106,8 @@ func TestBillListRefundedFilterAccessShape_Postgres(t *testing.T) {
 	require.NoError(t, db.Raw(query).Scan(&ids).Error)
 	require.Len(t, ids, 100)
 	var plan []string
-	require.NoError(t, db.Raw("EXPLAIN "+query).Scan(&plan).Error)
+	explain := "EXPLAIN " + query
+	require.NoError(t, db.Raw(explain).Scan(&plan).Error)
 	text := strings.Join(plan, "\n")
 	require.Contains(t, text, "idx_payments_provider_refunded", text)
 	require.NotContains(t, text, "Seq Scan on payments", text)
