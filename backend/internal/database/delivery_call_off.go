@@ -184,3 +184,50 @@ func TakeDeliveryOffBillTx(tx *gorm.DB, billID uint, delivery *DeliveryOrder, ac
 	}
 	return settleLockedBillTx(tx, &bill, changeDeliveryCalledOff)
 }
+
+// TableCheckOverpaid tells that the check of a table or counter holds money for
+// a delivery that was called off: more than its new total, or, when it was
+// already settled, the fee and driver tip that stay on it.
+func TableCheckOverpaid(bill *Bill, delivery *DeliveryOrder) bool {
+	if !bill.AtTableOrCounter() || bill.PaidAmount <= 0 {
+		return false
+	}
+	settled := bill.Status != BillStatusOpen && bill.Status != BillStatusPartial
+	return bill.PaidAmount > bill.TotalAmount || settled && delivery.DeliveryFee+delivery.DriverTip > 0
+}
+
+// DeliveryRefundAlert is the alert about guest money on the bill of a delivery
+// that ended without arriving; kind says how. It names no amounts: more people
+// see alerts than money.
+func DeliveryRefundAlert(delivery *DeliveryOrder, bill *Bill, kind string) (title, body string, metadata map[string]any) {
+	return "Paid delivery cancelled — refund review needed",
+		fmt.Sprintf("Delivery #%s is %s but the guest has paid on bill #%s. Review and refund manually — automatic refunds are never issued.",
+			delivery.DeliveryNumber, kind, bill.Label()),
+		map[string]any{
+			"delivery_id":     delivery.ID,
+			"delivery_number": delivery.DeliveryNumber,
+			"bill_id":         bill.ID,
+			"bill_number":     bill.BillNumber,
+			"display_number":  bill.DisplayNumber,
+			"reason":          kind,
+		}
+}
+
+// askTableDeliveryRefundTx raises the alert of a delivery that went with the
+// order a guest cancelled, when the check holds money for it, unless the alert of
+// the cancelled order asks for that already. bill is the check as it was locked,
+// less the delivery's charges.
+func askTableDeliveryRefundTx(tx *gorm.DB, delivery *DeliveryOrder, bill *Bill) error {
+	if !TableCheckOverpaid(bill, delivery) {
+		return nil
+	}
+	asked, err := CancelledOrderRefundAsked(tx, bill)
+	if err != nil {
+		return fmt.Errorf("look for the refund alert of a delivery: %w", err)
+	}
+	if asked {
+		return nil
+	}
+	title, body, metadata := DeliveryRefundAlert(delivery, bill, string(delivery.Status))
+	return createAlertForRefundTx(tx, bill.BusinessID, OperationalAlertResourceTypeDelivery, delivery.ID, title, body, metadata)
+}

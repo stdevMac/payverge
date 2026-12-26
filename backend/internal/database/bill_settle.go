@@ -532,15 +532,19 @@ func CancelledOrderRefundAsked(db *gorm.DB, bill *Bill) (bool, error) {
 }
 
 func createRefundAlertTx(tx *gorm.DB, bill *Bill, title, body string, metadata map[string]interface{}) error {
+	return createAlertForRefundTx(tx, bill.BusinessID, OperationalAlertResourceTypeBill, bill.ID, title, body, metadata)
+}
+
+func createAlertForRefundTx(tx *gorm.DB, businessID uint, resource OperationalAlertResourceType, resourceID uint, title, body string, metadata map[string]interface{}) error {
 	raw, err := json.Marshal(metadata)
 	if err != nil {
 		return fmt.Errorf("failed to marshal refund alert metadata: %w", err)
 	}
 	if err := tx.Create(&OperationalAlert{
-		BusinessID:   bill.BusinessID,
+		BusinessID:   businessID,
 		AlertType:    OperationalAlertTypePaymentRefundReview,
-		ResourceType: OperationalAlertResourceTypeBill,
-		ResourceID:   int64(bill.ID),
+		ResourceType: resource,
+		ResourceID:   int64(resourceID),
 		Priority:     OperationalAlertPriorityHigh,
 		Status:       OperationalAlertStatusOpen,
 		Title:        title,

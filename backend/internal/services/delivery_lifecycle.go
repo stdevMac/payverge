@@ -484,7 +484,7 @@ func closeBillOfCalledOffDeliveryTx(tx *gorm.DB, delivery *database.DeliveryOrde
 	if err := database.SettleBillAfterCancelTx(tx, bill.ID); err != nil {
 		return err
 	}
-	if tableCheckOverpaid(bill, delivery) {
+	if database.TableCheckOverpaid(bill, delivery) {
 		if err := askDeliveryRefundTx(tx, delivery, bill, kind); err != nil {
 			return err
 		}
@@ -554,6 +554,7 @@ func askDeliveryRefundTx(tx *gorm.DB, delivery *database.DeliveryOrder, bill *da
 // out-of-band. Metadata carries identifiers only — amounts never enter alert
 // metadata (alerts:read is a broader audience than financial:read).
 func raiseDeliveryRefundReviewAlert(db *gorm.DB, delivery *database.DeliveryOrder, bill *database.Bill, kind string) {
+	title, body, metadata := database.DeliveryRefundAlert(delivery, bill, kind)
 	alertSvc := operational_alerts.NewService(db)
 	if _, err := alertSvc.UpsertAlert(context.Background(), operational_alerts.UpsertAlertInput{
 		BusinessID:   delivery.BusinessID,
@@ -561,19 +562,9 @@ func raiseDeliveryRefundReviewAlert(db *gorm.DB, delivery *database.DeliveryOrde
 		ResourceType: database.OperationalAlertResourceTypeDelivery,
 		ResourceID:   delivery.ID,
 		Priority:     database.OperationalAlertPriorityHigh,
-		Title:        "Paid delivery cancelled — refund review needed",
-		Body: fmt.Sprintf(
-			"Delivery #%s is %s but the guest has paid on bill #%s. Review and refund manually — automatic refunds are never issued.",
-			delivery.DeliveryNumber, kind, bill.Label(),
-		),
-		Metadata: map[string]any{
-			"delivery_id":     delivery.ID,
-			"delivery_number": delivery.DeliveryNumber,
-			"bill_id":         bill.ID,
-			"bill_number":     bill.BillNumber,
-			"display_number":  bill.DisplayNumber,
-			"reason":          kind,
-		},
+		Title:        title,
+		Body:         body,
+		Metadata:     metadata,
 	}); err != nil {
 		log.Printf("delivery refund-review alert failed (delivery=%d bill=%d): %v", delivery.ID, bill.ID, err)
 	}
@@ -638,17 +629,6 @@ func DeliveryHeldCents(bill *database.Bill) int64 {
 		return 0
 	}
 	return bill.PaidAmount
-}
-
-// tableCheckOverpaid tells that the check of a table or counter holds money for
-// a delivery that was called off: more than its new total, or, when it was
-// already settled, the fee and driver tip that stay on it.
-func tableCheckOverpaid(bill *database.Bill, delivery *database.DeliveryOrder) bool {
-	if !bill.AtTableOrCounter() || bill.PaidAmount <= 0 {
-		return false
-	}
-	settled := bill.Status != database.BillStatusOpen && bill.Status != database.BillStatusPartial
-	return bill.PaidAmount > bill.TotalAmount || settled && delivery.DeliveryFee+delivery.DriverTip > 0
 }
 
 func isOrderAlreadyTerminalErr(err error) bool {
