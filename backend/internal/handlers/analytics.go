@@ -588,8 +588,8 @@ func (h *AnalyticsHandler) GetLiveBills(c *gin.Context) {
 			counterName = counterNames[*bill.CounterID]
 		}
 
-		// Calculate remaining amount
-		remainingAmount := bill.TotalAmount - bill.PaidAmount
+		// Nothing is due on a bill that holds more than its total.
+		remainingAmount := max(bill.TotalAmount-bill.PaidAmount, 0)
 
 		liveBill := gin.H{
 			"id":             bill.ID,
