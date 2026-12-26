@@ -6,10 +6,8 @@ import type { DeliveryZoneDto } from "@/api/delivery";
 import { asDollars } from "@/types/money";
 import ConfirmationModal from "@/components/business/modals/ConfirmationModal";
 import { DecimalInput } from "@/components/ui/DecimalInput";
-import {
-  tryParseLocaleDecimal,
-  tryParseWholeNumber,
-} from "@/lib/parseLocaleDecimal";
+import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { WholeNumberInput } from "@/components/business/WholeNumberInput";
 import { readMoneyField } from "./moneyField";
 import { canActivateZone, zoneActivationBlockReason } from "./zoneActivation";
 
@@ -26,11 +24,6 @@ interface ZoneEditorProps {
 }
 
 type MoneyKey = "delivery_fee" | "minimum_order_amount";
-
-function parseIntInput(raw: string): number {
-  const n = tryParseWholeNumber(raw) ?? parseInt(raw, 10);
-  return isNaN(n) ? 0 : n;
-}
 
 function getStringArray(
   boundaries: Record<string, string[]> | undefined,
@@ -222,13 +215,11 @@ export function ZoneEditor({
           onValueChange={(v) => patch({ name: v })}
           variant="bordered"
         />
-        <Input
+        <WholeNumberInput
           label={tString("focused.zones.priority")}
-          type="number"
-          min="1"
-          step="1"
-          value={String(zone.priority)}
-          onChange={(e) => patch({ priority: parseIntInput(e.target.value) })}
+          value={zone.priority}
+          emptyValue={0}
+          onValueChange={(value) => patch({ priority: value })}
           variant="bordered"
         />
       </div>
@@ -275,25 +266,21 @@ export function ZoneEditor({
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <Input
+        <WholeNumberInput
           label={tString("focused.zones.estimatedTime")}
-          type="number"
-          min="0"
-          step="1"
-          value={String(zone.estimated_time ?? 0)}
-          onChange={(e) =>
-            patch({ estimated_time: parseIntInput(e.target.value) })
+          value={zone.estimated_time ?? 0}
+          emptyValue={0}
+          onValueChange={(value) =>
+            patch({ estimated_time: value })
           }
           variant="bordered"
         />
-        <Input
+        <WholeNumberInput
           label={tString("focused.zones.cutoffBuffer")}
-          type="number"
-          min="0"
-          step="1"
-          value={String(zone.cutoff_buffer_minutes ?? 0)}
-          onChange={(e) =>
-            patch({ cutoff_buffer_minutes: parseIntInput(e.target.value) })
+          value={zone.cutoff_buffer_minutes ?? 0}
+          emptyValue={0}
+          onValueChange={(value) =>
+            patch({ cutoff_buffer_minutes: value })
           }
           variant="bordered"
         />

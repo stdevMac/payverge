@@ -3,6 +3,7 @@
  * Wave 4 Task 14: ReservationSettings adopts shared SaveBar + unsaved-changes guard.
  */
 import React from "react";
+import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
@@ -166,11 +167,48 @@ it("sends only the edited setting, so a stale window cannot switch reservations 
     cancellation_deadline: 24,
     allow_waitlist: false,
   });
-  expect(screen.getByLabelText(/maxPartySize/)).toHaveValue(6);
+  expect(screen.getByLabelText(/maxPartySize/)).toHaveValue("6");
 
   // The next save starts from what the server stored.
   fireEvent.change(deadline, { target: { value: "12" } });
   update.mockResolvedValueOnce({ ...elsewhere, cancellation_deadline: 12 });
   await act(async () => save());
   expect(update).toHaveBeenLastCalledWith(1, { cancellation_deadline: 12 });
+});
+
+it.each([
+  ["1.440", 1440],
+  ["1,440", 1440],
+  ["90", 90],
+])("saves %s typed key by key as %d minutes", async (typed, minutes) => {
+  const user = userEvent.setup();
+  const updateSettings = reservationAPI.updateSettings as jest.Mock;
+  updateSettings.mockClear();
+  updateSettings.mockImplementation((_id: number, next: object) =>
+    Promise.resolve({ ...baseSettings, ...next }),
+  );
+  render(<ReservationSettings businessId={1} />);
+  const field = await screen.findByLabelText(/minAdvanceNotice/);
+  await user.clear(field);
+  await user.type(field, typed);
+  expect(field).toHaveValue(typed);
+  await user.tab();
+  expect(field).toHaveValue(String(minutes));
+  await user.click(
+    screen.getByRole("button", { name: /businessSettings\.saveBar\.save/ }),
+  );
+  await waitFor(() => expect(updateSettings).toHaveBeenCalled());
+  expect(updateSettings.mock.calls[0][1]).toMatchObject({
+    min_advance_minutes: minutes,
+  });
+});
+
+it("puts the number back when a field is left empty", async () => {
+  const user = userEvent.setup();
+  render(<ReservationSettings businessId={1} />);
+  const field = await screen.findByLabelText(/defaultDuration/);
+  await user.clear(field);
+  expect(field).toHaveValue("");
+  await user.tab();
+  expect(field).toHaveValue("90");
 });

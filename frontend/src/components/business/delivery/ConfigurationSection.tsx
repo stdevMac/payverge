@@ -7,7 +7,6 @@ import {
   Card,
   CardHeader,
   CardBody,
-  Input,
   RadioGroup,
   Radio,
 } from "@nextui-org/react";
@@ -15,10 +14,8 @@ import { Settings, AlertTriangle } from "lucide-react";
 import type { DeliveryOrder, DeliverySettingsDto } from "@/api/delivery";
 import { asDollars } from "@/types/money";
 import { DecimalInput } from "@/components/ui/DecimalInput";
-import {
-  tryParseLocaleDecimal,
-  tryParseWholeNumber,
-} from "@/lib/parseLocaleDecimal";
+import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
+import { WholeNumberInput } from "@/components/business/WholeNumberInput";
 import { deriveCurrencyPrefix } from "./currencyPrefix";
 import { readMoneyField } from "./moneyField";
 
@@ -64,11 +61,6 @@ type MoneyKey =
   | "flat_delivery_fee"
   | "free_delivery_minimum"
   | "minimum_order_amount";
-
-function parseIntInput(raw: string): number {
-  const n = tryParseWholeNumber(raw) ?? parseInt(raw, 10);
-  return isNaN(n) ? 0 : n;
-}
 
 export function ConfigurationSection({
   settings,
@@ -306,14 +298,12 @@ export function ConfigurationSection({
 
         {/* Timing + capacity */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <Input
+          <WholeNumberInput
             label={tString("focused.configuration.estimatedPrep")}
-            type="number"
-            min="0"
-            step="1"
-            value={String(settings.estimated_prep_time ?? 0)}
-            onChange={(e) =>
-              onChange("estimated_prep_time", parseIntInput(e.target.value))
+            value={settings.estimated_prep_time ?? 0}
+            emptyValue={0}
+            onValueChange={(value) =>
+              onChange("estimated_prep_time", value)
             }
             endContent={
               <span className="pointer-events-none text-sm text-ink-700">
@@ -323,16 +313,14 @@ export function ConfigurationSection({
             variant="bordered"
           />
 
-          <Input
+          <WholeNumberInput
             label={tString("focused.configuration.maxConcurrent")}
-            type="number"
-            min="0"
-            step="1"
-            value={String(settings.max_concurrent_deliveries ?? 0)}
-            onChange={(e) =>
+            value={settings.max_concurrent_deliveries ?? 0}
+            emptyValue={0}
+            onValueChange={(value) =>
               onChange(
                 "max_concurrent_deliveries",
-                parseIntInput(e.target.value),
+                value,
               )
             }
             variant="bordered"

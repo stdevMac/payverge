@@ -49,7 +49,7 @@ describe("ConfigurationSection", () => {
         tString={t}
       />,
     );
-    const inputs = container.querySelectorAll('input[type="number"]');
+    const inputs = container.querySelectorAll('input[inputmode="numeric"]');
     const values = Array.from(inputs).map((i) => (i as HTMLInputElement).value);
     expect(values).toContain("15"); // prep time
     expect(values).toContain("5"); // max concurrent
@@ -64,8 +64,8 @@ describe("ConfigurationSection", () => {
       />,
     );
     // R17: delivery_radius is gone. Money fees are DecimalInput (type=text);
-    // only integer prep/capacity remain type=number (2).
-    expect(container.querySelectorAll('input[type="number"]')).toHaveLength(2);
+    // only integer prep/capacity are whole-number fields (2).
+    expect(container.querySelectorAll('input[inputmode="numeric"]')).toHaveLength(2);
     expect(screen.getByTestId("delivery-base-fee")).toHaveAttribute(
       "type",
       "text",
