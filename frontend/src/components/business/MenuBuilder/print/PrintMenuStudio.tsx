@@ -351,7 +351,7 @@ export function PrintMenuStudio({
       primaryColor: business.design_settings?.primary_color,
       secondaryColor: business.design_settings?.secondary_color,
     }),
-    [business],
+    [business, language],
   );
   const baseOptions = useMemo<MenuPrintOptions>(
     () => ({
