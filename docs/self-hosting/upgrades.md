@@ -65,7 +65,10 @@ the upgrade is lost. The exact commands are in
 Running `install.sh` with an older `--version` is not a rollback, so it is
 refused before anything changes. The restore steps do not need the installer.
 Use `--allow-downgrade` only when you know that the older release can run on
-the current database.
+the current database. The installer compares the two while the app still runs:
+when a newer release has migrated the database, it refuses with this flag too
+and shows the commands of the restore. It cannot compare when PostgreSQL is
+stopped.
 
 **From the first release after 1.2.0 back to 1.2.0, no restore is needed.** That
 release does not change the database, so you can go back and keep everything
@@ -131,7 +134,8 @@ Assistant conversations from before the upgrade do not say who started them, so
 only the venue's owner can open them.
 
 **Going back to 1.3.1 or older from a release with `000003` needs the backup
-too**, also with `--allow-downgrade`. The older backend stops at startup with
+too**; the installer of that release refuses `--allow-downgrade`. If you set the
+version back by hand without the restore, the older backend stops at startup with
 `migration failed: no migration found for version 3`. This migration numbers the
 bills of each venue in the order they were created, and stores rates and dates
 that reports need. It changes no amount of a bill, payment or order. Three things

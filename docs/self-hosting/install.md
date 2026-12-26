@@ -100,7 +100,7 @@ Every option is a flag or an environment variable. The flags are explained in
 | `--build` | `PAYVERGE_BUILD` | off |
 | `--no-start` | – | off |
 | `--no-backup` | `PAYVERGE_NO_BACKUP` | off |
-| `--allow-downgrade` | `PAYVERGE_ALLOW_DOWNGRADE` | off: a `--version` older than the installed one is refused ([upgrades.md](upgrades.md#rolling-back)) |
+| `--allow-downgrade` | `PAYVERGE_ALLOW_DOWNGRADE` | off: a `--version` older than the installed one is refused, and with the flag too when a newer release has migrated the database ([upgrades.md](upgrades.md#rolling-back)) |
 | `--require-signature` | `PAYVERGE_REQUIRE_SIGNATURE` | off: a downloaded release is checked against `SHA256SUMS`, and that file's cosign signature is checked only when `cosign` is installed. With the flag, a missing `cosign` stops the installer before the download, and a failed signature stops it before any release file is installed. |
 | – | `PAYVERGE_READY_TIMEOUT` | `600`: seconds to wait for `/api/v1/health/ready` |
 | – | `PAYVERGE_DOCKER_TIMEOUT` | `30`: seconds before an unresponsive Docker daemon counts as down |

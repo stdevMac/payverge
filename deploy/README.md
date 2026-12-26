@@ -87,7 +87,7 @@ bash install.sh --yes --domain pos.example.com --admin-email you@example.com \
 | `--build` | Build the images from the clone instead of pulling them (see [Build from source](#build-from-source)). |
 | `--no-start` | Write the files and `.env` but do not start anything. |
 | `--no-backup` | Upgrade without taking a backup set first (see [Upgrades](#upgrades)). |
-| `--allow-downgrade` | Install a release older than the installed one. Without it the installer refuses, because an older release does not start on a database that a newer one has migrated (see [Upgrades](#upgrades)). |
+| `--allow-downgrade` | Install a release older than the installed one. Without it the installer refuses, because an older release does not start on a database that a newer one has migrated. When it can see that this is the case, it refuses with the flag too: restore a backup instead (see [Upgrades](#upgrades)). |
 | `--require-signature` | Verify `SHA256SUMS` with cosign before installing a release. Refuse to install if cosign is missing or the signature does not check. |
 
 Each flag can also come from the environment: `PAYVERGE_DOMAIN`,
@@ -353,7 +353,8 @@ These steps keep the newer deploy files. To get the files that match the old
 version, run `bash install.sh --version OLD` last: `.env` already names that
 version, so it is not a downgrade any more. Without the restore, the installer
 refuses an older `--version` before it changes anything. `--allow-downgrade`
-overrides that, for a release you know can run on the current database.
+overrides that, for a release you know can run on the current database; when a
+newer release has migrated the database, the installer refuses with the flag too.
 [Rolling back](../docs/self-hosting/upgrades.md#rolling-back) says when that is
 the case.
 

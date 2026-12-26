@@ -167,9 +167,10 @@ Usage: install.sh [options]
                        them (run from a clone, in place)     [PAYVERGE_BUILD=1]
   --no-backup          upgrade without taking a backup set first
                                                        [PAYVERGE_NO_BACKUP=1]
-  --allow-downgrade    install a release older than the installed one. It does
-                       not start on a database that a newer release migrated
-                       (README.md, "Upgrades")     [PAYVERGE_ALLOW_DOWNGRADE=1]
+  --allow-downgrade    install a release older than the installed one. Refused
+                       when a newer release has migrated the database: restore
+                       a backup instead (README.md, "Upgrades")
+                                                   [PAYVERGE_ALLOW_DOWNGRADE=1]
   --require-signature  verify SHA256SUMS with cosign; refuse to install if
                        cosign is missing or the signature fails
                                            [PAYVERGE_REQUIRE_SIGNATURE=1]
@@ -426,6 +427,22 @@ version_older() {
 	version_ge "${old%%-*}" "${new%%-*}" || return 0
 	version_ge "${new%%-*}" "${old%%-*}" && [[ $old == *-* ]] || return 1
 	[[ $new != *-* ]] || prerelease_older "${old#*-}" "${new#*-}"
+}
+
+# schema_of_release V: the newest database migration that release V knows
+# (backend/migrations). Nothing for a release that is not listed, or a
+# pre-release. When a release adds a migration, add a line for the releases
+# before it (scripts/ci/deploy-install_test.sh checks this).
+schema_of_release() {
+	local v=${1#v}
+	[[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 0
+	if version_ge 1.0.3 "$v"; then
+		echo 0
+	elif version_ge 1.1.0 "$v"; then
+		echo 1
+	elif version_ge 1.3.1 "$v"; then
+		echo 2
+	fi
 }
 
 # env_line KEY LINE: LINE of a dotenv file sets KEY, in any spelling docker
@@ -689,6 +706,35 @@ compose_volume_exists() {
 # (PostgreSQL 18) or in db (PostgreSQL 15, from releases before 18).
 db_volume_exists() {
 	compose_volume_exists pgdata || compose_volume_exists db
+}
+
+# database_schema: the migration version of the running database. Nothing when
+# it cannot be read (PostgreSQL is stopped, or there is no database yet).
+database_schema() {
+	local found
+	[[ $docker_up == 1 && -f $env_file && -f $install_dir/docker-compose.yml ]] || return 0
+	# shellcheck disable=SC2016 # expanded inside the container
+	found=$(cd "$install_dir" && with_timeout "$DOCKER_TIMEOUT" docker compose exec -T postgres sh -c \
+		'psql -X -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT version FROM schema_migrations"' </dev/null 2>/dev/null) || return 0
+	[[ ! $found =~ ^[0-9]+$ ]] || printf '%s' "$found"
+}
+
+# refuse_newer_database: migrations only go forward, and a backend stops at
+# startup on a database that is newer than itself. Say so while the app still
+# runs, whatever flag was given and whichever version .env names.
+refuse_newer_database() {
+	local known current
+	known=$(schema_of_release "$version")
+	[[ -n $known ]] || return 0
+	current=$(database_schema)
+	[[ -n $current ]] || return 0
+	((current > known)) || return 0
+	die "$version cannot run on this database: a newer release has changed it (the database is at version $current, and $version knows versions up to $known). Nothing was changed, and the app was not stopped. To go back to $version, restore the backup set taken before the upgrade. What was recorded since then is lost:
+    $(in_dir "docker compose stop backend frontend")
+    set PAYVERGE_VERSION=$version in $env_file
+    $(in_dir "ls backups/daily")   (find the set taken before the upgrade)
+    $(in_dir "docker compose --profile restore run --rm restore daily/SET --yes")
+    $(in_dir "docker compose up -d")"
 }
 
 # real_dir DIR: DIR with its links resolved, or as given when it cannot be entered.
@@ -1721,8 +1767,9 @@ main() {
 		if [[ $allow_downgrade != 1 ]]; then
 			die "this install runs ${previous_version#v} and $version is older. An older release does not start on a database that a newer one has migrated, so nothing was changed. To go back, set PAYVERGE_VERSION=$version in $env_file and restore the backup set taken before the upgrade, as README.md (\"Upgrades\") shows. If you know that $version can run on this database, run this again with --allow-downgrade."
 		fi
-		warn "going back from ${previous_version#v} to $version (--allow-downgrade): the backend stops at startup if ${previous_version#v} migrated the database"
+		warn "going back from ${previous_version#v} to $version (--allow-downgrade): the backend stops at startup if a newer release migrated the database"
 	fi
+	refuse_newer_database
 
 	[[ $in_place == 1 || -n $local_source ]] || check_release "$version"
 
