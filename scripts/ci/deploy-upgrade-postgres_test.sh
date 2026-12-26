@@ -177,6 +177,27 @@ STUB_VOLUMES="payverge_db" STUB_LEGACY_VERSION=15 run_upgrade "$d" --yes || stat
 	pass "release files from before PostgreSQL 18 are refused" ||
 	fail "old release files: status $status, $(cat "$d/out.txt")"
 
+# .env lines as docker compose accepts them. A wrong project name would look at
+# the volumes of another install, or at none.
+n=0
+while IFS= read -r line; do
+	n=$((n + 1))
+	d=$(new_install "env-$n")
+	printf 'DB_USER=payverge\n%s\n' "$line" >"$d/.env"
+	status=0
+	STUB_VOLUMES="shop_db" STUB_LEGACY_VERSION=15 run_upgrade "$d" --dry-run || status=$?
+	[[ $status == 0 ]] && grep -q 'volumes of project shop$' "$d/out.txt" && ! stopped "$d" &&
+		pass "reads the project from: $line" ||
+		fail "project from '$line': status $status, $(cat "$d/out.txt")"
+done <<'EOF'
+COMPOSE_PROJECT_NAME=shop
+COMPOSE_PROJECT_NAME=shop # main
+COMPOSE_PROJECT_NAME = shop
+  export COMPOSE_PROJECT_NAME=shop
+COMPOSE_PROJECT_NAME="shop" # main
+COMPOSE_PROJECT_NAME: shop
+EOF
+
 d=$(new_install dry-run)
 status=0
 STUB_VOLUMES="payverge_db" STUB_LEGACY_VERSION=15 run_upgrade "$d" --dry-run || status=$?
