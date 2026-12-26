@@ -75,3 +75,33 @@ describe("CurrencyConverter USDC chip", () => {
     expect(convertAmount).not.toHaveBeenCalled();
   });
 });
+
+describe("an amount that goes to zero", () => {
+  const props = {
+    fromCurrency: "ARS",
+    displayCurrency: "ARS",
+    showUSDCConversion: false,
+    locale: "en-US",
+  };
+
+  it("replaces the total when the last dish is voided", async () => {
+    const { rerender } = render(<CurrencyConverter {...props} amount={18500} />);
+    expect(await screen.findByText("$18500.00")).toBeInTheDocument();
+    rerender(<CurrencyConverter {...props} amount={0} />);
+    expect(await screen.findByText("$0.00")).toBeInTheDocument();
+    expect(screen.queryByText("$18500.00")).toBeNull();
+  });
+
+  it.each([
+    ["CurrencyConverter", CurrencyConverter],
+    ["CurrencyPrice", CurrencyPrice],
+  ])("does not keep %s loading on the rate it no longer needs", (_, Price) => {
+    (convertAmount as jest.Mock).mockReturnValue(new Promise(() => {}));
+    const foreign = { ...props, displayCurrency: "USD" };
+    const { container, rerender } = render(<Price {...foreign} amount={10} />);
+    expect(container.querySelector(".animate-pulse")).not.toBeNull();
+    rerender(<Price {...foreign} amount={0} />);
+    expect(container.querySelector(".animate-pulse")).toBeNull();
+    expect(screen.getByText("$0.00")).toBeInTheDocument();
+  });
+});

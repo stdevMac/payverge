@@ -230,3 +230,23 @@ describe("LiveBills close bill", () => {
     expect(screen.getByTestId("bill-details-modal")).toBeInTheDocument();
   });
 });
+
+describe("LiveBills payment status", () => {
+  const show = async (over: Partial<Record<string, unknown>>) => {
+    mockGetBusiness.mockResolvedValue({ default_currency: "USD" });
+    mockGetLiveBills.mockResolvedValue([bill({ status: "open", ...over })]);
+    render(<LiveBills businessId="42" />);
+    await screen.findByText(/#1001/);
+  };
+
+  it("does not call a bill without dishes paid", async () => {
+    await show({ total_amount: 0, paid_amount: 0, remaining_amount: 0 });
+    expect(screen.queryByText("Pagado")).toBeNull();
+    expect(screen.getByText("Sin Pagar")).toBeInTheDocument();
+  });
+
+  it("still calls an open bill paid once its whole total is covered", async () => {
+    await show({ total_amount: 100, paid_amount: 100, remaining_amount: 0 });
+    expect(screen.getByText("Pagado")).toBeInTheDocument();
+  });
+});
