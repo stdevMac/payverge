@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
+import { isGuestPath } from "@/utils/guestPath";
 import { useSimpleLocale } from "./OperatorLocaleProvider";
 import { readGuestLocaleCookie } from "./guestLocaleResolver";
 import { isSupportedLocale, type Locale } from "./localeRegistry";
@@ -13,17 +15,9 @@ export function chromeCopyLocale(locale: string): Locale {
   return "en";
 }
 
+/** Every diner page, also under /es and /es-ar. */
 export function isGuestPublicPath(pathname: string): boolean {
-  return (
-    // Instance root ("/", "/es", "/es-ar"): venue page or venue directory.
-    /^(?:\/(?:es|es-ar))?\/?$/i.test(pathname) ||
-    pathname.startsWith("/t/") ||
-    pathname.startsWith("/b/") ||
-    pathname.startsWith("/scan") ||
-    pathname.startsWith("/guest/") ||
-    pathname.startsWith("/delivery") ||
-    pathname.startsWith("/reservations")
-  );
+  return isGuestPath(pathname);
 }
 
 /**
@@ -66,4 +60,17 @@ export function useChromeLocale(requestLocale?: string | null): string {
   }, []);
 
   return guestLocale ?? operatorLocale;
+}
+
+/**
+ * The same for chrome that stays mounted on every route. `requestLocale` is the
+ * x-payverge-locale of the first request and counts on diner pages only; the
+ * dashboard keeps the operator's own language.
+ */
+export function usePageChromeLocale(requestLocale?: string | null): string {
+  const pathname = usePathname();
+  const onGuestPage = !!pathname && isGuestPath(pathname);
+  const { locale: operatorLocale } = useSimpleLocale();
+  const detected = useChromeLocale(onGuestPage ? requestLocale : null);
+  return pathname && !onGuestPage ? operatorLocale : detected;
 }
