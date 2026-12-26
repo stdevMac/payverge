@@ -5572,7 +5572,7 @@ func absorbMercadoPagoZeroDecimalDust(bill *database.Bill, currency, paymentID s
 	}
 
 	now := time.Now().UTC()
-	dustTxHash := fmt.Sprintf("plugin_mp_dust_%s", strings.TrimSpace(paymentID))
+	dustTxHash := database.MercadoPagoRoundingReference(strings.TrimSpace(paymentID))
 	dustInput := database.ConfirmedPaymentInput{
 		BillID:        bill.ID,
 		PayerAddr:     "system",

@@ -2,6 +2,7 @@ package database
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -10,6 +11,15 @@ import (
 // PaymentMethodMercadoPagoRounding marks the cents Mercado Pago cannot charge in
 // a currency without decimals. They belong to the payment beside them.
 const PaymentMethodMercadoPagoRounding = "mercadopago_rounding"
+
+// mercadoPagoRoundingPrefix starts the internal reference of a rounding row.
+const mercadoPagoRoundingPrefix = "plugin_mp_dust_"
+
+// MercadoPagoRoundingReference is the reference of the rounding row that belongs
+// to a Mercado Pago payment.
+func MercadoPagoRoundingReference(paymentID string) string {
+	return mercadoPagoRoundingPrefix + paymentID
+}
 
 // BillTender is one payment the venue holds on a bill, tip included and without
 // what was refunded.
@@ -53,6 +63,10 @@ func ListBillTenders(tx *gorm.DB, billID uint) ([]BillTender, error) {
 		}
 		if tender.Method == PaymentMethodMercadoPagoRounding {
 			tender.Method = "mercadopago"
+			// The transaction people can look up is that payment's.
+			if id, ok := strings.CutPrefix(tender.Reference, mercadoPagoRoundingPrefix); ok {
+				tender.Reference = "plugin_" + id
+			}
 		}
 		tenders = append(tenders, tender)
 	}
