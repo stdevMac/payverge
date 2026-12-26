@@ -187,6 +187,75 @@ describe("MarketingSettingsDrawer", () => {
     ).toHaveValue("Stored audience");
   });
 
+  it("saves what is typed while another field is being saved", async () => {
+    const user = userEvent.setup();
+    mockGetSettings.mockResolvedValue(blankSettings);
+    const finish: Array<() => void> = [];
+    mockUpdateSettings.mockImplementation(
+      (_id, next) =>
+        new Promise<MarketingSettings>((resolve) => {
+          finish.push(() => resolve(next));
+        }),
+    );
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <SettingsDrawerHarness />
+      </QueryClientProvider>,
+    );
+    const audience = await screen.findByLabelText(
+      t("settings.fields.audience.label"),
+    );
+    const voice = screen.getByLabelText(t("settings.fields.voice.label"));
+
+    await user.type(audience, "Families");
+    await user.click(voice);
+    await waitFor(() => expect(mockUpdateSettings).toHaveBeenCalledTimes(1));
+    expect(voice).toBeEnabled();
+    expect(voice).toHaveFocus();
+    await user.type(voice, "Warm");
+    await act(async () => finish[0]());
+    await user.type(voice, " and short");
+    expect(voice).toHaveValue("Warm and short");
+    await user.click(audience);
+
+    await waitFor(() => expect(mockUpdateSettings).toHaveBeenCalledTimes(2));
+    expect(mockUpdateSettings.mock.calls[1][1].creative_profile).toMatchObject({
+      audience: "Families",
+      voice: "Warm and short",
+    });
+    await act(async () => finish[1]());
+    expect(await screen.findByText(t("settings.status.saved"))).toBeVisible();
+  });
+
+  it("saves the text being typed when Escape closes the drawer", async () => {
+    const user = userEvent.setup();
+    const onSave = jest.fn();
+    const onClose = jest.fn();
+    renderDrawer({ onSave, onClose });
+    await user.type(
+      screen.getByLabelText(t("settings.fields.audience.label")),
+      "Families",
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creative_profile: expect.objectContaining({ audience: "Families" }),
+      }),
+    );
+  });
+
+  it("closes with Escape while a closed dropdown has the focus", async () => {
+    const user = userEvent.setup();
+    const onClose = jest.fn();
+    renderDrawer({ onClose });
+    act(() =>
+      screen.getByLabelText(t("settings.fields.visualMood.label")).focus(),
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
   it("renders a layout-matched loading skeleton", () => {
     renderDrawer({ loading: true });
 
@@ -722,6 +791,94 @@ describe("useMarketingSettings", () => {
     await waitFor(() => expect(result.current.saved).toBe(true));
     expect(mockUpdateSettings).toHaveBeenCalledTimes(2);
     expect(result.current.settings.enabled).toBe(false);
+  });
+
+  it("sends changes made during a save one after another, without losing one", async () => {
+    const client = makeQueryClient();
+    client.setQueryData(marketingSettingsQueryKey("42"), blankSettings);
+    const finish: Array<() => void> = [];
+    mockUpdateSettings.mockImplementation(
+      (_id, next) =>
+        new Promise<MarketingSettings>((resolve) => {
+          finish.push(() => resolve(next));
+        }),
+    );
+    const { result } = renderHook(() => useMarketingSettings(42, false), {
+      wrapper: makeWrapper(client),
+    });
+    const save = (change: Partial<MarketingSettings>) =>
+      act(async () =>
+        result.current.save({ ...result.current.settings, ...change }),
+      );
+
+    await save({ enabled: false });
+    await waitFor(() => expect(result.current.settings.enabled).toBe(false));
+    await save({ disabled_plays: ["offer"] });
+    await waitFor(() =>
+      expect(result.current.settings).toMatchObject({
+        enabled: false,
+        disabled_plays: ["offer"],
+      }),
+    );
+    expect(mockUpdateSettings).toHaveBeenCalledTimes(1);
+
+    await act(async () => finish[0]());
+    expect(mockUpdateSettings).toHaveBeenCalledTimes(2);
+    expect(mockUpdateSettings.mock.calls[1][1]).toMatchObject({
+      enabled: false,
+      disabled_plays: ["offer"],
+    });
+    expect(result.current.saving).toBe(true);
+    await act(async () => finish[1]());
+    await waitFor(() => expect(result.current.saving).toBe(false));
+    expect(result.current.saved).toBe(true);
+  });
+
+  it("still shows a failed save, and retries it, after another field was saved", async () => {
+    const client = makeQueryClient();
+    client.setQueryData(marketingSettingsQueryKey("42"), blankSettings);
+    let fail!: (error: Error) => void;
+    mockUpdateSettings
+      .mockImplementationOnce(
+        () =>
+          new Promise<MarketingSettings>((_resolve, reject) => {
+            fail = reject;
+          }),
+      )
+      .mockImplementation(async (_id, next) => next);
+    const { result } = renderHook(() => useMarketingSettings(42, false), {
+      wrapper: makeWrapper(client),
+    });
+    const withProfile = (
+      change: Partial<NonNullable<MarketingSettings["creative_profile"]>>,
+    ) => ({
+      ...result.current.settings,
+      creative_profile: {
+        ...result.current.settings.creative_profile!,
+        ...change,
+      },
+    });
+
+    await act(async () =>
+      result.current.save(withProfile({ audience: "Families" })),
+    );
+    const shown = (profile: object) =>
+      waitFor(() =>
+        expect(result.current.settings.creative_profile).toMatchObject(profile),
+      );
+    await shown({ audience: "Families" });
+    await act(async () => result.current.save(withProfile({ voice: "Warm" })));
+    await act(async () => fail(new Error("network down")));
+
+    // The second change went through; the first is still marked as failed.
+    await shown({ audience: "", voice: "Warm" });
+    expect(result.current.saveError).toBe("network down");
+    await act(async () => result.current.save(withProfile({ voice: "Short" })));
+    expect(result.current.saveError).toBe("network down");
+
+    await act(async () => result.current.retrySave());
+    await shown({ audience: "Families", voice: "Short" });
+    expect(result.current.saveError).toBeNull();
   });
 
   it("does not write when the requested settings already match the cache", () => {
