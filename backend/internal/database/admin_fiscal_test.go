@@ -22,6 +22,7 @@ func setupAdminFiscalDB(t testing.TB) *gorm.DB {
 	SetTestDB(db)
 	require.NoError(t, db.AutoMigrate(
 		&Business{},
+		&Bill{},
 		&BusinessFiscalSettings{},
 		&FiscalJob{},
 		&FiscalReceipt{},
@@ -86,6 +87,34 @@ func TestListAdminFiscalJobs_IncludesBusinessNameAndExcludesNonReal(t *testing.T
 	require.NoError(t, err)
 	assert.EqualValues(t, 3, allTotal)
 	require.Len(t, all, 3)
+}
+
+// The queue names a bill by the number its venue sees. A job whose bill is gone
+// stays in the list.
+func TestListAdminFiscalJobs_CarriesTheBillsOwnNumber(t *testing.T) {
+	db := setupAdminFiscalDB(t)
+	biz := seedAdminFiscalBusiness(t, db, "Numbers Bistro", BusinessKindReal)
+	number := int64(23)
+	bill := Bill{BusinessID: biz.ID, BillNumber: "B1-5be6dfbf-bc1", DisplayNumber: &number, Status: BillStatusPaid}
+	require.NoError(t, db.Create(&bill).Error)
+	for i, billID := range []uint{bill.ID, bill.ID + 900} {
+		require.NoError(t, db.Create(&FiscalJob{
+			BusinessID: biz.ID, SettingsID: 1, BillID: billID, Action: "issue_receipt",
+			IdempotencyKey: fmt.Sprintf("k-number-%d", i), Status: FiscalStatusPending, MaxAttempts: 5,
+		}).Error)
+	}
+
+	rows, total, err := ListAdminFiscalJobsWithKind(25, 0, "", "")
+	require.NoError(t, err)
+	require.EqualValues(t, 2, total)
+	require.Len(t, rows, 2)
+	numbers := map[uint]*int64{}
+	for _, row := range rows {
+		numbers[row.BillID] = row.BillDisplayNumber
+	}
+	require.NotNil(t, numbers[bill.ID])
+	assert.EqualValues(t, 23, *numbers[bill.ID])
+	assert.Nil(t, numbers[bill.ID+900])
 }
 
 // TestAdminRequeueFiscalJob_FailedRetryableIsRequeueable locks the requeue
