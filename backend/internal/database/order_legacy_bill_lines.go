@@ -40,8 +40,11 @@ const billOrderFollowUp = 2 * time.Minute
 // createdByStaff tells staff orders from those a guest placed at the table or
 // for delivery.
 func createdByStaff(order *Order) bool {
-	return order.CreatedBy != "guest" && order.CreatedBy != "guest_delivery"
+	return order.CreatedBy != "guest" && order.CreatedBy != createdByGuestDelivery
 }
+
+// createdByGuestDelivery is orders.created_by of a delivery that a guest ordered.
+const createdByGuestDelivery = "guest_delivery"
 
 // CreateOperatorOrderTx creates an order whose request does not say whether the
 // bill already charges its items. It links the order when it is the follow-up
@@ -76,9 +79,9 @@ func CreateExtraOrderTx(tx *gorm.DB, order *Order, items []OrderItem) error {
 	return CreateOrderTx(tx, order, items)
 }
 
-// linkWaitingOrdersTx links the waiting staff orders of a bill to the lines
-// that already charge them, oldest first. Call it before changing or moving the
-// bill's lines. It reports whether it linked any, in which case the bill's
+// linkWaitingOrdersTx links the waiting staff orders of a bill, and the order of
+// a guest delivery, to the lines that already charge them, oldest first. Call it
+// before changing or moving the bill's lines. It reports whether it linked any, in which case the bill's
 // lines have to be read again. Only a bill with a line of no order costs a
 // query.
 //
@@ -97,7 +100,9 @@ func linkWaitingOrdersTx(tx *gorm.DB, billID uint, lines []BillItem) (bool, erro
 		return false, nil
 	}
 	var waiting []uint
-	if err := tx.Model(&Order{}).Where("bill_id = ? AND status = ?", billID, OrderStatusPending).
+	if err := tx.Model(&Order{}).
+		Where("bill_id = ? AND (status = ? OR (created_by = ? AND status <> ?))",
+			billID, OrderStatusPending, createdByGuestDelivery, OrderStatusOrderCancelled).
 		Order("id ASC").Pluck("id", &waiting).Error; err != nil {
 		return false, fmt.Errorf("failed to load waiting orders of bill: %w", err)
 	}
@@ -106,25 +111,66 @@ func linkWaitingOrdersTx(tx *gorm.DB, billID uint, lines []BillItem) (bool, erro
 		if linked[id] {
 			continue
 		}
-		// An order leaves the waiting state only under the bill's lock.
 		var order Order
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&order, id).Error; err != nil {
 			return false, fmt.Errorf("failed to lock waiting order: %w", err)
 		}
-		if !createdByStaff(&order) {
+		link := linkPendingOrderToBillLinesTx
+		if order.CreatedBy == createdByGuestDelivery {
+			link = linkDeliveryOrderToBillLinesTx
+		} else if !createdByStaff(&order) || order.Status != OrderStatusPending {
 			continue
 		}
 		items, err := parseOrderItemsSnapshot(order.Items)
 		if err != nil {
 			return false, err
 		}
-		_, ok, err := linkPendingOrderToBillLinesTx(tx, &order, items)
+		_, ok, err := link(tx, &order, items)
 		if err != nil {
 			return false, err
 		}
 		changed = changed || ok
 	}
 	return changed, nil
+}
+
+// linkDeliveryOrderToBillLinesTx links the order of a guest delivery to the
+// lines made from it. Up to 1.3.1 the checkout did not, although both have the
+// same ids. A waiting order takes the quantities the bill has now; one that was
+// accepted keeps what the kitchen was told, and later edits lower it.
+//
+// The caller must hold the row locks of the bill and the order.
+func linkDeliveryOrderToBillLinesTx(tx *gorm.DB, order *Order, items []OrderItem) ([]OrderItem, bool, error) {
+	var free []BillItem
+	if err := tx.Where("bill_id = ? AND order_id IS NULL", order.BillID).
+		Order("created_at ASC, id ASC").Find(&free).Error; err != nil {
+		if isMissingBillItemsRelationError(err) {
+			return items, false, nil
+		}
+		return items, false, fmt.Errorf("failed to load free bill lines: %w", err)
+	}
+	taken := make([]bool, len(items))
+	lines := make([]BillItem, 0, len(free))
+	for _, line := range free {
+		i := findOrderLineForBillItem(items, line)
+		if i < 0 || taken[i] {
+			continue
+		}
+		taken[i] = true
+		items[i].ID = line.ID
+		line.BundleOccurrenceID = items[i].BundleOccurrenceID // not in bill_items
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		return items, false, nil
+	}
+	if order.Status == OrderStatusPending {
+		takeBillQuantities(items, lines)
+	}
+	if err := saveOrderItemsTx(tx, order, items); err != nil {
+		return items, false, err
+	}
+	return items, true, linkFreeBillLinesTx(tx, order, lines)
 }
 
 // reloadBillLinesTx reads the lines of a locked bill again after orders were

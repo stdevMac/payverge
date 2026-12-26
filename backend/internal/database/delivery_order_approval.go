@@ -37,6 +37,22 @@ func ApproveDeliveryLinkedOrder(orderID uint, actor string) error {
 		}
 	}()
 
+	// Bill before order, as every other change of an order that has a bill: an
+	// edit of the bill locks both.
+	billID, err := lockOrderBillTx(tx, orderID)
+	if err != nil {
+		tx.Rollback()
+		return err
+	}
+	if billID != 0 {
+		// Orders placed with 1.3.1 or earlier are not linked to their lines, so
+		// an edit of the bill has not reached them.
+		if err := linkOrdersOfBillTx(tx, billID); err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
+
 	// Read current order with a real FOR UPDATE row lock to prevent concurrent
 	// double-approval (the old gorm:query_option Set was a v1 no-op, B-1).
 	var order Order

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ErrOrderLinesNotOnBill means an order that claims lines already charged on
@@ -18,8 +19,48 @@ var ErrOrderLinesNotOnBill = errors.New("order lines are not free on the bill")
 // approval sees them as billed and does not add them a second time, and a line
 // can only ever be claimed by one order, whatever request id the caller sends.
 //
+// An order from before lines were linked can still own them. It gets them first,
+// so that a second order cannot take them and send the kitchen the dish again.
+//
 // The caller must hold the bill's row lock.
 func CreateOrderForBilledLinesTx(tx *gorm.DB, order *Order, items []OrderItem) error {
+	if err := linkOrdersOfBillTx(tx, order.BillID); err != nil {
+		return err
+	}
+	return CreateOrderForNewBillTx(tx, order, items)
+}
+
+// LinkOrdersOfBill gives the orders of a bill from before lines were linked the
+// lines that charge them. After CreateOrderForBilledLinesTx refused, it keeps
+// what that found, so the bill stops offering those dishes.
+func LinkOrdersOfBill(billID uint) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		var bill Bill
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").First(&bill, billID).Error; err != nil {
+			return fmt.Errorf("failed to lock bill to link its orders: %w", err)
+		}
+		return linkOrdersOfBillTx(tx, billID)
+	})
+}
+
+// linkOrdersOfBillTx is linkWaitingOrdersTx for a caller that has not read the
+// bill's lines. The caller must hold the bill's row lock.
+func linkOrdersOfBillTx(tx *gorm.DB, billID uint) error {
+	var row struct{ Items string }
+	if err := tx.Model(&Bill{}).Select("items").Where("id = ?", billID).Take(&row).Error; err != nil {
+		return fmt.Errorf("failed to load bill lines to link orders: %w", err)
+	}
+	lines, err := parseBillSnapshotTx(tx, billID, row.Items)
+	if err != nil {
+		return fmt.Errorf("failed to parse bill lines to link orders: %w", err)
+	}
+	_, err = linkWaitingOrdersTx(tx, billID, lines)
+	return err
+}
+
+// CreateOrderForNewBillTx is CreateOrderForBilledLinesTx for a bill that the
+// same transaction created: no other order can own its lines.
+func CreateOrderForNewBillTx(tx *gorm.DB, order *Order, items []OrderItem) error {
 	var row struct{ Items string }
 	if err := tx.Model(&Bill{}).Select("items").Where("id = ?", order.BillID).Take(&row).Error; err != nil {
 		return fmt.Errorf("failed to load bill lines for order: %w", err)
@@ -42,6 +83,31 @@ func CreateOrderForBilledLinesTx(tx *gorm.DB, order *Order, items []OrderItem) e
 		lines = append(lines, billItems[i])
 	}
 	return linkBillLinesTx(tx, order.BillID, order.ID, billItems, lines)
+}
+
+// AddOrderLinesToNewBillTx stores the lines of a bill that the same transaction
+// created without any, linked to the order that asks the kitchen for them. The
+// bill already has the totals of the lines.
+func AddOrderLinesToNewBillTx(tx *gorm.DB, bill *Bill, orderID uint, lines []BillItem) error {
+	for i := range lines {
+		lines[i].BillID = bill.ID
+		lines[i].OrderID = &orderID
+	}
+	snapshot, err := json.Marshal(lines)
+	if err != nil {
+		return fmt.Errorf("failed to marshal the lines of a new bill: %w", err)
+	}
+	bill.Items = string(snapshot)
+	if err := tx.Model(&Bill{}).Where("id = ?", bill.ID).UpdateColumn("items", bill.Items).Error; err != nil {
+		return fmt.Errorf("failed to save the lines of a new bill: %w", err)
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	if err := tx.Create(&lines).Error; err != nil {
+		return fmt.Errorf("failed to create bill items relation: %w", err)
+	}
+	return nil
 }
 
 // linkBillLinesTx stamps the order on lines in bill_items and in the bill's

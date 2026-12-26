@@ -2977,6 +2977,18 @@ func detachVoidedOrderLineTx(tx *gorm.DB, bill *Bill, targetItem BillItem, actor
 		"updated_at": now,
 	}
 	if cancelled {
+		// A delivery without an order would keep its driver, its fee and a guest
+		// who waits. Its own cancel ends all of that.
+		var deliveries int64
+		if err := tx.Model(&DeliveryOrder{}).
+			Where("order_id = ? AND status NOT IN ?", order.ID,
+				[]DeliveryStatus{DeliveryStatusDelivered, DeliveryStatusCancelled, DeliveryStatusFailed}).
+			Count(&deliveries).Error; err != nil {
+			return nil, false, fmt.Errorf("failed to check delivery of voided line: %w", err)
+		}
+		if deliveries > 0 {
+			return nil, false, ErrDeliveryLinkedCancel
+		}
 		updates["status"] = OrderStatusOrderCancelled
 		updates["cancelled_by"] = actor
 		updates["cancelled_at"] = now

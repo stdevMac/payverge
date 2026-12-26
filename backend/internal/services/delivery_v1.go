@@ -805,11 +805,6 @@ func (s *DeliveryService) GuestDeliveryCheckout(businessID uint, request GuestDe
 			TippingAddr:      business.TippingAddr,
 		}
 		bill.KeepRates(business)
-		itemsJSON, marshalErr := json.Marshal(billItems)
-		if marshalErr != nil {
-			return marshalErr
-		}
-		bill.Items = string(itemsJSON)
 		// Guest delivery bills have no table — Bill.TableID is uint (not *uint)
 		// so GORM would insert 0, which violates fk_bills_table. Omit the column
 		// so Postgres stores NULL.
@@ -818,14 +813,6 @@ func (s *DeliveryService) GuestDeliveryCheckout(businessID uint, request GuestDe
 		}
 		if err := tx.Omit("table_id").Create(bill).Error; err != nil {
 			return err
-		}
-		for i := range billItems {
-			billItems[i].BillID = bill.ID
-		}
-		if len(billItems) > 0 {
-			if err := tx.Create(&billItems).Error; err != nil {
-				return err
-			}
 		}
 
 		orderItems := pricedOrder.Lines
@@ -848,6 +835,11 @@ func (s *DeliveryService) GuestDeliveryCheckout(businessID uint, request GuestDe
 			return err
 		}
 		if err := tx.Create(order).Error; err != nil {
+			return err
+		}
+		// The lines carry their order, so that whatever staff change on the
+		// bill reaches the kitchen.
+		if err := database.AddOrderLinesToNewBillTx(tx, bill, order.ID, billItems); err != nil {
 			return err
 		}
 		if notifyTelegram {

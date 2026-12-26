@@ -213,10 +213,10 @@ func settleCancelledOrdersTx(tx *gorm.DB, bill *Bill, newPaid int64, change bill
 // on a bill that has no lines of orders and never held more than its total
 // costs no query, because then nothing depends on them.
 //
-// Guest checkout for delivery does not link its lines to its order. When that
-// delivery was cancelled or failed, the ids include 0, which stands for the
-// lines of no order. A delivery that was never paid is left out: its bill is
-// abandoned as it is.
+// Up to 1.3.1 guest checkout for delivery did not link its lines to its order.
+// When such a delivery was cancelled or failed, the ids include 0, which stands
+// for the lines of no order. A delivery that was never paid is left out: its
+// bill is abandoned as it is.
 func cancelledOrdersOfBillTx(tx *gorm.DB, bill *Bill, newPaid int64, change billChange) ([]uint, error) {
 	overpaid := max(bill.PaidAmount, newPaid) > bill.TotalAmount+billPaymentAmountTolerance
 	var cancelled []uint
@@ -227,16 +227,20 @@ func cancelledOrdersOfBillTx(tx *gorm.DB, bill *Bill, newPaid int64, change bill
 		}
 	}
 	everPaid := bill.PaidAmount > 0 || newPaid > 0 || bill.SettledAt != nil || billStatusIsSettled(bill.Status)
-	if !billCanBeOfDelivery(bill) || !everPaid || !overpaid && !strings.Contains(bill.Items, "{") {
+	if !billCanBeOfDelivery(bill) || everPaid && !overpaid && !strings.Contains(bill.Items, "{") ||
+		!everPaid && len(cancelled) == 0 {
 		return cancelled, nil
 	}
 	var calledOff []uint
 	if err := tx.Model(&DeliveryOrder{}).
 		Joins("JOIN orders ON orders.id = delivery_orders.order_id").
 		Where("delivery_orders.bill_id = ? AND delivery_orders.status IN ? AND orders.created_by = ?",
-			bill.ID, []DeliveryStatus{DeliveryStatusCancelled, DeliveryStatusFailed}, "guest_delivery").
+			bill.ID, []DeliveryStatus{DeliveryStatusCancelled, DeliveryStatusFailed}, createdByGuestDelivery).
 		Pluck("delivery_orders.order_id", &calledOff).Error; err != nil {
 		return nil, fmt.Errorf("failed to load cancelled delivery of bill: %w", err)
+	}
+	if !everPaid {
+		return slices.DeleteFunc(cancelled, func(id uint) bool { return slices.Contains(calledOff, id) }), nil
 	}
 	if len(calledOff) > 0 {
 		cancelled = append(append(cancelled, calledOff...), 0)

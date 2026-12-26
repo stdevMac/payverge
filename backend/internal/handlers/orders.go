@@ -465,6 +465,9 @@ func (oh *OrderHandler) CreateOrder(c *gin.Context) {
 			return
 		}
 		if errors.Is(err, database.ErrOrderLinesNotOnBill) {
+			if linkErr := database.LinkOrdersOfBill(req.BillID); linkErr != nil {
+				log.Printf("CreateOrder link orders of bill %d: %v", req.BillID, linkErr)
+			}
 			server.RespondWithError(c, http.StatusConflict, orderItemsNotOnBillCode,
 				"These items are already on a kitchen order or changed on the bill")
 			return

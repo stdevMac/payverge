@@ -147,3 +147,40 @@ func TestCreateOrder_ItemsOnBillCannotReachTheKitchenTwice(t *testing.T) {
 	require.NoError(t, database.GetDB().Model(&database.Order{}).Where("bill_id = ?", bill.ID).Count(&count).Error)
 	assert.Equal(t, int64(1), count)
 }
+
+// Up to 1.3.1 an order did not own the bill's lines. While one still waits, the
+// bill offers its dishes to the kitchen again, which must not cook them twice.
+func TestCreateOrder_ItemsOfAnOldWaitingOrderCannotReachTheKitchenTwice(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	bizID, bill := setupBilledOrderDB(t)
+	db := database.GetDB()
+	cheese := []database.MenuItemOption{{ID: "cheese", Name: "Cheese", PriceChange: 2}}
+	items, err := json.Marshal([]database.OrderItem{
+		{ID: "item-item-1-171", MenuItemID: "item-1", MenuItemName: "Burger", ItemType: "menu_item", Quantity: 1, Price: 10, Options: cheese, Subtotal: 12},
+		{ID: "item-item-1-172", MenuItemID: "item-1", MenuItemName: "Burger", ItemType: "menu_item", Quantity: 1, Price: 10, Options: cheese, Subtotal: 12},
+	})
+	require.NoError(t, err)
+	old := database.Order{BillID: bill.ID, BusinessID: bizID, OrderNumber: "O-old", Status: database.OrderStatusPending,
+		CreatedBy: "staff@example.test", Items: string(items)}
+	require.NoError(t, db.Create(&old).Error)
+
+	again := postBilledOrder(bizID, bill.ID, "staff@example.test", "again")
+	require.Equal(t, http.StatusConflict, again.Code, again.Body.String())
+	assert.Contains(t, again.Body.String(), "order_items_not_on_bill")
+	var count int64
+	require.NoError(t, db.Model(&database.Order{}).Where("bill_id = ?", bill.ID).Count(&count).Error)
+	assert.Equal(t, int64(1), count)
+
+	// After a reload the bill no longer offers them.
+	saved, lines := billAndLines(t, bill.ID)
+	var snapshot []database.BillItem
+	require.NoError(t, json.Unmarshal([]byte(saved.Items), &snapshot))
+	for _, line := range append(lines, snapshot...) {
+		require.NotNil(t, line.OrderID)
+		assert.Equal(t, old.ID, *line.OrderID)
+	}
+
+	require.NoError(t, database.UpdateOrderStatus(old.ID, database.OrderStatusApproved, "staff", ""))
+	saved, _ = billAndLines(t, bill.ID)
+	assert.Equal(t, int64(2400), saved.TotalAmount, "charged once")
+}
