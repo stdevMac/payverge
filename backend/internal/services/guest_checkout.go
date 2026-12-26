@@ -275,6 +275,7 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 		if err != nil {
 			return err
 		}
+		totalBefore := bill.TotalAmount
 		bill.Subtotal += quote.TotalCents
 		if bill.Subtotal < 0 {
 			bill.Subtotal = 0
@@ -296,6 +297,9 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 				return fmt.Errorf("failed to link rewards member to bill: %w", err)
 			}
 			bill.CRMCustomerID = &customerID
+		}
+		if err := database.UpdateRefundAlertOfDearerBillTx(tx, &bill, totalBefore); err != nil {
+			return err
 		}
 		// A bill without stored rates can cost less than is paid after the venue
 		// lowered its own.

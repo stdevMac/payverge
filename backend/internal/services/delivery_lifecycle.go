@@ -404,7 +404,11 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 		}, now); err != nil {
 			return err
 		}
-		if haveBill && bill.AtTableOrCounter() {
+		// An own bill that holds more than its total was open for this delivery's
+		// order only, after an earlier delivery was called off. It ends as if this
+		// one had not been there: without its charges, and with the alert it has.
+		covered := haveBill && bill.Status == database.BillStatusPartial && bill.PaidAmount > bill.TotalAmount
+		if haveBill && (bill.AtTableOrCounter() || covered) {
 			if err := database.DropDeliveryChargesTx(tx, &bill, &delivery, actor); err != nil {
 				return err
 			}
@@ -425,7 +429,11 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 		// alert instead of raising a second one.
 		paysTheRest := goesOn && bill.Status == database.BillStatusPartial
 		if haveBill && DeliveryHeldCents(&bill) > 0 && !paysTheRest {
-			raiseDeliveryRefundReviewAlert(tx, &delivery, &bill, kind)
+			if !covered {
+				raiseDeliveryRefundReviewAlert(tx, &delivery, &bill, kind)
+			} else if err := askDeliveryRefundTx(tx, &delivery, &bill, kind); err != nil {
+				return err
+			}
 		}
 		if haveOrder {
 			committed, err := database.CancelDeliveryLinkedOrderTx(tx, *delivery.OrderID, actor, reason)

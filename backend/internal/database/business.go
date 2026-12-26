@@ -2858,7 +2858,8 @@ func UpdateBillWithHistory(bill *Bill, items []BillItem, historyEvents []BillHis
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var current Bill
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Select("id", "business_id", "status", "items", "total_amount", "paid_amount").First(&current, bill.ID).Error; err != nil {
+			Select("id", "business_id", "table_id", "counter_id", "bill_number", "display_number", "status", "items", "total_amount", "paid_amount").
+			First(&current, bill.ID).Error; err != nil {
 			return fmt.Errorf("failed to load bill for update: %w", err)
 		}
 		// Re-check status under lock: the handler validated against a snapshot
@@ -2880,6 +2881,9 @@ func UpdateBillWithHistory(bill *Bill, items []BillItem, historyEvents []BillHis
 		before := current.TotalAmount
 		current.TotalAmount = bill.TotalAmount
 		if err := keepRoomForUSDCTx(tx, &current, before, time.Now()); err != nil {
+			return err
+		}
+		if err := UpdateRefundAlertOfDearerBillTx(tx, &current, before); err != nil {
 			return err
 		}
 		written := bill.Items
@@ -2936,6 +2940,9 @@ func UpdateBillWithHistoryFn(billID uint, mutate BillItemsMutation) (*Bill, []Bi
 			return err
 		}
 		if err := keepRoomForUSDCTx(tx, &updated, beforeTotal, time.Now()); err != nil {
+			return err
+		}
+		if err := UpdateRefundAlertOfDearerBillTx(tx, &updated, beforeTotal); err != nil {
 			return err
 		}
 		items = next
@@ -3385,6 +3392,9 @@ func AdjustBillItemWithOrderChange(
 			}
 		}
 		if err := keepRoomForUSDCTx(tx, &bill, beforeTotal, time.Now()); err != nil {
+			return err
+		}
+		if err := UpdateRefundAlertOfDearerBillTx(tx, &bill, beforeTotal); err != nil {
 			return err
 		}
 		if voidItem {
@@ -5290,6 +5300,13 @@ func chargeOrderTx(tx *gorm.DB, bill *Bill, billItems []BillItem, order *Order, 
 	if bill.PaidAmount > billPaymentAmountTolerance {
 		if bill.PaidAmount >= newTotalAmount-billPaymentAmountTolerance {
 			approvedBillStatus = BillStatusPaid
+			waits, err := billWaitsForOrderTx(tx, bill.ID, order.ID)
+			if err != nil {
+				return 0, nil, err
+			}
+			if waits {
+				approvedBillStatus = BillStatusPartial
+			}
 		} else {
 			approvedBillStatus = BillStatusPartial
 		}
@@ -5337,13 +5354,19 @@ func chargeOrderTx(tx *gorm.DB, bill *Bill, billItems []BillItem, order *Order, 
 			return 0, nil, fmt.Errorf("failed to create bill items relation: %w", err)
 		}
 	}
-	// The venue lowered its rates since the guests paid a bill that has
-	// none stored.
+	totalBefore := bill.TotalAmount
+	bill.TotalAmount = newTotalAmount
+	if err := UpdateRefundAlertOfDearerBillTx(tx, bill, totalBefore); err != nil {
+		return 0, nil, err
+	}
 	if approvedBillStatus == BillStatusPaid {
 		if err := finishBillPaidWithoutPaymentTx(tx, order.BillID); err != nil {
 			return 0, nil, err
 		}
-		bill.TotalAmount = newTotalAmount
+	}
+	// Only when the venue lowered its rates since the guests paid a bill that has
+	// none stored.
+	if bill.PaidAmount <= totalBefore {
 		if err := alertOverpaidBillTx(tx, bill); err != nil {
 			return 0, nil, err
 		}

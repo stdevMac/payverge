@@ -29,6 +29,9 @@ import (
 //     have left, and an open bill would take the orders of the next ones. Only a
 //     payment that is undone as never made reopens it, without its table or
 //     counter when that already has a new bill.
+//   - A partly paid bill whose total fell to what is collected is paid, unless an
+//     order that it does not charge yet still waits: a paid bill takes no more
+//     dishes. It is paid once that order is accepted or rejected.
 //   - An abandoned bill keeps its lines and total. Without money on it, it stays
 //     abandoned.
 
@@ -69,7 +72,17 @@ func settleBillTx(tx *gorm.DB, bill *Bill, newPaid int64, change billChange) (ma
 			return nil, "", err
 		}
 	}
-	status, err := reopenBesideNewBillTx(tx, bill, settledBillStatus(bill, newPaid, change), bill.TotalAmount-newPaid, updates)
+	status := settledBillStatus(bill, newPaid, change)
+	if status == BillStatusPaid && newPaid > billPaymentAmountTolerance && (bill.Status == BillStatusOpen || bill.Status == BillStatusPartial) {
+		waits, err := billWaitsForOrderTx(tx, bill.ID, 0)
+		if err != nil {
+			return nil, "", err
+		}
+		if waits {
+			status = BillStatusPartial
+		}
+	}
+	status, err := reopenBesideNewBillTx(tx, bill, status, bill.TotalAmount-newPaid, updates)
 	if err != nil {
 		return nil, "", err
 	}
@@ -115,10 +128,19 @@ func finishBillPaidWithoutPaymentTx(tx *gorm.DB, billID uint) error {
 }
 
 // SettleCoveredBillTx makes a partly paid bill paid when its new total, already
-// saved, is covered by what is collected. The caller holds the bill's row lock.
+// saved, is covered by what is collected, and no order waits to go on it. The
+// caller holds the bill's row lock.
 func SettleCoveredBillTx(tx *gorm.DB, bill *Bill) error {
 	if bill.Status != BillStatusPartial || bill.PaidAmount < bill.TotalAmount-billPaymentAmountTolerance {
 		return nil
+	}
+	if waits, err := billWaitsForOrderTx(tx, bill.ID, 0); err != nil {
+		return err
+	} else if waits {
+		if asked, err := CancelledOrderRefundAsked(tx, bill); err != nil || asked {
+			return err
+		}
+		return alertOverpaidBillTx(tx, bill)
 	}
 	updates := map[string]interface{}{"status": BillStatusPaid, "closed_at": time.Now()}
 	if err := saveSettledBillTx(tx, bill, updates, BillStatusPaid); err != nil {

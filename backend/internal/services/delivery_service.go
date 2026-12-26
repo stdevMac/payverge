@@ -143,6 +143,15 @@ func (s *DeliveryService) CreateDeliveryOrder(req CreateDeliveryOrderRequest) (*
 				UpdateColumn("total_amount", gorm.Expr("total_amount + ?", deliveryOrder.DeliveryFee)).Error; err != nil {
 				return fmt.Errorf("failed to add delivery fee to bill: %w", err)
 			}
+			if bill.PaidAmount > bill.TotalAmount {
+				// The row is locked now, so read it again.
+				if err := tx.First(&bill, req.BillID).Error; err != nil {
+					return fmt.Errorf("failed to reload bill with delivery fee: %w", err)
+				}
+				if err := database.UpdateRefundAlertOfDearerBillTx(tx, &bill, bill.TotalAmount-deliveryOrder.DeliveryFee); err != nil {
+					return err
+				}
+			}
 		}
 		return nil
 	}); err != nil {

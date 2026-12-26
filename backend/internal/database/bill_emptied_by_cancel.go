@@ -32,6 +32,9 @@ func voidBillEmptiedByCancelTx(tx *gorm.DB, order *Order, actor string) error {
 	if err := tx.First(&bill, order.BillID).Error; err != nil {
 		return fmt.Errorf("failed to load bill of cancelled order: %w", err)
 	}
+	if !bill.AtTableOrCounter() {
+		return closeBillOutlivingDeliveryTx(tx, &bill)
+	}
 	atCounter := bill.TableID == 0 && bill.CounterID != nil
 	if !atCounter && (order.CreatedBy != "guest" || bill.TableID == 0 || bill.CounterID != nil || bill.CreatedByStaffID != nil) {
 		return nil
@@ -69,6 +72,29 @@ func voidBillEmptiedByCancelTx(tx *gorm.DB, order *Order, actor string) error {
 			"source": "order_cancelled", "order_id": order.ID, "table_id": bill.TableID, "counter_id": bill.CounterID,
 		},
 	}})
+}
+
+// closeBillOutlivingDeliveryTx ends the own bill of a called-off delivery once the
+// last order it went on for is cancelled and nothing is owed or paid, as calling
+// off the delivery does with a bill that has nothing else on it.
+func closeBillOutlivingDeliveryTx(tx *gorm.DB, bill *Bill) error {
+	if bill.Status != BillStatusOpen || bill.TotalAmount != 0 || bill.PaidAmount != 0 ||
+		tx.Name() != "postgres" && !tx.Migrator().HasTable(&DeliveryOrder{}) { // focused SQLite tests own only some tables
+		return nil
+	}
+	var calledOff []DeliveryOrder
+	if err := tx.Select("id", "order_id").
+		Where("bill_id = ? AND status IN ?", bill.ID, []DeliveryStatus{DeliveryStatusCancelled, DeliveryStatusFailed}).
+		Order("id DESC").Limit(1).Find(&calledOff).Error; err != nil {
+		return fmt.Errorf("look for a called-off delivery of bill %d: %w", bill.ID, err)
+	}
+	if len(calledOff) == 0 {
+		return nil
+	}
+	if goesOn, err := BillGoesOnWithoutDeliveryTx(tx, bill, &calledOff[0]); err != nil || goesOn {
+		return err
+	}
+	return CloseBillTx(tx, bill.ID)
 }
 
 // emptyBillIsInUseTx reports whether an open bill with no lines and no money
