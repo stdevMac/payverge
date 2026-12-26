@@ -54,8 +54,8 @@ func (r billReservations) inTheWay() error {
 }
 
 // reservationsBeside leaves out what a payment replaces: the share it pays, or,
-// when it pays for no share, the USDC payments the same guest opened before. Its
-// own quote does not count at all.
+// when it pays for no share, the USDC payments the same guest opened before. A
+// new share replaces those too. Its own quote does not count at all.
 type reservationsBeside struct {
 	payer   *string // guestsession.Fingerprint, nil when it is not known
 	shareID uint

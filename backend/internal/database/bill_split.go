@@ -1120,7 +1120,8 @@ func HoldBillSplitShare(input HoldBillSplitShareInput) (*BillSplitShare, *BillSp
 				return err
 			}
 		}
-		reserved, err := billReservationsTx(tx, &bill, reservationsBeside{}, now)
+		payer := guestsession.FingerprintPtr(input.GuestSessionID)
+		reserved, err := billReservationsTx(tx, &bill, reservationsBeside{payer: payer}, now)
 		if err != nil {
 			return err
 		}
@@ -1131,7 +1132,7 @@ func HoldBillSplitShare(input HoldBillSplitShareInput) (*BillSplitShare, *BillSp
 				return err
 			}
 		}
-		ordinaryPendingCents, err := activeOrdinaryPendingAlternativePaymentCentsTx(tx, bill.ID, guestsession.FingerprintPtr(input.GuestSessionID), now)
+		ordinaryPendingCents, err := activeOrdinaryPendingAlternativePaymentCentsTx(tx, bill.ID, payer, now)
 		if err != nil {
 			return err
 		}
@@ -1204,6 +1205,13 @@ func HoldBillSplitShare(input HoldBillSplitShareInput) (*BillSplitShare, *BillSp
 		}
 		if err := tx.Create(share).Error; err != nil {
 			return err
+		}
+		if reserved.own > 0 {
+			// The share takes the place of the USDC payment for no share that this
+			// guest opened before, so that not both of them count.
+			if err := giveUpOpenedQuotesTx(tx, &CryptoPaymentQuote{BillID: bill.ID, PayerGuestSession: payer}, now); err != nil {
+				return err
+			}
 		}
 		created = share
 		refreshedBill, err := loadProjectedBillForSplitTx(tx, bill.ID, false)

@@ -333,6 +333,10 @@ switch. Payverge never holds a private key.
   twice. When the money of the earlier one arrives after all, it still settles if
   it fits beside the reservations of the others. It then takes the place of the
   new attempt, whose transfer, if that comes too, goes to staff for review.
+  A guest who gives up a payment for no share and holds a share instead gives up
+  its room as well, so only the share counts, and the share can then be paid in any
+  way. Money of the attempt that arrives after all settles while it fits beside
+  every opened payment, the one for that share included. Otherwise staff review it.
 - **Staff's way out.** A guest could open one quote after another and so keep
   staff waiting for good. Whatever staff are refused because of a USDC payment
   therefore also pauses USDC on the bill for 45 minutes

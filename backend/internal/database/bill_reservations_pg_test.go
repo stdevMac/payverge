@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/stdevmac/payverge/backend/internal/guestsession"
 )
 
 // Refusals that the people at a table may meet. Everything else fails the test,
@@ -57,12 +59,12 @@ func (table *busyTable) settle(guest string, s sent) error {
 
 // guest does random things and returns the transfers that are still to come.
 func (table *busyTable) guest(name string, rnd *rand.Rand, turns int) []sent {
-	bill := table.bill
+	bill, payer := table.bill, guestsession.FingerprintPtr(name)
 	var whole, replaced, ofShare *sent
 	var share *BillSplitShare
 	open := func(cents int64, share *BillSplitShare) *sent {
 		in := quoteInput(bill, quoteTestWallet, cents*10_000, time.Now())
-		in.AmountCents, in.PayerGuestSession = cents, &name
+		in.AmountCents, in.PayerGuestSession = cents, payer
 		if share != nil {
 			in.SplitShareID = share.ID
 		}
@@ -93,6 +95,9 @@ func (table *busyTable) guest(name string, rnd *rand.Rand, turns int) []sent {
 					AmountCents: cents, IdempotencyKey: fmt.Sprintf("%s-%d", name, turn)})
 				if table.ok("hold", err) {
 					share = held
+					if whole != nil { // the share took its place
+						replaced, whole = whole, nil
+					}
 				}
 			} else if s := open(share.AmountCents, share); s != nil {
 				ofShare = s
@@ -123,19 +128,19 @@ func (table *busyTable) guest(name string, rnd *rand.Rand, turns int) []sent {
 			}
 		case 9, 10: // asks for the waiter, for a share or not
 			request := &AlternativePayment{BillID: bill.ID, ParticipantAddr: name, Amount: cents, PaymentMethod: PaymentMethodCash,
-				PayerGuestSession: &name, IdempotencyKeyHash: fmt.Sprintf("%-60s%4d", name, turn), PayloadHash: fmt.Sprintf("%64d", turn)}
+				PayerGuestSession: payer, IdempotencyKeyHash: fmt.Sprintf("%-60s%4d", name, turn), PayloadHash: fmt.Sprintf("%64d", turn)}
 			if share != nil {
 				request.ParticipantAddr, request.Amount = BillSplitAlternativePaymentParticipantAddr(share.ID), share.AmountCents
 			}
 			_, _, err := table.service.CreatePendingRequest(request, time.Now(), name, 0, nil)
 			table.ok("request", err)
 		case 11: // a card checkout, which gives way to the transfers of others
-			if whole != nil || !table.ok("start checkout", RefuseGuestCheckout(bill.ID, cents, &name, 0, time.Now())) {
+			if whole != nil || !table.ok("start checkout", RefuseGuestCheckout(bill.ID, cents, payer, 0, time.Now())) {
 				continue
 			}
 			_, _, err := ApplyConfirmedPayment(ConfirmedPaymentInput{BillID: bill.ID, PayerAddr: "plugin", Amount: cents,
 				TxHash: fmt.Sprintf("plugin_%d_%s_%d", bill.ID, name, turn), Status: PaymentStatusConfirmed, PaymentMethod: "stripe",
-				CheckoutGuestSession: &name}, nil)
+				CheckoutGuestSession: payer}, nil)
 			table.ok("checkout", err)
 		case 12:
 			// The guest sent the abandoned payment after all. When it settles, the
