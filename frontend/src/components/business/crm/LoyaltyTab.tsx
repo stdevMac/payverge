@@ -394,16 +394,21 @@ export default function LoyaltyTab({
         />
         <span className="text-sm text-ink-800">{t("enabled")}</span>
       </div>
-      {/* L5-12: flex+gap+pt-1 (not space-y) preserves NextUI outside-label
-          headroom so the rate label does not collide with the Switch row. */}
+      {/* The labels are longer than the fields, so they stand above them here:
+          NextUI's own outside label wraps into the field. */}
       <div className="flex flex-col gap-4">
         <div
           className="flex flex-col gap-2 pt-1"
           data-testid="loyalty-rate-field-wrap"
         >
+          <label
+            htmlFor="loyalty-earn-rate"
+            className="text-sm font-medium text-ink-700"
+          >
+            {t("pointsPerCurrency").replace("{amount}", unitAmount)}
+          </label>
           <DecimalInput
-            label={t("pointsPerCurrency").replace("{amount}", unitAmount)}
-            labelPlacement="outside"
+            id="loyalty-earn-rate"
             value={earnRateText}
             onValueChange={setEarnRateText}
             onParsedChange={(n) => {
@@ -423,9 +428,6 @@ export default function LoyaltyTab({
             radius="lg"
             className="w-full sm:w-48 tabular-nums"
             data-testid="loyalty-points-rate"
-            classNames={{
-              label: "text-sm font-medium text-ink-700",
-            }}
           />
           {!earnField.invalid && earnField.effective > 0 && (
             <p
@@ -443,9 +445,14 @@ export default function LoyaltyTab({
           className="flex flex-col gap-2"
           data-testid="loyalty-redeem-rate-field-wrap"
         >
+          <label
+            htmlFor="loyalty-redeem-rate"
+            className="text-sm font-medium text-ink-700"
+          >
+            {t("redeemPointsPerCurrency").replace("{amount}", unitAmount)}
+          </label>
           <DecimalInput
-            label={t("redeemPointsPerCurrency").replace("{amount}", unitAmount)}
-            labelPlacement="outside"
+            id="loyalty-redeem-rate"
             value={redeemRateText}
             onValueChange={setRedeemRateText}
             onParsedChange={(n) => {
@@ -465,9 +472,6 @@ export default function LoyaltyTab({
             radius="lg"
             className="w-full sm:w-48 tabular-nums"
             data-testid="loyalty-redeem-rate"
-            classNames={{
-              label: "text-sm font-medium text-ink-700",
-            }}
           />
           {!redeemField.invalid && redeemField.effective > 0 && (
             <div
