@@ -161,6 +161,12 @@ nothing was changed, and staff can try again.
   of another delivery that was cancelled or failed does not. The lines and charges
   of the called-off delivery come off the bill, paid or not, as on the bill of a
   table. Staff see a refund alert only when more was paid than the rest costs.
+  When the order that waits for approval is not charged yet, the bill can hold more
+  than its total, even a total of 0. It then stays partly paid, because a paid bill
+  takes no more dishes. Accepting the order uses up that money, and the alert asks
+  for what is left of it, if anything. Rejecting the order ends the bill: paid, with
+  the alert, or voided when nothing was paid. A table without a payment stays open
+  for its guests.
 - It was paid and nothing else is on it: it stays as it is, and staff see an alert
   to check the refund.
 
@@ -181,8 +187,9 @@ record of what was voided. Food in the kitchen still stops the void
 (`409 bill_void_delivery_out`): first mark the delivery delivered, failed or
 cancelled. A delivery that arrived stays delivered. A bill that is closed calls off
 the deliveries of the orders it cancels. So does a guest who cancels a waiting
-order. A table is not cleared while its bill has a live delivery. A merge moves
-deliveries to the other bill.
+order; when the delivery fee or the driver's tip was already paid, staff see the
+same refund alert as when they call off the delivery. A table is not cleared while
+its bill has a live delivery. A merge moves deliveries to the other bill.
 
 **Shares guests hold.** Staff cannot take money that guests are holding for
 themselves by accident: the server answers `split_share_conflict`, and the

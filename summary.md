@@ -1,5 +1,24 @@
 > Short commit SHAs in this log refer to pre-release private history. They do not resolve in the public repository.
 
+# A part-paid bill stays open for the order that waits on it (2026-12-26)
+
+A bill whose total falls to what is collected now looks once for an order that waits for approval, before it is paid.
+A bill without a table that a cancelled order leaves empty looks once for a called-off delivery, to end with it. That
+lookup is the difference in the second row. Adding to a bill costs no query unless it held more than its total.
+
+macOS arm64, GOMAXPROCS=4, in-memory SQLite, before and after in turns, `-benchtime=300x`, four runs each.
+
+| Benchmark | before | after |
+|---|---|---|
+| `AcceptAndCancelDeliverySQLite` | 1.31–1.45 ms, 1,149–1,203 KB, 7,519–7,523 allocs | 1.32–1.38 ms, 1,149–1,203 KB, 7,518–7,520 allocs |
+| `UpdateOrderStatusApproveCancel` | 0.62–0.68 ms, 457 KB, 3,997–3,999 allocs | 0.68–0.70 ms, 476 KB, 4,121–4,123 allocs |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'AcceptAndCancelDelivery' -benchmem -count=2 -benchtime=300x
+go test ./internal/database -run '^$' -bench 'UpdateOrderStatusApproveCancel' -benchmem -count=2 -benchtime=300x
+```
+
 # A called-off delivery links its old lines and looks at the rest of its bill (2026-12-26)
 
 Accepting a delivery now looks once, by primary key, for an order of staff that its bill does not charge yet.
