@@ -26,8 +26,8 @@
 --
 -- 6. Offer terms on a discount line, print language, daily briefing per venue,
 --    a phone number that belongs to the venue, when a guest opened the wallet
---    for a USDC quote, and when staff were told about a guest order. Existing
---    orders count as announced.
+--    for a USDC quote and which share of a split bill it pays, and when staff
+--    were told about a guest order. Existing orders count as announced.
 --
 -- 7. fiscal_jobs.environment: an invoice issued in the tax authority's testing
 --    environment no longer uses up the bill's only issue job. Production and
@@ -86,6 +86,8 @@ CREATE INDEX idx_payment_adjustments_payment_id ON public.payment_adjustments US
 -- before the upgrade, which have no row above.
 CREATE INDEX idx_payments_provider_refunded ON public.payments USING btree (bill_id) WHERE (provider_refunded_cents > 0);
 
+-- A provider checkout is an alternative payment and, once paid, a payment too.
+-- The view shows the payment, so nobody adds the same money up twice.
 CREATE OR REPLACE VIEW public.payment_events AS
 SELECT p.id,
     'payments'::text AS source_table,
@@ -119,7 +121,11 @@ SELECT ap.id,
     ap.updated_at,
     (0)::bigint AS provider_refunded_cents
 FROM public.alternative_payments ap
-JOIN public.bills b ON b.id = ap.bill_id;
+JOIN public.bills b ON b.id = ap.bill_id
+WHERE NOT EXISTS (
+    SELECT 1 FROM public.payments recorded
+    WHERE recorded.tx_hash = 'plugin_'::text || ap.participant_addr
+      AND recorded.bill_id = ap.bill_id);
 
 -- 2, 3, 4. Bills
 CREATE TABLE public.business_sequences (
@@ -206,7 +212,8 @@ ALTER TABLE public.customer_businesses
     ADD COLUMN contact_phone text;
 
 ALTER TABLE public.crypto_payment_quotes
-    ADD COLUMN submitted_at timestamp with time zone;
+    ADD COLUMN submitted_at timestamp with time zone,
+    ADD COLUMN split_share_id bigint;
 
 -- A default that is constant for the statement fills existing rows without
 -- writing them. New orders start empty.

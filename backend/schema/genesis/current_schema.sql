@@ -2180,6 +2180,7 @@ CREATE TABLE public.crypto_payment_quotes (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     submitted_at timestamp with time zone,
+    split_share_id bigint,
     CONSTRAINT crypto_payment_quotes_address_chk CHECK (((settlement_address)::text ~ '^0x[0-9a-f]{40}$'::text)),
     CONSTRAINT crypto_payment_quotes_amount_chk CHECK (((base_microunits > 0) AND (exact_microunits = (base_microunits + offset_microunits)))),
     CONSTRAINT crypto_payment_quotes_client_key_chk CHECK (((client_key IS NULL) OR ((client_key)::text ~ '^[0-9a-f]{32}$'::text))),
@@ -4785,7 +4786,10 @@ UNION ALL
     ap.updated_at,
     (0)::bigint AS provider_refunded_cents
    FROM (public.alternative_payments ap
-     JOIN public.bills b ON ((b.id = ap.bill_id)));
+     JOIN public.bills b ON ((b.id = ap.bill_id)))
+  WHERE (NOT (EXISTS ( SELECT 1
+           FROM public.payments recorded
+          WHERE ((recorded.tx_hash = ('plugin_'::text || ap.participant_addr)) AND (recorded.bill_id = ap.bill_id)))));
 
 
 --

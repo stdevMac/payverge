@@ -40,6 +40,7 @@ ALTER TABLE public.orders
     DROP COLUMN announced_at;
 
 ALTER TABLE public.crypto_payment_quotes
+    DROP COLUMN split_share_id,
     DROP COLUMN submitted_at;
 
 ALTER TABLE public.customer_businesses

@@ -123,7 +123,10 @@ type CryptoPaymentQuote struct {
 	IssuedAt          time.Time                `gorm:"not null" json:"issued_at"`
 	ExpiresAt         time.Time                `gorm:"not null;index:idx_crypto_payment_quotes_wallet_amount,priority:4" json:"expires_at"`
 	// SubmittedAt is when the guest's page opened the wallet to pay this quote.
-	SubmittedAt    *time.Time `json:"-"`
+	SubmittedAt *time.Time `json:"-"`
+	// SplitShareID is the share of a split bill the quote pays. It is nil for
+	// one that pays from what nobody reserved.
+	SplitShareID   *uint      `json:"-"`
 	ConsumedAt     *time.Time `json:"consumed_at,omitempty"`
 	ConsumedTxHash *string    `gorm:"size:66" json:"consumed_tx_hash,omitempty"`
 	PaymentID      *uint      `gorm:"index:idx_crypto_payment_quotes_payment_id,where:payment_id IS NOT NULL" json:"payment_id,omitempty"`

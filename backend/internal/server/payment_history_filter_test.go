@@ -541,3 +541,85 @@ func TestPaymentHistoryExportSumsEveryRefund(t *testing.T) {
 	}
 	require.InDelta(t, 50+15+50+50+20+11, sum, 0.001)
 }
+
+// A provider checkout is kept as an attempt and, once paid, as a payment. The
+// list, its count, its methods and the export show each one once. An attempt
+// that is open or was never paid has no payment and stays.
+func TestPaymentHistoryShowsEachProviderPaymentOnce(t *testing.T) {
+	business, start, end := setupPaymentHistoryPerfDB(t, nil)
+	db := database.GetDB()
+	var bill database.Payment
+	require.NoError(t, db.Order("id").First(&bill).Error)
+	require.NoError(t, db.Where("1 = 1").Delete(&database.AlternativePayment{}).Error)
+	require.NoError(t, db.Where("1 = 1").Delete(&database.Payment{}).Error)
+	at := start.Add(time.Hour)
+	attempt := func(provider, id string, status database.AlternativePaymentStatus) {
+		require.NoError(t, db.Create(&database.AlternativePayment{BillID: bill.BillID, ParticipantAddr: id, ParticipantName: provider,
+			Amount: 2961, BillAmountCents: 2661, TipAmountCents: 300, PaymentMethod: database.AlternativePaymentMethod(provider),
+			Status: status, IdempotencyKey: "plugin:" + provider + ":" + id, CreatedAt: at}).Error)
+	}
+	paid := func(method, hash string, status database.PaymentStatus) {
+		require.NoError(t, db.Create(&database.Payment{BillID: bill.BillID, PayerAddr: "plugin", Amount: 2661, TipAmount: 300,
+			TxHash: hash, Status: status, PaymentMethod: method, CreatedAt: at}).Error)
+	}
+	for _, provider := range []string{"stripe", "paypal", "mercadopago"} {
+		attempt(provider, provider+"_paid", database.AltPaymentStatusConfirmed)
+		paid(provider, "plugin_"+provider+"_paid", database.PaymentStatusConfirmed)
+		attempt(provider, provider+"_refunded", database.AltPaymentStatusConfirmed)
+		paid(provider, "plugin_"+provider+"_refunded", database.PaymentStatusRefunded)
+		// Its share could not be settled yet, or it was a double payment.
+		attempt(provider, provider+"_settling", database.AltPaymentStatusPending)
+		paid(provider, "plugin_"+provider+"_settling", database.PaymentStatusConfirmed)
+		attempt(provider, provider+"_double", database.AltPaymentStatusFailed)
+		paid(provider, "plugin_"+provider+"_double", database.PaymentStatusReversed)
+		attempt(provider, provider+"_open", database.AltPaymentStatusPending)
+		attempt(provider, provider+"_failed", database.AltPaymentStatusFailed)
+		attempt(provider, provider+"_expired", database.AltPaymentStatusExpired)
+	}
+	paid("crypto", "0x"+strings.Repeat("a", 64), database.PaymentStatusConfirmed)
+
+	sources := func(filter PaymentHistoryFilter) map[string]int {
+		t.Helper()
+		items, total, err := loadPaymentHistoryItemsFiltered(business.ID, start, end, filter)
+		require.NoError(t, err)
+		filter.Page, filter.PageSize = 1, 100
+		paged, pagedTotal, err := loadPaymentHistoryItemsFiltered(business.ID, start, end, filter)
+		require.NoError(t, err)
+		require.Equal(t, items, paged)
+		require.Equal(t, total, pagedTotal)
+		got := map[string]int{}
+		for _, item := range items {
+			got[item.Source+" "+item.Status]++
+		}
+		return got
+	}
+	require.Equal(t, map[string]int{
+		"payments confirmed": 7, "payments refunded": 3, "payments reversed": 3,
+		"alternative_payments pending": 3, "alternative_payments failed": 3, "alternative_payments expired": 3,
+	}, sources(PaymentHistoryFilter{}))
+	require.Equal(t, map[string]int{"payments confirmed": 7}, sources(PaymentHistoryFilter{Status: "confirmed"}))
+	require.Equal(t, map[string]int{"alternative_payments pending": 3}, sources(PaymentHistoryFilter{Status: "pending"}))
+	require.Equal(t, map[string]int{"payments confirmed": 1}, sources(PaymentHistoryFilter{Method: "crypto"}))
+	require.Equal(t, map[string]int{"payments confirmed": 1}, sources(PaymentHistoryFilter{Search: "stripe_paid"}))
+}
+
+// The methods offered as filters come from the rows of the list.
+func TestPaymentHistoryMethodsLeaveOutHiddenAttempts(t *testing.T) {
+	business, start, end := setupPaymentHistoryPerfDB(t, nil)
+	db := database.GetDB()
+	var kept database.Payment
+	require.NoError(t, db.Order("id").First(&kept).Error)
+	require.NoError(t, db.Where("1 = 1").Delete(&database.AlternativePayment{}).Error)
+	require.NoError(t, db.Where("id <> ?", kept.ID).Delete(&database.Payment{}).Error)
+	// The attempt is inside the period, the payment is from the day after.
+	require.NoError(t, db.Model(&kept).Updates(map[string]any{"tx_hash": "plugin_pi_9", "payment_method": "stripe", "created_at": end.Add(time.Hour)}).Error)
+	require.NoError(t, db.Create(&database.AlternativePayment{BillID: kept.BillID, ParticipantAddr: "pi_9", Amount: 1000,
+		PaymentMethod: "stripe", Status: database.AltPaymentStatusConfirmed, CreatedAt: end.Add(-time.Minute)}).Error)
+
+	methods, err := loadPaymentHistoryAvailableMethods(business.ID, start, end)
+	require.NoError(t, err)
+	require.Empty(t, methods)
+	items, _, err := loadPaymentHistoryItemsFiltered(business.ID, start, end, PaymentHistoryFilter{})
+	require.NoError(t, err)
+	require.Empty(t, items)
+}

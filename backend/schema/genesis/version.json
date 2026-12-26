@@ -1,7 +1,7 @@
 {
   "migration_head": 3,
-  "schema_sha256": "44af9bbc4351f0a8cbb51457d3c31676c1ed8e823649a179cf73ecf1146094d7",
-  "fingerprint_sha256": "6f51badf99b3d344814962438fc3ac61d5ea91bba2db6c6bd0d689ea15788d42",
+  "schema_sha256": "6abea97fec32a052a5702b8bffd1e2d2464e9f1c2e68406e0a262a2aa558760a",
+  "fingerprint_sha256": "0c88cd15a729f124fa2a7b4c647330ee636805b72d4264fd67dae0cb83b6b6bf",
   "postgres_major": 18,
   "generator": "backend/scripts/generate-genesis-schema.sh"
 }
