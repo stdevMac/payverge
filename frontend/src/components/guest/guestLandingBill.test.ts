@@ -26,6 +26,16 @@ describe("guestLandingBillPresentation", () => {
     expect(view.statusKey).toBe("open");
   });
 
+  it("keeps an open bill without dishes open, not paid", () => {
+    expect(
+      guestLandingBillPresentation({
+        total_amount: 0,
+        paid_amount: 0,
+        status: "open",
+      }),
+    ).toEqual({ amount: 0, statusKey: "open" });
+  });
+
   it("owes nothing on a paid bill that was partly refunded", () => {
     const bill = { total_amount: 50, paid_amount: 45, status: "paid" };
     expect(guestLandingBillPresentation(bill)).toEqual({

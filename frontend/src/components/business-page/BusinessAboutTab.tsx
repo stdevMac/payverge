@@ -264,7 +264,7 @@ export default function BusinessAboutTab({
                         "{index}",
                         String(index + 1),
                       )}
-                      className="block w-full text-left"
+                      className="block w-full text-start"
                     >
                       <div className="aspect-[4/3]">
                         <NextUIImage
@@ -313,7 +313,7 @@ export default function BusinessAboutTab({
                         aria-label={t(
                           "businessPage.gallery.viewImage",
                         ).replace("{index}", String(index + 1))}
-                        className="block h-full w-full text-left"
+                        className="block h-full w-full text-start"
                       >
                         <NextUIImage
                           src={img.image_url}

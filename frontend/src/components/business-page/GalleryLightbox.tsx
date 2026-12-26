@@ -108,18 +108,18 @@ export default function GalleryLightbox({
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           if (count < 2) return;
-          if (e.key === "ArrowLeft") {
-            e.preventDefault();
-            goPrev();
-          } else if (e.key === "ArrowRight") {
-            e.preventDefault();
-            goNext();
-          }
+          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+          e.preventDefault();
+          // The next image is on the left in Arabic, like its button.
+          const nextKey =
+            document.documentElement.dir === "rtl" ? "ArrowLeft" : "ArrowRight";
+          if (e.key === nextKey) goNext();
+          else goPrev();
         }}
       >
         <div className="mb-3 flex w-full items-center justify-end gap-3">
           {count > 1 && (
-            <span className="mr-auto text-xs font-medium tabular-nums text-white/80">
+            <span className="me-auto text-xs font-medium tabular-nums text-white/80">
               {index + 1} / {count}
             </span>
           )}
@@ -141,7 +141,7 @@ export default function GalleryLightbox({
               aria-label={
                 t("businessPage.gallery.previousImage") || "Previous image"
               }
-              className="absolute left-2 top-1/2 z-10 -translate-y-1/2 rounded-full bg-ink-950/60 p-2 text-white transition-colors hover:bg-ink-950/80"
+              className="absolute start-2 top-1/2 z-10 -translate-y-1/2 rounded-full bg-ink-950/60 p-2 text-white transition-colors hover:bg-ink-950/80"
             >
               <ChevronLeft className="h-5 w-5 rtl:rotate-180" aria-hidden />
             </button>
@@ -164,7 +164,7 @@ export default function GalleryLightbox({
               type="button"
               onClick={goNext}
               aria-label={t("businessPage.gallery.nextImage") || "Next image"}
-              className="absolute right-2 top-1/2 z-10 -translate-y-1/2 rounded-full bg-ink-950/60 p-2 text-white transition-colors hover:bg-ink-950/80"
+              className="absolute end-2 top-1/2 z-10 -translate-y-1/2 rounded-full bg-ink-950/60 p-2 text-white transition-colors hover:bg-ink-950/80"
             >
               <ChevronRight className="h-5 w-5 rtl:rotate-180" aria-hidden />
             </button>

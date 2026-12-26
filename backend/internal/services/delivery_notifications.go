@@ -2,6 +2,7 @@ package services
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/stdevmac/payverge/backend/internal/config"
@@ -14,6 +15,14 @@ import (
 // Production refuses to boot without one, so links are never blank there.
 func publicSiteBaseURL() string {
 	return config.PublicURL()
+}
+
+// deliveryGuestURL is the guest's page of an order (leaf "track" or "pay") in
+// the language the order was placed in. An email is often opened on a device
+// without the guest's language cookie, where the page would be in English.
+func deliveryGuestURL(delivery *database.DeliveryOrder, business *database.Business, leaf string) string {
+	page := fmt.Sprintf("%s/delivery/%s/%s", publicSiteBaseURL(), url.PathEscape(delivery.DeliveryNumber), leaf)
+	return WithLangParam(page, ResolveBookingLanguage(delivery.CustomerLocale, business))
 }
 
 // NotificationLocale identifies the language a notification is rendered in.

@@ -30,7 +30,8 @@ export function guestLandingBillPresentation(bill: GuestLandingBillInput): {
   if (bill.status === "partial" || (paid > 0 && remaining > 0)) {
     return { amount: remaining, statusKey: "partial" };
   }
-  if (bill.status === "paid" || remaining <= 0) {
+  // An open bill without dishes owes nothing either, and nobody paid it.
+  if (bill.status === "paid" || (total > 0 && remaining <= 0)) {
     return { amount: 0, statusKey: "paid" };
   }
   return { amount: total, statusKey: guestBillStatusKey(bill.status) };

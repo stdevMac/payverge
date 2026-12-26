@@ -81,7 +81,13 @@ export default function CurrencyConverter({
     let cancelled = false;
 
     const loadConversions = async () => {
-      if (amount <= 0) return;
+      if (amount <= 0) {
+        // Nothing to convert, and no rate request left to end the loading.
+        setDisplayAmount(amount);
+        setConversionFailed(false);
+        setLoading(false);
+        return;
+      }
 
       try {
         setLoading(true);
@@ -175,6 +181,7 @@ export function CurrencyPrice({
       if (amount <= 0 || fromCurrency === displayCurrency) {
         setDisplayAmount(amount);
         setConversionFailed(false);
+        setLoading(false);
         return;
       }
 

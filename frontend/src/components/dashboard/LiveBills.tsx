@@ -294,11 +294,15 @@ export default function LiveBills({
     return `${diffDays}${tString("timeElapsed.daysAgo")}`;
   };
 
+  // A bill without dishes has a total of 0 and nobody paid it.
+  const isCovered = (bill: LiveBill) =>
+    bill.total_amount > 0 && bill.paid_amount >= bill.total_amount;
+
   const getStatusColor = (bill: LiveBill) => {
     const status = bill.status?.toLowerCase();
     if (status === "paid") return "success";
     if (status === "partial") return "warning";
-    if (bill.paid_amount >= bill.total_amount) return "success";
+    if (isCovered(bill)) return "success";
     if (bill.paid_amount > 0) return "warning";
     return "default";
   };
@@ -307,7 +311,7 @@ export default function LiveBills({
     const status = bill.status?.toLowerCase();
     if (status === "paid") return tString("status.paid");
     if (status === "partial") return tString("status.partial");
-    if (bill.paid_amount >= bill.total_amount) return tString("status.paid");
+    if (isCovered(bill)) return tString("status.paid");
     if (bill.paid_amount > 0) return tString("status.partial");
     return tString("status.unpaid");
   };

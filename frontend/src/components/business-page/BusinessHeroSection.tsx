@@ -348,8 +348,8 @@ export default function BusinessHeroSection({
             <div
               className={`absolute inset-y-0 w-full md:w-1/2 from-black/55 to-transparent ${
                 heroLayout === "split-right"
-                  ? "right-0 bg-gradient-to-l"
-                  : "left-0 bg-gradient-to-r"
+                  ? "end-0 bg-gradient-to-l rtl:bg-gradient-to-r"
+                  : "start-0 bg-gradient-to-r rtl:bg-gradient-to-l"
               }`}
             />
           )}

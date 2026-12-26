@@ -3007,8 +3007,11 @@ func buildGuestBillRedirectURLForProvider(paymentStatus, paymentMethod, billID, 
 
 	// A delivery bill has no table: the guest came from the delivery's pay page.
 	var delivery database.DeliveryOrder
-	if err := database.GetDB().Select("delivery_number").
+	if err := database.GetDB().Select("delivery_number", "customer_locale").
 		Where("bill_id = ?", bill.ID).Take(&delivery).Error; err == nil && delivery.DeliveryNumber != "" {
+		if strings.TrimSpace(delivery.CustomerLocale) != "" {
+			params.Set("lang", services.NormalizeGuestLang(delivery.CustomerLocale))
+		}
 		return fmt.Sprintf("/delivery/%s/pay?%s", url.PathEscape(delivery.DeliveryNumber), params.Encode())
 	}
 

@@ -116,7 +116,7 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
             className="h-24 w-24"
           />
           {getItemImages(item).length > 1 && (
-            <div className="absolute bottom-1.5 right-1.5 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded-md font-medium">
+            <div className="absolute bottom-1.5 end-1.5 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded-md font-medium">
               {getItemImages(item).length}
             </div>
           )}

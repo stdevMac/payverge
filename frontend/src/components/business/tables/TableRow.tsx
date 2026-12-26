@@ -241,10 +241,9 @@ export default function TableRow({
   };
 
   const previewUrl = `/t/${table.table_code}`;
+  // The next booking says nothing about a party that sits here before it.
   const covers =
-    table.next_reservation?.party_size && table.next_reservation.party_size > 0
-      ? table.next_reservation.party_size
-      : null;
+    (table.status === "reserved" && table.next_reservation?.party_size) || null;
 
   const seatedIso = resolveSeatedIso({
     created_at: table.active_bill?.created_at,

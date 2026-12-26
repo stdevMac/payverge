@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import {
   Button,
@@ -39,6 +39,8 @@ const ERROR_KEYS: Record<string, string> = {
   RATE_LIMITED: "locked",
   STAFF_INACTIVE: "inactive",
 };
+
+type ProofStep = "currentPin" | "sendCode" | "loginCode";
 
 export interface StaffPinModalProps {
   isOpen: boolean;
@@ -83,6 +85,11 @@ export default function StaffPinModal({
   const [loginCode, setLoginCode] = useState("");
   const [codeSent, setCodeSent] = useState(false);
   const [sendingCode, setSendingCode] = useState(false);
+  // What the server asks for next gets the focus once it can take it.
+  const [focusNext, setFocusNext] = useState<ProofStep | null>(null);
+  const currentPinRef = useRef<HTMLInputElement>(null);
+  const sendCodeRef = useRef<HTMLButtonElement>(null);
+  const loginCodeRef = useRef<HTMLInputElement>(null);
   const { isOff } = useInstance();
   const canEmailCode = Boolean(email) && !isOff("email");
 
@@ -103,7 +110,19 @@ export default function StaffPinModal({
     setAskProof(false);
     setLoginCode("");
     setCodeSent(false);
+    setFocusNext(null);
   }, [isOpen, requireCurrentPin, staffId]);
+
+  useEffect(() => {
+    if (!focusNext || saving || sendingCode) return;
+    const refs = {
+      currentPin: currentPinRef,
+      sendCode: sendCodeRef,
+      loginCode: loginCodeRef,
+    };
+    refs[focusNext].current?.focus();
+    setFocusNext(null);
+  }, [focusNext, saving, sendingCode]);
 
   const mismatch =
     confirmation.length >= pin.length && confirmation !== pin && pin !== "";
@@ -120,6 +139,7 @@ export default function StaffPinModal({
     try {
       await requestLoginCode({ email, business_id: Number(businessId) });
       setCodeSent(true);
+      setFocusNext("loginCode");
     } catch {
       setError(t("errors.codeNotSent"));
     } finally {
@@ -141,19 +161,28 @@ export default function StaffPinModal({
       toast.success(
         staffName ? t("savedFor", { name: staffName }) : t("saved"),
       );
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.kiosk.roster(businessId),
-      });
+      // Both lists say who has no PIN.
+      for (const queryKey of [
+        queryKeys.kiosk.roster(businessId),
+        queryKeys.staff.list(businessId),
+      ]) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
       onSaved?.(pin);
       onClose();
     } catch (err) {
       const code = getApiErrorCode(err) ?? "";
       if (code === "current_pin_required") setAskCurrent(true);
       if (code === "current_pin_invalid") setCurrentPin("");
-      if (code === "pin_proof_invalid") setLoginCode("");
+      if (code.startsWith("current_pin_")) setFocusNext("currentPin");
+      if (code === "pin_proof_invalid") {
+        setLoginCode("");
+        setFocusNext("loginCode");
+      }
       if (code === "pin_proof_required") {
         // Not a mistake: the dialog now asks for the proof.
         setAskProof(true);
+        setFocusNext("sendCode");
         return;
       }
       setError(t(`errors.${ERROR_KEYS[code] ?? "generic"}`));
@@ -168,8 +197,10 @@ export default function StaffPinModal({
     onChange: (next: string) => void,
     maxLength: number = STAFF_PIN_MAX_DIGITS,
     invalidMessage?: string,
+    ref?: React.Ref<HTMLInputElement>,
   ) => (
     <Input
+      ref={ref}
       type="password"
       inputMode="numeric"
       autoComplete="off"
@@ -179,7 +210,8 @@ export default function StaffPinModal({
       onValueChange={(next) => onChange(next.replace(/\D/g, ""))}
       isInvalid={Boolean(invalidMessage)}
       errorMessage={invalidMessage}
-      isDisabled={saving}
+      // Disabled, the field would drop the focus out of the dialog.
+      isReadOnly={saving}
     />
   );
 
@@ -218,6 +250,8 @@ export default function StaffPinModal({
                   currentPin,
                   setCurrentPin,
                   CURRENT_PIN_MAX_DIGITS,
+                  undefined,
+                  currentPinRef,
                 )
               : null}
             {pinInput(t("new"), pin, setPin)}
@@ -238,6 +272,7 @@ export default function StaffPinModal({
                 {canEmailCode ? (
                   <>
                     <Button
+                      ref={sendCodeRef}
                       variant="bordered"
                       className="min-h-11"
                       onPress={() => void sendCode()}
@@ -247,6 +282,7 @@ export default function StaffPinModal({
                       {t(codeSent ? "resendCode" : "sendCode")}
                     </Button>
                     <Input
+                      ref={loginCodeRef}
                       inputMode="numeric"
                       autoComplete="one-time-code"
                       label={t("code")}
@@ -255,7 +291,7 @@ export default function StaffPinModal({
                       onValueChange={(next) =>
                         setLoginCode(next.replace(/\D/g, ""))
                       }
-                      isDisabled={saving}
+                      isReadOnly={saving}
                     />
                   </>
                 ) : null}

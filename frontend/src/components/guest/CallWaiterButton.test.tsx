@@ -313,3 +313,10 @@ describe("CallWaiterButton", () => {
     ).toBeInTheDocument();
   });
 });
+
+it("starts the label next to its icon in right-to-left languages", () => {
+  render(<CallWaiterButton tableCode="T42" />);
+  const button = screen.getByRole("button", { name: "Call waiter" });
+  expect(button).toHaveClass("text-start");
+  expect(button).not.toHaveClass("text-left");
+});

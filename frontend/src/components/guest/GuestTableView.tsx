@@ -689,7 +689,7 @@ export const GuestTableView: React.FC<GuestTableViewProps> = ({
                       }
                       locale={moneyLocale}
                     />
-                    <span className="ml-2 font-sans font-normal text-ink-500">
+                    <span className="ms-2 font-sans font-normal text-ink-500">
                       · {totalItemQuantity} {t("menu.items")}
                     </span>
                   </p>

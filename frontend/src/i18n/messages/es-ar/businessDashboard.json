@@ -575,7 +575,8 @@
           "imageFailed": "No se pudo cargar una imagen seleccionada. Elegí otra imagen o sacala.",
           "imageUnplaced": "Una imagen seleccionada no cabe en este diseño. Elegí otra imagen o formato.",
           "imageEffectiveDpi": "Una foto seleccionada puede imprimirse borrosa a este tamaño. Elegí una ubicación más pequeña o una imagen de origen más grande.",
-          "photographicCoverNeedsImage": "Elegí al menos una foto lista para imprimir antes de usar una portada fotográfica."
+          "photographicCoverNeedsImage": "Elegí al menos una foto lista para imprimir antes de usar una portada fotográfica.",
+          "underfilledPage": "La página {{page}} contiene muy poco contenido. Considerá un formato más pequeño para no desperdiciar papel."
         },
         "printStatus": {
           "blocked": "El navegador bloqueó la ventana de impresión. Permití las ventanas emergentes y probá de nuevo."
@@ -907,6 +908,9 @@
             "description": "Definí cuántos mostradores tenés y el prefijo para nombres nuevos"
           }
         }
+      },
+      "header": {
+        "handoff": "Nombrá mostradores de paso aparte de las mesas. Esto no opera una cola de retiro en vivo."
       }
     },
     "staffManagement": {
@@ -1338,7 +1342,8 @@
           "noProfileYet": "¿Todavía no tenés un perfil de Trustpilot?",
           "createFreeAccount": "Creá tu cuenta gratuita de negocio en Trustpilot",
           "step4": "¡Empezá a recolectar reseñas!",
-          "startCollectingReviews": "¡Empezá a recolectar reseñas!"
+          "startCollectingReviews": "¡Empezá a recolectar reseñas!",
+          "description": "Recolectá reseñas de clientes y construí confianza con configuración simple"
         },
         "telegram": {
           "testSentError": "No se pudo enviar la notificación de prueba. Probá de nuevo.",

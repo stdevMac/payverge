@@ -1234,7 +1234,7 @@ func (s *DeliveryService) sendDeliveryCustomerEmail(delivery *database.DeliveryO
 	notification.TemplateData = map[string]interface{}{
 		"business_name": venue,
 		"order_number":  delivery.DeliveryNumber,
-		"tracking_url":  fmt.Sprintf("%s/delivery/%s/track", publicSiteBaseURL(), delivery.DeliveryNumber),
+		"tracking_url":  deliveryGuestURL(delivery, business, "track"),
 	}
 	s.notificationManager.SendNotification(
 		notification,

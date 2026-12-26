@@ -15,6 +15,7 @@ import { usePathname } from "next/navigation";
 import { usePageChromeLocale } from "@/i18n/useChromeLocale";
 import { toReactAriaLocale } from "@/components/ui/modalCloseLabel";
 import { ModalCloseAriaLocalizer } from "@/components/ui/ModalCloseAriaLocalizer";
+import { DialogFocusGuard } from "@/components/ui/DialogFocusGuard";
 import { SelectOpeningPressGuard } from "@/components/ui/SelectOpeningPressGuard";
 
 // ThemeTransitionEnhancer (a MutationObserver on <html class>) was removed:
@@ -87,6 +88,7 @@ export function Providers({
               {/* F4: rewrite NextUI's hardcoded Close aria-label. */}
               <ModalCloseAriaLocalizer requestLocale={requestLocale} />
               <SelectOpeningPressGuard />
+              <DialogFocusGuard />
               <AuthGate>{children}</AuthGate>
               <PwaInstallSurfaceForRoute />
             </ToastProvider>

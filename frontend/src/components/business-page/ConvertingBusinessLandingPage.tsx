@@ -408,7 +408,7 @@ export default function ConvertingBusinessLandingPage({
                 </div>
               ) : null}
               {assistantInTabBar ? (
-                <div ref={setAssistantSlot} className="flex pl-2" />
+                <div ref={setAssistantSlot} className="flex ps-2" />
               ) : null}
             </>
           ) : null

@@ -233,7 +233,7 @@ export default function BusinessTabNavigation({
           {rightSlot && (
             <div
               data-tab-bar-right-slot=""
-              className="ml-auto flex shrink-0 items-center pl-2 md:pl-4"
+              className="ms-auto flex shrink-0 items-center ps-2 md:ps-4"
             >
               {rightSlot}
             </div>

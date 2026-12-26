@@ -832,8 +832,8 @@
   },
   "crm": {
     "alreadyMember": "¿Ya sos miembro?",
-    "earnPoints": "Gana puntos",
-    "getRewards": "Obtén recompensas",
+    "earnPoints": "Ganá puntos",
+    "getRewards": "Obtené recompensas",
     "joinFailed": "No pudimos conectar tu cuenta de recompensas con esta mesa.",
     "signIn": "Iniciar sesión",
     "signupDescription": "Creá una cuenta para ganar puntos y obtener ofertas exclusivas",
@@ -1154,7 +1154,7 @@
     "bundles": {
       "title": "Ofertas en Combo",
       "addBundle": "Agregar Combo",
-      "saveLabel": "Ahorra",
+      "saveLabel": "Ahorrá",
       "badge": "Combo",
       "categoryName": "Combos",
       "categoryDescription": "Combos y ofertas especiales",

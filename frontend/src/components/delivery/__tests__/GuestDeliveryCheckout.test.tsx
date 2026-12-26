@@ -436,7 +436,11 @@ describe("GuestDeliveryCheckout", () => {
     });
   });
 
-  it("redirects to tracking page after successful checkout", async () => {
+  it.each([
+    ["en", "/delivery/DEL-123/track"],
+    ["es-AR", "/delivery/DEL-123/track?lang=es-AR"],
+  ])("redirects to tracking page after successful checkout (guest reading %s)", async (language, path) => {
+    translationState.currentLanguage = language;
     (guestDeliveryApi.quote as jest.Mock).mockResolvedValue({
       eligible: true,
       reason_code: "quote_available",
@@ -478,12 +482,16 @@ describe("GuestDeliveryCheckout", () => {
     });
 
     await waitFor(() => {
-      expect(mockPush).toHaveBeenCalledWith("/delivery/DEL-123/track");
+      expect(mockPush).toHaveBeenCalledWith(path);
     });
     expect(onSuccess).toHaveBeenCalled();
   });
 
-  it("routes to the pay page when the checkout order awaits online payment", async () => {
+  it.each([
+    ["en", "/delivery/DEL-123/pay"],
+    ["es-AR", "/delivery/DEL-123/pay?lang=es-AR"],
+  ])("routes to the pay page when the checkout order awaits online payment (guest reading %s)", async (language, path) => {
+    translationState.currentLanguage = language;
     (guestDeliveryApi.quote as jest.Mock).mockResolvedValue({
       eligible: true,
       reason_code: "quote_available",
@@ -525,9 +533,11 @@ describe("GuestDeliveryCheckout", () => {
     });
 
     await waitFor(() => {
-      expect(mockPush).toHaveBeenCalledWith("/delivery/DEL-123/pay");
+      expect(mockPush).toHaveBeenCalledWith(path);
     });
-    expect(mockPush).not.toHaveBeenCalledWith("/delivery/DEL-123/track");
+    expect(mockPush).not.toHaveBeenCalledWith(
+      expect.stringContaining("/track"),
+    );
   });
 
   it("shows localized error message when checkout API rejects with a capacity error", async () => {

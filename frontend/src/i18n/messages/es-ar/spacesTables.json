@@ -84,7 +84,7 @@
   },
   "create": {
     "title": "Crear un espacio",
-    "subtitle": "Ponéle nombre a la sala y elegí cómo querés armar el plano.",
+    "subtitle": "Ponele nombre a la sala y elegí cómo querés armar el plano.",
     "nameLabel": "Nombre del espacio",
     "namePlaceholder": "ej. Salón principal",
     "typeLabel": "Tipo de espacio",

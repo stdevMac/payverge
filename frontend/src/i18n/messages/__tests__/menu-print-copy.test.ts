@@ -246,6 +246,7 @@ describe("restaurant Print Menu operator copy", () => {
       "diagnostics.imageFailed",
       "diagnostics.imageUnplaced",
       "diagnostics.photographicCoverNeedsImage",
+      "diagnostics.underfilledPage",
       "emptyMenu",
       "format.help",
       "guidance.review",

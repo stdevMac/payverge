@@ -61,7 +61,7 @@
     "listLoadRetry": "Reintentar"
   },
   "warnings": {
-    "activeBillsCapped": "Mostrando las cuentas abiertas más recientes. Acota el rango de fechas si falta alguna."
+    "activeBillsCapped": "Mostrando las cuentas abiertas más recientes. Acotá el rango de fechas si falta alguna."
   },
   "noItemsDescription": "Esta cuenta no tiene artículos",
   "billNumber": "Cuenta",
@@ -89,7 +89,8 @@
     "hint": "Opcional. Ingresá tu CUIT para emitir la factura a tu nombre.",
     "cuitHint": "La Factura A necesita un CUIT/CUIL. Sin eso, emitimos una Factura B.",
     "docNumberPlaceholder": "ej. 20-12345678-3",
-    "errorEmail": "Ingresá un email válido."
+    "errorEmail": "Ingresá un email válido.",
+    "operatorHint": "Opcional. Cargá el CUIT/DNI del cliente para emitir la factura correctamente."
   },
   "recordPayment": {
     "heldShares": {

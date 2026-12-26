@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { useGuestLangQuery } from "@/i18n/guestLangQuery";
 import { useErrorBoundaryCopy } from "@/i18n/useErrorBoundaryCopy";
 import { retryAfterError } from "@/utils/chunkLoadError";
 import { logError } from "@/utils/errorLogger";
@@ -27,6 +28,7 @@ export default function BillError({
   const params = useParams<{ tableCode?: string }>();
   const tableCode = params?.tableCode;
   const copy = useErrorBoundaryCopy();
+  const langQuery = useGuestLangQuery();
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-warm-50 px-6 text-center">
@@ -43,7 +45,7 @@ export default function BillError({
         {tableCode && (
           <Link
             prefetch={false}
-            href={`/t/${tableCode}`}
+            href={`/t/${tableCode}${langQuery}`}
             className="rounded-xl border border-warm-200 bg-white px-5 py-2.5 text-sm font-semibold text-ink-700"
           >
             {copy.backToTable}

@@ -595,7 +595,7 @@ func (s *DeliveryService) notifyDeliveryAccepted(delivery *database.DeliveryOrde
 	locale := guestNotificationLocale(delivery, business)
 	var title, body string
 	if mode == database.DeliveryPaymentOnline {
-		payURL := fmt.Sprintf("%s/delivery/%s/pay", publicSiteBaseURL(), delivery.DeliveryNumber)
+		payURL := deliveryGuestURL(delivery, business, "pay")
 		title, body = localizedAcceptedPayMessage(delivery.DeliveryNumber, payURL, int(deliveryPaymentWindow.Minutes()), locale)
 	} else {
 		total := "—"
