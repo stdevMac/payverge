@@ -207,6 +207,19 @@ func (d *DB) shiftInBusiness(businessID, shiftID uint) (bool, error) {
 	return n > 0, nil
 }
 
+// assertShiftInBusiness refuses the ID of a shift of another business. No ID is
+// fine.
+func (d *DB) assertShiftInBusiness(businessID uint, shiftID *uint) error {
+	if shiftID == nil {
+		return nil
+	}
+	ok, err := d.shiftInBusiness(businessID, *shiftID)
+	if err == nil && !ok {
+		err = ErrShiftNotFound
+	}
+	return err
+}
+
 // InstantiateChecklistRun materializes a template into a run + one completion
 // row per item, all in one transaction. Onboarding callers pass assignedStaffID;
 // opening/closing callers pass shiftID. The run starts pending. forDate names a

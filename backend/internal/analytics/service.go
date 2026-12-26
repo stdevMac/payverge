@@ -760,6 +760,7 @@ func (s *AnalyticsService) attachTipperGuestNames(businessID uint, tippers []Tip
 		FROM customers c
 		INNER JOIN customer_businesses cb ON cb.customer_id = c.id
 		WHERE cb.business_id = ?
+			AND cb.is_active
 			AND c.wallet_address <> ''
 			AND LOWER(TRIM(c.wallet_address)) IN ?
 			AND TRIM(c.name) <> ''

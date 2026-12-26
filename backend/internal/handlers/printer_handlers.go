@@ -77,6 +77,17 @@ func (h *PrinterHandlers) CreatePrinter(c *gin.Context) {
 	if req.CodePage == "" {
 		req.CodePage = "CP858"
 	}
+	if req.FallbackPrinterID != nil {
+		var owned int64
+		if err := h.db.Model(&database.Printer{}).Where("id = ? AND business_id = ?", *req.FallbackPrinterID, businessID).Count(&owned).Error; err != nil {
+			server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Could not create printer")
+			return
+		}
+		if owned == 0 {
+			server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Fallback printer not found")
+			return
+		}
+	}
 	p := database.Printer{
 		BusinessID:        businessID,
 		LocationID:        req.LocationID,

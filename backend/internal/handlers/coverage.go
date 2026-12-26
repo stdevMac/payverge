@@ -88,6 +88,8 @@ func coverageError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, database.ErrCoverageNotFound):
 		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Coverage record not found")
+	case errors.Is(err, database.ErrStaffNotFound):
+		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Staff member not found")
 	case errors.Is(err, database.ErrOwnRequest):
 		respondOwnRequest(c, "The owner or another manager approves your own shift changes")
 	case errors.Is(err, database.ErrShiftNotOpen):
