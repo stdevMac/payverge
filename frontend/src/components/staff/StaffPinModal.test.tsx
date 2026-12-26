@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 import StaffPinModal, { type StaffPinModalProps } from "./StaffPinModal";
@@ -79,6 +79,10 @@ it("resets someone's PIN, hides the digits and refreshes the kiosk roster", asyn
   );
   expect(invalidate).toHaveBeenCalledWith({
     queryKey: queryKeys.kiosk.roster("42"),
+  });
+  // The team list marks people without a PIN.
+  expect(invalidate).toHaveBeenCalledWith({
+    queryKey: queryKeys.staff.list("42"),
   });
   expect(toast.success).toHaveBeenCalledWith("savedFor");
 });
@@ -166,4 +170,51 @@ describe("the first PIN of somebody who may refund", () => {
     expect(screen.queryByRole("button", { name: "sendCode" })).toBeNull();
     expect(save()).toBeEnabled();
   });
+
+  it("moves the keyboard to the code button, the code and back after a wrong one", async () => {
+    let refuse: (reason: unknown) => void = () => undefined;
+    mockSetPin.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        refuse = reject;
+      }),
+    );
+    renderModal({ email: "mara@x.test" });
+    type("new", "4829");
+    type("confirm", "4829");
+    const confirm = screen.getByLabelText("confirm");
+    confirm.focus();
+    fireEvent.submit(confirm.closest("form") as HTMLFormElement);
+    // A disabled field drops the focus out of the dialog.
+    expect(confirm).toBeEnabled();
+    expect(confirm).toHaveAttribute("readonly");
+    await act(async () => refuse(apiError("pin_proof_required")));
+
+    const send = await screen.findByRole("button", { name: "sendCode" });
+    await waitFor(() => expect(send).toHaveFocus());
+    fireEvent.click(send);
+    await waitFor(() => expect(screen.getByLabelText("code")).toHaveFocus());
+
+    mockSetPin.mockRejectedValueOnce(apiError("pin_proof_invalid"));
+    type("code", "111111");
+    save().focus();
+    fireEvent.click(save());
+    await screen.findByRole("alert");
+    await waitFor(() => expect(screen.getByLabelText("code")).toHaveFocus());
+  });
 });
+
+it.each(["current_pin_required", "current_pin_invalid"])(
+  "moves the keyboard to the current PIN after %s",
+  async (code) => {
+    mockSetPin.mockRejectedValueOnce(apiError(code));
+    renderModal({ requireCurrentPin: code === "current_pin_invalid" });
+    if (code === "current_pin_invalid") type("current", "1111");
+    type("new", "4829");
+    type("confirm", "4829");
+    fireEvent.click(save());
+    await screen.findByRole("alert");
+    await waitFor(() =>
+      expect(screen.getByLabelText("current")).toHaveFocus(),
+    );
+  },
+);
