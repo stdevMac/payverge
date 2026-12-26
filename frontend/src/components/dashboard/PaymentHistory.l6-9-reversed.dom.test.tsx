@@ -155,6 +155,20 @@ describe("PaymentHistory L6-9 reversed custom range DOM (D1)", () => {
     expect(await screen.findAllByText("$20.00 refunded")).toHaveLength(1);
   });
 
+  it("can list the refunds that did not finish", async () => {
+    render(<PaymentHistory businessId="48" currency="USD" period="month" />);
+    await waitFor(() => expect(mockPage).toHaveBeenCalled());
+    fireEvent.click(
+      screen.getByRole("button", { name: /paymentHistory\.status/ }),
+    );
+    fireEvent.click(
+      await screen.findByRole("option", { name: /statusOptions\.refund_pending/ }),
+    );
+    await waitFor(() =>
+      expect(mockPage.mock.lastCall[1]).toMatchObject({ status: "refund_pending" }),
+    );
+  });
+
   it("reports a failed export and locks the button while it runs", async () => {
     let fail: (err: Error) => void = () => {};
     (exportPayments as jest.Mock).mockReturnValue(

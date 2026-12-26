@@ -462,6 +462,7 @@ export default function PaymentHistory({
     { key: "confirmed", label: tString("statusOptions.confirmed") },
     { key: "pending", label: tString("statusOptions.pending") },
     { key: "failed", label: tString("statusOptions.failed") },
+    { key: "refund_pending", label: tString("statusOptions.refund_pending") },
     { key: "refunded", label: tString("statusOptions.refunded") },
     { key: "reversed", label: tString("statusOptions.reversed") },
   ];
