@@ -1267,7 +1267,7 @@ export default function PublicMenuDisplay({
                 <dl className="mt-3 pt-3 border-t border-gray-100 grid grid-cols-2 md:grid-cols-4 gap-y-2 gap-x-4 text-sm">
                   <div className="min-w-0">
                     <dt className="text-[11px] uppercase tracking-[0.2em] text-gray-500">
-                      <MapPin className="inline w-3 h-3 mr-1 -mt-0.5" />
+                      <MapPin className="inline w-3 h-3 me-1 -mt-0.5" />
                       {t("businessPage.delivery.deliveryAddress")}
                     </dt>
                     <dd className="text-gray-900 font-medium truncate">
@@ -1276,7 +1276,7 @@ export default function PublicMenuDisplay({
                   </div>
                   <div>
                     <dt className="text-[11px] uppercase tracking-[0.2em] text-gray-500">
-                      <Truck className="inline w-3 h-3 mr-1 -mt-0.5" />
+                      <Truck className="inline w-3 h-3 me-1 -mt-0.5" />
                       {t("businessPage.fulfillmentStrip.deliveryFee")}
                     </dt>
                     <dd className="text-gray-900 font-medium">
@@ -1319,7 +1319,7 @@ export default function PublicMenuDisplay({
                   </div>
                   <div>
                     <dt className="text-[11px] uppercase tracking-[0.2em] text-gray-500">
-                      <Clock className="inline w-3 h-3 mr-1 -mt-0.5" />
+                      <Clock className="inline w-3 h-3 me-1 -mt-0.5" />
                       {t("businessPage.fulfillmentStrip.estimateLabel")}
                     </dt>
                     <dd className="text-gray-900 font-medium">
@@ -1524,7 +1524,7 @@ export default function PublicMenuDisplay({
                                 >
                                   {bundle.name}
                                 </p>
-                                <div className="text-right whitespace-nowrap">
+                                <div className="text-end whitespace-nowrap">
                                   <CurrencyPrice
                                     amount={bundle.price}
                                     fromCurrency={
@@ -1688,7 +1688,7 @@ export default function PublicMenuDisplay({
                     {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- pointer shortcut; the title button is the keyboard control */}
                     <div
                       onClick={() => handleItemClick(item)}
-                      className="w-full p-6 text-left cursor-pointer"
+                      className="w-full p-6 text-start cursor-pointer"
                     >
                       {designSettings.show_images === false &&
                         showUnavailableBadge && (
@@ -1720,12 +1720,12 @@ export default function PublicMenuDisplay({
                             aria-label={t("accessibility.openItem", {
                               name: item.name,
                             })}
-                            className="block text-left py-1 -my-1 rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                            className="block text-start py-1 -my-1 rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                           >
                             {item.name}
                           </button>
                         </h3>
-                        <div className="text-right">
+                        <div className="text-end">
                           <div style={{ color: designSettings.primary_color }}>
                             <CurrencyPrice
                               amount={item.price}
@@ -1993,7 +1993,7 @@ export default function PublicMenuDisplay({
                                       type="button"
                                       aria-pressed={isSelected}
                                       onClick={() => toggleOption(optionId)}
-                                      className={`p-4 rounded-lg border cursor-pointer transition-colors w-full text-left ${
+                                      className={`p-4 rounded-lg border cursor-pointer transition-colors w-full text-start ${
                                         isSelected
                                           ? "bg-gray-50"
                                           : "border-gray-200 hover:border-gray-300"
@@ -2382,7 +2382,7 @@ export default function PublicMenuDisplay({
                               </button>
                               <button
                                 onClick={() => removeFromCart(item.key)}
-                                className="w-11 h-11 ml-1 rounded-full flex items-center justify-center hover:bg-red-50 transition-colors"
+                                className="w-11 h-11 ms-1 rounded-full flex items-center justify-center hover:bg-red-50 transition-colors"
                                 aria-label={
                                   t("publicMenu.removeItem") || "Remove item"
                                 }

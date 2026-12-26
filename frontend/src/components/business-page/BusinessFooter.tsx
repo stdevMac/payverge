@@ -225,7 +225,7 @@ export default function BusinessFooter({
         </span>
       </div>
       <CookiePreferencesButton t={t} disabled={previewMode} />
-      <span className="text-ink-700 sm:text-right">
+      <span className="text-ink-700 sm:text-end">
         {t("businessPage.poweringHospitality")}
       </span>
     </div>
@@ -299,7 +299,7 @@ export default function BusinessFooter({
                         {t(`businessPage.days.${DAY_KEYS[day.day_of_week]}`)}
                         {isToday && (
                           <span
-                            className="ml-2 text-[10px] uppercase tracking-[0.18em]"
+                            className="ms-2 text-[10px] uppercase tracking-[0.18em]"
                             style={{ color: designSettings.primary_color }}
                           >
                             · {t("businessPage.today")}
@@ -309,8 +309,8 @@ export default function BusinessFooter({
                       <span
                         className={
                           day.is_closed
-                            ? "text-right text-ink-500"
-                            : "text-right text-ink-900"
+                            ? "text-end text-ink-500"
+                            : "text-end text-ink-900"
                         }
                       >
                         {day.is_closed

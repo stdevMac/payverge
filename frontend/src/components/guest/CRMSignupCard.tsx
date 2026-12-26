@@ -158,7 +158,7 @@ export default function CRMSignupCard({
               onClick={openSignup}
               // RSP-1: 129×21 as a bare text button. `py-1 -my-1` → 29px, over
               // the 24px WCAG 2.5.8 AA floor, with no layout displacement.
-              className="text-left text-body-sm font-semibold text-ink-900 underline-offset-2 hover:text-brand hover:underline py-1 -my-1"
+              className="text-start text-body-sm font-semibold text-ink-900 underline-offset-2 hover:text-brand hover:underline py-1 -my-1"
             >
               {t("signupPrompt")}
             </button>

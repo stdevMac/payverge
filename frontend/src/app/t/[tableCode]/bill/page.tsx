@@ -1395,7 +1395,7 @@ function GuestBillPageContent() {
                 {enhancedBusiness.google_reviews_enabled &&
                   enhancedBusiness.google_review_link && (
                     <button
-                      className="flex w-full items-center justify-between px-5 py-4 text-left transition-colors hover:bg-warm-50/60"
+                      className="flex w-full items-center justify-between px-5 py-4 text-start transition-colors hover:bg-warm-50/60"
                       onClick={() =>
                         window.open(
                           enhancedBusiness.google_review_link,
@@ -1428,7 +1428,7 @@ function GuestBillPageContent() {
                 {enhancedBusiness.trustpilot_enabled &&
                   enhancedBusiness.trustpilot_review_url && (
                     <button
-                      className="flex w-full items-center justify-between px-5 py-4 text-left transition-colors hover:bg-warm-50/60"
+                      className="flex w-full items-center justify-between px-5 py-4 text-start transition-colors hover:bg-warm-50/60"
                       onClick={() =>
                         window.open(
                           enhancedBusiness.trustpilot_review_url,

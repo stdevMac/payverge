@@ -374,7 +374,7 @@ export default function BusinessContactTab({
                           {t(`businessPage.days.${DAY_KEYS[day.day_of_week]}`)}
                           {isToday && (
                             <span
-                              className="ml-2 text-[10px] uppercase tracking-[0.18em]"
+                              className="ms-2 text-[10px] uppercase tracking-[0.18em]"
                               style={{ color: designSettings.primary_color }}
                             >
                               · {t("businessPage.today")}
@@ -384,8 +384,8 @@ export default function BusinessContactTab({
                         <span
                           className={
                             day.is_closed
-                              ? "text-right text-gray-500"
-                              : "text-right text-gray-900"
+                              ? "text-end text-gray-500"
+                              : "text-end text-gray-900"
                           }
                         >
                           {day.is_closed

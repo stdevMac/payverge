@@ -843,7 +843,7 @@ function PaymentProcessorInner({
                 {`${formatUsdcMicrounits(quotedMicrounits)} USDC`}
               </span>
             </div>
-            <p className="text-xs text-gray-500 text-left">
+            <p className="text-xs text-gray-500 text-start">
               {guestText(
                 "paymentProcessor.exactUsdcHint",
                 "The last digits of this amount link your transfer to this bill.",
@@ -988,7 +988,7 @@ function PaymentProcessorInner({
           <Button
             variant="bordered"
             onPress={handleBack}
-            startContent={<ArrowLeft className="w-4 h-4" />}
+            startContent={<ArrowLeft className="w-4 h-4 rtl:rotate-180" />}
           >
             {guestText("paymentProcessor.goBack", "Go Back")}
           </Button>
@@ -1064,7 +1064,7 @@ function PaymentProcessorInner({
                     (t("paymentProcessor.goBackAria") as string) || "Go back"
                   }
                 >
-                  <ArrowLeft className="w-4 h-4" />
+                  <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
                 </Button>
               )}
               <h2 className="text-xl font-semibold">

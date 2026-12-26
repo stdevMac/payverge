@@ -406,7 +406,7 @@ function AssistantMessageContent({
                 key={followUp.id}
                 type="button"
                 onClick={() => onFollowUp?.(followUp)}
-                className="max-w-full whitespace-normal break-words rounded-full border border-brand/30 bg-brand/5 px-3 py-1.5 text-left text-body-sm font-medium text-brand hover:bg-brand/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                className="max-w-full whitespace-normal break-words rounded-full border border-brand/30 bg-brand/5 px-3 py-1.5 text-start text-body-sm font-medium text-brand hover:bg-brand/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               >
                 {followUp.label}
               </button>

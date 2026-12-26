@@ -196,7 +196,7 @@ const CallWaiterButton: React.FC<CallWaiterButtonProps> = ({
           ref={idleButtonRef}
           type="button"
           onClick={() => transition("choosing")}
-          className="pointer-events-auto group relative z-10 flex w-full items-center gap-4 rounded-2xl border border-warm-200 bg-white px-5 py-4 text-left transition-colors hover:border-brand/40"
+          className="pointer-events-auto group relative z-10 flex w-full items-center gap-4 rounded-2xl border border-warm-200 bg-white px-5 py-4 text-start transition-colors hover:border-brand/40"
         >
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand/10 text-brand">
             <Hand className="h-5 w-5" strokeWidth={1.75} />

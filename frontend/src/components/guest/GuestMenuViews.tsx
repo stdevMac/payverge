@@ -575,7 +575,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                         </div>
                       )}
                       {itemImages.length > 1 && (
-                        <div className="absolute bottom-2 right-2 bg-black/60 backdrop-blur-sm text-white text-xs px-1.5 py-0.5 rounded-full">
+                        <div className="absolute bottom-2 end-2 bg-black/60 backdrop-blur-sm text-white text-xs px-1.5 py-0.5 rounded-full">
                           {getItemImages(item).length}
                         </div>
                       )}
@@ -594,7 +594,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                                 // zero layout displacement. Applied to all four view
                                 // modes here plus the mobile card, because the
                                 // surrounding card is an inert <div> in every one.
-                                className="block max-w-full truncate text-left py-1 -my-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-sm"
+                                className="block max-w-full truncate text-start py-1 -my-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-sm"
                                 onClick={() => handleItemClick(item as DisplayMenuItem)}
                               >
                                 {item.name}
@@ -817,7 +817,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                               <button
                                 type="button"
                                 aria-label={t("accessibility.openItem", { name: item.name })}
-                                className="block max-w-full truncate text-left font-light text-ink-900 tracking-wide py-1 -my-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                                className="block max-w-full truncate text-start font-light text-ink-900 tracking-wide py-1 -my-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                                 onClick={(event) => {
                                   event.stopPropagation();
                                   handleItemClick(item);
@@ -909,7 +909,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                             )}
                           </div>
                         </div>
-                        <div className="text-right ml-4">
+                        <div className="text-end ms-4">
                           <div className="whitespace-nowrap text-lg font-semibold text-ink-900">
                             <CurrencyPrice
                               amount={item.price}
@@ -1026,7 +1026,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                       <button
                         type="button"
                         aria-label={t("accessibility.openItem", { name: item.name })}
-                        className="block text-left text-sm font-light text-ink-900 line-clamp-2 tracking-wide py-1 -my-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                        className="block text-start text-sm font-light text-ink-900 line-clamp-2 tracking-wide py-1 -my-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                         onClick={(event) => {
                           event.stopPropagation();
                           handleItemClick(item);
@@ -1196,7 +1196,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                         <button
                           type="button"
                           aria-label={t("accessibility.openItem", { name: item.name })}
-                          className="block text-left font-medium text-ink-900 line-clamp-2 py-1 -my-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                          className="block text-start font-medium text-ink-900 line-clamp-2 py-1 -my-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                           onClick={(event) => {
                             event.stopPropagation();
                             handleItemClick(item);
@@ -1454,7 +1454,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                                     isOrderingEnabled ? isSelected : undefined
                                   }
                                   disabled={!isOrderingEnabled}
-                                  className={`p-4 rounded-xl border-2 transition-all duration-200 w-full text-left ${isOrderingEnabled
+                                  className={`p-4 rounded-xl border-2 transition-all duration-200 w-full text-start ${isOrderingEnabled
                                     ? `cursor-pointer ${isSelected ? "border-ink-900 bg-warm-50" : "border-warm-200 hover:border-warm-300"}`
                                     : "border-warm-200 bg-warm-50"
                                     }`}

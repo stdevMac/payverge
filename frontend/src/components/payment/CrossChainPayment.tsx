@@ -942,7 +942,7 @@ function CrossChainPaymentInner({
                     )}{" "}
                     {paymentRoute.fromToken.symbol}
                   </span>
-                  <ArrowRight className="w-4 h-4 text-gray-400" />
+                  <ArrowRight className="w-4 h-4 text-gray-400 rtl:rotate-180" />
                   <span className="font-medium text-green-700">
                     {formatTokenAmount(paymentRoute.toAmount, 6)} USDC
                   </span>
@@ -998,7 +998,7 @@ function CrossChainPaymentInner({
       <div className="flex gap-2">
         <Button
           variant="bordered"
-          startContent={<ArrowLeft className="w-4 h-4" />}
+          startContent={<ArrowLeft className="w-4 h-4 rtl:rotate-180" />}
           onPress={handleBack}
         >
           {guestText("common.back", "Back")}
@@ -1129,7 +1129,7 @@ function CrossChainPaymentInner({
           <Button
             variant="bordered"
             onPress={handleBack}
-            startContent={<ArrowLeft className="w-4 h-4" />}
+            startContent={<ArrowLeft className="w-4 h-4 rtl:rotate-180" />}
           >
             {guestText("crossChain.tryDifferentToken", "Try Different Token")}
           </Button>
@@ -1222,7 +1222,7 @@ function CrossChainPaymentInner({
                     (t("paymentProcessor.goBackAria") as string) || "Go back"
                   }
                 >
-                  <ArrowLeft className="w-4 h-4" />
+                  <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
                 </Button>
               )}
               <h2 className="text-xl font-semibold">
