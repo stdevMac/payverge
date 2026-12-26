@@ -911,6 +911,13 @@
       "promotedFromManager": "Promovida desde el gestor de reservas",
       "statusChanged": "Estado cambiado de {from} a {to}"
     },
+    "actors": {
+      "customer": "Cliente",
+      "owner": "Dueño",
+      "staff": "Personal n.º {id}",
+      "system": "Automático",
+      "demo": "Datos de demostración"
+    },
     "loadError": {
       "title": "No se pudieron cargar las reservas",
       "subtitle": "Puede haber reservas que no podemos mostrar ahora.",

@@ -163,7 +163,13 @@ jest.mock("@/api/reservations", () => ({
     assignTable: (...args: unknown[]) => mockAssign(...args),
     claimReservation: jest.fn(() => Promise.resolve({})),
     releaseReservation: jest.fn(() => Promise.resolve({})),
-    getTableOptions: jest.fn(() => Promise.resolve({ tables: [] })),
+    getTableOptions: jest.fn(() =>
+      Promise.resolve({
+        tables: [
+          { id: 5, name: "Table 5", capacity: 4, reservation_available: true, recommended: true },
+        ],
+      }),
+    ),
     getStats: jest.fn(() =>
       Promise.resolve({
         total: 0,
@@ -570,5 +576,40 @@ describe("ReservationManager staff flow", () => {
     expect(
       within(drawer).queryByRole("button", { name: /^Cancel booking/ }),
     ).not.toBeInTheDocument();
+  });
+
+  it("offers an open booking only tables that are free, and names who made it", async () => {
+    mockRows = [
+      row({
+        status: "waitlist",
+        source: "staff:12",
+        reservation_time: new Date(Date.now() + 60 * 60_000).toISOString(),
+        status_history: [
+          { id: 1, status: "waitlist", changed_by: "owner:0x8f3a", created_at: new Date().toISOString() },
+        ],
+      }),
+    ];
+    const option = { capacity: 4, reservation_available: true, requires_occupancy_override: false };
+    (reservationAPI.getTableOptions as jest.Mock).mockResolvedValueOnce({
+      tables: [
+        { ...option, id: 5, name: "Table 5", recommended: false },
+        { ...option, id: 6, name: "Table 6", recommended: true },
+      ],
+    });
+    const user = userEvent.setup();
+    render(<ReservationManager businessId={48} />);
+    await user.click((await screen.findAllByRole("button", { name: /^View Ana/ }))[0]);
+    const drawer = await screen.findByRole("dialog");
+    expect(
+      await within(drawer).findByRole("button", { name: "Table 6 (4)" }),
+    ).toBeInTheDocument();
+    expect(
+      within(drawer).queryByRole("button", { name: "Table 5 (4)" }),
+    ).not.toBeInTheDocument();
+    expect(reservationAPI.getTableOptions).toHaveBeenCalledWith(
+      48,
+      expect.objectContaining({ partySize: 2, duration: 90, excludeReservationId: 7 }),
+    );
+    expect(within(drawer).queryByText(/staff:12|0x8f3a/)).not.toBeInTheDocument();
   });
 });
