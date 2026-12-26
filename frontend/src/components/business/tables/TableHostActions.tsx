@@ -19,6 +19,7 @@ import {
 } from "@nextui-org/react";
 import { touchIconBtn } from "@/components/ui/buttonStyles";
 import { LabelledSelect } from "@/components/ui/LabelledSelect";
+import { parseIntegerInput } from "../reservationSettingsParsers";
 import {
   ArrowRightLeft,
   ChefHat,
@@ -188,7 +189,7 @@ export default function TableHostActions({
   };
 
   const handleSeat = async () => {
-    const partySize = Number.parseInt(covers, 10);
+    const partySize = parseIntegerInput(covers, Number.NaN);
     await run(async () => {
       await seatTable(
         businessId,

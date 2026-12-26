@@ -1000,7 +1000,8 @@ func PromoteWaitlistReservation(c *gin.Context) {
 	c.JSON(http.StatusOK, reservation)
 }
 
-// GetUpcomingReservations retrieves upcoming reservations
+// GetUpcomingReservations retrieves upcoming reservations; with
+// ?exclude_waitlist=true only pending and confirmed ones.
 func GetUpcomingReservations(c *gin.Context) {
 	businessID, ok := getReservationBusinessID(c)
 	if !ok {
@@ -1013,7 +1014,7 @@ func GetUpcomingReservations(c *gin.Context) {
 		limit = 10
 	}
 
-	reservations, err := database.GetUpcomingReservations(businessID, limit)
+	reservations, err := database.GetUpcomingReservations(businessID, limit, c.Query("exclude_waitlist") == "true")
 	if err != nil {
 		RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not load upcoming reservations")
 		return

@@ -493,13 +493,14 @@ export const reservationAPI = {
     );
   },
 
+  // For the next arrival: the waitlist stays out, or it could fill the limit.
   getUpcomingReservations: async (
     businessId: number,
     limit: number = 10,
     signal?: AbortSignal,
   ): Promise<{ reservations: Reservation[]; total: number }> => {
     const response = await axiosInstance.get(
-      `/inside/businesses/${businessId}/reservations/upcoming?limit=${limit}`,
+      `/inside/businesses/${businessId}/reservations/upcoming?limit=${limit}&exclude_waitlist=true`,
       signal ? { signal } : undefined,
     );
     return response.data;

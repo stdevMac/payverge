@@ -25,6 +25,17 @@ describe("reservationAPI", () => {
     );
   });
 
+  it("leaves the waitlist out when it looks for the next arrival", async () => {
+    (axiosInstance.get as jest.Mock).mockResolvedValue({ data: { reservations: [], total: 0 } });
+
+    await reservationAPI.getUpcomingReservations(42, 50);
+
+    expect(axiosInstance.get).toHaveBeenCalledWith(
+      "/inside/businesses/42/reservations/upcoming?limit=50&exclude_waitlist=true",
+      undefined,
+    );
+  });
+
   it("uses the check-in transition endpoint", async () => {
     (axiosInstance.post as jest.Mock).mockResolvedValue({ data: { id: 9, status: "seated" } });
 

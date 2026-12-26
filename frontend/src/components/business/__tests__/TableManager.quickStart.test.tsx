@@ -168,7 +168,7 @@ describe("one more table", () => {
     const dialog = await openDialog();
     expect(dialog.getByRole("textbox")).toHaveValue("Table 3");
     const seats = dialog.getByRole("spinbutton", { name: "Seats" });
-    expect(seats).toHaveAttribute("max", "999");
+    expect(seats).toHaveAttribute("aria-valuemax", "999");
   });
 
   it("has the suggested name ready to type over with a mouse", async () => {

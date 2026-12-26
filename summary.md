@@ -5120,3 +5120,19 @@ Same setup as above (US dollars), `-count=3`, on a busy machine.
 cd backend
 go test ./internal/database -run '^$' -bench 'Benchmark(CreateConfirmed|ConfirmPending)AlternativePayment' -benchmem -benchtime=300x -count=3
 ```
+
+## The next arrival behind a long waitlist, 2026-12-26
+
+`GET /reservations/upcoming?exclude_waitlist=true` leaves the waitlist out, so 50 waitlisted guests no
+longer fill the limit. It is the same single read with one status less in its filter. In-memory
+SQLite, 100 waitlisted and 100 confirmed rows, limit 50, `-count=3`, on a busy machine.
+
+| `GetUpcomingReservations` | µs/op | KB/op | allocs/op |
+|---|---:|---:|---:|
+| with the waitlist (as before) | 435–454 | 466 | 2,271 |
+| without it | 413–454 | 466 | 2,268 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench GetUpcomingReservations -benchmem -count=3
+```
