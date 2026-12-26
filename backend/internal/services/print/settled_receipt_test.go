@@ -149,3 +149,34 @@ func TestReceiptListsEachPaymentMethod(t *testing.T) {
 	require.Contains(t, html, "plugin_pi_1")
 	require.NotContains(t, html, "Método", "no single method paid it")
 }
+
+// The cents Mercado Pago cannot charge are a row of their own, whose internal
+// reference nobody can look up: the receipt names the payment.
+func TestReceiptNamesTheMercadoPagoPaymentBesideItsRounding(t *testing.T) {
+	for name, roundingAfter := range map[string]time.Duration{"rounding last": time.Second, "rounding first": -time.Second} {
+		t.Run(name, func(t *testing.T) {
+			db := setupTestDB(t)
+			business := mustCreateBusiness(t, db)
+			bill := mustCreateBill(t, db, business.ID)
+			now := time.Now()
+			require.NoError(t, db.Model(bill).Updates(map[string]any{
+				"status": database.BillStatusPaid, "closed_at": now, "settled_at": now, "paid_amount": 3540,
+			}).Error)
+			rounded := now.Add(roundingAfter)
+			for _, payment := range []database.Payment{
+				{PaymentMethod: "mercadopago", TxHash: "plugin_1234567890", Amount: 3500, ConfirmedAt: &now},
+				{PaymentMethod: database.PaymentMethodMercadoPagoRounding, TxHash: database.MercadoPagoRoundingReference("1234567890"), Amount: 40, ConfirmedAt: &rounded},
+			} {
+				payment.BillID, payment.PayerAddr, payment.Status = bill.ID, "plugin", database.PaymentStatusConfirmed
+				require.NoError(t, db.Create(&payment).Error)
+			}
+			_, html, err := NewService(db).PrintBill(context.Background(), EnqueueParams{
+				BusinessID: business.ID, Kind: database.PrintJobKindBill, SourceType: "bill", SourceID: bill.ID, Language: "en",
+			}, true)
+			require.NoError(t, err)
+			require.Contains(t, html, "35.40")
+			require.Contains(t, html, "plugin_1234567890")
+			require.NotContains(t, html, "mp_dust")
+		})
+	}
+}

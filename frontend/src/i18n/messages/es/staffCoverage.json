@@ -16,6 +16,8 @@
   "acceptSuccess": "Cambio aceptado — pendiente de aprobación del gerente",
   "cancelSuccess": "Solicitud cancelada",
   "actionError": "No pudimos completarlo. Vuelve a intentarlo en un momento.",
+  "overlap": "Ya trabajas en ese horario",
+  "overlapError": "Ya tienes un turno en ese horario. Vuelve a intentarlo si igual quieres este.",
   "offerAction": "Pasar turno",
   "requested": "Solicitado",
   "offerSuccess": "Enviado — avisamos a tu equipo",

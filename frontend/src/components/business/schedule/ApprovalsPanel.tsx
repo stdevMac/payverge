@@ -220,15 +220,23 @@ export default function ApprovalsPanel({
       coverageApi.decide(businessId, item.id, {
         kind: item.kind === "open_claim" ? "open_claim" : "swap",
         decision: approve ? "approve" : "deny",
+        // Only when the row told about it.
+        ...(approve && item.double_books ? { allow_overlap: true } : {}),
       }),
     onSuccess: (_data, vars) => {
       invalidateCoverageDecided();
       toast.showSuccess(vars.approve ? t("approveSuccess") : t("denySuccess"));
     },
-    onError: (err) =>
-      toast.showError(
-        t(getApiErrorCode(err) === "own_request" ? "ownRequest" : "decisionError"),
-      ),
+    onError: (err) => {
+      const code = getApiErrorCode(err);
+      if (code === "shift_overlap") {
+        // The other shift is newer than the list: show the warning in the row.
+        void invalidateCoverage();
+        toast.showError(t("overlapError"));
+        return;
+      }
+      toast.showError(t(code === "own_request" ? "ownRequest" : "decisionError"));
+    },
   });
 
   const requests = useMemo<TimeOffRequest[]>(
@@ -298,6 +306,13 @@ export default function ApprovalsPanel({
     }
     return item.requesting_staff_id;
   }, []);
+
+  /** Who would take the shift, null when nobody does (a give-up). */
+  const coverageTakerId = useCallback(
+    (item: PendingApprovalItem): number | null =>
+      item.accepting_staff_id ?? item.claiming_staff_id,
+    [],
+  );
 
   const rowLabel = useCallback(
     (
@@ -511,6 +526,8 @@ export default function ApprovalsPanel({
                     item.position_id,
                     actor,
                   );
+                  const takerId = coverageTakerId(item);
+                  const taker = takerId ? staffName(takerId) : "";
                   return (
                     <li
                       key={`cov-${item.kind}-${item.id}`}
@@ -523,6 +540,16 @@ export default function ApprovalsPanel({
                         <p className="text-sm text-ink-500">
                           {formatRange(item.starts_at, item.ends_at, locale, businessTimezone)}
                         </p>
+                        {item.accepting_staff_id ? (
+                          <p className="text-sm text-ink-500">
+                            {t("swapTakenBy").replace("{name}", taker)}
+                          </p>
+                        ) : null}
+                        {item.double_books ? (
+                          <p className="mt-0.5 text-sm font-medium text-amber-700">
+                            {t("overlap").replace("{name}", taker)}
+                          </p>
+                        ) : null}
                       </div>
                       <div className="flex items-center gap-2">
                         <Button

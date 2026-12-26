@@ -487,3 +487,47 @@ func BenchmarkPublicAvailabilitySQLite(b *testing.B) {
 		}
 	}
 }
+
+// With the covers limit reached there may be free tables, so "no table is
+// available" sends the host looking for one that would not help.
+func TestReservationWithoutRoomForCoversSaysSo(t *testing.T) {
+	db := setupHospitalityServiceTestDB(t)
+	service := NewReservationService(db)
+	business := createTestHospitalityBusiness(t, db, "covers-reason")
+	createTestTable(t, db, business.ID, "Main", 4)
+	createTestTable(t, db, business.ID, "Side", 4)
+	configureReservationSettings(t, business.ID, func(settings *database.ReservationSettings) {
+		settings.MaxCoversPerSlot = 2
+	})
+	noon := time.Now().UTC().Truncate(24 * time.Hour).Add(12 * time.Hour)
+	service.now = func() time.Time { return noon }
+	at := noon.Add(15 * time.Minute)
+	bookForGuest(t, service, business.ID, at)
+	waiting, err := service.CreateReservation(business.ID, CreateReservationInput{
+		CustomerName: "Waiting", CustomerPhone: "5550100301", CustomerEmail: "waiting@example.test",
+		PartySize: 2, ReservationTime: at.Format(time.RFC3339),
+	}, "customer", true)
+	require.NoError(t, err)
+	require.Equal(t, "waitlist", waiting.Status)
+
+	covers := humanizeReservationReason("covers_limit")
+	for _, action := range []string{"promote_waitlist", "assign_table", "confirm", "check_in"} {
+		_, err = service.TransitionReservation(business.ID, waiting.ID, action, ReservationTransitionInput{}, "host")
+		assert.EqualError(t, err, covers, action)
+	}
+
+	settings, err := database.GetReservationSettings(business.ID)
+	require.NoError(t, err)
+	settings.AllowWaitlist = false
+	require.NoError(t, database.UpdateReservationSettings(settings))
+	partySize := 3
+	_, _, err = service.UpdateReservation(business.ID, waiting.ID, UpdateReservationInput{PartySize: &partySize}, "host")
+	assert.EqualError(t, err, covers)
+
+	// Without the limit it is the tables again.
+	settings.MaxCoversPerSlot = 0
+	require.NoError(t, database.UpdateReservationSettings(settings))
+	require.NoError(t, db.Model(&database.Table{}).Where("business_id = ?", business.ID).Update("is_reservable", false).Error)
+	_, err = service.TransitionReservation(business.ID, waiting.ID, "promote_waitlist", ReservationTransitionInput{}, "host")
+	assert.EqualError(t, err, "no available table to promote waitlist reservation")
+}

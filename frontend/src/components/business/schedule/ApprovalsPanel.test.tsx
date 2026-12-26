@@ -11,7 +11,8 @@ import { getBusinessStaff } from "@/api/staff";
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   useSimpleLocale: () => ({ locale: "en", setLocale: jest.fn() }),
-  getTranslation: (key: string) => key,
+  getTranslation: (key: string) =>
+    /\.(swapTakenBy|overlap)$/.test(key) ? `${key} {name}` : key,
 }));
 const mockShowSuccess = jest.fn();
 const mockShowError = jest.fn();
@@ -295,6 +296,51 @@ describe("ApprovalsPanel", () => {
 
     // Still no money on the approvals surface.
     expect(document.body.textContent).not.toMatch(/\$\d/);
+  });
+
+  it("names who takes the shift and warns when that double-books them", async () => {
+    mocked.listTimeOff.mockResolvedValue([]);
+    const swap = {
+      id: 5,
+      shift_id: 12,
+      position_id: 9,
+      kind: "swap",
+      status: "accepted",
+      requesting_staff_id: 3,
+      accepting_staff_id: 7,
+      claiming_staff_id: null,
+      starts_at: futureIso(24),
+      ends_at: futureIso(30),
+    };
+    const queue = (doubleBooks: boolean) => ({
+      ...emptyCoverage,
+      pending_approvals: { swaps: [{ ...swap, double_books: doubleBooks }], claims: [] },
+    });
+    mockedCoverage.listOpen.mockResolvedValueOnce(queue(false)).mockResolvedValue(queue(true));
+    mockedCoverage.decide.mockRejectedValueOnce({
+      response: { status: 409, data: { code: "shift_overlap" } },
+    });
+    renderPanel();
+    expect(await screen.findByText("dashboardApprovals.swapTakenBy Dana")).toBeInTheDocument();
+    expect(screen.queryByText(/dashboardApprovals\.overlap/)).not.toBeInTheDocument();
+    const approve = () =>
+      userEvent.click(screen.getByRole("button", { name: /dashboardApprovals\.approve/ }));
+
+    // The other shift came up after the list was read.
+    await approve();
+    expect(await screen.findByText("dashboardApprovals.overlap Dana")).toBeInTheDocument();
+    expect(mockShowError).toHaveBeenCalledWith("dashboardApprovals.overlapError");
+    expect(mockedCoverage.decide).toHaveBeenLastCalledWith("42", 5, { kind: "swap", decision: "approve" });
+
+    mockedCoverage.decide.mockResolvedValue({ id: 5, status: "approved" });
+    await approve();
+    await waitFor(() =>
+      expect(mockedCoverage.decide).toHaveBeenLastCalledWith("42", 5, {
+        kind: "swap",
+        decision: "approve",
+        allow_overlap: true,
+      }),
+    );
   });
 
   it("shows resolved coverage history collapsed, expanding to authored rows", async () => {

@@ -699,11 +699,13 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
         setDrawerAsked((asked) => asked + 1);
       } else {
         toast.error(
-          translatedErrorOr(
-            response.error,
-            locale,
-            tString("recordPayment.errors.failed"),
-          ),
+          getApiErrorCode(response.error) === "online_checkout_in_progress"
+            ? tString("recordPayment.heldShares.payingOnline")
+            : translatedErrorOr(
+                response.error,
+                locale,
+                tString("recordPayment.errors.failed"),
+              ),
         );
       }
     } catch {

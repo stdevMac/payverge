@@ -1,4 +1,4 @@
-import { formatReservationHistoryNote } from "./reservationHistoryNote";
+import { formatReservationHistoryNote, formatReservationActor } from "./reservationHistoryNote";
 
 describe("formatReservationHistoryNote (L1-21)", () => {
   const statusLabels: Record<string, string> = {
@@ -100,5 +100,33 @@ describe("formatReservationHistoryNote (L1-21)", () => {
     expect(
       formatReservationHistoryNote("Guest called to confirm vegan menu", t),
     ).toBe("Guest called to confirm vegan menu");
+  });
+});
+
+describe("formatReservationActor", () => {
+  const messages = (locale: string) =>
+    jest.requireActual(`@/i18n/messages/${locale}/businessDashboard.json`).reservations;
+  const translate = (locale: string) => (key: string, params?: Record<string, string | number>) =>
+    String(key.split(".").reduce((node, part) => node?.[part], messages(locale)) ?? key).replace(
+      /\{(\w+)\}/g,
+      (_, name) => String(params?.[name] ?? ""),
+    );
+
+  it.each([
+    ["customer", "Guest", "Cliente"],
+    ["staff:12", "Staff #12", "Personal n.º 12"],
+    ["user", "Owner", "Dueño"],
+    ["web3", "Owner", "Dueño"],
+    ["owner:0x8f3aB1c2", "Owner", "Dueño"],
+    ["system", "Automatic", "Automático"],
+    ["demo", "Demo data", "Datos de demostración"],
+  ])("names %s in the language of the operator", (raw, en, es) => {
+    expect(formatReservationActor(raw, translate("en"))).toBe(en);
+    expect(formatReservationActor(raw, translate("es"))).toBe(es);
+  });
+
+  it("shows what it does not know, and nothing for nothing", () => {
+    expect(formatReservationActor("Walk-in widget", translate("en"))).toBe("Walk-in widget");
+    expect(formatReservationActor(undefined, translate("en"))).toBe("");
   });
 });

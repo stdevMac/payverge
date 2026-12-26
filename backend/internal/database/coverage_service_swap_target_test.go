@@ -25,7 +25,7 @@ func TestAcceptSwapRejectsNonTargetedStaffForSpecificSwap(t *testing.T) {
 	}).Error)
 
 	// The interloper (eligible, same business, but NOT the target) is refused.
-	_, err := d.AcceptSwap(1, 1, 7, "staff:7")
+	_, err := d.AcceptSwap(1, 1, 7, false, "staff:7")
 	require.ErrorIs(t, err, ErrNotEligible, "only the targeted staff may accept a specific swap")
 
 	// The swap must remain open for the intended target.
@@ -35,7 +35,7 @@ func TestAcceptSwapRejectsNonTargetedStaffForSpecificSwap(t *testing.T) {
 	require.Nil(t, reloaded.AcceptingStaffID)
 
 	// The intended target accepts successfully.
-	sw, err := d.AcceptSwap(1, 1, 6, "staff:6")
+	sw, err := d.AcceptSwap(1, 1, 6, false, "staff:6")
 	require.NoError(t, err)
 	require.Equal(t, SwapStatusPendingApproval, sw.Status)
 	require.NotNil(t, sw.AcceptingStaffID)
@@ -56,7 +56,7 @@ func TestAcceptSwapAllInRoleStillOpenToAnyEligible(t *testing.T) {
 		Status: SwapStatusOpen,
 	}).Error)
 
-	sw, err := d.AcceptSwap(1, 1, 7, "staff:7")
+	sw, err := d.AcceptSwap(1, 1, 7, false, "staff:7")
 	require.NoError(t, err)
 	require.Equal(t, SwapStatusPendingApproval, sw.Status)
 }

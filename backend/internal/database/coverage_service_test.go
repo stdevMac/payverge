@@ -12,7 +12,7 @@ import (
 )
 
 // newCoverageTestDB migrates exactly the tables the coverage service touches.
-func newCoverageTestDB(t *testing.T) *DB {
+func newCoverageTestDB(t testing.TB) *DB {
 	t.Helper()
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())
 	gormDB, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Error)})
@@ -151,7 +151,7 @@ func TestClaimOpenShift(t *testing.T) {
 	require.NoError(t, db.Create(&StaffPosition{BusinessID: 1, StaffID: 5, PositionID: 9}).Error)
 	seedOpenShift(t, 1, 10, 9)
 
-	claim, err := d.ClaimOpenShift(1, 10, 5, "staff:5")
+	claim, err := d.ClaimOpenShift(1, 10, 5, false, "staff:5")
 	require.NoError(t, err)
 	require.Equal(t, OpenClaimStatusPending, claim.Status)
 
@@ -162,7 +162,7 @@ func TestClaimOpenShift(t *testing.T) {
 	require.Equal(t, int64(1), audits)
 
 	// double-claim by same staff rejected
-	_, err = d.ClaimOpenShift(1, 10, 5, "staff:5")
+	_, err = d.ClaimOpenShift(1, 10, 5, false, "staff:5")
 	require.ErrorIs(t, err, ErrAlreadyClaimed)
 }
 
@@ -170,12 +170,12 @@ func TestClaimRejectsIneligibleAndNonOpen(t *testing.T) {
 	d := newCoverageTestDB(t)
 	require.NoError(t, db.Create(&Business{ID: 1, BusinessId: "biz-1"}).Error)
 	seedOpenShift(t, 1, 10, 9) // staff 5 NOT assigned to position 9
-	_, err := d.ClaimOpenShift(1, 10, 5, "staff:5")
+	_, err := d.ClaimOpenShift(1, 10, 5, false, "staff:5")
 	require.ErrorIs(t, err, ErrNotEligible)
 
 	require.NoError(t, db.Create(&StaffPosition{BusinessID: 1, StaffID: 6, PositionID: 9}).Error)
 	require.NoError(t, db.Create(&Shift{ID: 11, BusinessID: 1, ScheduleID: 1, PositionID: 9, Status: ShiftStatusFilled, CreatedByStaffID: 1}).Error)
-	_, err = d.ClaimOpenShift(1, 11, 6, "staff:6")
+	_, err = d.ClaimOpenShift(1, 11, 6, false, "staff:6")
 	require.ErrorIs(t, err, ErrShiftNotOpen)
 }
 
@@ -219,7 +219,7 @@ func TestAcceptSwapAdvancesAndGuards(t *testing.T) {
 	require.NoError(t, db.Create(&Shift{ID: 10, BusinessID: 1, ScheduleID: 1, PositionID: 9, StaffID: ptrU(5), Status: ShiftStatusFilled, CreatedByStaffID: 1}).Error)
 	require.NoError(t, db.Create(&ShiftSwapRequest{ID: 1, BusinessID: 1, ShiftID: 10, RequestingStaffID: 5, Kind: SwapKindSwap, Status: SwapStatusOpen}).Error)
 
-	sw, err := d.AcceptSwap(1, 1, 6, "staff:6")
+	sw, err := d.AcceptSwap(1, 1, 6, false, "staff:6")
 	require.NoError(t, err)
 	require.Equal(t, SwapStatusPendingApproval, sw.Status)
 	require.NotNil(t, sw.AcceptingStaffID)
@@ -230,7 +230,7 @@ func TestAcceptSwapAdvancesAndGuards(t *testing.T) {
 	require.Equal(t, int64(1), n)
 
 	// double-accept: status is no longer 'open' -> conflict (precondition guard)
-	_, err = d.AcceptSwap(1, 1, 6, "staff:6")
+	_, err = d.AcceptSwap(1, 1, 6, false, "staff:6")
 	require.ErrorIs(t, err, ErrCoverageConflict)
 }
 
@@ -240,11 +240,11 @@ func TestAcceptSwapRejectsIneligibleAndSelf(t *testing.T) {
 	require.NoError(t, db.Create(&Shift{ID: 10, BusinessID: 1, ScheduleID: 1, PositionID: 9, StaffID: ptrU(5), Status: ShiftStatusFilled, CreatedByStaffID: 1}).Error)
 	require.NoError(t, db.Create(&ShiftSwapRequest{ID: 1, BusinessID: 1, ShiftID: 10, RequestingStaffID: 5, Kind: SwapKindSwap, Status: SwapStatusOpen}).Error)
 
-	_, err := d.AcceptSwap(1, 1, 7, "staff:7") // 7 not assigned to position 9
+	_, err := d.AcceptSwap(1, 1, 7, false, "staff:7") // 7 not assigned to position 9
 	require.ErrorIs(t, err, ErrNotEligible)
 
 	require.NoError(t, db.Create(&StaffPosition{BusinessID: 1, StaffID: 5, PositionID: 9}).Error)
-	_, err = d.AcceptSwap(1, 1, 5, "staff:5") // requester == acceptor
+	_, err = d.AcceptSwap(1, 1, 5, false, "staff:5") // requester == acceptor
 	require.ErrorIs(t, err, ErrSelfCoverage)
 }
 
@@ -262,7 +262,7 @@ func TestDecideSwapRejectsElapsedShift(t *testing.T) {
 		AcceptingStaffID: ptrU(6), Kind: SwapKindSwap, Status: SwapStatusAccepted,
 	}).Error)
 
-	_, err := d.DecideSwap(1, 1, 99, true, "mgr:99")
+	_, err := d.DecideSwap(1, 1, 99, true, false, "mgr:99")
 	require.ErrorIs(t, err, ErrCoverageExpired)
 }
 
@@ -272,7 +272,7 @@ func TestDecideSwapApproveReassignsShift(t *testing.T) {
 	require.NoError(t, db.Create(&Shift{ID: 10, BusinessID: 1, ScheduleID: 1, PositionID: 9, StaffID: ptrU(5), Status: ShiftStatusFilled, CreatedByStaffID: 1}).Error)
 	require.NoError(t, db.Create(&ShiftSwapRequest{ID: 1, BusinessID: 1, ShiftID: 10, RequestingStaffID: 5, AcceptingStaffID: ptrU(6), Kind: SwapKindSwap, Status: SwapStatusAccepted}).Error)
 
-	sw, err := d.DecideSwap(1, 1, 99, true, "mgr:99") // approve
+	sw, err := d.DecideSwap(1, 1, 99, true, false, "mgr:99") // approve
 	require.NoError(t, err)
 	require.Equal(t, SwapStatusApproved, sw.Status)
 	require.NotNil(t, sw.ResolvedAt)
@@ -283,7 +283,7 @@ func TestDecideSwapApproveReassignsShift(t *testing.T) {
 	require.Equal(t, uint(6), *shift.StaffID, "approved swap reassigns the shift to the acceptor")
 
 	// double-decision: source no longer accepted/pending_approval -> conflict
-	_, err = d.DecideSwap(1, 1, 99, false, "mgr:99")
+	_, err = d.DecideSwap(1, 1, 99, false, false, "mgr:99")
 	require.ErrorIs(t, err, ErrCoverageConflict)
 }
 
@@ -293,7 +293,7 @@ func TestDecideSwapApproveGiveupOpensShift(t *testing.T) {
 	require.NoError(t, db.Create(&Shift{ID: 10, BusinessID: 1, ScheduleID: 1, PositionID: 9, StaffID: ptrU(5), Status: ShiftStatusFilled, CreatedByStaffID: 1}).Error)
 	require.NoError(t, db.Create(&ShiftSwapRequest{ID: 1, BusinessID: 1, ShiftID: 10, RequestingStaffID: 5, Kind: SwapKindGiveup, Status: SwapStatusPendingApproval}).Error)
 
-	_, err := d.DecideSwap(1, 1, 99, true, "mgr:99")
+	_, err := d.DecideSwap(1, 1, 99, true, false, "mgr:99")
 	require.NoError(t, err)
 	var shift Shift
 	require.NoError(t, db.First(&shift, 10).Error)
@@ -305,7 +305,7 @@ func TestDecideSwapIllegalSourceRejected(t *testing.T) {
 	d := newCoverageTestDB(t)
 	require.NoError(t, db.Create(&Business{ID: 1, BusinessId: "biz-1"}).Error)
 	require.NoError(t, db.Create(&ShiftSwapRequest{ID: 1, BusinessID: 1, ShiftID: 10, RequestingStaffID: 5, Kind: SwapKindSwap, Status: SwapStatusOpen}).Error)
-	_, err := d.DecideSwap(1, 1, 99, true, "mgr:99") // open is not a decidable source
+	_, err := d.DecideSwap(1, 1, 99, true, false, "mgr:99") // open is not a decidable source
 	require.ErrorIs(t, err, ErrCoverageConflict)
 }
 
@@ -316,7 +316,7 @@ func TestDecideClaimApproveFillsAndGuardsDoubleFill(t *testing.T) {
 	require.NoError(t, db.Create(&OpenShiftClaim{ID: 1, BusinessID: 1, ShiftID: 10, ClaimingStaffID: 6, Status: OpenClaimStatusPending}).Error)
 	require.NoError(t, db.Create(&OpenShiftClaim{ID: 2, BusinessID: 1, ShiftID: 10, ClaimingStaffID: 7, Status: OpenClaimStatusPending}).Error)
 
-	cl, err := d.DecideClaim(1, 1, 99, true, "mgr:99")
+	cl, err := d.DecideClaim(1, 1, 99, true, false, "mgr:99")
 	require.NoError(t, err)
 	require.Equal(t, OpenClaimStatusApproved, cl.Status)
 
@@ -331,7 +331,7 @@ func TestDecideClaimApproveFillsAndGuardsDoubleFill(t *testing.T) {
 	require.Equal(t, OpenClaimStatusDenied, other.Status)
 
 	// approving the already-denied claim 2 fails the shift-open precondition
-	_, err = d.DecideClaim(1, 2, 99, true, "mgr:99")
+	_, err = d.DecideClaim(1, 2, 99, true, false, "mgr:99")
 	require.ErrorIs(t, err, ErrCoverageConflict)
 }
 
@@ -719,7 +719,7 @@ func TestListOpenCoverageLeavesOutEndedShifts(t *testing.T) {
 	require.Equal(t, uint(11), res.OpenShifts[0].ShiftID)
 	require.Len(t, res.SwapInbox, 1)
 	require.Equal(t, uint(2), res.SwapInbox[0].SwapID)
-	require.Len(t, capture.matching("SELECT"), 2, "still one bounded query per list")
+	require.Len(t, capture.matching("SELECT"), 3, "one bounded query per list and one for the double bookings")
 	require.Len(t, capture.matching("s.ends_at >"), 2, "ended shifts are filtered in SQL")
 }
 
@@ -732,9 +732,9 @@ func TestCoverageRequestsRejectEndedShifts(t *testing.T) {
 	require.NoError(t, db.Create(&Shift{ID: 11, BusinessID: 1, ScheduleID: 1, PositionID: 9, StaffID: ptrU(6), Status: ShiftStatusFilled, CreatedByStaffID: 1, StartsAt: past.Add(-4 * time.Hour), EndsAt: past}).Error)
 	require.NoError(t, db.Create(&ShiftSwapRequest{ID: 1, BusinessID: 1, ShiftID: 11, RequestingStaffID: 6, Kind: SwapKindSwap, Status: SwapStatusOpen}).Error)
 
-	_, err := d.ClaimOpenShift(1, 10, 5, "staff:5")
+	_, err := d.ClaimOpenShift(1, 10, 5, false, "staff:5")
 	require.ErrorIs(t, err, ErrCoverageExpired)
-	_, err = d.AcceptSwap(1, 1, 5, "staff:5")
+	_, err = d.AcceptSwap(1, 1, 5, false, "staff:5")
 	require.ErrorIs(t, err, ErrCoverageExpired)
 	_, err = d.RequestSwap(1, 11, 6, SwapKindGiveup, SwapTargetAllInRole, nil, "staff:6")
 	require.ErrorIs(t, err, ErrCoverageExpired)
@@ -755,12 +755,12 @@ func TestCoverageApprovalRearmsReminder(t *testing.T) {
 	mk(12, nil, ShiftStatusOpen)
 	require.NoError(t, db.Create(&ShiftSwapRequest{ID: 1, BusinessID: 1, ShiftID: 10, RequestingStaffID: 5, AcceptingStaffID: ptrU(6), Kind: SwapKindSwap, Status: SwapStatusPendingApproval}).Error)
 	require.NoError(t, db.Create(&ShiftSwapRequest{ID: 2, BusinessID: 1, ShiftID: 11, RequestingStaffID: 5, Kind: SwapKindGiveup, Status: SwapStatusPendingApproval}).Error)
-	require.NoError(t, db.Create(&OpenShiftClaim{ID: 1, BusinessID: 1, ShiftID: 12, ClaimingStaffID: 6, Status: OpenClaimStatusPending}).Error)
-	_, err := d.DecideSwap(1, 1, 99, true, "mgr:99")
+	require.NoError(t, db.Create(&OpenShiftClaim{ID: 1, BusinessID: 1, ShiftID: 12, ClaimingStaffID: 7, Status: OpenClaimStatusPending}).Error)
+	_, err := d.DecideSwap(1, 1, 99, true, false, "mgr:99")
 	require.NoError(t, err)
-	_, err = d.DecideSwap(1, 2, 99, true, "mgr:99")
+	_, err = d.DecideSwap(1, 2, 99, true, false, "mgr:99")
 	require.NoError(t, err)
-	_, err = d.DecideClaim(1, 1, 99, true, "mgr:99")
+	_, err = d.DecideClaim(1, 1, 99, true, false, "mgr:99")
 	require.NoError(t, err)
 
 	var shifts []Shift

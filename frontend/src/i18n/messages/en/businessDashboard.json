@@ -911,6 +911,13 @@
       "promotedFromManager": "Promoted from reservation manager",
       "statusChanged": "Status changed from {from} to {to}"
     },
+    "actors": {
+      "customer": "Guest",
+      "owner": "Owner",
+      "staff": "Staff #{id}",
+      "system": "Automatic",
+      "demo": "Demo data"
+    },
     "loadError": {
       "title": "Couldn't load reservations",
       "subtitle": "There may be bookings we can't show right now.",

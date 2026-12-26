@@ -16,6 +16,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/demomode"
 	"github.com/stdevmac/payverge/backend/internal/services"
 )
 
@@ -2215,7 +2216,11 @@ func (s *Service) ensureFiscalPrinterAIAndAlerts(ctx context.Context, tx *gorm.D
 	var dirBiz database.Business
 	_ = tx.WithContext(ctx).Select("id", "default_language", "source_language").First(&dirBiz, businessID).Error
 	var dirOwner database.User
-	_ = tx.WithContext(ctx).Select("id", "language_selected").First(&dirOwner, adminUserID).Error
+	_ = tx.WithContext(ctx).Select("id", "email", "language_selected").First(&dirOwner, adminUserID).Error
+	if dirOwner.LanguageSelected == "" && strings.EqualFold(dirOwner.Email, demomode.ShowroomOwnerEmail) {
+		// The shared showroom account has no language of its own; its card is in English.
+		dirOwner.LanguageSelected = "en"
+	}
 	dirCopy := directorDemoSeed(demoOperatorLocale(dirOwner.LanguageSelected, &dirBiz))
 	// #820 self-heal: a reseed after the operator/guest language diverged must
 	// convert a previously seeded wrong-language card IN PLACE — never leave a

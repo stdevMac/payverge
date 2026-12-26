@@ -22,6 +22,8 @@ interface OpenShiftItem {
   starts_at: string; // RFC3339
   ends_at: string; // RFC3339
   break_minutes: number;
+  /** The caller already works then. */
+  double_books?: boolean;
 }
 
 /** A swap a coworker offered that the caller is eligible to accept. */
@@ -32,6 +34,8 @@ interface SwapInboxItem {
   position_id: number;
   starts_at: string; // RFC3339
   ends_at: string; // RFC3339
+  /** The caller already works then. */
+  double_books?: boolean;
 }
 
 /** A pending coverage decision in the manager queue (swap, give-up, or claim). */
@@ -46,6 +50,8 @@ export interface PendingApprovalItem {
   claiming_staff_id: number | null;
   starts_at: string; // RFC3339
   ends_at: string; // RFC3339
+  /** Whoever would take the shift already works then. */
+  double_books?: boolean;
 }
 
 /**
@@ -123,6 +129,8 @@ export interface DecisionInput {
    */
   kind: "swap" | "open_claim";
   decision: "approve" | "deny";
+  /** The approver saw that the taker already works then. */
+  allow_overlap?: boolean;
 }
 
 const base = (businessId: string) => "/inside/businesses/" + businessId;
@@ -151,9 +159,17 @@ export const coverageApi = {
     return res.data.data;
   },
 
-  // Claim an open shift (empty body). 201 with the pending claim.
-  claim: async (businessId: string, shiftId: number): Promise<OpenShiftClaim> => {
-    const res = await axiosInstance.post(base(businessId) + "/shifts/" + shiftId + "/claim");
+  // Claim an open shift. 201 with the pending claim. Without allowOverlap the
+  // server refuses a shift the caller already works through (409 shift_overlap).
+  claim: async (
+    businessId: string,
+    shiftId: number,
+    allowOverlap = false,
+  ): Promise<OpenShiftClaim> => {
+    const res = await axiosInstance.post(
+      base(businessId) + "/shifts/" + shiftId + "/claim",
+      ...(allowOverlap ? [{ allow_overlap: true }] : []),
+    );
     return res.data.data;
   },
 
@@ -168,9 +184,16 @@ export const coverageApi = {
     return res.data.data;
   },
 
-  // Accept an open swap the caller is eligible to cover (empty body).
-  acceptSwap: async (businessId: string, swapId: number): Promise<ShiftSwap> => {
-    const res = await axiosInstance.post(base(businessId) + "/swaps/" + swapId + "/accept");
+  // Accept an open swap the caller is eligible to cover; allowOverlap as in claim.
+  acceptSwap: async (
+    businessId: string,
+    swapId: number,
+    allowOverlap = false,
+  ): Promise<ShiftSwap> => {
+    const res = await axiosInstance.post(
+      base(businessId) + "/swaps/" + swapId + "/accept",
+      ...(allowOverlap ? [{ allow_overlap: true }] : []),
+    );
     return res.data.data;
   },
 

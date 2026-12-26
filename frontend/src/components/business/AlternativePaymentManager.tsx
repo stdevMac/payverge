@@ -201,11 +201,13 @@ const AlternativePaymentManager = React.memo(
           setHeldShares("payingOnline");
         } else {
           toast.error(
-            translatedErrorOr(
-              response.error,
-              currentLocale,
-              tString("messages.error"),
-            ),
+            code === "online_checkout_in_progress"
+              ? heldText("payingOnline")
+              : translatedErrorOr(
+                  response.error,
+                  currentLocale,
+                  tString("messages.error"),
+                ),
           );
         }
       } catch (error) {

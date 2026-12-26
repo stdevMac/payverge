@@ -50,7 +50,7 @@ interface ReservationsTodayCardProps {
  *
  * Counts come from the server stats aggregate (exact totals, no 100-row cap).
  * Next arrival uses the shared `nextUpcomingArrival` predicate (pending /
- * confirmed / waitlist, still in the future) on a small bounded upcoming fetch.
+ * confirmed, still in the future) on a small bounded upcoming fetch.
  * Multi-day upcoming is kept: when the next arrival is not business-local
  * today, the label includes the date so Overview never contradicts the
  * Reservations "today" insight with a bare time [L1-10].

@@ -4327,6 +4327,7 @@ func ConfirmPendingAlternativePayment(billID, requestID uint, confirmedBy string
 	var payment AlternativePayment
 	var updatedBill Bill
 	now := time.Now()
+	var refused error // set when the refusal still has a pause to commit
 
 	err := db.Transaction(func(tx *gorm.DB) error {
 		// Bill first, then request and share: the order every other path that
@@ -4353,6 +4354,13 @@ func ConfirmPendingAlternativePayment(billID, requestID uint, confirmedBy string
 		splitShare, err := lockBillSplitShareForAlternativePaymentTx(tx, payment, now)
 		if err != nil {
 			return err
+		}
+		if splitShare != nil {
+			if err := refuseShareBeingPaidOnlineTx(tx, billID, splitShare.ID, now); err != nil {
+				refused = err
+				payment.ConfirmedBy = confirmedBy
+				return pauseQuotesInTheWayTx(tx, &updatedBill, err, staffPaymentActor(&payment, closingStaffID), now)
+			}
 		}
 		// A guest tip on the pending request stands unless the held share
 		// declares a larger one. A zero share tip must not wipe it.
@@ -4412,6 +4420,9 @@ func ConfirmPendingAlternativePayment(billID, requestID uint, confirmedBy string
 
 		return nil
 	})
+	if err == nil {
+		err = refused
+	}
 	if err != nil {
 		return nil, nil, err
 	}

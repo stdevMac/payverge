@@ -69,6 +69,8 @@ func TestNobodyApprovesTheirOwnTimeOffOrShiftChange(t *testing.T) {
 	manager, another, waiter := staff("ana", database.StaffRoleManager), staff("leo", database.StaffRoleManager), staff("sam", database.StaffRoleServer)
 	from, to := time.Now().UTC().Add(48*time.Hour), time.Now().UTC().Add(56*time.Hour)
 	shift := func(owner *uint, status string) uint {
+		// One day apart, so that nobody is double-booked.
+		from, to = from.AddDate(0, 0, 1), to.AddDate(0, 0, 1)
 		row := database.Shift{BusinessID: business.ID, StaffID: owner, StartsAt: from, EndsAt: to, Status: status}
 		require.NoError(t, db.Create(&row).Error)
 		return row.ID

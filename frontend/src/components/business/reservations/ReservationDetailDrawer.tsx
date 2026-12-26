@@ -12,7 +12,10 @@ import type { Reservation, ReservationStatus } from "@/api/reservations";
 import type { Table as TableType } from "@/api/business";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { PremiumPanel } from "../premium";
-import { formatReservationHistoryNote } from "@/lib/reservationHistoryNote";
+import {
+  formatReservationActor,
+  formatReservationHistoryNote,
+} from "@/lib/reservationHistoryNote";
 import { canCancelReservation } from "./canPerformArrivalActions";
 
 const reservationSectionEyebrowClass =
@@ -183,8 +186,9 @@ export function ReservationDetailDrawer({
                   </div>
                   <div className={reservationDetailRowClass}>
                     <span>{t("serviceDetails.source")}</span>
-                    <span className="font-medium capitalize text-ink-950">
-                      {selectedReservation.source || t("serviceDetails.manual")}
+                    <span className="font-medium text-ink-950">
+                      {formatReservationActor(selectedReservation.source, t) ||
+                        t("serviceDetails.manual")}
                     </span>
                   </div>
                   {selectedReservation.waitlist_position ? (
@@ -343,7 +347,7 @@ export function ReservationDetailDrawer({
                         ) : null}
                         {entry.changed_by ? (
                           <p className="mt-1 text-xs text-ink-500">
-                            {entry.changed_by}
+                            {formatReservationActor(entry.changed_by, t)}
                           </p>
                         ) : null}
                       </div>

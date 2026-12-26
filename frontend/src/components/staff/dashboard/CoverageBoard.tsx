@@ -31,6 +31,8 @@ export interface CoverageBoardLabels {
   myRequests: string;
   claim: string;
   accept: string;
+  /** The caller already works then. */
+  overlap: string;
   cancel: string;
   rowSwap: string;
   rowGiveup: string;
@@ -66,8 +68,9 @@ export interface CoverageBoardProps {
   busyId: number | null;
   /** Row key ("sw-{id}"/"cl-{id}") whose cancel mutation is in flight, or null. */
   cancelBusyKey: string | null;
-  onClaim: (shiftId: number) => void;
-  onAccept: (swapId: number) => void;
+  /** `overlapSeen`: the row told that the caller already works then. */
+  onClaim: (shiftId: number, overlapSeen: boolean) => void;
+  onAccept: (swapId: number, overlapSeen: boolean) => void;
   /** Retract one of the caller's own requests (swap/giveup id or claim id). */
   onCancel: (requestId: number, kind: CancelKind) => void;
   positionName: (positionId: number) => string;
@@ -171,6 +174,11 @@ export default function CoverageBoard({
                   <p className="text-xs text-gray-500">
                     {formatRange(s.starts_at, s.ends_at)}
                   </p>
+                  {s.double_books ? (
+                    <p className="mt-0.5 text-xs font-medium text-amber-700">
+                      {labels.overlap}
+                    </p>
+                  ) : null}
                 </div>
                 {claimedShiftIds.has(s.shift_id) ? (
                   <Chip size="sm" variant="flat" color="warning" className="shrink-0">
@@ -183,7 +191,7 @@ export default function CoverageBoard({
                     variant="flat"
                     isDisabled={busyId === s.shift_id}
                     isLoading={busyId === s.shift_id}
-                    onPress={() => onClaim(s.shift_id)}
+                    onPress={() => onClaim(s.shift_id, s.double_books === true)}
                   >
                     {labels.claim}
                   </Button>
@@ -222,6 +230,11 @@ export default function CoverageBoard({
                   <p className="text-xs text-gray-500">
                     {formatRange(s.starts_at, s.ends_at)}
                   </p>
+                  {s.double_books ? (
+                    <p className="mt-0.5 text-xs font-medium text-amber-700">
+                      {labels.overlap}
+                    </p>
+                  ) : null}
                 </div>
                 <Button
                   size="sm"
@@ -229,7 +242,7 @@ export default function CoverageBoard({
                   variant="flat"
                   isDisabled={busyId === s.swap_id}
                   isLoading={busyId === s.swap_id}
-                  onPress={() => onAccept(s.swap_id)}
+                  onPress={() => onAccept(s.swap_id, s.double_books === true)}
                 >
                   {labels.accept}
                 </Button>

@@ -21,6 +21,7 @@ import { checklistsApi } from "@/api/engagement";
 import { chatApi } from "@/api/chat";
 import { timeclockApi } from "@/api/timeclock";
 import { queryKeys } from "@/api/queryKeys";
+import { getApiErrorCode } from "@/utils/apiError";
 import { intlLocaleFor } from "@/utils/intlLocale";
 import { localDateKey } from "@/lib/localDate";
 import { businessDateKey } from "@/utils/businessTime";
@@ -67,6 +68,8 @@ export interface StaffTodayHomeLabels {
   claiming: string;
   claimPending: string;
   claimSuccess: string;
+  overlap: string;
+  overlapError: string;
   seeAllOpen: string;
   // Pending requests
   pendingTitle: string;
@@ -271,9 +274,15 @@ export default function StaffTodayHome({
   );
 
   const claimMutation = useMutation({
-    mutationFn: (shiftId: number) => coverageApi.claim(businessId, shiftId),
+    mutationFn: ({ id, overlapSeen }: { id: number; overlapSeen: boolean }) =>
+      coverageApi.claim(businessId, id, overlapSeen),
     onSuccess: () => toast.showSuccess(labels.claimSuccess),
-    onError: () => toast.showError(labels.actionError),
+    onError: (err) =>
+      toast.showError(
+        getApiErrorCode(err) === "shift_overlap"
+          ? labels.overlapError
+          : labels.actionError,
+      ),
     onSettled: () => invalidateCoverage(),
   });
   const ackMutation = useMutation({
@@ -371,7 +380,7 @@ export default function StaffTodayHome({
   const announcement = latestAnnouncement(announcementsQuery.data ?? null);
 
   const claimBusyId = claimMutation.isPending
-    ? (claimMutation.variables ?? null)
+    ? (claimMutation.variables?.id ?? null)
     : null;
 
   return (
@@ -503,6 +512,11 @@ export default function StaffTodayHome({
                     {formatDay(o.starts_at)} · {formatTime(o.starts_at)} –{" "}
                     {formatTime(o.ends_at)}
                   </p>
+                  {o.double_books ? (
+                    <p className="text-xs font-medium text-amber-800">
+                      {labels.overlap}
+                    </p>
+                  ) : null}
                 </div>
                 {claimedShiftIds.has(o.shift_id) ? (
                   <Chip size="sm" variant="flat" color="warning" className="shrink-0">
@@ -515,7 +529,12 @@ export default function StaffTodayHome({
                     variant="flat"
                     isLoading={claimBusyId === o.shift_id}
                     isDisabled={claimMutation.isPending}
-                    onPress={() => claimMutation.mutate(o.shift_id)}
+                    onPress={() =>
+                      claimMutation.mutate({
+                        id: o.shift_id,
+                        overlapSeen: o.double_books === true,
+                      })
+                    }
                   >
                     {claimBusyId === o.shift_id ? labels.claiming : labels.claim}
                   </Button>

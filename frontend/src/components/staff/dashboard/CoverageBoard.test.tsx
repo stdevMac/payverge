@@ -10,6 +10,7 @@ const labels: CoverageBoardLabels = {
   myRequests: "My requests",
   claim: "Claim",
   accept: "Accept",
+  overlap: "You already work then",
   cancel: "Cancel",
   rowSwap: "Swap request",
   rowGiveup: "Give-up request",
@@ -63,7 +64,8 @@ test("claims an open shift and shows no dollars", () => {
   );
   expect(screen.getByText("Server")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Claim" }));
-  expect(onClaim).toHaveBeenCalledWith(10);
+  expect(onClaim).toHaveBeenCalledWith(10, false);
+  expect(screen.queryByText("You already work then")).not.toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/\$\d/);
 });
 
@@ -99,7 +101,7 @@ test("accepts a swap from the inbox", () => {
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "Accept" }));
-  expect(onAccept).toHaveBeenCalledWith(5);
+  expect(onAccept).toHaveBeenCalledWith(5, false);
   expect(document.body.textContent).not.toMatch(/\$\d/);
 });
 
@@ -308,4 +310,40 @@ test("a colleague's trade I accepted is named as such and is not mine to cancel"
   expect(screen.getByText("Trade you accepted")).toBeInTheDocument();
   expect(screen.queryByText("Swap request")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+});
+
+test("warns before taking a shift the caller already works through", () => {
+  const onClaim = jest.fn();
+  const onAccept = jest.fn();
+  const shift = {
+    position_id: 9,
+    starts_at: "2026-07-01T16:00:00Z",
+    ends_at: "2026-07-01T22:00:00Z",
+    double_books: true,
+  };
+  render(
+    <CoverageBoard
+      open={{
+        open_shifts: [{ ...shift, shift_id: 10, break_minutes: 0 }],
+        swap_inbox: [{ ...shift, swap_id: 5, shift_id: 12, requesting_staff_id: 3 }],
+        pending_approvals: { swaps: [], claims: [] },
+      }}
+      mine={{ claims: [], swaps: [] }}
+      currentStaffId={7}
+      loading={false}
+      busyId={null}
+      cancelBusyKey={null}
+      onClaim={onClaim}
+      onAccept={onAccept}
+      onCancel={jest.fn()}
+      positionName={() => "Server"}
+      formatRange={() => "4:00 PM – 10:00 PM"}
+      labels={labels}
+    />,
+  );
+  expect(screen.getAllByText("You already work then")).toHaveLength(2);
+  fireEvent.click(screen.getByRole("button", { name: "Claim" }));
+  fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+  expect(onClaim).toHaveBeenCalledWith(10, true);
+  expect(onAccept).toHaveBeenCalledWith(5, true);
 });

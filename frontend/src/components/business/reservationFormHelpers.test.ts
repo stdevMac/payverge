@@ -5,6 +5,7 @@ import {
   mergeReservationBooks,
   nextUpcomingArrival,
   operatingWindowResolver,
+  recommendedTables,
   reconcileTableForPartySize,
   reservationWallTimeToISO,
 } from "./reservationFormHelpers";
@@ -237,5 +238,58 @@ describe("operatingWindowResolver with special dates", () => {
     expect(windows?.("2027-01-02")).toEqual([
       { openHHMM: "12:00", closeHHMM: "15:00" },
     ]);
+  });
+});
+
+it("does not announce a party on the waitlist as the next arrival", () => {
+  const now = new Date("2026-08-19T15:00:00.000Z");
+  const waiting = { id: 1, status: "waitlist", reservation_time: "2026-08-19T16:00:00.000Z" };
+  const booked = { id: 2, status: "confirmed", reservation_time: "2026-08-19T18:00:00.000Z" };
+  expect(
+    nextUpcomingArrival([waiting, booked], now, 15, { listedReservations: [waiting, booked] }),
+  ).toBe(booked);
+  expect(nextUpcomingArrival([waiting], now)).toBeUndefined();
+});
+
+describe("recommendedTables", () => {
+  const tables = [
+    { id: 1, capacity: 6 },
+    { id: 2, capacity: 2 },
+    { id: 3, capacity: 4 },
+  ];
+  const booking = (over: object) => ({
+    id: 50,
+    status: "confirmed",
+    table_id: 3,
+    reservation_time: "2026-08-19T18:00:00.000Z",
+    duration: 60,
+    ...over,
+  });
+  const suggested = (over: object, start = "2026-08-19T18:30:00.000Z") =>
+    recommendedTables(tables, 3, {
+      start: new Date(start),
+      durationMinutes: 60,
+      bufferMinutes: 15,
+      reservations: [booking(over)],
+      excludeReservationId: 9,
+    }).map((table) => table.id);
+
+  it("suggests the smallest table that seats the party", () => {
+    expect(recommendedTables(tables, 3).map((table) => table.id)).toEqual([3, 1]);
+  });
+
+  it("leaves out a table that is booked at that time, with the buffer", () => {
+    expect(suggested({})).toEqual([1]);
+    expect(suggested({ status: "seated" })).toEqual([1]);
+    expect(suggested({}, "2026-08-19T19:10:00.000Z")).toEqual([1]);
+    expect(suggested({}, "2026-08-19T19:15:00.000Z")).toEqual([3, 1]);
+  });
+
+  it("ignores bookings that hold no table then", () => {
+    for (const status of ["cancelled", "no_show", "completed", "waitlist"]) {
+      expect(suggested({ status })).toEqual([3, 1]);
+    }
+    expect(suggested({ table_id: null })).toEqual([3, 1]);
+    expect(suggested({ id: 9 })).toEqual([3, 1]);
   });
 });

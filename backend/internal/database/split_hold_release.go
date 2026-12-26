@@ -63,16 +63,26 @@ func lockHeldShareForStaffPaymentTx(tx *gorm.DB, payment *AlternativePayment, sh
 	case share.AmountCents != payment.Amount:
 		return nil, ErrSplitAmountUnavailable
 	}
-	paying, err := sharesBeingPaidOnlineTx(tx, payment.BillID, now)
-	switch {
-	case err != nil:
+	if err := refuseShareBeingPaidOnlineTx(tx, payment.BillID, shareID, now); err != nil {
 		return nil, err
-	case slices.Contains(paying.byProvider, shareID):
-		return nil, ErrOnlineCheckoutInProgress
-	case slices.Contains(paying.byQuote, shareID):
-		return nil, &quotesInTheWayError{shareIDs: []uint{shareID}}
 	}
 	return &share, nil
+}
+
+// refuseShareBeingPaidOnlineTx is ErrOnlineCheckoutInProgress while the guest of
+// a share is paying it online. The caller holds the bill row lock and answers a
+// quotesInTheWayError with pauseQuotesInTheWayTx.
+func refuseShareBeingPaidOnlineTx(tx *gorm.DB, billID, shareID uint, now time.Time) error {
+	paying, err := sharesBeingPaidOnlineTx(tx, billID, now)
+	switch {
+	case err != nil:
+		return err
+	case slices.Contains(paying.byProvider, shareID):
+		return ErrOnlineCheckoutInProgress
+	case slices.Contains(paying.byQuote, shareID):
+		return &quotesInTheWayError{shareIDs: []uint{shareID}}
+	}
+	return nil
 }
 
 // quotesInTheWayError is ErrOnlineCheckoutInProgress for a staff payment that

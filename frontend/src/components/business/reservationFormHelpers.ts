@@ -273,6 +273,58 @@ export function mergeReservationBooks<T extends { id: number }>(
   return merged;
 }
 
+/**
+ * The smallest active tables that seat the party and that no loaded booking
+ * holds during the slot, the venue's buffer included. The server knows every
+ * booking and has the last word.
+ */
+export function recommendedTables<
+  T extends { id: number; capacity: number },
+>(
+  tables: readonly T[],
+  partySize: number,
+  slot?: {
+    start: Date;
+    durationMinutes: number;
+    bufferMinutes: number;
+    reservations: readonly {
+      id: number;
+      status: string;
+      table_id?: number | null;
+      reservation_time: string;
+      duration: number;
+    }[];
+    excludeReservationId?: number;
+    businessTimeZone?: string | null;
+  },
+): T[] {
+  const taken = new Set<number>();
+  if (slot) {
+    const buffer = slot.bufferMinutes * 60_000;
+    const start = slot.start.getTime();
+    const end = start + slot.durationMinutes * 60_000;
+    for (const row of slot.reservations) {
+      if (
+        row.table_id == null ||
+        row.id === slot.excludeReservationId ||
+        !["pending", "confirmed", "seated"].includes(row.status)
+      ) {
+        continue;
+      }
+      const from = reservationInstant(
+        row.reservation_time,
+        slot.businessTimeZone,
+      ).getTime();
+      const to = from + row.duration * 60_000;
+      if (from < end + buffer && to + buffer > start) taken.add(row.table_id);
+    }
+  }
+  return tables
+    .filter((table) => table.capacity >= partySize && !taken.has(table.id))
+    .sort((left, right) => left.capacity - right.capacity)
+    .slice(0, 4);
+}
+
 export type NextUpcomingArrivalOptions<
   T extends { reservation_time: string; status: string; id?: number } = {
     reservation_time: string;
@@ -283,7 +335,7 @@ export type NextUpcomingArrivalOptions<
   /** Venue IANA zone — naive reservation_time strings are wall clocks here. */
   businessTimeZone?: string | null;
   /**
-   * Rows already on the host list (Próximas). Confirmed/pending/waitlist
+   * Rows already on the host list (Próximas). Confirmed/pending rows
    * stay KPI candidates even if the device clock marks them late/expired.
    */
   listedReservations?: readonly T[];
@@ -304,7 +356,8 @@ function isListedActiveArrival<
 
 /**
  * Next arrival for the Reservations KPI card: the earliest ACTIVE reservation
- * still on the host clock (future, or pending/confirmed inside no-show grace).
+ * still on the host clock (future, or pending/confirmed inside no-show grace),
+ * the waitlist left out.
  * A confirmed row the host can already see on Próximas is never dropped
  * just because the device TZ expired it.
  */
@@ -332,8 +385,10 @@ export function upcomingArrivals<
   return reservations
     .filter(
       (reservation) =>
-        isListedActiveArrival(reservation, options?.listedReservations) ||
-        isNextArrivalCandidate(reservation, now, graceMinutes, zone),
+        // Somebody on the waitlist has no table yet, so nobody expects them.
+        reservation.status !== "waitlist" &&
+        (isListedActiveArrival(reservation, options?.listedReservations) ||
+          isNextArrivalCandidate(reservation, now, graceMinutes, zone)),
     )
     .sort(
       (left, right) =>

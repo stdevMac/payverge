@@ -61,4 +61,15 @@ func TestMarkAlternativePayment_TellsStaffAGuestIsPayingOnline(t *testing.T) {
 		map[string]any{"amount": "10.00", "payment_method": "cash", "release_held_shares": true})
 	require.Equal(t, http.StatusConflict, w.Code)
 	require.Contains(t, w.Body.String(), `"online_checkout_in_progress"`)
+
+	// So does confirming the request the same guest sent to the counter.
+	request := &database.AlternativePayment{
+		BillID: f.bill.ID, ParticipantAddr: database.BillSplitAlternativePaymentParticipantAddr(share.ID),
+		Amount: 2000, PaymentMethod: database.PaymentMethodCard, Status: database.AltPaymentStatusPending, CreatedAt: time.Now().UTC(),
+	}
+	require.NoError(t, database.GetDB().Create(request).Error)
+	w = performPaymentRegressionRequest(t, f.router, http.MethodPost, f.path,
+		map[string]any{"amount": "20.00", "payment_method": "card", "request_id": request.ID})
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"online_checkout_in_progress"`)
 }

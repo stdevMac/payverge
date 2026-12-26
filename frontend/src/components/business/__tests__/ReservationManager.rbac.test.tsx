@@ -93,6 +93,7 @@ const mockReservationAPI = {
 
 jest.mock("@/api/reservations", () => {
   const reservationAPI = {
+    getTableOptions: jest.fn(() => Promise.resolve({ tables: [] })),
     getReservations: (...args: Parameters<typeof mockReservationAPI.getReservations>) =>
       mockReservationAPI.getReservations(...args),
     getSettings: (...args: Parameters<typeof mockReservationAPI.getSettings>) =>
