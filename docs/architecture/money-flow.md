@@ -130,7 +130,10 @@ payment of that same share holds it up. Confirming a waiting counter request for
 a share waits only for a USDC payment of it: a provider checkout that is paid
 after the cash is refunded, a transfer cannot be. Confirming any request,
 and recording a payment nobody asked for, also waits for a USDC payment of the
-bill, for no share, that would not fit after it.
+bill, for no share, that would not fit after it. Shares that are being paid in
+USDC are left out of what the bill can still take. The tip of the USDC payment
+does not count, and another currency is converted back at the rates of the quote.
+When several guests have such a quote open, each one is compared on its own.
 A share has one waiting counter request; asking again renews it.
 
 ## Splitting
@@ -308,6 +311,10 @@ switch. Payverge never holds a private key.
   minutes, so the rest of the table can go on paying. The third such pause on a
   bill covers the whole bill: a guest who keeps taking new shares does not keep
   staff waiting either.
+- **The tip of a quote.** One transfer carries the bill part and the tip. The
+  quote stores the tip apart (`crypto_payment_quotes.tip_cents`, in the currency
+  of the bill), so that staff are held up only by the bill part. It is empty for
+  a quote from before the upgrade, which then counts with its whole worth.
 - **Verification.**
   [blockchain/service.go](../../backend/internal/blockchain/service.go)
   reads the receipt and requires a successful USDC `Transfer` to the expected

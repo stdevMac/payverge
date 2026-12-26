@@ -13,7 +13,15 @@ func setupStaffBesideQuotes(t testing.TB) *Bill {
 	t.Helper()
 	wrapper := setupCryptoQuoteTestDB(t)
 	bill := createBillSplitBill(t, wrapper, "staff-quotes", 10000)
+	lastChangedMinutesAgo(t, bill.ID)
 	return bill
+}
+
+// lastChangedMinutesAgo makes a bill one that nobody touched since its last
+// order, as most are when a guest starts to pay.
+func lastChangedMinutesAgo(t testing.TB, billID uint) {
+	t.Helper()
+	require.NoError(t, db.Model(&Bill{}).Where("id = ?", billID).UpdateColumn("updated_at", time.Now().UTC().Add(-10*time.Minute)).Error)
 }
 
 func askForShare(bill *Bill, share *BillSplitShare) (*CryptoPaymentQuote, error) {
@@ -250,7 +258,7 @@ func counterRequest(t testing.TB, bill *Bill, cents int64) *AlternativePayment {
 func openWalletForBill(t testing.TB, bill *Bill, cents, tipCents int64, at time.Time) *CryptoPaymentQuote {
 	t.Helper()
 	in := quoteInput(bill, "0x1111111111111111111111111111111111111111", (cents+tipCents)*10_000, at)
-	in.AmountCents = cents
+	in.AmountCents, in.TipCents = cents, tipCents
 	quote, err := IssueCryptoPaymentQuote(in)
 	require.NoError(t, err)
 	require.NoError(t, SetCryptoPaymentQuoteSubmitted(quote.ID, bill.ID, true, time.Now()))
@@ -386,6 +394,18 @@ func TestStaffPaymentWaitsForTheTransferOfTheWholeBill(t *testing.T) {
 		bill := setupStaffBesideQuotes(t)
 		openWalletForBill(t, bill, 4001, 0, time.Now())
 		_, _, err := CreateConfirmedAlternativePayment(staffCash(bill.ID, 6000, 0, "a"), &staffID)
+		require.ErrorIs(t, err, ErrOnlineCheckoutInProgress)
+	})
+	t.Run("a tip is not part of the bill", func(t *testing.T) {
+		bill := setupStaffBesideQuotes(t)
+		openWalletForBill(t, bill, 4000, 400, time.Now())
+		_, _, err := CreateConfirmedAlternativePayment(staffCash(bill.ID, 6000, 0, "a"), &staffID)
+		require.NoError(t, err)
+	})
+	t.Run("part of the bill beside all of it", func(t *testing.T) {
+		bill := setupStaffBesideQuotes(t)
+		openWalletForBill(t, bill, 10000, 0, time.Now())
+		_, _, err := CreateConfirmedAlternativePayment(staffCash(bill.ID, 5000, 0, "a"), &staffID)
 		require.ErrorIs(t, err, ErrOnlineCheckoutInProgress)
 	})
 	t.Run("a retry of a payment that was recorded", func(t *testing.T) {

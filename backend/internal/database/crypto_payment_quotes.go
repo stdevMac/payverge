@@ -131,7 +131,10 @@ type CryptoPaymentQuote struct {
 	SubmittedAt *time.Time `json:"-"`
 	// SplitShareID is the share of a split bill the quote pays. It is nil for
 	// one that pays from what nobody reserved.
-	SplitShareID   *uint      `json:"-"`
+	SplitShareID *uint `json:"-"`
+	// TipCents is the part of the amount that is a tip, in the currency of the
+	// bill. It is nil for a quote from before this column, whose tip is not known.
+	TipCents       *int64     `json:"-"`
 	ConsumedAt     *time.Time `json:"consumed_at,omitempty"`
 	ConsumedTxHash *string    `gorm:"size:66" json:"consumed_tx_hash,omitempty"`
 	PaymentID      *uint      `gorm:"index:idx_crypto_payment_quotes_payment_id,where:payment_id IS NOT NULL" json:"payment_id,omitempty"`
@@ -159,6 +162,8 @@ type IssueCryptoPaymentQuoteInput struct {
 	// is compared with what the bill still owes once the bill is locked. Zero
 	// skips the check.
 	AmountCents int64
+	// TipCents is the tip that BaseMicrounits holds besides, in the same currency.
+	TipCents int64
 	// SplitShareID is the held share of a split bill the quote pays, or 0.
 	SplitShareID uint
 	// ClientKey identifies the requesting client for the per-client cap. It
@@ -190,7 +195,7 @@ func issueCryptoPaymentQuote(conn *gorm.DB, in IssueCryptoPaymentQuoteInput) (*C
 		return nil, errors.New("database unavailable")
 	}
 	address := NormalizeCryptoQuoteAddress(in.SettlementAddress)
-	if in.BillID == 0 || in.BusinessID == 0 || address == "" || in.ChainID == 0 || in.BaseMicrounits <= 0 {
+	if in.BillID == 0 || in.BusinessID == 0 || address == "" || in.ChainID == 0 || in.BaseMicrounits <= 0 || in.TipCents < 0 {
 		return nil, errors.New("invalid crypto payment quote input")
 	}
 	now := in.IssuedAt.UTC().Truncate(time.Second)
@@ -221,6 +226,7 @@ func issueCryptoPaymentQuote(conn *gorm.DB, in IssueCryptoPaymentQuoteInput) (*C
 		SettlementAddress: address,
 		PaymentMethod:     strings.TrimSpace(in.PaymentMethod),
 		BaseMicrounits:    in.BaseMicrounits,
+		TipCents:          &in.TipCents,
 		Status:            CryptoPaymentQuoteStatusActive,
 		IssuedAt:          now,
 		ExpiresAt:         expiresAt,
