@@ -30,6 +30,7 @@ import {
   type ScanSession,
   type ScanStatus,
 } from "@/api/spaces";
+import { getSiteUrl } from "@/config/publicConfig";
 import { useDialogInitialFocus } from "@/hooks/useDialogInitialFocus";
 import { useSSEEvents, type SSEEvent } from "@/hooks/useSSEEvents";
 import { randomUUID } from "@/lib/randomUUID";
@@ -73,10 +74,7 @@ type ModalPhase =
   | "error";
 
 function buildScanUrl(token: string, pairCode?: string | null): string {
-  if (typeof window === "undefined") {
-    return `/space-scan/${token}`;
-  }
-  const url = new URL(`/space-scan/${token}`, window.location.origin);
+  const url = new URL(`${getSiteUrl()}/space-scan/${token}`);
   if (pairCode) {
     url.searchParams.set("pair", pairCode);
   }
