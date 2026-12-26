@@ -8,12 +8,19 @@ const DIALOG =
 const isUsable = (element: HTMLElement) =>
   element.isConnected && !element.matches(":disabled");
 
+/** On the page behind a dialog, and not in a list or menu opened from it. */
+const isCovered = (element: Element) =>
+  !element.closest(DIALOG) &&
+  element.closest('[aria-hidden="true"], [inert]') !== null;
+
 /**
  * A browser drops the focus to the page when the focused control is disabled or
  * removed, as while a dialog saves. Tab then walks the page behind the dialog
  * and Escape does nothing. This keeps the focus on the dialog itself meanwhile,
  * and returns it to the control once that can be used again, also after a second
- * dialog on top (a PIN prompt) has closed. Mounted once, for every dialog.
+ * dialog on top (a PIN prompt) has closed. When the control that opened that
+ * second dialog is gone, the focus is handed to the page behind the first one;
+ * that is undone too. Mounted once, for every dialog.
  */
 export function DialogFocusGuard() {
   useEffect(() => {
@@ -28,10 +35,13 @@ export function DialogFocusGuard() {
 
     const restore = () => {
       const active = document.activeElement;
-      const isLost =
-        !active || active === document.body || active.matches(":disabled");
       dialogs = dialogs.filter((el) => el.isConnected && el.matches(DIALOG));
       const dialog = dialogs[dialogs.length - 1];
+      const isLost =
+        !active ||
+        active === document.body ||
+        active.matches(":disabled") ||
+        (dialog !== undefined && isCovered(active));
 
       if (!dialog) {
         const control = pageWaiting;
@@ -57,12 +67,13 @@ export function DialogFocusGuard() {
     const insideDialogs = new MutationObserver(restore);
     // Dialogs are children of <body>. When one closes, NextUI gives the focus
     // back in the next frame; look only after that.
-    const dialogsThemselves = new MutationObserver(() => {
+    const restoreSoon = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         frame = requestAnimationFrame(restore);
       });
-    });
+    };
+    const dialogsThemselves = new MutationObserver(restoreSoon);
     dialogsThemselves.observe(document.body, { childList: true });
 
     const onFocusIn = (event: FocusEvent) => {
@@ -71,6 +82,7 @@ export function DialogFocusGuard() {
       const dialog = target.closest<HTMLElement>(DIALOG);
       if (!dialog) {
         pageControl = target;
+        if (dialogs.length > 0) restoreSoon();
         return;
       }
       if (!dialogs.includes(dialog)) {
