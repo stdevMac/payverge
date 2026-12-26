@@ -701,8 +701,8 @@ func loadCryptoQuotePausesTx(tx *gorm.DB, billID uint, now time.Time) (cryptoQuo
 	var details []string
 	if err := tx.Model(&BillHistoryEvent{}).
 		Where("bill_id = ? AND created_at > ? AND event_type = ?",
-							billID, now.UTC().Add(-CryptoQuotePauseDuration), BillHistoryEventCryptoPaused).
-		Limit(cryptoQuoteSharePauseLimit+1). // nothing is added after a pause of the whole bill
+									billID, now.UTC().Add(-CryptoQuotePauseDuration), BillHistoryEventCryptoPaused).
+		Order("id DESC").Limit(cryptoQuoteSharePauseLimit+1). // nothing is added after a pause of the whole bill
 		Pluck("COALESCE(details, '')", &details).Error; err != nil {
 		return pauses, fmt.Errorf("check paused crypto quotes: %w", err)
 	}
