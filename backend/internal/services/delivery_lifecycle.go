@@ -423,7 +423,8 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 		}
 		// Raised first, so that settling the bill below adds the amount to this
 		// alert instead of raising a second one.
-		if haveBill && DeliveryHeldCents(&bill) > 0 && !(goesOn && bill.Status == database.BillStatusPartial) {
+		paysTheRest := goesOn && bill.Status == database.BillStatusPartial
+		if haveBill && DeliveryHeldCents(&bill) > 0 && !paysTheRest {
 			raiseDeliveryRefundReviewAlert(tx, &delivery, &bill, kind)
 		}
 		if haveOrder {
