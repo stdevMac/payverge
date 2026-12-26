@@ -2,6 +2,7 @@ package demo
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -39,17 +40,15 @@ func TestSummaryForAdminSurfacesEnsureFailure(t *testing.T) {
 // the same cancelled context: nothing recorded what happened. On a first run the
 // instance row rolls back too, so the record has to be inserted again.
 func TestEnsureForAdminRecordsFailureOfCancelledFirstRun(t *testing.T) {
-	db := newDemoServiceTestDB(t)
-	admin := seedAdmin(t, db, "demo-admin-cancelled@example.com")
-	svc := NewService(db, Options{Now: fixedNow, SeedVersion: "test-seed-v1", BaselineDays: 2})
-
-	// A cancelled query closes its connection; the in-memory database lives only
-	// as long as one stays open.
+	// A cancelled query closes its connection while its transaction may still be
+	// rolling back. In a file the next write waits for that; the shared in-memory
+	// database refuses it at once with "database table is locked".
+	db := openDemoServiceTestDB(t, "file:"+filepath.Join(t.TempDir(), "demo.db")+"?_busy_timeout=10000&_journal_mode=WAL")
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
-	keepAlive, err := sqlDB.Conn(context.Background())
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = keepAlive.Close() })
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	admin := seedAdmin(t, db, "demo-admin-cancelled@example.com")
+	svc := NewService(db, Options{Now: fixedNow, SeedVersion: "test-seed-v1", BaselineDays: 2})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	require.NoError(t, db.Callback().Create().Before("gorm:create").Register("test:cancel", func(tx *gorm.DB) {
