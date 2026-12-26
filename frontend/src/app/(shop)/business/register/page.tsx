@@ -9,7 +9,7 @@ import React, {
 } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Button, Input, Select, SelectItem } from "@nextui-org/react";
+import { Button, Input, SelectItem } from "@nextui-org/react";
 import { ArrowLeft } from "lucide-react";
 import { useAccount } from "wagmi";
 import {
@@ -20,6 +20,7 @@ import {
 import { getUserProfile } from "@/api/users/profile";
 import { AuthModal } from "@/components/auth/AuthModal";
 import { RouteLoadingFallback } from "@/components/ui/AsyncState";
+import { LabelledSelect } from "@/components/ui/LabelledSelect";
 import { usePageTracking, useClickTracking } from "@/hooks/useAnalytics";
 import { useInstance } from "@/hooks/useInstance";
 import {
@@ -72,7 +73,9 @@ const inputClassNames = {
 const quietButton =
   "inline-flex min-h-11 items-center justify-center rounded-md px-2 text-sm font-medium text-ink-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand";
 
-function workspaceIdempotencyKeyForPayload(payload: CreateBusinessRequest): string {
+function workspaceIdempotencyKeyForPayload(
+  payload: CreateBusinessRequest,
+): string {
   const canonicalPayload = JSON.stringify(payload);
   try {
     const saved = localStorage.getItem(WORKSPACE_IDEMPOTENCY_STORAGE_KEY);
@@ -136,7 +139,9 @@ function useStoredUser(): User | null {
         .then((profile) =>
           useUserStore
             .getState()
-            .setUser(profile || placeholder({ address: address.toLowerCase() })),
+            .setUser(
+              profile || placeholder({ address: address.toLowerCase() }),
+            ),
         );
     }
   }, [
@@ -357,11 +362,7 @@ function BusinessRegisterPageInner() {
 
   const setField = (
     field:
-      | "name"
-      | "owner_name"
-      | "email"
-      | "business_type"
-      | "default_language",
+      "name" | "owner_name" | "email" | "business_type" | "default_language",
     value: string,
   ) => setFormData((prev) => ({ ...prev, [field]: value }));
 
@@ -672,7 +673,7 @@ function BusinessRegisterPageInner() {
             </p>
           </div>
 
-          <Select
+          <LabelledSelect
             label={t("businessInfo.fields.menuLanguage.label")}
             description={t("businessInfo.fields.menuLanguage.description")}
             selectedKeys={[menuLanguage]}
@@ -689,7 +690,7 @@ function BusinessRegisterPageInner() {
             {guestLocales.map((code) => (
               <SelectItem key={code}>{getLocaleDisplayName(code)}</SelectItem>
             ))}
-          </Select>
+          </LabelledSelect>
 
           <Input
             label={t("businessInfo.fields.city.label")}
