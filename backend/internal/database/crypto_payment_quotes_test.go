@@ -14,7 +14,7 @@ import (
 
 const quoteTestWallet = "0x1111111111111111111111111111111111111111"
 
-func setupCryptoQuoteTestDB(t *testing.T) *DB {
+func setupCryptoQuoteTestDB(t testing.TB) *DB {
 	t.Helper()
 	wrapper := setupBillSplitTestDB(t, nil)
 	require.NoError(t, wrapper.GetGorm().AutoMigrate(&CryptoPaymentQuote{}))

@@ -6,9 +6,10 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm/logger"
 )
 
-func setupStaffBesideQuotes(t *testing.T) *Bill {
+func setupStaffBesideQuotes(t testing.TB) *Bill {
 	t.Helper()
 	wrapper := setupCryptoQuoteTestDB(t)
 	bill := createBillSplitBill(t, wrapper, "staff-quotes", 10000)
@@ -237,7 +238,7 @@ func TestConfirmingARequestDoesNotWaitForTheCardCheckoutOfItsShare(t *testing.T)
 }
 
 // counterRequest asks to pay cents of the bill, for no share, as a guest does.
-func counterRequest(t *testing.T, bill *Bill, cents int64) *AlternativePayment {
+func counterRequest(t testing.TB, bill *Bill, cents int64) *AlternativePayment {
 	t.Helper()
 	service := &AlternativePaymentService{repo: &Repository[AlternativePayment]{db: db}}
 	request, _, err := service.CreatePendingRequest(&AlternativePayment{BillID: bill.ID, ParticipantAddr: "table", Amount: cents,
@@ -246,7 +247,7 @@ func counterRequest(t *testing.T, bill *Bill, cents int64) *AlternativePayment {
 	return request
 }
 
-func openWalletForBill(t *testing.T, bill *Bill, cents, tipCents int64, at time.Time) *CryptoPaymentQuote {
+func openWalletForBill(t testing.TB, bill *Bill, cents, tipCents int64, at time.Time) *CryptoPaymentQuote {
 	t.Helper()
 	in := quoteInput(bill, "0x1111111111111111111111111111111111111111", (cents+tipCents)*10_000, at)
 	in.AmountCents = cents
@@ -352,4 +353,30 @@ func TestConfirmingARequestBesideATransferThatFits(t *testing.T) {
 			}
 		}
 	})
+}
+
+// BenchmarkConfirmPendingAlternativePayment confirms a counter request, alone and
+// beside a USDC payment that fits next to it.
+func BenchmarkConfirmPendingAlternativePayment(b *testing.B) {
+	for _, usdc := range []bool{false, true} {
+		b.Run(map[bool]string{false: "alone", true: "beside_usdc"}[usdc], func(b *testing.B) {
+			setupStaffBesideQuotes(b)
+			db.Logger = db.Logger.LogMode(logger.Silent)
+			requests := make([]*AlternativePayment, b.N)
+			for i := range requests {
+				bill := createBillSplitBill(b, &DB{conn: db}, fmt.Sprintf("bench-%d", i), 10000)
+				if usdc {
+					openWalletForBill(b, bill, 4000, 0, time.Now())
+				}
+				requests[i] = counterRequest(b, bill, 6000)
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for _, request := range requests {
+				if _, _, err := ConfirmPendingAlternativePayment(request.BillID, request.ID, "owner", nil); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
 }
