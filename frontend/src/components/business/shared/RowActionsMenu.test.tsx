@@ -302,4 +302,48 @@ describe("RowActionsMenu", () => {
 
     expect(onAction).not.toHaveBeenCalled();
   });
+
+  describe("near the edge of the window", () => {
+    const MENU_HEIGHT = 120;
+    const openAt = async (top: number, windowHeight: number) => {
+      const height = jest
+        .spyOn(HTMLElement.prototype, "offsetHeight", "get")
+        .mockReturnValue(MENU_HEIGHT);
+      const { innerHeight } = window;
+      window.innerHeight = windowHeight;
+      try {
+        render(
+          <RowActionsMenu aria-label="Row actions" items={items} onAction={jest.fn()} />,
+        );
+        const trigger = screen.getByRole("button", { name: "Row actions" });
+        jest
+          .spyOn(trigger.parentElement as HTMLElement, "getBoundingClientRect")
+          .mockReturnValue({
+            top,
+            bottom: top + 32,
+            left: 700,
+            right: 732,
+            width: 32,
+            height: 32,
+          } as DOMRect);
+        fireEvent.click(trigger);
+        const menu = await screen.findByRole("menu");
+        return Number.parseFloat(menu.style.top);
+      } finally {
+        window.innerHeight = innerHeight;
+        height.mockRestore();
+      }
+    };
+
+    it("opens above the button when there is no room below", async () => {
+      const top = await openAt(780, 850);
+      expect(top + MENU_HEIGHT).toBeLessThanOrEqual(780);
+    });
+
+    it("stays inside a window with no room on either side", async () => {
+      const top = await openAt(70, 200);
+      expect(top).toBeGreaterThanOrEqual(8);
+      expect(top + MENU_HEIGHT).toBeLessThanOrEqual(192);
+    });
+  });
 });

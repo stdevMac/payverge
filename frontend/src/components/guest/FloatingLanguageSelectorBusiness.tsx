@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { Globe } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -20,6 +26,7 @@ import {
   resolveGuestInitialLanguage,
   storefrontLocales,
 } from "../../i18n/localeRegistry";
+import { menuTop, WINDOW_MARGIN_PX } from "@/lib/menuPosition";
 import { safeLocalStorage } from "@/lib/safeStorage";
 import {
   afterBackToClose,
@@ -86,9 +93,17 @@ export function FloatingLanguageSelectorBusiness({
   const updateMenuPos = useCallback(() => {
     const rect = triggerRef.current?.getBoundingClientRect();
     if (!rect || typeof window === "undefined") return;
+    // In Arabic the button is at the left edge, where a list that ends under
+    // it would start outside the window.
+    const list = dialogRef.current;
+    const maxRight =
+      window.innerWidth - (list?.offsetWidth ?? 0) - WINDOW_MARGIN_PX;
     setMenuPos({
-      top: rect.bottom + 8,
-      right: Math.max(window.innerWidth - rect.right, 8),
+      top: menuTop(rect, list?.offsetHeight ?? 0, 8),
+      right: Math.max(
+        WINDOW_MARGIN_PX,
+        Math.min(window.innerWidth - rect.right, maxRight),
+      ),
     });
   }, []);
   // PG-5: only auto-resolve once; after a user pick (or first apply) do not
@@ -154,11 +169,15 @@ export function FloatingLanguageSelectorBusiness({
     previewMode,
   ]);
 
+  // Its size is known only once it is drawn.
+  useLayoutEffect(() => {
+    if (isOpen) updateMenuPos();
+  }, [isOpen, updateMenuPos]);
+
   // #595: keep the fixed-positioned dialog glued to the trigger while the
   // page scrolls or resizes (the tab bar is sticky, but pre-stick it moves).
   useEffect(() => {
     if (!isOpen) return;
-    updateMenuPos();
     window.addEventListener("resize", updateMenuPos);
     window.addEventListener("scroll", updateMenuPos, true);
     return () => {
@@ -342,7 +361,7 @@ export function FloatingLanguageSelectorBusiness({
   const wrapperClass =
     variant === "inline"
       ? "relative inline-flex"
-      : "fixed top-6 right-6 z-50 storefront-lang-pill-in";
+      : "fixed top-6 end-6 z-50 storefront-lang-pill-in";
 
   return (
     <div className={wrapperClass} ref={rootRef}>
@@ -424,7 +443,7 @@ export function FloatingLanguageSelectorBusiness({
                         aria-selected={selected}
                         tabIndex={index === focusedIndex ? 0 : -1}
                         onClick={() => handleLanguageChange(lang.language_code)}
-                        className={`flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm ${
+                        className={`flex w-full items-center gap-2 rounded-lg px-2 py-2 text-start text-sm ${
                           selected
                             ? "bg-warm-50 font-medium text-primary"
                             : "hover:bg-warm-50"

@@ -85,7 +85,7 @@ export function NotificationInbox({ businessId, labels, locale, onClose, contain
       ref={dialogRef}
       role="dialog"
       aria-label={labels.title}
-      className="absolute right-0 z-50 mt-2 w-80 rounded-2xl border border-gray-200 bg-white p-2 shadow-lg"
+      className="absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-gray-200 bg-white p-2 shadow-lg"
     >
       <div className="flex items-center justify-between px-2 py-1">
         <span className="text-sm font-semibold text-gray-900">{labels.title}</span>
