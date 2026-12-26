@@ -1439,6 +1439,7 @@
       "amountNotRepresentable": "Beløbet kan ikke betales online, fordi denne valuta ikke har decimaler. Vælg drikkepenge uden decimaler, eller betal hos personalet.",
       "rateLimited": "Der er for mange betalingsforsøg lige nu. Vent cirka 10 sekunder, og prøv igen.",
       "onlineCheckoutInProgress": "En ved dit bord er ved at betale online. Prøv igen om cirka 5 minutter, eller spørg personalet.",
+      "usdcPaymentInProgress": "En ved dit bord er ved at betale med USDC. Prøv igen om cirka en halv time, eller spørg personalet.",
       "generic": "Noget gik galt. Prøv igen.",
       "awaitingConfirmations": "Din betaling bekræftes på netværket. Vent et øjeblik.",
       "paymentFailed": "Betalingen kunne ikke gennemføres. Prøv igen.",

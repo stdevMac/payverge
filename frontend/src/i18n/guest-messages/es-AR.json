@@ -1439,6 +1439,7 @@
       "amountNotRepresentable": "Este importe no se puede pagar en línea porque esta moneda no admite centavos. Usá una propina sin decimales o pedile al personal que te cobre.",
       "rateLimited": "Hay demasiados intentos de pago en este momento. Esperá unos 10 segundos y probá de nuevo.",
       "onlineCheckoutInProgress": "Alguien de tu mesa está pagando en línea. Probá de nuevo en unos 5 minutos o pedile ayuda al personal.",
+      "usdcPaymentInProgress": "Alguien de tu mesa está pagando con USDC. Probá de nuevo en una media hora o pedile ayuda al personal.",
       "generic": "Algo salió mal. Probá de nuevo.",
       "awaitingConfirmations": "Tu pago se está confirmando en la red. Esperá un momento.",
       "paymentFailed": "No se pudo completar el pago. Probá de nuevo.",

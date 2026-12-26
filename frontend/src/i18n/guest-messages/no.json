@@ -1439,6 +1439,7 @@
       "amountNotRepresentable": "Beløpet kan ikke betales på nett fordi denne valutaen ikke har desimaler. Velg tips uten desimaler, eller betal hos personalet.",
       "rateLimited": "Det er for mange betalingsforsøk akkurat nå. Vent omtrent 10 sekunder og prøv igjen.",
       "onlineCheckoutInProgress": "Noen ved bordet ditt betaler på nett nå. Prøv igjen om cirka 5 minutter, eller spør personalet.",
+      "usdcPaymentInProgress": "Noen ved bordet ditt betaler med USDC nå. Prøv igjen om omtrent en halv time, eller spør personalet.",
       "generic": "Noe gikk galt. Prøv igjen.",
       "awaitingConfirmations": "Betalingen din bekreftes på nettverket. Vent et øyeblikk.",
       "paymentFailed": "Betalingen kunne ikke fullføres. Prøv igjen.",

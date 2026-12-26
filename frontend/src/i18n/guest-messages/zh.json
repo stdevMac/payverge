@@ -1439,6 +1439,7 @@
       "amountNotRepresentable": "该货币没有小数单位，因此无法在线支付此金额。请将小费设为整数，或向工作人员付款。",
       "rateLimited": "当前付款尝试过多。请等待约10秒后重试。",
       "onlineCheckoutInProgress": "您同桌有人正在在线付款。请约5分钟后重试，或向工作人员询问。",
+      "usdcPaymentInProgress": "您同桌有人正在使用USDC付款。请约半小时后重试，或向工作人员询问。",
       "generic": "出了点问题。请重试。",
       "awaitingConfirmations": "您的付款正在网络上确认。请稍候。",
       "paymentFailed": "无法完成付款。请重试。",

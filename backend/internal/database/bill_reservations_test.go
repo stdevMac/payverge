@@ -1,6 +1,7 @@
 package database
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -308,4 +309,38 @@ func TestEveryReductionLeavesRoomForUSDCPayments(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A guest is told how long to wait: card checkouts are over after minutes,
+// opened USDC payments after half an hour.
+func TestARefusalSaysWhetherAUSDCPaymentIsTheReason(t *testing.T) {
+	card := func(t *testing.T, bill *Bill, guest string, cents int64) {
+		require.NoError(t, db.Create(&AlternativePayment{BillID: bill.ID, ParticipantAddr: "cs_" + guest, Amount: cents, BillAmountCents: cents,
+			PaymentMethod: "stripe", Status: AltPaymentStatusPending, PayerGuestSession: &guest, CreatedAt: time.Now().UTC()}).Error)
+	}
+	for name, test := range map[string]struct {
+		usdc, card, cents int64
+		isUSDC            bool
+	}{
+		"only a card checkout":                    {card: 6_000, cents: 5_000},
+		"only a USDC payment":                     {usdc: 6_000, cents: 5_000, isUSDC: true},
+		"both, and it fits once the card is over": {usdc: 3_000, card: 6_000, cents: 5_000},
+		"both, and the card is not enough":        {usdc: 6_000, card: 1_000, cents: 5_000, isUSDC: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bill := setupReservations(t, 10_000)
+			if test.usdc > 0 {
+				openUSDC(t, bill, "g1", test.usdc)
+			}
+			if test.card > 0 {
+				card(t, bill, "g3", test.card)
+			}
+			_, err := askUSDC(t, bill, "g2", test.cents)
+			require.ErrorIs(t, err, ErrOnlineCheckoutInProgress)
+			require.Equal(t, test.isUSDC, errors.Is(err, ErrUSDCPaymentInProgress))
+		})
+	}
+	bill := setupReservations(t, 10_000)
+	openUSDC(t, bill, "g1", 6_000)
+	require.ErrorIs(t, addToTotal(bill, -5_000), ErrUSDCPaymentInProgress, "a cancelled order waits for it too")
 }

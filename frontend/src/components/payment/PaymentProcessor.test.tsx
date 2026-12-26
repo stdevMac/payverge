@@ -310,6 +310,19 @@ describe("PaymentProcessor (direct USDC)", () => {
       "payment.errors.onlineCheckoutInProgress",
     ],
     [
+      "one of them opened a USDC payment",
+      {
+        response: {
+          status: 409,
+          data: {
+            code: "online_checkout_in_progress",
+            params: { payment: "usdc" },
+          },
+        },
+      },
+      "payment.errors.usdcPaymentInProgress",
+    ],
+    [
       "the bill was paid or closed",
       { response: { status: 409, data: { code: "bill_not_payable" } } },
       "payment.errors.billNotPayable",

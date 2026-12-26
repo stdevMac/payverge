@@ -3629,6 +3629,11 @@ var ErrPaymentRequestAlreadyPending = errors.New("a payment request for this bil
 // keeps the amount from being free. No staff were told, and the reservation ends
 // within AlternativePaymentRequestTTL, so the guest is told to try again.
 var ErrOnlineCheckoutInProgress = errors.New("another guest is paying this bill online")
+
+// ErrUSDCPaymentInProgress is ErrOnlineCheckoutInProgress when an opened USDC
+// payment is the reason. That one ends after about half an hour.
+var ErrUSDCPaymentInProgress = fmt.Errorf("%w in USDC", ErrOnlineCheckoutInProgress)
+
 var ErrBillNotOpen = errors.New("bill is not open")
 var ErrBillHasLiveKitchenTickets = errors.New("bill has live kitchen tickets")
 var ErrBillHasUnpaidRemaining = errors.New("bill has unpaid remaining")

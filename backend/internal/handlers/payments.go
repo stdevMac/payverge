@@ -1992,7 +1992,7 @@ func respondGuestPaymentRefused(c *gin.Context, err error) bool {
 		// bill changed.
 		server.RespondWithError(c, http.StatusConflict, "payment_request_pending", "A payment request for this bill is already waiting for staff")
 	case errors.Is(err, database.ErrOnlineCheckoutInProgress):
-		server.RespondWithError(c, http.StatusConflict, server.ErrCodeOnlineCheckoutInProgress, "Another guest is paying this bill online")
+		server.RespondOnlinePaymentInProgress(c, err, "Another guest is paying this bill online")
 	case errors.Is(err, database.ErrPaymentExceedsRemaining), errors.Is(err, database.ErrBillNotPayable):
 		// Distinct from generic CONFLICT so guests on partial/paid bills get
 		// actionable copy ("balance changed / already paid") rather than a

@@ -222,6 +222,9 @@ func noRoomReasonTx(tx *gorm.DB, billID uint, cents, open, pending, usdc int64, 
 		// repeat "pay at the counter", not a stale amount.
 		return ErrPaymentRequestAlreadyPending
 	case online > 0 && free > 0 && (free <= online || cents <= free):
+		if usdc > 0 && cents > free-usdc {
+			return ErrUSDCPaymentInProgress // the end of the card checkouts is not enough
+		}
 		return ErrOnlineCheckoutInProgress
 	default:
 		return ErrPaymentExceedsRemaining
@@ -446,7 +449,7 @@ func giveUpOpenedQuotesTx(tx *gorm.DB, quote *CryptoPaymentQuote, now time.Time)
 	return nil
 }
 
-// quotesInTheWayError is ErrOnlineCheckoutInProgress for something that only the
+// quotesInTheWayError is ErrUSDCPaymentInProgress for something that only the
 // USDC payments of these shares hold up. Share 0 stands for payments for no
 // share.
 type quotesInTheWayError struct {
@@ -454,8 +457,8 @@ type quotesInTheWayError struct {
 	shareIDs []uint
 }
 
-func (e *quotesInTheWayError) Error() string { return ErrOnlineCheckoutInProgress.Error() }
-func (e *quotesInTheWayError) Unwrap() error { return ErrOnlineCheckoutInProgress }
+func (e *quotesInTheWayError) Error() string { return ErrUSDCPaymentInProgress.Error() }
+func (e *quotesInTheWayError) Unwrap() error { return ErrUSDCPaymentInProgress }
 
 // PauseUSDCAfterRefusal stops the guests whose USDC payments made staff wait from
 // opening another one, and returns the refusal: a guest who opens the wallet

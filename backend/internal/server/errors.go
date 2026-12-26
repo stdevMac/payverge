@@ -226,6 +226,17 @@ func RespondWithErrorParams(c *gin.Context, status int, code string, message str
 	c.JSON(status, ErrorResponse{Error: message, Code: code, Params: params})
 }
 
+// RespondOnlinePaymentInProgress answers something that has to wait for the
+// online payment of a guest. params says when that is a USDC payment, which can
+// take half an hour; a card checkout is over after minutes.
+func RespondOnlinePaymentInProgress(c *gin.Context, err error, message string) {
+	var params map[string]interface{}
+	if errors.Is(err, database.ErrUSDCPaymentInProgress) {
+		params = map[string]interface{}{"payment": "usdc"}
+	}
+	RespondWithErrorParams(c, http.StatusConflict, ErrCodeOnlineCheckoutInProgress, message, params)
+}
+
 // RespondWithOrderabilityConflict preserves the stable operator inventory code
 // while returning the per-item decisions needed by clients to refresh stale
 // carts and explain which physical item (including a bundle child) is blocked.

@@ -1439,6 +1439,7 @@
       "amountNotRepresentable": "Dieser Betrag kann nicht online bezahlt werden, da diese Währung keine Nachkommastellen hat. Wählen Sie ein Trinkgeld ohne Nachkommastellen oder zahlen Sie beim Personal.",
       "rateLimited": "Im Moment gibt es zu viele Zahlungsversuche. Bitte warten Sie etwa 10 Sekunden und versuchen Sie es erneut.",
       "onlineCheckoutInProgress": "Jemand an Ihrem Tisch bezahlt gerade online. Versuchen Sie es in etwa 5 Minuten erneut oder fragen Sie das Personal.",
+      "usdcPaymentInProgress": "Jemand an Ihrem Tisch bezahlt gerade mit USDC. Versuchen Sie es in etwa einer halben Stunde erneut oder fragen Sie das Personal.",
       "generic": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.",
       "awaitingConfirmations": "Ihre Zahlung wird im Netzwerk bestätigt. Bitte warten Sie einen Moment.",
       "paymentFailed": "Die Zahlung konnte nicht abgeschlossen werden. Bitte versuchen Sie es erneut.",

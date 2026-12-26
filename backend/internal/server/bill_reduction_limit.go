@@ -47,8 +47,8 @@ func respondUSDCNeedsBill(c *gin.Context, err error) bool {
 	if !errors.Is(err, database.ErrOnlineCheckoutInProgress) {
 		return false
 	}
-	RespondWithError(c, http.StatusConflict, ErrCodeOnlineCheckoutInProgress,
-		"A guest is paying this bill online. Wait for that payment, or try again in a few minutes")
+	RespondOnlinePaymentInProgress(c, err,
+		"A guest is paying this bill in USDC. Wait for that payment, or try again in about half an hour")
 	return true
 }
 

@@ -136,7 +136,9 @@ asks it first:
 | A void, or a merge into another table | no opened USDC payment at all |
 
 A transfer cannot be sent back, so an opened USDC payment never gives way. The
-refusal is `409 online_checkout_in_progress`.
+refusal is `409 online_checkout_in_progress`. When the end of the card checkouts
+would not be enough, it has `"params": {"payment": "usdc"}`: the page then asks the
+guest to try again in about half an hour instead of 5 minutes.
 
 Each of them asks and writes in one transaction. Calling off a delivery (staff
 cancel or reject it, the courier marks it failed, or its payment window ends)

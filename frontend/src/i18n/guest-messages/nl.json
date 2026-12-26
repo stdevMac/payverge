@@ -1439,6 +1439,7 @@
       "amountNotRepresentable": "Dit bedrag kan niet online worden betaald omdat deze valuta geen centen heeft. Kies een fooi zonder decimalen of betaal bij het personeel.",
       "rateLimited": "Er zijn op dit moment te veel betaalpogingen. Wacht ongeveer 10 seconden en probeer het opnieuw.",
       "onlineCheckoutInProgress": "Iemand aan je tafel is online aan het betalen. Probeer het over ongeveer 5 minuten opnieuw of vraag het personeel.",
+      "usdcPaymentInProgress": "Iemand aan je tafel is met USDC aan het betalen. Probeer het over ongeveer een half uur opnieuw of vraag het personeel.",
       "generic": "Er is iets misgegaan. Probeer het opnieuw.",
       "awaitingConfirmations": "Uw betaling wordt op het netwerk bevestigd. Even geduld.",
       "paymentFailed": "De betaling kon niet worden voltooid. Probeer het opnieuw.",

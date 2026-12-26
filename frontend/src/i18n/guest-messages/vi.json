@@ -1439,6 +1439,7 @@
       "amountNotRepresentable": "Không thể thanh toán trực tuyến số tiền này vì loại tiền này không có phần lẻ. Hãy nhập tiền tip là số nguyên hoặc thanh toán với nhân viên.",
       "rateLimited": "Hiện có quá nhiều lượt thanh toán. Vui lòng chờ khoảng 10 giây rồi thử lại.",
       "onlineCheckoutInProgress": "Có người ở bàn của bạn đang thanh toán trực tuyến. Vui lòng thử lại sau khoảng 5 phút hoặc hỏi nhân viên.",
+      "usdcPaymentInProgress": "Có người ở bàn của bạn đang thanh toán bằng USDC. Vui lòng thử lại sau khoảng nửa giờ hoặc hỏi nhân viên.",
       "generic": "Đã xảy ra lỗi. Vui lòng thử lại.",
       "awaitingConfirmations": "Thanh toán của bạn đang được xác nhận trên mạng. Vui lòng chờ một chút.",
       "paymentFailed": "Không thể hoàn tất thanh toán. Vui lòng thử lại.",

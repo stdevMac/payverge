@@ -452,7 +452,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
         // "staff cancelled" on a guest-initiated conflict.
         if (
           key !== "orders.cancelFailed" &&
-          key !== "payment.errors.onlineCheckoutInProgress"
+          key !== "payment.errors.usdcPaymentInProgress"
         ) {
           guestCancelledIdsRef.current.add(orderId);
         }

@@ -1439,6 +1439,7 @@
       "amountNotRepresentable": "Este valor não pode ser pago online porque esta moeda não tem centavos. Use uma gorjeta sem decimais ou peça à equipe para receber o pagamento.",
       "rateLimited": "Há muitas tentativas de pagamento neste momento. Aguarde cerca de 10 segundos e tente novamente.",
       "onlineCheckoutInProgress": "Alguém na sua mesa está pagando online. Tente novamente em cerca de 5 minutos ou peça ajuda à equipe.",
+      "usdcPaymentInProgress": "Alguém na sua mesa está pagando em USDC. Tente novamente em cerca de meia hora ou peça ajuda à equipe.",
       "generic": "Algo deu errado. Tente novamente.",
       "awaitingConfirmations": "Seu pagamento está sendo confirmado na rede. Aguarde um momento.",
       "paymentFailed": "Não foi possível concluir o pagamento. Tente novamente.",

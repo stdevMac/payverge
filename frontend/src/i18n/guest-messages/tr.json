@@ -1439,6 +1439,7 @@
       "amountNotRepresentable": "Bu para biriminde kuruş olmadığı için bu tutar çevrimiçi ödenemez. Tam sayı bir bahşiş girin veya ödemeyi personele yapın.",
       "rateLimited": "Şu anda çok fazla ödeme denemesi var. Lütfen yaklaşık 10 saniye bekleyip tekrar deneyin.",
       "onlineCheckoutInProgress": "Masanızdan biri şu anda çevrimiçi ödeme yapıyor. Yaklaşık 5 dakika sonra tekrar deneyin veya personele sorun.",
+      "usdcPaymentInProgress": "Masanızdan biri şu anda USDC ile ödeme yapıyor. Yaklaşık yarım saat sonra tekrar deneyin veya personele sorun.",
       "generic": "Bir şeyler ters gitti. Lütfen tekrar deneyin.",
       "awaitingConfirmations": "Ödemeniz ağda onaylanıyor. Lütfen bir süre bekleyin.",
       "paymentFailed": "Ödeme tamamlanamadı. Lütfen tekrar deneyin.",

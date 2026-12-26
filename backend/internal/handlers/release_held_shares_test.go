@@ -117,6 +117,7 @@ func TestOpeningAWalletIsRefusedWithoutRoom(t *testing.T) {
 	status, body = open(second, false)
 	require.Equal(t, http.StatusConflict, status, body)
 	require.Contains(t, body, `"online_checkout_in_progress"`)
+	require.Contains(t, body, `"params":{"payment":"usdc"}`, "the page says how long that takes")
 	w := performPaymentRegressionRequest(t, f.router, http.MethodPost, "/guest/bill/"+bill.PublicToken+"/crypto-quote", map[string]any{"amount_paid": 50})
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), `"online_checkout_in_progress"`)

@@ -1439,6 +1439,7 @@
       "amountNotRepresentable": "Tej kwoty nie można zapłacić online, ponieważ ta waluta nie ma części dziesiętnych. Wybierz napiwek bez miejsc po przecinku lub zapłać u obsługi.",
       "rateLimited": "W tej chwili jest zbyt wiele prób płatności. Poczekaj około 10 sekund i spróbuj ponownie.",
       "onlineCheckoutInProgress": "Ktoś przy Twoim stoliku płaci teraz online. Spróbuj ponownie za około 5 minut lub zapytaj personel.",
+      "usdcPaymentInProgress": "Ktoś przy Twoim stoliku płaci teraz w USDC. Spróbuj ponownie za około pół godziny lub zapytaj personel.",
       "generic": "Coś poszło nie tak. Spróbuj ponownie.",
       "awaitingConfirmations": "Twoja płatność jest potwierdzana w sieci. Poczekaj chwilę.",
       "paymentFailed": "Nie udało się dokończyć płatności. Spróbuj ponownie.",

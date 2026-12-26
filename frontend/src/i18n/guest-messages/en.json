@@ -1439,6 +1439,7 @@
       "amountNotRepresentable": "This amount can't be paid online because this currency has no cents. Use a whole-number tip or ask staff to take the payment.",
       "rateLimited": "Too many payment attempts right now. Please wait about 10 seconds and try again.",
       "onlineCheckoutInProgress": "Someone at your table is paying online. Try again in about 5 minutes, or ask staff.",
+      "usdcPaymentInProgress": "Someone at your table is paying in USDC. Try again in about half an hour, or ask staff.",
       "generic": "Something went wrong. Please try again.",
       "awaitingConfirmations": "Your payment is being confirmed on the network. Please wait a moment.",
       "paymentFailed": "The payment could not be completed. Please try again.",

@@ -1439,6 +1439,7 @@
       "amountNotRepresentable": "Ce montant ne peut pas être payé en ligne, car cette devise n'a pas de centimes. Choisissez un pourboire sans décimales ou demandez au personnel d'encaisser le paiement.",
       "rateLimited": "Trop de tentatives de paiement en ce moment. Veuillez patienter environ 10 secondes, puis réessayer.",
       "onlineCheckoutInProgress": "Une personne à votre table est en train de payer en ligne. Réessayez dans environ 5 minutes ou demandez au personnel.",
+      "usdcPaymentInProgress": "Une personne à votre table est en train de payer en USDC. Réessayez dans environ une demi-heure ou demandez au personnel.",
       "generic": "Une erreur s'est produite. Veuillez réessayer.",
       "awaitingConfirmations": "Votre paiement est en cours de confirmation sur le réseau. Veuillez patienter un instant.",
       "paymentFailed": "Le paiement n'a pas pu être effectué. Veuillez réessayer.",

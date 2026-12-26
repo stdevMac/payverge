@@ -24,7 +24,7 @@ describe("guestCancelConflictKey (#528)", () => {
 
   it("does not call an order cancelled that stays for a USDC payment", () => {
     expect(guestCancelConflictKey(409, "online_checkout_in_progress")).toBe(
-      "payment.errors.onlineCheckoutInProgress",
+      "payment.errors.usdcPaymentInProgress",
     );
   });
 

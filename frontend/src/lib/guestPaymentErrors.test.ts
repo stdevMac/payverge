@@ -235,12 +235,31 @@ describe("rate limited payment", () => {
   });
 });
 
+describe("how long somebody else's payment takes", () => {
+  const refusal = (params?: Record<string, unknown>) => ({
+    response: {
+      status: 409,
+      data: { code: "online_checkout_in_progress", ...(params && { params }) },
+    },
+  });
+  it.each([
+    ["a card checkout", refusal(), "onlineCheckoutInProgress"],
+    ["a USDC payment", refusal({ payment: "usdc" }), "usdcPaymentInProgress"],
+    ["something newer", refusal({ payment: "x" }), "onlineCheckoutInProgress"],
+  ])("tells %s apart", (_what, err, key) => {
+    expect(
+      presentGuestPaymentError(guestPaymentErrorInfo(err)).messageKey,
+    ).toBe(`payment.errors.${key}`);
+  });
+});
+
 describe("errors that say what to do before retrying", () => {
   it.each([
     ["amount_not_representable", "payment.errors.amountNotRepresentable"],
     ["rate_limited", "payment.errors.rateLimited"],
     ["crypto_payments_paused", "payment.errors.pluginUnavailable"],
     ["online_checkout_in_progress", "payment.errors.onlineCheckoutInProgress"],
+    ["usdc_payment_in_progress", "payment.errors.usdcPaymentInProgress"],
   ])("explains %s in every guest language", (code, key) => {
     const { messageKey } = presentGuestPaymentError({ code, isNetwork: false });
     expect(messageKey).toBe(key);
