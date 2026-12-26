@@ -26,6 +26,7 @@ func setupTestDB(t *testing.T) *gorm.DB {
 		&database.Printer{},
 		&database.Table{},
 		&database.Payment{},
+		&database.AlternativePayment{},
 		&database.Bill{},
 		&database.PrintJob{},
 		&database.Order{},

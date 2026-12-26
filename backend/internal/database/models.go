@@ -187,6 +187,7 @@ type Business struct {
 	SourceLanguage  string `json:"source_language"`  // Language content was originally written in
 	// PrintLanguage is the language of receipts and kitchen tickets that print
 	// on their own: en, es or es-AR. Nil follows DefaultLanguage.
+	// See print.BusinessPrintLanguage; the Printers page reads and sets it.
 	PrintLanguage *string `gorm:"size:16" json:"-"`
 	// DailyBriefingEnabled turns the daily briefing off for this venue only. The
 	// owner's account setting stops it for all venues. A new venue starts with it
@@ -2352,10 +2353,12 @@ type BusinessFiscalSettings struct {
 func (BusinessFiscalSettings) TableName() string { return "business_fiscal_settings" }
 
 type FiscalReceipt struct {
-	ID                   uint       `gorm:"primaryKey" json:"id"`
-	BusinessID           uint       `gorm:"index;not null" json:"business_id"`
-	SettingsID           uint       `gorm:"index;not null" json:"settings_id"`
-	BillID               uint       `gorm:"index;not null" json:"bill_id"`
+	ID         uint `gorm:"primaryKey" json:"id"`
+	BusinessID uint `gorm:"index;not null" json:"business_id"`
+	SettingsID uint `gorm:"index;not null" json:"settings_id"`
+	BillID     uint `gorm:"index;not null" json:"bill_id"`
+	// BillDisplayNumber is not stored; the receipt lists fill it from the bill.
+	BillDisplayNumber    *int64     `gorm:"-" json:"bill_display_number,omitempty"`
 	PaymentID            *uint      `gorm:"index" json:"payment_id"`
 	AlternativePaymentID *uint      `gorm:"index" json:"alternative_payment_id"`
 	Country              string     `gorm:"size:2;not null" json:"country"`

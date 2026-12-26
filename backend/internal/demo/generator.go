@@ -1303,6 +1303,9 @@ func (s *Service) ensurePendingAlternativePaymentBill(ctx context.Context, tx *g
 			CreatedAt:        createdAt,
 			UpdatedAt:        createdAt,
 		}
+		if err := database.AssignBillDisplayNumberTx(tx.WithContext(ctx), &bill); err != nil {
+			return err
+		}
 		if err := tx.WithContext(ctx).Create(&bill).Error; err != nil {
 			return err
 		}
@@ -1855,6 +1858,9 @@ func (s *Service) loadOrMintUnpaidDeliveryPayBill(ctx context.Context, tx *gorm.
 			CreatedAt:        createdAt,
 			UpdatedAt:        now,
 		}
+		if err := database.AssignBillDisplayNumberTx(tx.WithContext(ctx), &fresh); err != nil {
+			return database.Bill{}, err
+		}
 		if createErr := tx.WithContext(ctx).Create(&fresh).Error; createErr != nil {
 			// Concurrent ensure (startup goroutine vs hourly cron) can both
 			// pass the look-before-create check; the loser adopts the winner.
@@ -1927,19 +1933,17 @@ func (s *Service) ensureAwaitingPaymentDelivery(ctx context.Context, tx *gorm.DB
 		return err
 	}
 	var order database.Order
-	orderNumber := fmt.Sprintf("ORD-%s", bill.BillNumber)
-	err = tx.WithContext(ctx).Where("business_id = ? AND order_number = ?", businessID, orderNumber).First(&order).Error
+	// One guest-checkout identity per successor bill. A per-business
+	// constant collided with orders_guest_request_identity_uq the first
+	// time #772 minted a successor for a consumed fixture, and that 23505
+	// aborted the entire hourly append transaction — so no new bills and
+	// no caja reconcile landed for days (#796).
+	requestID := fmt.Sprintf("demo-delivery-pay-%d-%d", businessID, bill.ID)
+	err = tx.WithContext(ctx).Where("business_id = ? AND created_by = 'guest' AND client_request_id = ?", businessID, requestID).First(&order).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		// One guest-checkout identity per successor bill. A per-business
-		// constant collided with orders_guest_request_identity_uq the first
-		// time #772 minted a successor for a consumed fixture, and that 23505
-		// aborted the entire hourly append transaction — so no new bills and
-		// no caja reconcile landed for days (#796).
-		requestID := fmt.Sprintf("demo-delivery-pay-%d-%d", businessID, bill.ID)
 		order = database.Order{
 			BillID:          bill.ID,
 			BusinessID:      businessID,
-			OrderNumber:     orderNumber,
 			Status:          database.OrderStatusPending,
 			CreatedBy:       "guest",
 			ClientRequestID: &requestID,
@@ -1947,6 +1951,9 @@ func (s *Service) ensureAwaitingPaymentDelivery(ctx context.Context, tx *gorm.DB
 			Items:           string(rawOrder),
 			CreatedAt:       createdAt,
 			UpdatedAt:       createdAt,
+		}
+		if err := database.AssignOrderNumberTx(tx.WithContext(ctx), &order); err != nil {
+			return err
 		}
 		if err := tx.WithContext(ctx).Create(&order).Error; err != nil {
 			return err

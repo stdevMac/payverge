@@ -87,10 +87,11 @@ func defaultBillAbandonedNotify(businessID uint, bill database.Bill, age time.Du
 		return
 	}
 	hub.PublishJSON(businessID, "bill.abandoned", map[string]interface{}{
-		"bill_id":     bill.ID,
-		"bill_number": bill.BillNumber,
-		"table_id":    bill.TableID,
-		"age_minutes": int(age / time.Minute),
+		"bill_id":        bill.ID,
+		"bill_number":    bill.BillNumber,
+		"display_number": bill.DisplayNumber,
+		"table_id":       bill.TableID,
+		"age_minutes":    int(age / time.Minute),
 	})
 }
 

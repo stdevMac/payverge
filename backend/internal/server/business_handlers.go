@@ -26,6 +26,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/s3"
 	"github.com/stdevmac/payverge/backend/internal/services"
 	operational_alerts "github.com/stdevmac/payverge/backend/internal/services/operational_alerts"
+	"github.com/stdevmac/payverge/backend/internal/services/print/formatters"
 	"github.com/stdevmac/payverge/backend/internal/utils"
 
 	"github.com/gin-gonic/gin"
@@ -211,10 +212,11 @@ type billListResponseBill struct {
 	CounterID  *uint `json:"counter_id"`
 	// TableName carries the joined tables.name from the BillListRow projection.
 	// Dropping it here regresses list UIs to the raw-ID fallback ("Table 237").
-	TableName   string `json:"table_name,omitempty"`
-	CounterName string `json:"counter_name,omitempty"`
-	BillNumber  string `json:"bill_number"`
-	Notes       string `json:"notes"`
+	TableName     string `json:"table_name,omitempty"`
+	CounterName   string `json:"counter_name,omitempty"`
+	BillNumber    string `json:"bill_number"`
+	DisplayNumber *int64 `json:"display_number,omitempty"`
+	Notes         string `json:"notes"`
 	// Items is the legacy JSON snapshot as a line array (never a string; #771).
 	// Omitted when empty/"[]" so list polls do not invent blank carts beside
 	// item_count (FIND-057). Non-empty snapshots still ship for pre-bill_items
@@ -268,6 +270,7 @@ func newBillListResponseBill(row database.BillListRow, currency string) billList
 		TableName:            row.TableName,
 		CounterName:          row.CounterName,
 		BillNumber:           row.BillNumber,
+		DisplayNumber:        row.DisplayNumber,
 		Notes:                row.Notes,
 		Items:                database.JSONItemsArrayWire(billListItemsSnapshot(row.Items)),
 		ItemCount:            row.ItemCount,
@@ -386,6 +389,9 @@ type CreateBusinessRequest struct {
 	DisplayCurrency string `json:"display_currency"`
 	DefaultLanguage string `json:"default_language"`
 	SourceLanguage  string `json:"source_language"`
+	// PrintLanguage is the language of receipts and kitchen tickets (en, es or
+	// es-AR). Anything else leaves it to DefaultLanguage.
+	PrintLanguage string `json:"print_language"`
 	// Locale + segmentation captured at registration
 	Timezone     string `json:"timezone"` // IANA timezone identifier
 	BusinessType string `json:"business_type"`
@@ -754,6 +760,10 @@ func CreateBusiness(c *gin.Context) {
 		ShowSpecialFeatures: req.ShowSpecialFeatures,
 		CreatedAt:           time.Now(),
 		UpdatedAt:           time.Now(),
+	}
+
+	if lang, ok := formatters.ParsePrintLanguage(req.PrintLanguage); ok {
+		business.PrintLanguage = &lang
 	}
 
 	if idempotencyKey != "" {

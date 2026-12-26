@@ -12,7 +12,7 @@ export interface MoneyMoment {
   id: string;
   amount: number;
   method: string;
-  billId: number | null;
+  billNumber: number | null;
 }
 
 export interface PaymentCelebrationProps {
@@ -45,8 +45,8 @@ function MoneyMomentCard({
 
   const meta = [
     methodLabel ? `${t("businessDashboard.moneyMoments.via")} ${methodLabel}` : null,
-    moment.billId
-      ? `${t("businessDashboard.moneyMoments.bill")} #${moment.billId}`
+    moment.billNumber
+      ? `${t("businessDashboard.moneyMoments.bill")} #${moment.billNumber}`
       : null,
   ]
     .filter(Boolean)

@@ -323,6 +323,7 @@ export const BillsTable = React.memo(function BillsTable({
                   <p className="mt-0.5 text-xs text-ink-600">
                     <OperatorBillNumber
                       id={bill.id}
+                      display_number={bill.display_number}
                       bill_number={bill.bill_number}
                       prefix=""
                       copyLabel={tString("bills.copyBillNumber")}
@@ -409,6 +410,7 @@ export const BillsTable = React.memo(function BillsTable({
                 <TableCell>
                   <OperatorBillNumber
                     id={bill.id}
+                    display_number={bill.display_number}
                     bill_number={bill.bill_number}
                     prefix=""
                     copyLabel={tString("bills.copyBillNumber")}

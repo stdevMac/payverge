@@ -27,10 +27,11 @@ import (
 
 type PaymentHistoryItem struct {
 	// ID is only unique within Source: each kind of payment counts its own ids.
-	ID         uint   `json:"id"`
-	Source     string `json:"source"`
-	BillID     uint   `json:"bill_id"`
-	BillNumber string `json:"bill_number"`
+	ID            uint   `json:"id"`
+	Source        string `json:"source"`
+	BillID        uint   `json:"bill_id"`
+	BillNumber    string `json:"bill_number"`
+	DisplayNumber *int64 `json:"display_number,omitempty"`
 	// TableName is empty for counter and delivery bills; CounterName is set for
 	// the first.
 	TableName    string  `json:"table_name"`
@@ -276,24 +277,25 @@ func escapePaymentHistoryLike(value string) string {
 // `payments` and cash/card rows in `alternative_payments` share one ledger.
 func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Time, filter PaymentHistoryFilter) ([]PaymentHistoryItem, int64, error) {
 	type paymentHistoryRow struct {
-		ID           uint
-		BillID       uint
-		BillNumber   string
-		TableName    string
-		TableID      uint
-		CounterID    *uint
-		SettledAt    *time.Time
-		ClosedAt     *time.Time
-		PayerAddress string
-		Amount       int64
-		TipAmount    int64
-		Currency     string
-		TxHash       string
-		Status       string
-		RawMethod    string
-		SourceTable  string
-		CreatedAt    time.Time
-		UpdatedAt    time.Time
+		ID            uint
+		BillID        uint
+		BillNumber    string
+		DisplayNumber *int64
+		TableName     string
+		TableID       uint
+		CounterID     *uint
+		SettledAt     *time.Time
+		ClosedAt      *time.Time
+		PayerAddress  string
+		Amount        int64
+		TipAmount     int64
+		Currency      string
+		TxHash        string
+		Status        string
+		RawMethod     string
+		SourceTable   string
+		CreatedAt     time.Time
+		UpdatedAt     time.Time
 
 		ProviderRefundedCents int64
 	}
@@ -315,13 +317,17 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 	}
 	if search := strings.TrimSpace(filter.Search); search != "" {
 		like := "%" + escapePaymentHistoryLike(strings.ToLower(strings.TrimPrefix(search, "#"))) + "%"
+		number, err := strconv.ParseInt(strings.TrimPrefix(search, "#"), 10, 64)
+		if err != nil {
+			number = -1 // not a bill number
+		}
 		base = base.Where(
-			"(LOWER(COALESCE(bills.bill_number, '')) LIKE ? ESCAPE '\\' OR "+
+			"(bills.display_number = ? OR LOWER(COALESCE(bills.bill_number, '')) LIKE ? ESCAPE '\\' OR "+
 				"LOWER(COALESCE(tables.name, '')) LIKE ? ESCAPE '\\' OR "+
 				"LOWER(COALESCE(payment_events.method, '')) LIKE ? ESCAPE '\\' OR "+
 				"LOWER(COALESCE(payment_events.external_ref, '')) LIKE ? ESCAPE '\\' OR "+
 				"LOWER(COALESCE(payment_events.payer_ref, '')) LIKE ? ESCAPE '\\')",
-			like, like, like, like, like,
+			number, like, like, like, like, like,
 		)
 	}
 
@@ -339,6 +345,7 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 			payment_events.id,
 			payment_events.bill_id,
 			bills.bill_number,
+			bills.display_number,
 			COALESCE(tables.name, '') AS table_name,
 			COALESCE(bills.table_id, 0) AS table_id,
 			bills.counter_id,
@@ -394,23 +401,24 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 			counterName = counterNames[*row.CounterID]
 		}
 		paymentHistory = append(paymentHistory, PaymentHistoryItem{
-			ID:           row.ID,
-			Source:       row.SourceTable,
-			BillID:       row.BillID,
-			BillNumber:   row.BillNumber,
-			TableName:    row.TableName,
-			TableID:      row.TableID,
-			CounterID:    row.CounterID,
-			CounterName:  counterName,
-			PayerAddress: row.PayerAddress,
-			Amount:       float64(row.Amount) / 100.0,
-			TipAmount:    float64(row.TipAmount) / 100.0,
-			Currency:     row.Currency,
-			TxHash:       row.TxHash,
-			Status:       row.Status,
-			Method:       string(reporting.Canonicalize(row.SourceTable, row.RawMethod)),
-			CreatedAt:    row.CreatedAt,
-			UpdatedAt:    row.UpdatedAt,
+			ID:            row.ID,
+			Source:        row.SourceTable,
+			BillID:        row.BillID,
+			BillNumber:    row.BillNumber,
+			DisplayNumber: row.DisplayNumber,
+			TableName:     row.TableName,
+			TableID:       row.TableID,
+			CounterID:     row.CounterID,
+			CounterName:   counterName,
+			PayerAddress:  row.PayerAddress,
+			Amount:        float64(row.Amount) / 100.0,
+			TipAmount:     float64(row.TipAmount) / 100.0,
+			Currency:      row.Currency,
+			TxHash:        row.TxHash,
+			Status:        row.Status,
+			Method:        string(reporting.Canonicalize(row.SourceTable, row.RawMethod)),
+			CreatedAt:     row.CreatedAt,
+			UpdatedAt:     row.UpdatedAt,
 
 			RefundedAmount: float64(row.ProviderRefundedCents) / 100.0,
 		})
@@ -440,8 +448,7 @@ var paymentHistoryLabels = map[string]map[string]string{
 }
 
 var (
-	onChainHashPattern      = regexp.MustCompile(`^0x[0-9a-fA-F]{64}$`)
-	opaqueBillNumberPattern = regexp.MustCompile(`(?i)^(B\d+-[0-9a-f-]{8,}|PENDING-.*)$`)
+	onChainHashPattern = regexp.MustCompile(`^0x[0-9a-fA-F]{64}$`)
 	// Written where nobody named the payer; they mean nothing to a bookkeeper.
 	payerSentinelPattern = regexp.MustCompile(`(?i)^(guest|0xguest|crypto_guest|cross_chain_guest|split_guest|staff_manual|counter|plugin|system|guest_split_share:.*)$`)
 )
@@ -453,10 +460,7 @@ func screenBillNumber(item PaymentHistoryItem) string {
 	if len(number) >= 5 && strings.EqualFold(number[:5], "DEMO-") {
 		number = number[5:]
 	}
-	if number == "" || len(number) > 18 || opaqueBillNumberPattern.MatchString(number) {
-		return strconv.FormatUint(uint64(item.BillID), 10)
-	}
-	return number
+	return database.BillLabel(item.DisplayNumber, number)
 }
 
 func paymentHistoryPlace(item PaymentHistoryItem, labels map[string]string) string {

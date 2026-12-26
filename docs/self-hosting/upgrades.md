@@ -142,6 +142,24 @@ look different for the past:
 - **Refunds and disputes** from before the upgrade have no stored date. They stay
   on the day of the sale.
 
+From this release on, staff and guests see other numbers, and a print setting is
+new:
+
+- **Bill numbers** count from 1 in each venue. Screens, receipts, tickets,
+  emails, exports and the text a payment provider shows use this number, also
+  for bills from before the upgrade. The search and "Issue invoice" by number
+  expect it as well. A receipt that was printed or sent earlier still carries
+  the old long number. The reports export keeps that one in "Bill Number" and
+  adds the new one in its last column, "Bill On Screen".
+- **Order numbers** start again at 1 in each venue with the first order after the
+  upgrade. Earlier orders keep theirs, so a low number can appear twice in the
+  history.
+- **Language of printed tickets.** Receipts and kitchen tickets that print on
+  their own followed the menu language. Existing venues keep that until someone
+  picks a language under Printers, except that a Spanish menu in Argentina now
+  prints in Argentine Spanish. New venues start with the language of the
+  dashboard in which they were created.
+
 It writes the whole table of bills once, so it takes longer than the earlier ones:
 about half a minute for 300,000 bills on a laptop. The database needs free
 disk space of about the size of that table, with its indexes, while it runs.

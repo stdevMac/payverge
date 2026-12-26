@@ -33,6 +33,7 @@ func TestGuestCheckoutConcurrentReplayPostgres(t *testing.T) {
 		&database.InventorySettings{}, &database.InventoryItem{}, &database.InventoryRecipe{},
 		&database.DeliveryOrder{}, &database.BillHistoryEvent{}, &database.BusinessOperatingHours{}, &database.BusinessOperatingException{},
 		&database.MenuImportReceipt{}, // the idempotency_keys table
+		&database.BusinessSequence{},
 	))
 	require.NoError(t, pg.DB.AutoMigrate(&database.BillItem{}, &database.AlternativePayment{}, &database.BillSplitShare{}))
 	require.NoError(t, pg.DB.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_guest_request_identity
@@ -139,6 +140,7 @@ func TestGuestCheckoutConcurrentCrossTableRequestPostgres(t *testing.T) {
 		&database.InventorySettings{}, &database.InventoryItem{}, &database.InventoryRecipe{},
 		&database.DeliveryOrder{}, &database.BillHistoryEvent{}, &database.BusinessOperatingHours{}, &database.BusinessOperatingException{},
 		&database.MenuImportReceipt{}, // the idempotency_keys table
+		&database.BusinessSequence{},
 	))
 	require.NoError(t, pg.DB.AutoMigrate(&database.BillItem{}))
 	require.NoError(t, pg.DB.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_guest_request_identity

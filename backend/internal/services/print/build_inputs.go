@@ -53,7 +53,7 @@ func billInputFromLoadedBill(ctx context.Context, db *gorm.DB, bill database.Bil
 		TableName:        place.table,
 		CounterName:      place.counter,
 		Delivery:         place.deliveryInfo(),
-		BillNumber:       bill.BillNumber,
+		BillNumber:       bill.Label(),
 		CreatedAt:        formatters.FormatTicketTime(lang, bill.CreatedAt, database.ResolveBusinessLocation(&bill.Business)),
 		Items:            items,
 		Subtotal:         centsToDollars(bill.Subtotal),
@@ -113,6 +113,11 @@ func buildReceiptInputFromBill(ctx context.Context, db *gorm.DB, billID uint, bu
 		return formatters.ReceiptInput{}, err
 	}
 
+	refunded, err := database.SettledBillRefundCents(db.WithContext(ctx), &bill)
+	if err != nil {
+		return formatters.ReceiptInput{}, fmt.Errorf("load refunds of bill %d: %w", billID, err)
+	}
+
 	paymentMethod, txID := latestTenderDetails(bill.Payments, alts)
 
 	// Ledger is the source of truth: print what was collected, not what was owed.
@@ -123,6 +128,9 @@ func buildReceiptInputFromBill(ctx context.Context, db *gorm.DB, billID uint, bu
 		TotalPaid:     centsToDollars(bill.PaidAmount + bill.TipAmount),
 		PaymentMethod: formatters.PaymentMethodLabel(lang, paymentMethod),
 		TransactionID: txID,
+
+		RefundedAmount: centsToDollars(refunded),
+		FullyRefunded:  refunded > 0 && bill.PaidAmount <= 0,
 	}
 	// Legal fiscal block (CAE/número/QR/RG 5614) when this bill has an
 	// AUTHORIZED AFIP receipt. Best-effort by design: any miss falls back to
@@ -313,7 +321,7 @@ func buildKitchenTicketInputFromOrder(ctx context.Context, db *gorm.DB, orderID 
 		CounterName:    place.counter,
 		DeliveryNumber: place.delivery.DeliveryNumber,
 		CustomerName:   place.delivery.CustomerName,
-		BillNumber:     order.Bill.BillNumber,
+		BillNumber:     order.Bill.Label(),
 		OrderNumber:    order.OrderNumber,
 		CreatedAt:      formatters.FormatTicketTime(lang, order.CreatedAt, database.ResolveBusinessLocation(&order.Business)),
 		OrderNotes:     formatters.LocalizeOrderNote(lang, order.Notes),

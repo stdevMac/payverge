@@ -467,6 +467,7 @@
       "startingTimeLabel": "الوقت التقديري المبدئي",
       "startingTimeHelp": "وقت مبدئي معتاد. سنؤكد التوقيت لعنوانك.",
       "startingFeeLabel": "رسوم توصيل تبدأ من {amount}",
+      "freeInSomeAreas": "توصيل مجاني في بعض المناطق، وابتداءً من {amount} في مناطق أخرى",
       "startingFeeHelp": "رسوم مبدئية معتادة. سنؤكد الرسوم لعنوانك.",
       "areaUnconfirmed": "سنؤكد منطقتك بعد إدخال عنوان.",
       "addressQuote": "تسعيرة لعنوانك",

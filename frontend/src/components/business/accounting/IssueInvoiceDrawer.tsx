@@ -87,7 +87,7 @@ const FISCAL_RECEIVER_NAME_REQUIRED = "fiscal_receiver_name_required";
 const FISCAL_REISSUE_NOT_ALLOWED = "fiscal_reissue_not_allowed";
 
 // The picker marks bills with a live fiscal receipt and lists paid ones only,
-// but the manual bill-ID field below bypasses the picker entirely.
+// but the manual bill-number field below bypasses the picker entirely.
 const issueErrorKeys: Record<string, string> = {
   [FISCAL_RECEIPT_ALREADY_ISSUED]: "issueInvoice.alreadyIssuedError",
   [FISCAL_NOT_CONFIGURED]: "issueInvoice.notConfiguredError",
@@ -98,7 +98,7 @@ const issueErrorKeys: Record<string, string> = {
   [FISCAL_REISSUE_NOT_ALLOWED]: "issueInvoice.reissueNotAllowed",
 };
 
-function parsePositiveBillId(value: string): number | null {
+function parseBillNumber(value: string): number | null {
   const trimmed = value.trim();
   if (!/^[1-9]\d*$/.test(trimmed)) return null;
   const parsed = Number(trimmed);
@@ -147,12 +147,12 @@ export default function IssueInvoiceDrawer({
   const [search, setSearch] = useState(initialSearch);
   const debouncedSearch = useDebouncedValue(search, SEARCH_DEBOUNCE_MS);
   const [issuedIds, setIssuedIds] = useState<Set<number>>(() => new Set());
-  const [issuingBillId, setIssuingBillId] = useState<number | null>(null);
+  const [issuing, setIssuing] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [showIssueById, setShowIssueById] = useState(false);
-  const [manualBillId, setManualBillId] = useState("");
+  const [manualBillNumber, setManualBillNumber] = useState("");
 
   // Receiver step: selected bill + overrides.
   const [selectedBill, setSelectedBill] = useState<IssuableBill | null>(null);
@@ -183,11 +183,11 @@ export default function IssueInvoiceDrawer({
     if (!open) return;
     setSearch(initialSearch);
     setIssuedIds(new Set());
-    setIssuingBillId(null);
+    setIssuing(false);
     setSuccessMessage(null);
     setErrorMessage(null);
     setShowIssueById(false);
-    setManualBillId("");
+    setManualBillNumber("");
     setSelectedBill(null);
     setManualMode(false);
     setDocType("CF");
@@ -297,13 +297,17 @@ export default function IssueInvoiceDrawer({
   }, [docType, docNumber, taxCondition, customerName]);
 
   const handleConfirmIssue = useCallback(() => {
-    const billId = selectedBill?.bill_id ?? parsePositiveBillId(manualBillId);
-    if (!billId || issuingBillId != null) return;
+    // What staff type in is the number on the bill, never its id.
+    const typedNumber = parseBillNumber(manualBillNumber);
+    const bill =
+      selectedBill?.bill_id ??
+      (typedNumber ? { displayNumber: typedNumber } : null);
+    if (!bill || issuing) return;
     setErrorMessage(null);
-    setIssuingBillId(billId);
+    setIssuing(true);
     issueMutation.mutate(
       {
-        billId,
+        bill,
         receiver: usesBillReceiver ? undefined : buildReceiver(),
         ...(selectedBill?.reissuable && selectedBill.existing_receipt_id
           ? { reissueOf: selectedBill.existing_receipt_id }
@@ -311,14 +315,12 @@ export default function IssueInvoiceDrawer({
       },
       {
         onSuccess: () => {
-          setIssuedIds((prev) => {
-            const next = new Set(prev);
-            next.add(billId);
-            return next;
-          });
+          if (typeof bill === "number") {
+            setIssuedIds((prev) => new Set(prev).add(bill));
+          }
           setSuccessMessage(t("issueInvoice.success"));
-          setIssuingBillId(null);
-          setManualBillId("");
+          setIssuing(false);
+          setManualBillNumber("");
           setSelectedBill(null);
           setManualMode(false);
           // R2-5: the receiver fields feed `dirty`, so leaving them populated
@@ -351,14 +353,14 @@ export default function IssueInvoiceDrawer({
           } else {
             setErrorMessage(translatedErrorOr(err, locale, t("issueInvoice.error")));
           }
-          setIssuingBillId(null);
+          setIssuing(false);
         },
       },
     );
   }, [
     selectedBill,
-    manualBillId,
-    issuingBillId,
+    manualBillNumber,
+    issuing,
     issueMutation,
     buildReceiver,
     usesBillReceiver,
@@ -367,8 +369,8 @@ export default function IssueInvoiceDrawer({
     t,
   ]);
 
-  const parsedManualId = parsePositiveBillId(manualBillId);
-  const canIssueManual = parsedManualId != null && issuingBillId == null;
+  const parsedManualNumber = parseBillNumber(manualBillNumber);
+  const canIssueManual = parsedManualNumber != null && !issuing;
   const showReceiverStep = selectedBill != null || manualMode;
   const showLoading = isLoading || (isFetching && bills.length === 0);
 
@@ -376,7 +378,7 @@ export default function IssueInvoiceDrawer({
   const dirty =
     selectedBill != null ||
     manualMode ||
-    manualBillId.trim() !== "" ||
+    manualBillNumber.trim() !== "" ||
     docNumber.trim() !== "" ||
     customerName.trim() !== "";
 
@@ -538,12 +540,12 @@ export default function IssueInvoiceDrawer({
               <Button
                 type="button"
                 className={accountingPrimaryButtonClass}
-                isLoading={issuingBillId != null}
-                isDisabled={issuingBillId != null}
+                isLoading={issuing}
+                isDisabled={issuing}
                 onPress={handleConfirmIssue}
                 data-testid="issue-confirm"
               >
-                {issuingBillId != null
+                {issuing
                   ? t("issueInvoice.issuing")
                   : t("issueInvoice.confirmIssue")}
               </Button>
@@ -622,8 +624,7 @@ export default function IssueInvoiceDrawer({
                       locale={locale}
                       currency={currency}
                       businessTimezone={businessTimezone}
-                      issuing={issuingBillId === row.bill_id}
-                      issueDisabled={issuingBillId != null}
+                      issueDisabled={issuing}
                       onIssue={() => beginIssue(row, false)}
                       onViewExisting={
                         onViewExisting
@@ -654,7 +655,7 @@ export default function IssueInvoiceDrawer({
                   className="space-y-2"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    if (parsedManualId == null) return;
+                    if (parsedManualNumber == null) return;
                     beginIssue(null, true);
                     setManualMode(true);
                   }}
@@ -671,9 +672,9 @@ export default function IssueInvoiceDrawer({
                       label={t("issueInvoice.billIdLabel")}
                       aria-label={t("issueInvoice.billIdLabel")}
                       placeholder={t("issueInvoice.billIdPlaceholder")}
-                      value={manualBillId}
-                      onValueChange={setManualBillId}
-                      onChange={(e) => setManualBillId(e.target.value)}
+                      value={manualBillNumber}
+                      onValueChange={setManualBillNumber}
+                      onChange={(e) => setManualBillNumber(e.target.value)}
                       variant="bordered"
                       labelPlacement="outside"
                       className="min-w-[10rem] flex-1"
@@ -697,7 +698,7 @@ export default function IssueInvoiceDrawer({
                       className={accountingSecondaryButtonClass}
                       onClick={() => {
                         setShowIssueById(false);
-                        setManualBillId("");
+                        setManualBillNumber("");
                       }}
                     >
                       {t("actions.cancel")}
@@ -718,7 +719,6 @@ function IssuableBillRow({
   locale,
   currency,
   businessTimezone,
-  issuing,
   issueDisabled,
   onIssue,
   onViewExisting,
@@ -728,7 +728,6 @@ function IssuableBillRow({
   locale: Locale;
   currency: string;
   businessTimezone: string | null;
-  issuing: boolean;
   issueDisabled: boolean;
   onIssue: () => void;
   onViewExisting?: (receiptId: number) => void;
@@ -758,6 +757,7 @@ function IssuableBillRow({
           <span className="font-semibold text-ink-950">
             {operatorBillDisplayNumber({
               id: bill.bill_id,
+              display_number: bill.display_number,
               bill_number: bill.bill_number,
             })}
           </span>
@@ -806,6 +806,7 @@ function IssuableBillRow({
           data-testid={`view-existing-invoice-${bill.bill_id}`}
           aria-label={`${t("issueInvoice.viewInvoice")} ${operatorBillDisplayNumber({
             id: bill.bill_id,
+            display_number: bill.display_number,
             bill_number: bill.bill_number,
           })}`}
         >
@@ -817,15 +818,15 @@ function IssuableBillRow({
           type="button"
           size="sm"
           className={accountingPrimaryButtonClass}
-          isDisabled={issueDisabled && !issuing}
-          isLoading={issuing}
+          isDisabled={issueDisabled}
           onPress={onIssue}
           aria-label={`${issueLabel} ${operatorBillDisplayNumber({
             id: bill.bill_id,
+            display_number: bill.display_number,
             bill_number: bill.bill_number,
           })}`}
         >
-          {issuing ? t("issueInvoice.issuing") : issueLabel}
+          {issueLabel}
         </Button>
       ) : null}
     </li>

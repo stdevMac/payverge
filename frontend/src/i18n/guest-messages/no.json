@@ -467,6 +467,7 @@
       "startingTimeLabel": "Foreløpig leveringstid",
       "startingTimeHelp": "Typisk starttid. Vi bekrefter tiden for adressen din.",
       "startingFeeLabel": "Fra {amount} i leveringsgebyr",
+      "freeInSomeAreas": "Gratis levering i noen områder, fra {amount} i andre",
       "startingFeeHelp": "Typisk startgebyr. Vi bekrefter gebyret for adressen din.",
       "areaUnconfirmed": "Vi bekrefter området ditt etter at du har skrevet inn en adresse.",
       "addressQuote": "Tilbud for adressen din",

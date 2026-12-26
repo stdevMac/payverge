@@ -467,6 +467,7 @@
       "startingTimeLabel": "Wstępny czas dostawy",
       "startingTimeHelp": "Typowy czas startowy. Potwierdzimy czas dla Twojego adresu.",
       "startingFeeLabel": "Od {amount} opłaty za dostawę",
+      "freeInSomeAreas": "Darmowa dostawa w niektórych strefach, w innych od {amount}",
       "startingFeeHelp": "Typowa opłata startowa. Potwierdzimy opłatę dla Twojego adresu.",
       "areaUnconfirmed": "Potwierdzimy Twój obszar po podaniu adresu.",
       "addressQuote": "Wycena dla Twojego adresu",

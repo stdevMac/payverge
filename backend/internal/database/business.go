@@ -85,10 +85,11 @@ type BillListRow struct {
 	CounterID  *uint  `gorm:"column:counter_id" json:"counter_id"`
 	TableName  string `gorm:"column:table_name" json:"table_name,omitempty"`
 	// CounterName is looked up for the page's counter bills, not selected.
-	CounterName string `gorm:"-" json:"counter_name,omitempty"`
-	BillNumber  string `gorm:"column:bill_number" json:"bill_number"`
-	Notes       string `gorm:"column:notes" json:"notes"`
-	Items       string `gorm:"column:items" json:"items"`
+	CounterName   string `gorm:"-" json:"counter_name,omitempty"`
+	BillNumber    string `gorm:"column:bill_number" json:"bill_number"`
+	DisplayNumber *int64 `gorm:"column:display_number" json:"display_number,omitempty"`
+	Notes         string `gorm:"column:notes" json:"notes"`
+	Items         string `gorm:"column:items" json:"items"`
 	// ItemCount counts bill_items rows (the live item store). The legacy
 	// Items JSON snapshot is empty for those bills, so list consumers must
 	// read this instead of parsing Items (audit G-03); fall back to the
@@ -1573,6 +1574,9 @@ func createBillTx(tx *gorm.DB, bill *Bill, items []BillItem) error {
 	}
 	bill.Items = string(itemsJSON)
 
+	if err := AssignBillDisplayNumberTx(tx, bill); err != nil {
+		return err
+	}
 	if err := tx.Create(bill).Error; err != nil {
 		if (bill.TableID != 0 || bill.CounterID != nil) && isActiveBillIndexViolation(err) {
 			return ErrActiveBillExists
@@ -2080,6 +2084,7 @@ func GetPublicBillByToken(token string) (*Bill, []BillItem, error) {
 			"bills.business_id",
 			"bills.table_id",
 			"bills.bill_number",
+			"bills.display_number",
 			"bills.public_token",
 			"bills.subtotal",
 			"bills.tax_amount",
@@ -2215,6 +2220,7 @@ func GetGuestPluginCheckoutBillByToken(token string) (*Bill, *Table, error) {
 			"bills.business_id",
 			"bills.table_id",
 			"bills.bill_number",
+			"bills.display_number",
 			"bills.total_amount",
 			"bills.paid_amount",
 			"bills.status",
@@ -2576,6 +2582,7 @@ func getBillListRowsByBusinessIDFilteredPaginated(businessID uint, filters BillL
 			bills.counter_id,
 			COALESCE(tables.name, '') AS table_name,
 			bills.bill_number,
+			bills.display_number,
 			bills.notes,
 			bills.items,
 			(SELECT COUNT(*) FROM bill_items WHERE bill_items.bill_id = bills.id) AS item_count,
@@ -2685,6 +2692,7 @@ func GetPublicGuestOpenBillByTableID(tableID uint) (*Bill, []BillItem, error) {
 		"bills.business_id",
 		"bills.table_id",
 		"bills.bill_number",
+		"bills.display_number",
 		"bills.public_token",
 		"bills.subtotal",
 		"bills.tax_amount",
@@ -2749,6 +2757,7 @@ func GetOpenBillSummaryByTableID(tableID uint) (*Bill, error) {
 		"bills.business_id",
 		"bills.table_id",
 		"bills.bill_number",
+		"bills.display_number",
 		"bills.public_token",
 		"bills.total_amount",
 		"bills.paid_amount",
@@ -4380,6 +4389,9 @@ func CreateOrderTx(tx *gorm.DB, order *Order, items []OrderItem) error {
 	}
 	order.Items = string(itemsJSON)
 
+	if err := AssignOrderNumberTx(tx, order); err != nil {
+		return err
+	}
 	// Select only the columns Order owns so a hydrated Bill/Business relation on
 	// the struct is never upserted as a side effect of the insert.
 	if err := tx.Omit("Bill", "Business").Create(order).Error; err != nil {
@@ -4567,6 +4579,7 @@ func preloadOrderListBillSummary(tx *gorm.DB) *gorm.DB {
 		"table_id",
 		"counter_id",
 		"bill_number",
+		"display_number",
 		"notes",
 		"subtotal",
 		"tax_amount",

@@ -280,6 +280,7 @@ func TestChargeMercadoPagoPoint_CreatesOrderAndTracker(t *testing.T) {
 	}))
 
 	bill := createPointTestBill(t, business.ID, 150000, 0) // ARS 1500.00 outstanding
+	require.NoError(t, database.GetDB().Model(bill).Update("display_number", 42).Error)
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -303,7 +304,7 @@ func TestChargeMercadoPagoPoint_CreatesOrderAndTracker(t *testing.T) {
 	assert.Equal(t, "point", createBody["type"])
 	assert.Equal(t, fmt.Sprintf("bill_%d_business_%d", bill.ID, business.ID), createBody["external_reference"])
 	assert.Equal(t, "PT30M", createBody["expiration_time"])
-	assert.Equal(t, fmt.Sprintf("Payverge bill #%d", bill.ID), createBody["description"])
+	assert.Equal(t, "Payverge bill #42", createBody["description"])
 	tx := createBody["transactions"].(map[string]interface{})
 	payments := tx["payments"].([]interface{})
 	assert.Equal(t, "1500.00", payments[0].(map[string]interface{})["amount"])

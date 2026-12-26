@@ -52,7 +52,6 @@ func prepareNewBillOrder(c *gin.Context, business *database.Business, placeName,
 	return &newBillOrder{
 		order: database.Order{
 			BusinessID:      business.ID,
-			OrderNumber:     fmt.Sprintf("O%d-%d", business.ID, now.UnixNano()%100000000),
 			Status:          database.OrderStatusPending,
 			CreatedBy:       createdBy,
 			ClientRequestID: requestID,

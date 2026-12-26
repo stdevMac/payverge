@@ -407,6 +407,7 @@ function BusinessRegisterPageInner() {
         timezone: venueTimeZone(country),
         default_language: locale || "en",
         source_language: locale || "en",
+        print_language: locale || "en",
         counter_count: 3,
         counter_prefix: "C",
       };

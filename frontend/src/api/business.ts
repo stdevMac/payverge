@@ -181,6 +181,8 @@ export interface CreateBusinessRequest {
   display_currency?: string;
   default_language?: string;
   source_language?: string;
+  /** Language of receipts and kitchen tickets: en, es or es-AR. */
+  print_language?: string;
   timezone?: string;
 }
 
@@ -792,6 +794,8 @@ interface BillSummary {
   business_id?: number;
   table_id?: number;
   bill_number: string;
+  /** The venue's own number for this bill, the one to show. */
+  display_number?: number | null;
   total_amount: Dollars;
   paid_amount: Dollars;
   tip_amount?: Dollars;

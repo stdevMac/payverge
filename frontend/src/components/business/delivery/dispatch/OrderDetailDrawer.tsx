@@ -432,7 +432,7 @@ export default function OrderDetailDrawer({
                   >
                     <ExternalLink className="h-4 w-4" />
                     {tString("dispatch.detail.viewBill", {
-                      id: String(detail.bill_id),
+                      id: String(detail.bill_display_number ?? detail.bill_id),
                     })}
                   </a>
                 )}

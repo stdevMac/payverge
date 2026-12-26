@@ -86,6 +86,7 @@ import { TAX_CONDITIONS_BY_COUNTRY } from "./taxConditions";
 import { displayReceiptType, receiptHistoryColumnKey } from "./receiptTypes";
 import { useReceiptPdf } from "./useReceiptPdf";
 import { shouldShowFiscalIdentityFields } from "@/lib/fiscalIdentityAvailability";
+import { receiptBillNumber } from "@/lib/operatorBillNumber";
 
 // Backend code (server.ErrCodeFiscalReceiptAlreadyIssued): this bill already has
 // a live fiscal receipt, so a second issue would be a duplicate factura.
@@ -669,7 +670,7 @@ export default function FiscalDashboard({
       const needle = trimmedSearch.toLowerCase();
       result = result.filter(
         (r) =>
-          String(r.bill_id).includes(needle) ||
+          receiptBillNumber(r).includes(needle) ||
           (r.receipt_number || "").toLowerCase().includes(needle),
       );
     }
@@ -752,7 +753,7 @@ export default function FiscalDashboard({
     setActionMessage(null);
 
     try {
-      await issueReceipt(businessId, parsedBillID);
+      await issueReceipt(businessId, { displayNumber: parsedBillID });
       setBillID("");
       setActionMessage(t("fiscal.history.issue.success"));
       await loadFiscalData(false);
@@ -943,7 +944,7 @@ export default function FiscalDashboard({
         { key: "error", header: t("fiscal.history.columns.error") },
       ],
       filteredReceipts.map((r) => ({
-        bill_id: r.bill_id,
+        bill_id: receiptBillNumber(r),
         receipt_type: tLabel(
           displayReceiptType(settings?.country, r.receipt_type),
         ),
@@ -1811,7 +1812,7 @@ function HistoryCard({
                     {filteredReceipts.map((receipt) => (
                       <tr key={receipt.id} className={fiscalTableRowClass}>
                         <td className="px-3 py-3 align-top font-semibold text-ink-950">
-                          #{receipt.bill_id}
+                          #{receiptBillNumber(receipt)}
                           {receipt.issued_at ? (
                             <div className="text-xs font-normal text-ink-500">
                               {formatIssuedDate(receipt.issued_at, locale, businessTimezone)}
@@ -2400,7 +2401,7 @@ function CreditNoteDialog({
         <ModalBody className="space-y-4">
           <p className="text-sm leading-6 text-ink-600">
             {t("fiscal.history.creditNote.confirmDescription", {
-              bill: receipt.bill_id,
+              bill: receiptBillNumber(receipt),
             })}
           </p>
 

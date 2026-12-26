@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/mail"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -278,11 +279,21 @@ func (s *DeliveryService) GetDeliverySettingsDTO(businessID uint, public bool) (
 		// checkout the quote/create path will refuse.
 		if publicBusiness != nil && !database.IsBusinessOperational(publicBusiness) {
 			response.InHouseDeliveryEnabled = false
-		} else if response.InHouseDeliveryEnabled && !s.hasMatchableActiveZone(businessID) {
-			// Don't advertise "entrega activa" when no active zone can match
-			// an address (GeoJSON / empty postal+city). Partner fallback stays
-			// available via delivery_enabled + third_party links (#714).
-			response.InHouseDeliveryEnabled = false
+		} else if response.InHouseDeliveryEnabled {
+			ready := s.matchableActiveZoneIDs(businessID)
+			if len(ready) == 0 {
+				// Don't advertise "entrega activa" when no active zone can match
+				// an address (GeoJSON / empty postal+city). Partner fallback stays
+				// available via delivery_enabled + third_party links (#714).
+				response.InHouseDeliveryEnabled = false
+			} else if len(ready) < len(zones) {
+				// A zone without cities or postal codes never applies, so its fee
+				// and time must not count towards the starting ones on the page.
+				response.Zones = slices.DeleteFunc(zones, func(zone DeliveryZoneDTO) bool {
+					return !slices.Contains(ready, zone.ID)
+				})
+				response.EstimatedDeliveryMinutes = settings.EstimatedPrepTime + s.defaultZoneTravelMinutes(response.Zones)
+			}
 		}
 	} else {
 		response.DeliveryInstructions = settings.DeliveryInstructions
@@ -777,6 +788,9 @@ func (s *DeliveryService) GuestDeliveryCheckout(businessID uint, request GuestDe
 		// Guest delivery bills have no table — Bill.TableID is uint (not *uint)
 		// so GORM would insert 0, which violates fk_bills_table. Omit the column
 		// so Postgres stores NULL.
+		if err := database.AssignBillDisplayNumberTx(tx, bill); err != nil {
+			return err
+		}
 		if err := tx.Omit("table_id").Create(bill).Error; err != nil {
 			return err
 		}
@@ -791,12 +805,11 @@ func (s *DeliveryService) GuestDeliveryCheckout(businessID uint, request GuestDe
 
 		orderItems := pricedOrder.Lines
 		order := &database.Order{
-			BillID:      bill.ID,
-			BusinessID:  businessID,
-			OrderNumber: fmt.Sprintf("O%d-%d", businessID, time.Now().UnixNano()%100000000),
-			Status:      database.OrderStatusPending,
-			CreatedBy:   "guest_delivery",
-			Notes:       strings.TrimSpace(request.Notes),
+			BillID:     bill.ID,
+			BusinessID: businessID,
+			Status:     database.OrderStatusPending,
+			CreatedBy:  "guest_delivery",
+			Notes:      strings.TrimSpace(request.Notes),
 		}
 		if requestID != "" {
 			order.ClientRequestID = &requestID
@@ -806,6 +819,9 @@ func (s *DeliveryService) GuestDeliveryCheckout(businessID uint, request GuestDe
 			return marshalErr
 		}
 		order.Items = string(orderJSON)
+		if err := database.AssignOrderNumberTx(tx, order); err != nil {
+			return err
+		}
 		if err := tx.Create(order).Error; err != nil {
 			return err
 		}
@@ -987,17 +1003,18 @@ func enqueueDeliveryTelegramOrderCreatedTx(tx *gorm.DB, order database.Order, bi
 		currency = database.BusinessBillingCurrency(business)
 	}
 	payload := map[string]interface{}{
-		"order_id":     order.ID,
-		"order_number": order.OrderNumber,
-		"bill_id":      order.BillID,
-		"bill_number":  bill.BillNumber,
-		"table_id":     bill.TableID,
-		"table_name":   "", // guest delivery bills never have a table; the template says so in the venue's language
-		"item_count":   itemCount,
-		"total_cents":  totalCents,
-		"currency":     currency,
-		"notes":        order.Notes,
-		"source":       "delivery",
+		"order_id":       order.ID,
+		"order_number":   order.OrderNumber,
+		"bill_id":        order.BillID,
+		"bill_number":    bill.BillNumber,
+		"display_number": bill.DisplayNumber,
+		"table_id":       bill.TableID,
+		"table_name":     "", // guest delivery bills never have a table; the template says so in the venue's language
+		"item_count":     itemCount,
+		"total_cents":    totalCents,
+		"currency":       currency,
+		"notes":          order.Notes,
+		"source":         "delivery",
 	}
 
 	if _, _, err := EnqueuePluginNotificationTx(tx, PluginNotificationEvent{
@@ -1106,30 +1123,35 @@ func rawZonesToDTO(zones []database.DeliveryZone) []DeliveryZoneDTO {
 	return result
 }
 
-func (s *DeliveryService) hasMatchableActiveZone(businessID uint) bool {
+// matchableActiveZoneIDs lists the zones on the public list that can match an
+// address.
+func (s *DeliveryService) matchableActiveZoneIDs(businessID uint) []uint {
 	// Narrow coverage probe: guests never receive boundaries (#567), but the
 	// public projection needs to know whether in-house checkout can match
 	// any address. SELECT only the matcher columns — never SELECT *.
 	var rows []struct {
+		ID         uint   `gorm:"column:id"`
 		Boundaries string `gorm:"column:boundaries"`
 		IsActive   bool   `gorm:"column:is_active"`
 	}
 	if err := s.db.Table("delivery_zones").
-		Select("boundaries", "is_active").
+		Select("id", "boundaries", "is_active").
 		Where("business_id = ? AND is_active = ?", businessID, true).
+		Order("priority DESC, estimated_time ASC, id ASC").
 		Limit(publicDeliveryZoneLimit).
 		Find(&rows).Error; err != nil {
-		return false
+		return nil
 	}
+	ready := make([]uint, 0, len(rows))
 	for _, row := range rows {
 		if zoneCoverageReady(DeliveryZoneDTO{
 			IsActive:   row.IsActive,
 			Boundaries: json.RawMessage(row.Boundaries),
 		}) {
-			return true
+			ready = append(ready, row.ID)
 		}
 	}
-	return false
+	return ready
 }
 
 func (s *DeliveryService) getDeliveryZones(businessID uint, activeOnly bool) ([]DeliveryZoneDTO, error) {

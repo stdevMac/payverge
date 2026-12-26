@@ -595,7 +595,7 @@ func orderWithBillForStaff(result services.GuestCheckoutResult, currency string)
 	order.Currency = currency
 	order.Bill = database.Bill{
 		ID: bill.ID, BusinessID: bill.BusinessID, TableID: bill.TableID, CounterID: bill.CounterID,
-		BillNumber: bill.BillNumber, Notes: bill.Notes, Status: bill.Status, Currency: currency,
+		BillNumber: bill.BillNumber, DisplayNumber: bill.DisplayNumber, Notes: bill.Notes, Status: bill.Status, Currency: currency,
 		Subtotal: bill.Subtotal, TaxAmount: bill.TaxAmount, ServiceFeeAmount: bill.ServiceFeeAmount,
 		TotalAmount: bill.TotalAmount, PaidAmount: bill.PaidAmount, TipAmount: bill.TipAmount,
 		CreatedByStaffID: bill.CreatedByStaffID, ClosedByStaffID: bill.ClosedByStaffID,

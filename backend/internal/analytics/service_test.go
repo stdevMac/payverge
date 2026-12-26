@@ -1262,7 +1262,7 @@ func TestExportSalesDataCSVUsesRecognizedPaymentEvents(t *testing.T) {
 	require.NoError(t, err)
 	csv := string(data)
 
-	assert.True(t, strings.HasPrefix(csv, "Recognized At,Bill Number,Bill ID,Source,Payment Method,Amount,Tip,Bill Status,Bill Total,Currency,Timezone\n"))
+	assert.True(t, strings.HasPrefix(csv, "Recognized At,Bill Number,Bill ID,Source,Payment Method,Amount,Tip,Bill Status,Bill Total,Currency,Timezone,Bill On Screen\n"))
 	assert.Contains(t, csv, "EXPORT-PARTIAL")
 	assert.Contains(t, csv, ",payment,crypto,10.00,0.00,partial,100.00")
 	assert.NotContains(t, csv, ",100.00,0.00,partial,[]")

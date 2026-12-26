@@ -115,6 +115,7 @@ const isConflict = (error: unknown): boolean =>
 
 export interface BillRecordPaymentProps {
   billId: number;
+  /** The number staff see on the bill. */
   billNumber: string;
   /** Table, counter or delivery name, shown in the payment form. */
   locationLabel?: string;
@@ -1021,10 +1022,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
               className="text-sm font-normal text-ink-600"
               data-testid="record-payment-bill"
             >
-              {`${tString("billNumber")} #${operatorBillDisplayNumber({
-                id: billId,
-                bill_number: billNumber,
-              })}`}
+              {`${tString("billNumber")} #${billNumber}`}
               {locationLabel ? ` · ${locationLabel}` : ""}
             </span>
           </ModalHeader>

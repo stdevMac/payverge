@@ -3,7 +3,7 @@
  *
  * Deliberately free of React so the trust-critical parsing (never celebrate a
  * payment that isn't real) is exhaustively unit-tested. The SSE `payment.received`
- * payload is `{ bill_id, amount, method }` where `amount` is already dollars
+ * payload is `{ bill_id, display_number, amount, method }` where `amount` is already dollars
  * (the backend converts cents → dollars before publishing — see the money wire
  * contract).
  */
@@ -13,8 +13,8 @@ export interface ParsedPayment {
   amount: number;
   /** Raw method string from the backend ("crypto", "card", …); "" if absent. */
   method: string;
-  /** Bill id when present, else null. */
-  billId: number | null;
+  /** The number staff see on the bill, or null when it has none. */
+  billNumber: number | null;
 }
 
 /**
@@ -29,9 +29,10 @@ export function parsePaymentEvent(data: Record<string, unknown>): ParsedPayment 
   }
 
   const method = typeof data?.method === "string" ? data.method : "";
-  const billId = typeof data?.bill_id === "number" ? data.bill_id : null;
+  const billNumber =
+    typeof data?.display_number === "number" ? data.display_number : null;
 
-  return { amount: rawAmount, method, billId };
+  return { amount: rawAmount, method, billNumber };
 }
 
 const KNOWN_METHOD_KEYS: Record<string, string> = {

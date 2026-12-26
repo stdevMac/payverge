@@ -467,6 +467,7 @@
       "startingTimeLabel": "Başlangıç tahmini süre",
       "startingTimeHelp": "Tipik başlangıç süresi. Adresiniz için süreyi onaylarız.",
       "startingFeeLabel": "{amount} tutarından teslimat ücreti",
+      "freeInSomeAreas": "Bazı bölgelerde ücretsiz teslimat, diğerlerinde {amount} tutarından başlar",
       "startingFeeHelp": "Tipik başlangıç ücreti. Adresiniz için ücreti onaylarız.",
       "areaUnconfirmed": "Adresinizi girdikten sonra bölgenizi onaylarız.",
       "addressQuote": "Adresinize özel teklif",

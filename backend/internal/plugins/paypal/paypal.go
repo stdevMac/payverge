@@ -764,7 +764,7 @@ func (pp *PayPalPlugin) CreateBillPayment(businessID uint, billID uint, amount i
 		"purchase_units": []map[string]interface{}{
 			{
 				"reference_id": fmt.Sprintf("bill_%d", billID),
-				"description":  fmt.Sprintf("Payment for Bill #%d", billID),
+				"description":  fmt.Sprintf("Payment for Bill #%s", plugins.CheckoutBillLabel(metadata, billID)),
 				"amount": map[string]interface{}{
 					"currency_code": currency,
 					"value":         amountStr,

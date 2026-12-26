@@ -612,7 +612,7 @@ func TestDispatchShowsWhatIsStillDueAndTheTicket(t *testing.T) {
 	db := setupDeliveryPerfTestDB(t, recorder)
 	businessID := seedDeliveryListData(t, db, 1)
 	require.NoError(t, db.Model(&database.Bill{}).Where("business_id = ?", businessID).
-		Updates(map[string]interface{}{"total_amount": 2500, "paid_amount": 1000}).Error)
+		Updates(map[string]interface{}{"total_amount": 2500, "paid_amount": 1000, "display_number": 7}).Error)
 	require.NoError(t, db.Model(&database.Order{}).Where("business_id = ?", businessID).
 		Update("status", database.OrderStatusInKitchen).Error)
 
@@ -626,6 +626,7 @@ func TestDispatchShowsWhatIsStillDueAndTheTicket(t *testing.T) {
 		require.EqualValues(t, 15, body["amount_due"])
 		require.EqualValues(t, 10, body["paid_amount"])
 		require.Equal(t, "in_kitchen", body["kitchen_status"])
+		require.EqualValues(t, 7, body["bill_display_number"])
 	}
 	svc := NewDeliveryService(db, nil)
 	recorder.statements = nil

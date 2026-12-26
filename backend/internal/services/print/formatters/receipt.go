@@ -16,7 +16,12 @@ type ReceiptInput struct {
 	TipAmount     float64
 	PaymentMethod string
 	TransactionID string
-	TotalPaid     float64
+	// TotalPaid is what the venue holds now, so without RefundedAmount.
+	TotalPaid float64
+	// RefundedAmount is what went back to the guests of a settled bill, and
+	// FullyRefunded tells that nothing is left. Zero on an ordinary receipt.
+	RefundedAmount float64
+	FullyRefunded  bool
 	// Fiscal, when non-nil, appends the AFIP/ARCA fiscal block (CAE, número,
 	// QR, RG 5614 legend) making the printed ticket a legal comprobante.
 	Fiscal *FiscalTicketInfo
@@ -48,12 +53,20 @@ func Receipt(in ReceiptInput, paperWidthMM int) (string, error) {
 	if paperWidthMM != 80 && paperWidthMM != 58 {
 		return "", fmt.Errorf("unsupported paper width: %dmm", paperWidthMM)
 	}
-	fiscalExtraMM := 0
+	extraMM := 0
 	if in.Fiscal != nil {
-		fiscalExtraMM = 62 // 6 identity/CAE lines + RG 5614 block + 22mm QR
+		extraMM = 62 // 6 identity/CAE lines + RG 5614 block + 22mm QR
 	}
 	labels := labelsFor(in.Language)
-	height := 108 + fiscalExtraMM + optionalRowsMM(in.BillInput, labels, paperWidthMM)
+	refunded, totalLabel, mark := in.RefundedAmount > 0, labels.TotalPaid, labels.Paid
+	if refunded {
+		extraMM += extraRowMM
+		totalLabel, mark = labels.LeftPaid, labels.PartlyRefunded
+		if in.FullyRefunded {
+			mark = labels.Refunded
+		}
+	}
+	height := 108 + extraMM + optionalRowsMM(in.BillInput, labels, paperWidthMM)
 	var buf bytes.Buffer
 	buf.Grow(1024 + len(in.Items)*96)
 	if err := receiptTemplateCompiled.Execute(&buf, struct {
@@ -62,12 +75,18 @@ func Receipt(in ReceiptInput, paperWidthMM int) (string, error) {
 		PageHeightMM int
 		PaddingMM    string
 		L            printLabels
+		Refunded     bool
+		TotalLabel   string
+		Mark         string
 	}{
 		ReceiptInput: in,
 		PageWidthMM:  paperWidthMM,
 		PageHeightMM: thermalPageHeight(paperWidthMM, in.Items, height, in.BusinessAddress, in.TransactionID),
 		PaddingMM:    thermalPadding(paperWidthMM),
 		L:            labels,
+		Refunded:     refunded,
+		TotalLabel:   totalLabel,
+		Mark:         mark,
 	}); err != nil {
 		return "", err
 	}
@@ -123,10 +142,11 @@ const receiptTemplate = `<!doctype html>
 <div class="row"><span class="label">{{.L.DriverTip}}</span><span class="amount">{{money .Currency .DriverTip}}</span></div>{{end}}{{if gt .LoyaltyDiscount 0.0}}
 <div class="row discount"><span class="label">{{.L.Loyalty}}</span><span class="amount">-{{money .Currency .LoyaltyDiscount}}</span></div>{{end}}
 {{if gt .TipAmount 0.0}}<div class="row"><span class="label">{{.L.Tip}}</span><span class="amount">{{money .Currency .TipAmount}}</span></div>{{end}}
-<div class="row total"><span>{{.L.TotalPaid}} {{.Currency}}</span><span class="amount">{{money .Currency .TotalPaid}}</span></div>
+{{if .Refunded}}<div class="row discount"><span class="label">{{.L.RefundedAmount}}</span><span class="amount">-{{money .Currency .RefundedAmount}}</span></div>
+{{end}}<div class="row total"><span>{{.TotalLabel}} {{.Currency}}</span><span class="amount">{{money .Currency .TotalPaid}}</span></div>
 <div class="sep"></div>
-<div class="row"><span class="label">{{.L.Method}}</span><span class="value">{{.PaymentMethod}}</span></div>
-{{if .TransactionID}}<div><span class="label">{{.L.Txn}}</span><span class="transaction">{{.TransactionID}}</span></div>{{end}}
+{{if or .PaymentMethod (not .Refunded)}}<div class="row"><span class="label">{{.L.Method}}</span><span class="value">{{.PaymentMethod}}</span></div>
+{{end}}{{if .TransactionID}}<div><span class="label">{{.L.Txn}}</span><span class="transaction">{{.TransactionID}}</span></div>{{end}}
 {{if .Fiscal}}<div class="sep"></div>
 <div class="fiscal">
 <div class="fiscal-title">{{.Fiscal.ReceiptTitle}}</div>
@@ -142,6 +162,6 @@ const receiptTemplate = `<!doctype html>
 {{if .Fiscal.QRDataURI}}<div class="fiscal-qr"><img src="{{.Fiscal.QRDataURI}}" alt="QR ARCA"></div>{{end}}
 </div>
 {{end}}
-<div class="paid">{{.L.Paid}}</div>
+<div class="paid">{{.Mark}}</div>
 <div class="footer">{{.L.ThankYou}}</div>
 </main></body></html>`

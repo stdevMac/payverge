@@ -162,6 +162,9 @@ func (s *Service) generateBill(ctx context.Context, tx *gorm.DB, adminUserID, bu
 		UpdatedAt:                  closedAt,
 		ClosedAt:                   &closedAt,
 	}
+	if err := database.AssignBillDisplayNumberTx(tx.WithContext(ctx), &bill); err != nil {
+		return err
+	}
 	if err := tx.WithContext(ctx).Create(&bill).Error; err != nil {
 		return err
 	}
@@ -530,7 +533,6 @@ func (s *Service) createOrder(ctx context.Context, tx *gorm.DB, bill *database.B
 	order := database.Order{
 		BillID:          bill.ID,
 		BusinessID:      bill.BusinessID,
-		OrderNumber:     fmt.Sprintf("ORD-%s", bill.BillNumber),
 		Status:          database.OrderStatusOrderDelivered,
 		CreatedBy:       "guest",
 		ClientRequestID: &requestID,
@@ -541,6 +543,9 @@ func (s *Service) createOrder(ctx context.Context, tx *gorm.DB, bill *database.B
 		UpdatedAt:       closedAt,
 		ApprovedAt:      ptrTime(createdAt.Add(4 * time.Minute)),
 		KitchenAckedAt:  ptrTime(createdAt.Add(6 * time.Minute)),
+	}
+	if err := database.AssignOrderNumberTx(tx.WithContext(ctx), &order); err != nil {
+		return nil, err
 	}
 	if err := tx.WithContext(ctx).Create(&order).Error; err != nil {
 		return nil, err

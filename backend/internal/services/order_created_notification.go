@@ -46,17 +46,18 @@ func EnqueueStaffOrderCreatedTx(tx *gorm.DB, order database.Order, bill database
 	}
 	_, _, totalCents := BillTotalsCents(subtotalCents, taxRate, serviceFeeRate, billingCurrency)
 	payload := map[string]interface{}{
-		"order_id":     order.ID,
-		"order_number": order.OrderNumber,
-		"bill_id":      order.BillID,
-		"bill_number":  bill.BillNumber,
-		"table_id":     bill.TableID,
-		"table_name":   placeName,
-		"item_count":   itemCount,
-		"total_cents":  totalCents,
-		"currency":     currency,
-		"notes":        order.Notes,
-		"source":       source,
+		"order_id":       order.ID,
+		"order_number":   order.OrderNumber,
+		"bill_id":        order.BillID,
+		"bill_number":    bill.BillNumber,
+		"display_number": bill.DisplayNumber,
+		"table_id":       bill.TableID,
+		"table_name":     placeName,
+		"item_count":     itemCount,
+		"total_cents":    totalCents,
+		"currency":       currency,
+		"notes":          order.Notes,
+		"source":         source,
 	}
 
 	if _, _, err := EnqueuePluginNotificationTx(tx, PluginNotificationEvent{

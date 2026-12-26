@@ -54,6 +54,7 @@ import {
   accountingPrimaryButtonClass,
   accountingSecondaryButtonClass,
 } from "./accountingShared";
+import { receiptBillNumber } from "@/lib/operatorBillNumber";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -441,7 +442,7 @@ export default function InvoicesTab({
       exportLocalizedCsv({
         columns: RECEIPTS_CSV_COLUMNS,
         rows: all.map((r) => ({
-          bill_id: r.bill_id,
+          bill_id: receiptBillNumber(r),
           receipt_type: displayReceiptType(
             r.country || fiscalCountry,
             r.receipt_type,
@@ -633,7 +634,7 @@ export default function InvoicesTab({
         header: t("invoices.table.bill"),
         render: (r) => (
           <div className="min-w-0">
-            <div className="font-semibold text-ink-950">#{r.bill_id}</div>
+            <div className="font-semibold text-ink-950">#{receiptBillNumber(r)}</div>
             {r.issued_at ? (
               <div className="text-xs font-normal text-ink-500">
                 {formatBusinessDateTime(r.issued_at, locale, businessTimezone, DATE_SHORT)}
@@ -939,7 +940,9 @@ export default function InvoicesTab({
               onReview={
                 canIssue && !setupRequired
                   ? (job) => {
-                      setIssueSearch(job.bill_number || String(job.bill_id));
+                      setIssueSearch(
+                        String(job.display_number || job.bill_number || job.bill_id),
+                      );
                       setIssueDrawerOpen(true);
                     }
                   : undefined
@@ -987,7 +990,7 @@ export default function InvoicesTab({
               return (
                 <RowActionsMenu
                   aria-label={t("invoices.rowActionsAria", {
-                    number: String(row.receipt_number || row.bill_id),
+                    number: row.receipt_number || receiptBillNumber(row),
                   })}
                   data-testid={`invoice-actions-${row.id}`}
                   items={items}
@@ -1039,6 +1042,7 @@ export default function InvoicesTab({
             business_id: numericBizId || 0,
             settings_id: 0,
             bill_id: bill.bill_id,
+            bill_display_number: bill.display_number,
             payment_id: null,
             alternative_payment_id: null,
             country: "",

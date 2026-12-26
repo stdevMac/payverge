@@ -135,7 +135,7 @@
     "description": "Invoices queued for paid bills — including pending, authorized, and failed.",
     "emptyTitle": "No invoices yet",
     "emptyDescription": "Paid bills will appear here as soon as Payverge issues an invoice for them.",
-    "emptyDescriptionManual": "Enter a paid bill’s ID below to issue your first invoice.",
+    "emptyDescriptionManual": "Enter a paid bill’s number below to issue your first invoice.",
     "emptyDescriptionOff": "Invoice issuance is off. Switch to Manual or Automatic from Edit setup to start queuing invoices for paid bills.",
     "noMatch": "No invoices match this filter.",
     "unnumbered": "Awaiting number",
@@ -153,14 +153,14 @@
       "attention": "Needs attention"
     },
     "issue": {
-      "billId": "Bill ID to issue",
+      "billId": "Bill number to issue",
       "placeholder": "e.g. 1234",
       "button": "Issue invoice",
       "issuing": "Issuing",
       "success": "Invoice issue queued",
       "error": "Could not issue invoice.",
       "hint": "Use the Bill # from the Bills tab. The bill must be paid first.",
-      "billNotFound": "We couldn’t find a paid bill with that ID. Open the Bills tab to confirm the number.",
+      "billNotFound": "We couldn’t find a paid bill with that number. Check it in the Bills tab.",
       "alreadyIssued": "This bill already has an invoice. Open it from the Invoices list instead of issuing a second one.",
       "notConfigured": "E-invoicing is not set up or is turned off. Set it up in E-invoicing on the Invoices tab, then issue the invoice.",
       "notPaid": "This bill is not fully paid yet. Only fully paid bills can be invoiced."

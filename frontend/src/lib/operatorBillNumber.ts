@@ -7,6 +7,8 @@
 
 export type OperatorBillIdentity = {
   id?: number | null;
+  /** The venue's own number: 1, 2, 3… Missing only on rows it never reached. */
+  display_number?: number | null;
   bill_number?: string | null;
 };
 
@@ -20,25 +22,39 @@ export function stripDemoBillPrefix(raw: string): string {
 }
 
 /**
- * Human display number for operator lists and modals.
- * Prefer a non-opaque `bill_number` (after DEMO strip). Opaque UUID fragments
- * (L2-4 / L2-28) are support handles — prefer sequential `id` for the
- * visible label so operators never read an internal ID as "Factura #".
+ * Human display number for operator lists and modals: the venue's own number.
+ * Without one it is the stored reference (after DEMO strip), never the id when
+ * there is a reference: another bill of the venue can have the id as its number.
  */
 export function operatorBillDisplayNumber(
   bill: OperatorBillIdentity,
 ): string {
-  const raw = (bill.bill_number ?? "").toString();
-  const cleaned = stripDemoBillPrefix(raw);
-  if (cleaned && !isOpaqueBillNumber(cleaned)) {
-    return cleaned;
-  }
+  if (bill.display_number) return String(bill.display_number);
+  const cleaned = stripDemoBillPrefix((bill.bill_number ?? "").toString());
+  if (cleaned) return cleaned;
   if (bill.id != null && Number.isFinite(Number(bill.id))) {
     return String(bill.id);
   }
-  // No sequential id — fall back to cleaned opaque string rather than "—".
-  if (cleaned) return cleaned;
   return "—";
+}
+
+/** The number of the bill an order is on. */
+export function orderBillNumber(order: {
+  bill_id: number;
+  bill?: OperatorBillIdentity | null;
+}): string {
+  return operatorBillDisplayNumber({ ...order.bill, id: order.bill_id });
+}
+
+/** The number of the bill an invoice or credit note is for. */
+export function receiptBillNumber(receipt: {
+  bill_id: number;
+  bill_display_number?: number | null;
+}): string {
+  return operatorBillDisplayNumber({
+    id: receipt.bill_id,
+    display_number: receipt.bill_display_number,
+  });
 }
 
 export type OperatorTenderIdentity = OperatorBillIdentity & {
@@ -49,9 +65,10 @@ export type OperatorTenderIdentity = OperatorBillIdentity & {
  * Label for a tender row that may identify itself by bill number, by the person
  * who paid, or only by an internal id (R2-10).
  *
- * Precedence: readable bill number (keeping the decorative `#`) -> participant
- * name -> `#id` -> fallback. Opaque UUID fragments (L2-4 / L2-28) never surface:
- * they fall through to the participant name, then to the sequential id. Unlike
+ * Precedence: the venue's number or a readable reference (keeping the
+ * decorative `#`) -> participant name -> `#id` -> fallback. Opaque UUID fragments
+ * (L2-4 / L2-28) never surface: they fall through to the participant name, then
+ * to the id. Unlike
  * `operatorBillDisplayNumber` this never renders a bare internal number — a row
  * with a bill_id but no bill_number must still read as a person or as `#id`.
  */
@@ -59,6 +76,7 @@ export function operatorTenderLabel(
   tender: OperatorTenderIdentity,
   fallback = "—",
 ): string {
+  if (tender.display_number) return `#${tender.display_number}`;
   const cleaned = stripDemoBillPrefix((tender.bill_number ?? "").toString());
   if (cleaned && !isOpaqueBillNumber(cleaned)) {
     return `#${cleaned}`;
@@ -75,10 +93,11 @@ export function operatorTenderLabel(
 }
 
 /**
- * Full identity for support / clipboard. Prefer the stored bill_number
- * (DEMO-stripped so operator surfaces stay clean); fall back to id.
+ * What the copy button puts on the clipboard: the number on screen, else the
+ * stored bill_number (DEMO-stripped so operator surfaces stay clean), else id.
  */
 export function operatorBillSupportId(bill: OperatorBillIdentity): string {
+  if (bill.display_number) return String(bill.display_number);
   const cleaned = stripDemoBillPrefix((bill.bill_number ?? "").toString());
   if (cleaned) return cleaned;
   if (bill.id != null && Number.isFinite(Number(bill.id))) {

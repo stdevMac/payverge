@@ -277,7 +277,7 @@ export function useDeletePayrollRun(businessId: AccountingBizId) {
   });
 }
 
-/** Maps to fiscalApi.issueReceipt(businessId, billId, receiver?, reissueOf?). */
+/** Maps to fiscalApi.issueReceipt(businessId, bill, receiver?, reissueOf?). */
 export function useIssueInvoice(businessId: AccountingBizId) {
   const queryClient = useQueryClient();
   const numericId =
@@ -286,11 +286,11 @@ export function useIssueInvoice(businessId: AccountingBizId) {
       : Number.parseInt(String(businessId), 10);
   return useMutation({
     mutationFn: (args: {
-      billId: number;
+      bill: number | { displayNumber: number };
       receiver?: IssueReceiverOverride;
       reissueOf?: number;
     }) =>
-      fiscalApi.issueReceipt(numericId, args.billId, args.receiver, args.reissueOf),
+      fiscalApi.issueReceipt(numericId, args.bill, args.receiver, args.reissueOf),
     onSuccess: () => invalidateAccountingRoot(queryClient, businessId),
   });
 }

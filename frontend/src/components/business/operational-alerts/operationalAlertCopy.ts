@@ -45,21 +45,20 @@ const p = (params: Record<string, unknown> | null | undefined): Params => {
 
 /**
  * Rewrite bill_number and the numbers of other bills to the number the bills UI shows
- * (operatorBillDisplayNumber): an opaque stored handle such as
- * "B5-5be6dfbf-bc1" becomes the sequential id ("358"), so a toast and the
- * bill it names read the same.
+ * (operatorBillDisplayNumber), so a toast and the bill it names read the same.
  */
 function withOperatorBillNumbers(params: Params): Params {
   const out = { ...params };
-  for (const [numberKey, idKey] of [
-    ["bill_number", "bill_id"],
-    ["recorded_bill_number", "recorded_bill_id"],
-    ["open_bill_number", "open_bill_id"],
+  for (const [numberKey, idKey, displayKey] of [
+    ["bill_number", "bill_id", "display_number"],
+    ["recorded_bill_number", "recorded_bill_id", "recorded_display_number"],
+    ["open_bill_number", "open_bill_id", "open_display_number"],
   ] as const) {
     if (out[numberKey] == null && out[idKey] == null) continue;
     const id = out[idKey] != null ? Number(out[idKey]) : null;
     const shown = operatorBillDisplayNumber({
       id: id != null && Number.isFinite(id) ? id : null,
+      display_number: Number(out[displayKey]) || null,
       bill_number: out[numberKey] != null ? String(out[numberKey]) : null,
     });
     if (shown !== "—") out[numberKey] = shown;

@@ -59,6 +59,7 @@ const detailOrder = {
   id: 42,
   business_id: 1,
   bill_id: 99,
+  bill_display_number: 7,
   delivery_number: "DEL-042",
   delivery_type: "in_house",
   status: "preparing" as const,
@@ -157,7 +158,9 @@ describe("OrderDetailDrawer", () => {
         onAdvance={jest.fn()}
         onAssignDriver={jest.fn()}
         onCancel={jest.fn()}
-        tString={tString}
+        tString={(key, vars) =>
+          vars?.id ? `${key} #${vars.id}` : tString(key, vars)
+        }
         currency="USD"
       />,
     );
@@ -182,6 +185,9 @@ describe("OrderDetailDrawer", () => {
       "href",
       "/business/1/dashboard?tab=bills&billId=99",
     );
+    expect(
+      screen.getByTestId("delivery-order-detail-bill-link"),
+    ).toHaveTextContent("dispatch.detail.viewBill #7");
     expect(
       screen.getByTestId("delivery-order-detail-timeline"),
     ).toBeInTheDocument();

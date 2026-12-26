@@ -110,6 +110,35 @@ func TestGetDeliverySettingsDTO_PublicKeepsInHouseWhenZoneIsMatchable(t *testing
 	assert.True(t, publicDTO.InHouseDeliveryEnabled)
 }
 
+// A zone without cities or postal codes never applies to an order, so its fee
+// must not become the starting fee on the public page.
+func TestGetDeliverySettingsDTO_PublicLeavesOutZonesThatNeverMatch(t *testing.T) {
+	svc, businessID := newDeliveryTestService(t)
+	require.NoError(t, svc.db.Where("business_id = ?", businessID).Delete(&database.DeliverySettings{}).Error)
+	require.NoError(t, svc.db.Where("business_id = ?", businessID).Delete(&database.DeliveryZone{}).Error)
+	require.NoError(t, svc.db.Create(&database.DeliverySettings{
+		BusinessID: businessID, DeliveryEnabled: true, InHouseDeliveryEnabled: true, EstimatedPrepTime: 10,
+		ExternalPartnerLinks: database.JSONRawMessage(`[]`), DeliveryZones: database.JSONRawMessage(`[]`),
+	}).Error)
+	for _, zone := range []database.DeliveryZone{
+		{BusinessID: businessID, Name: "Unfinished", DeliveryFee: 100, EstimatedTime: 5, IsActive: true, Boundaries: `{}`},
+		{BusinessID: businessID, Name: "Downtown", DeliveryFee: 499, EstimatedTime: 32, IsActive: true, Boundaries: `{"cities":["New York"]}`},
+	} {
+		require.NoError(t, svc.db.Create(&zone).Error)
+	}
+
+	public, err := svc.GetDeliverySettingsDTO(businessID, true)
+	require.NoError(t, err)
+	require.Len(t, public.Zones, 1)
+	assert.Equal(t, "Downtown", public.Zones[0].Name)
+	assert.True(t, public.InHouseDeliveryEnabled)
+	assert.Equal(t, 42, public.EstimatedDeliveryMinutes)
+
+	operator, err := svc.GetDeliverySettingsDTO(businessID, false)
+	require.NoError(t, err)
+	assert.Len(t, operator.Zones, 2)
+}
+
 func TestGetDeliverySettingsDTO_PublicClosedDisablesInHouse(t *testing.T) {
 	svc, businessID := newDeliveryTestService(t)
 	require.NoError(t, svc.db.Model(&database.Business{}).Where("id = ?", businessID).

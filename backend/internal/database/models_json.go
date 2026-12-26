@@ -286,6 +286,10 @@ func (b Bill) MarshalJSON() ([]byte, error) {
 	dst = appendJSONUintPtrOrNullField(dst, &first, "counter_id", b.CounterID)
 	dst = appendJSONStringFieldOmitEmpty(dst, &first, "counter_name", b.CounterName)
 	dst = appendJSONStringField(dst, &first, "bill_number", b.BillNumber)
+	if b.DisplayNumber != nil {
+		dst = appendJSONFieldPrefix(dst, &first, "display_number")
+		dst = strconv.AppendInt(dst, *b.DisplayNumber, 10)
+	}
 	dst = appendJSONStringFieldOmitEmpty(dst, &first, "public_token", b.PublicToken)
 	dst = appendJSONStringField(dst, &first, "notes", b.Notes)
 	dst = appendJSONStringField(dst, &first, "currency", currency)

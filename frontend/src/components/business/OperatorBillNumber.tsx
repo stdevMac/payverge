@@ -33,6 +33,7 @@ type OperatorBillNumberProps = OperatorBillIdentity & {
  */
 export function OperatorBillNumber({
   id,
+  display_number,
   bill_number,
   className,
   prefix = "#",
@@ -42,8 +43,8 @@ export function OperatorBillNumber({
   copyOnly = false,
   "data-testid": testId,
 }: OperatorBillNumberProps) {
-  const display = operatorBillDisplayNumber({ id, bill_number });
-  const supportId = operatorBillSupportId({ id, bill_number });
+  const display = operatorBillDisplayNumber({ id, display_number, bill_number });
+  const supportId = operatorBillSupportId({ id, display_number, bill_number });
   const [copied, setCopied] = useState(false);
 
   const handleCopy = useCallback(

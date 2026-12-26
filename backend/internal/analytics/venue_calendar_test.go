@@ -37,11 +37,12 @@ func TestGetDailySeriesWhenMidnightIsSkipped(t *testing.T) {
 func TestExportEventsToCSVUsesVenueTime(t *testing.T) {
 	loc, err := time.LoadLocation("America/Argentina/Buenos_Aires")
 	require.NoError(t, err)
+	number := int64(42)
 	out, err := (&AnalyticsService{}).exportEventsToCSV([]database.RecognizedPaymentEvent{{
-		BillNumber: "NYE", AmountCents: 1000, RecognizedAt: time.Date(2027, 1, 1, 1, 0, 0, 0, time.UTC),
+		BillNumber: "NYE", DisplayNumber: &number, AmountCents: 1000, RecognizedAt: time.Date(2027, 1, 1, 1, 0, 0, 0, time.UTC),
 	}}, "en", "ARS", loc)
 	require.NoError(t, err)
 	row := strings.Split(string(out), "\n")[1]
 	require.True(t, strings.HasPrefix(row, "2026-12-31 22:00:00,NYE,"), row)
-	require.True(t, strings.HasSuffix(row, ",ARS,America/Argentina/Buenos_Aires"), row)
+	require.True(t, strings.HasSuffix(row, ",ARS,America/Argentina/Buenos_Aires,42"), row)
 }

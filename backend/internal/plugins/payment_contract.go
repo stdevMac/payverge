@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -21,6 +22,19 @@ func PaymentRequestIdempotencyKey(provider, operation string, binding ...interfa
 // CheckoutAttemptMetadataKey carries the server-computed identity of one guest
 // checkout attempt into CreateBillPayment. It is opaque and never client-set.
 const CheckoutAttemptMetadataKey = "checkout_attempt"
+
+// CheckoutBillLabelMetadataKey carries the bill number people see, which the
+// provider shows to the guest who pays. It is never client-set.
+const CheckoutBillLabelMetadataKey = "bill_label"
+
+// CheckoutBillLabel is that number, or the internal id for a caller that did
+// not set it.
+func CheckoutBillLabel(metadata map[string]interface{}, billID uint) string {
+	if label, ok := metadata[CheckoutBillLabelMetadataKey].(string); ok && label != "" {
+		return label
+	}
+	return strconv.FormatUint(uint64(billID), 10)
+}
 
 // CheckoutIdempotencyKey is the retry key for creating a bill checkout. It
 // covers everything that makes two checkouts different payments: the attempt,

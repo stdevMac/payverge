@@ -1605,9 +1605,9 @@ func (s *AnalyticsService) exportEventsToCSV(events []database.RecognizedPayment
 	var buf bytes.Buffer
 	writer := csv.NewWriter(&buf)
 
-	headers := []string{"Recognized At", "Bill Number", "Bill ID", "Source", "Payment Method", "Amount", "Tip", "Bill Status", "Bill Total", "Currency", "Timezone"}
+	headers := []string{"Recognized At", "Bill Number", "Bill ID", "Source", "Payment Method", "Amount", "Tip", "Bill Status", "Bill Total", "Currency", "Timezone", "Bill On Screen"}
 	if utils.NormalizeOperatorLang(lang) == "es" {
-		headers = []string{"Reconocido el", "Número de cuenta", "ID de cuenta", "Fuente", "Método de pago", "Monto", "Propina", "Estado de cuenta", "Total de cuenta", "Moneda", "Zona horaria"}
+		headers = []string{"Reconocido el", "Número de cuenta", "ID de cuenta", "Fuente", "Método de pago", "Monto", "Propina", "Estado de cuenta", "Total de cuenta", "Moneda", "Zona horaria", "Cuenta en pantalla"}
 	}
 	if err := writer.Write(headers); err != nil {
 		return nil, err
@@ -1628,6 +1628,8 @@ func (s *AnalyticsService) exportEventsToCSV(events []database.RecognizedPayment
 			fmt.Sprintf("%.2f", centsToDollars(event.BillTotalCents)),
 			currency,
 			loc.String(),
+			// Later columns go to the end, so a saved import keeps working.
+			database.BillLabel(event.DisplayNumber, event.BillNumber),
 		}); err != nil {
 			return nil, err
 		}

@@ -467,6 +467,7 @@
       "startingTimeLabel": "Thời gian ước tính ban đầu",
       "startingTimeHelp": "Thời gian khởi điểm thông thường. Chúng tôi sẽ xác nhận thời gian cho địa chỉ của bạn.",
       "startingFeeLabel": "Phí giao hàng từ {amount}",
+      "freeInSomeAreas": "Miễn phí giao hàng ở một số khu vực, nơi khác từ {amount}",
       "startingFeeHelp": "Phí khởi điểm thông thường. Chúng tôi sẽ xác nhận phí cho địa chỉ của bạn.",
       "areaUnconfirmed": "Chúng tôi sẽ xác nhận khu vực sau khi bạn nhập địa chỉ.",
       "addressQuote": "Báo giá cho địa chỉ của bạn",

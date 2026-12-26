@@ -2337,6 +2337,14 @@ func main() {
 			server.RequireOperationalBusiness(),
 			server.RoleBasedAccessMiddleware("printers:write"),
 			printerHandlers.CreatePrinter)
+		protectedRoutes.GET("/businesses/:id/printers/language",
+			server.RequireOperationalBusiness(),
+			server.RoleBasedAccessMiddleware("printers:read"),
+			printerHandlers.GetPrintLanguage)
+		protectedRoutes.PUT("/businesses/:id/printers/language",
+			server.RequireOperationalBusiness(),
+			server.RoleBasedAccessMiddleware("printers:write"),
+			printerHandlers.UpdatePrintLanguage)
 		protectedRoutes.PATCH("/businesses/:id/printers/:printerId",
 			server.RequireOperationalBusiness(),
 			server.RoleBasedAccessMiddleware("printers:write"),

@@ -22,9 +22,10 @@ func alertOverpaidBillTx(tx *gorm.DB, bill *Bill) error {
 		return nil
 	}
 	body := fmt.Sprintf(overpaidBillAlertLead+" %s is %d¢, but %d¢ is collected. Refund the guest %d¢.",
-		bill.BillNumber, bill.TotalAmount, bill.PaidAmount, overpaid)
+		bill.Label(), bill.TotalAmount, bill.PaidAmount, overpaid)
 	metadata := map[string]interface{}{
 		"reason": "bill_overpaid", "overpaid_cents": overpaid, "bill_id": bill.ID, "bill_number": bill.BillNumber,
+		"display_number": bill.DisplayNumber,
 	}
 	var active []OperationalAlert
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).

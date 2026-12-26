@@ -208,7 +208,7 @@ func (ph *PluginHandlers) ChargeMercadoPagoPoint(c *gin.Context) {
 			Type:              "point",
 			ExternalReference: extRef,
 			ExpirationTime:    mpPointExpirationTime,
-			Description:       mercadoPagoBillDescription(bill.ID),
+			Description:       mercadoPagoBillDescription(bill),
 			Transactions: mercadopago.OrderTransactions{
 				Payments: []mercadopago.OrderPayment{{Amount: amountStr}},
 			},
@@ -444,7 +444,7 @@ func parseUintParam(c *gin.Context, name string) (uint, bool) {
 func loadBillForMercadoPagoPointCharge(c *gin.Context, businessID, billID uint) (*database.Bill, string, bool) {
 	var bill database.Bill
 	err := database.GetDB().
-		Select("id", "business_id", "total_amount", "paid_amount", "status", "bill_number").
+		Select("id", "business_id", "total_amount", "paid_amount", "status", "bill_number", "display_number").
 		Where("id = ?", billID).
 		First(&bill).Error
 	if err != nil {

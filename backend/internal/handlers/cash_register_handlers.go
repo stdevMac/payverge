@@ -284,6 +284,7 @@ func (h *CashRegisterHandler) ListUnassigned(c *gin.Context) {
 		Kind            string  `json:"kind"`
 		BillID          uint    `json:"bill_id"`
 		BillNumber      string  `json:"bill_number"`
+		DisplayNumber   *int64  `json:"display_number,omitempty"`
 		TableName       string  `json:"table_name"`
 		ParticipantName string  `json:"participant_name"`
 		Amount          float64 `json:"amount"`
@@ -297,6 +298,7 @@ func (h *CashRegisterHandler) ListUnassigned(c *gin.Context) {
 			Kind:            it.Kind,
 			BillID:          it.BillID,
 			BillNumber:      it.BillNumber,
+			DisplayNumber:   it.DisplayNumber,
 			TableName:       it.TableName,
 			ParticipantName: it.ParticipantName,
 			Amount:          centsToDollars(it.AmountCents),

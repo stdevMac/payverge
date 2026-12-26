@@ -55,7 +55,7 @@ func (s *DeliveryService) handlePaidDelivery(deliveryID uint) error {
 		// settlement, not refund review.
 		if delivery.Status == database.DeliveryStatusCancelled || delivery.Status == database.DeliveryStatusFailed {
 			var bill database.Bill
-			if err := tx.Select("id", "bill_number", "business_id", "table_id", "counter_id", "status", "paid_amount", "total_amount").
+			if err := tx.Select("id", "bill_number", "display_number", "business_id", "table_id", "counter_id", "status", "paid_amount", "total_amount").
 				First(&bill, delivery.BillID).Error; err != nil {
 				return err
 			}
@@ -240,7 +240,7 @@ func (s *DeliveryService) ExpireUnpaidDeliveries() error {
 			}
 			continue
 		}
-		if err := s.cancelDeliveryLinked(candidate.ID, "payment window expired", "system:expiry", "expired", database.DeliveryStatusCancelled); err != nil {
+		if err := s.cancelDeliveryLinked(candidate.ID, deliveryReasonExpired, "system:expiry", "expired", database.DeliveryStatusCancelled); err != nil {
 			if errors.Is(err, errExpiredButPaid) {
 				// Payment committed between the sweep's pre-check and the cancel tx —
 				// reconcile: advance delivery confirmed→preparing instead of cancelling.

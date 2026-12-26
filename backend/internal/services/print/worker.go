@@ -373,12 +373,12 @@ func (w *RetryWorker) alertNotPrinted(ctx context.Context, job database.PrintJob
 		metadata["order_number"] = order.OrderNumber
 	} else {
 		var bill database.Bill
-		if err := db.Select("id", "bill_number").Limit(1).Find(&bill, job.SourceID).Error; err != nil {
+		if err := db.Select("id", "bill_number", "display_number").Limit(1).Find(&bill, job.SourceID).Error; err != nil {
 			return err
 		}
 		title = "Bill or receipt was not printed"
-		body = fmt.Sprintf("The %s for bill %s did not print. Print it again from the bill.", job.Kind, bill.BillNumber)
-		metadata["bill_id"], metadata["bill_number"] = bill.ID, bill.BillNumber
+		body = fmt.Sprintf("The %s for bill %s did not print. Print it again from the bill.", job.Kind, bill.Label())
+		metadata["bill_id"], metadata["bill_number"], metadata["display_number"] = bill.ID, bill.BillNumber, bill.DisplayNumber
 	}
 	_, err := operationalalerts.NewService(w.db).UpsertAlert(ctx, operationalalerts.UpsertAlertInput{
 		BusinessID:   job.BusinessID,

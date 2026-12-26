@@ -1816,6 +1816,7 @@ func (ph *PluginHandlers) CreatePluginPayment(c *gin.Context) {
 	}
 	metadata["bill_id"] = bill.ID
 	metadata["bill_number"] = bill.BillNumber
+	metadata[plugins.CheckoutBillLabelMetadataKey] = bill.Label()
 	metadata["business_name"] = business.Name
 	metadata["return_url"] = returnURL
 	metadata["cancel_url"] = cancelURL
@@ -5499,6 +5500,7 @@ func enqueueTelegramPaymentReceivedNotification(bill *database.Bill, paymentID s
 		"payment_id":     paymentID,
 		"bill_id":        bill.ID,
 		"bill_number":    bill.BillNumber,
+		"display_number": bill.DisplayNumber,
 		"amount_cents":   paymentAmountCents,
 		"tip_cents":      tipAmountCents,
 		"currency":       currency,

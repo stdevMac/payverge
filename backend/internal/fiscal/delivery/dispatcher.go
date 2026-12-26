@@ -71,7 +71,8 @@ func deferIfBudgetExceeded(err error) error {
 
 // EnqueueReceiptPrint best-effort enqueues a print job for the invoice. When no print
 // service is wired this is a no-op; when no printer is configured the print
-// service leaves the job pending (no error).
+// service leaves the job pending (no error). The language chosen for the venue's
+// prints wins over the one of the invoice, so all its tickets read the same.
 func (d *Dispatcher) EnqueueReceiptPrint(ctx context.Context, businessID, billID uint, language string) error {
 	if d.print == nil {
 		return nil
@@ -81,7 +82,7 @@ func (d *Dispatcher) EnqueueReceiptPrint(ctx context.Context, businessID, billID
 		Kind:       database.PrintJobKindReceipt,
 		SourceType: database.PrintSourceFiscalReceipt,
 		SourceID:   billID,
-		Language:   language,
+		Language:   d.print.ChosenPrintLanguage(ctx, businessID, language),
 		CreatedBy:  "fiscal-delivery",
 	})
 	return err

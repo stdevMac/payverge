@@ -119,6 +119,8 @@ export interface Bill {
   /** The counter's own name, so two takeaway bills can be told apart. */
   counter_name?: string;
   bill_number: string;
+  /** The venue's own number for this bill, the one to show. */
+  display_number?: number | null;
   /** Unguessable guest capability for /guest/bill routes (backend ≥ mig 000128). */
   public_token?: string;
   /** Guest bill detail only, once settled: an email receipt can be sent. */

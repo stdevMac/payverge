@@ -51,6 +51,9 @@ export interface PrintJob {
   max_attempts?: number;
   /** Enriched by ListJobs for operator labels (dinner QA #158). */
   bill_number?: string;
+  /** The venue's own number for this bill, the one to show. */
+  display_number?: number | null;
+  order_number?: string;
   table_name?: string;
 }
 
@@ -179,6 +182,27 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
 
 export async function fetchPrinters(businessID: number): Promise<{ items: Printer[] }> {
   return request(`/inside/businesses/${businessID}/printers`, { method: "GET" });
+}
+
+export type PrintLanguage = "en" | "es" | "es-AR";
+
+/** The language in which receipts and kitchen tickets print on their own. */
+export async function fetchPrintLanguage(
+  businessID: number,
+): Promise<{ print_language: PrintLanguage }> {
+  return request(`/inside/businesses/${businessID}/printers/language`, {
+    method: "GET",
+  });
+}
+
+export async function updatePrintLanguage(
+  businessID: number,
+  language: PrintLanguage,
+): Promise<{ print_language: PrintLanguage }> {
+  return request(`/inside/businesses/${businessID}/printers/language`, {
+    method: "PUT",
+    body: JSON.stringify({ print_language: language }),
+  });
 }
 
 export async function createPrinter(

@@ -1682,13 +1682,13 @@
       }
     },
     "issueInvoice": {
-      "issueByIdHint": "Usá esto si la cuenta no aparece. Ingresá el ID interno desde la pestaña Cuentas.",
-      "emptyHint": "Probá buscar por mesa o nombre del cliente, o emití por ID de cuenta abajo.",
-      "loadError": "No se pudieron cargar las cuentas pagadas. Intentá de nuevo o emití por ID de cuenta.",
+      "issueByIdHint": "Usá esto si la cuenta no aparece. Ingresá el número de la cuenta que ves en la pestaña Cuentas.",
+      "emptyHint": "Probá buscar por mesa o nombre del cliente, o emití por número de cuenta abajo.",
+      "loadError": "No se pudieron cargar las cuentas pagadas. Intentá de nuevo o emití por número de cuenta.",
       "retryLoad": "Intentá de nuevo",
       "alreadyIssuedError": "Esta cuenta ya tiene una factura. Usá Ver factura en esa cuenta en lugar de emitir una segunda.",
       "notConfiguredError": "La facturación electrónica no está configurada o está apagada. Configurala en Facturación electrónica, en la pestaña Facturas, y después emití la factura.",
-      "billNotFound": "No encontramos una cuenta pagada con ese ID. Abrí la pestaña Cuentas para confirmar el número.",
+      "billNotFound": "No encontramos una cuenta pagada con ese número. Comprobalo en la pestaña Cuentas.",
       "receiverInvalid": "Revisá que el número de documento del cliente esté bien escrito. Un DNI tiene 7 u 8 dígitos y un CUIT o CUIL tiene 11.",
       "receiverIdRequired": "Este importe requiere el DNI o CUIT del cliente. Agregalo e intentá de nuevo.",
       "billReceiverUsed": "Se usarán los datos del cliente guardados en la cuenta. Si cambiás un campo, se reemplazan todos.",

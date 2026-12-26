@@ -22,6 +22,7 @@ import { localizedErrorMessage } from "@/utils/localizedError";
 import { guestTableName } from "@/lib/tableLabel";
 import { btnGhostIcon } from "@/components/ui/buttonStyles";
 import { billingCurrency } from "@/utils/billingCurrency";
+import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 
 // Task 8: every live bill — including delivery/counter without a table_code —
 // drills into BillDetailsModal so void/refund are reachable.
@@ -419,6 +420,7 @@ export default function LiveBills({
                     <h3 className="font-semibold text-lg text-ink-900">
                       <OperatorBillNumber
                         id={bill.id}
+                        display_number={bill.display_number}
                         bill_number={bill.bill_number}
                         copyLabel={tString("copyBillNumber")}
                         copiedLabel={tString("copiedBillNumber")}
@@ -528,7 +530,7 @@ export default function LiveBills({
                       type="button"
                       onClick={() => void openBillDetails(bill.id)}
                       disabled={detailsLoadingId === bill.id}
-                      aria-label={`${tString("view")} #${bill.id}`}
+                      aria-label={`${tString("view")} #${operatorBillDisplayNumber(bill)}`}
                       className="flex-1 inline-flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium text-ink-600 bg-warm-50 border border-warm-200 rounded-lg hover:bg-warm-100 disabled:opacity-60"
                     >
                       <Eye className="w-4 h-4" />

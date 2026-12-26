@@ -8,6 +8,8 @@ export interface PaymentHistoryItem {
   source?: string;
   bill_id: number;
   bill_number: string;
+  /** The venue's own number for this bill, the one to show. */
+  display_number?: number | null;
   /** Empty for counter and delivery bills. */
   table_name: string;
   table_id?: number;

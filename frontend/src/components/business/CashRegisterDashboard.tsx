@@ -1756,6 +1756,7 @@ export default function CashRegisterDashboard({
                                 a bare internal number. */}
                             {operatorTenderLabel({
                               id: item.bill_id,
+                              display_number: item.display_number,
                               bill_number: item.bill_number,
                               participant_name: item.participant_name,
                             })}

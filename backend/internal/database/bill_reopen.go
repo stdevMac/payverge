@@ -40,6 +40,7 @@ func reopenBesideNewBillTx(tx *gorm.DB, bill *Bill, status BillStatus, missing i
 	metadata := map[string]interface{}{
 		"bill_id": bill.ID, "bill_number": bill.BillNumber,
 		"open_bill_id": open.ID, "open_bill_number": open.BillNumber,
+		"display_number": bill.DisplayNumber, "open_display_number": open.DisplayNumber,
 	}
 	var deliveries int64
 	if err := tx.Model(&DeliveryOrder{}).Where("bill_id = ?", bill.ID).Count(&deliveries).Error; err != nil {
@@ -50,7 +51,7 @@ func reopenBesideNewBillTx(tx *gorm.DB, bill *Bill, status BillStatus, missing i
 		return bill.Status, alertUndoneBillTx(tx, bill, metadata, fmt.Sprintf(
 			"A payment on bill %s was removed because it should not have counted, so %d¢ is missing. "+
 				"Bill %s is already open at the same place. If the guest still owes the money, add it to a bill that is open. %s",
-			bill.BillNumber, missing, open.BillNumber, undoneBillStaysClosedEnd))
+			bill.Label(), missing, open.Label(), undoneBillStaysClosedEnd))
 	}
 
 	place, err := billPlaceNameTx(tx, bill)
@@ -71,7 +72,7 @@ func reopenBesideNewBillTx(tx *gorm.DB, bill *Bill, status BillStatus, missing i
 	return status, alertUndoneBillTx(tx, bill, metadata, fmt.Sprintf(
 		"A payment on bill %s was removed because it should not have counted. The bill is open again and shows what is due. "+
 			"Collect it on bill %s, not on bill %s, which is open at the same place. %s",
-		bill.BillNumber, bill.BillNumber, open.BillNumber, undoneBillReopenedEnd))
+		bill.Label(), bill.Label(), open.Label(), undoneBillReopenedEnd))
 }
 
 // billPlaceNameTx is the name of the bill's table or counter, or "".

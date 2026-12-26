@@ -423,12 +423,12 @@ func syncCancelledOrderRefundAlertTx(tx *gorm.DB, bill *Bill, paid, owed int64, 
 	}
 	body := fmt.Sprintf(
 		cancelledOrderRefundAlertLead+" %s bill %s. %d¢ is owed without them, but %d¢ is collected. Refund the guest %d¢.",
-		where, bill.BillNumber, owed, paid, overpaid,
+		where, bill.Label(), owed, paid, overpaid,
 	)
 	// The dashboard writes its own text from reason, amount and bill.
 	metadata := map[string]interface{}{
 		"reason": "cancelled_order_refund", "overpaid_cents": overpaid,
-		"bill_id": bill.ID, "bill_number": bill.BillNumber,
+		"bill_id": bill.ID, "bill_number": bill.BillNumber, "display_number": bill.DisplayNumber,
 	}
 	if len(active) > 0 {
 		alert := &active[0]

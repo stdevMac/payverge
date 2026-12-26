@@ -467,6 +467,7 @@
       "startingTimeLabel": "기본 예상 시간",
       "startingTimeHelp": "일반적인 시작 시간입니다. 주소에 맞는 시간을 확인해 드립니다.",
       "startingFeeLabel": "{amount}부터 배달비",
+      "freeInSomeAreas": "일부 지역은 무료 배달, 그 외 지역은 {amount}부터",
       "startingFeeHelp": "일반적인 시작 요금입니다. 주소에 맞는 요금을 확인해 드립니다.",
       "areaUnconfirmed": "주소를 입력하면 배달 지역을 확인합니다.",
       "addressQuote": "주소별 견적",
