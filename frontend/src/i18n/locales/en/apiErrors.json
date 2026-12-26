@@ -89,6 +89,7 @@
   "image_dimensions_too_large": "This image has too many pixels. Use one up to {max_side} pixels per side and {max_megapixels} megapixels.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "This role includes permissions you do not have. Ask the owner to do this.",
   "manager_required": "Ask a manager to remove this",
+  "online_checkout_in_progress": "A guest is paying this bill online right now. Wait for that payment, or try again in a few minutes. A USDC payment can take up to half an hour.",
   "pin_not_set": "Set your own PIN first",
   "owner_required": "Only the owner can do this",
   "own_request": "The owner or another manager has to approve this",

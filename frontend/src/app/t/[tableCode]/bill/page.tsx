@@ -757,7 +757,13 @@ function GuestBillPageContent() {
               return;
             }
             console.error("Failed to release unpaid split share:", error);
-            toast.error(translate("bill.splitReleaseFailed"));
+            toast.error(
+              translate(
+                code === "online_checkout_in_progress"
+                  ? "bill.splitReleasePaymentOnItsWay"
+                  : "bill.splitReleaseFailed",
+              ),
+            );
           })
           .then(() => reloadTableData());
       };

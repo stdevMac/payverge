@@ -89,6 +89,7 @@
   "image_dimensions_too_large": "Hình ảnh này có quá nhiều điểm ảnh. Hãy dùng ảnh tối đa {max_side} điểm ảnh mỗi cạnh và {max_megapixels} megapixel.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Vai trò này có những quyền mà bạn không có. Hãy nhờ chủ quán thực hiện.",
   "manager_required": "Hãy nhờ quản lý bỏ mục này",
+  "online_checkout_in_progress": "Một khách đang thanh toán hóa đơn này trực tuyến. Hãy chờ khoản thanh toán đó hoặc thử lại sau vài phút. Thanh toán bằng USDC có thể mất đến nửa giờ.",
   "pin_not_set": "Hãy đặt mã PIN của bạn trước",
   "owner_required": "Chỉ chủ quán mới làm được việc này",
   "own_request": "Chủ quán hoặc một quản lý khác phải duyệt việc này",

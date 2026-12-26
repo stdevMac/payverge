@@ -263,6 +263,7 @@
     "splitShareReleased": "你的份额已释放。",
     "splitShareEnded": "您的份额已不再保留。请查看剩余应付金额。",
     "splitReleaseFailed": "无法释放该份额。请刷新账单。",
+    "splitReleasePaymentOnItsWay": "这一份的付款可能正在处理中，因此暂时无法退回。如果您没有付款，请约半小时后重试，或向工作人员询问。",
     "splitShareReady": "你的份额已准备好",
     "splitRemainingAfterYou": "你支付后剩余：{amount}",
     "splitHoldCountdown": "您的份额还会保留 {time}。",

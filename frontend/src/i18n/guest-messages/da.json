@@ -263,6 +263,7 @@
     "splitShareReleased": "Din andel blev frigivet.",
     "splitShareEnded": "Din andel er ikke længere reserveret. Se, hvad der mangler at blive betalt.",
     "splitReleaseFailed": "Kunne ikke frigive den andel. Opdater regningen.",
+    "splitReleasePaymentOnItsWay": "Din betaling for denne andel kan være på vej, så du kan ikke give den tilbage endnu. Hvis du ikke har sendt den, så prøv igen om cirka en halv time, eller spørg personalet.",
     "splitShareReady": "Din andel er klar",
     "splitRemainingAfterYou": "Tilbage efter dig: {amount}",
     "splitHoldCountdown": "Din andel er reserveret i {time} endnu.",

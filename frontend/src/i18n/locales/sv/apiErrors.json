@@ -89,6 +89,7 @@
   "image_dimensions_too_large": "Bilden har för många pixlar. Använd en på högst {max_side} pixlar per sida och {max_megapixels} megapixlar.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Den här rollen har behörigheter som du inte har. Be ägaren att göra det.",
   "manager_required": "Be en chef att ta bort det här",
+  "online_checkout_in_progress": "En gäst betalar den här notan online just nu. Vänta på betalningen eller försök igen om några minuter. En USDC-betalning kan ta upp till en halvtimme.",
   "pin_not_set": "Välj din egen PIN-kod först",
   "owner_required": "Bara ägaren kan göra detta",
   "own_request": "Ägaren eller en annan chef måste godkänna detta",

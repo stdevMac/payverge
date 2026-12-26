@@ -263,6 +263,7 @@
     "splitShareReleased": "Din andel har släppts.",
     "splitShareEnded": "Din del är inte längre reserverad. Se vad som återstår att betala.",
     "splitReleaseFailed": "Det gick inte att släppa den andelen. Uppdatera notan.",
+    "splitReleasePaymentOnItsWay": "Din betalning för den här andelen kan vara på väg, så du kan inte lämna tillbaka den än. Om du inte har skickat den, försök igen om ungefär en halvtimme eller fråga personalen.",
     "splitShareReady": "Din andel är klar",
     "splitRemainingAfterYou": "Återstår efter dig: {amount}",
     "splitHoldCountdown": "Din andel är reserverad i {time} till.",

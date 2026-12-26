@@ -61,7 +61,7 @@ import { KitchenOrdersToggle } from "./KitchenOrdersToggle";
 import { afterBackToClose, useBackToClose } from "./modals/useBackToClose";
 import { forgetOwnAction, noteOwnAction } from "@/lib/ownActions";
 import { isPinEntryCancelled, useWithManagerPin } from "./managerPin";
-import { managerRequiredOr, translatedErrorOr } from "@/utils/localizedError";
+import { reductionRefusedOr, translatedErrorOr } from "@/utils/localizedError";
 import CloseBillModal from "./modals/CloseBillModal";
 import BillDisplayMode from "./BillDisplayMode";
 import SegmentedTabs from "./shared/SegmentedTabs";
@@ -1136,7 +1136,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
       if (isPinEntryCancelled(error)) return;
       console.error("Error rejecting order:", error);
       toast.error(
-        managerRequiredOr(
+        reductionRefusedOr(
           error,
           currentLocale,
           tString("messages.orderCancelledError"),

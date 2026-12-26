@@ -263,6 +263,7 @@
     "splitShareReleased": "Tu parte fue liberada.",
     "splitShareEnded": "Tu parte ya no está reservada. Revisa cuánto falta pagar.",
     "splitReleaseFailed": "No se pudo liberar esa parte. Actualiza la cuenta.",
+    "splitReleasePaymentOnItsWay": "Puede que el pago de esta parte ya esté en camino, por eso todavía no puedes liberarla. Si no lo enviaste, inténtalo de nuevo en una media hora o pide ayuda al personal.",
     "splitShareReady": "Tu parte está lista",
     "splitRemainingAfterYou": "Restante después de ti: {amount}",
     "splitHoldCountdown": "Tu parte queda reservada {time} más.",

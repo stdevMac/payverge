@@ -89,6 +89,7 @@
   "image_dimensions_too_large": "この画像はピクセル数が多すぎます。1辺{max_side}ピクセル以内、{max_megapixels}メガピクセル以内の画像を使用してください。",
   "STAFF_ROLE_EXCEEDS_ACCESS": "この役割には、あなたが持っていない権限が含まれています。オーナーに依頼してください。",
   "manager_required": "削除は店長に依頼してください",
+  "online_checkout_in_progress": "お客様がこのお会計をオンラインでお支払い中です。お支払いが終わるまで待つか、数分後にもう一度お試しください。USDCでのお支払いは最大30分かかることがあります。",
   "pin_not_set": "先に自分のPINを設定してください",
   "owner_required": "この操作はオーナーのみ可能です",
   "own_request": "オーナーまたは別の店長の承認が必要です",

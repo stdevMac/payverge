@@ -199,3 +199,46 @@ it("says why a request cannot be confirmed while its share is paid online", asyn
     "billManager.recordPayment.heldShares.payingOnline",
   );
 });
+
+it("offers to free the shares that leave no room for a request", async () => {
+  mockPending.payments = [
+    {
+      id: "95",
+      billId: "387",
+      participantName: "Ana",
+      participantAddress: "guest",
+      amount: "18040000",
+      paymentMethod: PaymentMethod.CASH,
+      timestamp: now - 60 * 1000,
+      status: "pending",
+    },
+  ];
+  mockMarkPayment.mockClear();
+  mockMarkPayment
+    .mockResolvedValueOnce({
+      success: false,
+      error: { response: { status: 409, data: { code: "split_share_conflict" } } },
+    })
+    .mockResolvedValueOnce({ success: true });
+  render(
+    <AlternativePaymentManager billId="387" billTotal={36.08} currency="USD" />,
+  );
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /alternativePaymentManager\.buttons\.confirmPayment/,
+      }),
+    );
+  });
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "billManager.recordPayment.heldShares.release",
+      }),
+    );
+  });
+  expect(mockMarkPayment.mock.calls[1][3]).toBe("95");
+  expect(mockMarkPayment.mock.calls[1][4]).toMatchObject({
+    releaseHeldShares: true,
+  });
+});

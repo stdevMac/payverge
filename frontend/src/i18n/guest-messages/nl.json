@@ -263,6 +263,7 @@
     "splitShareReleased": "Je deel is vrijgegeven.",
     "splitShareEnded": "Je deel is niet meer gereserveerd. Kijk wat er nog betaald moet worden.",
     "splitReleaseFailed": "Dat deel kon niet worden vrijgegeven. Vernieuw de rekening.",
+    "splitReleasePaymentOnItsWay": "Je betaling voor dit deel is mogelijk onderweg, dus je kunt het nog niet teruggeven. Heb je niets verstuurd? Probeer het over ongeveer een half uur opnieuw of vraag het personeel.",
     "splitShareReady": "Jouw deel is klaar",
     "splitRemainingAfterYou": "Resterend na jou: {amount}",
     "splitHoldCountdown": "Je deel blijft nog {time} gereserveerd.",

@@ -263,6 +263,7 @@
     "splitShareReleased": "تم تحرير حصتك.",
     "splitShareEnded": "لم تعد حصتك محجوزة. تحقّق من المبلغ المتبقي للدفع.",
     "splitReleaseFailed": "تعذر تحرير هذه الحصة. حدّث الفاتورة.",
+    "splitReleasePaymentOnItsWay": "قد يكون دفع هذه الحصة في الطريق، لذلك لا يمكنك التخلي عنها بعد. إذا لم ترسل الدفعة، فحاول مرة أخرى بعد حوالي نصف ساعة أو اسأل الموظفين.",
     "splitShareReady": "حصتك جاهزة",
     "splitRemainingAfterYou": "المتبقي بعدك: {amount}",
     "splitHoldCountdown": "حصتك محجوزة لمدة {time}.",

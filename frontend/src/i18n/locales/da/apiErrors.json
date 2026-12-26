@@ -89,6 +89,7 @@
   "image_dimensions_too_large": "Billedet har for mange pixels. Brug et på højst {max_side} pixels pr. side og {max_megapixels} megapixels.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Denne rolle har tilladelser, som du ikke har. Bed ejeren om at gøre det.",
   "manager_required": "Bed en leder om at fjerne dette",
+  "online_checkout_in_progress": "En gæst er ved at betale denne regning online. Vent på den betaling, eller prøv igen om et par minutter. En USDC-betaling kan tage op til en halv time.",
   "pin_not_set": "Vælg først din egen PIN-kode",
   "owner_required": "Kun ejeren kan gøre dette",
   "own_request": "Ejeren eller en anden leder skal godkende dette",

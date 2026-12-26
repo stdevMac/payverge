@@ -89,6 +89,7 @@
   "image_dimensions_too_large": "Dieses Bild hat zu viele Pixel. Verwenden Sie eines mit höchstens {max_side} Pixeln pro Seite und {max_megapixels} Megapixeln.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Diese Rolle enthält Berechtigungen, die Sie nicht haben. Bitten Sie den Inhaber, dies zu tun.",
   "manager_required": "Bitte einen Manager, das zu entfernen",
+  "online_checkout_in_progress": "Ein Gast bezahlt diese Rechnung gerade online. Warten Sie auf diese Zahlung oder versuchen Sie es in ein paar Minuten erneut. Eine USDC-Zahlung kann bis zu einer halben Stunde dauern.",
   "pin_not_set": "Legen Sie zuerst Ihre eigene PIN fest",
   "owner_required": "Das kann nur der Inhaber",
   "own_request": "Das muss der Inhaber oder ein anderer Manager genehmigen",

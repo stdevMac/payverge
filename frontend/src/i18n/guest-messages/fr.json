@@ -263,6 +263,7 @@
     "splitShareReleased": "Votre part a été libérée.",
     "splitShareEnded": "Votre part n’est plus réservée. Vérifiez ce qu’il reste à payer.",
     "splitReleaseFailed": "Impossible de libérer cette part. Actualisez l'addition.",
+    "splitReleasePaymentOnItsWay": "Le paiement de cette part est peut-être en cours, vous ne pouvez donc pas encore la libérer. Si vous ne l'avez pas envoyé, réessayez dans environ une demi-heure ou demandez au personnel.",
     "splitShareReady": "Votre part est prête",
     "splitRemainingAfterYou": "Restant après vous : {amount}",
     "splitHoldCountdown": "Votre part est réservée encore {time}.",

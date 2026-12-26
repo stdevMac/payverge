@@ -263,6 +263,7 @@
     "splitShareReleased": "あなたの分を解除しました。",
     "splitShareEnded": "お客様の分の確保は解除されました。残りのお支払い額をご確認ください。",
     "splitReleaseFailed": "この分を解除できませんでした。伝票を更新してください。",
+    "splitReleasePaymentOnItsWay": "この分のお支払いが処理中の可能性があるため、まだ取り消せません。送金していない場合は、30分ほど待ってからもう一度お試しいただくか、スタッフにお尋ねください。",
     "splitShareReady": "あなたの分を支払えます",
     "splitRemainingAfterYou": "あなたの後の残額: {amount}",
     "splitHoldCountdown": "あなたの分はあと {time} 確保されています。",

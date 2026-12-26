@@ -140,6 +140,10 @@ const AlternativePaymentManager = React.memo(
     const [heldShares, setHeldShares] = useState<
       "held" | "payingOnline" | null
     >(null);
+    // The request that those shares leave no room for.
+    const [heldForRequestId, setHeldForRequestId] = useState<string | null>(
+      null,
+    );
     const heldText = (key: string) =>
       String(
         getTranslation(
@@ -167,6 +171,7 @@ const AlternativePaymentManager = React.memo(
           return;
         }
         setConfirmingId(requestId);
+        setHeldForRequestId(null);
       } else {
         setMarkingPayment(true);
       }
@@ -195,8 +200,9 @@ const AlternativePaymentManager = React.memo(
             setAmount("");
             onClose();
           }
-        } else if (!requestId && code === "split_share_conflict") {
-          setHeldShares("held");
+        } else if (code === "split_share_conflict") {
+          if (requestId) setHeldForRequestId(requestId);
+          else setHeldShares("held");
         } else if (!requestId && code === "online_checkout_in_progress") {
           setHeldShares("payingOnline");
         } else {
@@ -518,6 +524,27 @@ const AlternativePaymentManager = React.memo(
                         {tString("buttons.confirmPayment")}
                       </Button>
                     </div>
+                    ) : null}
+                    {heldForRequestId === payment.id ? (
+                      <div role="alert" className="w-full text-sm text-amber-900">
+                        <p>{heldText("held")}</p>
+                        <Button
+                          size="sm"
+                          variant="bordered"
+                          className="mt-2 h-auto min-h-11 whitespace-normal py-2"
+                          onPress={() =>
+                            void handleMarkPayment(
+                              formatUSDCAmount(payment.amount),
+                              payment.paymentMethod,
+                              payment.id,
+                              payment.participantName,
+                              true,
+                            )
+                          }
+                        >
+                          {heldText("release")}
+                        </Button>
+                      </div>
                     ) : null}
                   </div>
                   );

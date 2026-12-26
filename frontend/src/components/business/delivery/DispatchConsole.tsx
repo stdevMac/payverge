@@ -11,7 +11,7 @@ import {
   Truck,
 } from "lucide-react";
 import { useToast } from "@/contexts/ToastContext";
-import { getApiErrorCode } from "@/utils/apiError";
+import { getApiErrorCode, getLocalizedApiError } from "@/utils/apiError";
 import { useAuth } from "@/providers/HybridAuthProvider";
 import { useReductionLimit } from "@/hooks/useReductionLimit";
 import {
@@ -637,6 +637,10 @@ export default function DispatchConsole({
         }
         return true;
       }
+      if (getApiErrorCode(err) === "online_checkout_in_progress") {
+        showError(getLocalizedApiError(err, locale));
+        return false;
+      }
       showError(
         tString(
           getApiErrorCode(err) === "manager_required"
@@ -648,7 +652,7 @@ export default function DispatchConsole({
       );
       return false;
     },
-    [showError, tString],
+    [locale, showError, tString],
   );
 
   const handleAdvance = useCallback(

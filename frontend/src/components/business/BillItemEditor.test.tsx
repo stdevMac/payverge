@@ -2,6 +2,8 @@
 import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import toast from "react-hot-toast";
+import apiErrors from "@/i18n/locales/en/apiErrors.json";
+import { reductionRefusedOr } from "@/utils/localizedError";
 
 const mockAdjust = jest.fn().mockResolvedValue({});
 jest.mock("../../api/bills", () => ({
@@ -226,6 +228,20 @@ describe("BillItemEditor menu", () => {
     );
     expect(screen.getByText(/Cheese \(\$2\.00\)/)).toBeInTheDocument();
   });
+});
+
+describe("reductionRefusedOr", () => {
+  it.each(["manager_required", "online_checkout_in_progress"])(
+    "says why the server refused: %s",
+    (code) => {
+      const refusal = { response: { status: 409, data: { code } } };
+      const shown = reductionRefusedOr(refusal, "en", "It failed.");
+      expect(shown).toBe((apiErrors as Record<string, string>)[code]);
+      expect(reductionRefusedOr(new Error("x"), "en", "It failed.")).toBe(
+        "It failed.",
+      );
+    },
+  );
 });
 
 describe("BillItemEditor for a waiter", () => {

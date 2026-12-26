@@ -191,35 +191,6 @@ export function clearCryptoInflight(billToken: string): void {
   }
 }
 
-const REFUSED_QUOTES_KEY = "payverge_crypto_refused_quotes";
-
-/**
- * Quotes of a bill whose transfer this guest turned down in their wallet. The
- * backend treats a fresh quote as a payment on its way and holds back loyalty
- * redemptions for it; these are named so the guest does not wait for nothing.
- */
-export function readRefusedCryptoQuotes(billToken: string): number[] {
-  try {
-    const ids: unknown = JSON.parse(
-      window.sessionStorage.getItem(`${REFUSED_QUOTES_KEY}:${billToken}`) ?? "[]",
-    );
-    return Array.isArray(ids) ? ids.filter(Number.isSafeInteger) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function rememberRefusedCryptoQuote(billToken: string, quoteId: number): void {
-  try {
-    window.sessionStorage.setItem(
-      `${REFUSED_QUOTES_KEY}:${billToken}`,
-      JSON.stringify([...readRefusedCryptoQuotes(billToken), quoteId].slice(-20)),
-    );
-  } catch {
-    // Storage is blocked: the guest waits a few minutes before redeeming.
-  }
-}
-
 /** True when the guest said no in the wallet, so nothing was sent. */
 export function isWalletRejection(err: unknown): boolean {
   for (let cause = err, depth = 0; cause && depth < 5; depth++) {

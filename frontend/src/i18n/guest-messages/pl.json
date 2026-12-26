@@ -263,6 +263,7 @@
     "splitShareReleased": "Twój udział został zwolniony.",
     "splitShareEnded": "Twoja część nie jest już zarezerwowana. Sprawdź, ile zostało do zapłaty.",
     "splitReleaseFailed": "Nie udało się zwolnić tego udziału. Odśwież rachunek.",
+    "splitReleasePaymentOnItsWay": "Płatność za tę część może być w drodze, więc nie możesz jej jeszcze zwolnić. Jeśli jej nie wysłano, spróbuj ponownie za około pół godziny lub zapytaj personel.",
     "splitShareReady": "Twoja część jest gotowa",
     "splitRemainingAfterYou": "Pozostanie po Tobie: {amount}",
     "splitHoldCountdown": "Twoja część jest zarezerwowana jeszcze przez {time}.",

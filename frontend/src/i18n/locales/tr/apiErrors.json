@@ -89,6 +89,7 @@
   "image_dimensions_too_large": "Bu görselde çok fazla piksel var. Kenar başına en fazla {max_side} piksel ve {max_megapixels} megapiksel olan bir görsel kullanın.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Bu rol sizde olmayan izinler içeriyor. Bunu işletme sahibinden isteyin.",
   "manager_required": "Bunu kaldırması için bir yöneticiye başvurun",
+  "online_checkout_in_progress": "Bir misafir şu anda bu hesabı çevrimiçi ödüyor. O ödemeyi bekleyin veya birkaç dakika sonra tekrar deneyin. USDC ödemesi yarım saate kadar sürebilir.",
   "pin_not_set": "Önce kendi PIN'inizi belirleyin",
   "owner_required": "Bunu yalnızca işletme sahibi yapabilir",
   "own_request": "Bunu işletme sahibi veya başka bir yönetici onaylamalı",

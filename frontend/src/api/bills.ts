@@ -895,9 +895,10 @@ export const getCryptoQuote = async (
 };
 
 /**
- * Tells the backend that the wallet is about to open for this quote, so staff
- * cannot void or merge the bill meanwhile, or (`refused`) that the guest said
- * no there. It rejects when the quote must not be paid any more.
+ * Tells the backend that the wallet is about to open for this quote, so the bill
+ * keeps room for the transfer, or (`refused`) that the guest said no there. It
+ * rejects when the quote must not be paid any more, or does not fit beside what
+ * others at the table are paying.
  */
 export const reportCryptoQuoteSubmitted = async (
   billToken: string,

@@ -42,7 +42,7 @@ import { isPinEntryCancelled, useWithManagerPin } from "./managerPin";
 import { useReductionLimit } from "@/hooks/useReductionLimit";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import { getApiErrorCode } from "@/utils/apiError";
-import { managerRequiredOr } from "@/utils/localizedError";
+import { reductionRefusedOr } from "@/utils/localizedError";
 import { forgetOwnAction, noteOwnAction } from "@/lib/ownActions";
 
 interface BillItemEditorProps {
@@ -254,7 +254,7 @@ export const BillItemEditor = React.memo(function BillItemEditor({
       case "delivery_linked_order":
         return tString("editItems.lastDeliveryDish");
       default:
-        return managerRequiredOr(error, appLocale, tString(fallbackKey));
+        return reductionRefusedOr(error, appLocale, tString(fallbackKey));
     }
   };
 

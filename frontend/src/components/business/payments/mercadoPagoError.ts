@@ -20,6 +20,7 @@ const MESSAGE_KEYS: Record<string, string> = {
   mercadopago_balance_changed: "balanceChanged",
   mercadopago_currency_mismatch: "currencyMismatch",
   mercadopago_store_address: "storeAddress",
+  online_checkout_in_progress: "guestPayingOnline",
 };
 
 /** True when mercadoPagoChargeError has its own message for this failure. */

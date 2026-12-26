@@ -263,6 +263,7 @@
     "splitShareReleased": "Ihr Anteil wurde freigegeben.",
     "splitShareEnded": "Ihr Anteil ist nicht mehr reserviert. Prüfen Sie, was noch zu zahlen ist.",
     "splitReleaseFailed": "Dieser Anteil konnte nicht freigegeben werden. Bitte aktualisieren Sie die Rechnung.",
+    "splitReleasePaymentOnItsWay": "Die Zahlung für diesen Anteil ist möglicherweise unterwegs, daher können Sie ihn noch nicht zurückgeben. Falls Sie nichts gesendet haben, versuchen Sie es in etwa einer halben Stunde erneut oder fragen Sie das Personal.",
     "splitShareReady": "Ihr Anteil ist bereit",
     "splitRemainingAfterYou": "Verbleibend nach Ihnen: {amount}",
     "splitHoldCountdown": "Ihr Anteil ist noch {time} reserviert.",

@@ -44,6 +44,7 @@ import {
   presentSplitHoldError,
 } from "@/lib/guestPaymentErrors";
 import { splitTenderLabel } from "@/lib/paymentMethodLabels";
+import { getApiErrorCode } from "@/utils/apiError";
 import { equalPreviewDollars } from "@/utils/equalSplitPreview";
 
 // Upper bound on the guest split stream's reconnect backoff (mirrors the
@@ -839,7 +840,13 @@ export default function GuestBillSplitPanel({
       await onBillRefresh?.();
     } catch (error) {
       console.error("Failed to release split share:", error);
-      toast.error(t("bill.splitReleaseFailed"));
+      toast.error(
+        t(
+          getApiErrorCode(error) === "online_checkout_in_progress"
+            ? "bill.splitReleasePaymentOnItsWay"
+            : "bill.splitReleaseFailed",
+        ),
+      );
     } finally {
       setIsReleasingShare(false);
     }

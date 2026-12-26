@@ -85,3 +85,41 @@ it("says why a request cannot be confirmed while its share is paid online", asyn
     expect(toast.error).toHaveBeenCalledWith("recordPayment.heldShares.payingOnline"),
   );
 });
+
+it("offers to free the shares that leave no room for a request", async () => {
+  mockMarkPayment.mockReset();
+  mockMarkPayment
+    .mockResolvedValueOnce({
+      success: false,
+      error: { response: { status: 409, data: { code: "split_share_conflict" } } },
+    })
+    .mockResolvedValueOnce({ success: true });
+  render(
+    <BillRecordPayment
+      billId={5}
+      billNumber="B-5"
+      billStatus="open"
+      currency="USD"
+      remainingAmount={20}
+      onPaymentRecorded={jest.fn()}
+      tString={(key: string) => key}
+    />,
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "recordPayment.pending.confirm" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "recordPayment.heldShares.release",
+    }),
+  );
+  await waitFor(() => expect(mockMarkPayment).toHaveBeenCalledTimes(2));
+  expect(mockMarkPayment.mock.calls[0][4]).toBeUndefined();
+  expect(mockMarkPayment.mock.calls[1][3]).toBe("17");
+  expect(mockMarkPayment.mock.calls[1][4]).toEqual({ releaseHeldShares: true });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("button", { name: "recordPayment.heldShares.release" }),
+    ).toBeNull(),
+  );
+});

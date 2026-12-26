@@ -41,7 +41,6 @@ import CurrencyConverter, { CurrencyPrice } from "../common/CurrencyConverter";
 import { useCustomerAuth } from "../../contexts/CustomerAuthContext";
 import { crmAPI, CustomerBusiness } from "../../api/crm";
 import { redeemPoints, undoRedemption, getLoyaltyRate } from "../../api/loyalty";
-import { readRefusedCryptoQuotes } from "../../lib/cryptoPaymentResume";
 import { checkInCustomerToTable } from "../../api/customerTable";
 import {
   chargesWholeUnits,
@@ -451,7 +450,10 @@ const GuestBill: React.FC<GuestBillProps> = ({
         const key = guestCancelConflictFromError(error);
         // Mark before refresh so a pending→cancelled snap does not also toast
         // "staff cancelled" on a guest-initiated conflict.
-        if (key !== "orders.cancelFailed") {
+        if (
+          key !== "orders.cancelFailed" &&
+          key !== "payment.errors.onlineCheckoutInProgress"
+        ) {
           guestCancelledIdsRef.current.add(orderId);
         }
         await Promise.allSettled([loadPendingOrders(), loadBillData()]);
@@ -562,7 +564,6 @@ const GuestBill: React.FC<GuestBillProps> = ({
         tableCode,
         pointsToRedeem,
         bill.bill.bill_number,
-        billRef ? readRefusedCryptoQuotes(billRef) : [],
       );
       setRedemptionApplied({
         points: result.points_deducted,

@@ -309,16 +309,12 @@ describe("GuestBill loyalty-redemption card", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/Use 500 pts/)).toBeNull();
 
-    window.sessionStorage.setItem(
-      `payverge_crypto_refused_quotes:${tryGuestBillRef(smallBill.bill)}`,
-      "[9]",
-    );
     fireEvent.click(screen.getByText(redeemButtonMatcher));
 
     // The request sends the clamped points, so the backend never deducts the
-    // surplus 300 points. It also names the USDC quote the guest turned down.
+    // surplus 300 points.
     await waitFor(() => {
-      expect(redeemPoints).toHaveBeenCalledWith("T1", 200, "B42-small", [9]);
+      expect(redeemPoints).toHaveBeenCalledWith("T1", 200, "B42-small");
     });
   });
 

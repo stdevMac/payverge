@@ -45,7 +45,6 @@ import {
   writeCryptoInflight,
   clearCryptoInflight,
   isWalletRejection,
-  rememberRefusedCryptoQuote,
   type CryptoInflight,
 } from "../../lib/cryptoPaymentResume";
 import { asDollars } from "@/types/money";
@@ -448,7 +447,8 @@ function PaymentProcessorInner({
     setTxHash(null);
     setTransferConfirmed(false);
     setQuotedMicrounits(null);
-    let sentQuote: { id: number; token: string } | null = null;
+    let reportedQuote: string | null = null;
+    let walletOpened = false;
 
     try {
       // Get the target network from config
@@ -515,15 +515,18 @@ function PaymentProcessorInner({
             "Wallet account unavailable. Please reconnect your wallet.",
         );
       }
+      // Only an accepted report keeps room on the bill for the transfer, so
+      // without one, whatever the reason, the wallet stays closed.
+      reportedQuote = quote.quote_token;
       try {
         await reportCryptoQuoteSubmitted(billToken, quote.quote_token);
       } catch (err: unknown) {
-        // Voided, settled or expired since the quote: nothing may be sent.
-        // Anything else (no answer, a rate limit) does not stop a payment.
-        const status = getApiErrorStatus(err);
-        if (status === 400 || status === 409) throw err;
+        // Without a code there is only English text.
+        throw guestPaymentErrorInfo(err).code
+          ? err
+          : new Error(t("payment.errors.generic") as string);
       }
-      sentQuote = { id: quote.quote_id, token: quote.quote_token };
+      walletOpened = true;
       const hash = await walletClient.writeContract({
         address: USDC_ADDRESS as `0x${string}`,
         abi: [
@@ -558,10 +561,10 @@ function PaymentProcessorInner({
       await confirmAndFinalize(record);
     } catch (err: unknown) {
       console.error("Payment failed:", err);
-      if (sentQuote && isWalletRejection(err)) {
-        rememberRefusedCryptoQuote(billToken, sentQuote.id);
-        // Lets staff void or merge the bill sooner. Nothing depends on it here.
-        reportCryptoQuoteSubmitted(billToken, sentQuote.token, true).catch(
+      if (reportedQuote && (!walletOpened || isWalletRejection(err))) {
+        // Nothing was sent: the bill is free for the others again. The first
+        // report may have arrived although its answer did not.
+        reportCryptoQuoteSubmitted(billToken, reportedQuote, true).catch(
           () => {},
         );
       }

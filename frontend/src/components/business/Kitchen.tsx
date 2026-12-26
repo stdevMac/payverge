@@ -48,7 +48,7 @@ import { useSessionTabState } from "@/hooks/useSessionTabState";
 import DashboardLockedTabView from "./DashboardLockedTabView";
 import {
   localizedErrorMessage,
-  managerRequiredOr,
+  reductionRefusedOr,
 } from "@/utils/localizedError";
 import { sortOrdersFifo } from "@/utils/orderSorting";
 import { useSSEEvents, SSEEvent } from "@/hooks/useSSEEvents";
@@ -839,7 +839,7 @@ const Kitchen: React.FC<KitchenProps> = ({
       forgetOwnAction("cancel", cancelModalOrder.id);
       if (isPinEntryCancelled(error)) return;
       toast.error(
-        managerRequiredOr(
+        reductionRefusedOr(
           error,
           currentLocale,
           tString("failedToCancelOrder").replace(

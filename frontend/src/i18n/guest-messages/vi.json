@@ -263,6 +263,7 @@
     "splitShareReleased": "Phần của bạn đã được hủy giữ.",
     "splitShareEnded": "Phần của bạn không còn được giữ. Hãy xem còn phải trả bao nhiêu.",
     "splitReleaseFailed": "Không thể hủy giữ phần đó. Hãy tải lại hóa đơn.",
+    "splitReleasePaymentOnItsWay": "Khoản thanh toán cho phần này có thể đang được chuyển, nên bạn chưa thể trả lại phần này. Nếu bạn chưa gửi, vui lòng thử lại sau khoảng nửa giờ hoặc hỏi nhân viên.",
     "splitShareReady": "Phần của bạn đã sẵn sàng",
     "splitRemainingAfterYou": "Còn lại sau bạn: {amount}",
     "splitHoldCountdown": "Phần của bạn được giữ thêm {time}.",

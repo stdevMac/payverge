@@ -263,6 +263,7 @@
     "splitShareReleased": "내 몫이 해제되었습니다.",
     "splitShareEnded": "내 몫의 예약이 해제되었습니다. 남은 금액을 확인하세요.",
     "splitReleaseFailed": "해당 몫을 해제할 수 없습니다. 계산서를 새로고침하세요.",
+    "splitReleasePaymentOnItsWay": "이 몫의 결제가 진행 중일 수 있어 아직 취소할 수 없습니다. 결제를 보내지 않으셨다면 약 30분 후 다시 시도하거나 직원에게 문의하세요.",
     "splitShareReady": "내 몫이 준비되었습니다",
     "splitRemainingAfterYou": "내 결제 후 남은 금액: {amount}",
     "splitHoldCountdown": "내 몫이 {time} 동안 예약되어 있습니다.",

@@ -263,6 +263,7 @@
     "splitShareReleased": "La tua quota è stata liberata.",
     "splitShareEnded": "La tua quota non è più riservata. Controlla quanto resta da pagare.",
     "splitReleaseFailed": "Impossibile liberare quella quota. Aggiorna il conto.",
+    "splitReleasePaymentOnItsWay": "Il pagamento di questa quota potrebbe essere in arrivo, quindi non puoi ancora liberarla. Se non l'hai inviato, riprova tra circa mezz'ora o chiedi al personale.",
     "splitShareReady": "La tua quota è pronta",
     "splitRemainingAfterYou": "Rimanente dopo di te: {amount}",
     "splitHoldCountdown": "La tua quota resta prenotata ancora per {time}.",

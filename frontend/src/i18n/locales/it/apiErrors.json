@@ -89,6 +89,7 @@
   "image_dimensions_too_large": "Questa immagine ha troppi pixel. Usane una di massimo {max_side} pixel per lato e {max_megapixels} megapixel.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Questo ruolo include permessi che non hai. Chiedi al proprietario di farlo.",
   "manager_required": "Chiedi a un responsabile di rimuoverlo",
+  "online_checkout_in_progress": "Un cliente sta pagando questo conto online. Attendi quel pagamento o riprova tra qualche minuto. Un pagamento in USDC può richiedere fino a mezz'ora.",
   "pin_not_set": "Imposta prima il tuo PIN",
   "owner_required": "Solo il proprietario può farlo",
   "own_request": "Deve approvarlo il proprietario o un altro responsabile",

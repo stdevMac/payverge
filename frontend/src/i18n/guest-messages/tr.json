@@ -263,6 +263,7 @@
     "splitShareReleased": "Payınız bırakıldı.",
     "splitShareEnded": "Payınız artık ayrılmış değil. Ödenmesi gereken kalan tutarı kontrol edin.",
     "splitReleaseFailed": "Bu pay bırakılamadı. Hesabı yenileyin.",
+    "splitReleasePaymentOnItsWay": "Bu paya ait ödemeniz yolda olabilir, bu yüzden payı henüz geri veremezsiniz. Ödemeyi göndermediyseniz yaklaşık yarım saat sonra tekrar deneyin veya personele sorun.",
     "splitShareReady": "Payın hazır",
     "splitRemainingAfterYou": "Senden sonra kalan: {amount}",
     "splitHoldCountdown": "Payınız {time} daha ayrılmış durumda.",
