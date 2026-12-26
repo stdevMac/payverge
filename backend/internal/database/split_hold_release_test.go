@@ -85,13 +85,14 @@ func TestStaffPaymentWaitsForAnOnlineSharePayment(t *testing.T) {
 
 	// The guest walked away from the card page: it stops blocking.
 	require.NoError(t, testDB.GetGorm().Model(checkout).Update("created_at", now.Add(-AlternativePaymentRequestTTL-time.Second)).Error)
+	cents := int64(10_000)
 	quote := &CryptoPaymentQuote{BillID: bill.ID, BusinessID: bill.BusinessID, ChainID: 8453, SettlementAddress: "0x1", BaseMicrounits: 100_000_000, ExactMicrounits: 100_000_001,
-		PaymentMethod: "crypto", Status: CryptoPaymentQuoteStatusActive, IssuedAt: now, ExpiresAt: now.Add(30 * time.Minute)}
+		PaymentMethod: "crypto", Status: CryptoPaymentQuoteStatusActive, IssuedAt: now, ExpiresAt: now.Add(30 * time.Minute), SubmittedAt: &now, BillCents: &cents}
 	require.NoError(t, testDB.GetGorm().Create(quote).Error)
 	_, _, err = CreateConfirmedAlternativePaymentReleasingHolds(staffCash(bill.ID, 4000, 0, "b"), nil)
 	require.ErrorIs(t, err, ErrOnlineCheckoutInProgress)
 
-	require.NoError(t, testDB.GetGorm().Model(quote).Update("issued_at", now.Add(-AlternativePaymentRequestTTL-time.Second)).Error)
+	require.NoError(t, testDB.GetGorm().Model(quote).Update("submitted_at", nil).Error, "the guest said no in the wallet")
 	_, applied, err := CreateConfirmedAlternativePaymentReleasingHolds(staffCash(bill.ID, 4000, 0, "c"), nil)
 	require.NoError(t, err)
 	require.True(t, applied)

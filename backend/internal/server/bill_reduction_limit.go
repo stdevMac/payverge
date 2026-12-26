@@ -41,6 +41,17 @@ func respondOrderKeepsLine(c *gin.Context, err error) bool {
 	return true
 }
 
+// respondUSDCNeedsBill answers a change that would leave less on a bill than the
+// USDC payments guests have opened for it, and reports whether err was one.
+func respondUSDCNeedsBill(c *gin.Context, err error) bool {
+	if !errors.Is(err, database.ErrOnlineCheckoutInProgress) {
+		return false
+	}
+	RespondWithError(c, http.StatusConflict, ErrCodeOnlineCheckoutInProgress,
+		"A guest is paying this bill online. Wait for that payment, or try again in a few minutes")
+	return true
+}
+
 const managerRequiredMessage = "Ask a manager to remove this"
 
 // BillReductionLimitFor returns what the caller may take off a bill. Owners,

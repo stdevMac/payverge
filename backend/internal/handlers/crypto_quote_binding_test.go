@@ -29,7 +29,7 @@ import (
 // Any other live quote for the same wallet and amount is retired first: tests
 // that sign one amount for several bills model quotes issued one after the
 // other, and the partial unique index would (correctly) refuse two live ones.
-func persistTestCryptoQuote(tb testing.TB, billID uint, method string, exactMicrounits int64, issuedAt time.Time) *database.CryptoPaymentQuote {
+func persistTestCryptoQuote(tb testing.TB, billID uint, method string, billCents, exactMicrounits int64, issuedAt time.Time) *database.CryptoPaymentQuote {
 	tb.Helper()
 	gdb := database.GetDB()
 	if !gdb.Migrator().HasTable(&database.CryptoPaymentQuote{}) {
@@ -52,6 +52,7 @@ func persistTestCryptoQuote(tb testing.TB, billID uint, method string, exactMicr
 		BaseMicrounits:    exactMicrounits - 1,
 		OffsetMicrounits:  1,
 		ExactMicrounits:   exactMicrounits,
+		BillCents:         &billCents,
 		Status:            database.CryptoPaymentQuoteStatusActive,
 		IssuedAt:          issued,
 		ExpiresAt:         issued.Add(cryptoQuoteTTL),
@@ -473,20 +474,15 @@ func TestProcessCryptoPayment_RefusedReportOfRealTransferGoesToStaff(t *testing.
 	assert.Empty(t, f.reviewAlerts(paidBill))
 }
 
-// Staff can void or lower a bill, or take cash for it, while a guest's USDC is
-// on its way. The transfer is then not credited, and staff are asked to refund.
+// Staff can void or lower a bill, or take cash for it, when a page never reported
+// that it opened the wallet. A transfer is then not credited, and staff are asked
+// to refund.
 func TestProcessCryptoPayment_TransferForBillChangedByStaffGoesToStaff(t *testing.T) {
 	f := newPayerBindingFixture(t, "binding-staff-change")
 	require.NoError(t, database.GetDB().AutoMigrate(&database.Order{}, &database.BillHistoryEvent{}))
 	for name, change := range map[string]func(t *testing.T, bill *database.Bill){
 		"voided": func(t *testing.T, bill *database.Bill) {
-			// Refused while the quote is fresh. This page never reported the
-			// wallet, so the bill can be voided after a few minutes.
 			_, err := database.VoidBill(bill.ID, "staff:1", "guest left")
-			require.ErrorIs(t, err, database.ErrBillVoidPaymentOnItsWay)
-			require.NoError(t, database.GetDB().Model(&database.CryptoPaymentQuote{}).Where("bill_id = ?", bill.ID).
-				Update("issued_at", time.Now().UTC().Add(-6*time.Minute)).Error)
-			_, err = database.VoidBill(bill.ID, "staff:1", "guest left")
 			require.NoError(t, err)
 		},
 		"lowered": func(t *testing.T, bill *database.Bill) {
@@ -494,17 +490,10 @@ func TestProcessCryptoPayment_TransferForBillChangedByStaffGoesToStaff(t *testin
 				Updates(map[string]any{"subtotal": 1000, "total_amount": 1000}).Error)
 		},
 		"settled with another tender": func(t *testing.T, bill *database.Bill) {
-			settle := func() error {
-				_, _, err := database.CreateConfirmedAlternativePayment(&database.AlternativePayment{
-					BillID: bill.ID, ParticipantAddr: "staff:1", Amount: 3000, PaymentMethod: database.PaymentMethodCard,
-				}, nil)
-				return err
-			}
-			// Refused while the quote is fresh, like the void above.
-			require.ErrorIs(t, settle(), database.ErrOnlineCheckoutInProgress)
-			require.NoError(t, database.GetDB().Model(&database.CryptoPaymentQuote{}).Where("bill_id = ?", bill.ID).
-				Update("issued_at", time.Now().UTC().Add(-6*time.Minute)).Error)
-			require.NoError(t, settle())
+			_, _, err := database.CreateConfirmedAlternativePayment(&database.AlternativePayment{
+				BillID: bill.ID, ParticipantAddr: "staff:1", Amount: 3000, PaymentMethod: database.PaymentMethodCard,
+			}, nil)
+			require.NoError(t, err)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1009,6 +998,7 @@ func TestRefusedVoidPausesNewQuotesAndKeepsTheTransferOnItsWay(t *testing.T) {
 	bill := createPaymentRegressionBill(t, f.business.ID, 30)
 	sent, late := f.quote(bill, 30), f.quote(bill, 30)
 	tx := f.chain.send("void-pause", bindingGuestA, bindingVenueWallet, sent.USDMicrounits)
+	require.NoError(t, database.SetCryptoPaymentQuoteSubmitted(sent.QuoteID, bill.ID, true, time.Now()))
 
 	_, err := database.VoidBill(bill.ID, "staff:1", "guest left")
 	require.ErrorIs(t, err, database.ErrBillVoidPaymentOnItsWay)

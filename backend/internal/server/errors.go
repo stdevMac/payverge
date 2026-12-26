@@ -92,6 +92,10 @@ const (
 	ErrCodeBillVoidKitchenTicketsLive = "bill_void_kitchen_tickets_live"
 	// The same for voidRefund.errors.paymentInProgress.
 	ErrCodeBillVoidPaymentInProgress = "bill_void_payment_in_progress"
+	// ErrCodeOnlineCheckoutInProgress: a payment that a guest is making online
+	// needs the money of this payment or change (apiErrors.json, and
+	// recordPayment.heldShares in billManager.json).
+	ErrCodeOnlineCheckoutInProgress = "online_checkout_in_progress"
 
 	// Operator refund codes, localized next to it (voidRefund.errors.*): another
 	// refund of the payment is still running, or the provider could not say

@@ -61,9 +61,13 @@ func TestCreatePluginPayment_RefusesABillThatEnded(t *testing.T) {
 				}
 				w := performPaymentRegressionRequestWithGuestSession(t, router, http.MethodPost,
 					"/guest/bill/"+bill.PublicToken+"/plugin-payment", body, "guest-1")
-				require.Equal(t, tc.want, w.Code, w.Body.String())
+				want := tc.want
+				if !withShare {
+					want = http.StatusConflict // all of the bill, while a share of it is held
+				}
+				require.Equal(t, want, w.Code, w.Body.String())
 				require.NoError(t, database.GetDB().First(share, share.ID).Error)
-				if tc.want == http.StatusConflict {
+				if want == http.StatusConflict {
 					require.Zero(t, provider.lastBillID, "the provider is not called")
 					require.True(t, share.HoldExpiresAt.Equal(held), "the hold is not extended")
 				} else {

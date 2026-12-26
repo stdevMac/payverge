@@ -251,6 +251,9 @@ func GuestCancelOrder(c *gin.Context) {
 	// Atomic conditional cancel + bill-history event in one tx (B-5/X-5);
 	// stamps cancelled_by = "guest" without an authenticated actor string.
 	updated, err := database.CancelPendingGuestOrder(order, req.Reason, now)
+	if respondUSDCNeedsBill(c, err) {
+		return
+	}
 	if err != nil {
 		log.Printf("GuestCancelOrder failed: table_code=%s order_id=%d error=%v", code, orderID, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to cancel order"})

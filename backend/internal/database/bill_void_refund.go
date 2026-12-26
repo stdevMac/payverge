@@ -189,7 +189,6 @@ func VoidBill(billID uint, actor, reason string) (*Bill, error) {
 	}
 
 	var result *Bill
-	paying := false
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var bill Bill
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&bill, billID).Error; err != nil {
@@ -227,13 +226,12 @@ func VoidBill(billID uint, actor, reason string) (*Bill, error) {
 		}
 
 		now := time.Now()
-		paying, err = CryptoQuotePaymentInProgressTx(tx, bill.ID, nil, now)
+		reserved, err := billReservationsTx(tx, &bill, reservationsBeside{}, now)
 		if err != nil {
 			return err
 		}
-		if paying {
-			// Nothing else is written yet; the pause must be committed.
-			return pauseCryptoQuotesTx(tx, &bill, actor, now)
+		if reserved.anyOpened() {
+			return ErrBillVoidPaymentOnItsWay
 		}
 
 		beforeStatus := bill.Status
@@ -287,8 +285,8 @@ func VoidBill(billID uint, actor, reason string) (*Bill, error) {
 		result = &refreshed
 		return nil
 	})
-	if err == nil && paying {
-		return nil, ErrBillVoidPaymentOnItsWay
+	if errors.Is(err, ErrBillVoidPaymentOnItsWay) {
+		pauseCryptoQuotes(billID, nil, actor)
 	}
 	return result, err
 }

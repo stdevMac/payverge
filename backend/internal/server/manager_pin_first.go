@@ -171,14 +171,16 @@ type BillReduction struct {
 // PIN, and an accepted one cannot be removed from an unlocked tablet.
 //
 // change must do nothing when it returns database.ErrReductionNeedsManager.
-// answered is true when the PIN step already wrote the response.
+// answered is true when the response is already written: by the PIN step, or
+// because the change has to wait for a USDC payment.
 func ReduceBill(c *gin.Context, what BillReduction, change func(limit database.BillReductionLimit) error) (answered bool, err error) {
 	limit := BillReductionLimitFor(c)
 	if limit != database.ReductionUnlimited || c.GetString("token_type") != "staff" || hasPlatformAdminRole(c) {
-		return false, change(limit)
+		err := change(limit)
+		return respondUSDCNeedsBill(c, err), err
 	}
 	if err := change(database.ReductionBeforeKitchen); !errors.Is(err, database.ErrReductionNeedsManager) {
-		return false, err
+		return respondUSDCNeedsBill(c, err), err
 	}
 	entry := &database.CompVoidAudit{
 		BusinessID: what.BusinessID,
@@ -195,7 +197,7 @@ func ReduceBill(c *gin.Context, what BillReduction, change func(limit database.B
 	persistAudit(c, entry)
 	if err := change(database.ReductionUnlimited); err != nil {
 		markAuditRefused(c, entry)
-		return false, err
+		return respondUSDCNeedsBill(c, err), err
 	}
 	return false, nil
 }

@@ -241,6 +241,9 @@ func splitHandlerError(c *gin.Context, err error) {
 		errors.Is(err, database.ErrSplitShareAlreadyFinal):
 		// Guest-stable code for share/amount races (FE guestPaymentErrors mapper).
 		server.RespondWithError(c, http.StatusConflict, "split_share_conflict", err.Error())
+	case errors.Is(err, database.ErrOnlineCheckoutInProgress):
+		// The guest wants to give back a share whose USDC may be on its way.
+		server.RespondWithError(c, http.StatusConflict, server.ErrCodeOnlineCheckoutInProgress, "A payment for this share is on its way")
 	case errors.Is(err, database.ErrBillNotPayable):
 		server.RespondWithError(c, http.StatusConflict, "split_not_open", err.Error())
 	case errors.Is(err, database.ErrPaymentTxHashConflict),

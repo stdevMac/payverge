@@ -24,20 +24,24 @@ func TestVoidBillWaitsForAUSDCPayment(t *testing.T) {
 		issued    time.Duration
 		submitted *time.Time
 		status    CryptoPaymentQuoteStatus
+		older     bool // from before bill_cents
 		waits     bool
 	}{
-		{"fresh quote", -time.Minute, nil, CryptoPaymentQuoteStatusActive, true},
-		{"the guest walked away before the wallet", -6 * time.Minute, nil, CryptoPaymentQuoteStatusActive, false},
-		{"wallet opened 20 minutes ago", -20 * time.Minute, at(-20 * time.Minute), CryptoPaymentQuoteStatusActive, true},
-		{"wallet opened, just expired and swept", -31 * time.Minute, at(-30 * time.Minute), CryptoPaymentQuoteStatusExpired, true},
-		{"wallet opened, past the grace", -33 * time.Minute, at(-32 * time.Minute), CryptoPaymentQuoteStatusExpired, false},
-		{"already used", -time.Minute, at(-time.Minute), CryptoPaymentQuoteStatusConsumed, false},
+		{"wallet never opened", -time.Minute, nil, CryptoPaymentQuoteStatusActive, false, false},
+		{"not known whether it was opened", -20 * time.Minute, nil, CryptoPaymentQuoteStatusActive, true, true},
+		{"wallet opened 20 minutes ago", -20 * time.Minute, at(-20 * time.Minute), CryptoPaymentQuoteStatusActive, false, true},
+		{"wallet opened, just expired and swept", -31 * time.Minute, at(-30 * time.Minute), CryptoPaymentQuoteStatusExpired, false, true},
+		{"wallet opened, too long ago for any transfer", -36 * time.Minute, at(-35 * time.Minute), CryptoPaymentQuoteStatusExpired, false, false},
+		{"already used", -time.Minute, at(-time.Minute), CryptoPaymentQuoteStatusConsumed, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, bill := setupVoidWithGuestsPaying(t)
 			id := insertCryptoQuote(t, bill, now.Add(tc.issued))
 			require.NoError(t, db.Model(&CryptoPaymentQuote{}).Where("id = ?", id).
 				Updates(map[string]any{"submitted_at": tc.submitted, "status": tc.status}).Error)
+			if tc.older {
+				require.NoError(t, db.Model(&CryptoPaymentQuote{}).Where("id = ?", id).Update("bill_cents", nil).Error)
+			}
 
 			_, err := VoidBill(bill.ID, "s", "guest left")
 			var stored Bill
@@ -55,8 +59,7 @@ func TestVoidBillWaitsForAUSDCPayment(t *testing.T) {
 
 func TestMergeWaitsWhileTheWalletIsOpen(t *testing.T) {
 	_, _, err := mergeTwoSeatedTables(t, func(source, _ *Bill) {
-		id := insertCryptoQuote(t, source, time.Now().Add(-20*time.Minute))
-		require.NoError(t, db.Model(&CryptoPaymentQuote{}).Where("id = ?", id).Update("submitted_at", time.Now().Add(-20*time.Minute)).Error)
+		insertCryptoQuote(t, source, time.Now().Add(-20*time.Minute))
 	})
 	require.ErrorIs(t, err, ErrFloorMergePaymentOnItsWay)
 }
@@ -91,7 +94,7 @@ func TestSetCryptoPaymentQuoteSubmitted(t *testing.T) {
 
 	require.NoError(t, SetCryptoPaymentQuoteSubmitted(quote.ID, bill.ID, true, now))
 	require.NoError(t, SetCryptoPaymentQuoteSubmitted(quote.ID, bill.ID, true, now.Add(time.Minute)))
-	require.True(t, submittedAt().Equal(now), "the first opening counts")
+	require.NotNil(t, submittedAt(), "a repeated report is fine")
 	require.NoError(t, SetCryptoPaymentQuoteSubmitted(quote.ID, bill.ID, false, now))
 	require.Nil(t, submittedAt())
 
@@ -177,7 +180,7 @@ func passMinutes(t *testing.T, billID uint, minutes int) {
 func TestVoidBillGoesThroughHoweverOftenAGuestAsksForAQuote(t *testing.T) {
 	_, bill := setupVoidWithGuestsPaying(t)
 	ask := func() (*CryptoPaymentQuote, error) {
-		return IssueCryptoPaymentQuote(quoteInput(bill, "0x1111111111111111111111111111111111111111", 20_000_000, time.Now()))
+		return askUSDC(t, bill, "g1", 2000)
 	}
 	opened, err := ask()
 	require.NoError(t, err)
@@ -202,7 +205,7 @@ func TestVoidBillGoesThroughHoweverOftenAGuestAsksForAQuote(t *testing.T) {
 		require.ErrorIs(t, SetCryptoPaymentQuoteSubmitted(waiting.ID, bill.ID, true, time.Now()), ErrCryptoQuotesPaused)
 		passMinutes(t, bill.ID, 4)
 	}
-	require.Equal(t, 8, refusals, "a transfer for the first quote may arrive for 32 minutes")
+	require.Equal(t, 9, refusals, "a transfer for the first quote may be reported for 35 minutes")
 
 	var pauses []BillHistoryEvent
 	require.NoError(t, db.Where("bill_id = ? AND event_type = ?", bill.ID, BillHistoryEventCryptoPaused).Find(&pauses).Error)
@@ -213,10 +216,10 @@ func TestVoidBillGoesThroughHoweverOftenAGuestAsksForAQuote(t *testing.T) {
 func TestCryptoQuotePauseEndsByItself(t *testing.T) {
 	_, bill := setupVoidWithGuestsPaying(t)
 	ask := func() error {
-		_, err := IssueCryptoPaymentQuote(quoteInput(bill, "0x1111111111111111111111111111111111111111", 20_000_000, time.Now()))
+		_, err := askUSDC(t, bill, "g1", 2000)
 		return err
 	}
-	require.NoError(t, ask())
+	openUSDC(t, bill, "g1", 2000)
 	_, err := VoidBill(bill.ID, "staff:1", "guest left")
 	require.ErrorIs(t, err, ErrBillVoidPaymentOnItsWay)
 	passMinutes(t, bill.ID, 44)

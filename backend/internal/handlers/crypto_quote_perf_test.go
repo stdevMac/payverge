@@ -65,7 +65,7 @@ func quoteStatements(r *paymentDetailsSQLRecorder) map[string][]string {
 	byVerb := map[string][]string{}
 	for _, statement := range r.statements {
 		normalized := strings.ToLower(strings.Join(strings.Fields(statement), " "))
-		if !strings.Contains(normalized, "crypto_payment_quotes") {
+		if !strings.Contains(normalized, "crypto_payment_quotes") || strings.Contains(normalized, "sqlite_master") {
 			continue
 		}
 		verb, _, _ := strings.Cut(normalized, " ")
@@ -77,11 +77,12 @@ func quoteStatements(r *paymentDetailsSQLRecorder) map[string][]string {
 // TestCryptoQuoteBindingAccessShape pins the database cost payer binding adds
 // to the two guest crypto routes, so a later change cannot quietly turn the
 // quote table into a per-request history scan:
-//   - issuance: one stale-slot UPDATE, one per-bill COUNT, one taken-amount
-//     read bounded to the 9999-wide offset window (exact_microunits column
-//     only), and one INSERT;
-//   - settlement: one primary-key read of the quote and one conditional
-//     consume UPDATE inside the settlement transaction.
+//   - issuance: one stale-slot UPDATE, one per-bill COUNT, one read of the
+//     bill's opened quotes, one taken-amount read bounded to the 9999-wide
+//     offset window (exact_microunits column only), and one INSERT;
+//   - settlement: one primary-key read of the quote, one of whose it is and one
+//     of the bill's opened quotes, and one conditional consume UPDATE inside the
+//     settlement transaction.
 func TestCryptoQuoteBindingAccessShape(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	t.Setenv("CRYPTO_QUOTE_SECRET", "quote-test-secret")
@@ -103,7 +104,7 @@ func TestCryptoQuoteBindingAccessShape(t *testing.T) {
 	issued := quoteStatements(recorder)
 	assert.Len(t, issued["update"], 1, "issuance expires the wallet's lapsed slots once: %v", issued["update"])
 	assert.Len(t, issued["insert"], 1, "issuance inserts one quote row: %v", issued["insert"])
-	require.Len(t, issued["select"], 2, "issuance reads the per-bill count and the taken amounts once each: %v", issued["select"])
+	require.Len(t, issued["select"], 3, "issuance reads the opened quotes, the per-bill count and the taken amounts once each: %v", issued["select"])
 	for _, statement := range issued["select"] {
 		assert.NotContains(t, statement, "select *", "issuance must not hydrate quote rows")
 	}
@@ -130,8 +131,12 @@ func TestCryptoQuoteBindingAccessShape(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 
 	settled := quoteStatements(recorder)
-	require.Len(t, settled["select"], 1, "settlement loads the bound quote once: %v", settled["select"])
+	require.Len(t, settled["select"], 3, "settlement loads the bound quote, whose it is, and the opened quotes once: %v", settled["select"])
 	assert.Contains(t, settled["select"][0], "where id =", "the bound quote is loaded by primary key")
+	for _, statement := range settled["select"][1:] {
+		assert.NotContains(t, statement, "select *")
+		assert.Contains(t, statement, "bill_id = ", "only quotes of this bill")
+	}
 	require.Len(t, settled["update"], 1, "settlement consumes the quote with one conditional UPDATE: %v", settled["update"])
 	assert.Contains(t, settled["update"][0], "and status = ", "the consume UPDATE is conditional on the quote still being active")
 	assert.Contains(t, settled["update"][0], "and expires_at > ", "the consume UPDATE is conditional on the quote being unexpired")

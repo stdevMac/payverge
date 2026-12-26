@@ -141,6 +141,9 @@ func ReplaceBillLines(loaded *Bill, change BillLinesReplacement) (*Bill, []BillI
 				return err
 			}
 		}
+		if err := keepRoomForUSDCTx(tx, &bill, beforeTotal, time.Now()); err != nil {
+			return err
+		}
 		if err := change.Limit.checkDiscountsCovered(current, next); err != nil {
 			return err
 		}
@@ -171,7 +174,7 @@ func ReplaceBillLines(loaded *Bill, change BillLinesReplacement) (*Bill, []BillI
 		return nil
 	})
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, PauseUSDCAfterRefusal(err, change.Actor)
 	}
 	for _, ticket := range ticketChanges {
 		if !ticket.OrderWaiting {

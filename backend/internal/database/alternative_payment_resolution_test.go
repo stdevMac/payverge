@@ -138,21 +138,8 @@ func TestResolvePendingAlternativePaymentRejectsWrongBillAndCommitsExpiry(t *tes
 	require.True(t, errors.Is(err, ErrAlternativePaymentRequestExpired) || errors.Is(err, ErrAlternativePaymentRequestNotPending))
 }
 
-// PayableRemainingCents is the cashier remaining: total − paid − active
-// pending alternative requests − held split shares. Crypto quotes must use
-// this so a reserved cash request cannot be double-committed as USDC (#529).
-func PayableRemainingCents(bill Bill, now time.Time) (int64, error) {
-	available, err := payableRemainingAfterReservations(bill, 0, nil, now)
-	if err != nil {
-		return 0, err
-	}
-	if available < 0 {
-		return 0, nil
-	}
-	return available, nil
-}
-
-func TestPayableRemainingCents_SubtractsPendingCashLikeCreatePendingRequest(t *testing.T) {
+// A guest starts no USDC payment for money that staff are about to take (#529).
+func TestUSDCLeavesRoomForAPendingCashRequest(t *testing.T) {
 	_, bill := setupPendingAlternativePaymentResolutionTest(t)
 	require.NoError(t, db.Model(bill).Update("total_amount", int64(1750)).Error)
 	bill.TotalAmount = 1750
@@ -171,17 +158,8 @@ func TestPayableRemainingCents_SubtractsPendingCashLikeCreatePendingRequest(t *t
 		UpdatedAt:       now,
 	}).Error)
 
-	remaining, err := PayableRemainingCents(*bill, now)
-	require.NoError(t, err)
-	require.Equal(t, int64(1749), remaining)
-
-	exceedsFull, err := CryptoQuoteExceedsRemaining(*bill, 1750, 0, nil, now)
-	require.NoError(t, err)
-	require.True(t, exceedsFull, "$17.50 quote must be refused while $0.01 cash is reserved")
-
-	exceedsExact, err := CryptoQuoteExceedsRemaining(*bill, 1749, 0, nil, now)
-	require.NoError(t, err)
-	require.False(t, exceedsExact)
+	require.ErrorIs(t, refuseGuestPaymentTx(db, bill, 1750, reservationsBeside{}, now), ErrPaymentExceedsRemaining)
+	require.NoError(t, refuseGuestPaymentTx(db, bill, 1749, reservationsBeside{}, now))
 }
 
 // The guest asked to pay the share in cash and then paid it by card. Staff must

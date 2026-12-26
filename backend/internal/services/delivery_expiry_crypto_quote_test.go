@@ -67,17 +67,28 @@ func TestExpire_CancelsOnceCryptoQuoteCannotSettle(t *testing.T) {
 	}
 }
 
-func TestStaffCancelIgnoresOpenCryptoQuote(t *testing.T) {
+// Staff cannot call off a delivery whose USDC may be on its way, since it could
+// not be recorded any more. A quote whose wallet nobody opened does not stop them.
+func TestStaffCancelWaitsForAnOpenedUSDCPayment(t *testing.T) {
 	svc, businessID := newDeliveryTestService(t)
-	require.NoError(t, svc.db.AutoMigrate(&database.CryptoPaymentQuote{}))
+	require.NoError(t, svc.db.AutoMigrate(&database.CryptoPaymentQuote{}, &database.BillHistoryEvent{}))
 	bill, _, delivery := seedExpiredUnpaidPrepayAccept(t, svc, businessID)
-	require.NoError(t, svc.db.Create(&database.CryptoPaymentQuote{BillID: bill.ID, BusinessID: businessID, ChainID: 8453,
+	now, cents := time.Now().UTC(), int64(1700)
+	quote := database.CryptoPaymentQuote{BillID: bill.ID, BusinessID: businessID, ChainID: 8453, BillCents: &cents, SubmittedAt: &now,
 		PaymentMethod: "usdc_payment", ExactMicrounits: 2, Status: database.CryptoPaymentQuoteStatusActive,
-		ExpiresAt: time.Now().UTC().Add(20 * time.Minute)}).Error)
+		ExpiresAt: now.Add(20 * time.Minute)}
+	require.NoError(t, svc.db.Create(&quote).Error)
+	status := func() database.DeliveryStatus {
+		var stored database.DeliveryOrder
+		require.NoError(t, svc.db.First(&stored, delivery.ID).Error)
+		return stored.Status
+	}
+
+	require.ErrorIs(t, svc.CancelDeliveryOrder(delivery.ID, "closed early", "staff:1"), database.ErrOnlineCheckoutInProgress)
+	require.Equal(t, database.DeliveryStatusConfirmed, status())
+	require.NoError(t, svc.db.Model(&quote).Update("submitted_at", nil).Error)
 	require.NoError(t, svc.CancelDeliveryOrder(delivery.ID, "closed early", "staff:1"))
-	var stored database.DeliveryOrder
-	require.NoError(t, svc.db.First(&stored, delivery.ID).Error)
-	require.Equal(t, database.DeliveryStatusCancelled, stored.Status)
+	require.Equal(t, database.DeliveryStatusCancelled, status())
 }
 
 // "Nothing was charged" may only be said to a guest who paid nothing.

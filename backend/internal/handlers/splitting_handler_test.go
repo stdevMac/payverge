@@ -1091,6 +1091,19 @@ func TestReleaseSplitShareFreesHeldAmountAndPublishesState(t *testing.T) {
 	require.NoError(t, json.Unmarshal(holdResp.Body.Bytes(), &holdPayload))
 	shareID := uint(holdPayload["share"].(map[string]any)["id"].(float64))
 
+	// While USDC for the share may be on its way, it stays held.
+	quote := persistTestCryptoQuote(t, bill.ID, guestPaymentMethodUSDC, 500, 5_000_001, time.Now())
+	require.NoError(t, database.GetDB().Model(quote).Updates(map[string]any{"split_share_id": shareID, "submitted_at": time.Now().UTC()}).Error)
+	keptResp := httptest.NewRecorder()
+	keptReq := httptest.NewRequest(http.MethodPost, "/guest/bill/"+bill.PublicToken+"/split/shares/"+strconv.FormatUint(uint64(shareID), 10)+"/release", nil)
+	for _, cookie := range holdResp.Result().Cookies() {
+		keptReq.AddCookie(cookie)
+	}
+	router.ServeHTTP(keptResp, keptReq)
+	require.Equal(t, http.StatusConflict, keptResp.Code, keptResp.Body.String())
+	require.Contains(t, keptResp.Body.String(), `"online_checkout_in_progress"`)
+	require.NoError(t, database.SetCryptoPaymentQuoteSubmitted(quote.ID, bill.ID, false, time.Now()))
+
 	ch, _, cancel := events.GetHub().SubscribeWithReplayTopic(bill.BusinessID, 0)
 	defer cancel()
 

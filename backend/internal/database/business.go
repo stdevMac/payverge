@@ -2855,10 +2855,10 @@ var ErrBillStale = errors.New("bill changed since it was loaded")
 // lines. Payment/status columns are not compared, so a concurrent payment does
 // not conflict with an item edit.
 func UpdateBillWithHistory(bill *Bill, items []BillItem, historyEvents []BillHistoryEvent) error {
-	return db.Transaction(func(tx *gorm.DB) error {
+	err := db.Transaction(func(tx *gorm.DB) error {
 		var current Bill
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Select("id", "status", "items").First(&current, bill.ID).Error; err != nil {
+			Select("id", "business_id", "status", "items", "total_amount", "paid_amount").First(&current, bill.ID).Error; err != nil {
 			return fmt.Errorf("failed to load bill for update: %w", err)
 		}
 		// Re-check status under lock: the handler validated against a snapshot
@@ -2877,10 +2877,24 @@ func UpdateBillWithHistory(bill *Bill, items []BillItem, historyEvents []BillHis
 		if err := updateBillTx(tx, bill, items); err != nil {
 			return err
 		}
+		before := current.TotalAmount
+		current.TotalAmount = bill.TotalAmount
+		if err := keepRoomForUSDCTx(tx, &current, before, time.Now()); err != nil {
+			return err
+		}
 		written := bill.Items
 		bill.loadedItemsRaw = &written
 		return createBillHistoryEventsTx(tx, bill, historyEvents)
 	})
+	return PauseUSDCAfterRefusal(err, actorOfHistory(historyEvents))
+}
+
+// actorOfHistory names who made a change that these events describe.
+func actorOfHistory(events []BillHistoryEvent) string {
+	if len(events) == 0 {
+		return ""
+	}
+	return events[0].Actor
 }
 
 // BillItemsMutation edits a bill loaded under FOR UPDATE. It receives the
@@ -2897,6 +2911,7 @@ func UpdateBillWithHistoryFn(billID uint, mutate BillItemsMutation) (*Bill, []Bi
 	var (
 		updated Bill
 		items   []BillItem
+		events  []BillHistoryEvent
 	)
 	err := db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&updated, billID).Error; err != nil {
@@ -2912,18 +2927,22 @@ func UpdateBillWithHistoryFn(billID uint, mutate BillItemsMutation) (*Bill, []Bi
 		if err != nil {
 			return fmt.Errorf("failed to parse bill items: %w", err)
 		}
-		next, events, err := mutate(tx, &updated, current)
-		if err != nil {
+		beforeTotal := updated.TotalAmount
+		var next []BillItem
+		if next, events, err = mutate(tx, &updated, current); err != nil {
 			return err
 		}
 		if err := updateBillTx(tx, &updated, next); err != nil {
+			return err
+		}
+		if err := keepRoomForUSDCTx(tx, &updated, beforeTotal, time.Now()); err != nil {
 			return err
 		}
 		items = next
 		return createBillHistoryEventsTx(tx, &updated, events)
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, PauseUSDCAfterRefusal(err, actorOfHistory(events))
 	}
 	return &updated, items, nil
 }
@@ -3365,6 +3384,9 @@ func AdjustBillItemWithOrderChange(
 				return fmt.Errorf("failed to reload bill after cancelling its order: %w", err)
 			}
 		}
+		if err := keepRoomForUSDCTx(tx, &bill, beforeTotal, time.Now()); err != nil {
+			return err
+		}
 		if voidItem {
 			left := items
 			if ticketChange != nil && ticketChange.OrderCancelled {
@@ -3390,7 +3412,7 @@ func AdjustBillItemWithOrderChange(
 		return nil
 	})
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, PauseUSDCAfterRefusal(err, actor)
 	}
 	if ticketChange != nil && !ticketChange.OrderWaiting {
 		notifyOrderTicketChanged(*ticketChange)
@@ -3825,6 +3847,12 @@ type ConfirmedPaymentInput struct {
 	// else already paid the share, the payment is recorded as reversed without
 	// touching the bill, and ApplyConfirmedPayment returns ErrSplitShareDoublePaid.
 	SplitShare *SplitSharePayment
+	// HeldShareID is the held share this payment settles, when its caller settles
+	// the share itself. The payment uses the room that the share reserves.
+	HeldShareID uint
+	// CheckoutGuestSession is the guest who started the card checkout that was
+	// paid (guestsession.Fingerprint). What they opened in USDC before gives way.
+	CheckoutGuestSession *string
 }
 
 func effectivePaymentStatus(status PaymentStatus) PaymentStatus {
@@ -4046,6 +4074,11 @@ func applyConfirmedPaymentTx(tx *gorm.DB, input ConfirmedPaymentInput, closingSt
 		}
 	}
 
+	if input.Amount > 0 && billStatusIsActive(updatedBill.Status) {
+		if err := refuseSettlementWithoutRoomTx(tx, &updatedBill, input, now); err != nil {
+			return nil, nil, false, err
+		}
+	}
 	if err := applyBillPaymentAmounts(tx, &updatedBill, input.Amount, input.TipAmount, closingStaffID, now); err != nil {
 		return nil, nil, false, err
 	}
@@ -4187,13 +4220,8 @@ func createConfirmedAlternativePayment(payment *AlternativePayment, closingStaff
 	var updatedBill Bill
 	now := time.Now()
 	applied := false
-	var refused error // set when the refusal still has a pause to commit
 
 	err := db.Transaction(func(tx *gorm.DB) error {
-		refuse := func(err error) error {
-			refused = err
-			return pauseQuotesInTheWayTx(tx, &updatedBill, err, staffPaymentActor(payment, closingStaffID), now)
-		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&updatedBill, payment.BillID).Error; err != nil {
 			return fmt.Errorf("failed to lock bill: %w", err)
 		}
@@ -4231,38 +4259,12 @@ func createConfirmedAlternativePayment(payment *AlternativePayment, closingStaff
 		if holds.shareID != 0 {
 			share, err := lockHeldShareForStaffPaymentTx(tx, payment, holds.shareID, now)
 			if err != nil {
-				return refuse(err)
+				return err
 			}
 			paidShare = share
 		}
-		activeHeldCents, err := activeHeldSplitCentsTx(tx, updatedBill.ID, now)
-		if err != nil {
-			return fmt.Errorf("failed to total active split holds: %w", err)
-		}
-		if paidShare == nil && activeHeldCents > 0 {
-			remaining := updatedBill.TotalAmount - updatedBill.PaidAmount
-			availableWithoutHeld := remaining - activeHeldCents
-			if availableWithoutHeld < 0 {
-				availableWithoutHeld = 0
-			}
-			if payment.Amount > availableWithoutHeld {
-				switch {
-				case payment.Amount > remaining:
-					// Releasing holds would not make room for it.
-					return ErrPaymentExceedsRemaining
-				case !holds.release:
-					return ErrSplitAmountUnavailable
-				default:
-					if err := releaseHoldsForStaffPaymentTx(tx, &updatedBill, payment, now); err != nil {
-						return refuse(err)
-					}
-				}
-			}
-		}
-
-		// Unlike a card checkout, a transfer that arrives later cannot be returned.
-		if err := refuseBillBeingPaidInUSDCTx(tx, &updatedBill, payment, now); err != nil {
-			return refuse(err)
+		if err := makeRoomForStaffPaymentTx(tx, &updatedBill, payment.Amount, holds, now); err != nil {
+			return err
 		}
 		if err := requireChargeableAmountsTx(tx, &updatedBill, payment.Amount, payment.TipAmountCents); err != nil {
 			return err
@@ -4317,21 +4319,28 @@ func createConfirmedAlternativePayment(payment *AlternativePayment, closingStaff
 
 		return nil
 	})
-	if err == nil {
-		err = refused
-	}
 	if err != nil {
-		return nil, false, err
+		return nil, false, PauseUSDCAfterRefusal(err, staffPaymentActor(payment.ConfirmedBy, closingStaffID))
 	}
 
 	return &updatedBill, applied, nil
 }
 
 func ConfirmPendingAlternativePayment(billID, requestID uint, confirmedBy string, closingStaffID *uint) (*AlternativePayment, *Bill, error) {
+	return confirmPendingAlternativePayment(billID, requestID, confirmedBy, closingStaffID, false)
+}
+
+// ConfirmPendingAlternativePaymentReleasingHolds is ConfirmPendingAlternativePayment
+// after staff chose to take money that guests hold in shares (see
+// CreateConfirmedAlternativePaymentReleasingHolds).
+func ConfirmPendingAlternativePaymentReleasingHolds(billID, requestID uint, confirmedBy string, closingStaffID *uint) (*AlternativePayment, *Bill, error) {
+	return confirmPendingAlternativePayment(billID, requestID, confirmedBy, closingStaffID, true)
+}
+
+func confirmPendingAlternativePayment(billID, requestID uint, confirmedBy string, closingStaffID *uint, releaseHolds bool) (*AlternativePayment, *Bill, error) {
 	var payment AlternativePayment
 	var updatedBill Bill
 	now := time.Now()
-	var refused error // set when the refusal still has a pause to commit
 
 	err := db.Transaction(func(tx *gorm.DB) error {
 		// Bill first, then request and share: the order every other path that
@@ -4359,20 +4368,14 @@ func ConfirmPendingAlternativePayment(billID, requestID uint, confirmedBy string
 		if err != nil {
 			return err
 		}
-		// A transfer that comes in after the cash cannot be sent back. A late
-		// card or PayPal checkout is refunded, so a guest who left one open and
-		// went to the counter does not have to wait for it to end.
-		var inTheWay error
+		// A late card or PayPal checkout is refunded, so a guest who left one open
+		// and went to the counter does not have to wait for it to end.
+		holds := staffPaymentHolds{release: releaseHolds}
 		if splitShare != nil {
-			inTheWay = refuseShareBeingPaidInUSDCTx(tx, billID, splitShare.ID, now)
+			holds = staffPaymentHolds{shareID: splitShare.ID}
 		}
-		if inTheWay == nil {
-			inTheWay = refuseBillBeingPaidInUSDCTx(tx, &updatedBill, &payment, now)
-		}
-		if inTheWay != nil {
-			refused = inTheWay
-			payment.ConfirmedBy = confirmedBy
-			return pauseQuotesInTheWayTx(tx, &updatedBill, inTheWay, staffPaymentActor(&payment, closingStaffID), now)
+		if err := makeRoomForStaffPaymentTx(tx, &updatedBill, payment.Amount, holds, now); err != nil {
+			return err
 		}
 		// A guest tip on the pending request stands unless the held share
 		// declares a larger one. A zero share tip must not wipe it.
@@ -4432,11 +4435,8 @@ func ConfirmPendingAlternativePayment(billID, requestID uint, confirmedBy string
 
 		return nil
 	})
-	if err == nil {
-		err = refused
-	}
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, PauseUSDCAfterRefusal(err, staffPaymentActor(confirmedBy, closingStaffID))
 	}
 
 	return &payment, &updatedBill, nil
@@ -5175,6 +5175,12 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 				tx.Rollback()
 				return fmt.Errorf("failed to update bill with approved order items: %w", err)
 			}
+			charged := bill
+			charged.TotalAmount = newTotalAmount
+			if err := keepRoomForUSDCTx(tx, &charged, bill.TotalAmount, now); err != nil {
+				tx.Rollback()
+				return PauseUSDCAfterRefusal(err, actor)
+			}
 
 			// Append only the new items from this order to the relational table.
 			// Reuse the exact BillItem values already written to the JSON snapshot
@@ -5266,9 +5272,9 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 		// clobbered by this cancel's blind write, undercharging the guest and
 		// diverging the JSON snapshot from the relational bill_items. Lock order is
 		// bill -> inventory, matching the approve path, so the two never deadlock.
+		var billBefore Bill
 		if currentOrder.BillID != 0 {
-			var lockBill Bill
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&lockBill, currentOrder.BillID).Error; err != nil {
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&billBefore, currentOrder.BillID).Error; err != nil {
 				tx.Rollback()
 				return fmt.Errorf("failed to lock bill for order cancel: %w", err)
 			}
@@ -5294,6 +5300,13 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 		if err := settleBillAfterCancelTx(tx, currentOrder.BillID); err != nil {
 			tx.Rollback()
 			return err
+		}
+		// Calling off a delivery checked this before it cancelled anything.
+		if !allowDeliveryLinkedCancel {
+			if err := keepRoomForUSDCSinceTx(tx, &billBefore, now); err != nil {
+				tx.Rollback()
+				return PauseUSDCAfterRefusal(err, actor)
+			}
 		}
 
 		if err := cancelUnprintedKitchenJobsTx(tx, currentOrder.ID); err != nil {
@@ -5363,13 +5376,13 @@ func CancelPendingGuestOrder(order *Order, reason string, now time.Time) (bool, 
 		return false, errors.New("order is required")
 	}
 	updated := false
+	var billBefore Bill
 	err := db.Transaction(func(tx *gorm.DB) error {
 		// Bill before order, as in updateOrderStatus: the conditional UPDATE
 		// below takes the order's row lock, so the bill lock must come first.
 		// Pinning bill_id makes a ticket a merge just moved a lost race.
 		if order.BillID != 0 {
-			var lockBill Bill
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").First(&lockBill, order.BillID).Error; err != nil {
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "total_amount").First(&billBefore, order.BillID).Error; err != nil {
 				return fmt.Errorf("failed to lock bill for guest cancel: %w", err)
 			}
 		}
@@ -5407,6 +5420,9 @@ func CancelPendingGuestOrder(order *Order, reason string, now time.Time) (bool, 
 				}
 			}
 			if err := settleBillAfterCancelTx(tx, order.BillID); err != nil {
+				return err
+			}
+			if err := keepRoomForUSDCSinceTx(tx, &billBefore, now); err != nil {
 				return err
 			}
 		}

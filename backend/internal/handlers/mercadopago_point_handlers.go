@@ -190,7 +190,7 @@ func (ph *PluginHandlers) ChargeMercadoPagoPoint(c *gin.Context) {
 			conflictOrderID = existing.ParticipantAddr
 			return nil
 		}
-		if balance, refused, err := mercadoPagoChargeExceedsBalance(bill.ID, amountCents); err != nil {
+		if balance, refused, err := mercadoPagoChargeExceedsBalance(c, bill.ID, amountCents); err != nil {
 			return err
 		} else if refused {
 			freshBalance = &balance
@@ -247,6 +247,10 @@ func (ph *PluginHandlers) ChargeMercadoPagoPoint(c *gin.Context) {
 		log.Printf("mercadopago point charge lock/check bill=%d: %v", bill.ID, lockErr)
 		if errors.Is(lockErr, errMercadoPagoBillChargeLockTimeout) {
 			server.RespondWithError(c, http.StatusConflict, server.ErrCodeMercadoPagoChargeInProgress, "Another charge is in progress for this bill; retry shortly")
+			return
+		}
+		if errors.Is(lockErr, database.ErrOnlineCheckoutInProgress) {
+			respondPaymentWriteError(c, lockErr)
 			return
 		}
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeServerError, "Failed to check existing charges")
@@ -665,17 +669,18 @@ func recordedMercadoPagoOrderStatus(orderID string) string {
 }
 
 // mercadoPagoChargeExceedsBalance re-reads the bill, which another device may
-// have settled since the dialog was opened. It returns what is still owed.
-func mercadoPagoChargeExceedsBalance(billID uint, amountCents int64) (int64, bool, error) {
-	var bill database.Bill
-	if err := database.GetDB().Select("id", "total_amount", "paid_amount", "status").First(&bill, billID).Error; err != nil {
-		return 0, false, err
+// have settled since the dialog was opened. It returns what is still owed, or
+// ErrOnlineCheckoutInProgress when a USDC payment needs the money.
+func mercadoPagoChargeExceedsBalance(c *gin.Context, billID uint, amountCents int64) (int64, bool, error) {
+	actor := ""
+	if staffID := server.ExtractStaffIDFromContext(c); staffID != nil {
+		actor = fmt.Sprintf("staff:%d", *staffID)
 	}
-	if bill.Status != database.BillStatusOpen && bill.Status != database.BillStatusPartial {
-		return 0, true, nil
+	owed, err := database.RefuseStaffCharge(billID, amountCents, actor, time.Now())
+	if errors.Is(err, database.ErrBillNotPayable) || errors.Is(err, database.ErrPaymentExceedsRemaining) {
+		return owed, true, nil
 	}
-	balance := max(bill.TotalAmount-bill.PaidAmount, 0)
-	return balance, amountCents > balance, nil
+	return owed, false, err
 }
 
 func respondMercadoPagoBalanceChanged(c *gin.Context, balanceCents int64) {

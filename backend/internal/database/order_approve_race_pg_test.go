@@ -51,7 +51,7 @@ func setupOrderRacePostgres(t *testing.T) (*Business, *Table) {
 		&Printer{},
 		&PrintJob{},
 	))
-	require.NoError(t, db.AutoMigrate(&BillItem{}))
+	require.NoError(t, db.AutoMigrate(&BillItem{}, &BillSplitShare{}, &CryptoPaymentQuote{}))
 
 	biz := helperBusiness(t, 0, 0)
 	tbl := &Table{BusinessID: biz.ID, Name: "T1", TableCode: "t1", IsActive: true}

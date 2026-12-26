@@ -22,8 +22,8 @@ func respondGuestCryptoPaused(c *gin.Context) {
 
 // ReportCryptoQuoteSubmitted is called by the guest page right before it opens
 // the wallet for a quote, and again with refused when the guest said no there.
-// In between, staff cannot void or merge the bill away from the transfer. The
-// signed quote token is the proof that the caller was given the quote.
+// In between, the bill keeps room for the transfer, so opening is refused when
+// the quote does not fit beside what others reserved. The signed quote token is the proof that the caller was given the quote.
 // POST /api/v1/guest/bill/:bill_token/crypto-quote/submitted
 func (h *PaymentHandler) ReportCryptoQuoteSubmitted(c *gin.Context) {
 	var req struct {
@@ -58,6 +58,7 @@ func (h *PaymentHandler) ReportCryptoQuoteSubmitted(c *gin.Context) {
 		respondGuestCryptoPaused(c)
 	case errors.Is(err, database.ErrCryptoQuoteUnavailable):
 		respondGuestCryptoQuoteExpired(c)
+	case respondGuestPaymentRefused(c, err):
 	default:
 		log.Printf("crypto quote %d of bill %d: failed to note the wallet: %v", claims.QuoteID, bill.ID, err)
 		server.RespondWithError(c, http.StatusServiceUnavailable, "", "Payment quote unavailable")

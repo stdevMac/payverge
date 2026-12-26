@@ -1809,6 +1809,18 @@ func (ph *PluginHandlers) CreatePluginPayment(c *gin.Context) {
 		}
 	}
 
+	checkoutShareID := uint(0)
+	if splitShareID != nil {
+		checkoutShareID = *splitShareID
+	}
+	if err := database.RefuseGuestCheckout(bill.ID, billPortionCents, guestPayerSession(c), checkoutShareID, time.Now()); err != nil {
+		if !respondGuestPaymentRefused(c, err) {
+			log.Printf("Failed to check for room on bill %d: %v", bill.ID, err)
+			server.RespondWithError(c, http.StatusInternalServerError, "", "Payment processing failed")
+		}
+		return
+	}
+
 	// Prepare metadata with bill and business information
 	metadata := request.Metadata
 	if metadata == nil {
@@ -5350,7 +5362,7 @@ func (ph *PluginHandlers) updateBillPaymentStatus(billID uint, paymentID string,
 			return nil, false, fmt.Errorf("failed to reload bill of recorded plugin payment: %w", err)
 		}
 		flushPluginPendingMilestones(bill.BusinessID)
-		shareID, err := trackedPluginSplitShareID(billID, paymentID)
+		shareID, _, err := trackedPluginPayer(billID, paymentID)
 		if err != nil {
 			return nil, false, err
 		}
@@ -5388,10 +5400,11 @@ func (ph *PluginHandlers) updateBillPaymentStatus(billID uint, paymentID string,
 		return nil, false, fmt.Errorf("%w: bill %d is %s", database.ErrBillNotPayable, billID, bill.Status)
 	}
 
-	shareID, err := trackedPluginSplitShareID(billID, paymentID)
+	shareID, payer, err := trackedPluginPayer(billID, paymentID)
 	if err != nil {
 		return nil, false, err
 	}
+	paymentInput.CheckoutGuestSession = payer
 	if shareID != 0 {
 		paymentInput.SplitShare = &database.SplitSharePayment{ShareID: shareID, PaymentID: paymentID}
 	}
@@ -5738,24 +5751,24 @@ func settlePluginSplitShareOrReverse(bill *database.Bill, shareID uint, paymentI
 	return splitErr
 }
 
-// trackedPluginSplitShareID returns the split share this payment is for, or 0
-// for a payment without one.
-func trackedPluginSplitShareID(billID uint, paymentID string) (uint, error) {
+// trackedPluginPayer returns the split share this payment is for, or 0 for a
+// payment without one, and the guest who started the checkout, or nil.
+func trackedPluginPayer(billID uint, paymentID string) (uint, *string, error) {
 	if strings.TrimSpace(paymentID) == "" {
-		return 0, nil
+		return 0, nil, nil
 	}
 	var tracker database.AlternativePayment
 	if err := database.GetDB().
-		Select("id", "bill_id", "participant_addr", "participant_name").
+		Select("id", "bill_id", "participant_addr", "participant_name", "payer_guest_session").
 		Where("bill_id = ? AND participant_addr = ?", billID, paymentID).
 		First(&tracker).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return 0, nil
+			return 0, nil, nil
 		}
-		return 0, fmt.Errorf("load split tracker of payment %s on bill %d: %w", paymentID, billID, err)
+		return 0, nil, fmt.Errorf("load split tracker of payment %s on bill %d: %w", paymentID, billID, err)
 	}
 	shareID, _ := splitShareIDFromPluginTrackerName(tracker.ParticipantName)
-	return shareID, nil
+	return shareID, tracker.PayerGuestSession, nil
 }
 
 // settleTrackedPluginSplitShare links a confirmed plugin payment to its split

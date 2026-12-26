@@ -95,7 +95,7 @@ func TestReleaseHoldsRacesGuestPayingTheShare_Postgres(t *testing.T) {
 	t.Logf("staff first %d, guest first %d, staff refused while the guest pays %d", staffWon, guestWon, blocked)
 }
 
-// Asking for a quote for a share and taking cash for it wait for each other, and
+// Opening the wallet for a share and taking cash for it wait for each other, and
 // the refused payment leaves its pause behind.
 func TestStaffPaymentAndQuoteForOneShare_Postgres(t *testing.T) {
 	if testing.Short() {
@@ -117,7 +117,14 @@ func TestStaffPaymentAndQuoteForOneShare_Postgres(t *testing.T) {
 		var quoteErr, staffErr error
 		start := make(chan struct{})
 		wg.Add(2)
-		go func() { defer wg.Done(); <-start; _, quoteErr = askForShare(bill, share) }()
+		go func() {
+			defer wg.Done()
+			<-start
+			var quote *CryptoPaymentQuote
+			if quote, quoteErr = askForShare(bill, share); quoteErr == nil {
+				quoteErr = SetCryptoPaymentQuoteSubmitted(quote.ID, bill.ID, true, time.Now())
+			}
+		}()
 		go func() {
 			defer wg.Done()
 			<-start

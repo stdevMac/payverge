@@ -647,7 +647,7 @@ func paymentWriteErrorCode(err error) string {
 		errors.Is(err, database.ErrSplitShareAlreadyFinal):
 		return "split_share_conflict"
 	case errors.Is(err, database.ErrOnlineCheckoutInProgress):
-		return "online_checkout_in_progress"
+		return server.ErrCodeOnlineCheckoutInProgress
 	case errors.Is(err, database.ErrPaymentExceedsRemaining),
 		errors.Is(err, database.ErrPaymentTxHashConflict),
 		errors.Is(err, database.ErrBillNotPayable):
@@ -859,7 +859,11 @@ func (h *PaymentHandler) MarkAlternativePayment(c *gin.Context) {
 	closingStaffID := server.ExtractStaffIDFromContext(c)
 
 	if req.RequestID != nil {
-		altPayment, updatedBill, err := database.ConfirmPendingAlternativePayment(uint(billID), *req.RequestID, confirmedBy, closingStaffID)
+		confirm := database.ConfirmPendingAlternativePayment
+		if req.ReleaseHeldShares {
+			confirm = database.ConfirmPendingAlternativePaymentReleasingHolds
+		}
+		altPayment, updatedBill, err := confirm(uint(billID), *req.RequestID, confirmedBy, closingStaffID)
 		if err != nil {
 			metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestRejected)
 			switch {
@@ -1148,25 +1152,14 @@ func (h *PaymentHandler) RequestAlternativePayment(c *gin.Context) {
 	// cannot turn a saved cashier request into a generic guest failure.
 	storedPayment, replayed, err := h.db.AlternativePaymentService.CreatePendingRequest(altPayment, time.Now().UTC(), splitGuestSessionID, splitGuestPaymentHoldTTL, nil)
 	if err != nil {
+		if respondGuestPaymentRefused(c, err) {
+			metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestRejected)
+			return
+		}
 		switch {
 		case errors.Is(err, database.ErrAlternativePaymentRequestConflict):
 			metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestConflict)
 			server.RespondWithError(c, http.StatusConflict, "idempotency_conflict", "Idempotency key was already used for a different payment request")
-		case errors.Is(err, database.ErrPaymentRequestAlreadyPending):
-			metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestRejected)
-			// A repeat "pay at the counter" tap: staff already have a request
-			// covering this balance, so tell the guest to wait, not that the
-			// bill changed.
-			server.RespondWithError(c, http.StatusConflict, "payment_request_pending", "A payment request for this bill is already waiting for staff")
-		case errors.Is(err, database.ErrOnlineCheckoutInProgress):
-			metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestRejected)
-			server.RespondWithError(c, http.StatusConflict, "online_checkout_in_progress", "Another guest is paying this bill online")
-		case errors.Is(err, database.ErrPaymentExceedsRemaining), errors.Is(err, database.ErrBillNotPayable):
-			metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestRejected)
-			// Distinct from generic CONFLICT so guests on partial/paid bills get
-			// actionable copy ("balance changed / already paid") rather than a
-			// vague retry message.
-			server.RespondWithError(c, http.StatusConflict, "bill_not_payable", "Payment request exceeds the bill's outstanding balance")
 		case errors.Is(err, database.ErrSplitHoldExpired), errors.Is(err, database.ErrSplitShareAlreadyFinal), errors.Is(err, database.ErrSplitAmountUnavailable):
 			metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestRejected)
 			server.RespondWithError(c, http.StatusConflict, "split_share_conflict", "Split share is no longer available")
@@ -1988,28 +1981,24 @@ func reserveGuestCryptoSettlementShare(c *gin.Context, bill *database.Bill, spli
 	return reserveGuestPaymentSplitShare(c, bill, splitShareID)
 }
 
-// guardCryptoPaymentAmountWithinRemaining rejects an amount that exceeds the
-// cashier remaining: total − paid − pending payments of others − held split
-// shares (same definition as CreatePendingRequest). reservedByThisQuote
-// is the guest's already-held split share and is not reserved twice. Tips are
-// not charged against remaining (same rule as applyBillPaymentAmounts).
-// Settlement paths re-check inside ApplyConfirmedPayment (after tx-hash
-// idempotency) so guest retries of a partial payment are not 409'd incorrectly.
-// Returns false after writing the error response when the amount is too high.
-func guardCryptoPaymentAmountWithinRemaining(c *gin.Context, bill *database.Bill, amountCents, reservedByThisQuote int64) bool {
-	if bill == nil {
-		server.RespondWithError(c, http.StatusConflict, "payment_failed",
-			"Payment exceeds remaining bill balance")
-		return false
-	}
-	exceeds, err := database.CryptoQuoteExceedsRemaining(*bill, amountCents, reservedByThisQuote, guestPayerSession(c), time.Now().UTC())
-	if err != nil {
-		server.RespondWithError(c, http.StatusInternalServerError, "", "Failed to check remaining bill balance")
-		return false
-	}
-	if exceeds {
-		server.RespondWithError(c, http.StatusConflict, "payment_failed",
-			"Payment exceeds remaining bill balance")
+// respondGuestPaymentRefused answers a guest who wants to start a payment that
+// does not fit beside what others reserved or are paying, or whose bill takes no
+// more payments. It reports whether err was one of those.
+func respondGuestPaymentRefused(c *gin.Context, err error) bool {
+	switch {
+	case errors.Is(err, database.ErrPaymentRequestAlreadyPending):
+		// A repeat "pay at the counter" tap: staff already have a request
+		// covering this balance, so tell the guest to wait, not that the
+		// bill changed.
+		server.RespondWithError(c, http.StatusConflict, "payment_request_pending", "A payment request for this bill is already waiting for staff")
+	case errors.Is(err, database.ErrOnlineCheckoutInProgress):
+		server.RespondWithError(c, http.StatusConflict, server.ErrCodeOnlineCheckoutInProgress, "Another guest is paying this bill online")
+	case errors.Is(err, database.ErrPaymentExceedsRemaining), errors.Is(err, database.ErrBillNotPayable):
+		// Distinct from generic CONFLICT so guests on partial/paid bills get
+		// actionable copy ("balance changed / already paid") rather than a
+		// vague retry message.
+		server.RespondWithError(c, http.StatusConflict, "bill_not_payable", "Payment exceeds the bill's outstanding balance")
+	default:
 		return false
 	}
 	return true
@@ -2155,22 +2144,12 @@ func (h *PaymentHandler) IssueCryptoQuote(c *gin.Context) {
 		return
 	}
 
-	var reservedByThisQuote int64
 	var splitShareID uint
 	if share, ok := reserveGuestPaymentSplitShare(c, bill, req.SplitShareID); !ok {
 		return
 	} else if share != nil {
 		amountCents = share.AmountCents
-		reservedByThisQuote = share.AmountCents
 		splitShareID = share.ID
-	}
-
-	// Cap principal (not tip) to remaining balance before minting a signed
-	// quote. Without this, a guest can lock usd_amount far above what
-	// ApplyConfirmedPayment will accept, send irreversible USDC against that
-	// quote, then fail at ledger with ErrPaymentExceedsRemaining.
-	if !guardCryptoPaymentAmountWithinRemaining(c, bill, amountCents, reservedByThisQuote) {
-		return
 	}
 
 	if !guardCryptoTip(c, bill, tipCents) {
@@ -2723,6 +2702,8 @@ func (h *PaymentHandler) ProcessCrossChainPayment(c *gin.Context) {
 			LifiRouteID:       req.LifiRouteId,
 			RefundDestination: refundDestination,
 			PayerGuestSession: guestPayerSession(c),
+			// The transfer names no quote, so the guest's own opened one gives way.
+			CheckoutGuestSession: guestPayerSession(c),
 		}, closingStaffID)
 	}
 	if err != nil {

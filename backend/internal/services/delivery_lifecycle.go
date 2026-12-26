@@ -369,6 +369,11 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 		}
 
 		now := time.Now().UTC()
+		if kind != "expired" && haveBill {
+			if err := database.RefuseDeliveryCallOffTx(tx, &delivery, bill.ID, now); err != nil {
+				return err
+			}
+		}
 		delivery.Status = terminalStatus
 		delivery.CancelledAt = &now
 		delivery.CancelledBy = actor
@@ -396,7 +401,7 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 	})
 	if err != nil {
 		// errExpiredButPaid and errExpiryAwaitsTransfer are for ExpireUnpaidDeliveries.
-		return err
+		return database.PauseUSDCAfterRefusal(err, actor)
 	}
 
 	// Already terminal on entry — skip all propagation, re-emission, and

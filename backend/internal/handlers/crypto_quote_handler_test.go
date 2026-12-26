@@ -393,8 +393,7 @@ func TestIssueCryptoQuote_RejectsAmountAboveRemaining(t *testing.T) {
 		Code  string `json:"code"`
 	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, "payment_failed", resp.Code)
-	assert.Contains(t, resp.Error, "exceeds remaining")
+	assert.Equal(t, "bill_not_payable", resp.Code)
 	assert.NotContains(t, w.Body.String(), "quote_token",
 		"no signed quote may leak for an over-remaining amount")
 }

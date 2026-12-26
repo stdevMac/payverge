@@ -248,11 +248,25 @@ func TestConfirmingARequestDoesNotWaitForTheCardCheckoutOfItsShare(t *testing.T)
 // counterRequest asks to pay cents of the bill, for no share, as a guest does.
 func counterRequest(t testing.TB, bill *Bill, cents int64) *AlternativePayment {
 	t.Helper()
-	service := &AlternativePaymentService{repo: &Repository[AlternativePayment]{db: db}}
-	request, _, err := service.CreatePendingRequest(&AlternativePayment{BillID: bill.ID, ParticipantAddr: "table", Amount: cents,
-		PaymentMethod: PaymentMethodCash, IdempotencyKeyHash: fmt.Sprintf("%064x", cents), PayloadHash: fmt.Sprintf("%064x", cents)}, time.Now().UTC(), "", 0, nil)
+	return counterRequestOf(t, bill, "", cents)
+}
+
+func counterRequestOf(t testing.TB, bill *Bill, guest string, cents int64) *AlternativePayment {
+	t.Helper()
+	request, err := askCounter(bill, guest, cents)
 	require.NoError(t, err)
 	return request
+}
+
+func askCounter(bill *Bill, guest string, cents int64) (*AlternativePayment, error) {
+	var session *string
+	if guest != "" {
+		session = &guest
+	}
+	service := &AlternativePaymentService{repo: &Repository[AlternativePayment]{db: db}}
+	request, _, err := service.CreatePendingRequest(&AlternativePayment{BillID: bill.ID, ParticipantAddr: "table", Amount: cents, PayerGuestSession: session,
+		PaymentMethod: PaymentMethodCash, IdempotencyKeyHash: fmt.Sprintf("%064x", cents), PayloadHash: fmt.Sprintf("%064x", cents)}, time.Now().UTC(), guest, 0, nil)
+	return request, err
 }
 
 func openWalletForBill(t testing.TB, bill *Bill, cents, tipCents int64, at time.Time) *CryptoPaymentQuote {
@@ -269,8 +283,8 @@ func openWalletForBill(t testing.TB, bill *Bill, cents, tipCents int64, at time.
 // the cash waits, because the transfer could not be recorded after it.
 func TestConfirmingARequestWaitsForTheTransferOfTheWholeBill(t *testing.T) {
 	bill := setupStaffBesideQuotes(t)
-	openWalletForBill(t, bill, 10000, 0, time.Now())
-	request := counterRequest(t, bill, 10000)
+	openUSDC(t, bill, "g1", 10000)
+	request := counterRequestOf(t, bill, "g1", 10000)
 
 	_, _, err := ConfirmPendingAlternativePayment(bill.ID, request.ID, "ana@resto.test", nil)
 	require.ErrorIs(t, err, ErrOnlineCheckoutInProgress)
@@ -284,7 +298,7 @@ func TestConfirmingARequestWaitsForTheTransferOfTheWholeBill(t *testing.T) {
 	require.NoError(t, db.Where("bill_id = ? AND event_type = ?", bill.ID, BillHistoryEventCryptoPaused).First(&pause).Error)
 	require.Equal(t, "ana@resto.test", pause.Actor)
 
-	passMinutes(t, bill.ID, 33) // no transfer can settle the quote any more
+	passMinutes(t, bill.ID, 36) // no transfer can settle the quote any more
 	_, updated, err := ConfirmPendingAlternativePayment(bill.ID, request.ID, "ana@resto.test", nil)
 	require.NoError(t, err)
 	require.EqualValues(t, 10000, updated.PaidAmount)
@@ -312,8 +326,8 @@ func TestConfirmingARequestBesideATransferThatFits(t *testing.T) {
 	})
 	t.Run("one cent too many", func(t *testing.T) {
 		bill := setupStaffBesideQuotes(t)
-		openWalletForBill(t, bill, 4001, 0, time.Now())
-		refused(t, bill, counterRequest(t, bill, 6000))
+		openUSDC(t, bill, "g1", 4001)
+		refused(t, bill, counterRequestOf(t, bill, "g1", 6000))
 	})
 	t.Run("a tip on a quote that was made beside the request", func(t *testing.T) {
 		bill := setupStaffBesideQuotes(t)
@@ -324,16 +338,18 @@ func TestConfirmingARequestBesideATransferThatFits(t *testing.T) {
 	t.Run("the bill was paid down since the quote", func(t *testing.T) {
 		bill := setupStaffBesideQuotes(t)
 		request := counterRequest(t, bill, 6000)
-		openWalletForBill(t, bill, 4000, 0, time.Now().Add(2*time.Second))
+		openWalletForBill(t, bill, 4000, 0, time.Now())
 		_, _, err := CreateConfirmedAlternativePayment(staffCash(bill.ID, 3000, 0, "neighbour"), nil)
 		require.NoError(t, err)
-		require.NoError(t, db.Model(&Bill{}).Where("id = ?", bill.ID).UpdateColumn("updated_at", time.Now().UTC().Add(5*time.Second)).Error)
 		refused(t, bill, request)
 	})
 	t.Run("a share", func(t *testing.T) {
 		bill := setupStaffBesideQuotes(t)
-		openWalletForBill(t, bill, 10000, 0, time.Now())
-		refused(t, bill, counterRequestForShare(t, bill, holdTestShare(t, bill.ID, "g1", 6000)))
+		share := holdTestShare(t, bill.ID, "g1", 6000)
+		request := counterRequestForShare(t, bill, share)
+		openWalletForBill(t, bill, 4000, 0, time.Now())
+		require.NoError(t, db.Model(&Bill{}).Where("id = ?", bill.ID).UpdateColumn("total_amount", 9999).Error)
+		refused(t, bill, request) // only a bill from before the upgrade can be this full
 	})
 	t.Run("a card checkout", func(t *testing.T) {
 		bill := setupStaffBesideQuotes(t)
@@ -352,9 +368,11 @@ func TestConfirmingARequestBesideATransferThatFits(t *testing.T) {
 			require.NoError(t, db.Model(&Business{}).Where("id = ?", bill.BusinessID).Update("default_currency", "ARS").Error)
 			require.NoError(t, NewCurrencyService(db).RecordRateObservation("USDC", "ARS", 1500, "coinbase", time.Now().Add(-time.Minute)))
 			in := quoteInput(bill, "0x1111111111111111111111111111111111111111", tc.quoted*10_000/1500, time.Now())
-			_, err := IssueCryptoPaymentQuote(in)
+			guest := "g1"
+			in.PayerGuestSession = &guest
+			_, err := IssueCryptoPaymentQuote(in) // without the part of the bill, like one from before the upgrade
 			require.NoError(t, err)
-			if request := counterRequest(t, bill, 6000); tc.fits {
+			if request := counterRequestOf(t, bill, guest, 6000); tc.fits {
 				confirmed(t, bill, request)
 			} else {
 				refused(t, bill, request)
@@ -377,7 +395,7 @@ func TestStaffPaymentWaitsForTheTransferOfTheWholeBill(t *testing.T) {
 		_, err = IssueCryptoPaymentQuote(quoteInput(bill, "0x1111111111111111111111111111111111111111", 100_000_000, time.Now()))
 		require.ErrorIs(t, err, ErrCryptoQuotesPaused, "asking again cannot keep staff waiting for good")
 
-		passMinutes(t, bill.ID, 33) // no transfer can settle the quote any more
+		passMinutes(t, bill.ID, 36) // no transfer can settle the quote any more
 		updated, applied, err := CreateConfirmedAlternativePayment(staffCash(bill.ID, 10000, 0, "a"), &staffID)
 		require.NoError(t, err)
 		require.True(t, applied)

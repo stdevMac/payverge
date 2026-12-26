@@ -362,7 +362,7 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 		return nil, nil, ErrFloorTargetSame
 	}
 
-	paying := false
+	var payingBillID uint
 	err = db.Transaction(func(tx *gorm.DB) error {
 		source, target, err := loadFloorTablePairTx(tx, input.BusinessID, input.SourceTableID, input.TargetTableID)
 		if err != nil {
@@ -408,13 +408,13 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 		// A USDC transfer is tied to the bill it was quoted for and cannot be
 		// taken back, so it would reach a voided check.
 		now := time.Now()
-		paying, err = CryptoQuotePaymentInProgressTx(tx, srcBill.ID, nil, now)
+		reserved, err := billReservationsTx(tx, srcBill, reservationsBeside{}, now)
 		if err != nil {
 			return err
 		}
-		if paying {
-			// Nothing else is written yet; the pause must be committed.
-			return pauseCryptoQuotesTx(tx, srcBill, input.Actor, now)
+		if reserved.anyOpened() {
+			payingBillID = srcBill.ID
+			return ErrFloorMergePaymentOnItsWay
 		}
 
 		// Waiting orders from 1.0.3 are recognised by what their own bill
@@ -642,8 +642,8 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 		sourceBill = &refreshedSource
 		return nil
 	})
-	if err == nil && paying {
-		return nil, nil, ErrFloorMergePaymentOnItsWay
+	if payingBillID != 0 {
+		pauseCryptoQuotes(payingBillID, nil, input.Actor)
 	}
 	return targetBill, sourceBill, err
 }

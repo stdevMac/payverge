@@ -95,6 +95,7 @@ func issueGuestCryptoQuote(c *gin.Context, bill *database.Bill, settlement guest
 		PaymentMethod:     settlement.PaymentMethod,
 		AmountCents:       amountCents,
 		SplitShareID:      splitShareID,
+		PayerGuestSession: guestPayerSession(c),
 		BaseMicrounits:    baseMicrounits,
 		IssuedAt:          issuedAt,
 		ExpiresAt:         issuedAt.Add(cryptoQuoteTTL),
@@ -107,8 +108,7 @@ func issueGuestCryptoQuote(c *gin.Context, bill *database.Bill, settlement guest
 		respondGuestBillNotPayable(c)
 	case errors.Is(err, database.ErrCryptoQuotesPaused):
 		respondGuestCryptoPaused(c)
-	case errors.Is(err, database.ErrPaymentExceedsRemaining):
-		server.RespondWithError(c, http.StatusConflict, "payment_failed", "Payment exceeds remaining bill balance")
+	case respondGuestPaymentRefused(c, err):
 	case errors.Is(err, database.ErrSplitShareNotFound), errors.Is(err, database.ErrSplitShareAlreadyFinal), errors.Is(err, database.ErrSplitHoldExpired):
 		server.RespondWithError(c, http.StatusConflict, "split_share_conflict", "Split share is no longer available")
 	case errors.Is(err, database.ErrCryptoQuoteClientLimitReached):

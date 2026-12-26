@@ -31,17 +31,20 @@ func setupRedeemWhilePaying(t *testing.T) (*gorm.DB, *database.Bill) {
 	return db, bill
 }
 
-func insertQuote(t *testing.T, db *gorm.DB, billID uint, issuedAt time.Time) uint {
+func insertQuote(t *testing.T, db *gorm.DB, billID uint, cents int64, opened bool) {
 	t.Helper()
+	now := time.Now().UTC()
 	quote := database.CryptoPaymentQuote{
-		BillID: billID, BusinessID: 1, ChainID: 8453,
+		BillID: billID, BusinessID: 1, ChainID: 8453, BillCents: &cents,
 		SettlementAddress: "0x1111111111111111111111111111111111111111",
-		ExactMicrounits:   100_000_001, BaseMicrounits: 100_000_000, OffsetMicrounits: 1,
+		ExactMicrounits:   cents*10_000 + 1, BaseMicrounits: cents * 10_000, OffsetMicrounits: 1,
 		PaymentMethod: "usdc_payment", Status: database.CryptoPaymentQuoteStatusActive,
-		IssuedAt: issuedAt.UTC(), ExpiresAt: issuedAt.Add(30 * time.Minute).UTC(),
+		IssuedAt: now, ExpiresAt: now.Add(30 * time.Minute),
+	}
+	if opened {
+		quote.SubmittedAt = &now
 	}
 	require.NoError(t, db.Create(&quote).Error)
-	return quote.ID
 }
 
 func insertRequest(t *testing.T, db *gorm.DB, billID uint, method database.AlternativePaymentMethod, cents int64, session string) {
@@ -58,37 +61,38 @@ func TestRedeemPointsWaitsForAPaymentInProgress(t *testing.T) {
 	own := "own-session"
 	cases := []struct {
 		name    string
-		pay     func(t *testing.T, db *gorm.DB, billID uint) GuestPayments
+		pay     func(t *testing.T, db *gorm.DB, billID uint) *string
 		refused bool
 	}{
-		{"another guest's USDC transfer", func(t *testing.T, db *gorm.DB, billID uint) GuestPayments {
-			insertQuote(t, db, billID, time.Now())
-			return GuestPayments{}
+		{"another guest's USDC transfer", func(t *testing.T, db *gorm.DB, billID uint) *string {
+			insertQuote(t, db, billID, 10000, true)
+			return nil
 		}, true},
-		{"a USDC quote the guest turned down", func(t *testing.T, db *gorm.DB, billID uint) GuestPayments {
-			return GuestPayments{RefusedQuoteIDs: []uint{insertQuote(t, db, billID, time.Now())}}
+		{"a USDC quote whose wallet was never opened", func(t *testing.T, db *gorm.DB, billID uint) *string {
+			insertQuote(t, db, billID, 10000, false)
+			return nil
 		}, false},
-		{"an abandoned USDC quote", func(t *testing.T, db *gorm.DB, billID uint) GuestPayments {
-			insertQuote(t, db, billID, time.Now().Add(-6*time.Minute))
-			return GuestPayments{}
+		{"another guest's USDC transfer that still fits", func(t *testing.T, db *gorm.DB, billID uint) *string {
+			insertQuote(t, db, billID, 8000, true)
+			return nil
 		}, false},
-		{"a cashier request for the whole bill", func(t *testing.T, db *gorm.DB, billID uint) GuestPayments {
+		{"a cashier request for the whole bill", func(t *testing.T, db *gorm.DB, billID uint) *string {
 			insertRequest(t, db, billID, "cash", 10000, "someone-else")
-			return GuestPayments{Session: &own}
+			return &own
 		}, true},
-		{"a cashier request that still fits", func(t *testing.T, db *gorm.DB, billID uint) GuestPayments {
+		{"a cashier request that still fits", func(t *testing.T, db *gorm.DB, billID uint) *string {
 			insertRequest(t, db, billID, "cash", 8000, "someone-else")
-			return GuestPayments{Session: &own}
+			return &own
 		}, false},
-		{"another guest's card checkout", func(t *testing.T, db *gorm.DB, billID uint) GuestPayments {
+		{"another guest's card checkout", func(t *testing.T, db *gorm.DB, billID uint) *string {
 			insertRequest(t, db, billID, "stripe", 10000, "someone-else")
-			return GuestPayments{Session: &own}
+			return &own
 		}, true},
-		{"the guest's own card checkout", func(t *testing.T, db *gorm.DB, billID uint) GuestPayments {
+		{"the guest's own card checkout", func(t *testing.T, db *gorm.DB, billID uint) *string {
 			insertRequest(t, db, billID, "stripe", 10000, own)
-			return GuestPayments{Session: &own}
+			return &own
 		}, false},
-		{"two held halves", func(t *testing.T, db *gorm.DB, billID uint) GuestPayments {
+		{"two held halves", func(t *testing.T, db *gorm.DB, billID uint) *string {
 			hold := time.Now().Add(5 * time.Minute).UTC()
 			for _, guest := range []string{"a", "b"} {
 				require.NoError(t, db.Create(&database.BillSplitShare{
@@ -96,7 +100,7 @@ func TestRedeemPointsWaitsForAPaymentInProgress(t *testing.T) {
 					Status: database.BillSplitShareStatusHeld, HoldExpiresAt: &hold, UpdatedAt: time.Now().UTC(),
 				}).Error)
 			}
-			return GuestPayments{}
+			return nil
 		}, true},
 	}
 	for _, tc := range cases {

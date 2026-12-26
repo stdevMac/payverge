@@ -83,14 +83,16 @@ func TestMergeTableChecksKeepsTargetMemberAndInvoiceDetails(t *testing.T) {
 	require.Equal(t, true, details["invoice_details_not_moved"])
 }
 
+// insertCryptoQuote is a USDC payment of 20.00 whose wallet the guest opened.
 func insertCryptoQuote(t *testing.T, bill *Bill, issuedAt time.Time) uint {
 	t.Helper()
+	issuedAt, cents := issuedAt.UTC(), int64(2000)
 	quote := CryptoPaymentQuote{
 		BillID: bill.ID, BusinessID: bill.BusinessID, ChainID: 8453,
 		SettlementAddress: "0x1111111111111111111111111111111111111111",
 		ExactMicrounits:   20_000_001, BaseMicrounits: 20_000_000, OffsetMicrounits: 1,
 		PaymentMethod: "usdc_payment", Status: CryptoPaymentQuoteStatusActive,
-		IssuedAt: issuedAt.UTC(), ExpiresAt: issuedAt.Add(30 * time.Minute).UTC(),
+		IssuedAt: issuedAt, ExpiresAt: issuedAt.Add(30 * time.Minute), SubmittedAt: &issuedAt, BillCents: &cents,
 	}
 	require.NoError(t, db.Create(&quote).Error)
 	return quote.ID
@@ -108,9 +110,10 @@ func TestMergeTableChecksWaitsForCryptoPayment(t *testing.T) {
 		require.NoError(t, db.First(&source, srcID).Error)
 		require.Equal(t, BillStatusOpen, source.Status)
 	})
-	t.Run("an abandoned quote does not hold the merge", func(t *testing.T) {
+	t.Run("a wallet that was never opened does not hold the merge", func(t *testing.T) {
 		_, _, err := mergeTwoSeatedTables(t, func(source, _ *Bill) {
-			insertCryptoQuote(t, source, time.Now().Add(-6*time.Minute))
+			id := insertCryptoQuote(t, source, time.Now())
+			require.NoError(t, db.Model(&CryptoPaymentQuote{}).Where("id = ?", id).Update("submitted_at", nil).Error)
 		})
 		require.NoError(t, err)
 	})

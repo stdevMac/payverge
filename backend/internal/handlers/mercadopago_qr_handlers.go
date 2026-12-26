@@ -113,7 +113,7 @@ func (ph *PluginHandlers) ChargeMercadoPagoQR(c *gin.Context) {
 			conflictOrderID = existing.ParticipantAddr
 			return nil
 		}
-		if balance, refused, err := mercadoPagoChargeExceedsBalance(bill.ID, amountCents); err != nil {
+		if balance, refused, err := mercadoPagoChargeExceedsBalance(c, bill.ID, amountCents); err != nil {
 			return err
 		} else if refused {
 			freshBalance = &balance
@@ -191,6 +191,10 @@ func (ph *PluginHandlers) ChargeMercadoPagoQR(c *gin.Context) {
 		log.Printf("mercadopago qr charge lock/check bill=%d: %v", bill.ID, lockErr)
 		if errors.Is(lockErr, errMercadoPagoBillChargeLockTimeout) {
 			server.RespondWithError(c, http.StatusConflict, server.ErrCodeMercadoPagoChargeInProgress, "Another charge is in progress for this bill; retry shortly")
+			return
+		}
+		if errors.Is(lockErr, database.ErrOnlineCheckoutInProgress) {
+			respondPaymentWriteError(c, lockErr)
 			return
 		}
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeServerError, "Failed to check existing charges")
