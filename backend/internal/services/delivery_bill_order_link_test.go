@@ -35,6 +35,24 @@ func deliveryOfTwoDishes(t *testing.T, slug string) (*gorm.DB, *DeliveryService,
 	return db, service, checkout
 }
 
+// Linking costs one update of the new bill, however many dishes it has.
+func TestGuestDeliveryWritesItsBillLinesOnce(t *testing.T) {
+	db, service, checkout := deliveryOfTwoDishes(t, "delivery-writes")
+	writes := map[string]int{}
+	count := func(kind string) func(*gorm.DB) {
+		return func(tx *gorm.DB) { writes[kind+" "+tx.Statement.Table]++ }
+	}
+	require.NoError(t, db.Callback().Create().After("gorm:create").Register("test:count_creates", count("insert")))
+	require.NoError(t, db.Callback().Update().After("gorm:update").Register("test:count_updates", count("update")))
+	request := tipCheckoutRequest(0)
+	request.Items = append(request.Items, DeliveryCheckoutItemInput{MenuItemID: "cola", MenuItemName: "Cola", Quantity: 2, Price: 3})
+	_, err := service.GuestDeliveryCheckout(checkout.Bill.BusinessID, request)
+	require.NoError(t, err)
+	require.Equal(t, 1, writes["insert bill_items"])
+	require.Equal(t, 1, writes["update bills"])
+	require.Zero(t, writes["update bill_items"])
+}
+
 func deliveryLine(t *testing.T, billID uint, menuItemID string) database.BillItem {
 	t.Helper()
 	_, items, err := database.GetBillByID(billID)
