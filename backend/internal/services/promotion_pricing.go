@@ -388,6 +388,7 @@ func PromotionLinesToBillItems(lines []database.OrderItem) []database.BillItem {
 			ParentBundleID:     line.ParentBundleID,
 			BundleOccurrenceID: line.BundleOccurrenceID,
 			SourceOfferID:      line.SourceOfferID,
+			DiscountTerms:      line.DiscountTerms,
 			Subtotal:           line.Subtotal,
 			CreatedAt:          stamp,
 		})
@@ -851,6 +852,7 @@ func ApplyPromotionsToOrderInCurrency(
 			Options:       []database.MenuItemOption{},
 			Subtotal:      -appliedDiscount,
 			SourceOfferID: &offerID,
+			DiscountTerms: database.TermsOfOffer(offer),
 		}
 		discountLines = append(discountLines, discountLine)
 		appliedOffers = append(appliedOffers, AppliedOffer{

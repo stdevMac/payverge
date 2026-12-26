@@ -241,6 +241,22 @@ func TestMapIssueInput_FacturaB_Itemized21NoServiceFee(t *testing.T) {
 	require.Equal(t, p.TotalCents, p.NetCents+p.VATCents+p.OpExCents)
 }
 
+// The venue moved from 21% to 10.5% before this bill was invoiced.
+func TestMapIssueInput_UsesTheRateOfTheBill(t *testing.T) {
+	pos, rate := 1, 21.0
+	p, err := MapIssueInputToWSFE(fiscal.IssueInput{
+		Business:         database.Business{TaxRate: 10.5},
+		Settings:         fiscal.Settings{TaxID: "20111111112", PointOfSale: &pos},
+		ReceiptType:      "factura_b",
+		Currency:         "ARS",
+		TotalAmountCents: 12100,
+		Bill:             database.Bill{Subtotal: 10000, TaxAmount: 2100, TotalAmount: 12100, TaxRate: &rate},
+	})
+	require.NoError(t, err)
+	require.Equal(t, int64(2100), p.VATCents)
+	require.Equal(t, 5, p.IVAAlicuotaID)
+}
+
 func TestMapIssueInput_FacturaC_NoVAT(t *testing.T) {
 	in := fiscal.IssueInput{
 		Settings:         fiscal.Settings{TaxID: "20111111112", PointOfSale: intPtr(1)},

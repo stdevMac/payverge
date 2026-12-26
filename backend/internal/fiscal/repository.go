@@ -33,6 +33,8 @@ type CreateJobInput struct {
 	IdempotencyKey       string
 	CreatedBy            string
 	ReissueOfReceiptID   *uint
+	// Environment is where the job is to issue (VoucherIssuer.Environment).
+	Environment string
 }
 
 func (r *Repository) GetActiveSettings(businessID uint) (*database.BusinessFiscalSettings, error) {
@@ -139,7 +141,12 @@ func preserveCredentialFields(settings *database.BusinessFiscalSettings, existin
 	}
 }
 
+// CreateJobIfNotExists queues the invoice of a bill, or returns the job that
+// already issues it.
 func (r *Repository) CreateJobIfNotExists(input CreateJobInput) (*database.FiscalJob, error) {
+	if existing, err := issueJobOfBill(r.db, input); err != nil || existing != nil {
+		return existing, err
+	}
 	job := database.FiscalJob{
 		BusinessID:           input.BusinessID,
 		SettingsID:           input.SettingsID,
@@ -154,12 +161,19 @@ func (r *Repository) CreateJobIfNotExists(input CreateJobInput) (*database.Fisca
 		MaxAttempts:          5,
 		CreatedBy:            defaultActor(input.CreatedBy),
 	}
-	err := r.db.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "idempotency_key"}},
-		DoNothing: true,
-	}).Create(&job).Error
-	if err != nil {
-		return nil, err
+	if input.Environment != "" {
+		job.Environment = &input.Environment
+	}
+	// Either unique index may refuse it: the key, or one invoice job per bill.
+	created := r.db.Clauses(clause.OnConflict{DoNothing: true}).Create(&job)
+	if created.Error != nil {
+		return nil, created.Error
+	}
+	if created.RowsAffected == 1 {
+		return &job, nil
+	}
+	if existing, err := issueJobOfBill(r.db, input); err != nil || existing != nil {
+		return existing, err
 	}
 	var out database.FiscalJob
 	if err := r.db.Where("idempotency_key = ?", input.IdempotencyKey).First(&out).Error; err != nil {
@@ -212,7 +226,7 @@ func (r *Repository) LoadJobContext(job database.FiscalJob) (*JobContext, error)
 // identity, money (cents), status, and the fiscal-customer identity columns
 // (Task 21). Wide JSON/text columns (items, notes) are intentionally excluded.
 var billProjectionColumns = []string{
-	"id", "business_id", "bill_number", "subtotal", "tax_amount",
+	"id", "business_id", "bill_number", "subtotal", "tax_rate", "tax_amount",
 	"service_fee_amount", "loyalty_discount_cents", "total_amount", "paid_amount", "tip_amount",
 	"status", "fiscal_customer_doc_type", "fiscal_customer_doc_number",
 	"fiscal_customer_tax_condition", "fiscal_customer_name",
@@ -781,7 +795,7 @@ var blockingIssueReceiptStatuses = []database.FiscalStatus{
 // projected — callers need existence, not the row.
 func (r *Repository) FindBlockingIssueReceiptID(businessID, billID uint) (uint, error) {
 	var ids []uint
-	if err := r.db.Model(&database.FiscalReceipt{}).
+	if err := CountedReceipts(r.db.Model(&database.FiscalReceipt{})).
 		Where("business_id = ? AND bill_id = ? AND action = ? AND status IN ?",
 			businessID, billID, ActionIssueReceipt, blockingIssueReceiptStatuses).
 		Order("id DESC").
@@ -799,7 +813,7 @@ func (r *Repository) FindBlockingIssueReceiptID(businessID, billID uint) (uint, 
 // document of the bill is still being processed.
 func (r *Repository) mayReissue(businessID, billID uint) (bool, error) {
 	var live int64
-	if err := r.db.Model(&database.FiscalReceipt{}).
+	if err := CountedReceipts(r.db.Model(&database.FiscalReceipt{})).
 		Where("business_id = ? AND bill_id = ? AND action = ? AND status IN ?", businessID, billID, ActionIssueReceipt,
 			[]database.FiscalStatus{database.FiscalStatusPending, database.FiscalStatusAuthorized}).
 		Count(&live).Error; err != nil || live > 0 {
@@ -861,6 +875,7 @@ func (r *Repository) scanIssuableBills(businessID uint, q string, limit int, sco
 			WHERE business_id = ?
 			  AND action = ?
 			  AND status IN ('pending', 'authorized', 'credited')
+			  AND `+countedReceiptSQL("fiscal_receipts")+`
 			GROUP BY bill_id
 		) blocking ON blocking.bill_id = bills.id`, businessID, ActionIssueReceipt)
 

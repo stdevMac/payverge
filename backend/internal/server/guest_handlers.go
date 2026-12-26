@@ -337,6 +337,7 @@ func CreateBillByTableCode(c *gin.Context) {
 		// preloaded Business and falls through to its default (#852).
 		Currency: database.BusinessBillingCurrency(business),
 	}
+	bill.KeepRates(business)
 
 	err = database.CreateBill(bill, []database.BillItem{})
 	if err != nil {

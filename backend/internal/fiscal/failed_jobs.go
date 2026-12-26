@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/logger"
+	"github.com/stdevmac/payverge/backend/internal/services/operational_alerts"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -55,37 +57,9 @@ func (p ListReceiptsParams) listsFailedJobs() bool {
 	return false
 }
 
-// listFailedJobs returns the page's failed jobs and how many there are. A failed
-// job is left out once its document exists after all: the bill got an invoice, or
-// the invoice was credited in full. It is also left out when the bill was refunded
-// in full and no document of it can exist: nothing is to be invoiced or credited.
+// listFailedJobs returns the page's failed jobs and how many there are.
 func (r *Repository) listFailedJobs(params ListReceiptsParams, limit, offset int) ([]FailedJob, int64, error) {
-	query := r.db.Table("fiscal_jobs j").
-		Where("j.business_id = ? AND j.status = ? AND j.produced_receipt_id IS NULL",
-			params.BusinessID, database.FiscalStatusFailedPermanent).
-		Where(`((j.action = ? AND NOT EXISTS (
-				SELECT 1 FROM fiscal_receipts r
-				WHERE r.bill_id = j.bill_id AND r.action = ? AND r.status IN ?
-				  AND r.id > COALESCE(j.reissue_of_receipt_id, 0)))
-			OR (j.action = ? AND NOT EXISTS (
-				SELECT 1 FROM fiscal_receipts r WHERE r.id = j.receipt_id AND r.status = ?)))`,
-			ActionIssueReceipt, ActionIssueReceipt, InvoiceStatuses,
-			ActionCreditNote, database.FiscalStatusCredited).
-		Where(`NOT (j.receipt_id IS NULL AND j.attempted_provider_receipt_id IS NULL
-			AND EXISTS (
-				SELECT 1 FROM bills b WHERE b.id = j.bill_id AND (b.paid_amount <= 0 OR b.status = ?))
-			AND (j.action = ? OR (
-				NOT EXISTS (
-					SELECT 1 FROM fiscal_receipts r
-					WHERE r.bill_id = j.bill_id AND r.action = ? AND r.status = ?)
-				AND NOT EXISTS (
-					SELECT 1 FROM fiscal_jobs i
-					WHERE i.bill_id = j.bill_id AND i.action = ?
-					  AND (i.status IN ? OR (i.status = ? AND i.attempted_provider_receipt_id IS NOT NULL))))))`,
-			database.BillStatusVoided, ActionIssueReceipt,
-			ActionIssueReceipt, database.FiscalStatusAuthorized, ActionIssueReceipt,
-			[]database.FiscalStatus{database.FiscalStatusPending, database.FiscalStatusFailedRetryable},
-			database.FiscalStatusFailedPermanent)
+	query := r.openFailedJobs(params.BusinessID)
 	if params.Start != nil {
 		query = query.Where("j.created_at >= ?", params.Start.UTC())
 	}
@@ -139,6 +113,39 @@ func (r *Repository) listFailedJobs(params ListReceiptsParams, limit, offset int
 		out[i].Amount = float64(row.AmountCents) / 100.0
 	}
 	return out, total, nil
+}
+
+// openFailedJobs selects the failed jobs, as j, that need attention. A failed job
+// is left out once its document exists after all: the bill got an invoice, or
+// the invoice was credited in full. It is also left out when the bill was refunded
+// in full and no document of it can exist: nothing is to be invoiced or credited.
+func (r *Repository) openFailedJobs(businessID uint) *gorm.DB {
+	return r.db.Table("fiscal_jobs j").
+		Where("j.business_id = ? AND j.status = ? AND j.produced_receipt_id IS NULL",
+			businessID, database.FiscalStatusFailedPermanent).
+		Where(`((j.action = ? AND NOT EXISTS (
+				SELECT 1 FROM fiscal_receipts r
+				WHERE r.bill_id = j.bill_id AND r.action = ? AND r.status IN ?
+				  AND r.id > COALESCE(j.reissue_of_receipt_id, 0) AND `+countedReceiptSQL("r")+`))
+			OR (j.action = ? AND NOT EXISTS (
+				SELECT 1 FROM fiscal_receipts r WHERE r.id = j.receipt_id AND r.status = ?)))`,
+			ActionIssueReceipt, ActionIssueReceipt, InvoiceStatuses,
+			ActionCreditNote, database.FiscalStatusCredited).
+		Where(`NOT (j.receipt_id IS NULL AND j.attempted_provider_receipt_id IS NULL
+			AND EXISTS (
+				SELECT 1 FROM bills b WHERE b.id = j.bill_id AND (b.paid_amount <= 0 OR b.status = ?))
+			AND (j.action = ? OR (
+				NOT EXISTS (
+					SELECT 1 FROM fiscal_receipts r
+					WHERE r.bill_id = j.bill_id AND r.action = ? AND r.status = ? AND `+countedReceiptSQL("r")+`)
+				AND NOT EXISTS (
+					SELECT 1 FROM fiscal_jobs i
+					WHERE i.bill_id = j.bill_id AND i.action = ?
+					  AND (i.status IN ? OR (i.status = ? AND i.attempted_provider_receipt_id IS NOT NULL))))))`,
+			database.BillStatusVoided, ActionIssueReceipt,
+			ActionIssueReceipt, database.FiscalStatusAuthorized, ActionIssueReceipt,
+			[]database.FiscalStatus{database.FiscalStatusPending, database.FiscalStatusFailedRetryable},
+			database.FiscalStatusFailedPermanent)
 }
 
 // billJobState is what the unproductive jobs of a bill say about it.
@@ -211,11 +218,13 @@ func failedJob(tx *gorm.DB, businessID, jobID uint) (database.FiscalJob, error) 
 // It issues nothing. The job keeps the number it last sent: if the document is
 // requested again later, that number is still looked up first.
 func (s *Service) ResolveFailedJob(ctx context.Context, businessID, jobID uint, actor string) error {
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	var billID uint
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		job, err := failedJob(forUpdate(tx), businessID, jobID)
 		if err != nil {
 			return err
 		}
+		billID = job.BillID
 		if err := tx.Model(&database.FiscalJob{}).Where("id = ?", job.ID).
 			Update("status", database.FiscalStatusCancelled).Error; err != nil {
 			return err
@@ -233,6 +242,26 @@ func (s *Service) ResolveFailedJob(ctx context.Context, businessID, jobID uint, 
 			},
 		}).Error
 	})
+	if err == nil {
+		s.settleFailureAlert(ctx, businessID, billID, operational_alerts.Actor{Name: defaultActor(actor)}, eventFailedJobResolved)
+	}
+	return err
+}
+
+// settleFailureAlert closes the alert the worker raised for a failed document of
+// the bill, unless another one still needs attention. Best effort: the document
+// is settled either way.
+func (s *Service) settleFailureAlert(ctx context.Context, businessID, billID uint, actor operational_alerts.Actor, reason string) {
+	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
+	defer cancel()
+	var open int64
+	err := NewRepository(s.db.WithContext(ctx)).openFailedJobs(businessID).Where("j.bill_id = ?", billID).Count(&open).Error
+	if err == nil && open == 0 {
+		err = operational_alerts.NewService(s.db).ResolveFiscalIssueFailedAlert(ctx, businessID, billID, actor, reason)
+	}
+	if err != nil {
+		logger.Logger.Warnf("fiscal: could not close the failed invoice alert of bill %d: %v", billID, err)
+	}
 }
 
 // RetryFailedJob puts an invoice or credit note that failed for good back in the

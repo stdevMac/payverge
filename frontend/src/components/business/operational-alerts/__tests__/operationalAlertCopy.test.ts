@@ -280,6 +280,27 @@ describe("operationalAlertCopy — crypto payment review reasons", () => {
   );
 
   it.each(["en", "es", "es-AR"] as const)(
+    "%s names the amount to refund for a bill paid above its total",
+    (locale) => {
+      const copy = localizeAlert(
+        base({
+          alert_type: "payment_refund_review",
+          metadata: {
+            reason: "bill_overpaid",
+            bill_number: "B-7",
+            overpaid_cents: 402,
+          },
+        }),
+        locale,
+      );
+      expect(copy.title).toMatch(/refund|reembolsar/i);
+      expect(copy.body).toContain("#B-7");
+      expect(copy.body).toContain("4.02");
+      expect(copy.body).toMatch(/total/i);
+    },
+  );
+
+  it.each(["en", "es", "es-AR"] as const)(
     "%s says what is missing when a removed payment cannot reopen its bill",
     (locale) => {
       const copy = localizeAlert(

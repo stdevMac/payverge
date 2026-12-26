@@ -1112,9 +1112,11 @@ const GuestBill: React.FC<GuestBillProps> = ({
           {bill.bill.tax_amount > 0 && (
             <div className="flex justify-between">
               <dt className="text-ink-600">
-                {t("bill.tax", {
-                  rate: formatGuestRate(business.tax_rate, moneyLocale),
-                })}
+                {bill.bill.tax_rate
+                  ? t("bill.tax", {
+                      rate: formatGuestRate(bill.bill.tax_rate, moneyLocale),
+                    })
+                  : t("receipt.tax")}
               </dt>
               <dd className="font-mono tabular-nums text-ink-900">
                 <CurrencyPrice
@@ -1130,9 +1132,14 @@ const GuestBill: React.FC<GuestBillProps> = ({
           {bill.bill.service_fee_amount > 0 && (
             <div className="flex justify-between">
               <dt className="text-ink-600">
-                {t("bill.serviceFee", {
-                  rate: formatGuestRate(business.service_fee_rate, moneyLocale),
-                })}
+                {bill.bill.service_fee_rate
+                  ? t("bill.serviceFee", {
+                      rate: formatGuestRate(
+                        bill.bill.service_fee_rate,
+                        moneyLocale,
+                      ),
+                    })
+                  : t("receipt.serviceFee")}
               </dt>
               <dd className="font-mono tabular-nums text-ink-900">
                 <CurrencyPrice

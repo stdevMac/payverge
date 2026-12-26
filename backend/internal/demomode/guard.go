@@ -153,6 +153,7 @@ var Rules = []Rule{
 	{Method: anyWrite, Path: biz + "/crypto-refunds", Prefix: true, Kind: KindPayment, Action: "on-chain refunds"},
 	{Method: http.MethodPost, Path: "/api/v1/guest/bill/:bill_token/crypto-payment", Kind: KindPayment, Action: "crypto payments"},
 	{Method: http.MethodPost, Path: "/api/v1/guest/bill/:bill_token/crypto-quote", Kind: KindPayment, Action: "crypto payments"},
+	{Method: http.MethodPost, Path: "/api/v1/guest/bill/:bill_token/crypto-quote/submitted", Kind: KindPayment, Action: "crypto payments"},
 	{Method: http.MethodPost, Path: "/api/v1/guest/bill/:bill_token/cross-chain-payment", Kind: KindPayment, Action: "crypto payments"},
 	{Method: http.MethodPost, Path: "/api/v1/guest/bill/:bill_token/plugin-payment", Kind: KindPayment, Action: "online card payments (pay cash or card at the table instead)"},
 

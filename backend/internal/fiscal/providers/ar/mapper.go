@@ -197,7 +197,12 @@ func MapIssueInputToWSFE(input fiscal.IssueInput) (*WSFEPayload, error) {
 	// business alícuota when it is one AFIP publishes, and IVA from the bill
 	// when tax was itemized. Otherwise the inclusive total is split at 21%.
 	rt := strings.ToLower(strings.TrimSpace(input.ReceiptType))
-	vatRate := issueVATRate(rt, input.Business.TaxRate)
+	// The rate the bill was charged at, when it stored one, not a newer one.
+	taxRate := input.Business.TaxRate
+	if input.Bill.TaxRate != nil && *input.Bill.TaxRate > 0 {
+		taxRate = *input.Bill.TaxRate
+	}
+	vatRate := issueVATRate(rt, taxRate)
 	var netCents, vatCents, opExCents int64
 	if rt == "factura_c" {
 		netCents, vatCents = fiscal.SplitInclusiveVAT(total, 0)

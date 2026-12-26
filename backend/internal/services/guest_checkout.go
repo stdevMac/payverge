@@ -222,7 +222,8 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 			return &ItemNotOrderableError{Items: blocked}
 		}
 		quote := quoteFromPromotionResult(priced)
-		applySettlementRates(&quote, business.TaxRate, business.ServiceFeeRate, 0, business.DefaultCurrency)
+		taxRate, serviceFeeRate := bill.PriceRates(business)
+		applySettlementRates(&quote, taxRate, serviceFeeRate, 0, business.DefaultCurrency)
 		if input.ExpectedTotalCents != nil && quote.FinalTotalCents > *input.ExpectedTotalCents {
 			return &OrderPriceChangedError{Quote: quote}
 		}
@@ -258,7 +259,7 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 		}
 		var grossTotal int64
 		bill.TaxAmount, bill.ServiceFeeAmount, grossTotal = BillTotalsCents(
-			bill.Subtotal, business.TaxRate, business.ServiceFeeRate, business.DefaultCurrency,
+			bill.Subtotal, taxRate, serviceFeeRate, business.DefaultCurrency,
 		)
 		// Repricing must preserve an already-applied loyalty discount:
 		bill.TotalAmount = database.NetBillTotalCents(grossTotal, bill.LoyaltyDiscountCents) + deliveryCharges
@@ -274,7 +275,8 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 			}
 			bill.CRMCustomerID = &customerID
 		}
-		// A lower tax or service rate can make the bill cost less than is paid.
+		// A bill without stored rates can cost less than is paid after the venue
+		// lowered its own.
 		if err := database.SettleCoveredBillTx(tx, &bill); err != nil {
 			return err
 		}
@@ -544,19 +546,18 @@ func loadGuestCheckoutReplayTx(tx *gorm.DB, table *database.Table, clientRequest
 	quote := quoteFromOrderItems(orderItems)
 	// New orders replay their immutable cent-exact quote. Legacy rows and
 	// snapshots that fail version, arithmetic, or persisted-line validation
-	// deliberately fall back to reconstructed pricing at the current rates.
+	// deliberately fall back to reconstructed pricing at the bill's rates.
 	if snapshot, ok := orderQuoteFromSnapshot(order.QuoteSnapshot, quote); ok {
 		quote = snapshot
 	} else {
-		taxRate, serviceFeeRate, currency := table.Business.TaxRate, table.Business.ServiceFeeRate, table.Business.DefaultCurrency
-		if table.Business.ID == 0 {
-			var business database.Business
+		business := table.Business
+		if business.ID == 0 {
 			if err := tx.Select("id", "tax_rate", "service_fee_rate", "default_currency").First(&business, table.BusinessID).Error; err != nil {
 				return GuestCheckoutResult{}, err
 			}
-			taxRate, serviceFeeRate, currency = business.TaxRate, business.ServiceFeeRate, business.DefaultCurrency
 		}
-		applySettlementRates(&quote, taxRate, serviceFeeRate, 0, currency)
+		taxRate, serviceFeeRate := bill.PriceRates(&business)
+		applySettlementRates(&quote, taxRate, serviceFeeRate, 0, business.DefaultCurrency)
 	}
 	return GuestCheckoutResult{
 		Bill: bill, Order: *order, Quote: quote, Replay: true, TableName: table.Name,
@@ -729,7 +730,14 @@ func (s *GuestCheckoutService) QuoteForTable(ctx context.Context, tableCode stri
 	if err := s.db.WithContext(ctx).Preload("Business").Where("table_code = ? AND is_active = ?", tableCode, true).First(&table).Error; err != nil {
 		return OrderQuoteProjection{}, fmt.Errorf("table not found: %w", err)
 	}
-	return s.quoteForBusiness(ctx, &table.Business, items, promoCode, OrderabilityContextGuest)
+	// The order goes on the table's open bill, which keeps its own rates.
+	var bill database.Bill
+	if err := s.db.WithContext(ctx).Select("id", "tax_rate", "service_fee_rate").
+		Where("table_id = ? AND business_id = ? AND status IN ?", table.ID, table.BusinessID, database.ActiveBillStatuses()).
+		Order("created_at DESC, id DESC").Limit(1).Find(&bill).Error; err != nil {
+		return OrderQuoteProjection{}, fmt.Errorf("failed to load rates of the table's bill: %w", err)
+	}
+	return s.quoteForBusiness(ctx, &table.Business, &bill, items, promoCode, OrderabilityContextGuest)
 }
 
 // QuoteForBusiness provides the operator version of the shared quote. Guest
@@ -742,10 +750,10 @@ func (s *GuestCheckoutService) QuoteForBusiness(ctx context.Context, businessID 
 	if err := s.db.WithContext(ctx).First(&business, businessID).Error; err != nil {
 		return OrderQuoteProjection{}, fmt.Errorf("business not found: %w", err)
 	}
-	return s.quoteForBusiness(ctx, &business, items, promoCode, OrderabilityContextOperator)
+	return s.quoteForBusiness(ctx, &business, nil, items, promoCode, OrderabilityContextOperator)
 }
 
-func (s *GuestCheckoutService) quoteForBusiness(ctx context.Context, business *database.Business, items []PromotionInputLine, promoCode string, orderContext OrderabilityContext) (OrderQuoteProjection, error) {
+func (s *GuestCheckoutService) quoteForBusiness(ctx context.Context, business *database.Business, bill *database.Bill, items []PromotionInputLine, promoCode string, orderContext OrderabilityContext) (OrderQuoteProjection, error) {
 	if len(items) == 0 {
 		return OrderQuoteProjection{}, fmt.Errorf("order must contain at least one item")
 	}
@@ -791,7 +799,8 @@ func (s *GuestCheckoutService) quoteForBusiness(ctx context.Context, business *d
 			return &ItemNotOrderableError{Items: blocked}
 		}
 		quote := quoteFromPromotionResult(priced)
-		applySettlementRates(&quote, business.TaxRate, business.ServiceFeeRate, 0, business.DefaultCurrency)
+		taxRate, serviceFeeRate := bill.PriceRates(business)
+		applySettlementRates(&quote, taxRate, serviceFeeRate, 0, business.DefaultCurrency)
 		result = OrderQuoteProjection{Quote: quote, Orderability: projection}
 		return nil
 	})
@@ -823,6 +832,7 @@ func (s *GuestCheckoutService) resolveCheckoutBill(tx *gorm.DB, business *databa
 			BusinessID: business.ID, TableID: table.ID, Status: database.BillStatusOpen,
 			SettlementAddr: business.SettlementAddr, TippingAddr: business.TippingAddr,
 		}
+		bill.KeepRates(business)
 		if err := database.CreateBillTx(tx, &bill, nil); err != nil {
 			return database.Bill{}, nil, err
 		}

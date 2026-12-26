@@ -27,6 +27,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/fiscal"
 	"github.com/stdevmac/payverge/backend/internal/plugins"
 	"github.com/stdevmac/payverge/backend/internal/server"
+	"github.com/stdevmac/payverge/backend/internal/services/operational_alerts"
 )
 
 // VoidBillRequest is the body of POST /inside/bills/:bill_id/void. The reason
@@ -95,6 +96,9 @@ func (h *PaymentHandler) VoidBill(c *gin.Context) {
 			// leaking the sentinel's English at a Spanish-speaking manager.
 			server.RespondWithError(c, http.StatusConflict, server.ErrCodeBillVoidKitchenTicketsLive,
 				"The kitchen is still working this check — bump or cancel the open tickets before voiding")
+		case errors.Is(err, database.ErrBillVoidPaymentOnItsWay):
+			server.RespondWithError(c, http.StatusConflict, server.ErrCodeBillVoidPaymentInProgress,
+				"A guest is paying with USDC. Wait a few minutes.")
 		case errors.Is(err, database.ErrBillCannotBeVoided):
 			server.RespondWithError(c, http.StatusConflict, server.ErrCodeInvalidInput, err.Error())
 		case strings.Contains(err.Error(), "not found"):
@@ -117,6 +121,13 @@ func (h *PaymentHandler) VoidBill(c *gin.Context) {
 		entry.AmountCents = &amount
 		entry.Reason = reason
 	})
+
+	// The void ended the guests' requests to pay at the counter. Best effort:
+	// the periodic sweep closes what this misses.
+	if err := operational_alerts.NewService(database.GetDB()).ResolvePaymentRequestedAlertsOfBill(
+		c.Request.Context(), updated.BusinessID, updated.ID, operational_alerts.Actor{Name: actor}, "bill_voided"); err != nil {
+		log.Printf("failed to resolve payment-request alerts of voided bill %d: %v", updated.ID, err)
+	}
 
 	// Announce the state change so operator dashboards drop the bill from
 	// open/paid views immediately instead of waiting for the next poll.
@@ -314,7 +325,7 @@ func enqueueFiscalCreditNoteForRefund(bill *database.Bill, amountCents int64, di
 	}
 
 	var receipt database.FiscalReceipt
-	err := db.
+	err := fiscal.CountedReceipts(db).
 		Select("id", "business_id", "bill_id", "status", "total_amount_cents").
 		Where("bill_id = ? AND business_id = ? AND action = ? AND status IN ?",
 			bill.ID, bill.BusinessID, fiscal.ActionIssueReceipt, fiscal.InvoiceStatuses).

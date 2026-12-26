@@ -142,6 +142,7 @@ func SeatWalkIn(input SeatWalkInInput) (*Bill, error) {
 			TippingAddr:      business.TippingAddr,
 			CreatedByStaffID: input.StaffID,
 		}
+		created.KeepRates(business)
 		events := []BillHistoryEvent{{
 			BusinessID: input.BusinessID,
 			EventType:  BillHistoryEventBillCreated,
@@ -522,6 +523,7 @@ func MergeTableChecks(input MergeTablesInput) (targetBill *Bill, sourceBill *Bil
 			loyaltyPointsRestored = srcBill.LoyaltyPointsRedeemed
 		}
 
+		// The merged check keeps the target's own rates.
 		applyBillTotals(tgtBill, merged, &business)
 		tgtBill.TotalAmount += deliveryCharges
 

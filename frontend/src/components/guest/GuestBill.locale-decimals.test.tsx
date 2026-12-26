@@ -89,6 +89,8 @@ const bill: BillWithItemsResponse = {
     subtotal: asDollars(30),
     tax_amount: asDollars(2.66),
     service_fee_amount: asDollars(2.33),
+    tax_rate: 8.875,
+    service_fee_rate: 10.5,
     total_amount: asDollars(34.99),
     paid_amount: asDollars(0),
     tip_amount: asDollars(0),
@@ -119,8 +121,9 @@ describe("GuestBill locale decimals (#561)", () => {
           {
             id: 42,
             name: "Cafe",
-            tax_rate: 8.875,
-            service_fee_rate: 10.5,
+            // Changed after this bill was opened.
+            tax_rate: 5,
+            service_fee_rate: 6,
           } as any
         }
         tableCode="T1"
@@ -139,5 +142,26 @@ describe("GuestBill locale decimals (#561)", () => {
     const chip = await screen.findByText(/USDC/);
     expect(chip.textContent).toContain("34,99");
     expect(chip.textContent).not.toContain("34.99");
+  });
+
+  it("shows no percentage on a bill that has none stored", async () => {
+    render(
+      <GuestBill
+        bill={{
+          ...bill,
+          bill: { ...bill.bill, tax_rate: null, service_fee_rate: undefined },
+        }}
+        business={
+          { id: 42, name: "Cafe", tax_rate: 5, service_fee_rate: 6 } as any
+        }
+        tableCode="T1"
+        selectedLanguage="de"
+        onPaymentComplete={jest.fn()}
+      />,
+    );
+
+    expect(await screen.findByText("receipt.tax")).toBeInTheDocument();
+    expect(screen.getByText("receipt.serviceFee")).toBeInTheDocument();
+    expect(screen.queryByText(/%\)/)).not.toBeInTheDocument();
   });
 });

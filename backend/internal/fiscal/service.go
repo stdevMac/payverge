@@ -1135,7 +1135,8 @@ func (s *Service) enqueueIssueJob(
 	actor string,
 	reviveTerminal bool,
 ) error {
-	key := buildIdempotencyKey(bill.BusinessID, bill.ID, ActionIssueReceipt)
+	environment := issuerOf(*settings).Environment
+	key := buildIdempotencyKey(bill.BusinessID, bill.ID, ActionIssueReceipt, environment)
 	if reissueOf != nil {
 		// One corrected invoice per credited one.
 		key = fmt.Sprintf("%s:reissue:%d", key, *reissueOf)
@@ -1149,6 +1150,7 @@ func (s *Service) enqueueIssueJob(
 		Action:               ActionIssueReceipt,
 		IdempotencyKey:       key,
 		ReissueOfReceiptID:   reissueOf,
+		Environment:          environment,
 		CreatedBy:            actor,
 	})
 	if err != nil {
@@ -1191,8 +1193,16 @@ func reviveRepaidIssueJob(db *gorm.DB, job *database.FiscalJob, actor string) er
 // already exists). That edge is acceptable — auto-reissuing after a credit note is
 // not desired anyway — and is documented in the fiscal bug-fix spec. An operator
 // can ask for the new invoice (ReissueReceipt).
-func buildIdempotencyKey(businessID, billID uint, action string) string {
-	return fmt.Sprintf("business:%d:bill:%d:action:%s:split:none", businessID, billID, action)
+//
+// A production job has a key of its own, so an invoice tried in the test system
+// does not take the place of the real one. Jobs from before this was so have the
+// key without it in either environment; issueJobOfBill finds them.
+func buildIdempotencyKey(businessID, billID uint, action, environment string) string {
+	key := fmt.Sprintf("business:%d:bill:%d:action:%s:split:none", businessID, billID, action)
+	if environment == environmentProduction {
+		key += ":env:" + environmentProduction
+	}
+	return key
 }
 
 func normalizeAndValidateSettings(settings *database.BusinessFiscalSettings) error {

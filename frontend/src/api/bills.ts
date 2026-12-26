@@ -141,6 +141,12 @@ export interface Bill {
   subtotal: Dollars;
   tax_amount: Dollars;
   service_fee_amount: Dollars;
+  /**
+   * The percentages this bill is priced with. Absent or null on bills from
+   * before they were stored: then show none, the venue's may have changed.
+   */
+  tax_rate?: number | null;
+  service_fee_rate?: number | null;
   total_amount: Dollars;
   paid_amount: Dollars;
   remaining?: Dollars;
@@ -876,6 +882,23 @@ export const getCryptoQuote = async (
     body,
   );
   return response.data as CryptoQuoteResponse;
+};
+
+/**
+ * Tells the backend that the wallet is about to open for this quote, so staff
+ * cannot void or merge the bill meanwhile, or (`refused`) that the guest said
+ * no there. It rejects when the quote must not be paid any more.
+ */
+export const reportCryptoQuoteSubmitted = async (
+  billToken: string,
+  quoteToken: string,
+  refused = false,
+): Promise<void> => {
+  await axiosInstance.post(
+    `/guest/bill/${billToken}/crypto-quote/submitted`,
+    { quote_token: quoteToken, refused },
+    { timeout: 5000 },
+  );
 };
 
 export const updateBillPayment = async (

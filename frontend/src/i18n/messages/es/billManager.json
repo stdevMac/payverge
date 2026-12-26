@@ -69,6 +69,7 @@
       "selectPayment": "Selecciona un pago para reembolsar",
       "voidFailed": "No se pudo anular la cuenta",
       "kitchenTicketsLive": "La cocina todavía está preparando esta cuenta — cierra o cancela los pedidos abiertos antes de anular.",
+      "paymentInProgress": "Un cliente está pagando con USDC. Espera unos minutos.",
       "refundFailed": "No se pudo reembolsar el pago",
       "refundInProgress": "Ya hay un reembolso de este pago en curso. Inténtalo de nuevo en unos minutos.",
       "refundStateUnknown": "Un reembolso anterior de este pago se interrumpió y el proveedor no pudo confirmarlo. Ahora no se reembolsó nada. Revisa el pago en el panel del proveedor.",

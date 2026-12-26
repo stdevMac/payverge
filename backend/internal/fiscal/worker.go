@@ -199,6 +199,9 @@ func (w *FiscalWorker) applyOutcome(job database.FiscalJob, outcome *JobOutcome)
 		// Both permanent-failure paths (non-retryable and retryable-but-exhausted)
 		// write FiscalStatusFailedPermanent into updates["status"], so one check covers both.
 		w.createFailedPermanentAlert(job, outcome)
+	} else if st == database.FiscalStatusAuthorized || st == database.FiscalStatusCredited || st == database.FiscalStatusCancelled {
+		// An earlier try may have failed for good and raised an alert.
+		w.service.settleFailureAlert(context.Background(), job.BusinessID, job.BillID, operational_alerts.Actor{Name: "system"}, eventType)
 	}
 
 	finalStatus := fmt.Sprint(updates["status"])

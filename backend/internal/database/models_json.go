@@ -299,6 +299,14 @@ func (b Bill) MarshalJSON() ([]byte, error) {
 	dst = appendJSONFloatField(dst, &first, "subtotal", centsToDollars(b.Subtotal))
 	dst = appendJSONFloatField(dst, &first, "tax_amount", centsToDollars(b.TaxAmount))
 	dst = appendJSONFloatField(dst, &first, "service_fee_amount", centsToDollars(b.ServiceFeeAmount))
+	// Percentages (21 = 21%). Absent when the bill has none stored: a client must
+	// then show no percentage, because the venue's may have changed since.
+	if b.TaxRate != nil {
+		dst = appendJSONFloatField(dst, &first, "tax_rate", *b.TaxRate)
+	}
+	if b.ServiceFeeRate != nil {
+		dst = appendJSONFloatField(dst, &first, "service_fee_rate", *b.ServiceFeeRate)
+	}
 	dst = appendJSONFloatField(dst, &first, "total_amount", centsToDollars(b.TotalAmount))
 	dst = appendJSONFloatField(dst, &first, "paid_amount", centsToDollars(b.PaidAmount))
 	dst = appendJSONFloatField(dst, &first, "remaining", centsToDollars(b.RemainingCents()))

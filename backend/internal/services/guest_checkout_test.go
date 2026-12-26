@@ -307,6 +307,9 @@ func TestGuestCheckoutReplayFallsBackForLegacyOrInvalidQuoteSnapshots(t *testing
 			first, err := service.Checkout(context.Background(), checkoutInput(table.TableCode, "request-fallback"))
 			require.NoError(t, err)
 			require.NoError(t, service.db.Exec("UPDATE orders SET quote_snapshot = ? WHERE id = ?", tc.snapshot, first.Order.ID).Error)
+			// Like the order, the bill is from before its rates were stored.
+			require.NoError(t, service.db.Model(&database.Bill{}).Where("id = ?", first.Bill.ID).
+				Updates(map[string]any{"tax_rate": nil, "service_fee_rate": nil}).Error)
 			require.NoError(t, service.db.Model(&database.Business{}).Where("id = ?", table.BusinessID).Updates(map[string]interface{}{
 				"tax_rate": 21, "service_fee_rate": 7,
 			}).Error)
@@ -1055,12 +1058,13 @@ func TestGuestCheckoutOnPartlyPaidBill(t *testing.T) {
 	require.Equal(t, OrderErrCodeBillPaymentInProgress, validation.Code)
 }
 
-// The tax was lowered after guests paid most of the bill, so one more dish still
-// costs less than what is collected. The bill is paid, and staff can approve the
-// order on it.
+// A bill from before rates were stored is priced with the venue's. The tax was
+// lowered after guests paid most of it, so one more dish still costs less than
+// what is collected. The bill is paid, staff are told to refund the rest, and
+// they can approve the order on it.
 func TestGuestCheckoutThatPaymentsAlreadyCover(t *testing.T) {
 	service, table := setupGuestCheckoutTest(t)
-	require.NoError(t, service.db.AutoMigrate(&database.AlternativePayment{}, &database.BillSplitShare{}))
+	require.NoError(t, service.db.AutoMigrate(&database.AlternativePayment{}, &database.BillSplitShare{}, &database.OperationalAlert{}))
 	setTax := func(rate float64) {
 		require.NoError(t, service.db.Model(&database.Business{}).Where("id = ?", table.BusinessID).Update("tax_rate", rate).Error)
 	}
@@ -1068,7 +1072,7 @@ func TestGuestCheckoutThatPaymentsAlreadyCover(t *testing.T) {
 	first, err := service.Checkout(context.Background(), checkoutInput(table.TableCode, "covered-1"))
 	require.NoError(t, err)
 	require.NoError(t, service.db.Model(&database.Bill{}).Where("id = ?", first.Bill.ID).
-		Updates(map[string]any{"status": database.BillStatusPartial, "paid_amount": 2400}).Error)
+		Updates(map[string]any{"status": database.BillStatusPartial, "paid_amount": 2400, "tax_rate": nil, "service_fee_rate": nil}).Error)
 	setTax(0)
 	calls := 0
 	database.SetBillPaidInTxHook(func(*gorm.DB, *database.Bill, *uint, *uint) error { calls++; return nil })
@@ -1082,6 +1086,12 @@ func TestGuestCheckoutThatPaymentsAlreadyCover(t *testing.T) {
 	require.NotNil(t, second.Bill.ClosedAt)
 	require.NotNil(t, second.Bill.SettledAt)
 	require.Equal(t, 1, calls)
+	var alerts []database.OperationalAlert
+	require.NoError(t, service.db.Find(&alerts).Error)
+	require.Len(t, alerts, 1)
+	require.Equal(t, database.OperationalAlertTypePaymentRefundReview, alerts[0].AlertType)
+	require.EqualValues(t, second.Bill.ID, alerts[0].ResourceID)
+	require.Contains(t, string(alerts[0].Metadata), `"overpaid_cents":402`)
 
 	require.NoError(t, database.UpdateOrderStatus(second.Order.ID, database.OrderStatusApproved, "staff", ""))
 	require.Equal(t, 1, calls)

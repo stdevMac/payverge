@@ -2043,8 +2043,7 @@ func guardCryptoTip(c *gin.Context, bill *database.Bill, tipCents int64) bool {
 func (h *PaymentHandler) guardCryptoQuoteBillPayable(c *gin.Context, bill *database.Bill) bool {
 	switch bill.Status {
 	case database.BillStatusPaid, database.BillStatusClosed, database.BillStatusVoided:
-		server.RespondWithError(c, http.StatusConflict, "payment_failed",
-			"This bill is no longer accepting payments")
+		respondGuestBillNotPayable(c)
 		return false
 	}
 	if bill.AtTableOrCounter() {
@@ -2203,7 +2202,7 @@ func (h *PaymentHandler) IssueCryptoQuote(c *gin.Context) {
 	// Reserve this quote's exact amount: the converted amount plus a unique
 	// sub-cent offset no other live quote for this wallet holds. The persisted
 	// row (not the token) is what settlement checks and consumes.
-	quote, ok := issueGuestCryptoQuote(c, bill, settlement, usdMicrounits, time.Now(), guestCryptoQuoteClientKey(h.quoteSecret, c.ClientIP()))
+	quote, ok := issueGuestCryptoQuote(c, bill, settlement, amountCents, usdMicrounits, time.Now(), guestCryptoQuoteClientKey(h.quoteSecret, c.ClientIP()))
 	if !ok {
 		return
 	}

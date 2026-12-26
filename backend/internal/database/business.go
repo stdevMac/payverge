@@ -1475,11 +1475,12 @@ func applyBillTotals(bill *Bill, items []BillItem, business *Business) {
 	}
 
 	bill.Subtotal = subtotalCents
+	taxRate, serviceFeeRate := bill.PriceRates(business)
 	var grossTotal int64
 	bill.TaxAmount, bill.ServiceFeeAmount, grossTotal = computeBillTotals(
 		bill.Subtotal,
-		business.TaxRate,
-		business.ServiceFeeRate,
+		taxRate,
+		serviceFeeRate,
 		business.DefaultCurrency,
 	)
 	// Keep TotalAmount net of any loyalty redemption already applied to this bill.
@@ -1535,6 +1536,10 @@ func createBillTx(tx *gorm.DB, bill *Bill, items []BillItem) error {
 	// callers using a SkipHooks session cannot persist a blank capability.
 	if err := ensureBillPublicToken(bill); err != nil {
 		return fmt.Errorf("failed to generate bill public token: %w", err)
+	}
+
+	if err := keepBillRatesTx(tx, bill); err != nil {
+		return err
 	}
 
 	// Generate unique bill number if not provided
@@ -2079,6 +2084,8 @@ func GetPublicBillByToken(token string) (*Bill, []BillItem, error) {
 			"bills.subtotal",
 			"bills.tax_amount",
 			"bills.service_fee_amount",
+			"bills.tax_rate",
+			"bills.service_fee_rate",
 			"bills.total_amount",
 			"bills.paid_amount",
 			"bills.tip_amount",
@@ -2670,6 +2677,8 @@ func GetPublicGuestOpenBillByTableID(tableID uint) (*Bill, []BillItem, error) {
 		"bills.subtotal",
 		"bills.tax_amount",
 		"bills.service_fee_amount",
+		"bills.tax_rate",
+		"bills.service_fee_rate",
 		"bills.total_amount",
 		"bills.paid_amount",
 		"bills.tip_amount",
@@ -3350,8 +3359,16 @@ func CloseBillWithHistory(billID uint, historyEvents []BillHistoryEvent) error {
 		tx.Rollback()
 		return ErrBillHasUnpaidRemaining
 	} else if current.TotalAmount == 0 && !billCoveredByPoints(&current) {
-		// Empty $0 walk-ins are voids, not closed service (#712/#704).
-		terminalStatus = BillStatusVoided
+		// Empty $0 walk-ins are voids, not closed service (#712/#704). Dishes that
+		// an offer covers in full were served, so that check closes.
+		lines, err := allBillLinesTx(tx, &current)
+		if err != nil {
+			tx.Rollback()
+			return err
+		}
+		if CountDishLines(lines) == 0 {
+			terminalStatus = BillStatusVoided
+		}
 	}
 
 	closeUpdates := map[string]interface{}{
@@ -4939,6 +4956,7 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 					ParentBundleID:     orderItem.ParentBundleID,
 					BundleOccurrenceID: orderItem.BundleOccurrenceID,
 					SourceOfferID:      orderItem.SourceOfferID,
+					DiscountTerms:      orderItem.DiscountTerms,
 					OrderID:            &approvedOrderID,
 					Subtotal:           orderItem.Subtotal,
 					CreatedAt:          itemStamp,
@@ -4971,17 +4989,18 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 				return fmt.Errorf("failed to marshal bill items: %w", err)
 			}
 
-			// Get business to use configured tax and service fee rates
+			// The rates of a bill that has none stored, and the currency.
 			var business Business
 			if err := tx.First(&business, currentOrder.BusinessID).Error; err != nil {
 				tx.Rollback()
 				return fmt.Errorf("failed to get business for tax/service fee rates: %w", err)
 			}
 
+			taxRate, serviceFeeRate := bill.PriceRates(&business)
 			newTaxAmount, newServiceFeeAmount, newGrossTotal := computeBillTotals(
 				newSubtotal,
-				business.TaxRate,
-				business.ServiceFeeRate,
+				taxRate,
+				serviceFeeRate,
 				business.DefaultCurrency,
 			)
 			// Approving an order onto a bill that already has a loyalty redemption
@@ -5045,9 +5064,15 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 					return fmt.Errorf("failed to create bill items relation: %w", err)
 				}
 			}
-			// The tax or service rate was lowered since the guests paid.
+			// The venue lowered its rates since the guests paid a bill that has
+			// none stored.
 			if approvedBillStatus == BillStatusPaid {
 				if err := finishBillPaidWithoutPaymentTx(tx, currentOrder.BillID); err != nil {
+					tx.Rollback()
+					return err
+				}
+				bill.TotalAmount = newTotalAmount
+				if err := alertOverpaidBillTx(tx, &bill); err != nil {
 					tx.Rollback()
 					return err
 				}

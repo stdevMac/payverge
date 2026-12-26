@@ -2555,6 +2555,7 @@ func (s *ReservationService) ensureBillForReservation(reservation *database.Tabl
 		SettlementAddr: business.SettlementAddr,
 		TippingAddr:    business.TippingAddr,
 	}
+	bill.KeepRates(business)
 	// Same leftover-service door as SeatWalkIn. Refuse + CreateBill share one
 	// transaction so a host cannot sit a new party on T5 while 1123 is in the pass.
 	return database.GetDB().Transaction(func(tx *gorm.DB) error {

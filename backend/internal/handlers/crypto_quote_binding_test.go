@@ -480,7 +480,13 @@ func TestProcessCryptoPayment_TransferForBillChangedByStaffGoesToStaff(t *testin
 	require.NoError(t, database.GetDB().AutoMigrate(&database.Order{}, &database.BillHistoryEvent{}))
 	for name, change := range map[string]func(t *testing.T, bill *database.Bill){
 		"voided": func(t *testing.T, bill *database.Bill) {
+			// Refused while the quote is fresh. This page never reported the
+			// wallet, so the bill can be voided after a few minutes.
 			_, err := database.VoidBill(bill.ID, "staff:1", "guest left")
+			require.ErrorIs(t, err, database.ErrBillVoidPaymentOnItsWay)
+			require.NoError(t, database.GetDB().Model(&database.CryptoPaymentQuote{}).Where("bill_id = ?", bill.ID).
+				Update("issued_at", time.Now().UTC().Add(-6*time.Minute)).Error)
+			_, err = database.VoidBill(bill.ID, "staff:1", "guest left")
 			require.NoError(t, err)
 		},
 		"lowered": func(t *testing.T, bill *database.Bill) {

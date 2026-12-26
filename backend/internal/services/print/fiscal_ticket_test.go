@@ -75,8 +75,9 @@ func TestBuildReceiptInputAttachesAuthorizedFiscalReceipt(t *testing.T) {
 	if in.Fiscal.CAEExpiry != "20/08/2026" {
 		t.Errorf("CAEExpiry = %q", in.Fiscal.CAEExpiry)
 	}
-	if in.Fiscal.IVAContained != "ARS 210,00" {
-		t.Errorf("IVAContained = %q (RG 5614: 21%% contained in 1.210,00)", in.Fiscal.IVAContained)
+	// This one did not store what it declared, so no tax is made up for it.
+	if in.Fiscal.IVAContained != "ver comprobante original" {
+		t.Errorf("IVAContained = %q, want a reference to the original invoice", in.Fiscal.IVAContained)
 	}
 	if !strings.HasPrefix(string(in.Fiscal.QRDataURI), "data:image/png;base64,") {
 		t.Errorf("QRDataURI = %q", in.Fiscal.QRDataURI)
@@ -93,6 +94,22 @@ func TestBuildReceiptInputAttachesAuthorizedFiscalReceipt(t *testing.T) {
 	}
 	if in.Fiscal.IVAContained != "ARS 105,00" {
 		t.Errorf("IVAContained = %q, want the declared tax", in.Fiscal.IVAContained)
+	}
+
+	// Issued in the test system, it is printed there only.
+	if err := db.Model(&database.FiscalReceipt{}).Where("bill_id = ?", bill.ID).Update("environment", "sandbox").Error; err != nil {
+		t.Fatal(err)
+	}
+	for environment, printed := range map[string]bool{"sandbox": true, "production": false} {
+		if err := db.Model(&database.BusinessFiscalSettings{}).Where("business_id = ?", business.ID).Update("environment", environment).Error; err != nil {
+			t.Fatal(err)
+		}
+		if in, err = buildReceiptInputFromBill(context.Background(), db, bill.ID, business.ID, "es"); err != nil {
+			t.Fatal(err)
+		}
+		if (in.Fiscal != nil) != printed {
+			t.Errorf("%s: fiscal block printed = %v, want %v", environment, in.Fiscal != nil, printed)
+		}
 	}
 }
 

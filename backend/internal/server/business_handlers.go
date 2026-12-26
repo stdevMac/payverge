@@ -1501,6 +1501,7 @@ func CreateBill(c *gin.Context) {
 		TippingAddr:      business.TippingAddr,
 		CreatedByStaffID: staffIDFromContext(c),
 	}
+	bill.KeepRates(business)
 
 	// Set TableID if provided
 	if req.TableID != nil {
@@ -1610,6 +1611,7 @@ func promotionLinesToBillItems(lines []database.OrderItem) ([]database.BillItem,
 			ParentBundleID:     line.ParentBundleID,
 			BundleOccurrenceID: line.BundleOccurrenceID,
 			SourceOfferID:      line.SourceOfferID,
+			DiscountTerms:      line.DiscountTerms,
 			Subtotal:           money.MajorFromCents(lineSubtotalCents),
 			CreatedAt:          stamp,
 		})
@@ -1876,6 +1878,7 @@ func UpdateBill(c *gin.Context) {
 			if limit != database.ReductionUnlimited && dishes.lowersAny(current, req.Items) {
 				return nil, nil, database.ErrReductionNeedsManager
 			}
+			database.KeepStoredDiscountTerms(req.Items, current)
 			beforeSubtotal := locked.Subtotal
 			beforeTotal := locked.TotalAmount
 			if err := database.ApplyBillTotals(tx, locked, req.Items, business); err != nil {

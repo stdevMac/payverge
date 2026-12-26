@@ -69,6 +69,7 @@
       "selectPayment": "Select a payment to refund",
       "voidFailed": "Failed to void bill",
       "kitchenTicketsLive": "The kitchen is still working this check — bump or cancel the open tickets before voiding.",
+      "paymentInProgress": "A guest is paying with USDC. Wait a few minutes.",
       "refundFailed": "Failed to refund payment",
       "refundInProgress": "A refund of this payment is already running. Try again in a few minutes.",
       "refundStateUnknown": "An earlier refund of this payment was interrupted and the provider could not confirm it. Nothing was refunded now. Check the payment in the provider's dashboard.",

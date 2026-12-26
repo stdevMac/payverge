@@ -121,6 +121,9 @@ func SettleCoveredBillTx(tx *gorm.DB, bill *Bill) error {
 	if err := saveSettledBillTx(tx, bill, updates, BillStatusPaid); err != nil {
 		return fmt.Errorf("failed to settle covered bill: %w", err)
 	}
+	if err := alertOverpaidBillTx(tx, bill); err != nil {
+		return err
+	}
 	var paid Bill
 	if err := tx.First(&paid, bill.ID).Error; err != nil {
 		return fmt.Errorf("failed to reload settled bill: %w", err)

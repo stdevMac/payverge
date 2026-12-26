@@ -270,7 +270,9 @@ switch. Payverge never holds a private key.
   wallet to the business's settlement address, and submits the transaction
   hash (`…/crypto-payment`,
   [payments.go](../../backend/internal/handlers/payments.go),
-  `ProcessCryptoPayment`).
+  `ProcessCryptoPayment`). The page reports when it opens the wallet
+  (`…/crypto-quote/submitted`). From then until the quote and its two minutes
+  of grace are over, staff cannot void the bill or merge it into another.
 - **Verification.**
   [blockchain/service.go](../../backend/internal/blockchain/service.go)
   reads the receipt and requires a successful USDC `Transfer` to the expected
