@@ -27,6 +27,7 @@ import { TrendChart } from "@/components/dashboard/charts/TrendChart";
 import { HourOfDayChart } from "@/components/dashboard/charts/HourOfDayChart";
 import { RankedBarList } from "@/components/dashboard/charts/RankedBarList";
 import { useAnalyticsTimeseries } from "@/hooks/useAnalyticsTimeseries";
+import { trendValue } from "@/components/dashboard/mergeTimeseries";
 import PanelLoadError, { TrendState } from "./PanelLoadError";
 import { billingCurrency } from "@/utils/billingCurrency";
 import { saveBlob } from "@/lib/saveBlob";
@@ -303,7 +304,7 @@ function RevenueBody({
   // plots at 0.
   const revenuePoints = buckets.map((b) => ({
     date: b.date,
-    value: (b.transactions ?? 0) > 0 ? (b.revenue as number) : null,
+    value: trendValue(b),
   }));
   // Sparkline wants a dense numeric series; keep zeros here (it has no x-axis
   // to distort and is only shown for the week view).

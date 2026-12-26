@@ -714,6 +714,33 @@ func TestAnalyticsBuildTodayByStaffNetsTodayRefundOfPriorPayment(t *testing.T) {
 	assert.InDelta(t, 5.0, stats["tips_from_paid"], 0.01)
 }
 
+// A part that the provider sent back today of a payment from yesterday lowers
+// today, not the day of the sale.
+func TestAnalyticsBuildTodayByStaffCountsProviderRefundsToday(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupAccountingHandlerDB(t)
+	business := createAccountingHandlerBusiness(t, "0xStaffProviderRefundOwner")
+	staff := createAccountingRoleStaff(t, business.ID, database.StaffRoleManager)
+	now := time.Date(2026, time.May, 12, 14, 0, 0, 0, time.UTC)
+	closedAt := now.Add(-time.Hour)
+	bill := createAnalyticsHandlerClosedStaffBill(t, business.ID, staff.ID, "STAFF-PROVIDER-REFUND", 14000, 13000, 500, database.BillStatusPaid, now.AddDate(0, 0, -1), closedAt)
+	pay := func(hash string, left, refunded, tip int64, at time.Time) uint {
+		payment := database.Payment{BillID: bill.ID, PayerAddr: "guest", Amount: left, TipAmount: tip, ProviderRefundedCents: refunded,
+			TxHash: hash, Status: database.PaymentStatusConfirmed, PaymentMethod: "plugin", ConfirmedAt: &at, CreatedAt: at, UpdatedAt: at}
+		require.NoError(t, database.GetDB().Create(&payment).Error)
+		return payment.ID
+	}
+	pay("plugin_staff_today", 10000, 0, 500, closedAt)
+	yesterday := pay("plugin_staff_yesterday", 3000, 1000, 0, now.AddDate(0, 0, -1))
+	require.NoError(t, database.GetDB().Create(&database.PaymentAdjustment{BusinessID: business.ID, BillID: bill.ID, PaymentID: yesterday,
+		Kind: database.PaymentAdjustmentRefund, AmountCents: -1000, OccurredAt: closedAt}).Error)
+
+	stats, err := NewAnalyticsHandler(database.GetDBWrapper()).buildTodayByStaff(business, staff.ID, now)
+	require.NoError(t, err)
+	assert.InDelta(t, 90.0, stats["revenue_from_paid"], 0.01)
+	assert.InDelta(t, 5.0, stats["tips_from_paid"], 0.01)
+}
+
 func TestAnalyticsBuildTodayByStaffExcludesPriorDayPartialPayments(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	setupAccountingHandlerDB(t)

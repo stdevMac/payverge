@@ -67,6 +67,13 @@ func TestGetLoyaltyPointsEarnedReturnsVisitPoints(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &payload))
 	assert.Equal(t, float64(40), payload["points_earned"])
 	assert.Equal(t, float64(240), payload["total_points"])
+
+	// Points that a refund took back were not earned.
+	require.NoError(t, db.Model(&database.CustomerVisit{}).Where("points_earned = 40").Update("reversed_points", 15).Error)
+	w = httptest.NewRecorder()
+	pointsEarnedRouter(77).ServeHTTP(w, req)
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &payload))
+	assert.Equal(t, float64(25), payload["points_earned"])
 }
 
 func TestGetLoyaltyPointsEarnedBeforeVisitRecorded(t *testing.T) {

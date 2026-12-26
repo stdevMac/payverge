@@ -568,20 +568,36 @@ func TestRefundReviewAlertSaysWhenTheRefundIsRecorded(t *testing.T) {
 	}
 }
 
-// Two late payments on one bill share an alert. "Refunded, do not refund again"
-// must not hide the one whose refund failed; the retry of that one may.
-func TestRefundedLatePaymentKeepsTheAlertOfAFailedRefund(t *testing.T) {
+// Every late payment without a payments row has its own alert, so a refund that
+// failed stays open whatever happens to the other payments of the bill.
+func TestLatePaymentsOfOneBillHaveTheirOwnAlerts(t *testing.T) {
 	db, business, _ := setupServiceTestDB(t)
 	svc := NewService(db)
-	bill := database.Bill{ID: 82, BusinessID: business.ID, BillNumber: "B-82"}
-	late := func(payment string, refunded bool) string {
+	bill := database.Bill{ID: 57, BusinessID: business.ID, BillNumber: "B-57"}
+	late := func(payment string, refunded bool) map[string]string {
 		require.NoError(t, svc.CreatePaymentRefundReviewAlert(context.Background(), bill, 0,
-			map[string]any{"provider_payment_id": payment, "auto_refunded": refunded}))
-		_, meta := requireSingleBillReviewAlert(t, db, bill)
-		return meta["provider_payment_id"].(string) + " " + meta["reason"].(string)
+			map[string]any{"provider_payment_id": payment, "transaction_hash": "plugin_" + payment, "auto_refunded": refunded}))
+		var alerts []database.OperationalAlert
+		require.NoError(t, db.Where("status = ?", database.OperationalAlertStatusOpen).Find(&alerts).Error)
+		open := map[string]string{}
+		for _, alert := range alerts {
+			require.Equal(t, database.OperationalAlertResourceTypeProviderPayment, alert.ResourceType)
+			require.Less(t, alert.ResourceID, int64(1)<<53)
+			meta := decodeTestAlertMetadata(t, alert)
+			open[meta["provider_payment_id"].(string)] = meta["reason"].(string)
+		}
+		require.Len(t, open, len(alerts))
+		return open
 	}
-	require.Equal(t, "p1 late_payment_refunded", late("p1", true))
-	require.Equal(t, "p2 late_payment_refund_failed", late("p2", false))
-	require.Equal(t, "p2 late_payment_refund_failed", late("p3", true))
-	require.Equal(t, "p2 late_payment_refunded", late("p2", true))
+	const failed, done = "late_payment_refund_failed", "late_payment_refunded"
+	require.Equal(t, map[string]string{"p1": failed}, late("p1", false))
+	require.Equal(t, map[string]string{"p1": failed, "p2": failed}, late("p2", false))
+	require.Equal(t, map[string]string{"p1": failed, "p2": done}, late("p2", true))
+	require.Equal(t, map[string]string{"p1": failed, "p2": done, "p3": done}, late("p3", true))
+
+	// Payment 57 is another matter than bill 57.
+	require.NoError(t, svc.CreatePaymentRefundReviewAlert(context.Background(), database.Bill{ID: 9, BusinessID: business.ID}, 57, map[string]any{"ledger_applied": true}))
+	var active int64
+	require.NoError(t, db.Model(&database.OperationalAlert{}).Where("status = ?", database.OperationalAlertStatusOpen).Count(&active).Error)
+	require.EqualValues(t, 4, active)
 }

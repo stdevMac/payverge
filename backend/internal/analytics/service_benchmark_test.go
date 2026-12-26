@@ -34,6 +34,7 @@ func setupAnalyticsBenchmarkDB(b *testing.B, billCount int) (*database.DB, uint)
 		&database.Business{},
 		&database.Bill{},
 		&database.Payment{},
+		&database.PaymentAdjustment{},
 		&database.AlternativePayment{},
 	); err != nil {
 		b.Fatalf("migrate benchmark db: %v", err)
@@ -170,6 +171,7 @@ func setupPopularItemsBenchmarkDB(b *testing.B) (*database.DB, uint) {
 		&database.Business{},
 		&database.Bill{},
 		&database.Payment{},
+		&database.PaymentAdjustment{},
 		&database.AlternativePayment{},
 	); err != nil {
 		b.Fatalf("migrate: %v", err)

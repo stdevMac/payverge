@@ -230,7 +230,7 @@ func TestResolveBusinessLocation(t *testing.T) {
 func TestBriefingProvidersFollowServiceDay(t *testing.T) {
 	setupStaffHandlerTestDB(t)
 	business := createBusinessHandlerTestBusiness(t, "0xOwnerA", "briefing-service-day")
-	require.NoError(t, database.GetDB().AutoMigrate(&database.Bill{}, &database.Payment{}, &database.AlternativePayment{}))
+	require.NoError(t, database.GetDB().AutoMigrate(&database.Bill{}, &database.Payment{}, &database.PaymentAdjustment{}, &database.AlternativePayment{}))
 	require.NoError(t, database.GetDB().Model(business).Update("service_day_start_minute", 240).Error)
 	loc, err := time.LoadLocation("America/Argentina/Buenos_Aires")
 	require.NoError(t, err)

@@ -1679,6 +1679,7 @@
         "pageOf": "Page {current} of {total}"
       },
       "tipSuffix": "+{amount} tip",
+      "refundedSuffix": "{amount} refunded",
       "notAvailable": "N/A",
       "viewOnExplorer": "View on block explorer",
       "loading": "Loading payment history...",

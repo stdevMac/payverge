@@ -233,6 +233,7 @@ func TestLoadPaymentHistoryUnionsBothPaymentTables(t *testing.T) {
 		&database.Table{},
 		&database.Bill{},
 		&database.Payment{},
+		&database.PaymentAdjustment{},
 		&database.AlternativePayment{},
 	))
 	require.NoError(t, dbtest.EnsurePaymentEventsView(gormDB))
@@ -467,4 +468,24 @@ func TestResolvePaymentHistoryRangeFollowsServiceDay(t *testing.T) {
 		assert.True(t, tc.wantStart.Equal(start), "%+v starts at %s", tc, start)
 		assert.True(t, tc.wantEnd.Equal(end), "%+v ends at %s", tc, end)
 	}
+}
+
+// A payment refunded in part at the provider is still confirmed. "Refunded"
+// finds it all the same, and says how much went back.
+func TestPaymentHistoryRefundedFindsPartialProviderRefunds(t *testing.T) {
+	business, start, end := setupPaymentHistoryPerfDB(t, nil)
+	set := func(hash string, updates map[string]any) {
+		require.NoError(t, database.GetDB().Model(&database.Payment{}).Where("tx_hash = ?", hash).Updates(updates).Error)
+	}
+	set("pay_hist_007", map[string]any{"amount": 3000, "provider_refunded_cents": 2000})
+	set("pay_hist_008", map[string]any{"status": database.PaymentStatusRefunded})
+
+	items, total, err := loadPaymentHistoryItemsFiltered(business.ID, start, end, PaymentHistoryFilter{Status: "refunded", Page: 1, PageSize: 20})
+	require.NoError(t, err)
+	require.EqualValues(t, 2, total)
+	require.Equal(t, "pay_hist_008", items[0].TxHash)
+	require.Zero(t, items[0].RefundedAmount)
+	require.Equal(t, "pay_hist_007", items[1].TxHash)
+	require.InDelta(t, 30, items[1].Amount, 0.001)
+	require.InDelta(t, 20, items[1].RefundedAmount, 0.001)
 }

@@ -173,10 +173,12 @@ func (h *AccountingHandler) ExportProfitLossCSV(c *gin.Context) {
 
 	categoryLabel := h.customCategoryLabels(business.ID)
 	c.Header("Content-Type", "text/csv; charset=utf-8")
+	// The days of the venue; end is the first moment after the last one.
+	day := func(at time.Time) string {
+		return reporting.ServiceDayStart(at, resolveBusinessLocation(business), business.ServiceDayStartMinute).Format("2006-01-02")
+	}
 	c.Header("Content-Disposition", fmt.Sprintf(
-		`attachment; filename="profit-loss-%s-%s.csv"`,
-		start.UTC().Format("2006-01-02"),
-		end.UTC().Format("2006-01-02"),
+		`attachment; filename="profit-loss-%s-%s.csv"`, day(start), day(end.Add(-time.Nanosecond)),
 	))
 	w := csv.NewWriter(c.Writer)
 	// #930: headers follow the operator locale like every other accounting

@@ -16,19 +16,22 @@ func TestPaymentHistoryCSVIsReadable(t *testing.T) {
 	counterID := uint(3)
 	hash := "0x" + strings.Repeat("ab", 32)
 	wallet := "0x" + strings.Repeat("cd", 20)
-	at := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	at := time.Date(2026, 12, 25, 1, 30, 0, 0, time.UTC)
+	buenosAires, err := time.LoadLocation("America/Argentina/Buenos_Aires")
+	require.NoError(t, err)
 	items := []PaymentHistoryItem{
 		{BillID: 402, BillNumber: "B1-0d60c280-49f", TableName: "Patio 1", Method: "cash", Status: "confirmed",
 			PayerAddress: "B1-0d60c280-49f", TxHash: "mark-alt-17", CreatedAt: at},
 		{BillID: 403, BillNumber: "A-7", CounterID: &counterID, CounterName: "Caja 2", Method: "card", Status: "refund_pending",
 			PayerAddress: "guest_split_share:14", TxHash: "guest-alt-1", CreatedAt: at},
-		{BillID: 404, BillNumber: "DEMO-9", Method: "crypto", Status: "refunded", PayerAddress: wallet, TxHash: hash, CreatedAt: at},
+		{BillID: 404, BillNumber: "DEMO-9", Method: "crypto", Status: "refunded", PayerAddress: wallet, TxHash: hash, RefundedAmount: 12.5, CreatedAt: at},
 		{BillID: 405, BillNumber: "8", TableName: "4", Method: "other", Status: "new_status", PayerAddress: "Ana", CreatedAt: at},
 		{BillID: 406, BillNumber: "9", TableName: "4", Method: "card", Status: "confirmed", PayerAddress: "plugin", TxHash: "plugin_pi_3NxABC", CreatedAt: at},
 		{BillID: 407, BillNumber: "10", TableName: "4", Method: "card", Status: "confirmed", PayerAddress: "plugin", TxHash: "plugin_=1+1", CreatedAt: at},
+		{BillID: 408, BillNumber: "11", TableName: "4", Method: "cash", Status: "confirmed", PayerAddress: "guest", CreatedAt: at},
 	}
 	read := func(lang string) [][]string {
-		content, err := exportPaymentHistoryCSV(items, lang)
+		content, err := exportPaymentHistoryCSV(items, lang, buenosAires)
 		require.NoError(t, err)
 		rows, err := csv.NewReader(strings.NewReader(string(content))).ReadAll()
 		require.NoError(t, err)
@@ -37,7 +40,7 @@ func TestPaymentHistoryCSVIsReadable(t *testing.T) {
 
 	es := read("es-AR")
 	require.Equal(t, []string{"Fecha", "Número de cuenta", "Mesa", "Monto", "Propina", "Moneda", "Estado",
-		"Dirección del pagador", "Hash de transacción", "Método", "Cuenta en pantalla"}, es[0])
+		"Dirección del pagador", "Hash de transacción", "Método", "Cuenta en pantalla", "Monto reembolsado", "Zona horaria"}, es[0])
 	// place, status, payer, hash, method, number on screen
 	pick := func(row []string) []string {
 		return []string{row[2], row[6], row[7], row[8], row[9], row[10]}
@@ -48,6 +51,9 @@ func TestPaymentHistoryCSVIsReadable(t *testing.T) {
 	require.Equal(t, []string{"4", "new_status", "Ana", "", "Otro", "8"}, pick(es[4]))
 	require.Equal(t, "pi_3NxABC", es[5][8], "the provider's id, to match with their payout list")
 	require.Equal(t, "'=1+1", es[6][8], "never a formula")
+	require.Empty(t, es[7][7], "nobody named the payer")
+	require.Equal(t, "2026-12-24T22:30:00-03:00", es[1][0], "the venue's day, not the server's")
+	require.Equal(t, []string{"12.50", "America/Argentina/Buenos_Aires"}, es[3][11:])
 	en := read("en")
 	require.Equal(t, "Cash", en[1][9])
 	require.Equal(t, "confirmed", en[1][6], "a saved import matches on the stored word")

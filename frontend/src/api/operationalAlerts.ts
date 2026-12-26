@@ -41,6 +41,7 @@ export type OperationalAlertResourceType =
   | "ai_conversation"
   | "report_delivery"
   | "webhook_event"
+  | "provider_payment"
   | "print_job"
   | "payment_refund";
 

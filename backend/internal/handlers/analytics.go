@@ -949,8 +949,8 @@ func (h *AnalyticsHandler) buildTodayByStaff(business *database.Business, staffI
 			FROM (
 				SELECT
 					payments.bill_id AS bill_id,
-					COALESCE(payments.amount, 0) AS amount_cents,
-					COALESCE(payments.tip_amount, 0) AS tip_cents
+					`+database.PaymentSoldAmountSQL+` AS amount_cents,
+					`+database.PaymentSoldTipSQL+` AS tip_cents
 				FROM payments
 				JOIN bills ON payments.bill_id = bills.id
 				WHERE bills.business_id = ?
@@ -958,7 +958,7 @@ func (h *AnalyticsHandler) buildTodayByStaff(business *database.Business, staffI
 					AND bills.closed_at >= ? AND bills.closed_at < ?
 					AND (
 						(payments.status IN ? AND payments.confirmed_at IS NOT NULL AND payments.confirmed_at >= ? AND payments.confirmed_at < ?)
-						OR (payments.status = ? AND payments.confirmed_at IS NULL AND payments.updated_at >= ? AND payments.updated_at < ?)
+						OR (payments.status IN ? AND payments.confirmed_at IS NULL AND payments.updated_at >= ? AND payments.updated_at < ?)
 						OR (payments.status IN ? AND payments.confirmed_at IS NULL AND payments.created_at >= ? AND payments.created_at < ?)
 					)
 				UNION ALL
@@ -976,6 +976,17 @@ func (h *AnalyticsHandler) buildTodayByStaff(business *database.Business, staffI
 						(payments.reversed_at IS NOT NULL AND payments.reversed_at >= ? AND payments.reversed_at < ?)
 						OR (payments.reversed_at IS NULL AND payments.updated_at >= ? AND payments.updated_at < ?)
 					)
+				UNION ALL
+				SELECT
+					payment_adjustments.bill_id AS bill_id,
+					payment_adjustments.amount_cents AS amount_cents,
+					payment_adjustments.tip_cents AS tip_cents
+				FROM payment_adjustments
+				JOIN bills ON payment_adjustments.bill_id = bills.id
+				WHERE bills.business_id = ?
+					AND bills.closed_by_staff_id = ?
+					AND bills.closed_at >= ? AND bills.closed_at < ?
+					AND payment_adjustments.occurred_at >= ? AND payment_adjustments.occurred_at < ?
 				UNION ALL
 				SELECT
 					alternative_payments.bill_id AS bill_id,
@@ -1038,9 +1049,10 @@ func (h *AnalyticsHandler) buildTodayByStaff(business *database.Business, staffI
 	`,
 		business.ID, staffID, startOfDay, endOfDay,
 		database.RecognizedPaymentStatuses, startOfDay, endOfDay,
-		database.PaymentStatusConfirmed, startOfDay, endOfDay,
+		database.UnreversedPaymentStatuses, startOfDay, endOfDay,
 		database.ReversedOrRefundedPaymentStatuses, startOfDay, endOfDay,
 		business.ID, staffID, startOfDay, endOfDay, database.ReversedOrRefundedPaymentStatuses, startOfDay, endOfDay, startOfDay, endOfDay,
+		business.ID, staffID, startOfDay, endOfDay, startOfDay, endOfDay,
 		business.ID, staffID, startOfDay, endOfDay, database.RecognizedAltPaymentStatuses, billManagedAlternativePaymentMethods, startOfDay, endOfDay, startOfDay, endOfDay,
 		business.ID, staffID, startOfDay, endOfDay, database.AltPaymentStatusRefunded, billManagedAlternativePaymentMethods, startOfDay, endOfDay,
 		business.ID, staffID, startOfDay, endOfDay, 0, database.BillStatusPaid, 0, database.RecognizedPaymentStatuses, database.RecognizedAltPaymentStatuses, billManagedAlternativePaymentMethods,

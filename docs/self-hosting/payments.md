@@ -265,14 +265,15 @@ after 30 days are marked expired.
 
 ### Which day a refund counts on
 
-- A refund made in Payverge, from the bill, is booked on the day of the
-  refund. The day of the sale does not change.
-- A refund made in the provider's dashboard corrects the original payment, so
-  it lowers the revenue of the day of the sale. A report or export you already
-  made for that day no longer matches.
+Every refund counts on the day Payverge records it: one made from the bill, one
+made in the provider's dashboard, in full or in part, and the money a dispute
+takes. When a dispute is won, the money counts again on the day it comes back.
+The day of the sale keeps what was sold, so a day that is closed in your books
+does not change.
 
-Refund from the bill in Payverge if a day that is already closed in your books
-must stay as it is.
+Refunds in part and disputes recorded before this rule existed stay on the day
+of the sale, because their own date was not stored. Your past figures do not move
+when you upgrade.
 
 ### Refunds and disputes that arrive before the payment
 

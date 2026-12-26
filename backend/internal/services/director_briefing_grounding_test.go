@@ -44,6 +44,7 @@ func setupDirectorGroundingTestDB(t *testing.T) *database.DB {
 		&database.Business{},
 		&database.Bill{},
 		&database.Payment{},
+		&database.PaymentAdjustment{},
 		&database.AlternativePayment{},
 		&database.Order{},
 		&database.Menu{},

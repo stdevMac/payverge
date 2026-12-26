@@ -33,7 +33,7 @@ func (s *Service) RecordBillSettlementVisit(billID uint) error {
 			return fmt.Errorf("load bill for CRM settlement visit: %w", err)
 		}
 
-		if bill.Status != database.BillStatusPaid || bill.CRMCustomerID == nil || !bill.Business.CRMEnabled {
+		if bill.Status != database.BillStatusPaid || bill.CRMCustomerID == nil {
 			return nil
 		}
 
@@ -44,6 +44,10 @@ func (s *Service) RecordBillSettlementVisit(billID uint) error {
 			return fmt.Errorf("check existing CRM settlement visit: %w", err)
 		}
 		if existingCount > 0 {
+			// The bill was refunded or reopened, and paid again.
+			return database.SyncBillLoyaltyTx(tx, &bill, bill.PaidAmount, bill.PaidAmount, bill.Status)
+		}
+		if !bill.Business.CRMEnabled {
 			return nil
 		}
 
@@ -109,7 +113,8 @@ func (s *Service) RecordBillSettlementVisit(billID uint) error {
 			return fmt.Errorf("update CRM customer-business settlement stats: %w", err)
 		}
 
-		return nil
+		// A visit recorded late may be of a bill that was refunded since.
+		return database.SyncBillLoyaltyTx(tx, &bill, bill.PaidAmount, bill.PaidAmount, bill.Status)
 	})
 }
 

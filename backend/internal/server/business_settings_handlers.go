@@ -45,9 +45,12 @@ type PaymentHistoryItem struct {
 	Status       string  `json:"status"`
 	// Method is the canonical payment-method vocabulary value
 	// (reporting.Method: crypto|cross_chain|card|cash|wallet|other).
-	Method    string    `json:"method,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Method string `json:"method,omitempty"`
+	// RefundedAmount is what the provider sent back in part; Amount is what is
+	// left.
+	RefundedAmount float64   `json:"refunded_amount,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 func parsePaymentHistoryDate(value string, location *time.Location) (time.Time, error) {
@@ -289,6 +292,8 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 		SourceTable  string
 		CreatedAt    time.Time
 		UpdatedAt    time.Time
+
+		ProviderRefundedCents int64
 	}
 
 	base := database.PaymentEventsQuery(nil).
@@ -300,7 +305,10 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 	if method := strings.TrimSpace(filter.Method); method != "" {
 		base = applyCanonicalMethodFilter(base, method)
 	}
-	if status := strings.TrimSpace(filter.Status); status != "" {
+	if status := strings.TrimSpace(filter.Status); status == string(database.PaymentStatusRefunded) {
+		// One refunded in part at the provider keeps the status it had.
+		base = base.Where("(payment_events.status = ? OR payment_events.provider_refunded_cents > 0)", status)
+	} else if status != "" {
 		base = base.Where("payment_events.status = ?", status)
 	}
 	if search := strings.TrimSpace(filter.Search); search != "" {
@@ -341,7 +349,8 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 			payment_events.method AS raw_method,
 			payment_events.source_table AS source_table,
 			payment_events.created_at,
-			payment_events.updated_at
+			payment_events.updated_at,
+			payment_events.provider_refunded_cents
 		`).
 		// Newest first — without an explicit order the list surfaces in
 		// insertion order, which reads as randomly sorted on the dashboard.
@@ -394,6 +403,8 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 			Method:       string(reporting.Canonicalize(row.SourceTable, row.RawMethod)),
 			CreatedAt:    row.CreatedAt,
 			UpdatedAt:    row.UpdatedAt,
+
+			RefundedAmount: float64(row.ProviderRefundedCents) / 100.0,
 		})
 	}
 
@@ -424,7 +435,7 @@ var (
 	onChainHashPattern      = regexp.MustCompile(`^0x[0-9a-fA-F]{64}$`)
 	opaqueBillNumberPattern = regexp.MustCompile(`(?i)^(B\d+-[0-9a-f-]{8,}|PENDING-.*)$`)
 	// Written where nobody named the payer; they mean nothing to a bookkeeper.
-	payerSentinelPattern = regexp.MustCompile(`(?i)^(0xguest|crypto_guest|cross_chain_guest|split_guest|staff_manual|counter|plugin|system|guest_split_share:.*)$`)
+	payerSentinelPattern = regexp.MustCompile(`(?i)^(guest|0xguest|crypto_guest|cross_chain_guest|split_guest|staff_manual|counter|plugin|system|guest_split_share:.*)$`)
 )
 
 // screenBillNumber is the number the dashboard shows for a bill
@@ -455,7 +466,9 @@ func paymentHistoryPlace(item PaymentHistoryItem, labels map[string]string) stri
 	}
 }
 
-func exportPaymentHistoryCSV(items []PaymentHistoryItem, lang string) ([]byte, error) {
+// exportPaymentHistoryCSV writes the payments with times in the venue's
+// timezone, which the last column names.
+func exportPaymentHistoryCSV(items []PaymentHistoryItem, lang string, loc *time.Location) ([]byte, error) {
 	var buffer bytes.Buffer
 	writer := csv.NewWriter(&buffer)
 
@@ -472,6 +485,8 @@ func exportPaymentHistoryCSV(items []PaymentHistoryItem, lang string) ([]byte, e
 		// Later columns go to the end, so a saved import keeps working.
 		"Method",
 		"Bill On Screen",
+		"Refunded Amount",
+		"Timezone",
 	}
 	labels := paymentHistoryLabels["en"]
 	if utils.NormalizeOperatorLang(lang) == "es" {
@@ -488,6 +503,8 @@ func exportPaymentHistoryCSV(items []PaymentHistoryItem, lang string) ([]byte, e
 			"Hash de transacción",
 			"Método",
 			"Cuenta en pantalla",
+			"Monto reembolsado",
+			"Zona horaria",
 		}
 	}
 	if err := writer.Write(headers); err != nil {
@@ -513,7 +530,7 @@ func exportPaymentHistoryCSV(items []PaymentHistoryItem, lang string) ([]byte, e
 		// injection (CWE-1236) so a crafted value can't run as a formula in the
 		// owner's spreadsheet. Generated/enum/hex fields are left as-is.
 		if err := writer.Write([]string{
-			item.CreatedAt.Format(time.RFC3339),
+			item.CreatedAt.In(loc).Format(time.RFC3339),
 			item.BillNumber,
 			utils.SanitizeCSVField(paymentHistoryPlace(item, labels)),
 			fmt.Sprintf("%.2f", item.Amount),
@@ -524,6 +541,8 @@ func exportPaymentHistoryCSV(items []PaymentHistoryItem, lang string) ([]byte, e
 			hash,
 			cmp.Or(labels[item.Method], item.Method),
 			utils.SanitizeCSVField(screenBillNumber(item)),
+			fmt.Sprintf("%.2f", item.RefundedAmount),
+			loc.String(),
 		}); err != nil {
 			return nil, err
 		}
@@ -1107,7 +1126,7 @@ func ExportPaymentHistory(c *gin.Context) {
 
 	switch format {
 	case "csv":
-		content, err = exportPaymentHistoryCSV(items, lang)
+		content, err = exportPaymentHistoryCSV(items, lang, database.ResolveBusinessLocation(business))
 		contentType = "text/csv"
 	case "json":
 		content, err = json.Marshal(items)

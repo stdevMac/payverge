@@ -752,7 +752,7 @@ func (s *Service) GetCustomerStats(customerBusinessID uint) (map[string]interfac
 
 	s.db.Model(&database.CustomerVisit{}).
 		Where("customer_business_id = ?", customerBusinessID).
-		Select("COUNT(*) as total_visits, AVG(amount_spent) as avg_spending, MAX(visit_date) as last_visit_date").
+		Select("COUNT(*) as total_visits, AVG(amount_spent - reversed_amount_cents / 100.0) as avg_spending, MAX(visit_date) as last_visit_date").
 		Scan(&visitStats)
 
 	stats := map[string]interface{}{

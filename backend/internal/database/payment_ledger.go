@@ -86,7 +86,14 @@ var (
 	// period the payment was earned. Reversed (chain reorg) and refunded
 	// (operator refund) payments stay recognized and are netted by a dated
 	// negative event at reversal/refund time — they are NOT silently erased.
-	RecognizedPaymentStatuses = []PaymentStatus{PaymentStatusConfirmed, PaymentStatusReversed, PaymentStatusRefunded}
+	//
+	// A payment whose refund is still running (refund_pending) counts like a
+	// confirmed one: the provider may refuse, and only a finished refund is dated.
+	RecognizedPaymentStatuses = []PaymentStatus{PaymentStatusConfirmed, PaymentStatusRefundPending, PaymentStatusReversed, PaymentStatusRefunded}
+
+	// UnreversedPaymentStatuses are the recognized payments nothing took back in
+	// full.
+	UnreversedPaymentStatuses = []PaymentStatus{PaymentStatusConfirmed, PaymentStatusRefundPending}
 
 	// ReversedOrRefundedPaymentStatuses represent a payment that was later undone.
 	// They emit the dated negative event (and, for legacy rows with no
@@ -190,6 +197,7 @@ func getRecognizedPaymentEvents(businessID *uint, startDate, endDate time.Time) 
 		appendLegacyReversedPaymentEvents,
 		appendReversalPaymentEvents,
 		appendLegacyReversalPaymentEvents,
+		appendPaymentAdjustmentEvents,
 		appendAlternativePaymentEvents,
 		appendLegacyAlternativePaymentEvents,
 		appendAlternativeRefundReversalEvents,
@@ -238,7 +246,7 @@ func appendConfirmedPaymentEvents(rows *[]paymentLedgerQueryRow, businessID *uin
 func appendLegacyConfirmedPaymentEvents(rows *[]paymentLedgerQueryRow, businessID *uint, startDate, endDate time.Time) error {
 	query := paymentEventBaseQuery(businessID).
 		Select(paymentEventSelect("payments.updated_at", recognizedPaymentSourcePayment, false)).
-		Where("payments.status = ?", PaymentStatusConfirmed).
+		Where("payments.status IN ?", UnreversedPaymentStatuses).
 		Where("payments.confirmed_at IS NULL").
 		Where("payments.updated_at >= ? AND payments.updated_at < ?", startDate, endDate)
 
@@ -259,6 +267,7 @@ func appendReversalPaymentEvents(rows *[]paymentLedgerQueryRow, businessID *uint
 	query := paymentEventBaseQuery(businessID).
 		Select(paymentEventSelect("payments.reversed_at", recognizedPaymentSourceReversal, true)).
 		Where("payments.status IN ?", ReversedOrRefundedPaymentStatuses).
+		Where(PaymentReversalLeftSQL).
 		Where("payments.reversed_at IS NOT NULL").
 		Where("payments.reversed_at >= ? AND payments.reversed_at < ?", startDate, endDate)
 
@@ -269,6 +278,7 @@ func appendLegacyReversalPaymentEvents(rows *[]paymentLedgerQueryRow, businessID
 	query := paymentEventBaseQuery(businessID).
 		Select(paymentEventSelect("payments.updated_at", recognizedPaymentSourceReversal, true)).
 		Where("payments.status IN ?", ReversedOrRefundedPaymentStatuses).
+		Where(PaymentReversalLeftSQL).
 		Where("payments.reversed_at IS NULL").
 		Where("payments.updated_at >= ? AND payments.updated_at < ?", startDate, endDate)
 
@@ -393,13 +403,15 @@ func appendPaymentLedgerRows(rows *[]paymentLedgerQueryRow, query *gorm.DB) erro
 }
 
 func paymentEventSelect(recognizedAtColumn, source string, reverse bool) string {
-	amountColumn := "COALESCE(payments.amount, 0)"
-	tipColumn := "COALESCE(payments.tip_amount, 0)"
+	amountColumn, tipColumn := PaymentSoldAmountSQL, PaymentSoldTipSQL
 	if reverse {
 		amountColumn = "(-COALESCE(payments.amount, 0))"
 		tipColumn = "(-COALESCE(payments.tip_amount, 0))"
 	}
+	return paymentEventColumns(amountColumn, tipColumn, source, recognizedAtColumn)
+}
 
+func paymentEventColumns(amountColumn, tipColumn, source, recognizedAtColumn string) string {
 	return fmt.Sprintf(`
 		payments.bill_id AS bill_id,
 		bills.business_id AS business_id,
@@ -480,11 +492,11 @@ func SummarizeRecognizedPaymentEvents(events []RecognizedPaymentEvent) Recognize
 		summary.TotalRevenueCents += event.AmountCents
 		summary.TotalTipCents += event.TipCents
 		summary.EventCount++
-		if event.AmountCents > 0 || event.TipCents > 0 {
+		if !event.IsReversal() && (event.AmountCents > 0 || event.TipCents > 0) {
 			summary.GrossRevenueCents += event.AmountCents
 			summary.GrossTipCents += event.TipCents
 			summary.PositiveEventCount++
-		} else if event.AmountCents < 0 || event.TipCents < 0 {
+		} else if event.IsReversal() || event.AmountCents < 0 || event.TipCents < 0 {
 			summary.ReversalEventCount++
 		}
 		summary.RevenueByMethod[method] += event.AmountCents
@@ -517,21 +529,21 @@ func GetRecognizedPaymentBillCountForAllBusinesses(startDate, endDate time.Time)
 		SELECT COUNT(*) FROM (
 			SELECT bill_id
 			FROM (
-				SELECT payments.bill_id AS bill_id, COALESCE(payments.amount, 0) AS amount_cents
+				SELECT payments.bill_id AS bill_id, `+PaymentSoldAmountSQL+` AS amount_cents
 				FROM payments
 				JOIN bills ON payments.bill_id = bills.id
 				WHERE payments.status IN ?
 					AND payments.confirmed_at IS NOT NULL
 					AND payments.confirmed_at >= ? AND payments.confirmed_at < ?
 			UNION ALL
-				SELECT payments.bill_id AS bill_id, COALESCE(payments.amount, 0) AS amount_cents
+				SELECT payments.bill_id AS bill_id, `+PaymentSoldAmountSQL+` AS amount_cents
 				FROM payments
 				JOIN bills ON payments.bill_id = bills.id
-				WHERE payments.status = ?
+				WHERE payments.status IN ?
 					AND payments.confirmed_at IS NULL
 					AND payments.updated_at >= ? AND payments.updated_at < ?
 			UNION ALL
-				SELECT payments.bill_id AS bill_id, COALESCE(payments.amount, 0) AS amount_cents
+				SELECT payments.bill_id AS bill_id, `+PaymentSoldAmountSQL+` AS amount_cents
 				FROM payments
 				JOIN bills ON payments.bill_id = bills.id
 				WHERE payments.status IN ?
@@ -551,6 +563,10 @@ func GetRecognizedPaymentBillCountForAllBusinesses(startDate, endDate time.Time)
 				WHERE payments.status IN ?
 					AND payments.reversed_at IS NULL
 					AND payments.updated_at >= ? AND payments.updated_at < ?
+			UNION ALL
+				SELECT payment_adjustments.bill_id AS bill_id, payment_adjustments.amount_cents AS amount_cents
+				FROM payment_adjustments
+				WHERE payment_adjustments.occurred_at >= ? AND payment_adjustments.occurred_at < ?
 			UNION ALL
 				SELECT alternative_payments.bill_id AS bill_id, COALESCE(alternative_payments.amount, 0) AS amount_cents
 				FROM alternative_payments
@@ -614,10 +630,11 @@ func GetRecognizedPaymentBillCountForAllBusinesses(startDate, endDate time.Time)
 		) recognized_bills
 	`,
 		RecognizedPaymentStatuses, startDate, endDate,
-		PaymentStatusConfirmed, startDate, endDate,
+		UnreversedPaymentStatuses, startDate, endDate,
 		ReversedOrRefundedPaymentStatuses, startDate, endDate,
 		ReversedOrRefundedPaymentStatuses, startDate, endDate,
 		ReversedOrRefundedPaymentStatuses, startDate, endDate,
+		startDate, endDate,
 		RecognizedAltPaymentStatuses, billManagedAlternativePaymentMethodStrings, startDate, endDate,
 		RecognizedAltPaymentStatuses, billManagedAlternativePaymentMethodStrings, startDate, endDate,
 		AltPaymentStatusRefunded, billManagedAlternativePaymentMethodStrings, startDate, endDate,
@@ -640,6 +657,7 @@ func getRecognizedPaymentSummary(businessID *uint, startDate, endDate time.Time)
 		appendLegacyReversedPaymentSummary,
 		appendReversalPaymentSummary,
 		appendLegacyReversalPaymentSummary,
+		appendPaymentAdjustmentSummary,
 		appendAlternativePaymentSummary,
 		appendLegacyAlternativePaymentSummary,
 		appendAlternativeRefundReversalSummary,
@@ -675,6 +693,7 @@ func getRecognizedPaymentMonthlySummary(businessID *uint, startDate, endDate tim
 		appendLegacyReversedPaymentMonthlySummary,
 		appendReversalPaymentMonthlySummary,
 		appendLegacyReversalPaymentMonthlySummary,
+		appendPaymentAdjustmentMonthlySummary,
 		appendAlternativePaymentMonthlySummary,
 		appendLegacyAlternativePaymentMonthlySummary,
 		appendAlternativeRefundReversalMonthlySummary,
@@ -694,7 +713,7 @@ func appendConfirmedPaymentMonthlySummary(summaries map[string]RecognizedPayment
 	methodExpr := paymentSummaryMethodExpression()
 	monthExpr := paymentLedgerMonthKeyExpression("payments.confirmed_at")
 	query := paymentEventBaseQuery(businessID).
-		Select(paymentMonthlySummarySelect(monthExpr, methodExpr, "COALESCE(payments.amount, 0)", "COALESCE(payments.tip_amount, 0)", true)).
+		Select(paymentMonthlySummarySelect(monthExpr, methodExpr, PaymentSoldAmountSQL, PaymentSoldTipSQL, true)).
 		Where("payments.status IN ?", RecognizedPaymentStatuses).
 		Where("payments.confirmed_at IS NOT NULL").
 		Where("payments.confirmed_at >= ? AND payments.confirmed_at < ?", startDate, endDate).
@@ -707,8 +726,8 @@ func appendLegacyConfirmedPaymentMonthlySummary(summaries map[string]RecognizedP
 	methodExpr := paymentSummaryMethodExpression()
 	monthExpr := paymentLedgerMonthKeyExpression("payments.updated_at")
 	query := paymentEventBaseQuery(businessID).
-		Select(paymentMonthlySummarySelect(monthExpr, methodExpr, "COALESCE(payments.amount, 0)", "COALESCE(payments.tip_amount, 0)", true)).
-		Where("payments.status = ?", PaymentStatusConfirmed).
+		Select(paymentMonthlySummarySelect(monthExpr, methodExpr, PaymentSoldAmountSQL, PaymentSoldTipSQL, true)).
+		Where("payments.status IN ?", UnreversedPaymentStatuses).
 		Where("payments.confirmed_at IS NULL").
 		Where("payments.updated_at >= ? AND payments.updated_at < ?", startDate, endDate).
 		Group(monthExpr + ", " + methodExpr)
@@ -720,7 +739,7 @@ func appendLegacyReversedPaymentMonthlySummary(summaries map[string]RecognizedPa
 	methodExpr := paymentSummaryMethodExpression()
 	monthExpr := paymentLedgerMonthKeyExpression("payments.created_at")
 	query := paymentEventBaseQuery(businessID).
-		Select(paymentMonthlySummarySelect(monthExpr, methodExpr, "COALESCE(payments.amount, 0)", "COALESCE(payments.tip_amount, 0)", true)).
+		Select(paymentMonthlySummarySelect(monthExpr, methodExpr, PaymentSoldAmountSQL, PaymentSoldTipSQL, true)).
 		Where("payments.status IN ?", ReversedOrRefundedPaymentStatuses).
 		Where("payments.confirmed_at IS NULL").
 		Where("payments.created_at >= ? AND payments.created_at < ?", startDate, endDate).
@@ -735,6 +754,7 @@ func appendReversalPaymentMonthlySummary(summaries map[string]RecognizedPaymentS
 	query := paymentEventBaseQuery(businessID).
 		Select(paymentMonthlySummarySelect(monthExpr, methodExpr, "(-COALESCE(payments.amount, 0))", "(-COALESCE(payments.tip_amount, 0))", false)).
 		Where("payments.status IN ?", ReversedOrRefundedPaymentStatuses).
+		Where(PaymentReversalLeftSQL).
 		Where("payments.reversed_at IS NOT NULL").
 		Where("payments.reversed_at >= ? AND payments.reversed_at < ?", startDate, endDate).
 		Group(monthExpr + ", " + methodExpr)
@@ -748,6 +768,7 @@ func appendLegacyReversalPaymentMonthlySummary(summaries map[string]RecognizedPa
 	query := paymentEventBaseQuery(businessID).
 		Select(paymentMonthlySummarySelect(monthExpr, methodExpr, "(-COALESCE(payments.amount, 0))", "(-COALESCE(payments.tip_amount, 0))", false)).
 		Where("payments.status IN ?", ReversedOrRefundedPaymentStatuses).
+		Where(PaymentReversalLeftSQL).
 		Where("payments.reversed_at IS NULL").
 		Where("payments.updated_at >= ? AND payments.updated_at < ?", startDate, endDate).
 		Group(monthExpr + ", " + methodExpr)
@@ -827,7 +848,7 @@ func appendLegacyBillFallbackMonthlySummary(summaries map[string]RecognizedPayme
 func appendConfirmedPaymentSummary(summary *RecognizedPaymentSummary, businessID *uint, startDate, endDate time.Time) error {
 	methodExpr := paymentSummaryMethodExpression()
 	query := paymentEventBaseQuery(businessID).
-		Select(paymentSummarySelect(methodExpr, "COALESCE(payments.amount, 0)", "COALESCE(payments.tip_amount, 0)", true)).
+		Select(paymentSummarySelect(methodExpr, PaymentSoldAmountSQL, PaymentSoldTipSQL, true)).
 		Where("payments.status IN ?", RecognizedPaymentStatuses).
 		Where("payments.confirmed_at IS NOT NULL").
 		Where("payments.confirmed_at >= ? AND payments.confirmed_at < ?", startDate, endDate).
@@ -839,8 +860,8 @@ func appendConfirmedPaymentSummary(summary *RecognizedPaymentSummary, businessID
 func appendLegacyConfirmedPaymentSummary(summary *RecognizedPaymentSummary, businessID *uint, startDate, endDate time.Time) error {
 	methodExpr := paymentSummaryMethodExpression()
 	query := paymentEventBaseQuery(businessID).
-		Select(paymentSummarySelect(methodExpr, "COALESCE(payments.amount, 0)", "COALESCE(payments.tip_amount, 0)", true)).
-		Where("payments.status = ?", PaymentStatusConfirmed).
+		Select(paymentSummarySelect(methodExpr, PaymentSoldAmountSQL, PaymentSoldTipSQL, true)).
+		Where("payments.status IN ?", UnreversedPaymentStatuses).
 		Where("payments.confirmed_at IS NULL").
 		Where("payments.updated_at >= ? AND payments.updated_at < ?", startDate, endDate).
 		Group(methodExpr)
@@ -851,7 +872,7 @@ func appendLegacyConfirmedPaymentSummary(summary *RecognizedPaymentSummary, busi
 func appendLegacyReversedPaymentSummary(summary *RecognizedPaymentSummary, businessID *uint, startDate, endDate time.Time) error {
 	methodExpr := paymentSummaryMethodExpression()
 	query := paymentEventBaseQuery(businessID).
-		Select(paymentSummarySelect(methodExpr, "COALESCE(payments.amount, 0)", "COALESCE(payments.tip_amount, 0)", true)).
+		Select(paymentSummarySelect(methodExpr, PaymentSoldAmountSQL, PaymentSoldTipSQL, true)).
 		Where("payments.status IN ?", ReversedOrRefundedPaymentStatuses).
 		Where("payments.confirmed_at IS NULL").
 		Where("payments.created_at >= ? AND payments.created_at < ?", startDate, endDate).
@@ -865,6 +886,7 @@ func appendReversalPaymentSummary(summary *RecognizedPaymentSummary, businessID 
 	query := paymentEventBaseQuery(businessID).
 		Select(paymentSummarySelect(methodExpr, "(-COALESCE(payments.amount, 0))", "(-COALESCE(payments.tip_amount, 0))", false)).
 		Where("payments.status IN ?", ReversedOrRefundedPaymentStatuses).
+		Where(PaymentReversalLeftSQL).
 		Where("payments.reversed_at IS NOT NULL").
 		Where("payments.reversed_at >= ? AND payments.reversed_at < ?", startDate, endDate).
 		Group(methodExpr)
@@ -877,6 +899,7 @@ func appendLegacyReversalPaymentSummary(summary *RecognizedPaymentSummary, busin
 	query := paymentEventBaseQuery(businessID).
 		Select(paymentSummarySelect(methodExpr, "(-COALESCE(payments.amount, 0))", "(-COALESCE(payments.tip_amount, 0))", false)).
 		Where("payments.status IN ?", ReversedOrRefundedPaymentStatuses).
+		Where(PaymentReversalLeftSQL).
 		Where("payments.reversed_at IS NULL").
 		Where("payments.updated_at >= ? AND payments.updated_at < ?", startDate, endDate).
 		Group(methodExpr)

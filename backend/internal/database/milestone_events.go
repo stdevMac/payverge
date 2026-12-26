@@ -256,7 +256,7 @@ func recognizedPaymentAggregateTotalsTx(tx *gorm.DB, businessID uint) (recognize
 	altPaymentUnion := ""
 	altPaymentFallbackExclusion := ""
 	args := []interface{}{
-		businessID, RecognizedPaymentStatuses, PaymentStatusConfirmed, ReversedOrRefundedPaymentStatuses,
+		businessID, RecognizedPaymentStatuses, UnreversedPaymentStatuses, ReversedOrRefundedPaymentStatuses,
 		businessID, ReversedOrRefundedPaymentStatuses,
 	}
 	if tx.Migrator().HasTable(&AlternativePayment{}) {
@@ -309,7 +309,7 @@ func recognizedPaymentAggregateTotalsTx(tx *gorm.DB, businessID uint) (recognize
 			WHERE bills.business_id = ?
 				AND (
 					(payments.status IN ? AND payments.confirmed_at IS NOT NULL)
-					OR (payments.status = ? AND payments.confirmed_at IS NULL)
+					OR (payments.status IN ? AND payments.confirmed_at IS NULL)
 					OR (payments.status IN ? AND payments.confirmed_at IS NULL)
 				)
 			UNION ALL

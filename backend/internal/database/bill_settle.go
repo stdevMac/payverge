@@ -84,15 +84,21 @@ func settleBillTx(tx *gorm.DB, bill *Bill, newPaid int64, change billChange) (ma
 
 // saveSettledBillTx writes the updates of settleBillTx, and the caller's own, to
 // a bill. A bill that became paid this way, without a payment in this step, gets
-// the rest of what a payment does for it.
+// the rest of what a payment does for it. When paid_amount changes, its guests'
+// loyalty follows.
 func saveSettledBillTx(tx *gorm.DB, bill *Bill, updates map[string]interface{}, status BillStatus) error {
 	if err := updateBillLifecycleTx(tx, bill.ID, updates); err != nil {
 		return err
 	}
-	if status != BillStatusPaid || billStatusIsSettled(bill.Status) {
-		return nil
+	if status == BillStatusPaid && !billStatusIsSettled(bill.Status) {
+		if err := finishBillPaidWithoutPaymentTx(tx, bill.ID); err != nil {
+			return err
+		}
 	}
-	return finishBillPaidWithoutPaymentTx(tx, bill.ID)
+	if paid, changed := updates["paid_amount"].(int64); changed {
+		return SyncBillLoyaltyTx(tx, bill, bill.PaidAmount, paid, status)
+	}
+	return nil
 }
 
 // finishBillPaidWithoutPaymentTx runs the paid steps for a bill that was just

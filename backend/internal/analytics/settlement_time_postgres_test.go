@@ -47,8 +47,19 @@ func TestSettlementTimeReportsReconcileAcrossDailyWeeklyMonthlyAndCustom_Postgre
 			payment_method TEXT NOT NULL DEFAULT '',
 			confirmed_at TIMESTAMPTZ,
 			reversed_at TIMESTAMPTZ,
+			provider_refunded_cents BIGINT NOT NULL DEFAULT 0,
+			provider_disputed_cents BIGINT NOT NULL DEFAULT 0,
 			created_at TIMESTAMPTZ NOT NULL,
 			updated_at TIMESTAMPTZ NOT NULL
+		);
+		CREATE TABLE payment_adjustments (
+			id BIGSERIAL PRIMARY KEY,
+			business_id BIGINT NOT NULL,
+			bill_id BIGINT NOT NULL,
+			payment_id BIGINT NOT NULL,
+			amount_cents BIGINT NOT NULL DEFAULT 0,
+			tip_cents BIGINT NOT NULL DEFAULT 0,
+			occurred_at TIMESTAMPTZ NOT NULL
 		);
 		CREATE TABLE alternative_payments (
 			id BIGSERIAL PRIMARY KEY,

@@ -537,6 +537,7 @@ func newSageOpsDB(t *testing.T) *database.DB {
 	db := newServiceTestDB(t)
 	require.NoError(t, db.GetGorm().AutoMigrate(
 		&database.Payment{},
+		&database.PaymentAdjustment{},
 		&database.Bill{},
 		&database.AlternativePayment{},
 		&database.Menu{},

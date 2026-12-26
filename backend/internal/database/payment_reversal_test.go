@@ -33,6 +33,7 @@ func setupReversalTestDB(t *testing.T) {
 		&Business{},
 		&Bill{},
 		&Payment{},
+		&PaymentAdjustment{},
 		&AlternativePayment{},
 		&BillSplitShare{},
 		&BusinessMilestoneEvent{},

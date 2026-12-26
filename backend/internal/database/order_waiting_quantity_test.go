@@ -136,7 +136,7 @@ func TestCancelOrderOnPaidBillKeepsTheBill(t *testing.T) {
 func paidBillWithTwoOrders(t *testing.T, txHash string) (*Bill, *Order, *Order) {
 	t.Helper()
 	setupOrderTestDB(t)
-	require.NoError(t, db.AutoMigrate(&Payment{}, &BillSplitShare{}, &BusinessRevenueAggregate{}, &BusinessMilestoneEvent{}))
+	require.NoError(t, db.AutoMigrate(&Payment{}, &PaymentAdjustment{}, &BillSplitShare{}, &BusinessRevenueAggregate{}, &BusinessMilestoneEvent{}))
 	business := helperBusiness(t, 0, 0)
 	bill := helperBill(t, business, nil, 0)
 	first := helperOrder(t, business, bill, []OrderItem{{ID: voidLineIDA, MenuItemName: "Dish A", Price: 40, Quantity: 1, Subtotal: 40}})

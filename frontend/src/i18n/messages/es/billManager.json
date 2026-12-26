@@ -572,6 +572,10 @@
       "billVoidedMerged": "Se unió a otra mesa en la vista en vivo.",
       "billAbandoned": "Cuenta cerrada sin pago",
       "billAbandonedDescription": "La cuenta se cerró sin recibir un pago.",
+      "pointsReturned": "Puntos de fidelidad devueltos",
+      "pointsReturnedDescription": "Reembolso total: se devolvieron {points} puntos al cliente.",
+      "pointsRetaken": "Puntos de fidelidad usados de nuevo",
+      "pointsRetakenDescription": "El pago volvió, así que se descontaron de nuevo {points} puntos al cliente.",
       "unknown": "Actividad de la cuenta",
       "paymentRecorded": "Pago recibido",
       "paymentRecordedDescription": "{method}: {amount} recibidos."

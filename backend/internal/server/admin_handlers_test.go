@@ -34,6 +34,7 @@ func setupAdminStatsLedgerTestDB(t testing.TB) *gorm.DB {
 		&database.User{},
 		&database.Bill{},
 		&database.Payment{},
+		&database.PaymentAdjustment{},
 		&database.AlternativePayment{},
 		&database.BusinessRevenueAggregate{},
 	))
