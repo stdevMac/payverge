@@ -7,6 +7,7 @@ import (
 
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/money"
+	"github.com/stdevmac/payverge/backend/internal/services"
 )
 
 // menuPrices holds the dishes of one venue, by the ID a bill line refers to. A
@@ -45,12 +46,13 @@ func (dishes menuPrices) lowers(line database.BillItem) bool {
 		option.PriceChange = max(option.PriceChange, 0)
 		for _, offered := range dish.Options {
 			if (offered.ID != "" && offered.ID == option.ID) || (offered.ID == "" && offered.Name == option.Name) {
-				option.PriceChange = offered.PriceChange
+				option = offered
 				break
 			}
 		}
 		fair.Options = append(fair.Options, option)
 	}
+	fair.Options = services.WithoutRepeatedDiscounts(fair.Options)
 	database.NormalizeBillItemLineMoney(&fair)
 	return money.CentsFromMajor(line.Subtotal) < money.CentsFromMajor(fair.Subtotal)
 }

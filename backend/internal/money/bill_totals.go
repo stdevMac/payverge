@@ -85,7 +85,8 @@ func IsInformationalBillLine(itemType string) bool {
 // contribution before tax/service:
 //   - bundle_item → always 0 (price lives on the parent bundle line)
 //   - discount → trust the provided subtotal (may be negative)
-//   - otherwise → (unit price + option surcharges) × quantity
+//   - otherwise → (unit price + option surcharges) × quantity, never below
+//     zero because of its options
 //
 // existingSubtotalMajor is only used for discount lines (and as a fallback when
 // quantity is non-positive so we do not invent money from a bad qty).
@@ -100,5 +101,8 @@ func LineSubtotalCents(itemType string, unitPriceMajor float64, quantity int, op
 		return CentsFromMajor(existingSubtotalMajor)
 	}
 	unitCents := CentsFromMajor(unitPriceMajor) + OptionTotalCents(options)
+	if unitPriceMajor >= 0 {
+		unitCents = max(unitCents, 0) // cheaper options do not pay for other dishes
+	}
 	return unitCents * int64(quantity)
 }
