@@ -215,7 +215,8 @@ ALTER TABLE public.customer_businesses
 ALTER TABLE public.crypto_payment_quotes
     ADD COLUMN submitted_at timestamp with time zone,
     ADD COLUMN split_share_id bigint,
-    ADD COLUMN bill_cents bigint;
+    ADD COLUMN bill_cents bigint,
+    ADD COLUMN payer_guest_session character varying(64);
 
 -- A default that is constant for the statement fills existing rows without
 -- writing them. New orders start empty.

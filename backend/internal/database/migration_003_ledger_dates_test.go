@@ -124,6 +124,7 @@ func TestMigration003_UpgradeInUseDatabase(t *testing.T) {
 	d.exec(`INSERT INTO crypto_payment_quotes (bill_id, business_id, chain_id, settlement_address, exact_microunits, payment_method, base_microunits, offset_microunits, issued_at, expires_at)
 		VALUES (1, 1, 8453, '0x1111111111111111111111111111111111111111', 1000001, 'crypto', 1000000, 1, now(), now() + interval '30 minutes')`)
 	require.Equal(t, []string{"-"}, d.text(`SELECT COALESCE(bill_cents::text, '-') FROM crypto_payment_quotes`), "the bill part of an older quote is not known")
+	require.Equal(t, []string{"-"}, d.text(`SELECT COALESCE(payer_guest_session, '-') FROM crypto_payment_quotes`), "nor is its guest")
 	require.Equal(t, []string{"true"}, d.text(`SELECT daily_briefing_enabled::text FROM businesses WHERE business_id = 'old-binary'`))
 	require.Equal(t, []string{"0"}, d.text(`SELECT count(*)::text FROM orders WHERE created_by IN ('guest', 'staff') AND order_number = '7' AND announced_at IS NOT NULL`), "a new order is not announced yet")
 
