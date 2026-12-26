@@ -328,6 +328,9 @@ func ordersAfterReplacingTx(tx *gorm.DB, bill *Bill, current, next []BillItem, a
 			goneBundles[was.BundleOccurrenceID] = true
 		}
 	}
+	if err := lockOrdersOfChangedLinesTx(tx, bill.BusinessID, current, after); err != nil {
+		return nil, nil, err
+	}
 	for _, was := range current {
 		if was.ItemType == billItemTypeDiscount || was.ItemType == billItemTypeBundleItem && goneBundles[was.BundleOccurrenceID] {
 			continue
@@ -374,6 +377,26 @@ func ordersAfterReplacingTx(tx *gorm.DB, bill *Bill, current, next []BillItem, a
 		record(line, BillHistoryEventItemQtyUpdated, details, ticket)
 	}
 	return events, changes, nil
+}
+
+// lockOrdersOfChangedLinesTx locks all orders that lose or change a line, and
+// then the stock they took, before the first line is handled.
+func lockOrdersOfChangedLinesTx(tx *gorm.DB, businessID uint, current []BillItem, after map[string]BillItem) error {
+	var orderIDs []uint
+	for _, was := range current {
+		if line, kept := after[was.ID]; was.OrderID != nil && !(kept && sameQuantityAndMoney(was, line)) {
+			orderIDs = append(orderIDs, *was.OrderID)
+		}
+	}
+	if len(orderIDs) < 2 {
+		return nil // one line locks everything it needs in one go
+	}
+	orderIDs = uniqueSortedUintIDs(orderIDs)
+	if err := tx.Model(&Order{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("id IN ?", orderIDs).Order("id").Pluck("id", &orderIDs).Error; err != nil {
+		return fmt.Errorf("failed to lock orders of changed lines: %w", err)
+	}
+	return lockStockOfOrdersTx(tx, businessID, orderIDs...)
 }
 
 func bundleQuantityChanged(current []BillItem, after map[string]BillItem, dish BillItem) bool {

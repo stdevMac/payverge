@@ -82,10 +82,8 @@ func updateOrderQuantityTx(tx *gorm.DB, billID uint, lines []BillItem, before, e
 	if err := saveOrderItemsTx(tx, &order, items); err != nil {
 		return none, err
 	}
-	for _, item := range change.removed {
-		if err := restoreOrderItemStockTx(tx, &order, item, actor); err != nil {
-			return none, err
-		}
+	if err := restoreOrderItemsStockTx(tx, &order, change.removed, actor); err != nil {
+		return none, err
 	}
 	return change, nil
 }

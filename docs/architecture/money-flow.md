@@ -324,6 +324,9 @@ Things to know when you add a step:
 - An order can write recipes. It corrects dish ids that the menu no longer has,
   also when a waiter only opens a bill. So a new bill is stored, and its number
   taken, after the menu check. A number stays locked until the commit.
+- Putting stock back writes the venue's row. Whoever puts back more than one
+  line locks all of the orders' stock first (`lockStockOfOrdersTx`), not line by
+  line.
 - Every insert that refers to a venue takes `FOR KEY SHARE` on its row. A
   transaction that inserts first and then locks the venue with `FOR UPDATE`
   waits for every other one that did the same. Use `FOR NO KEY UPDATE`, as

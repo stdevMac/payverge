@@ -275,3 +275,65 @@ func TestIngredientRemovedWhileOrderApproved_Postgres(t *testing.T) {
 		}
 	}
 }
+
+// Staff take dishes off several bills at once while the kitchen approves an
+// order. The dishes use the same ingredients, and every bill lists them in
+// another order, so the stock must not go back line by line.
+func TestLinesTakenOffBesideApprovals_Postgres(t *testing.T) {
+	businessID := moneyLockVenue(t)
+	dishes := []string{"soup", "stew", "salad"}
+	require.NoError(t, db.Create(&Menu{BusinessID: businessID, IsActive: true,
+		Categories: `[{"id":"m","name":"M","items":[{"id":"soup","name":"soup","price":5,"is_available":true},{"id":"stew","name":"stew","price":5,"is_available":true},{"id":"salad","name":"salad","price":5,"is_available":true}]}]`}).Error)
+	require.NoError(t, db.Create(&InventorySettings{BusinessID: businessID, InventoryEnabled: true, AutoDeductOnOrderApproval: true,
+		AvailabilitySyncMode: InventoryAvailabilityModeWarn}).Error)
+	stock := make([]InventoryItem, len(dishes))
+	for i, dish := range dishes {
+		stock[i] = InventoryItem{BusinessID: businessID, Name: dish, Unit: "g", CurrentQuantity: 10000, IsActive: true}
+		require.NoError(t, db.Create(&stock[i]).Error)
+		require.NoError(t, db.Create(&InventoryRecipe{BusinessID: businessID, InventoryItemID: stock[i].ID,
+			MenuItemID: dish, MenuItemName: dish, QuantityRequired: 1}).Error)
+	}
+	var venue Business
+	require.NoError(t, db.First(&venue, businessID).Error)
+	ordered := func(sequence ...int) (*Bill, *Order) {
+		bill := lockTestBill(t, businessID, 0)
+		items := make([]OrderItem, len(sequence))
+		for i, n := range sequence {
+			items[i] = OrderItem{MenuItemID: dishes[n], MenuItemName: dishes[n], Quantity: 2, Price: 5, Subtotal: 10}
+		}
+		order := &Order{BillID: bill.ID, BusinessID: businessID, Status: OrderStatusPending, CreatedBy: "staff"}
+		require.NoError(t, CreateExtraOrderTx(db, order, items))
+		return bill, order
+	}
+	const rounds = 30
+	for round := range rounds {
+		var steps []func() error
+		for _, sequence := range [][]int{{0, 1, 2}, {2, 1, 0}, {1, 2, 0}} {
+			bill, order := ordered(sequence...)
+			require.NoError(t, UpdateOrderStatus(order.ID, OrderStatusApproved, "chef", ""))
+			loaded, lines, err := GetBillByID(bill.ID)
+			require.NoError(t, err)
+			require.Len(t, lines, 3)
+			left := lines[:0:0]
+			for i, line := range lines[1:] { // one line gone, one lowered, one kept
+				line.Quantity = i + 1
+				left = append(left, line)
+			}
+			steps = append(steps, func() error {
+				_, _, _, err := ReplaceBillLines(loaded, BillLinesReplacement{Business: &venue, Actor: "staff", Limit: ReductionUnlimited, Lines: left})
+				return err
+			})
+		}
+		for range 2 {
+			_, order := ordered(1, 0, 2)
+			steps = append(steps, func() error { return UpdateOrderStatus(order.ID, OrderStatusApproved, "chef", "") })
+		}
+		for i, err := range together(steps...) {
+			require.NoError(t, err, "round %d step %d", round, i)
+		}
+	}
+	// Each round leaves 3 bills with 1 + 2 units and 2 orders with 6.
+	var left float64
+	require.NoError(t, db.Model(&InventoryItem{}).Where("business_id = ?", businessID).Select("SUM(current_quantity)").Scan(&left).Error)
+	require.InDelta(t, 30000-rounds*(3*3+2*6), left, 0.001)
+}

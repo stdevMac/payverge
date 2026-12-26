@@ -3029,21 +3029,29 @@ func detachVoidedOrderLineTx(tx *gorm.DB, bill *Bill, targetItem BillItem, actor
 
 	// Approval consumed stock for the ordered quantity, which a later edit of
 	// the bill line does not change, so restore from the order lines.
-	for _, item := range removed {
-		if err := restoreOrderItemStockTx(tx, &order, item, actor); err != nil {
-			return nil, false, err
-		}
+	if err := restoreOrderItemsStockTx(tx, &order, removed, actor); err != nil {
+		return nil, false, err
 	}
 	return removed, cancelled, nil
 }
 
-// restoreOrderItemStockTx puts back the stock of units taken off an order.
-func restoreOrderItemStockTx(tx *gorm.DB, order *Order, item OrderItem, actor string) error {
-	menuItemID := strings.TrimSpace(item.MenuItemID)
-	if menuItemID == "" {
-		menuItemID = item.MenuItemName
+// restoreOrderItemsStockTx puts back the stock of units taken off an order.
+func restoreOrderItemsStockTx(tx *gorm.DB, order *Order, items []OrderItem, actor string) error {
+	if len(items) > 1 {
+		if err := lockStockOfOrdersTx(tx, order.BusinessID, order.ID); err != nil {
+			return err
+		}
 	}
-	return RestoreOrderLineInventoryTx(tx, order, menuItemID, item.Quantity, actor)
+	for _, item := range items {
+		menuItemID := strings.TrimSpace(item.MenuItemID)
+		if menuItemID == "" {
+			menuItemID = item.MenuItemName
+		}
+		if err := RestoreOrderLineInventoryTx(tx, order, menuItemID, item.Quantity, actor); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // findOrderLineForBillItem returns the index of the order line a bill line was
