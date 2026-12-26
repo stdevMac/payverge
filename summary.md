@@ -4856,3 +4856,22 @@ half as long again in the second run.
 cd backend
 go test ./internal/database -run '^$' -bench 'BillListRefundedPostgres|GetBillListRowsByStatusSQLite' -benchmem -count=3
 ```
+
+## Reservations that run past midnight, 2026-12-25
+
+The slots of a day and the check of a booking also look at the next day's opening hours, so a venue
+that is still open at midnight takes a booking that runs on. The slots read the hours that are already
+in memory, no extra query. A booking reads them only when it does not fit one window alone. The
+larger size of the availability call comes from the last slots of the day, which are now checked
+for free tables. In-memory SQLite, `-count=3`, the version before measured after the new one on a busy
+machine: compare the bytes and allocations.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `PublicAvailabilitySQLite` | 2.17–2.64 | 1.45–1.64 | 3,264 → 3,462 | 1,923–1,926 → 1,948–1,949 |
+| `GuestReservationCreateSQLite` | 1.68–2.11 | 1.41–1.52 | 505–506 → 506 | 3,580 → 3,584 |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'PublicAvailabilitySQLite|GuestReservationCreateSQLite' -benchmem -count=3
+```

@@ -1944,6 +1944,14 @@ func (s *ReservationService) validateReservationWindow(ctx *reservationAvailabil
 	if !previousClosed && s.reservationFitsAnyPeriod(ctx, previous, reservationTime, duration) {
 		return nil
 	}
+	// Neither window is long enough alone. One may run straight into the next.
+	next, _, err := s.getOperatingPeriods(ctx, reservationTime.AddDate(0, 0, 1))
+	if err != nil {
+		return err
+	}
+	if s.reservationFitsAnyPeriod(ctx, joinOperatingPeriods(slices.Concat(previous, periods, next)), reservationTime, duration) {
+		return nil
+	}
 	if isClosed || len(periods) == 0 {
 		return fmt.Errorf("business is closed for the selected date")
 	}
@@ -1978,6 +1986,11 @@ func (s *ReservationService) buildAvailabilitySlots(ctx *reservationAvailability
 	if isClosed || len(periods) == 0 {
 		return []ReservationAvailabilitySlotDTO{}, nil
 	}
+	next, _, err := s.getOperatingPeriods(ctx, date.AddDate(0, 0, 1))
+	if err != nil {
+		return nil, err
+	}
+	joined := joinOperatingPeriods(slices.Concat(periods, next))
 	interval := max(ctx.settings.SlotIntervalMinutes, 5)
 	now := s.currentTimeUTC().In(ctx.location)
 	minAdvance := now.Add(time.Duration(ctx.settings.MinAdvanceMinutes) * time.Minute)
@@ -2028,7 +2041,7 @@ func (s *ReservationService) buildAvailabilitySlots(ctx *reservationAvailability
 				})
 				continue
 			}
-			if !reservationFitsOperatingWindow(slot, ctx.settings.DefaultDuration, ctx.settings.ServiceBufferMinutes, period.serviceEnd) {
+			if !s.reservationFitsAnyPeriod(ctx, joined, slot, ctx.settings.DefaultDuration) {
 				slots = append(slots, ReservationAvailabilitySlotDTO{
 					Time:            slot.UTC().Format(time.RFC3339),
 					AvailableTables: 0,
@@ -2432,6 +2445,26 @@ type operatingPeriod struct {
 	serviceEnd time.Time // kitchen close when set; otherwise door close
 }
 
+// joinOperatingPeriods lets service run on into a window that opens when another
+// closes, or before: a venue open 24 hours does not stop at midnight. Service
+// that ends before the door closes, because the kitchen does, ends there.
+func joinOperatingPeriods(periods []operatingPeriod) []operatingPeriod {
+	joined := slices.Clone(periods)
+	slices.SortStableFunc(joined, func(a, b operatingPeriod) int { return a.start.Compare(b.start) })
+	for i := len(joined) - 1; i >= 0; i-- {
+		if joined[i].serviceEnd.Before(joined[i].end) {
+			continue
+		}
+		end := joined[i].end
+		for _, later := range joined[i+1:] {
+			if !later.start.After(end) && later.serviceEnd.After(joined[i].serviceEnd) {
+				joined[i].serviceEnd = later.serviceEnd
+			}
+		}
+	}
+	return joined
+}
+
 // getOperatingPeriods returns each open service window for the calendar day.
 // Split lunch/dinner periods stay separate so the afternoon gap is not sold.
 // Holiday exceptions override the weekly grid for that date.
@@ -2523,8 +2556,12 @@ func buildOperatingPeriod(dayStart time.Time, openClock, closeClock string, kitc
 	if err != nil {
 		return operatingPeriod{}, err
 	}
+	// The next day by the calendar: a day with a clock change has 23 or 25 hours.
+	nextDay := dayStart.AddDate(0, 0, 1)
 	if !closeTime.After(openTime) {
-		closeTime = closeTime.Add(24 * time.Hour)
+		if closeTime, err = parseClockTime(nextDay, closeClock, loc); err != nil {
+			return operatingPeriod{}, err
+		}
 	}
 	serviceEnd := closeTime
 	if kitchenClose != nil && strings.TrimSpace(*kitchenClose) != "" {
@@ -2533,7 +2570,9 @@ func buildOperatingPeriod(dayStart time.Time, openClock, closeClock string, kitc
 			return operatingPeriod{}, err
 		}
 		if !kitchenEnd.After(openTime) {
-			kitchenEnd = kitchenEnd.Add(24 * time.Hour)
+			if kitchenEnd, err = parseClockTime(nextDay, strings.TrimSpace(*kitchenClose), loc); err != nil {
+				return operatingPeriod{}, err
+			}
 		}
 		// Kitchen close may be earlier than door close; never later than door.
 		if kitchenEnd.Before(closeTime) {
