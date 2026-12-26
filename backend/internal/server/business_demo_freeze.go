@@ -44,6 +44,7 @@ var demoEditableBusinessFields = map[string]struct{}{
 	"show_gallery":                  {},
 	"show_operating_hours":          {},
 	"show_special_features":         {},
+	"daily_briefing_enabled":        {},
 	"ai_enabled":                    {},
 	"ai_name":                       {}, // NormalizeAndValidateAiName bounds it
 	"ai_priority":                   {},
