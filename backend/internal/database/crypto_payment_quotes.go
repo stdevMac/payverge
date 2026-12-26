@@ -649,8 +649,9 @@ const cryptoQuotePauseCauseStaffPayment = "staff_payment"
 
 // cryptoQuoteSharePauseLimit is how many pauses of single shares a bill gets
 // before the next one covers all of it. A guest who gives a share back and takes
-// another one would otherwise never run out of quotes.
-const cryptoQuoteSharePauseLimit = 2
+// another one would otherwise never run out of quotes. So staff wait at most
+// twice: until the first payments ran out, and again for what was opened by then.
+const cryptoQuoteSharePauseLimit = 1
 
 // pauseCryptoQuotesTx stops new USDC payments that keep staff waiting: those for
 // the given shares, where 0 stands for payments for no share, or all of the bill

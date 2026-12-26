@@ -343,15 +343,23 @@ switch. Payverge never holds a private key.
   (`CryptoQuotePauseDuration`): no new quote, and no wallet opens for one already
   given out (`409 crypto_payments_paused`). The bill's history records it as
   `bill.crypto_paused`. A transfer already sent still pays the bill. After about
-  35 minutes no quote can be paid any more and staff can go on.
+  35 minutes no quote can be paid any more and staff can go on. When only payments
+  for shares, or only those for no share, were in the way, the pause is narrower and
+  the wait can be longer: see the next two points.
 - **A share of a split bill.** The quote stores the share it pays
   (`crypto_payment_quotes.split_share_id`; empty for one that pays what nobody
   reserved). Opening the wallet keeps the share held for as long as a transfer
   can still settle, and is refused when the share is gone. When only quotes for
   shares are in the way of staff, the pause covers those shares only, for the same 45
-  minutes, so the rest of the table can go on paying. The third such pause on a
-  bill covers the whole bill: a guest who keeps taking new shares does not keep
-  staff waiting either.
+  minutes, so the rest of the table can go on paying. While it runs, the next
+  refusal because of another share, or of a payment for no share, pauses the whole
+  bill: a guest who keeps taking new shares does not keep staff waiting either.
+- **The longest wait.** After a refusal that pauses the whole bill, staff wait at most
+  about 35 minutes. After one that pauses only shares, a guest can open another share
+  until staff try again, so the longest wait is about 35 minutes from the second
+  refusal. Staff who try again when the first wait is over wait about 70 minutes in
+  all. Only trying again after the 45 minutes of the first pause starts the count
+  anew. Meanwhile staff can take all the money that no opened payment needs.
 - **The bill part of a quote.** One transfer carries the bill part and the tip.
   The quote stores the bill part in cents (`crypto_payment_quotes.bill_cents`, in
   the currency of the bill), so that staff are held up only by that, and nothing

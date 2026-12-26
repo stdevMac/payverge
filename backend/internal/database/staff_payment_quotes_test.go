@@ -142,6 +142,31 @@ func TestStaffPaymentGoesThroughWhenAGuestKeepsTakingNewShares(t *testing.T) {
 	require.Positive(t, refusals)
 }
 
+// Staff try again when the first wait is over. The guest opened another share
+// just before that, and that is the last one: the longest wait is twice as long.
+func TestTheSecondPauseCoversTheWholeBill(t *testing.T) {
+	bill := setupStaffBesideQuotes(t)
+	wholeBill := func(key string) error {
+		_, _, err := CreateConfirmedAlternativePaymentReleasingHolds(staffCash(bill.ID, 10_000, 0, key), nil)
+		return err
+	}
+	openWallet(t, bill, holdTestShare(t, bill.ID, "g1", 1_000))
+	require.ErrorIs(t, wholeBill("a"), ErrOnlineCheckoutInProgress)
+	neighbour := holdTestShare(t, bill.ID, "g2", 1_000)
+	_, err := askForShare(bill, neighbour)
+	require.NoError(t, err, "one refusal pauses that share only")
+
+	passMinutes(t, bill.ID, 34)
+	openWallet(t, bill, holdTestShare(t, bill.ID, "g3", 1_000))
+	require.ErrorIs(t, wholeBill("b"), ErrOnlineCheckoutInProgress)
+	_, err = askForShare(bill, holdTestShare(t, bill.ID, "g4", 1_000))
+	require.ErrorIs(t, err, ErrCryptoQuotesPaused)
+	_, err = askUSDC(t, bill, "g5", 1_000)
+	require.ErrorIs(t, err, ErrCryptoQuotesPaused)
+	passMinutes(t, bill.ID, 36)
+	require.NoError(t, wholeBill("c"))
+}
+
 // The transfer of a guest whose wallet was open is never met by cash for the
 // same share: the hold outlasts every transfer the quote accepts.
 func TestStaffPaymentWaitsAsLongAsATransferCanSettle(t *testing.T) {
