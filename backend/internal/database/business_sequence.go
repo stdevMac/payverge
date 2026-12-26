@@ -33,7 +33,7 @@ RETURNING last_value`, businessID, name).Scan(&next).Error
 	if err != nil {
 		// Tests on SQLite create only the tables they name. Postgres always has
 		// this one, so a missing table there is an error.
-		if tx.Dialector.Name() == "sqlite" && strings.Contains(err.Error(), "no such table") {
+		if tx.Name() == "sqlite" && strings.Contains(err.Error(), "no such table") {
 			return 0, nil
 		}
 		return 0, fmt.Errorf("next %s number of business %d: %w", name, businessID, err)

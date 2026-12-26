@@ -1194,16 +1194,19 @@ func UpdateBusinessDesignSettings(c *gin.Context) {
 
 	// Fields that were not sent keep the value stored now, which another
 	// window may have changed.
-	var invalid error
+	var unreadable, invalid error
 	err = database.ChangeBusinessDesign(business.ID, func(design *database.BusinessDesignSettings) error {
-		if json.Unmarshal(raw, design) != nil {
-			invalid = errors.New("Invalid request data")
-			return invalid
+		if unreadable = json.Unmarshal(raw, design); unreadable != nil {
+			return unreadable
 		}
 		applyDesignSettingsDefaults(design)
 		invalid = validateBusinessDesignSettings(design)
 		return invalid
 	})
+	if unreadable != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data"})
+		return
+	}
 	if invalid != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": invalid.Error()})
 		return
