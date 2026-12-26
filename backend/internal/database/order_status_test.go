@@ -1082,7 +1082,7 @@ func TestApprovePendingOrderOnPaidBill(t *testing.T) {
 	})
 	t.Run("not on the bill: refused, can be cancelled", func(t *testing.T) {
 		_, bill, order := orderWaitingOnPaidBill(t, false)
-		require.ErrorIs(t, UpdateOrderStatus(order.ID, OrderStatusApproved, "staff", ""), errBillNotOpenForOrder)
+		require.ErrorIs(t, UpdateOrderStatus(order.ID, OrderStatusApproved, "staff", ""), ErrBillNotOpenForOrder)
 		require.NoError(t, UpdateOrderStatus(order.ID, OrderStatusOrderCancelled, "staff", ""))
 		var after Bill
 		require.NoError(t, db.First(&after, bill.ID).Error)

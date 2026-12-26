@@ -154,3 +154,47 @@ func TestVoidBesideDeliveryCancelAndMerge_Postgres(t *testing.T) {
 	require.EqualValues(t, (rounds+int(accepted.Load()))*len(v.stock), returned)
 	require.Equal(t, used, returned)
 }
+
+// Staff accept a delivery whose dishes are not on the bill yet, on two screens at
+// the moment its table is merged. The dishes are charged once, on the bill that
+// is left.
+func TestDeliveryDishesAreChargedOnceBesideAMerge_Postgres(t *testing.T) {
+	v := newLockVenue(t)
+	db := database.GetDB()
+	service := NewDeliveryService(db, nil)
+	for round := range 40 {
+		source, target := v.table(t), v.table(t)
+		bill := &database.Bill{BusinessID: v.business.ID, Status: database.BillStatusOpen, TableID: source.ID}
+		targetBill := &database.Bill{BusinessID: v.business.ID, Status: database.BillStatusOpen, TableID: target.ID}
+		require.NoError(t, database.CreateBill(bill, []database.BillItem{}))
+		require.NoError(t, database.CreateBill(targetBill, []database.BillItem{}))
+		order := &database.Order{BillID: bill.ID, BusinessID: v.business.ID, Status: database.OrderStatusPending, CreatedBy: "staff:1"}
+		require.NoError(t, database.CreateExtraOrderTx(db, order, []database.OrderItem{{MenuItemID: "soup", MenuItemName: "Soup", Quantity: 1, Price: 10, Subtotal: 10}}))
+		_, err := service.CreateDeliveryOrder(CreateDeliveryOrderRequest{BusinessID: v.business.ID, BillID: bill.ID, OrderID: &order.ID, CustomerName: "G", CustomerPhone: "1", DeliveryFee: 5})
+		require.NoError(t, err)
+		accept := func() error {
+			_, err := service.AcceptDeliveryByOrder(v.business.ID, order.ID, "staff:1", database.DeliveryPaymentCashOnDelivery)
+			if errors.Is(err, ErrDeliveryInvalidState) {
+				return nil // the other screen was first
+			}
+			return err
+		}
+		merge := func() error {
+			_, _, err := database.MergeTableChecks(database.MergeTablesInput{BusinessID: v.business.ID, SourceTableID: source.ID, TargetTableID: target.ID, Actor: "owner"})
+			return err
+		}
+		for i, err := range atOnce(accept, accept, merge) {
+			require.NoError(t, err, "round %d step %d", round, i)
+		}
+		require.NoError(t, db.First(order, order.ID).Error)
+		require.Equal(t, database.OrderStatusApproved, order.Status)
+		require.Equal(t, targetBill.ID, order.BillID)
+		var got database.Bill
+		require.NoError(t, db.First(&got, targetBill.ID).Error)
+		require.EqualValues(t, 1000, got.Subtotal, "round %d", round)
+		require.Equal(t, got.Subtotal+got.TaxAmount+got.ServiceFeeAmount+500, got.TotalAmount)
+		var lines int64
+		require.NoError(t, db.Model(&database.BillItem{}).Where("order_id = ? AND bill_id = ?", order.ID, targetBill.ID).Count(&lines).Error)
+		require.EqualValues(t, 1, lines)
+	}
+}

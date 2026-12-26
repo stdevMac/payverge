@@ -15,7 +15,9 @@ import (
 // UpdateOrderStatus performs on the approve path.
 //
 // Guest delivery checkout already wrote the bill with the correct items and a
-// total_amount that includes the delivery fee and driver tip. Running the normal
+// total_amount that includes the delivery fee and driver tip, and accepting a
+// delivery that staff made charges its dishes first (ChargeWaitingDeliveryOrder).
+// Running the normal
 // approve path would double every line item on the bill and recompute
 // total_amount from item subtotals alone — silently erasing the fee and tip.
 //
@@ -31,6 +33,52 @@ import (
 func ApproveDeliveryLinkedOrder(orderID uint, actor string) error {
 	return changeWaitingOrder(orderID, func(tx *gorm.DB, order *Order) error {
 		return approveDeliveryLinkedOrderTx(tx, order, actor)
+	})
+}
+
+// ChargeWaitingDeliveryOrder puts the dishes of a delivery that waits to be
+// accepted on its bill, unless the bill charges them already. Guest checkout
+// always does. A waiting order of staff can be extra to its bill, like any other
+// order that is charged when it is approved. A delivery is charged earlier: the
+// guest may have to pay before the kitchen starts.
+//
+// It returns ErrBillNotOpenForOrder when the bill takes no more dishes.
+func ChargeWaitingDeliveryOrder(businessID, orderID uint, actor string) error {
+	var waiting int64
+	if err := db.Model(&Order{}).
+		Joins("JOIN delivery_orders ON delivery_orders.order_id = orders.id").
+		Where("orders.id = ? AND orders.business_id = ? AND orders.status = ? AND COALESCE(orders.created_by, '') <> ?",
+			orderID, businessID, OrderStatusPending, createdByGuestDelivery).
+		Where("delivery_orders.status IN ?", []DeliveryStatus{DeliveryStatusPending, DeliveryStatusAssigned, DeliveryStatusPreparing}).
+		Count(&waiting).Error; err != nil {
+		return fmt.Errorf("look for the waiting order of a delivery: %w", err)
+	}
+	if waiting == 0 {
+		return nil
+	}
+	return changeWaitingOrder(orderID, func(tx *gorm.DB, order *Order) error {
+		if order.Status != OrderStatusPending || order.BillID == 0 {
+			return nil
+		}
+		items, err := parseOrderItemsSnapshot(order.Items)
+		if err != nil || len(items) == 0 {
+			return err
+		}
+		bill, lines, items, charged, err := orderOnBillTx(tx, order, items)
+		if err != nil || charged {
+			return err
+		}
+		subtotal, names, err := chargeOrderTx(tx, bill, lines, order, items, time.Now())
+		if err != nil {
+			return err
+		}
+		return createBillHistoryEventsTx(tx, bill, []BillHistoryEvent{{
+			BillID: bill.ID, BusinessID: bill.BusinessID, EventType: BillHistoryEventBillUpdated,
+			Actor: actor, OrderID: &order.ID, OrderNumber: order.OrderNumber,
+			Details: map[string]interface{}{
+				"source": "delivery_accepted", "items_added": len(items), "subtotal_added": subtotal, "item_names": names,
+			},
+		}})
 	})
 }
 

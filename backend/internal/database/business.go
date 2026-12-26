@@ -4896,7 +4896,9 @@ func lockOrderBillTx(tx *gorm.DB, orderID uint) (uint, error) {
 	return ref.BillID, nil
 }
 
-var errBillNotOpenForOrder = errors.New("bill is not open for approved order items")
+// ErrBillNotOpenForOrder is returned when the dishes of an order would have to go
+// on a bill that takes no more.
+var ErrBillNotOpenForOrder = errors.New("bill is not open for approved order items")
 
 // updateOrderStatusTx does the work of UpdateOrderStatus. The caller rolls back
 // on an error, and calls committed after its commit.
@@ -4999,206 +5001,21 @@ func updateOrderStatusTx(tx *gorm.DB, orderID uint, status OrderStatus, actor st
 			}
 		}
 
-		// Read bill with a real FOR UPDATE lock to prevent concurrent modification
-		var bill Bill
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&bill, currentOrder.BillID).Error; err != nil {
-			return nil, fmt.Errorf("failed to get bill for integration: %w", err)
-		}
-		// A guest can pay a share (status partial) or the whole bill (paid)
-		// while this order is still pending. A paid bill takes the order only
-		// when it already charges it (checked below); every other status stays
-		// rejected with the same error.
-		if bill.Status != BillStatusOpen && bill.Status != BillStatusPartial && bill.Status != BillStatusPaid {
-			return nil, errBillNotOpenForOrder
-		}
-
-		// Parse existing bill items from JSON
-		billItems, err := parseBillSnapshotTx(tx, bill.ID, bill.Items)
+		bill, billItems, billedItems, alreadyBilled, err := orderOnBillTx(tx, &currentOrder, orderItems)
 		if err != nil {
 			return nil, err
 		}
-		existingItemCount := len(billItems)
-		alreadyBilled := false
-		for i := range billItems {
-			if billItems[i].OrderID != nil && *billItems[i].OrderID == currentOrder.ID {
-				alreadyBilled = true
-				break
-			}
-		}
-		if !alreadyBilled {
-			// An order from 1.0.3 can be for lines the bill already charges.
-			linkedItems, linked, err := linkPendingOrderToBillLinesTx(tx, &currentOrder, orderItems)
-			if err != nil {
-				return nil, err
-			}
-			orderItems, alreadyBilled = linkedItems, linked
-		} else if takeBillQuantities(orderItems, linesOfOrder(billItems, currentOrder.ID)) {
-			// Changed on the bill by a version that did not tell the order.
-			if err := saveOrderItemsTx(tx, &currentOrder, orderItems); err != nil {
-				return nil, err
-			}
-		}
-		if !alreadyBilled && bill.Status == BillStatusPaid {
-			return nil, errBillNotOpenForOrder
-		}
+		orderItems = billedItems
 
 		if err := DeductApprovedOrderInventoryTx(tx, &currentOrder, orderItems, actor); err != nil {
 			return nil, err
 		}
 
 		if !alreadyBilled {
-			// Stamp each new bill item with the approving order's ID so a later cancel
-			// of this order can remove exactly its items. Shared pointer is safe — all
-			// items in this loop belong to the same order and currentOrder is not mutated.
-			approvedOrderID := currentOrder.ID
-			// One instant for both copies of the line. The JSON snapshot on
-			// bills.items is what Bill.MarshalJSON puts on the wire, so leaving
-			// CreatedAt zero here rendered every approved line — bundle parents
-			// and their children included — at 0001-01-01T00:00:00Z next to
-			// correctly stamped lines from the bill create/update paths (#708).
-			itemStamp := now.UTC()
-
-			// Convert order items to bill items
-			for _, orderItem := range orderItems {
-				itemType := strings.TrimSpace(orderItem.ItemType)
-				if itemType == "" {
-					itemType = "menu_item"
-				}
-				menuItemID := strings.TrimSpace(orderItem.MenuItemID)
-				if menuItemID == "" {
-					menuItemID = orderItem.MenuItemName
-				}
-				billItem := BillItem{
-					ID:                 normalizeBillItemUUID(orderItem.ID),
-					MenuItemID:         menuItemID,
-					Name:               orderItem.MenuItemName,
-					Price:              orderItem.Price,
-					Quantity:           orderItem.Quantity,
-					Options:            orderItem.Options,
-					ItemType:           itemType,
-					BundleID:           orderItem.BundleID,
-					ParentBundleID:     orderItem.ParentBundleID,
-					BundleOccurrenceID: orderItem.BundleOccurrenceID,
-					SourceOfferID:      orderItem.SourceOfferID,
-					DiscountTerms:      orderItem.DiscountTerms,
-					OrderID:            &approvedOrderID,
-					Subtotal:           orderItem.Subtotal,
-					CreatedAt:          itemStamp,
-				}
-				billItems = append(billItems, billItem)
-			}
-			if err := stampBillItemsForPersist(tx, billItems, currentOrder.BusinessID, itemStamp); err != nil {
-				return nil, err
-			}
-
-			// Calculate new bill totals
-			newSubtotal := bill.Subtotal
-			orderSubtotalCents := int64(0)
-			itemNames := make([]string, 0, len(orderItems))
-			for _, orderItem := range orderItems {
-				itemCents := normalizeMoneyCents(orderItem.Subtotal)
-				newSubtotal += itemCents
-				orderSubtotalCents += itemCents
-				itemNames = append(itemNames, orderItem.MenuItemName)
-			}
-			if newSubtotal < 0 {
-				newSubtotal = 0
-			}
-
-			// Update bill with new items and totals
-			billItemsJSON, err := json.Marshal(billItems)
-			if err != nil {
-				return nil, fmt.Errorf("failed to marshal bill items: %w", err)
-			}
-
-			// The rates of a bill that has none stored, and the currency.
-			var business Business
-			if err := tx.First(&business, currentOrder.BusinessID).Error; err != nil {
-				return nil, fmt.Errorf("failed to get business for tax/service fee rates: %w", err)
-			}
-
-			taxRate, serviceFeeRate := bill.PriceRates(&business)
-			newTaxAmount, newServiceFeeAmount, newGrossTotal := computeBillTotals(
-				newSubtotal,
-				taxRate,
-				serviceFeeRate,
-				business.DefaultCurrency,
-			)
-			// Approving an order onto a bill that already has a loyalty redemption
-			// must keep the total net of that discount — otherwise the discount is
-			// silently erased the moment a new order lands on the bill.
-			deliveryCharges, err := BillDeliveryChargesTx(tx, &bill)
+			orderSubtotalCents, itemNames, err := chargeOrderTx(tx, bill, billItems, &currentOrder, orderItems, now)
 			if err != nil {
 				return nil, err
 			}
-			newTotalAmount := NetBillTotalCents(newGrossTotal, bill.LoyaltyDiscountCents) + deliveryCharges
-
-			// Same paid-vs-total rule as settledBillStatus: the
-			// share already collected may now cover the larger total, fall
-			// short of it, or be only rounding dust.
-			approvedBillStatus := BillStatusOpen
-			if bill.PaidAmount > billPaymentAmountTolerance {
-				if bill.PaidAmount >= newTotalAmount-billPaymentAmountTolerance {
-					approvedBillStatus = BillStatusPaid
-				} else {
-					approvedBillStatus = BillStatusPartial
-				}
-			}
-
-			billUpdates := map[string]interface{}{
-				"items":              string(billItemsJSON),
-				"subtotal":           newSubtotal,
-				"tax_amount":         newTaxAmount,
-				"service_fee_amount": newServiceFeeAmount,
-				"total_amount":       newTotalAmount,
-				"status":             approvedBillStatus,
-				"updated_at":         time.Now(),
-			}
-
-			if err := tx.Model(&Bill{}).Where("id = ?", currentOrder.BillID).Updates(billUpdates).Error; err != nil {
-				return nil, fmt.Errorf("failed to update bill with approved order items: %w", err)
-			}
-			charged := bill
-			charged.TotalAmount = newTotalAmount
-			if err := keepRoomForUSDCTx(tx, &charged, bill.TotalAmount, now); err != nil {
-				return nil, err
-			}
-
-			// Append only the new items from this order to the relational table.
-			// Reuse the exact BillItem values already written to the JSON snapshot
-			// (billItems[existingItemCount:]) so the relational rows carry the SAME
-			// normalized UUIDs. normalizeBillItemUUID is non-deterministic for the
-			// synthetic, non-UUID order-line IDs (e.g. "bundle-5-..."), so normalizing
-			// a second time here would assign different IDs and silently diverge the
-			// JSON snapshot from the relational rows — breaking itemized splitting,
-			// which keys items by ID.
-			newBillItems := billItems[existingItemCount:]
-			newRelItems := make([]BillItem, len(newBillItems))
-			for i := range newBillItems {
-				rel := newBillItems[i]
-				rel.BillID = currentOrder.BillID
-				if rel.CreatedAt.IsZero() {
-					rel.CreatedAt = now
-				}
-				newRelItems[i] = rel
-			}
-			if len(newRelItems) > 0 {
-				if err := tx.Create(&newRelItems).Error; err != nil {
-					return nil, fmt.Errorf("failed to create bill items relation: %w", err)
-				}
-			}
-			// The venue lowered its rates since the guests paid a bill that has
-			// none stored.
-			if approvedBillStatus == BillStatusPaid {
-				if err := finishBillPaidWithoutPaymentTx(tx, currentOrder.BillID); err != nil {
-					return nil, err
-				}
-				bill.TotalAmount = newTotalAmount
-				if err := alertOverpaidBillTx(tx, &bill); err != nil {
-					return nil, err
-				}
-			}
-
 			historyEvents = append(historyEvents, BillHistoryEvent{
 				BillID:      currentOrder.BillID,
 				BusinessID:  currentOrder.BusinessID,
@@ -5323,6 +5140,215 @@ func updateOrderStatusTx(tx *gorm.DB, orderID uint, status OrderStatus, actor st
 			}
 		}
 	}, nil
+}
+
+// orderOnBillTx loads the bill of an order that starts, and its lines, and tells
+// whether they charge the order already. It returns the order's items, which take
+// over what was changed on the bill. A bill that takes no more dishes is refused,
+// unless it is paid and charges them. The caller holds the row locks of the bill
+// and the order.
+func orderOnBillTx(tx *gorm.DB, order *Order, orderItems []OrderItem) (*Bill, []BillItem, []OrderItem, bool, error) {
+	// Read bill with a real FOR UPDATE lock to prevent concurrent modification
+	var bill Bill
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&bill, order.BillID).Error; err != nil {
+		return nil, nil, nil, false, fmt.Errorf("failed to get bill for integration: %w", err)
+	}
+	// A guest can pay a share (status partial) or the whole bill (paid)
+	// while this order is still pending. A paid bill takes the order only
+	// when it already charges it (checked below); every other status stays
+	// rejected with the same error.
+	if bill.Status != BillStatusOpen && bill.Status != BillStatusPartial && bill.Status != BillStatusPaid {
+		return nil, nil, nil, false, ErrBillNotOpenForOrder
+	}
+
+	// Parse existing bill items from JSON
+	billItems, err := parseBillSnapshotTx(tx, bill.ID, bill.Items)
+	if err != nil {
+		return nil, nil, nil, false, err
+	}
+	alreadyBilled := false
+	for i := range billItems {
+		if billItems[i].OrderID != nil && *billItems[i].OrderID == order.ID {
+			alreadyBilled = true
+			break
+		}
+	}
+	if !alreadyBilled {
+		// An order from 1.0.3 can be for lines the bill already charges.
+		linkedItems, linked, err := linkPendingOrderToBillLinesTx(tx, order, orderItems)
+		if err != nil {
+			return nil, nil, nil, false, err
+		}
+		orderItems, alreadyBilled = linkedItems, linked
+	} else if takeBillQuantities(orderItems, linesOfOrder(billItems, order.ID)) {
+		// Changed on the bill by a version that did not tell the order.
+		if err := saveOrderItemsTx(tx, order, orderItems); err != nil {
+			return nil, nil, nil, false, err
+		}
+	}
+	if !alreadyBilled && bill.Status == BillStatusPaid {
+		return nil, nil, nil, false, ErrBillNotOpenForOrder
+	}
+	return &bill, billItems, orderItems, alreadyBilled, nil
+}
+
+// chargeOrderTx puts the dishes of an order on its bill, as orderOnBillTx loaded
+// it, and returns what they cost in cents and their names. The caller holds the
+// row locks of the bill and the order.
+func chargeOrderTx(tx *gorm.DB, bill *Bill, billItems []BillItem, order *Order, orderItems []OrderItem, now time.Time) (int64, []string, error) {
+	existingItemCount := len(billItems)
+	// Stamp each new bill item with the approving order's ID so a later cancel
+	// of this order can remove exactly its items. Shared pointer is safe — all
+	// items in this loop belong to the same order and order is not mutated.
+	approvedOrderID := order.ID
+	// One instant for both copies of the line. The JSON snapshot on
+	// bills.items is what Bill.MarshalJSON puts on the wire, so leaving
+	// CreatedAt zero here rendered every approved line — bundle parents
+	// and their children included — at 0001-01-01T00:00:00Z next to
+	// correctly stamped lines from the bill create/update paths (#708).
+	itemStamp := now.UTC()
+
+	// Convert order items to bill items
+	for _, orderItem := range orderItems {
+		itemType := strings.TrimSpace(orderItem.ItemType)
+		if itemType == "" {
+			itemType = "menu_item"
+		}
+		menuItemID := strings.TrimSpace(orderItem.MenuItemID)
+		if menuItemID == "" {
+			menuItemID = orderItem.MenuItemName
+		}
+		billItem := BillItem{
+			ID:                 normalizeBillItemUUID(orderItem.ID),
+			MenuItemID:         menuItemID,
+			Name:               orderItem.MenuItemName,
+			Price:              orderItem.Price,
+			Quantity:           orderItem.Quantity,
+			Options:            orderItem.Options,
+			ItemType:           itemType,
+			BundleID:           orderItem.BundleID,
+			ParentBundleID:     orderItem.ParentBundleID,
+			BundleOccurrenceID: orderItem.BundleOccurrenceID,
+			SourceOfferID:      orderItem.SourceOfferID,
+			DiscountTerms:      orderItem.DiscountTerms,
+			OrderID:            &approvedOrderID,
+			Subtotal:           orderItem.Subtotal,
+			CreatedAt:          itemStamp,
+		}
+		billItems = append(billItems, billItem)
+	}
+	if err := stampBillItemsForPersist(tx, billItems, order.BusinessID, itemStamp); err != nil {
+		return 0, nil, err
+	}
+
+	// Calculate new bill totals
+	newSubtotal := bill.Subtotal
+	orderSubtotalCents := int64(0)
+	itemNames := make([]string, 0, len(orderItems))
+	for _, orderItem := range orderItems {
+		itemCents := normalizeMoneyCents(orderItem.Subtotal)
+		newSubtotal += itemCents
+		orderSubtotalCents += itemCents
+		itemNames = append(itemNames, orderItem.MenuItemName)
+	}
+	if newSubtotal < 0 {
+		newSubtotal = 0
+	}
+
+	// Update bill with new items and totals
+	billItemsJSON, err := json.Marshal(billItems)
+	if err != nil {
+		return 0, nil, fmt.Errorf("failed to marshal bill items: %w", err)
+	}
+
+	// The rates of a bill that has none stored, and the currency.
+	var business Business
+	if err := tx.First(&business, order.BusinessID).Error; err != nil {
+		return 0, nil, fmt.Errorf("failed to get business for tax/service fee rates: %w", err)
+	}
+
+	taxRate, serviceFeeRate := bill.PriceRates(&business)
+	newTaxAmount, newServiceFeeAmount, newGrossTotal := computeBillTotals(
+		newSubtotal,
+		taxRate,
+		serviceFeeRate,
+		business.DefaultCurrency,
+	)
+	// Approving an order onto a bill that already has a loyalty redemption
+	// must keep the total net of that discount — otherwise the discount is
+	// silently erased the moment a new order lands on the bill.
+	deliveryCharges, err := BillDeliveryChargesTx(tx, bill)
+	if err != nil {
+		return 0, nil, err
+	}
+	newTotalAmount := NetBillTotalCents(newGrossTotal, bill.LoyaltyDiscountCents) + deliveryCharges
+
+	// Same paid-vs-total rule as settledBillStatus: the
+	// share already collected may now cover the larger total, fall
+	// short of it, or be only rounding dust.
+	approvedBillStatus := BillStatusOpen
+	if bill.PaidAmount > billPaymentAmountTolerance {
+		if bill.PaidAmount >= newTotalAmount-billPaymentAmountTolerance {
+			approvedBillStatus = BillStatusPaid
+		} else {
+			approvedBillStatus = BillStatusPartial
+		}
+	}
+
+	billUpdates := map[string]interface{}{
+		"items":              string(billItemsJSON),
+		"subtotal":           newSubtotal,
+		"tax_amount":         newTaxAmount,
+		"service_fee_amount": newServiceFeeAmount,
+		"total_amount":       newTotalAmount,
+		"status":             approvedBillStatus,
+		"updated_at":         time.Now(),
+	}
+
+	if err := tx.Model(&Bill{}).Where("id = ?", order.BillID).Updates(billUpdates).Error; err != nil {
+		return 0, nil, fmt.Errorf("failed to update bill with approved order items: %w", err)
+	}
+	charged := *bill
+	charged.TotalAmount = newTotalAmount
+	if err := keepRoomForUSDCTx(tx, &charged, bill.TotalAmount, now); err != nil {
+		return 0, nil, err
+	}
+
+	// Append only the new items from this order to the relational table.
+	// Reuse the exact BillItem values already written to the JSON snapshot
+	// (billItems[existingItemCount:]) so the relational rows carry the SAME
+	// normalized UUIDs. normalizeBillItemUUID is non-deterministic for the
+	// synthetic, non-UUID order-line IDs (e.g. "bundle-5-..."), so normalizing
+	// a second time here would assign different IDs and silently diverge the
+	// JSON snapshot from the relational rows — breaking itemized splitting,
+	// which keys items by ID.
+	newBillItems := billItems[existingItemCount:]
+	newRelItems := make([]BillItem, len(newBillItems))
+	for i := range newBillItems {
+		rel := newBillItems[i]
+		rel.BillID = order.BillID
+		if rel.CreatedAt.IsZero() {
+			rel.CreatedAt = now
+		}
+		newRelItems[i] = rel
+	}
+	if len(newRelItems) > 0 {
+		if err := tx.Create(&newRelItems).Error; err != nil {
+			return 0, nil, fmt.Errorf("failed to create bill items relation: %w", err)
+		}
+	}
+	// The venue lowered its rates since the guests paid a bill that has
+	// none stored.
+	if approvedBillStatus == BillStatusPaid {
+		if err := finishBillPaidWithoutPaymentTx(tx, order.BillID); err != nil {
+			return 0, nil, err
+		}
+		bill.TotalAmount = newTotalAmount
+		if err := alertOverpaidBillTx(tx, bill); err != nil {
+			return 0, nil, err
+		}
+	}
+	return orderSubtotalCents, itemNames, nil
 }
 
 // CancelPendingGuestOrder atomically cancels a still-pending guest order and

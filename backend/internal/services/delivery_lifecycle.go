@@ -98,6 +98,10 @@ func (s *DeliveryService) AcceptDeliveryByOrder(businessID, orderID uint, actor 
 	if !mode.IsValid() {
 		return nil, fmt.Errorf("invalid delivery payment mode %q: %w", mode, ErrDeliveryInvalidState)
 	}
+	// The bill has to have the dishes first: what the guest pays depends on it.
+	if err := database.ChargeWaitingDeliveryOrder(businessID, orderID, actor); err != nil {
+		return nil, err
+	}
 	var delivery database.DeliveryOrder
 	var reconcileOnly bool
 	awaitPayment := mode == database.DeliveryPaymentOnline

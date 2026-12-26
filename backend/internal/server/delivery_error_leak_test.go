@@ -59,6 +59,13 @@ func TestMapDeliveryActionError(t *testing.T) {
 		}
 	})
 
+	t.Run("a bill that takes no more dishes", func(t *testing.T) {
+		status, code, msg := MapDeliveryActionError(fmt.Errorf("charge order: %w", database.ErrBillNotOpenForOrder))
+		if status != http.StatusConflict || code != ErrCodeOrderBillNotOpen || !strings.Contains(msg, "new bill") {
+			t.Fatalf("got %d %s %q, want a conflict that says what to do", status, code, msg)
+		}
+	})
+
 	t.Run("an order that somebody moved first is a conflict", func(t *testing.T) {
 		status, code, msg := MapDeliveryActionError(fmt.Errorf("approve order: %w",
 			database.ValidateTransition(database.OrderStatusOrderCancelled, database.OrderStatusApproved)))
