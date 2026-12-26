@@ -415,6 +415,20 @@ describe("proxy", () => {
     );
   });
 
+  it("tells the 404 page whether the address has a language", async () => {
+    const inUrl = async (path: string) =>
+      (
+        await proxy(
+          new NextRequest(`https://app.payverge.test${path}`, {
+            headers: { "accept-language": "es", "x-payverge-locale-in-url": "9" },
+          }),
+        )
+      ).headers.get("x-middleware-request-x-payverge-locale-in-url");
+    expect(await inUrl("/nowhere")).toBe("0");
+    expect(await inUrl("/es/nowhere")).toBe("1");
+    expect(await inUrl("/nowhere?lang=es")).toBe("1");
+  });
+
   it("forwards es and es-AR on marketing locale prefixes (#26)", async () => {
     expect(
       forwardedLocale(

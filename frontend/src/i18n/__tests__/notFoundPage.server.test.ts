@@ -39,6 +39,17 @@ it("keeps English for an operator who chose it", async () => {
   expect(await locale()).toBe("en");
 });
 
+it("asks the guest's choice before a Spanish browser", async () => {
+  mockHeaders.set("x-payverge-locale", "es");
+  mockHeaders.set("x-payverge-locale-in-url", "0");
+  mockHeaders.set("accept-language", "es");
+  expect(await locale()).toBe("es");
+  mockCookies.set("payverge_guest_locale", "de");
+  expect(await locale()).toBe("de");
+  mockCookies.set("payverge_locale", "es");
+  expect(await locale()).toBe("es");
+});
+
 it("keeps the language of the address", async () => {
   mockHeaders.set("x-payverge-locale", "es");
   mockCookies.set("payverge_guest_locale", "de");

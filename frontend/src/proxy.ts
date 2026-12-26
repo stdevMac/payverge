@@ -423,6 +423,16 @@ function finishMiddleware(
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-payverge-locale", locale);
+  // The 404 page asks a guest's own choice before the browser, but not before
+  // the language of the address.
+  requestHeaders.set(
+    "x-payverge-locale-in-url",
+    pathLocaleFromPathname(pathname) ||
+      request.nextUrl.searchParams.has("lang") ||
+      request.nextUrl.searchParams.has(REWRITTEN_PATH_LOCALE_PARAM)
+      ? "1"
+      : "0",
+  );
   requestHeaders.set("x-nonce", nonce);
 
   // Locale-prefixed marketing URLs without a dedicated page rewrite to the
