@@ -11,6 +11,8 @@ import {
   type Reservation,
   type ReservationActionResponse,
 } from "@/api/reservations";
+import { useInstance } from "@/hooks/useInstance";
+import { siteNameOf } from "@/lib/instance/instanceInfo";
 import { getRouteParam } from "@/utils/nextRouteParams";
 import {
   GuestTranslationContext,
@@ -59,6 +61,7 @@ function ReservationActionView() {
   const t = (key: string, fallback: string) =>
     translation ? translation.t(key) === key ? fallback : translation.t(key) : fallback;
   const locale = translation?.currentLanguage ?? "en";
+  const siteName = siteNameOf(useInstance().instance);
 
   const [viewState, setViewState] = useState<ViewState>("awaiting_confirmation");
   const [reservation, setReservation] = useState<
@@ -224,7 +227,10 @@ function ReservationActionView() {
             <div className="space-y-3 text-center">
               <p className="text-xs uppercase tracking-[0.3em] text-brand">
                 {businessName ||
-                  t("reservationConfirmation.brandHeading", "Payverge Reservations")}
+                  t("reservationConfirmation.brandHeading", "Payverge Reservations").replace(
+                    "Payverge",
+                    () => siteName,
+                  )}
               </p>
               <h1 className="font-title text-3xl text-stone-900">{title}</h1>
               <p className="text-sm text-stone-600">{message}</p>

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Spinner } from "@nextui-org/react";
 import { GuestTranslationProvider } from "../../../i18n/GuestTranslationProvider";
 import { serializeJsonLd } from "@/lib/seo/jsonLd";
+import { getServerSiteName } from "@/lib/instance/siteTitle";
 import { requestGuestTable } from "@/lib/guest/requestGuestTable";
 import { guestTablePageMetadata } from "@/lib/guest/guestTableMetadata";
 import { resolveGuestLocaleFromRequest } from "@/i18n/guestLocale.server";
@@ -52,7 +53,7 @@ export default async function TablePage({ params, searchParams }: TablePageProps
     name: businessName || "Restaurant",
     makesOffer: {
       "@type": "Offer",
-      name: "Interactive Digital Menu & AI Waiter Ordering via Payverge",
+      name: `Interactive Digital Menu & AI Waiter Ordering via ${await getServerSiteName()}`,
     },
   };
 

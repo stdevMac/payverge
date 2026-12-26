@@ -18,7 +18,7 @@ const MAX_OG_IMAGE_BYTES = 5_000_000;
  */
 
 export interface OgCardModel {
-  /** Business name, or the Payverge fallback wordmark for the default card. */
+  /** Business name, or the instance's name on the default card. */
   name: string;
   /** Single-letter initial for the no-logo tile. */
   initial: string;
@@ -45,11 +45,13 @@ export function buildOgCardModel(input: {
   business: PublicBusiness | null;
   customUrl: string;
   baseUrl: string;
+  /** The instance's own name (siteNameOf). */
+  siteName: string;
   googleRating?: { ratingValue: number; reviewCount: number } | null;
 }): OgCardModel {
-  const { business, customUrl, baseUrl, googleRating } = input;
+  const { business, customUrl, baseUrl, siteName, googleRating } = input;
   const host = baseUrl.replace(/^https?:\/\//, "").replace(/\/+$/, "");
-  const name = business?.name?.trim() || "Payverge";
+  const name = business?.name?.trim() || siteName;
   const description = business?.description?.trim()
     ? truncateOgText(business.description, 120)
     : null;

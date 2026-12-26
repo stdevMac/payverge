@@ -15,6 +15,7 @@ it("gives the share image a valid initial", () => {
     business: { name: "🍕 Pizza Lab" } as never,
     customUrl: "pizza",
     baseUrl: "https://example.test",
+    siteName: "Site",
   });
   expect(model.initial).toBe("🍕");
 });

@@ -52,6 +52,8 @@ import { asDollars } from "@/types/money";
 import { isUsableGuestSettlementAddress } from "@/lib/isEvmAddress";
 import { formatUsdcMicrounits } from "@/lib/usdcAmount";
 import { formatCurrency as formatCurrencyIntl } from "../../api/currency";
+import { useInstance } from "@/hooks/useInstance";
+import { siteNameOf } from "@/lib/instance/instanceInfo";
 import { useGuestTranslation } from "../../i18n/GuestTranslationProvider";
 
 interface PaymentProcessorProps {
@@ -130,6 +132,7 @@ function PaymentProcessorInner({
   // guest sees the same figure their wallet asks them to sign.
   const [quotedMicrounits, setQuotedMicrounits] = useState<number | null>(null);
   const { t, currentLanguage } = useGuestTranslation();
+  const siteName = siteNameOf(useInstance().instance);
 
   // Standalone wallet hooks (NOT Dynamic Labs - uses WalletConnect)
   const {
@@ -731,7 +734,10 @@ function PaymentProcessorInner({
         </Button>
 
         <p className="text-xs text-gray-500 text-center mt-1">
-          {(t("paymentProcessor.noWalletPrimer") as string) ||
+          {(t("paymentProcessor.noWalletPrimer") as string).replace(
+            "Payverge",
+            () => siteName,
+          ) ||
             "Don't have a wallet? Pay by card or cash instead — no account needed."}
         </p>
       </div>

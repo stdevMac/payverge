@@ -15,6 +15,8 @@ import {
   GuestTranslationProvider,
   useGuestTranslation,
 } from "@/i18n/GuestTranslationProvider";
+import { useInstance } from "@/hooks/useInstance";
+import { siteNameOf } from "@/lib/instance/instanceInfo";
 import {
   deliveryGuestPath,
   resolveDeliveryInitialLanguage,
@@ -56,6 +58,7 @@ function DeliveryPayInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { t, currentLanguage } = useGuestTranslation();
+  const siteName = siteNameOf(useInstance().instance);
 
   const [tracking, setTracking] =
     useState<PublicDeliveryTrackingDto | null>(null);
@@ -323,7 +326,7 @@ function DeliveryPayInner() {
             {/* Header */}
             <div className="space-y-2 text-center">
               <p className="text-xs font-medium uppercase tracking-[0.3em] text-ink-500">
-                {tracking.business_name ?? "Payverge"}
+                {tracking.business_name ?? siteName}
               </p>
               <h1 className="text-2xl font-semibold sm:text-3xl">
                 {t("deliveryPay.title")}

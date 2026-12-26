@@ -86,7 +86,7 @@ describe("/business/<slug> route handler (PG-1)", () => {
     });
     expect(res.status).toBe(404);
     const html = await res.text();
-    expect(html).toMatch(/We couldn't find that page — Payverge/);
+    expect(html).toMatch(/We couldn't find that page \| Payverge/);
     expect(html).toMatch(/noindex/);
     expect(html).not.toMatch(/AI-Powered Restaurant Management System/);
     // The "Back to Payverge" link was built from url.origin and shipped

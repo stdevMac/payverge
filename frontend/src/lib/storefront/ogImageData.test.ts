@@ -41,6 +41,7 @@ describe("buildOgCardModel", () => {
       business,
       customUrl: "aurora",
       baseUrl: "https://payverge.io",
+      siteName: "Bistro OS",
       googleRating: { ratingValue: 4.7, reviewCount: 213 },
     });
     expect(model.name).toBe("Café Aurora");
@@ -52,14 +53,15 @@ describe("buildOgCardModel", () => {
     expect(model.rating).toEqual({ value: 4.7, count: 213 });
   });
 
-  it("falls back to a branded Payverge card when the business is missing", () => {
+  it("falls back to the name of the instance when the business is missing", () => {
     const model = buildOgCardModel({
       business: null,
       customUrl: "gone",
       baseUrl: "https://payverge.io",
+      siteName: "Bistro OS",
     });
-    expect(model.name).toBe("Payverge");
-    expect(model.initial).toBe("P");
+    expect(model.name).toBe("Bistro OS");
+    expect(model.initial).toBe("B");
     expect(model.bannerUrl).toBeNull();
     expect(model.logoUrl).toBeNull();
     expect(model.rating).toBeNull();
@@ -71,6 +73,7 @@ describe("buildOgCardModel", () => {
       business: { ...business, banner_images: "{broken" } as any,
       customUrl: "aurora",
       baseUrl: "https://payverge.io/",
+      siteName: "Bistro OS",
       googleRating: { ratingValue: 0, reviewCount: 12 },
     });
     expect(model.rating).toBeNull();

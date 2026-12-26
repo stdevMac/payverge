@@ -5,6 +5,7 @@ import {
   getLocaleDirection,
   type StorefrontLocale,
 } from "@/i18n/localeRegistry";
+import { getServerSiteName, titleWithSite } from "@/lib/instance/siteTitle";
 import { getServerApiUrl } from "@/lib/serverApiUrl";
 
 /**
@@ -69,7 +70,7 @@ function escapeHtmlAttribute(value: string): string {
   return escapeHtmlText(value).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
-function notFoundHtml(locale: StorefrontLocale): string {
+function notFoundHtml(locale: StorefrontLocale, siteName: string): string {
   // Minimal, indexable-as-404 document. Matches root not-found intent without
   // streaming through the App Router page tree (which soft-200'd).
   //
@@ -87,7 +88,7 @@ function notFoundHtml(locale: StorefrontLocale): string {
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="robots" content="noindex, nofollow"/>
-  <title>${title} — Payverge</title>
+  <title>${escapeHtmlText(titleWithSite(copy.notFoundTitle, siteName))}</title>
   <style>
     body{font-family:system-ui,sans-serif;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#faf9f6;color:#1c1917}
     main{max-width:28rem;padding:2rem;text-align:center}
@@ -145,7 +146,7 @@ export async function GET(
     acceptLanguage: request.headers.get("accept-language"),
   });
 
-  return new Response(notFoundHtml(locale), {
+  return new Response(notFoundHtml(locale, await getServerSiteName()), {
     status: 404,
     headers: {
       "Content-Type": "text/html; charset=utf-8",
