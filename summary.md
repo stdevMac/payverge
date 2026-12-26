@@ -4980,3 +4980,23 @@ again. In-memory SQLite, a page of 20 of 6,000 bills, `-count=3`.
 cd backend
 go test ./internal/handlers -run '^$' -bench 'BenchmarkGetUnpaidBills$' -benchmem -count=3
 ```
+
+## The dispatch cards count the items on the bill, 2026-12-26
+
+The number of items on a dispatch card came from the first quote, so it was wrong after staff changed
+the bill. The one query that already reads the bill total of a page now also adds up the quantities of
+its lines, by the index on `bill_items.bill_id`. No query more per page or per row
+(`TestDeliveryItemCountFollowsTheBill`, `TestGetBusinessDeliveries_MoneyGeoHydrateIsOneQueryForAnyN`).
+The read of one delivery no longer loads the account of the linked guest, one query less. In-memory
+SQLite, 100 of 500 deliveries with 3 lines each, `-count=3`, on a busy machine.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `GetBusinessDeliveriesMoneyGeoHydrateSQLite` | 2.42–2.49 | 2.75–2.92 | 3,162 → 3,157 | 12,483–12,485 → 12,595–12,597 |
+| `GetBusinessDeliveriesWithStatusFilterSQLite` | 2.49–2.51 | 2.63–3.82 | 3,163 → 3,158 | 12,510–12,512 → 12,620–12,622 |
+| `GetDeliveryOrder` | 0.10–0.15 | 0.11–0.12 | 134 → 129 | 902 → 807 |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'MoneyGeoHydrateSQLite|WithStatusFilterSQLite|BenchmarkGetDeliveryOrder$' -benchmem -count=3
+```

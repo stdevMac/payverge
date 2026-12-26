@@ -369,12 +369,21 @@ type deliveryMoneyGeoRow struct {
 	BillStatus        *string    `gorm:"column:bill_status"`
 	BillSettledAt     *time.Time `gorm:"column:bill_settled_at"`
 	KitchenStatus     *string    `gorm:"column:kitchen_status"`
+	ItemCount         *int       `gorm:"column:item_count"`
 	BillDisplayNumber *int64     `gorm:"column:bill_display_number"`
 	DisplayCurrency   string     `gorm:"column:list_display_currency"`
 	DefaultCurrency   string     `gorm:"column:list_default_currency"`
 	BizLatitude       *float64   `gorm:"column:biz_latitude"`
 	BizLongitude      *float64   `gorm:"column:biz_longitude"`
 }
+
+// deliveryItemCountSQL counts the items on the bill as the guest ordered them: a
+// bundle is one item and a discount is none. It is NULL for a bill from before
+// lines had their own rows, which nobody counted.
+const deliveryItemCountSQL = `COALESCE((
+	SELECT SUM(CASE WHEN COALESCE(bill_items.item_type, '') IN ('discount', 'bundle_item') THEN 0 ELSE bill_items.quantity END)
+	FROM bill_items WHERE bill_items.bill_id = bills.id
+), CASE WHEN bills.id IS NOT NULL AND COALESCE(bills.items, '') IN ('', '[]', 'null') THEN 0 END) AS item_count`
 
 // hydrateDeliveryMoneyAndGeo attaches the bill total (in CENTS — DeliveryOrder.
 // MarshalJSON owns the cents→dollars conversion) and the resolved business
@@ -417,6 +426,7 @@ func (s *DeliveryService) hydrateDeliveryMoneyAndGeo(orders []*database.Delivery
 			"bills.settled_at as bill_settled_at",
 			"bills.display_number as bill_display_number",
 			"orders.status as kitchen_status",
+			deliveryItemCountSQL,
 			"businesses.display_currency as list_display_currency",
 			"businesses.default_currency as list_default_currency",
 			"businesses.latitude as biz_latitude",
@@ -457,6 +467,7 @@ func (s *DeliveryService) hydrateDeliveryMoneyAndGeo(orders []*database.Delivery
 			order.DispatchPaidCents = &paid
 		}
 		order.BillDisplayNumber = row.BillDisplayNumber
+		order.ItemCount = row.ItemCount
 		if row.KitchenStatus != nil {
 			order.KitchenStatus = database.OrderStatus(*row.KitchenStatus)
 		}

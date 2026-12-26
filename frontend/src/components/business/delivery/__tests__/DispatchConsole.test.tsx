@@ -51,7 +51,9 @@ jest.mock("@/i18n/SimpleTranslationProvider", () => ({
   getTranslation: (_key: string) =>
     _key === "deliverySettings.dispatch.truncation.showing"
       ? "Showing {shown} of {total}"
-      : _key,
+      : _key.endsWith("card.items")
+        ? "{count} items"
+        : _key,
 }));
 
 const mockUseSSEEvents = jest.fn();
@@ -481,6 +483,25 @@ describe("DispatchConsole", () => {
     expect(screen.getByText(/Alice Smith/)).toBeInTheDocument();
     expect(screen.getByText("#DEL-002")).toBeInTheDocument();
     expect(screen.getByText(/Bob Jones/)).toBeInTheDocument();
+  });
+
+  it("counts the items on the bill, and those of the quote only when the bill has none counted", async () => {
+    // The cards are on the board, which needs a wide screen.
+    window.matchMedia = jest.fn().mockImplementation((query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+    })) as typeof window.matchMedia;
+    const quoted = { quote_metadata: { item_count: 3 } };
+    mockBoardLoads([
+      { ...mockOrders[0], ...quoted, item_count: 2 },
+      { ...mockOrders[0], ...quoted, id: 3, delivery_number: "DEL-003" },
+      { ...mockOrders[0], ...quoted, id: 4, delivery_number: "DEL-004", item_count: 0 },
+    ] as typeof mockOrders);
+    render(<DispatchConsole businessId={1} />);
+    await waitFor(() => expect(screen.getAllByTestId("dispatch-item-count")).toHaveLength(2));
+    expect(screen.getAllByTestId("dispatch-item-count").map((el) => el.textContent?.match(/\d+/)?.[0])).toEqual(["2", "3"]);
   });
 
   it("filter chip changes the visible orders", async () => {

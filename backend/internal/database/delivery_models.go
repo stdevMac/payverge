@@ -263,6 +263,8 @@ type DeliveryOrder struct {
 	DispatchPaidCents *int64 `gorm:"-" json:"-"`
 	// KitchenStatus is the status of the kitchen ticket (list/detail projection).
 	KitchenStatus OrderStatus `gorm:"-" json:"kitchen_status,omitempty"`
+	// ItemCount is how many items the bill has now, nil when it is not known.
+	ItemCount *int `gorm:"-" json:"item_count,omitempty"`
 	// BillDisplayNumber is the number on the bill (see Bill.DisplayNumber).
 	BillDisplayNumber *int64 `gorm:"-" json:"bill_display_number,omitempty"`
 
