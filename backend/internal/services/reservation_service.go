@@ -1022,7 +1022,7 @@ func (s *ReservationService) UpdateReservation(businessID, reservationID uint, i
 			}
 		}
 		if reservation.TableID == nil && len(candidateTables) == 0 && !ctx.settings.AllowWaitlist {
-			return nil, nil, fmt.Errorf("no tables are available for the requested time")
+			return nil, nil, s.noTableError(ctx, reservation, "no tables are available for the requested time")
 		}
 		if reservation.TableID == nil && len(candidateTables) == 0 && ctx.settings.AllowWaitlist &&
 			!reservationStatusIsFinished(prior.Status) {
@@ -1338,7 +1338,7 @@ func (s *ReservationService) transitionReservation(ctx *reservationAvailabilityC
 			}
 			picked := firstTableFittingParty(candidateTables, reservation.PartySize)
 			if picked == nil {
-				return nil, fmt.Errorf("no available table for this reservation")
+				return nil, s.noTableError(ctx, reservation, "no available table for this reservation")
 			}
 			reservation.TableID = &picked.ID
 		}
@@ -1356,12 +1356,12 @@ func (s *ReservationService) transitionReservation(ctx *reservationAvailabilityC
 			if ctx.settings.AutoAssignTables {
 				picked := firstTableFittingParty(candidateTables, reservation.PartySize)
 				if picked == nil {
-					return nil, fmt.Errorf("no available table for this reservation")
+					return nil, s.noTableError(ctx, reservation, "no available table for this reservation")
 				}
 				reservation.TableID = &picked.ID
 				reservation.AssignedAt = &now
 			} else if len(candidateTables) == 0 {
-				return nil, fmt.Errorf("no available table for this reservation")
+				return nil, s.noTableError(ctx, reservation, "no available table for this reservation")
 			}
 		} else if reservation.AssignedAt == nil {
 			reservation.AssignedAt = &now
@@ -1383,7 +1383,7 @@ func (s *ReservationService) transitionReservation(ctx *reservationAvailabilityC
 			}
 			picked := firstTableFittingParty(candidateTables, reservation.PartySize)
 			if picked == nil {
-				return nil, fmt.Errorf("no available table for this reservation")
+				return nil, s.noTableError(ctx, reservation, "no available table for this reservation")
 			}
 			reservation.TableID = &picked.ID
 			reservation.AssignedAt = &now
@@ -1430,7 +1430,7 @@ func (s *ReservationService) transitionReservation(ctx *reservationAvailabilityC
 				return nil, err
 			}
 			if len(candidateTables) == 0 {
-				return nil, fmt.Errorf("no available table to promote waitlist reservation")
+				return nil, s.noTableError(ctx, reservation, "no available table to promote waitlist reservation")
 			}
 			if reservation.TableID == nil {
 				reservation.TableID = &candidateTables[0].ID
@@ -1869,6 +1869,20 @@ func (s *ReservationService) validateReservationCapacity(ctx *reservationAvailab
 		return nil, fmt.Errorf("selected table is not available")
 	}
 	return capacity.availableTables, nil
+}
+
+// noTableError says why no table was found for a booking: message, unless the
+// covers limit is what stands in the way. Then tables may well be free, and
+// looking for one does not help.
+func (s *ReservationService) noTableError(ctx *reservationAvailabilityContext, reservation *database.TableReservation, message string) error {
+	capacity, err := s.evaluateSlotCapacity(ctx, reservation.ReservationTime, reservation.Duration, reservation.PartySize, reservation.ID)
+	if err != nil {
+		return err
+	}
+	if capacity.reasonCode == "covers_limit" {
+		message = humanizeReservationReason(capacity.reasonCode)
+	}
+	return errors.New(message)
 }
 
 // validateHeldSlotPartySize checks a new party size for a booking that keeps
