@@ -38,6 +38,7 @@ import type {
 } from "@/api/marketing";
 import { normalizeMarketingRenderFontFamily } from "@/api/marketing";
 import { usePostComposer, type Tone } from "./hooks/usePostComposer";
+import { isNestedEscapeTarget } from "./nestedEscape";
 import { isCleanupEligiblePhotoUrl } from "./cleanupPhotoEligibility";
 import { generationRetryWarning } from "./generatedImageAcceptance";
 import { btnSecondaryNextUI } from "@/components/ui/buttonStyles";
@@ -176,17 +177,6 @@ function useFocusReturn(isOpen: boolean) {
   }, [isOpen]);
 }
 
-function isNestedEscapeTarget(target: EventTarget | null) {
-  return (
-    target instanceof Element &&
-    Boolean(
-      target.closest(
-        'select,[role="combobox"],[role="listbox"],[role="option"],[aria-haspopup="listbox"]',
-      ),
-    )
-  );
-}
-
 /** Narrow viewports use a full-screen editor sheet; desktop keeps the side drawer. */
 function useNarrowViewport(breakpointPx = 1024): boolean {
   const [narrow, setNarrow] = React.useState(false);
@@ -200,6 +190,24 @@ function useNarrowViewport(breakpointPx = 1024): boolean {
   }, [breakpointPx]);
   return narrow;
 }
+
+/**
+ * The drawer slides in from the side or, on a narrow screen, from below, and the
+ * screen is only measured after the first render. "enter" therefore sets both
+ * axes: the drawer's own motion resets only the one of the current side, which
+ * left it a whole screen away along the other.
+ */
+const drawerMotion = (narrow: boolean) => ({
+  variants: {
+    enter: { x: 0, y: 0, transition: { duration: 0.2, ease: "easeOut" as const } },
+    exit: {
+      ...(narrow ? { y: "100%" } : { x: "100%" }),
+      transition: { duration: 0.1, ease: "easeIn" as const },
+    },
+  },
+});
+const SIDE_MOTION = drawerMotion(false);
+const BOTTOM_MOTION = drawerMotion(true);
 
 interface Props {
   isOpen: boolean;
@@ -754,6 +762,7 @@ function EditablePostEditorDrawer({
         onOpenChange={(open) => !open && !confirmationOpen && requestClose()}
         placement={isNarrow ? "bottom" : "right"}
         size={isNarrow ? "full" : "4xl"}
+        motionProps={isNarrow ? BOTTOM_MOTION : SIDE_MOTION}
         isDismissable={!editorLocked}
         isKeyboardDismissDisabled
         hideCloseButton={editorLocked}

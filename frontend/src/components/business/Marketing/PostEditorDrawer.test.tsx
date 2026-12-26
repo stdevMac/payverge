@@ -69,6 +69,18 @@ jest.mock("@/api/marketing", () => ({
   generateMarketingImage: jest.fn(),
 }));
 
+const mockDrawerProps = jest.fn();
+jest.mock("@nextui-org/react", () => {
+  const actual = jest.requireActual("@nextui-org/react");
+  return {
+    ...actual,
+    Drawer: (props: Record<string, unknown>) => {
+      mockDrawerProps(props);
+      return <actual.Drawer {...props} />;
+    },
+  };
+});
+
 jest.mock("@/api/business", () => ({
   ...jest.requireActual("@/api/business"),
   getBusinessGalleryImages: jest.fn(),
@@ -568,6 +580,42 @@ describe("PostEditorDrawer", () => {
     expect(await screen.findByLabelText(t("slots.dishName"))).toHaveValue(
       "Dirty headline",
     );
+  });
+
+  it("closes with Escape while the closed language selector has the focus", async () => {
+    const user = userEvent.setup();
+    const onClose = jest.fn();
+    renderEditor({ onClose });
+    const language = screen.getByRole("button", {
+      name: new RegExp(`^${t("editor.captionLanguage")}`),
+    });
+    act(() => language.focus());
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  // jsdom does not run the animation. In a browser the drawer stayed a whole
+  // screen to the right: it is mounted at the side, and only then the screen is
+  // measured and the drawer moved to the bottom.
+  it("slides in along both axes, whichever side it started from", () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      ...original(query),
+      matches: query === "(max-width: 1023px)",
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })) as typeof window.matchMedia;
+    try {
+      renderEditor();
+      const props = mockDrawerProps.mock.calls.map(([drawer]) => drawer);
+      expect(props[0].placement).toBe("right");
+      expect(props[props.length - 1].placement).toBe("bottom");
+      for (const { motionProps } of props) {
+        expect(motionProps.variants.enter).toMatchObject({ x: 0, y: 0 });
+      }
+    } finally {
+      window.matchMedia = original;
+    }
   });
 
   it("leaves Escape to the open language selector without closing the editor", async () => {
