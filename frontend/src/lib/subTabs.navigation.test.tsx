@@ -122,7 +122,12 @@ function MenuPanel() {
     useSearchParams()?.get("menuSearch") ?? "",
   );
   useSearchFromAddress("menuSearch", setSearch);
-  return <p data-testid="section">{`menu ${search}`}</p>;
+  return (
+    <>
+      <p data-testid="section">{`menu ${search}`}</p>
+      <button onClick={() => setSearch("")}>clear search</button>
+    </>
+  );
 }
 
 /** The dashboard page: the section first, its address after. */
@@ -273,5 +278,21 @@ describe("side menu", () => {
     click("open menu?menuSearch=Pizza");
     arrive();
     expect(shown("section")).toBe("menu Pizza");
+  });
+
+  it("fills the box again when the same dish is opened twice", () => {
+    openDashboard("tab=menu&menuSearch=Pizza");
+    expect(shown("section")).toBe("menu Pizza");
+    for (let visit = 0; visit < 2; visit += 1) {
+      click("clear search");
+      expect(shown("section")).toBe("menu ");
+      click("open menu?menuSearch=Pizza");
+      arrive();
+      expect(shown("section")).toBe("menu Pizza");
+    }
+    // Going back does not bring an old search into a box that was cleared.
+    click("clear search");
+    step(-1);
+    expect(shown("section")).toBe("menu ");
   });
 });
