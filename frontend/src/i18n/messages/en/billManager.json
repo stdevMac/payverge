@@ -342,6 +342,7 @@
     "itemAdded": "{item} added to the bill",
     "itemAddedWithQuantity": "{quantity}x {item} added to the bill",
     "itemAddFailed": "Failed to add item to the bill",
+    "itemAddNeedsManager": "{item} costs more on the menu now. Reload the page, or ask a manager to add it.",
     "itemRemoved": "{item} removed from the bill",
     "itemRemoveFailed": "Failed to remove item from the bill",
     "itemVoided": "{item} voided from the bill",

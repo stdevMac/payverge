@@ -44,6 +44,7 @@ import {
   isDispatchLoadCanceled,
   mergeDispatchBoardResults,
 } from "./dispatchBoardLoad";
+import { isPinEntryCancelled, useWithManagerPin } from "../managerPin";
 import { useCancelRefundText, useRefundDueToast } from "../cancelRefund";
 import OrderDetailDrawer from "./dispatch/OrderDetailDrawer";
 import ConfirmationModal from "@/components/business/modals/ConfirmationModal";
@@ -619,8 +620,10 @@ export default function DispatchConsole({
     load(true);
   }, [load]);
 
+  const { withManagerPin } = useWithManagerPin();
   const toastClaimConflict = useCallback(
     (err: unknown, fallbackKey: string) => {
+      if (isPinEntryCancelled(err)) return true;
       const conflict = getDeliveryClaimConflict(err);
       if (conflict) {
         if (conflict.code === "claim_steal_required" && conflict.claimed_by_name) {
@@ -743,10 +746,13 @@ export default function DispatchConsole({
           cancelTarget.id,
           "delivery_cancel_confirm",
         );
-        const { refund_due } = await deliveryApi.cancelDeliveryOrder(
-          businessId,
-          cancelTarget.id,
-          reason,
+        const { refund_due } = await withManagerPin((pin) =>
+          deliveryApi.cancelDeliveryOrder(
+            businessId,
+            cancelTarget.id,
+            reason,
+            pin,
+          ),
         );
         showSuccess(tString("dispatch.toasts.cancelled"));
         showRefundDue(refund_due, businessCurrency, cancelTarget.bill_id);
@@ -761,7 +767,7 @@ export default function DispatchConsole({
         throw err;
       }
     },
-    [businessCurrency, businessId, cancelTarget, load, operationalAlerts, showRefundDue, showSuccess, tString, toastClaimConflict]
+    [businessCurrency, businessId, cancelTarget, load, operationalAlerts, showRefundDue, showSuccess, tString, toastClaimConflict, withManagerPin]
   );
 
   const handleClaim = useCallback(
@@ -816,10 +822,13 @@ export default function DispatchConsole({
     if (!failTarget) return;
     const target = failTarget;
     try {
-      const { refund_due } = await deliveryApi.updateDeliveryOrderStatus(
-        businessId,
-        target.id,
-        "failed",
+      const { refund_due } = await withManagerPin((pin) =>
+        deliveryApi.updateDeliveryOrderStatus(
+          businessId,
+          target.id,
+          "failed",
+          pin,
+        ),
       );
       autoClaimedRef.current = null;
       showSuccess(tString("dispatch.toasts.failed"));

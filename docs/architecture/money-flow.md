@@ -89,7 +89,20 @@ permission to take payments or change bills) may also cancel an accepted order w
 paid, because the kitchen is where a dish turns out to be missing. In every
 other case the server answers `403` with the code `manager_required` and the
 dashboard says "Ask a manager to remove this". The staff member's own PIN
-does not change this. Adding dishes is not limited.
+does not change this. Adding dishes is not limited, except for a price below the
+menu: that too needs an owner, a manager or the refund permission.
+
+**The PIN.** The owner needs none. A manager, or anybody else with the refund
+permission, confirms every one of these changes with their own PIN, sent as
+`X-Manager-Pin`: void, refund, a dish removed or lowered, a cancelled order or
+delivery with something on the bill, and a price below the menu. Without a PIN on
+their account the answer is `403` `pin_not_set`, and the dashboard asks them to
+choose one and goes on. For that first PIN they must have signed in with an
+emailed code or an invitation in the last 15 minutes, or type a new emailed code;
+otherwise whoever holds an unlocked tablet could choose it. The owner can set a
+PIN for anybody in Team, which is also the way when the server sends no email
+([manager_pin_first.go](../../backend/internal/server/manager_pin_first.go)).
+
 `BillReductionLimitFor`
 ([bill_reduction_limit.go](../../backend/internal/server/bill_reduction_limit.go))
 decides who is limited; the check itself runs with the bill locked

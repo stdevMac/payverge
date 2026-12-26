@@ -81,7 +81,9 @@ func CancelOrder(c *gin.Context) {
 	}
 
 	actor := resolveCancelActor(c)
-	limit := BillReductionLimitFor(c)
+	reduction := BillReduction{
+		BusinessID: business.ID, TargetType: "order", TargetID: strconv.FormatUint(orderID, 10), Action: "void", Reason: req.Reason,
+	}
 
 	// Delivery-linked orders must cancel through the delivery lifecycle so the
 	// delivery leg goes terminal, the driver is released, the unpaid bill is
@@ -90,7 +92,13 @@ func CancelOrder(c *gin.Context) {
 	if deliverySvc := GetDeliveryService(); deliverySvc != nil {
 		delivery, derr := deliverySvc.DeliveryByOrderID(business.ID, uint(orderID))
 		if derr == nil && delivery != nil {
-			if rerr := deliverySvc.RejectDeliveryByOrder(business.ID, uint(orderID), actor, req.Reason, limit); rerr != nil {
+			answered, rerr := ReduceBill(c, reduction, func(limit database.BillReductionLimit) error {
+				return deliverySvc.RejectDeliveryByOrder(business.ID, uint(orderID), actor, req.Reason, limit)
+			})
+			if answered {
+				return
+			}
+			if rerr != nil {
 				// Log the raw error server-side; respond with a safe mapped
 				// message via the shared chokepoint (MapDeliveryActionError) so
 				// no DB/SQL detail leaks. Same mapper as handlers.UpdateOrderStatus.
@@ -108,7 +116,13 @@ func CancelOrder(c *gin.Context) {
 		}
 	}
 
-	if err := database.UpdateOrderStatus(uint(orderID), database.OrderStatusOrderCancelled, actor, req.Reason, limit); err != nil {
+	answered, err := ReduceBill(c, reduction, func(limit database.BillReductionLimit) error {
+		return database.UpdateOrderStatus(uint(orderID), database.OrderStatusOrderCancelled, actor, req.Reason, limit)
+	})
+	if answered {
+		return
+	}
+	if err != nil {
 		log.Printf("CancelOrder failed: business_id=%d order_id=%d actor=%s error=%v", business.ID, orderID, actor, err)
 		if errors.Is(err, database.ErrReductionNeedsManager) {
 			RespondManagerRequired(c)

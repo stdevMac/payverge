@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 import StaffPinModal, { type StaffPinModalProps } from "./StaffPinModal";
-import { setStaffPin } from "@/api/staff";
+import { requestLoginCode, setStaffPin } from "@/api/staff";
 import { queryKeys } from "@/api/queryKeys";
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
@@ -15,10 +15,15 @@ jest.mock("react-hot-toast", () => ({
   __esModule: true,
   default: { success: jest.fn(), error: jest.fn() },
 }));
+let mockEmailOff = false;
+jest.mock("@/hooks/useInstance", () => ({
+  useInstance: () => ({ isOff: () => mockEmailOff }),
+}));
 jest.mock("@/api/staff", () => ({
   STAFF_PIN_MIN_DIGITS: 4,
   STAFF_PIN_MAX_DIGITS: 6,
   setStaffPin: jest.fn(),
+  requestLoginCode: jest.fn(),
 }));
 
 const mockSetPin = setStaffPin as jest.Mock;
@@ -48,6 +53,7 @@ const save = () => screen.getByRole("button", { name: "save" });
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockEmailOff = false;
   mockSetPin.mockResolvedValue(undefined);
 });
 
@@ -65,7 +71,12 @@ it("resets someone's PIN, hides the digits and refreshes the kiosk roster", asyn
   fireEvent.click(save());
 
   await waitFor(() => expect(onClose).toHaveBeenCalled());
-  expect(mockSetPin).toHaveBeenCalledWith(7, "482915", undefined);
+  expect(mockSetPin).toHaveBeenCalledWith(
+    7,
+    "482915",
+    undefined,
+    undefined,
+  );
   expect(invalidate).toHaveBeenCalledWith({
     queryKey: queryKeys.kiosk.roster("42"),
   });
@@ -84,7 +95,7 @@ it("asks for the current PIN and explains a wrong one without closing", async ()
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "errors.currentInvalid",
   );
-  expect(mockSetPin).toHaveBeenCalledWith(7, "4829", "1111");
+  expect(mockSetPin).toHaveBeenCalledWith(7, "4829", "1111", undefined);
   expect(onClose).not.toHaveBeenCalled();
 });
 
@@ -104,4 +115,55 @@ it("asks for the current PIN when the server knows of one", async () => {
   type("confirm", "4829");
   fireEvent.click(save());
   expect(await screen.findByLabelText("current")).toBeInTheDocument();
+});
+
+describe("the first PIN of somebody who may refund", () => {
+  const start = async (props: Partial<StaffPinModalProps> = {}) => {
+    mockSetPin.mockRejectedValueOnce(apiError("pin_proof_required"));
+    const rendered = renderModal({ email: "mara@x.test", ...props });
+    type("new", "4829");
+    type("confirm", "4829");
+    fireEvent.click(save());
+    await waitFor(() => expect(mockSetPin).toHaveBeenCalledTimes(1));
+    return rendered;
+  };
+
+  it("goes on with a code from the email, and hands over the PIN", async () => {
+    const onSaved = jest.fn();
+    await start({ onSaved });
+    expect(await screen.findByText("proof")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(save()).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "sendCode" }));
+    expect(await screen.findByText("codeSent")).toBeInTheDocument();
+    expect(requestLoginCode).toHaveBeenCalledWith({
+      email: "mara@x.test",
+      business_id: 42,
+    });
+
+    mockSetPin.mockRejectedValueOnce(apiError("pin_proof_invalid"));
+    type("code", "111111");
+    fireEvent.click(save());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "errors.proofInvalid",
+    );
+    type("code", "123456");
+    fireEvent.click(save());
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith("4829"));
+    expect(mockSetPin).toHaveBeenLastCalledWith(
+      7,
+      "4829",
+      undefined,
+      "123456",
+    );
+  });
+
+  it("names the owner when this server sends no email", async () => {
+    mockEmailOff = true;
+    await start();
+    expect(await screen.findByText("proofNoEmail")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "sendCode" })).toBeNull();
+    expect(save()).toBeEnabled();
+  });
 });

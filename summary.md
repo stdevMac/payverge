@@ -1,5 +1,22 @@
 > Short commit SHAs in this log refer to pre-release private history. They do not resolve in the public repository.
 
+# A dish added by staff is checked against the menu price (2026-12-25)
+
+When staff add a dish to a bill, or save its lines, the server reads the menu once to see whether the
+price is below it. The owner, guests and every read are unchanged. Before, this step did not exist, so
+the table is what one added dish costs more, with a menu of 200 dishes.
+
+macOS arm64, 8 threads (the run was limited to 4), in-memory SQLite, busy shared machine, `-count=3`.
+
+| Benchmark | before | after |
+|---|---|---|
+| `MenuPriceCheck` | no such step | 0.77–1.33 ms, 378 KB, 764 allocs |
+
+```bash
+cd backend
+go test ./internal/server -run '^$' -bench 'MenuPriceCheck' -benchmem -count=3
+```
+
 # Provider refunds and disputes count on their own day (2026-12-25)
 
 Every money report now adds what a payment lost to provider refunds and disputes back to the day of

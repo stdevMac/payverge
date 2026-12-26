@@ -28,6 +28,8 @@ export interface StaffMember {
   created_at: string;
   updated_at: string;
   last_login_at?: string;
+  /** Has refund power and no PIN, so voids and refunds are refused. */
+  pin_missing?: boolean;
 }
 
 export interface StaffInvitation {
@@ -247,26 +249,37 @@ export const STAFF_PIN_MIN_DIGITS = 4;
 export const STAFF_PIN_MAX_DIGITS = 6;
 
 // Sets the PIN used at the clock-in kiosk and to confirm voids and refunds.
-// currentPin is only needed when staff change a PIN they already have.
+// currentPin is only needed when staff change a PIN they already have, and
+// loginCode (an emailed sign-in code) for the first PIN of somebody who may
+// refund and did not just sign in.
 export const setStaffPin = async (
   staffId: number,
   pin: string,
   currentPin?: string,
+  loginCode?: string,
 ): Promise<void> => {
   try {
     await axiosInstance.post(`/inside/staff/${staffId}/pin`, {
       pin,
       ...(currentPin ? { current_pin: currentPin } : {}),
+      ...(loginCode ? { login_code: loginCode } : {}),
     });
   } catch (error) {
     rethrowStaffApiError(error, "Failed to set PIN");
   }
 };
 
-/** Whether the signed-in staff member already has a PIN. */
-export const getOwnPinStatus = async (): Promise<boolean> => {
+/** Whether the signed-in staff member has a PIN, or lacks one they need. */
+export const getOwnPinStatus = async (): Promise<{
+  hasPin: boolean;
+  missing: boolean;
+}> => {
   const response = await axiosInstance.get("/staff/profile");
-  return Boolean(response.data?.staff?.has_pin);
+  const staff = response.data?.staff;
+  return {
+    hasPin: Boolean(staff?.has_pin),
+    missing: Boolean(staff?.pin_missing),
+  };
 };
 
 // Staff Authentication API (Public Functions)

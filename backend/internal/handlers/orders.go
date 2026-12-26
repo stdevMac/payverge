@@ -787,6 +787,10 @@ func UpdateOrderStatus(c *gin.Context) {
 		return
 	}
 
+	reduction := server.BillReduction{
+		BusinessID: uint(businessID), TargetType: "order", TargetID: orderIDStr, Action: "void", Reason: req.Reason,
+	}
+
 	// Delivery orders route through the linked lifecycle: approve must not
 	// re-append bill items (it would double-bill and erase the delivery fee),
 	// and prepay-mode approval waits for guest payment before starting the
@@ -838,7 +842,13 @@ func UpdateOrderStatus(c *gin.Context) {
 				return
 			}
 			// Cancel path.
-			if rerr := sharedDeliveryService.RejectDeliveryByOrder(uint(businessID), uint(orderID), actor, req.Reason, server.BillReductionLimitFor(c)); rerr != nil {
+			answered, rerr := server.ReduceBill(c, reduction, func(limit database.BillReductionLimit) error {
+				return sharedDeliveryService.RejectDeliveryByOrder(uint(businessID), uint(orderID), actor, req.Reason, limit)
+			})
+			if answered {
+				return
+			}
+			if rerr != nil {
 				status, code, msg := server.MapDeliveryActionError(rerr)
 				if status == http.StatusInternalServerError {
 					log.Printf("RejectDeliveryByOrder failed: business_id=%d order_id=%d error=%v", businessID, orderID, rerr)
@@ -865,7 +875,13 @@ func UpdateOrderStatus(c *gin.Context) {
 	statusBefore := orderStatusBefore(uint(orderID), req.Status)
 
 	// Update order status
-	if err := database.UpdateOrderStatus(uint(orderID), req.Status, actor, req.Reason, server.BillReductionLimitFor(c)); err != nil {
+	answered, err := server.ReduceBill(c, reduction, func(limit database.BillReductionLimit) error {
+		return database.UpdateOrderStatus(uint(orderID), req.Status, actor, req.Reason, limit)
+	})
+	if answered {
+		return
+	}
+	if err != nil {
 		log.Printf("UpdateOrderStatus failed: business_id=%d order_id=%d requested_status=%s error=%v", businessID, orderID, req.Status, err)
 		status, code, msg := staffSafeOrderStatus(err)
 		server.RespondWithError(c, status, code, msg)

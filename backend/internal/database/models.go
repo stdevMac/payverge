@@ -1346,6 +1346,9 @@ type Staff struct {
 	// the wire — never expose them to the client.
 	PinHash  string     `gorm:"column:pin_hash" json:"-"`
 	PinSetAt *time.Time `gorm:"column:pin_set_at" json:"-"`
+	// PinMissing marks, on the team list only, somebody whose PIN guards voids
+	// and refunds and who has none.
+	PinMissing bool `gorm:"-" json:"pin_missing,omitempty"`
 
 	// Email login-code brute-force protection. Failed verifications increment
 	// LoginCodeFailedAttempts; once the threshold is hit, LoginCodeLockedUntil

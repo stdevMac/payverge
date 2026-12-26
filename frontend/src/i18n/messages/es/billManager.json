@@ -342,6 +342,7 @@
     "itemAdded": "{item} agregado a la cuenta",
     "itemAddedWithQuantity": "Se agregaron {quantity}x {item} a la cuenta",
     "itemAddFailed": "No se pudo agregar el artículo a la cuenta",
+    "itemAddNeedsManager": "{item} ahora cuesta más en el menú. Recarga la página o pide a un gerente que lo agregue.",
     "itemRemoved": "{item} eliminado de la cuenta",
     "itemRemoveFailed": "No se pudo eliminar el artículo de la cuenta",
     "itemVoided": "{item} anulado de la cuenta",

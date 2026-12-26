@@ -3087,7 +3087,9 @@
           "joined": "SE UNIÓ",
           "actions": "ACCIONES"
         },
-        "setPinNamed": "Crear o restablecer el PIN de {name}"
+        "setPinNamed": "Crear o restablecer el PIN de {name}",
+        "noPin": "Sin PIN",
+        "noPinHint": "No puede anular ni reembolsar hasta tener un PIN"
       },
       "invitations": {
         "title": "Pendientes de unirse",
@@ -3148,7 +3150,7 @@
       "roles": {
         "manager": {
           "label": "Gerente",
-          "description": "Lleva el día a día: menú, mesas, cuentas, caja, horarios y chat del equipo. También la configuración, los impuestos y las apps de pago, pero no la nómina ni las billeteras de cobro."
+          "description": "Lleva el día a día: menú, mesas, cuentas, caja, horarios y chat del equipo. También la configuración y los impuestos, pero no la nómina, los proveedores de pago ni las billeteras de cobro."
         },
         "server": {
           "label": "Mesero",
@@ -3272,7 +3274,7 @@
           "kitchen": "Puede ver órdenes y marcar elementos como listos. Acceso limitado a operaciones de cocina.",
           "host": "Puede gestionar asignación de mesas y ver información básica. Acceso a operaciones de recepción.",
           "server": "Puede tomar órdenes, gestionar cuentas, operar la caja y manejar servicio al cliente. Operaciones completas de servicio.",
-          "manager": "Lleva el restaurante: menú, equipo, caja, analíticas, configuración, impuestos y apps de pago. No puede cambiar la nómina ni las billeteras de cobro."
+          "manager": "Lleva el restaurante: menú, equipo, caja, analíticas, configuración e impuestos. No puede cambiar la nómina, los proveedores de pago ni las billeteras de cobro."
         },
         "labels": {
           "currentRole": "Rol Actual:"
@@ -4571,6 +4573,7 @@
         "error": "No se pudo conectar con el proveedor de pagos. Inténtalo de nuevo."
       },
       "howToTurnOn": "Cómo activarlo",
+      "ownerOnly": "Solo el dueño puede cambiar esto",
       "cardsNotOffered": "Los pagos con tarjeta no están activados en este servidor. Puedes cobrar en efectivo."
     }
   },

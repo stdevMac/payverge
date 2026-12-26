@@ -297,9 +297,12 @@ func (h *TimeclockHandler) ListTimesheets(c *gin.Context) {
 	})
 }
 
+const ownHoursMessage = "The owner or another manager approves your own hours"
+
 // ApproveTimesheet approves a pending_review entry (timeclock:manage). A
 // non-pending entry is a 409 (illegal transition); a cross-tenant/unknown entry
-// is a 404. The approver is the caller's own staff_id.
+// is a 404. The approver is the caller's own staff_id, never the person who
+// worked the hours.
 func (h *TimeclockHandler) ApproveTimesheet(c *gin.Context) {
 	businessID, ok := parseBusinessID(c)
 	if !ok {
@@ -312,6 +315,8 @@ func (h *TimeclockHandler) ApproveTimesheet(c *gin.Context) {
 	entry, err := h.db.ApproveTimeEntry(businessID, entryID, c.GetUint("staff_id"))
 	if err != nil {
 		switch {
+		case errors.Is(err, database.ErrOwnRequest):
+			respondOwnRequest(c, ownHoursMessage)
 		case errors.Is(err, database.ErrTimeEntryNotFound):
 			server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Time entry not found")
 		case errors.Is(err, database.ErrTimeEntryNotPendingReview):
@@ -397,6 +402,8 @@ func (h *TimeclockHandler) EditTimesheet(c *gin.Context) {
 	entry, err := h.db.EditTimeEntry(businessID, entryID, c.GetUint("staff_id"), in.ClockInAt, in.ClockOutAt, in.BreakMinutes, in.Note)
 	if err != nil {
 		switch {
+		case errors.Is(err, database.ErrOwnRequest):
+			respondOwnRequest(c, ownHoursMessage)
 		case errors.Is(err, database.ErrTimeEntryNotFound):
 			server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Time entry not found")
 		case errors.Is(err, database.ErrTimeEntryNotEditable):
@@ -449,6 +456,10 @@ func (h *TimeclockHandler) CreateManualEntry(c *gin.Context) {
 	}
 	if in.ClockInAt.IsZero() || in.ClockOutAt == nil || in.ClockOutAt.IsZero() {
 		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "clock_in_at and clock_out_at are required")
+		return
+	}
+	if in.StaffID == callerStaffID(c) {
+		respondOwnRequest(c, ownHoursMessage)
 		return
 	}
 	entry, err := h.db.CreateManualEntry(businessID, in.StaffID, in.ShiftID, in.ClockInAt, in.ClockOutAt, in.BreakMinutes, in.Note)

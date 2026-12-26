@@ -190,6 +190,25 @@ describe("deliveryApi", () => {
     expect(axiosInstance.put).toHaveBeenCalledWith(
       "/inside/businesses/42/deliveries/9/status",
       { status: "in_transit" },
+      undefined,
+    );
+  });
+
+  it("sends the PIN of whoever cancels or marks an order as failed", async () => {
+    const pin = { headers: { "X-Manager-Pin": "4829" } };
+    (axiosInstance.put as jest.Mock).mockResolvedValueOnce({ data: {} });
+    await deliveryApi.updateDeliveryOrderStatus(42, 9, "failed", "4829");
+    expect(axiosInstance.put).toHaveBeenLastCalledWith(
+      "/inside/businesses/42/deliveries/9/status",
+      { status: "failed" },
+      pin,
+    );
+    (axiosInstance.post as jest.Mock).mockResolvedValueOnce({ data: {} });
+    await deliveryApi.cancelDeliveryOrder(42, 9, "Sold out", "4829");
+    expect(axiosInstance.post).toHaveBeenLastCalledWith(
+      "/inside/businesses/42/deliveries/9/cancel",
+      { reason: "Sold out" },
+      pin,
     );
   });
 });

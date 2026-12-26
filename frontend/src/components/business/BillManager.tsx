@@ -60,6 +60,7 @@ const DEFAULT_BILL_HISTORY_LIMIT = 50;
 import { KitchenOrdersToggle } from "./KitchenOrdersToggle";
 import { afterBackToClose, useBackToClose } from "./modals/useBackToClose";
 import { forgetOwnAction, noteOwnAction } from "@/lib/ownActions";
+import { isPinEntryCancelled, useWithManagerPin } from "./managerPin";
 import { managerRequiredOr, translatedErrorOr } from "@/utils/localizedError";
 import CloseBillModal from "./modals/CloseBillModal";
 import BillDisplayMode from "./BillDisplayMode";
@@ -101,6 +102,7 @@ interface BillManagerProps {
     newStatus: string,
     approvedBy?: string,
     reason?: string,
+    pin?: string,
   ) => Promise<Order | void>;
 }
 
@@ -128,6 +130,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
   const canActivateOrdering =
     !isStaff || hasPerm(staffPermissions, "settings:write");
   const { locale: currentLocale } = useSimpleLocale();
+  const { withManagerPin } = useWithManagerPin();
   const operationalAlerts = useOptionalOperationalAlerts();
 
   // Read deep-link tableId from URL search params (set by the dashboard when
@@ -1066,11 +1069,14 @@ export const BillManager: React.FC<BillManagerProps> = ({
     setCancelOrderConfirm(null);
     setActionLoading(orderId);
     try {
-      const cancelled = await onOrderStatusChange(
-        orderId,
-        "cancelled",
-        "staff",
-        cancelOrderReason,
+      const cancelled = await withManagerPin((pin) =>
+        onOrderStatusChange(
+          orderId,
+          "cancelled",
+          "staff",
+          cancelOrderReason,
+          pin,
+        ),
       );
       toast.success(
         tString("messages.orderCancelledSuccess").replace(
@@ -1087,6 +1093,7 @@ export const BillManager: React.FC<BillManagerProps> = ({
       }
       void loadBills();
     } catch (error) {
+      if (isPinEntryCancelled(error)) return;
       console.error("Error rejecting order:", error);
       toast.error(
         managerRequiredOr(

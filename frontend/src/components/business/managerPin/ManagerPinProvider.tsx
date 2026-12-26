@@ -9,6 +9,7 @@ import React, {
   useState,
 } from "react";
 import ManagerPinModal from "./ManagerPinModal";
+import StaffPinModal from "@/components/staff/StaffPinModal";
 import {
   getApiErrorStatus,
   isRawValidatorDump,
@@ -28,6 +29,8 @@ import {
  *   2. If the backend returns a 403 with `code: "pin_required"` or
  *      `"pin_invalid"`, opens the modal and awaits a PIN.
  *   3. Retries the request with the supplied `X-Manager-Pin` header.
+ *      Somebody without a PIN gets `"pin_not_set"` instead: they choose one
+ *      and the request goes on with it.
  *   4. Surfaces `pin_invalid` inline in the modal so the operator can fix
  *      one digit instead of starting over.
  *
@@ -49,6 +52,9 @@ type ManagerPinContextValue = {
 
 const ManagerPinContext = createContext<ManagerPinContextValue | null>(null);
 
+/** The signed-in staff member, who may have to choose a PIN first. */
+export type PinOwner = { staffId: number; businessId: string; email?: string };
+
 type PendingResolver = {
   resolve: (pin: string) => void;
   reject: (reason?: unknown) => void;
@@ -64,11 +70,16 @@ type PendingResolver = {
 export function ManagerPinProvider({
   children,
   signedInAs,
+  pinOwner,
 }: {
   children: React.ReactNode;
   /** Name of the signed-in staff member, whose PIN the backend checks. */
   signedInAs?: string;
+  pinOwner?: PinOwner;
 }) {
+  const { locale } = useSimpleLocale();
+  const firstPinRef = useRef<PendingResolver | null>(null);
+  const [choosingPin, setChoosingPin] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [activeOptions, setActiveOptions] = useState<PromptOptions>({});
   const pendingRef = useRef<PendingResolver | null>(null);
@@ -145,6 +156,22 @@ export function ManagerPinProvider({
     [],
   );
 
+  // Resolves with the PIN the person just chose.
+  const promptToSetPin = useCallback((): Promise<string> => {
+    firstPinRef.current?.reject(new Error("Replaced by another PIN prompt"));
+    return new Promise<string>((resolve, reject) => {
+      firstPinRef.current = { resolve, reject, options: {} };
+      setChoosingPin(true);
+    });
+  }, []);
+  const finishFirstPin = (pin?: string) => {
+    const pending = firstPinRef.current;
+    firstPinRef.current = null;
+    setChoosingPin(false);
+    if (pin) pending?.resolve(pin);
+    else pending?.reject(new Error("PIN entry cancelled"));
+  };
+
   const contextValue = useMemo<ManagerPinContextValue>(
     () => ({ promptForPin }),
     [promptForPin],
@@ -154,6 +181,8 @@ export function ManagerPinProvider({
   // the internal hook below so it isn't part of the public API.
   (contextValue as { __promptWithVerifier?: typeof promptWithVerifier }).__promptWithVerifier =
     promptWithVerifier;
+  (contextValue as { __promptToSetPin?: typeof promptToSetPin }).__promptToSetPin =
+    pinOwner ? promptToSetPin : undefined;
 
   return (
     <ManagerPinContext.Provider value={contextValue}>
@@ -166,6 +195,17 @@ export function ManagerPinProvider({
         onSubmit={handleSubmit}
         onCancel={handleCancel}
       />
+      {pinOwner && choosingPin ? (
+        <StaffPinModal
+          isOpen
+          onClose={() => finishFirstPin()}
+          businessId={pinOwner.businessId}
+          staffId={pinOwner.staffId}
+          email={pinOwner.email}
+          intro={String(getTranslation("managerPin.set.why", locale))}
+          onSaved={finishFirstPin}
+        />
+      ) : null}
     </ManagerPinContext.Provider>
   );
 }
@@ -196,7 +236,11 @@ function extractPinError(error: unknown): PinErrorShape | null {
   };
   if (maybeAxios.response && maybeAxios.response.status === 403 && maybeAxios.response.data) {
     const code = maybeAxios.response.data.code;
-    if (code === "pin_required" || code === "pin_invalid") {
+    if (
+      code === "pin_required" ||
+      code === "pin_invalid" ||
+      code === "pin_not_set"
+    ) {
       const raw = maybeAxios.response.data.error;
       const safe =
         typeof raw === "string" &&
@@ -211,6 +255,11 @@ function extractPinError(error: unknown): PinErrorShape | null {
     }
   }
   return null;
+}
+
+/** The person closed the PIN dialog, which needs no error message. */
+export function isPinEntryCancelled(error: unknown): boolean {
+  return error instanceof Error && error.message === "PIN entry cancelled";
 }
 
 /**
@@ -236,14 +285,9 @@ export function useWithManagerPin() {
           verify: (pin: string) => Promise<void>,
           options?: PromptOptions,
         ) => Promise<string>;
+        __promptToSetPin?: () => Promise<string>;
       })
     | null;
-
-  if (!ctx) {
-    throw new Error(
-      "useWithManagerPin must be used inside <ManagerPinProvider>",
-    );
-  }
 
   const withManagerPin = useCallback(
     async <T,>(
@@ -254,7 +298,12 @@ export function useWithManagerPin() {
         return await request();
       } catch (error) {
         const pinErr = extractPinError(error);
-        if (!pinErr) throw error;
+        // Without the provider nobody can be asked: the caller gets the refusal.
+        if (!pinErr || !ctx) throw error;
+        if (pinErr.code === "pin_not_set") {
+          if (!ctx.__promptToSetPin) throw error;
+          return await request(await ctx.__promptToSetPin());
+        }
         // pin_required (first attempt) and pin_invalid (re-prompt with the
         // last error message inline) both funnel through the same verifier.
         const initialMessage =

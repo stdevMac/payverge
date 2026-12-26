@@ -86,5 +86,8 @@
   "image_dimensions_too_large": "Dieses Bild hat zu viele Pixel. Verwenden Sie eines mit höchstens {max_side} Pixeln pro Seite und {max_megapixels} Megapixeln.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Diese Rolle enthält Berechtigungen, die Sie nicht haben. Bitten Sie den Inhaber, dies zu tun.",
   "manager_required": "Bitte einen Manager, das zu entfernen",
+  "pin_not_set": "Legen Sie zuerst Ihre eigene PIN fest",
+  "owner_required": "Das kann nur der Inhaber",
+  "own_request": "Das muss der Inhaber oder ein anderer Manager genehmigen",
   "order_bill_not_open": "Die Rechnung ist bereits bezahlt oder geschlossen. Stornieren Sie diese Bestellung und erfassen Sie sie auf einer neuen Rechnung."
 }

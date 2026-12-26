@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -571,9 +572,9 @@ func (s *Service) UpdateCustomerBusinessAllergies(customerBusinessID uint, aller
 // the caller must already have verified business ownership.
 //
 // audit names the staff member who made the change; the entry is written with the
-// balance in one transaction. It is nil for an owner: rbac_audit_logs.staff_id is
-// a NOT NULL reference to staff, so there is no row to record an owner against.
-func (s *Service) AdjustCustomerBusinessLoyaltyPoints(customerBusinessID uint, points int, reason string, audit *database.RBACAuditLog) error {
+// balance in one transaction. An owner has no staff ID and rbac_audit_logs needs
+// one, so theirs goes to comp_void_audit, like the voids and refunds of an owner.
+func (s *Service) AdjustCustomerBusinessLoyaltyPoints(customerBusinessID uint, points int, reason string, audit database.RBACAuditLog) error {
 	if points < 0 {
 		return errors.New("loyalty points cannot be negative")
 	}
@@ -589,16 +590,24 @@ func (s *Service) AdjustCustomerBusinessLoyaltyPoints(customerBusinessID uint, p
 			Update("loyalty_points", points).Error; err != nil {
 			return err
 		}
-		if audit == nil {
-			return nil
-		}
 		audit.BusinessID = row.BusinessID
 		audit.Action = database.RBACActionLoyaltyPointsAdjusted
 		audit.Reason = fmt.Sprintf("customer %d: %d -> %d points (%+d)", customerBusinessID, row.LoyaltyPoints, points, points-row.LoyaltyPoints)
 		if reason = strings.TrimSpace(reason); reason != "" {
 			audit.Reason += ": " + reason
 		}
-		return tx.Create(audit).Error
+		if audit.StaffID == 0 {
+			return tx.Create(&database.CompVoidAudit{
+				BusinessID: row.BusinessID,
+				TargetType: "loyalty_points",
+				TargetID:   strconv.FormatUint(uint64(customerBusinessID), 10),
+				Action:     "adjust",
+				Reason:     audit.Reason,
+				IPAddress:  audit.IPAddress,
+				UserAgent:  audit.UserAgent,
+			}).Error
+		}
+		return tx.Create(&audit).Error
 	})
 }
 

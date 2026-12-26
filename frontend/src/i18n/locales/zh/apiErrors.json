@@ -86,5 +86,8 @@
   "image_dimensions_too_large": "这张图片的像素过多。请使用每边不超过 {max_side} 像素、总像素不超过 {max_megapixels} 百万的图片。",
   "STAFF_ROLE_EXCEEDS_ACCESS": "此角色包含您没有的权限。请让所有者来操作。",
   "manager_required": "请让经理来移除",
+  "pin_not_set": "请先设置您自己的 PIN 码",
+  "owner_required": "只有店主可以执行此操作",
+  "own_request": "需要店主或其他经理批准",
   "order_bill_not_open": "账单已付款或已关闭。请取消此订单，并录入到新账单中。"
 }

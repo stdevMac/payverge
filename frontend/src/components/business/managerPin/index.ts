@@ -1,1 +1,1 @@
-export { ManagerPinProvider, useWithManagerPin } from "./ManagerPinProvider";
+export { ManagerPinProvider, isPinEntryCancelled, useWithManagerPin } from "./ManagerPinProvider";

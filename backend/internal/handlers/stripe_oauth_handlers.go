@@ -84,6 +84,9 @@ func (h *StripeOAuthHandlers) HandleOAuthStart(c *gin.Context) {
 		server.RespondWithError(c, http.StatusServiceUnavailable, server.ErrCodeInvalidInput, "Stripe OAuth is not configured")
 		return
 	}
+	if refuseStaffPayoutChange(c) {
+		return
+	}
 	businessID, err := resolveBusinessID(c.Param("id"))
 	if err != nil {
 		if strings.Contains(err.Error(), "not found") {

@@ -252,6 +252,7 @@ it("can cancel an order that waits for approval", async () => {
       1,
       7,
       "businessDashboard.dashboard.kitchenManager.cancelReasons.soldOut",
+      undefined,
     ),
   );
   // Nobody can approve it after that, also before the next refresh.

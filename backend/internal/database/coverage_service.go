@@ -91,6 +91,8 @@ var (
 	ErrCoverageNotFound = errors.New("coverage record not found")
 	// ErrCoverageExpired is returned when the underlying shift's ends_at is
 	// already in the past. Normal Approve/Deny must fail closed after expiry.
+	// ErrOwnRequest: nobody approves their own hours, time off or shift change.
+	ErrOwnRequest       = errors.New("somebody else approves your own request")
 	ErrCoverageExpired  = errors.New("coverage request has expired")
 	ErrShiftNotOpen     = errors.New("shift is not open")
 	ErrNotEligible      = errors.New("staff not eligible for this position")
@@ -437,6 +439,10 @@ func (d *DB) DecideSwap(businessID, swapID, deciderStaffID uint, approve bool, c
 		if err != nil {
 			return err
 		}
+		if approve && deciderStaffID != 0 && (swap.RequestingStaffID == deciderStaffID ||
+			(swap.AcceptingStaffID != nil && *swap.AcceptingStaffID == deciderStaffID)) {
+			return ErrOwnRequest
+		}
 		target := SwapStatusDenied
 		if approve {
 			target = SwapStatusApproved
@@ -521,6 +527,9 @@ func (d *DB) DecideClaim(businessID, claimID, deciderStaffID uint, approve bool,
 				return ErrCoverageNotFound
 			}
 			return err
+		}
+		if approve && deciderStaffID != 0 && claim.ClaimingStaffID == deciderStaffID {
+			return ErrOwnRequest
 		}
 		target := OpenClaimStatusDenied
 		if approve {

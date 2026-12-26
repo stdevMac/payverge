@@ -244,6 +244,8 @@ func (h *AvailabilityHandler) DecideTimeOff(c *gin.Context) {
 		switch err {
 		case database.ErrTimeOffNotFound:
 			server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Time-off request not found")
+		case database.ErrOwnRequest:
+			respondOwnRequest(c, "The owner or another manager approves your own time off")
 		case database.ErrTimeOffNotPending:
 			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "Time-off request is no longer pending")
 		case database.ErrTimeOffExpired:

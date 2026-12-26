@@ -17,6 +17,7 @@
   "approve": "Aprobar",
   "approveSuccess": "Horas aprobadas",
   "approveError": "No pudimos aprobar esas horas",
+  "ownHours": "Tus propias horas las aprueba el dueño u otro gerente",
   "staffFallback": "Personal n.º {id}",
   "manualTitle": "Agregar una entrada manual",
   "manualHint": "Registra las horas de un compañero que olvidó fichar.",

@@ -35,6 +35,8 @@ var (
 	ErrCohortFull           = errors.New("launch cohort is full")
 	ErrInviteAlreadyClaimed = errors.New("email already claimed a launch invite")
 	ErrInvalidControlChange = errors.New("runtime control owner, reason, actor, and future expiry are required")
+	// ErrWritesPaused is returned while maintenance or read-only mode is on.
+	ErrWritesPaused = errors.New("writes are paused on this instance")
 	// ErrRegistrationClosed is returned by Admit when REGISTRATION_MODE=closed.
 	ErrRegistrationClosed = errors.New("registration is closed on this instance")
 )
@@ -182,6 +184,21 @@ func (s *Service) Enabled(ctx context.Context, key ControlKey) (bool, error) {
 		return defaultValue, nil
 	}
 	return control.Enabled, nil
+}
+
+// CheckWritesPaused returns ErrWritesPaused in maintenance and read-only mode.
+// It is for writes behind a GET, which Middleware lets through.
+func (s *Service) CheckWritesPaused(ctx context.Context) error {
+	for _, key := range []ControlKey{ControlMaintenance, ControlReadOnly} {
+		enabled, err := s.Enabled(ctx, key)
+		if err != nil {
+			return err
+		}
+		if enabled {
+			return ErrWritesPaused
+		}
+	}
+	return nil
 }
 
 func (s *Service) ListControls(ctx context.Context) ([]Control, error) {

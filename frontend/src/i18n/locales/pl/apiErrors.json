@@ -86,5 +86,8 @@
   "image_dimensions_too_large": "Ten obraz ma za dużo pikseli. Użyj obrazu o boku do {max_side} pikseli i do {max_megapixels} megapikseli.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Ta rola zawiera uprawnienia, których nie masz. Poproś właściciela, aby to zrobił.",
   "manager_required": "Poproś kierownika o usunięcie tej pozycji",
+  "pin_not_set": "Najpierw ustaw własny PIN",
+  "owner_required": "Może to zrobić tylko właściciel",
+  "own_request": "Musi to zatwierdzić właściciel lub inny menedżer",
   "order_bill_not_open": "Rachunek jest już opłacony lub zamknięty. Anuluj to zamówienie i wprowadź je na nowy rachunek."
 }

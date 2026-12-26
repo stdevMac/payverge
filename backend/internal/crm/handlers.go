@@ -1023,18 +1023,13 @@ func (h *Handler) AdjustCustomerLoyaltyPoints(c *gin.Context) {
 		return
 	}
 
-	var audit *database.RBACAuditLog
+	audit := database.RBACAuditLog{IPAddress: c.ClientIP(), UserAgent: c.GetHeader("User-Agent")}
 	if staffID := server.ExtractStaffIDFromContext(c); staffID != nil {
 		changedBy := strings.TrimSpace(c.GetString("staff_email"))
 		if changedBy == "" {
 			changedBy = fmt.Sprintf("staff:%d", *staffID)
 		}
-		audit = &database.RBACAuditLog{
-			StaffID:   *staffID,
-			ChangedBy: changedBy,
-			IPAddress: c.ClientIP(),
-			UserAgent: c.GetHeader("User-Agent"),
-		}
+		audit.StaffID, audit.ChangedBy = *staffID, changedBy
 	}
 	if err := h.service.AdjustCustomerBusinessLoyaltyPoints(uint(customerBusinessID), req.LoyaltyPoints, req.Reason, audit); err != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Could not adjust loyalty points")
@@ -1042,10 +1037,9 @@ func (h *Handler) AdjustCustomerLoyaltyPoints(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"message":        "Loyalty points updated",
-		"loyalty_points": req.LoyaltyPoints,
-		// False for an owner, whose adjustment has no audit row to carry it.
-		"reason_recorded": audit != nil,
+		"message":         "Loyalty points updated",
+		"loyalty_points":  req.LoyaltyPoints,
+		"reason_recorded": true,
 	})
 }
 

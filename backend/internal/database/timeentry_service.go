@@ -447,6 +447,9 @@ func (d *DB) ApproveTimeEntry(businessID, entryID, byStaffID uint) (*TimeEntry, 
 	if err != nil {
 		return nil, err
 	}
+	if byStaffID != 0 && existing.StaffID == byStaffID {
+		return nil, ErrOwnRequest
+	}
 	now := time.Now().UTC()
 	err = d.GetGorm().Transaction(func(tx *gorm.DB) error {
 		res := tx.Model(&TimeEntry{}).
@@ -550,6 +553,9 @@ func (d *DB) EditTimeEntry(businessID, entryID, byStaffID uint, clockIn time.Tim
 	existing, err := d.getTimeEntry(businessID, entryID)
 	if err != nil {
 		return nil, err
+	}
+	if byStaffID != 0 && existing.StaffID == byStaffID {
+		return nil, ErrOwnRequest
 	}
 	if existing.Status == TimeEntryStatusApproved {
 		return nil, ErrTimeEntryNotEditable

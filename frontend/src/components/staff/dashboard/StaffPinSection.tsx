@@ -15,9 +15,11 @@ import StaffLoadError from "./StaffLoadError";
 export default function StaffPinSection({
   businessId,
   staffId,
+  email,
 }: {
   businessId: string;
   staffId: number;
+  email?: string;
 }) {
   const { locale } = useSimpleLocale();
   const queryClient = useQueryClient();
@@ -35,7 +37,7 @@ export default function StaffPinSection({
       />
     );
   }
-  const hasPin = statusQuery.data === true;
+  const hasPin = statusQuery.data?.hasPin === true;
 
   return (
     <section
@@ -46,7 +48,11 @@ export default function StaffPinSection({
         <h3 className="text-sm font-medium text-ink-900">
           {t("profileTitle")}
         </h3>
-        <p className="text-xs text-ink-500">{t("profileHint")}</p>
+        {statusQuery.data?.missing ? (
+          <p className="text-xs font-medium text-amber-800">{t("missing")}</p>
+        ) : (
+          <p className="text-xs text-ink-500">{t("profileHint")}</p>
+        )}
       </div>
       <Button
         size="sm"
@@ -62,8 +68,11 @@ export default function StaffPinSection({
         onClose={() => setOpen(false)}
         businessId={businessId}
         staffId={staffId}
+        email={email}
         requireCurrentPin={hasPin}
-        onSaved={() => queryClient.setQueryData(queryKey, true)}
+        onSaved={() => 
+          queryClient.setQueryData(queryKey, { hasPin: true, missing: false })
+        }
       />
     </section>
   );

@@ -913,6 +913,7 @@ const (
 	googleAuthErrStateExpired      = "state_expired"
 	googleAuthErrProvider          = "provider_error"
 	googleAuthErrRegistration      = "registration_closed"
+	googleAuthErrWritesPaused      = "writes_paused"
 	googleAuthErrInviteRequired    = "invite_required"
 	googleAuthErrInviteUnavailable = "invite_unavailable"
 	googleAuthErrArchived          = "account_archived"
@@ -1035,6 +1036,10 @@ func (h *AuthHandler) GoogleCallback(c *gin.Context) {
 
 	user, _, err := h.resolveGoogleCallbackUserWithInvite(c.Request.Context(), userInfo, authRecord, isNewUser, isLinking, linkingUserID, inviteCode)
 	if err != nil {
+		if errors.Is(err, runtimecontrol.ErrWritesPaused) {
+			redirectGoogleAuthError(c, googleAuthErrWritesPaused)
+			return
+		}
 		if errors.Is(err, runtimecontrol.ErrRegistrationClosed) {
 			redirectGoogleAuthError(c, googleAuthErrRegistration)
 			return
@@ -1215,6 +1220,14 @@ func (h *AuthHandler) resolveGoogleCallbackUserWithInvite(
 			user.Picture = userInfo.Picture
 		}
 		return user, false, nil
+	}
+
+	// Maintenance and read-only mode let sign-in through, but not a new account
+	// or a new way into another one.
+	if h.registrationAdmission != nil {
+		if err := h.registrationAdmission.CheckWritesPaused(ctx); err != nil {
+			return database.User{}, false, err
+		}
 	}
 
 	if isLinking {

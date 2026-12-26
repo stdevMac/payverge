@@ -58,6 +58,7 @@ import {
 } from "@/utils/apiError";
 
 import { useBusinessAccess } from "@/hooks/useBusinessAccess";
+import { useStaffPermissionsContext } from "@/contexts/StaffPermissionsContext";
 import DashboardLockedTabView from "./DashboardLockedTabView";
 import DashboardTabShell from "./shared/DashboardTabShell";
 import DashboardTabLoadingSkeleton from "./shared/DashboardTabLoadingSkeleton";
@@ -409,6 +410,11 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
     void loadPlugins();
   };
 
+  // Payment providers decide where the money goes, so staff only see them.
+  const { isStaff } = useStaffPermissionsContext();
+  const ownerOnly = (plugin: APIPlugin) =>
+    isStaff && plugin.category === "payment";
+
   // Handle plugin enable/configure
   const handlePluginEnable = async (plugin: APIPlugin) => {
     if (plugin.coming_soon) {
@@ -469,7 +475,7 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
       `${url.pathname}${url.search}${url.hash}`,
     );
     const target = plugins.find((plugin) => plugin.name === requestedPlugin);
-    if (target) void handlePluginEnable(target);
+    if (target && !ownerOnly(target)) void handlePluginEnable(target);
     // handlePluginEnable is rebuilt every render; the parameter is the trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestedPlugin, loading, loadError, plugins]);
@@ -721,6 +727,10 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
 
   // Without its server part a plugin cannot be turned on here; the same dialog
   // then explains how.
+  const ownerOnlyNote = (
+    <span className="text-xs font-medium text-ink-500">{t("ownerOnly")}</span>
+  );
+
   const renderTurnOnButton = (plugin: APIPlugin) => {
     const needsServer = statusOf(plugin) === "notSetUp";
     return (
@@ -852,7 +862,8 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
 
               {category === "payment" &&
               !hasEnabledCardRail &&
-              primaryCardPlugin ? (
+              primaryCardPlugin &&
+              !ownerOnly(primaryCardPlugin) ? (
                 <PremiumPanel
                   className="p-4"
                   withTexture={false}
@@ -997,6 +1008,8 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
                             >
                               {t("comingSoon")}
                             </button>
+                          ) : ownerOnly(plugin) ? (
+                            ownerOnlyNote
                           ) : plugin.is_enabled ? (
                             <div className="flex items-center gap-2">
                               <button
@@ -1107,7 +1120,9 @@ export default function PluginManager({ businessId }: PluginManagerProps) {
                               >
                                 {t("comingSoon")}
                               </button>
-                            ) : plugin.is_enabled ? (
+                            ) : ownerOnly(plugin) ? (
+                            ownerOnlyNote
+                          ) : plugin.is_enabled ? (
                               <div className="flex items-center gap-2">
                                 <button
                                   onClick={() => setDisableTarget(plugin)}

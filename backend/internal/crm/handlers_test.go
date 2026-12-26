@@ -76,6 +76,7 @@ func setupCRMHandlerTestDB(t *testing.T) *gorm.DB {
 		&database.CustomerVisit{},
 		&database.CustomerAddress{},
 		&database.CustomerCommunication{},
+		&database.CompVoidAudit{},
 		&database.LoyaltyProgram{},
 		&database.LoyaltyTier{},
 		&database.Staff{},
@@ -1192,8 +1193,8 @@ func TestGuestBusinessEndpointsOmitStaffNotesAndTags(t *testing.T) {
 	require.JSONEq(t, `[]`, empty.Body.String())
 }
 
-// A staff member's adjustment leaves an audit row with the reason and both
-// balances. An owner has no staff row to audit, and the response says so.
+// Every adjustment leaves an audit row with the reason and both balances. An
+// owner has no staff row, so theirs goes where owner voids and refunds go.
 func TestAdjustCustomerLoyaltyPoints_RecordsReason(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := setupCRMHandlerTestDB(t)
@@ -1228,7 +1229,7 @@ func TestAdjustCustomerLoyaltyPoints_RecordsReason(t *testing.T) {
 	}
 
 	require.True(t, adjust(150, true))
-	require.False(t, adjust(120, false))
+	require.True(t, adjust(120, false))
 
 	var rows []database.RBACAuditLog
 	require.NoError(t, db.Find(&rows).Error)
@@ -1238,4 +1239,12 @@ func TestAdjustCustomerLoyaltyPoints_RecordsReason(t *testing.T) {
 	require.Equal(t, business.ID, rows[0].BusinessID)
 	require.Equal(t, "mgr@example.com", rows[0].ChangedBy)
 	require.Equal(t, fmt.Sprintf("customer %d: 100 -> 150 points (+50): Cold soup", link.ID), rows[0].Reason)
+	var byOwner []database.CompVoidAudit
+	require.NoError(t, db.Find(&byOwner).Error)
+	require.Len(t, byOwner, 1)
+	require.Nil(t, byOwner[0].StaffID)
+	require.Equal(t, business.ID, byOwner[0].BusinessID)
+	require.Equal(t, "loyalty_points", byOwner[0].TargetType)
+	require.Equal(t, fmt.Sprint(link.ID), byOwner[0].TargetID)
+	require.Equal(t, fmt.Sprintf("customer %d: 150 -> 120 points (-30): Cold soup", link.ID), byOwner[0].Reason)
 }

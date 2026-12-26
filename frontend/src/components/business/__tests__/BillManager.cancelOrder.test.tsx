@@ -57,6 +57,7 @@ jest.mock("../BillDisplayMode", () => ({ __esModule: true, default: () => null }
 jest.mock("../BillsTable", () => ({ BillsTable: () => <div>bills</div> }));
 jest.mock("../BillDetailsModal", () => ({ BillDetailsModal: () => null }));
 
+import { ManagerPinProvider } from "@/components/business/managerPin";
 import { BillManager } from "@/components/business/BillManager";
 
 const bill = (paid: number) => ({
@@ -104,6 +105,7 @@ function show(paid: number, onOrderStatusChange = jest.fn()) {
       onKitchenStatusChange={jest.fn()}
       onOrderStatusChange={onOrderStatusChange}
     />,
+    { wrapper: ManagerPinProvider },
   );
 }
 
@@ -153,4 +155,30 @@ it("tells a waiter before the reason is typed that a manager must do it", async 
     ),
   );
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("asks a manager for the PIN and cancels with it", async () => {
+  const change = jest
+    .fn()
+    .mockRejectedValueOnce(
+      Object.assign(new Error("403"), {
+        response: { status: 403, data: { code: "pin_required" } },
+      }),
+    )
+    .mockResolvedValue({ id: 3 });
+  show(20, change);
+  fireEvent.click(await screen.findByText("reject"));
+  const dialog = await screen.findByRole("dialog");
+  const reason = within(dialog).queryByRole("textbox");
+  if (reason) fireEvent.change(reason, { target: { value: "sold out" } });
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: /cancelOrderConfirm/ }),
+  );
+  await screen.findByText("managerPin.title");
+  for (const key of ["4", "8", "2", "9", "Enter"]) {
+    fireEvent.keyDown(window, { key });
+  }
+  await waitFor(() => expect(change).toHaveBeenCalledTimes(2));
+  expect(change.mock.calls[1][4]).toBe("4829");
+  expect(mockToastError).not.toHaveBeenCalled();
 });
