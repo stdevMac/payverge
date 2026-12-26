@@ -494,10 +494,17 @@ func TestProcessCryptoPayment_TransferForBillChangedByStaffGoesToStaff(t *testin
 				Updates(map[string]any{"subtotal": 1000, "total_amount": 1000}).Error)
 		},
 		"settled with another tender": func(t *testing.T, bill *database.Bill) {
-			_, _, err := database.CreateConfirmedAlternativePayment(&database.AlternativePayment{
-				BillID: bill.ID, ParticipantAddr: "staff:1", Amount: 3000, PaymentMethod: database.PaymentMethodCard,
-			}, nil)
-			require.NoError(t, err)
+			settle := func() error {
+				_, _, err := database.CreateConfirmedAlternativePayment(&database.AlternativePayment{
+					BillID: bill.ID, ParticipantAddr: "staff:1", Amount: 3000, PaymentMethod: database.PaymentMethodCard,
+				}, nil)
+				return err
+			}
+			// Refused while the quote is fresh, like the void above.
+			require.ErrorIs(t, settle(), database.ErrOnlineCheckoutInProgress)
+			require.NoError(t, database.GetDB().Model(&database.CryptoPaymentQuote{}).Where("bill_id = ?", bill.ID).
+				Update("issued_at", time.Now().UTC().Add(-6*time.Minute)).Error)
+			require.NoError(t, settle())
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
