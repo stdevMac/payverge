@@ -34,6 +34,8 @@
   "delivery_requires_zone_or_partner": "Bu yerine getirme modu için en az bir etkin bölge veya harici partner bağlantısı etkinleştirin.",
   "delivery_zone_priority_invalid": "Bölge önceliği 1 veya daha yüksek olmalıdır.",
   "delivery_zone_priority_duplicate": "İki etkin bölge aynı önceliği paylaşıyor. Her bölgeye benzersiz bir öncelik verin.",
+  "delivery_zone_removed": "Değiştirdiğiniz bir bölge başka bir pencerede silindi. Burada da kaldırın veya sayfayı yenileyin.",
+  "partner_links_too_many": "Başka bir pencerede bir iş ortağı bağlantısı eklendi ve en fazla 5 olabilir. Burada birini kaldırın veya sayfayı yenileyin.",
   "delivery_zone_estimated_time_invalid": "Bölgenin tahmini teslimat süresi sıfırdan büyük olmalıdır.",
   "delivery_hours_invalid": "Teslimat saatleri 24 saatlik HH:MM biçimini kullanmalıdır.",
   "PAYMENT_FAILED": "Ödeme tamamlanamadı. Lütfen tekrar deneyin.",

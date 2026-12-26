@@ -111,7 +111,7 @@ func TestDeleteSpecialFeatureTranslations_ClearsOnlyFeatureRows(t *testing.T) {
 		FieldName: "description", LanguageCode: "fr", TranslatedText: "y",
 	}).Error)
 
-	require.NoError(t, deleteSpecialFeatureTranslations(business.ID))
+	require.NoError(t, deleteSpecialFeatureTranslations(business.ID, nil))
 
 	var featureCount int64
 	require.NoError(t, database.GetDB().Model(&database.Translation{}).

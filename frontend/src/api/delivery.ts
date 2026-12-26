@@ -144,7 +144,7 @@ export interface DriverPerformanceDto {
   active_queue: DriverQueueItem[];
 }
 
-interface UpdateDeliveryZoneInput {
+export interface UpdateDeliveryZoneInput {
   id?: number;
   name?: string;
   description?: string;
@@ -198,7 +198,11 @@ export interface UpdateDeliverySettingsInput {
   delivery_end_time?: string;
   delivery_instructions?: string;
   external_partner_links?: ExternalPartnerLink[];
+  /** The links this window loaded; the server merges against them. */
+  external_partner_links_base?: ExternalPartnerLink[];
   zones?: UpdateDeliveryZoneInput[];
+  /** With it, `zones` holds only changed zones; without it, all of them. */
+  removed_zone_ids?: number[];
 }
 
 export interface DeliveryQuoteRequest {

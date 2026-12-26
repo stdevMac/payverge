@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -1225,7 +1226,13 @@ func (h *DeliveryHandler) UpdateDeliverySettings(c *gin.Context) {
 				return
 			}
 			kind := serverhelpers.ExternalPartnerKindDelivery
-			changed, cmpErr := serverhelpers.ExternalPartnerLinksChanged([]byte(current.ExternalPartnerLinks), normalizedLinks, &kind)
+			next := normalizedLinks
+			if input.ExternalPartnerLinksBase != nil {
+				if merged, mergeErr := services.MergeExternalPartnerLinks(*input.ExternalPartnerLinksBase, json.RawMessage(current.ExternalPartnerLinks), next); mergeErr == nil {
+					next = merged
+				}
+			}
+			changed, cmpErr := serverhelpers.ExternalPartnerLinksChanged([]byte(current.ExternalPartnerLinks), next, &kind)
 			if cmpErr != nil {
 				log.Printf("demo delivery partner link compare failed for business %d: %v", businessID, cmpErr)
 			}
@@ -1242,6 +1249,10 @@ func (h *DeliveryHandler) UpdateDeliverySettings(c *gin.Context) {
 		switch {
 		case errors.Is(err, services.ErrDeliveryScopedNotFound):
 			serverhelpers.RespondWithError(c, http.StatusNotFound, serverhelpers.ErrCodeBusinessNotFound, "business not found")
+		case errors.Is(err, services.ErrTooManyPartnerLinks):
+			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodePartnerLinksTooMany, "A partner link was added in another window, and there can be 5 at most. Remove one or reload the page.")
+		case errors.Is(err, services.ErrDeliveryZoneRemoved):
+			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeDeliveryZoneRemoved, "A changed delivery zone was deleted in the meantime. Remove it from the list or reload.")
 		case errors.Is(err, services.ErrDeliveryValidation):
 			serverhelpers.RespondWithError(c, http.StatusBadRequest, deliveryValidationCode(err), deliveryCreateErrorMessage(err))
 		case isDeliverySettingsValidationMessage(err):

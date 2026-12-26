@@ -34,6 +34,8 @@
   "delivery_requires_zone_or_partner": "Aktiver minst én aktiv sone eller ekstern partnerlenke for denne oppfyllelsesmodusen.",
   "delivery_zone_priority_invalid": "Soneprioritet må være 1 eller høyere.",
   "delivery_zone_priority_duplicate": "To aktive soner deler samme prioritet. Gi hver sone en unik prioritet.",
+  "delivery_zone_removed": "En sone du endret, ble slettet i et annet vindu. Fjern den her også, eller last inn siden på nytt.",
+  "partner_links_too_many": "En partnerlenke ble lagt til i et annet vindu, og det kan være høyst 5. Fjern en her, eller last inn siden på nytt.",
   "delivery_zone_estimated_time_invalid": "Sonens estimerte leveringstid må være større enn null.",
   "delivery_hours_invalid": "Leveringstider må bruke 24-timers HH:MM-format.",
   "PAYMENT_FAILED": "Betalingen kunne ikke fullføres. Prøv igjen.",

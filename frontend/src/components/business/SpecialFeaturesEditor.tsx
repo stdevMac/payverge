@@ -53,6 +53,15 @@ interface DraftFeature {
   updated_at?: string;
 }
 
+let lastDraftId = 0;
+
+/** New features have a negative id until a save gives them a real one. */
+function withDraftIds(features: DraftFeature[]): BusinessSpecialFeature[] {
+  return features.map(
+    (feature) => ({ ...feature, id: --lastDraftId }) as BusinessSpecialFeature,
+  );
+}
+
 export default function SpecialFeaturesEditor({
   businessId,
   features,
@@ -106,7 +115,7 @@ export default function SpecialFeaturesEditor({
       is_active: true,
       business_id: businessId,
     };
-    onFeaturesChange([...features, next as BusinessSpecialFeature]);
+    onFeaturesChange([...features, ...withDraftIds([next])]);
   }, [features, onFeaturesChange, businessId]);
 
   const updateFeature = useCallback(
@@ -194,9 +203,7 @@ export default function SpecialFeaturesEditor({
       ];
 
       onFeaturesChange(
-        (kind === "restaurant"
-          ? restaurantTemplate
-          : cafeTemplate) as BusinessSpecialFeature[],
+        withDraftIds(kind === "restaurant" ? restaurantTemplate : cafeTemplate),
       );
     },
     [businessId, onFeaturesChange, t],

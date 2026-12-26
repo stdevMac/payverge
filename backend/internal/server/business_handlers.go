@@ -413,14 +413,14 @@ var sendAdminNewSignupEmailHook = services.SendAdminNewSignupEmailForBusiness
 type UpdateBusinessRequest struct {
 	Name *string `json:"name"`
 	// A blank logo or wallet leaves the stored value; the Clear flags empty it.
-	Logo             *string                   `json:"logo"`
-	Address          *database.BusinessAddress `json:"address"`
-	SettlementAddr   *string                   `json:"settlement_address"`
-	TippingAddr      *string                   `json:"tipping_address"`
-	TaxRate          *float64                  `json:"tax_rate"`
-	ServiceFeeRate   *float64                  `json:"service_fee_rate"`
-	TaxInclusive     *bool                     `json:"tax_inclusive"`
-	ServiceInclusive *bool                     `json:"service_inclusive"`
+	Logo             *string                `json:"logo"`
+	Address          *businessAddressChange `json:"address"`
+	SettlementAddr   *string                `json:"settlement_address"`
+	TippingAddr      *string                `json:"tipping_address"`
+	TaxRate          *float64               `json:"tax_rate"`
+	ServiceFeeRate   *float64               `json:"service_fee_rate"`
+	TaxInclusive     *bool                  `json:"tax_inclusive"`
+	ServiceInclusive *bool                  `json:"service_inclusive"`
 
 	// Clearing needs its own flag: dashboards up to 1.0.3 re-send the values
 	// they loaded, so a stale tab sends "" for a wallet or logo set since then.
@@ -429,15 +429,17 @@ type UpdateBusinessRequest struct {
 	ClearTippingAddress    bool `json:"clear_tipping_address"`
 
 	// New fields for enhanced business features
-	Description          *string `json:"description"`
-	CustomURL            *string `json:"custom_url"`
-	Phone                *string `json:"phone"`
-	Website              *string `json:"website"`
-	SocialMedia          *string `json:"social_media"`
-	BannerImages         *string `json:"banner_images"`
-	BusinessPageEnabled  *bool   `json:"business_page_enabled"`
-	ShowReviews          *bool   `json:"show_reviews"`
-	GoogleReviewsEnabled *bool   `json:"google_reviews_enabled"`
+	Description *string `json:"description"`
+	CustomURL   *string `json:"custom_url"`
+	Phone       *string `json:"phone"`
+	Website     *string `json:"website"`
+	SocialMedia *string `json:"social_media"`
+	// SocialMediaChanges changes single networks; "" removes one.
+	SocialMediaChanges   map[string]string `json:"social_media_changes"`
+	BannerImages         *string           `json:"banner_images"`
+	BusinessPageEnabled  *bool             `json:"business_page_enabled"`
+	ShowReviews          *bool             `json:"show_reviews"`
+	GoogleReviewsEnabled *bool             `json:"google_reviews_enabled"`
 	// Currency settings
 	DefaultCurrency *string `json:"default_currency"`
 	DisplayCurrency *string `json:"display_currency"`
@@ -454,6 +456,8 @@ type UpdateBusinessRequest struct {
 	ShowGallery         *bool   `json:"show_gallery"`
 	ShowOperatingHours  *bool   `json:"show_operating_hours"`
 	ShowSpecialFeatures *bool   `json:"show_special_features"`
+	// DailyBriefingEnabled is the switch of this venue only (owner-only).
+	DailyBriefingEnabled *bool `json:"daily_briefing_enabled"`
 	// AI Waiter Settings
 	AiEnabled                 *bool   `json:"ai_enabled"`
 	AiName                    *string `json:"ai_name"`
@@ -919,6 +923,11 @@ func stripOwnerOnlyFieldsForStaff(req *UpdateBusinessRequest, c *gin.Context) []
 		skipped = append(skipped, "tipping_address")
 	}
 	req.TippingAddr = nil
+	// The daily briefing is the owner's email.
+	if req.DailyBriefingEnabled != nil {
+		skipped = append(skipped, "daily_briefing_enabled")
+	}
+	req.DailyBriefingEnabled = nil
 	// AI configuration is owner-only. Managers can handle live conversations
 	// (see ai_waiter:reply) but must not change the AI's identity/behavior.
 	if req.AiEnabled != nil {
@@ -1054,7 +1063,7 @@ func UpdateBusiness(c *gin.Context) {
 		business.Logo = *req.Logo
 	}
 	if req.Address != nil {
-		business.Address = *req.Address
+		business.Address = req.Address.applyTo(business.Address)
 	}
 
 	// Track if wallet addresses changed for email notification.
@@ -1204,6 +1213,10 @@ func UpdateBusiness(c *gin.Context) {
 		business.ShowSpecialFeatures = *req.ShowSpecialFeatures
 	}
 
+	if req.DailyBriefingEnabled != nil {
+		business.DailyBriefingEnabled = *req.DailyBriefingEnabled
+	}
+
 	// Update AI Waiter settings
 	if ((req.AiEnabled != nil && *req.AiEnabled) || (req.BusinessPageAiEnabled != nil && *req.BusinessPageAiEnabled)) && RespondIfBusinessLocked(c, business) {
 		return
@@ -1252,7 +1265,15 @@ func UpdateBusiness(c *gin.Context) {
 
 	business.UpdatedAt = time.Now()
 
-	if err := database.UpdateBusinessChanges(&before, business); err != nil {
+	var underLock []func(*database.Business)
+	if len(req.SocialMediaChanges) > 0 {
+		underLock = append(underLock, func(stored *database.Business) {
+			before.SocialMedia = stored.SocialMedia
+			business.SocialMedia = mergeSocialLinks(stored.SocialMedia, req.SocialMediaChanges)
+		})
+	}
+
+	if err := database.UpdateBusinessChanges(&before, business, underLock...); err != nil {
 		var inUse *database.PricingCurrencyInUseError
 		switch {
 		case errors.As(err, &inUse):

@@ -20,7 +20,10 @@ export type SocialNetwork =
 
 export type NormalizeSocialHandleResult =
   | { ok: true; handle: string }
-  | { ok: false; error: string };
+  | { ok: false; error: SocialHandleError; belongsTo?: SocialNetwork };
+
+/** Why a value was refused; the editor translates it. */
+export type SocialHandleError = "wrongNetwork" | "noPage" | "invalidHandle";
 
 type NetworkConfig = {
   /** Hostnames owned by this network (lowercase, no www.). */
@@ -147,20 +150,14 @@ export function normalize(
     const owner = HOST_OWNER.get(hostCandidate);
     if (owner) {
       if (owner !== network) {
-        return {
-          ok: false,
-          error: `Wrong network: URL belongs to ${owner}, expected ${network}`,
-        };
+        return { ok: false, error: "wrongNetwork", belongsTo: owner };
       }
       // Drop host; keep path/query/hash (path may be empty).
       rest = (hostPath[2] ?? "").replace(/^[/?#]/, "");
       const address = profileAddress(network, rest);
       if (address) return { ok: true, handle: address };
       if (address === "") {
-        return {
-          ok: false,
-          error: `Invalid ${network} link: it does not say which page to open`,
-        };
+        return { ok: false, error: "noPage" };
       }
     }
   }
@@ -194,10 +191,7 @@ export function normalize(
 
   const cfg = NETWORKS[network];
   if (rest.length > cfg.maxLen || !cfg.charset.test(rest)) {
-    return {
-      ok: false,
-      error: `Invalid ${network} handle: characters or length not allowed`,
-    };
+    return { ok: false, error: "invalidHandle" };
   }
 
   return { ok: true, handle: rest };

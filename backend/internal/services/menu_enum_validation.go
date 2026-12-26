@@ -21,25 +21,27 @@ var canonicalAllergenIDs = map[string]struct{}{
 // the frontend ALLERGENS set. Keys are lowercase with spaces already folded to
 // underscores (see normalizeEnumKey). Without this map, imports silently drop
 // critical labels (peanuts vs peanut, tree_nuts vs treenuts, sulfites vs so2).
-var allergenAliases = map[string]string{
-	"peanuts":    "peanut",
-	"tree_nuts":  "treenuts",
-	"tree-nuts":  "treenuts",
-	"treenut":    "treenuts",
-	"nuts":       "treenuts",
-	"shellfish":  "crustaceans",
-	"sulfites":   "so2",
-	"sulphites":  "so2",
-	"sulfite":    "so2",
-	"sulphite":   "so2",
-	"soy":        "soya",
-	"soybean":    "soya",
-	"soybeans":   "soya",
-	"molluscs":   "mollusc",
-	"mollusks":   "mollusc",
-	"mollusk":    "mollusc",
-	"egg":        "eggs",
-	"crustacean": "crustaceans",
+// A word that covers several allergens gives all of them: a guest with a mussel
+// allergy must find a dish whose menu says "shellfish".
+var allergenAliases = map[string][]string{
+	"peanuts":    {"peanut"},
+	"tree_nuts":  {"treenuts"},
+	"tree-nuts":  {"treenuts"},
+	"treenut":    {"treenuts"},
+	"nuts":       {"treenuts", "peanut"},
+	"shellfish":  {"crustaceans", "mollusc"},
+	"sulfites":   {"so2"},
+	"sulphites":  {"so2"},
+	"sulfite":    {"so2"},
+	"sulphite":   {"so2"},
+	"soy":        {"soya"},
+	"soybean":    {"soya"},
+	"soybeans":   {"soya"},
+	"molluscs":   {"mollusc"},
+	"mollusks":   {"mollusc"},
+	"mollusk":    {"mollusc"},
+	"egg":        {"eggs"},
+	"crustacean": {"crustaceans"},
 }
 
 // Canonical dietary tag IDs — must match frontend DIETARY_TAGS.
@@ -92,25 +94,18 @@ func normalizeEnumKey(v string) string {
 	return key
 }
 
-// resolveAllergenID returns the canonical allergen ID for v, or ("", false)
-// when v is not a known allergen or alias.
-func resolveAllergenID(v string) (string, bool) {
+// resolveAllergenIDs returns every canonical allergen ID that v stands for, or
+// nil when v is not a known allergen or alias.
+func resolveAllergenIDs(v string) []string {
 	key := normalizeEnumKey(v)
-	if key == "" {
-		return "", false
-	}
 	if _, ok := canonicalAllergenIDs[key]; ok {
-		return key, true
+		return []string{key}
 	}
 	// Hyphenated form of underscore keys (tree-nuts already in aliases).
 	if canon, ok := allergenAliases[key]; ok {
-		return canon, true
+		return canon
 	}
-	hyphenated := strings.ReplaceAll(key, "_", "-")
-	if canon, ok := allergenAliases[hyphenated]; ok {
-		return canon, true
-	}
-	return "", false
+	return allergenAliases[strings.ReplaceAll(key, "_", "-")]
 }
 
 // resolveDietaryTagID returns the canonical dietary tag ID for v.
@@ -139,6 +134,13 @@ func resolveDietaryTagID(v string) (string, bool) {
 		return canon, true
 	}
 	return "", false
+}
+
+func resolveDietaryTagIDs(v string) []string {
+	if canon, ok := resolveDietaryTagID(v); ok {
+		return []string{canon}
+	}
+	return nil
 }
 
 // CanonicalDietaryTagID exposes the canonical dietary tag resolver to callers
@@ -222,8 +224,8 @@ func SanitizeMenuCategories(categories []database.MenuCategory, currency string)
 				ItemIndex:     ii,
 				Value:         item.Name,
 			}, &r)
-			a, da := sanitizeEnumValues(item.Allergens, "allergens", ci, ii, categories[ci].Name, item.Name, resolveAllergenID, &r)
-			d, dd := sanitizeEnumValues(item.DietaryTags, "dietary_tags", ci, ii, categories[ci].Name, item.Name, resolveDietaryTagID, &r)
+			a, da := sanitizeEnumValues(item.Allergens, "allergens", ci, ii, categories[ci].Name, item.Name, resolveAllergenIDs, &r)
+			d, dd := sanitizeEnumValues(item.DietaryTags, "dietary_tags", ci, ii, categories[ci].Name, item.Name, resolveDietaryTagIDs, &r)
 			item.Allergens = a
 			item.DietaryTags = d
 			r.DroppedAllergens += da
@@ -244,14 +246,14 @@ func sanitizeEnumValues(
 	field string,
 	categoryIndex, itemIndex int,
 	categoryName, itemName string,
-	resolve func(string) (string, bool),
+	resolve func(string) []string,
 	report *GeneratedMenuSanitizeReport,
 ) ([]string, int) {
 	kept := make([]string, 0, len(values))
 	seen := make(map[string]struct{}, len(values))
 	dropped := 0
 	for _, value := range values {
-		canonical, ok := resolve(value)
+		canonicals := resolve(value)
 		decision := MenuSanitizeDecision{
 			CategoryIndex: categoryIndex,
 			CategoryName:  categoryName,
@@ -260,24 +262,25 @@ func sanitizeEnumValues(
 			Field:         field,
 			Value:         value,
 		}
-		if !ok {
+		if len(canonicals) == 0 {
 			decision.Reason = "unknown_enum_value"
 			report.Dropped = append(report.Dropped, decision)
 			dropped++
 			continue
 		}
-		if _, duplicate := seen[canonical]; duplicate {
-			continue
-		}
-		seen[canonical] = struct{}{}
-		kept = append(kept, canonical)
-		decision.CanonicalValue = canonical
-		if value == canonical {
-			decision.Reason = "canonical_value"
-		} else {
+		for _, canonical := range canonicals {
+			if _, duplicate := seen[canonical]; duplicate {
+				continue
+			}
+			seen[canonical] = struct{}{}
+			kept = append(kept, canonical)
+			decision.CanonicalValue = canonical
 			decision.Reason = "alias_normalized"
+			if value == canonical {
+				decision.Reason = "canonical_value"
+			}
+			report.Retained = append(report.Retained, decision)
 		}
-		report.Retained = append(report.Retained, decision)
 	}
 	return kept, dropped
 }

@@ -34,6 +34,8 @@
   "delivery_requires_zone_or_partner": "Schakel minstens één actieve zone of externe partnerlink in voor deze afhandelingsmodus.",
   "delivery_zone_priority_invalid": "Zoneprioriteit moet 1 of hoger zijn.",
   "delivery_zone_priority_duplicate": "Twee actieve zones delen dezelfde prioriteit. Geef elke zone een unieke prioriteit.",
+  "delivery_zone_removed": "Een zone die u hebt gewijzigd, is in een ander venster verwijderd. Verwijder deze ook hier of herlaad de pagina.",
+  "partner_links_too_many": "In een ander venster is een partnerlink toegevoegd en er zijn er maximaal 5 mogelijk. Verwijder er hier een of herlaad de pagina.",
   "delivery_zone_estimated_time_invalid": "Geschatte bezorgtijd van de zone moet groter zijn dan nul.",
   "delivery_hours_invalid": "Bezorguren moeten het 24-uursformaat HH:MM gebruiken.",
   "PAYMENT_FAILED": "De betaling kon niet worden voltooid. Probeer het opnieuw.",

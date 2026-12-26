@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -353,6 +355,30 @@ func TestDemoRemoveListsFirstAndThenDeletesOnlyTheDemo(t *testing.T) {
 	require.NotContains(t, h.stdout.String(), ".env")
 	_, code = run("remove", "--owner-email", "ghost@example.com", "--yes")
 	require.Equal(t, cliExitError, code)
+}
+
+// PRIMARY_VENUE can hold the numeric id, the address or the business id.
+func TestDemoRemoveNamesPrimaryVenueInEveryForm(t *testing.T) {
+	for name, form := range map[string]func(database.Business) string{
+		"id":          func(b database.Business) string { return strconv.FormatUint(uint64(b.ID), 10) },
+		"business id": func(b database.Business) string { return b.BusinessId },
+		"address":     func(b database.Business) string { return strings.ToUpper(b.CustomURL) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := newCLIDemoTestDB(t)
+			admin := seedCLIUser(t, db, "owner@example.com", "admin")
+			settings := map[string]string{}
+			run := func(args ...string) string {
+				h := newCLIHarness(t, db, "", settings)
+				h.env.newDemo = fastCLIDemo
+				require.Equal(t, cliExitOK, h.run(append([]string{"demo"}, args...)...), h.stderr.String())
+				return h.stdout.String()
+			}
+			run("seed", "--owner-email", "owner@example.com")
+			settings["PRIMARY_VENUE"] = form(demoBusinessesFor(t, db, admin.ID)[0])
+			require.Contains(t, run("remove", "--all", "--yes"), "Now delete PRIMARY_VENUE from .env")
+		})
+	}
 }
 
 func TestDemoRemoveClearsAFailedSeed(t *testing.T) {

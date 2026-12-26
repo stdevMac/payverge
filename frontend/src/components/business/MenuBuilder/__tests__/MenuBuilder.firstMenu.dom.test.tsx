@@ -22,6 +22,8 @@ const mockSetMenu = (menu: MenuCategory[]) => {
 jest.mock("next/navigation", () => ({
   ...jest.requireActual("next/navigation"),
   useSearchParams: () => new URLSearchParams(mockQuery),
+  usePathname: () => "/business/1/dashboard",
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
 }));
 jest.mock("@/i18n/SimpleTranslationProvider", () => {
   const { getTranslation } = jest.requireActual("@/i18n/getTranslation");

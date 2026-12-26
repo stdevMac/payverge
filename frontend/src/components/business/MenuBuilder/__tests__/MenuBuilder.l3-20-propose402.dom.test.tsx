@@ -156,6 +156,8 @@ jest.mock("@/hooks/useBusinessUrlId", () => ({
 
 jest.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
+  usePathname: () => "/business/1/dashboard",
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
 }));
 
 jest.mock("../components/MenuPageHeader", () => ({

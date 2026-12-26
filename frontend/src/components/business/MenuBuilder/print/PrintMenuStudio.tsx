@@ -26,6 +26,7 @@ import {
   auditMenuForPrint,
   type ImageMeasurement,
 } from "@/lib/menuPrint/audit";
+import { getSiteUrl } from "@/config/publicConfig";
 import { getMenuDesignFamily } from "@/lib/menuPrint/families";
 import { selectDefaultPrintImages } from "@/lib/menuPrint/directionDefaults";
 import {
@@ -297,8 +298,7 @@ export function PrintMenuStudio({
       return;
     }
     let cancelled = false;
-    const origin = typeof window === "undefined" ? "" : window.location.origin;
-    const qrUrl = `${origin}/business/${business.custom_url}`;
+    const qrUrl = `${getSiteUrl()}/b/${encodeURIComponent(business.custom_url)}`;
     /* eslint-disable no-restricted-syntax -- qrcode library accepts print colors as hex */
     const dark = business.default_qr_foreground_color || "#000000";
     const light = business.default_qr_background_color || "#FFFFFF";

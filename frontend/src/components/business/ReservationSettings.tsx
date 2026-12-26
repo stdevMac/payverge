@@ -29,6 +29,8 @@ import ExternalPartnerLinksEditor, {
   MAX_PARTNER_LINKS,
 } from "./ExternalPartnerLinksEditor";
 import { parseIntegerInput } from "./reservationSettingsParsers";
+import { partnerLinksBase } from "@/lib/partnerLinksBase";
+import type { ExternalPartnerLink } from "@/api/delivery";
 import { reservationErrorMessage } from "./reservationFormHelpers";
 import { PremiumPanel } from "./premium";
 import SaveBar from "./SaveBar";
@@ -88,6 +90,8 @@ export default function ReservationSettings({
   const [baseline, setBaseline] = useState<string | null>(null);
   // Fields of a failed save, sent again with the next one.
   const resendRef = useRef<string[]>([]);
+  // The partner links of failed saves, which may have arrived.
+  const failedLinksRef = useRef<ExternalPartnerLink[] | null>(null);
   const settingsA11yId = useId();
 
   const hasChanges = useMemo(() => {
@@ -144,6 +148,7 @@ export default function ReservationSettings({
       setSettings(normalized);
       setBaseline(JSON.stringify(normalized));
       resendRef.current = [];
+      failedLinksRef.current = null;
     } catch (error) {
       console.error("[ReservationSettings] Failed to load settings:", error);
       // Surface a retryable error instead of an indefinite "Loading…" spinner.
@@ -182,14 +187,19 @@ export default function ReservationSettings({
     setSaving(true);
     // Never the whole form: another window may have changed the rest, or
     // switched reservations off.
-    const changed = changedFields(
-      settings,
-      JSON.parse(baseline) as ReservationSettingsType,
-      resendRef.current,
-    );
+    const loaded = JSON.parse(baseline) as ReservationSettingsType;
+    const changed: Parameters<typeof reservationAPI.updateSettings>[1] =
+      changedFields(settings, loaded, resendRef.current);
+    if (changed.external_partner_links) {
+      changed.external_partner_links_base = partnerLinksBase(
+        loaded.external_partner_links ?? [],
+        failedLinksRef.current,
+      );
+    }
     try {
       const savedSettings = await reservationAPI.updateSettings(businessId, changed);
       resendRef.current = [];
+      failedLinksRef.current = null;
       const normalized = {
         ...savedSettings,
         external_partner_links: savedSettings.external_partner_links || [],
@@ -204,9 +214,15 @@ export default function ReservationSettings({
     } catch (error) {
       console.error("Failed to save settings:", error);
       resendRef.current = Object.keys(changed);
+      if (changed.external_partner_links) {
+        failedLinksRef.current = [
+          ...(failedLinksRef.current ?? []),
+          ...changed.external_partner_links,
+        ];
+      }
       // Preserve the backend's reason (e.g. a validation detail) rather than a
       // generic "couldn't save" that hides why.
-      toast.error(reservationErrorMessage(error, t("saveError")));
+      toast.error(reservationErrorMessage(error, t("saveError"), currentLocale));
     } finally {
       setSaving(false);
     }

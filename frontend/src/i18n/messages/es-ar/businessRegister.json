@@ -18,6 +18,9 @@
         "required": "Seleccioná tu país. Define tu moneda y zona horaria.",
         "noMatch": "No encontramos ese país. Revisá cómo está escrito."
       },
+      "menuLanguage": {
+        "description": "El idioma en el que escribís tus platos."
+      },
       "ownerName": {
         "placeholder": "Escribí tu nombre",
         "required": "Escribí tu nombre."

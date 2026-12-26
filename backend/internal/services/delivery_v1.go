@@ -75,22 +75,28 @@ type UpdateDeliveryZoneInput struct {
 }
 
 type UpdateDeliverySettingsInput struct {
-	DeliveryEnabled             *bool                      `json:"delivery_enabled"`
-	InHouseDeliveryEnabled      *bool                      `json:"in_house_delivery_enabled"`
-	ThirdPartyEnabled           *bool                      `json:"third_party_enabled"`
-	FlatDeliveryFee             *float64                   `json:"flat_delivery_fee"`
-	FreeDeliveryMinimum         *float64                   `json:"free_delivery_minimum"`
-	MinimumOrderAmount          *float64                   `json:"minimum_order_amount"`
-	EstimatedPrepTime           *int                       `json:"estimated_prep_time"`
-	MaxConcurrentDeliveries     *int                       `json:"max_concurrent_deliveries"`
-	DeliveryHoursSameAsBusiness *bool                      `json:"delivery_hours_same_as_business"`
-	DeliveryStartTime           *string                    `json:"delivery_start_time"`
-	DeliveryEndTime             *string                    `json:"delivery_end_time"`
-	DeliveryInstructions        *string                    `json:"delivery_instructions"`
-	AutoAssignDrivers           *bool                      `json:"auto_assign_drivers"`
-	ExternalPartnerLinks        *json.RawMessage           `json:"external_partner_links"`
-	Zones                       *[]UpdateDeliveryZoneInput `json:"zones"`
-	PaymentMode                 *string                    `json:"payment_mode"`
+	DeliveryEnabled             *bool            `json:"delivery_enabled"`
+	InHouseDeliveryEnabled      *bool            `json:"in_house_delivery_enabled"`
+	ThirdPartyEnabled           *bool            `json:"third_party_enabled"`
+	FlatDeliveryFee             *float64         `json:"flat_delivery_fee"`
+	FreeDeliveryMinimum         *float64         `json:"free_delivery_minimum"`
+	MinimumOrderAmount          *float64         `json:"minimum_order_amount"`
+	EstimatedPrepTime           *int             `json:"estimated_prep_time"`
+	MaxConcurrentDeliveries     *int             `json:"max_concurrent_deliveries"`
+	DeliveryHoursSameAsBusiness *bool            `json:"delivery_hours_same_as_business"`
+	DeliveryStartTime           *string          `json:"delivery_start_time"`
+	DeliveryEndTime             *string          `json:"delivery_end_time"`
+	DeliveryInstructions        *string          `json:"delivery_instructions"`
+	AutoAssignDrivers           *bool            `json:"auto_assign_drivers"`
+	ExternalPartnerLinks        *json.RawMessage `json:"external_partner_links"`
+	// ExternalPartnerLinksBase is the list this change started from. With it
+	// the links are merged, see MergeExternalPartnerLinks.
+	ExternalPartnerLinksBase *json.RawMessage           `json:"external_partner_links_base"`
+	Zones                    *[]UpdateDeliveryZoneInput `json:"zones"`
+	// RemovedZoneIDs, when present (also empty), makes Zones a list of changes:
+	// a stored zone in neither list stays. Without it Zones is the whole list.
+	RemovedZoneIDs *[]uint `json:"removed_zone_ids"`
+	PaymentMode    *string `json:"payment_mode"`
 }
 
 type DeliveryQuoteRequest struct {
@@ -315,15 +321,34 @@ func (s *DeliveryService) UpdateDeliverySettingsDTO(businessID uint, input Updat
 		if err != nil {
 			return err
 		}
+		if err := input.mergePartnerLinks(settings); err != nil {
+			return err
+		}
 		input.applyTo(settings)
+		if input.ExternalPartnerLinksBase != nil && input.ExternalPartnerLinks != nil {
+			settings.ThirdPartyEnabled = settings.DeliveryEnabled && hasJSONArrayValues(json.RawMessage(settings.ExternalPartnerLinks))
+		}
 		// Sync zones first so validateDeliverySettings sees the post-sync snapshot.
 		// A failed validation rolls back the zone rows with the rest of the tx (R1).
-		if input.Zones != nil {
-			serializedZones, syncErr := s.syncDeliveryZones(tx, businessID, *input.Zones)
+		if input.Zones != nil || input.RemovedZoneIDs != nil {
+			var zones []UpdateDeliveryZoneInput
+			if input.Zones != nil {
+				zones = *input.Zones
+			}
+			stored, syncErr := s.syncDeliveryZones(tx, businessID, zones, input.RemovedZoneIDs)
 			if syncErr != nil {
 				return syncErr
 			}
+			serializedZones, marshalErr := json.Marshal(stored)
+			if marshalErr != nil {
+				return marshalErr
+			}
 			settings.DeliveryZones = database.JSONRawMessage(normalizeJSONRaw(serializedZones, "[]"))
+			if input.RemovedZoneIDs != nil {
+				// The sender may not know every zone, so its flag cannot be used.
+				settings.InHouseDeliveryEnabled = settings.DeliveryEnabled &&
+					slices.ContainsFunc(stored, func(zone DeliveryZoneDTO) bool { return zone.IsActive })
+			}
 		}
 		if err := s.validateDeliverySettings(settings); err != nil {
 			return err
@@ -1248,12 +1273,16 @@ func rawZonesToPublicDTO(zones []database.DeliveryZone) []DeliveryZoneDTO {
 	return result
 }
 
-func (s *DeliveryService) syncDeliveryZones(tx *gorm.DB, businessID uint, inputs []UpdateDeliveryZoneInput) (json.RawMessage, error) {
+// syncDeliveryZones stores the sent zones and returns all zones of the venue.
+// Without removedIDs, every zone that was not sent is deleted.
+func (s *DeliveryService) syncDeliveryZones(tx *gorm.DB, businessID uint, inputs []UpdateDeliveryZoneInput, removedIDs *[]uint) ([]DeliveryZoneDTO, error) {
 	keepIDs := make([]uint, 0, len(inputs))
 	for _, input := range inputs {
 		zone := database.DeliveryZone{BusinessID: businessID}
 		if input.ID != nil && *input.ID > 0 {
-			if err := tx.Where("business_id = ? AND id = ?", businessID, uint(*input.ID)).First(&zone).Error; err != nil {
+			if err := tx.Where("business_id = ? AND id = ?", businessID, uint(*input.ID)).First(&zone).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, fmt.Errorf("%w: id %d", ErrDeliveryZoneRemoved, *input.ID)
+			} else if err != nil {
 				return nil, err
 			}
 		}
@@ -1280,6 +1309,9 @@ func (s *DeliveryService) syncDeliveryZones(tx *gorm.DB, businessID uint, inputs
 	}
 	removed := func() *gorm.DB {
 		zones := tx.Model(&database.DeliveryZone{}).Where("business_id = ?", businessID)
+		if removedIDs != nil {
+			return zones.Where("id IN ?", *removedIDs)
+		}
 		if len(keepIDs) > 0 {
 			zones = zones.Where("id NOT IN ?", keepIDs)
 		}
@@ -1303,11 +1335,7 @@ func (s *DeliveryService) syncDeliveryZones(tx *gorm.DB, businessID uint, inputs
 	if err := tx.Where("business_id = ?", businessID).Order("priority DESC, estimated_time ASC, id ASC").Find(&rawZones).Error; err != nil {
 		return nil, err
 	}
-	serialized, err := json.Marshal(rawZonesToDTO(rawZones))
-	if err != nil {
-		return nil, err
-	}
-	return serialized, nil
+	return rawZonesToDTO(rawZones), nil
 }
 
 // zoneBoundaries holds the geographic boundary data for a delivery zone.

@@ -23,7 +23,7 @@ interface AIMenuOnboardingProps {
     initialTab?: Source;
     venueName?: string;
     /** What the menu holds already; an import is added to it. */
-    currentCategories?: { name: string }[];
+    currentCategories?: { name: string; items?: { name: string }[] }[];
     /** L3-3: true while sanitization review owns Esc (parent must not dismiss). */
     onBlockingOverlayChange?: (blocking: boolean) => void;
     /** True while closing would lose an import: one is running or under review. */

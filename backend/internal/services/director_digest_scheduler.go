@@ -121,10 +121,11 @@ func (s *DirectorDigestScheduler) loop() {
 //   - owner_address                 — DetermineBusinessOwnerLanguage → GetUserByAddress, digestTurnedOff
 //   - director_digest_last_sent_at  — DB-backed dedup claim
 //   - display_currency, default_currency — resolveReportCurrency
+//   - daily_briefing_enabled        — maybeDispatch, the venue's own switch
 func (s *DirectorDigestScheduler) loadActiveBusinesses() ([]database.Business, error) {
 	var businesses []database.Business
 	q := s.db.
-		Select("id", "business_id", "name", "owner_name", "email", "timezone", "default_language", "user_id", "owner_address", "director_digest_last_sent_at", "display_currency", "default_currency")
+		Select("id", "business_id", "name", "owner_name", "email", "timezone", "default_language", "user_id", "owner_address", "director_digest_last_sent_at", "display_currency", "default_currency", "daily_briefing_enabled")
 	err := q.Where("is_active = ? AND closed_at IS NULL", true).Find(&businesses).Error
 	return businesses, err
 }
@@ -167,7 +168,7 @@ func (s *DirectorDigestScheduler) maybeDispatch(business *database.Business, now
 		return
 	}
 
-	if s.digestTurnedOff(business) {
+	if !business.DailyBriefingEnabled || s.digestTurnedOff(business) {
 		return
 	}
 

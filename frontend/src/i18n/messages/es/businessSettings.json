@@ -291,6 +291,11 @@
     "essentialsDescription": "URL personalizada y una breve descripción que verán tus clientes",
     "socialMediaTitle": "Redes sociales",
     "socialMediaDescription": "Dónde te pueden seguir los clientes",
+    "socialErrors": {
+      "wrongNetwork": "Esta dirección es de {network}. Ponla en el campo de {network}.",
+      "noPage": "Este enlace no dice qué página abrir. Pega la dirección de tu página.",
+      "invalidHandle": "{network} no admite este nombre. Revisa que no tenga espacios ni símbolos y que no sea demasiado largo."
+    },
     "contactInfoHint": "El teléfono, sitio web y dirección de la página pública se gestionan aquí. El logo está en Aspecto.",
     "logoTitle": "Logo",
     "logoDescription": "Sube el logo de tu negocio. Aparece en el hero de la página pública, la barra fija y los recibos.",
@@ -526,6 +531,9 @@
     "ordersAndPaymentsDesc": "Recibe emails cuando se realizan pedidos o se reciben pagos",
     "reportsAndAnalytics": "Reportes y Análisis",
     "reportsAndAnalyticsDesc": "El correo diario con el resumen de cada uno de tus negocios",
+    "venueBriefing": "Resumen diario de este restaurante",
+    "venueBriefingDesc": "Desactívalo para dejar de recibir el correo solo de este restaurante.",
+    "venueBriefingAccountOff": "Desactivado para todos tus restaurantes. Primero activa Reportes y Análisis, arriba.",
     "operationalSection": "Alertas Operativas",
     "operationalDescription": "Alertas repetitivas para el equipo sobre pedidos, cocina, reservas, entregas, cuentas y pagos.",
     "operationalEnabled": "Activar alertas operativas",

@@ -115,9 +115,10 @@ describe("ConfigurationSection", () => {
       expect(field).toHaveValue(value);
       expect(current).toBe(amount);
     };
-    // Emptied: the amount from before, never the half-deleted "4".
+    // Unreadable: the amount from before. Emptied: 0, as shown on leaving.
     type("4", 4);
-    type("", 40);
+    type("x", 40);
+    type("", 0);
     type("1", 1);
     type("12.", 12);
     type("12.0", 12);
@@ -127,7 +128,10 @@ describe("ConfigurationSection", () => {
     fireEvent.blur(field);
     expect(field).toHaveValue("12.5");
     expect(current).toBe(12.5);
-    type("", 12.5);
+    type("", 0);
+    fireEvent.blur(field);
+    expect(field).toHaveValue("0");
+    expect(current).toBe(0);
   });
 
   it("renders payment mode radio group with both options", () => {

@@ -9,7 +9,7 @@ import React, {
 } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Button, Input } from "@nextui-org/react";
+import { Button, Input, Select, SelectItem } from "@nextui-org/react";
 import { ArrowLeft } from "lucide-react";
 import { useAccount } from "wagmi";
 import {
@@ -26,6 +26,7 @@ import {
   useSimpleLocale,
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
+import { getLocaleDisplayName, guestLocales } from "@/i18n/localeRegistry";
 import { UserInterface as User } from "@/interface/users/users-interface";
 import {
   safeActivationToken,
@@ -33,6 +34,7 @@ import {
 } from "@/lib/analytics/activationEvents";
 import {
   getDefaultsForCountry,
+  menuLanguageForCountry,
   unsupportedLocalCurrency,
 } from "@/lib/geoDefaults";
 import { randomUUID } from "@/lib/randomUUID";
@@ -255,6 +257,9 @@ function BusinessRegisterPageInner() {
   };
   const registration = { ...formData, ...contact };
   const country = (formData.address.country || "").trim();
+  // Follows the country until someone picks one.
+  const menuLanguage =
+    formData.default_language || menuLanguageForCountry(country, locale);
   const missing = missingFields(registration, { signedIn: isAuthenticated });
   const isMissing = (field: RegistrationField) =>
     submitted && missing.includes(field);
@@ -351,7 +356,12 @@ function BusinessRegisterPageInner() {
   }, [formData]);
 
   const setField = (
-    field: "name" | "owner_name" | "email" | "business_type",
+    field:
+      | "name"
+      | "owner_name"
+      | "email"
+      | "business_type"
+      | "default_language",
     value: string,
   ) => setFormData((prev) => ({ ...prev, [field]: value }));
 
@@ -405,8 +415,9 @@ function BusinessRegisterPageInner() {
         default_currency: currency,
         display_currency: currency,
         timezone: venueTimeZone(country),
-        default_language: locale || "en",
-        source_language: locale || "en",
+        default_language: menuLanguage,
+        source_language: menuLanguage,
+        // Tickets are read by staff, so they follow the dashboard language.
         print_language: locale || "en",
         counter_count: 3,
         counter_prefix: "C",
@@ -660,6 +671,25 @@ function BusinessRegisterPageInner() {
               )}
             </p>
           </div>
+
+          <Select
+            label={t("businessInfo.fields.menuLanguage.label")}
+            description={t("businessInfo.fields.menuLanguage.description")}
+            selectedKeys={[menuLanguage]}
+            onChange={(e) => setField("default_language", e.target.value)}
+            disallowEmptySelection
+            isDisabled={creating}
+            variant="bordered"
+            size="lg"
+            classNames={{
+              trigger: inputClassNames.inputWrapper,
+              label: inputClassNames.label,
+            }}
+          >
+            {guestLocales.map((code) => (
+              <SelectItem key={code}>{getLocaleDisplayName(code)}</SelectItem>
+            ))}
+          </Select>
 
           <Input
             label={t("businessInfo.fields.city.label")}

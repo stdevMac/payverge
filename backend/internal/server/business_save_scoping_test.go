@@ -34,9 +34,9 @@ func TestUpdateBusinessChanges_LeavesOtherColumns(t *testing.T) {
 	assert.Equal(t, "#abcabc", reloaded.DesignSettings.PrimaryColor, "design columns must be omitted")
 }
 
-// UpdateBusinessDesignOnly must write only the design_* columns and leave every
+// ChangeBusinessDesign must write only the design_* columns and leave every
 // other column untouched.
-func TestUpdateBusinessDesignOnly_WritesOnlyDesignColumns(t *testing.T) {
+func TestChangeBusinessDesign_WritesOnlyDesignColumns(t *testing.T) {
 	setupStaffHandlerTestDB(t)
 	business := createBusinessHandlerTestBusiness(t, "0xOwnerScopeB", "scope-design")
 
@@ -44,12 +44,10 @@ func TestUpdateBusinessDesignOnly_WritesOnlyDesignColumns(t *testing.T) {
 		Where("id = ?", business.ID).
 		Update("description", "KEEPME").Error)
 
-	loaded, err := database.GetBusinessByID(business.ID)
-	require.NoError(t, err)
-	loaded.Description = "SHOULD_NOT_PERSIST"
-	loaded.DesignSettings.PrimaryColor = "#123456"
-
-	require.NoError(t, database.UpdateBusinessDesignOnly(loaded))
+	require.NoError(t, database.ChangeBusinessDesign(business.ID, func(design *database.BusinessDesignSettings) error {
+		design.PrimaryColor = "#123456"
+		return nil
+	}))
 
 	reloaded, err := database.GetBusinessByID(business.ID)
 	require.NoError(t, err)
@@ -95,15 +93,15 @@ func TestSaveBatch_DesignAndBusinessEditsDoNotClobber(t *testing.T) {
 
 	bizLeg, err := database.GetBusinessByID(business.ID)
 	require.NoError(t, err)
-	designLeg, err := database.GetBusinessByID(business.ID) // stale Description = "ORIGINAL"
-	require.NoError(t, err)
 
 	before := *bizLeg
 	bizLeg.Description = "EDITED"
 	require.NoError(t, database.UpdateBusinessChanges(&before, bizLeg))
 
-	designLeg.DesignSettings.PrimaryColor = "#222222"
-	require.NoError(t, database.UpdateBusinessDesignOnly(designLeg))
+	require.NoError(t, database.ChangeBusinessDesign(business.ID, func(design *database.BusinessDesignSettings) error {
+		design.PrimaryColor = "#222222"
+		return nil
+	}))
 
 	reloaded, err := database.GetBusinessByID(business.ID)
 	require.NoError(t, err)

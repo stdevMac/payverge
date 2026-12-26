@@ -75,6 +75,26 @@ describe("ContactEditor country", () => {
   });
 });
 
+it("says in Spanish what is wrong with a social link", () => {
+  const { getTranslation } = jest.requireActual("@/i18n/getTranslation");
+  render(
+    <ContactEditor
+      {...baseProps}
+      t={(key) => getTranslation(`businessSettings.${key}`, "es")}
+      socialMedia={{
+        instagram: "https://facebook.com/bodegon",
+        facebook: "facebook.com/profile.php",
+        tiktok: "mi bodegón",
+      }}
+    />,
+  );
+  expect(
+    screen.getByText("Esta dirección es de Facebook. Ponla en el campo de Facebook."),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/no dice qué página abrir/)).toBeInTheDocument();
+  expect(screen.getByText(/TikTok no admite este nombre/)).toBeInTheDocument();
+});
+
 describe("ContactEditor", () => {
   beforeEach(() => jest.clearAllMocks());
 

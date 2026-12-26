@@ -535,11 +535,11 @@ func supportRequestFailedNotice(locale string) string {
 func supportRequestSentAnswer(locale string) string {
 	switch canonicalOpsLocale(locale) {
 	case "es-AR":
-		return "Tu solicitud de soporte ya se envió. El equipo de Payverge la va a revisar."
+		return "Tu solicitud de soporte ya se envió. La van a revisar quienes administran este servidor."
 	case "es":
-		return "Tu solicitud de soporte ya se ha enviado. El equipo de Payverge la revisará."
+		return "Tu solicitud de soporte ya se ha enviado. La revisarán quienes administran este servidor."
 	default:
-		return "Your support request was sent. The Payverge team will review it."
+		return "Your support request was sent. The people who run this server will review it."
 	}
 }
 

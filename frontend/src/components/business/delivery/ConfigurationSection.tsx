@@ -14,9 +14,10 @@ import {
 import { Settings, AlertTriangle } from "lucide-react";
 import type { DeliveryOrder, DeliverySettingsDto } from "@/api/delivery";
 import { asDollars } from "@/types/money";
-import { DecimalInput, applyDecimalBlur } from "@/components/ui/DecimalInput";
+import { DecimalInput } from "@/components/ui/DecimalInput";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { deriveCurrencyPrefix } from "./currencyPrefix";
+import { readMoneyField } from "./moneyField";
 
 interface ConfigurationSectionProps {
   settings: Pick<
@@ -106,19 +107,18 @@ export function ConfigurationSection({
     setText(text);
     const before =
       typing.current?.key === key ? typing.current.before : settings[key];
-    // Emptied or unreadable: the amount from before, as when the field is left.
-    const reported =
-      applyDecimalBlur(text, { min: 0, step: 0.01, maxFractionDigits: 2, currency })
-        .value ?? before;
+    // Unreadable: the amount from before, as when the field is left.
+    const reported = readMoneyField(text, currency) ?? before;
     typing.current = { key, before, reported };
     if (reported !== settings[key]) onChange(key, asDollars(reported));
   };
   const leaveMoney = (
     key: MoneyKey,
-    amount: number | null,
+    text: string,
     setText: (text: string) => void,
   ) => {
     typing.current = undefined;
+    const amount = readMoneyField(text, currency);
     if (amount === null) return;
     setText(fieldText(amount));
     onChange(key, asDollars(amount));
@@ -237,8 +237,8 @@ export function ConfigurationSection({
             onValueChange={(text) =>
               typeMoney("flat_delivery_fee", text, setBaseFeeText)
             }
-            onParsedChange={(n) =>
-              leaveMoney("flat_delivery_fee", n, setBaseFeeText)
+            onBlur={() =>
+              leaveMoney("flat_delivery_fee", baseFeeText, setBaseFeeText)
             }
             isInvalid={moneyInvalid(baseFeeText)}
             errorMessage={
@@ -262,8 +262,8 @@ export function ConfigurationSection({
             onValueChange={(text) =>
               typeMoney("free_delivery_minimum", text, setFreeAboveText)
             }
-            onParsedChange={(n) =>
-              leaveMoney("free_delivery_minimum", n, setFreeAboveText)
+            onBlur={() =>
+              leaveMoney("free_delivery_minimum", freeAboveText, setFreeAboveText)
             }
             isInvalid={moneyInvalid(freeAboveText)}
             errorMessage={
@@ -286,8 +286,8 @@ export function ConfigurationSection({
             onValueChange={(text) =>
               typeMoney("minimum_order_amount", text, setMinimumOrderText)
             }
-            onParsedChange={(n) =>
-              leaveMoney("minimum_order_amount", n, setMinimumOrderText)
+            onBlur={() =>
+              leaveMoney("minimum_order_amount", minimumOrderText, setMinimumOrderText)
             }
             isInvalid={moneyInvalid(minimumOrderText)}
             errorMessage={

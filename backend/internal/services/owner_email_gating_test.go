@@ -65,6 +65,37 @@ func TestDirectorDigestHonoursTheReportsSwitch(t *testing.T) {
 	}
 }
 
+// Switching the briefing off for one venue leaves the owner's other venues alone.
+func TestDirectorDigestHonoursTheVenueSwitch(t *testing.T) {
+	db := setupTestDB(t)
+	require.NoError(t, db.AutoMigrate(&database.User{}, &emails.EmailDeliveryEvent{}))
+	provider := installCaptureEmailServer(t)
+	uid := uint(5)
+	require.NoError(t, db.Create(&database.User{
+		ID: uid, Email: "owner@example.com", Address: "0xabc", NotificationPreferences: structs.NewAccountNotificationPreferences(),
+	}).Error)
+	for id := uint(1); id <= 2; id++ {
+		require.NoError(t, db.Create(&database.Business{
+			ID: id, BusinessId: fmt.Sprintf("venue-%d", id), Name: fmt.Sprintf("Venue %d", id), Timezone: "UTC",
+			Email: fmt.Sprintf("venue%d@example.com", id), UserID: &uid,
+		}).Error)
+	}
+	require.NoError(t, db.Model(&database.Business{}).Where("id = 2").Update("daily_briefing_enabled", false).Error)
+
+	s := NewDirectorDigestScheduler(db, emails.EmailServerInstance, nil)
+	loaded, err := s.loadActiveBusinesses()
+	require.NoError(t, err)
+	require.Len(t, loaded, 2)
+	for i := range loaded {
+		s.maybeDispatch(&loaded[i], time.Date(2026, 12, 1, digestHourDefault, 5, 0, 0, time.UTC))
+	}
+	require.Len(t, provider.sent, 1)
+
+	var off database.Business
+	require.NoError(t, db.First(&off, 2).Error)
+	require.Nil(t, off.DirectorDigestLastSentAt)
+}
+
 // seedStoppedVenues creates venue 1 open, venue 2 suspended and venue 3 closed.
 func seedStoppedVenues(t *testing.T) {
 	t.Helper()

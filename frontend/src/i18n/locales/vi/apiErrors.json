@@ -34,6 +34,8 @@
   "delivery_requires_zone_or_partner": "Bật ít nhất một vùng đang hoạt động hoặc liên kết đối tác bên ngoài cho chế độ thực hiện này.",
   "delivery_zone_priority_invalid": "Độ ưu tiên vùng phải từ 1 trở lên.",
   "delivery_zone_priority_duplicate": "Hai vùng đang hoạt động dùng chung độ ưu tiên. Gán mỗi vùng một độ ưu tiên riêng.",
+  "delivery_zone_removed": "Một vùng bạn đã sửa đã bị xóa ở cửa sổ khác. Hãy xóa cả ở đây hoặc tải lại trang.",
+  "partner_links_too_many": "Một liên kết đối tác đã được thêm ở cửa sổ khác, và chỉ có tối đa 5. Hãy xóa một liên kết ở đây hoặc tải lại trang.",
   "delivery_zone_estimated_time_invalid": "Thời gian giao hàng ước tính của vùng phải lớn hơn không.",
   "delivery_hours_invalid": "Giờ giao hàng phải dùng định dạng 24 giờ HH:MM.",
   "PAYMENT_FAILED": "Không thể hoàn tất thanh toán. Vui lòng thử lại.",

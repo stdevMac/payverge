@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stdevmac/payverge/backend/internal/agents/ops_guides"
 	"github.com/stdevmac/payverge/backend/internal/assistantcontract"
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/llm"
@@ -111,7 +112,7 @@ func TestOpsAsk_SupportCardStaysWithoutModel(t *testing.T) {
 		canWrite      bool
 	}{
 		{"no write access", "I want support", false},
-		{"the card's own question", "How do I contact Payverge support?", true},
+		{"the card's own question", "How do I contact support?", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			provider := &supportScriptProvider{callTool: true}
@@ -202,5 +203,19 @@ func TestOpsSupportSentClaim(t *testing.T) {
 		"Yes, Payverge supports several devices.": false,
 	} {
 		assert.Equal(t, want, opsSupportSentClaim.MatchString(text), text)
+	}
+}
+
+// The request goes to the admins of this server, not to a company.
+func TestSupportTextsNameTheServersOwnPeople(t *testing.T) {
+	for locale, want := range map[string]string{
+		"en":    "The people who run this server will review it.",
+		"es":    "La revisarán quienes administran este servidor.",
+		"es-AR": "La van a revisar quienes administran este servidor.",
+	} {
+		assert.Contains(t, supportRequestSentAnswer(locale), want)
+		guide, ok := ops_guides.NewDefaultCatalog().Get(locale, "support-contact")
+		require.True(t, ok)
+		assert.NotContains(t, guide.Answer, "Payverge")
 	}
 }

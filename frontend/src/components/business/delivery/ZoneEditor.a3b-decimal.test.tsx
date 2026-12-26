@@ -65,3 +65,44 @@ describe("A3b ZoneEditor money DecimalInput", () => {
     expect(Number(last.delivery_fee)).toBeCloseTo(12.5, 5);
   });
 });
+
+function Form({ zone, report }: { zone: DeliveryZoneDto; report: (z: DeliveryZoneDto) => void }) {
+  const [current, setCurrent] = React.useState(zone);
+  return (
+    <ZoneEditor
+      zone={current}
+      onChange={(z) => {
+        report(z);
+        setCurrent(z);
+      }}
+      tString={(k) => k}
+    />
+  );
+}
+
+it.each([
+  ["zone-postal-codes", "postal_codes"],
+  ["zone-cities", "cities"],
+])("reports %s while typing and tidies the text on leaving", (id, key) => {
+  const report = jest.fn();
+  render(<Form zone={baseZone} report={report} />);
+  const field = screen.getByTestId(id);
+  typeChars(field, "1425 ,1414,");
+  expect(report.mock.lastCall[0].boundaries[key]).toEqual(["1425", "1414"]);
+  expect(field).toHaveValue("1425 ,1414,");
+  fireEvent.blur(field);
+  expect(field).toHaveValue("1425, 1414");
+});
+
+it.each([
+  ["zone-delivery-fee", "delivery_fee"],
+  ["zone-minimum-order", "minimum_order_amount"],
+] as const)("an emptied %s is 0, on screen too", (id, key) => {
+  const report = jest.fn();
+  render(<Form zone={{ ...baseZone, [key]: asDollars(4) }} report={report} />);
+  const field = screen.getByTestId(id);
+  fireEvent.change(field, { target: { value: "" } });
+  expect(report.mock.lastCall[0][key]).toBe(0);
+  fireEvent.blur(field);
+  expect(field).toHaveValue("0");
+});

@@ -140,7 +140,7 @@ whose `COMPOSE_FILE` lists `docker-compose.build.yml`, pins
 the version already in `.env`, except a leftover `local` when nothing is
 being built, which is resolved to a release. With `--dir` it copies the
 deploy files somewhere else first. To upgrade a release install, run its own
-copy: `bash /opt/payverge/install.sh --version 1.3.0`.
+copy: `bash /opt/payverge/install.sh --version 1.3.1`. <!-- x-release-please-version -->
 
 ### By hand
 
@@ -295,9 +295,11 @@ Delete `DEMO_DATA=true` from `.env` first when it is there, and run
 The installer pins the image version in `.env` (`PAYVERGE_VERSION=1.2.3`).
 To upgrade:
 
+<!-- x-release-please-start-version -->
 ```sh
-bash install.sh --version 1.3.0
+bash install.sh --version 1.3.1
 ```
+<!-- x-release-please-end -->
 
 Before it changes anything, the installer takes a backup set with the old
 version (`docker compose run --rm backup once`). It does so whenever the
@@ -318,13 +320,15 @@ refused before the backup.
 By hand, take the backup yourself first, then set `PAYVERGE_VERSION` in `.env`
 and pull and start:
 
+<!-- x-release-please-start-version -->
 ```sh
 docker compose run --rm backup once
-# set PAYVERGE_VERSION=1.3.0 in .env
+# set PAYVERGE_VERSION=1.3.1 in .env
 docker compose pull
 docker compose up -d
 docker compose up -d --force-recreate --no-deps caddy   # load a changed Caddyfile
 ```
+<!-- x-release-please-end -->
 
 Read the release notes first, because a release can add a required setting.
 
@@ -361,25 +365,29 @@ does not check it, and `PAYVERGE_VERSION` is a tag, which can be moved. To
 check what you run, install [cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
 and verify each image before starting it:
 
+<!-- x-release-please-start-version -->
 ```sh
 for image in backend frontend; do
-  cosign verify "ghcr.io/stdevmac/payverge-$image:1.3.0" \
+  cosign verify "ghcr.io/stdevmac/payverge-$image:1.3.1" \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
     --certificate-identity https://github.com/stdevMac/payverge/.github/workflows/release.yml@refs/heads/main
 done
 ```
+<!-- x-release-please-end -->
 
 The output names the digest that was signed (`"docker-manifest-digest"`). To
 make Compose run exactly that image even if the tag later moves, pin the
 digest in `docker-compose.override.yml`:
 
+<!-- x-release-please-start-version -->
 ```yaml
 services:
   backend:
-    image: ghcr.io/stdevmac/payverge-backend:1.3.0@sha256:<digest from cosign>
+    image: ghcr.io/stdevmac/payverge-backend:1.3.1@sha256:<digest from cosign>
   frontend:
-    image: ghcr.io/stdevmac/payverge-frontend:1.3.0@sha256:<digest from cosign>
+    image: ghcr.io/stdevmac/payverge-frontend:1.3.1@sha256:<digest from cosign>
 ```
+<!-- x-release-please-end -->
 
 The pin wins over `PAYVERGE_VERSION`, so update or remove it on every upgrade,
 including one done with `install.sh --version`.
