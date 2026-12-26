@@ -90,6 +90,7 @@
   "STAFF_ROLE_EXCEEDS_ACCESS": "Den här rollen har behörigheter som du inte har. Be ägaren att göra det.",
   "manager_required": "Be en chef att ta bort det här",
   "online_checkout_in_progress": "En gäst betalar den här notan online just nu. Vänta på betalningen eller försök igen om några minuter. En USDC-betalning kan ta upp till en halvtimme.",
+  "delivery_moved": "Notan för den här leveransen flyttades till ett annat bord i samma ögonblick. Inget ändrades. Försök igen.",
   "pin_not_set": "Välj din egen PIN-kod först",
   "owner_required": "Bara ägaren kan göra detta",
   "own_request": "Ägaren eller en annan chef måste godkänna detta",

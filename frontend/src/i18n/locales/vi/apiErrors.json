@@ -90,6 +90,7 @@
   "STAFF_ROLE_EXCEEDS_ACCESS": "Vai trò này có những quyền mà bạn không có. Hãy nhờ chủ quán thực hiện.",
   "manager_required": "Hãy nhờ quản lý bỏ mục này",
   "online_checkout_in_progress": "Một khách đang thanh toán hóa đơn này trực tuyến. Hãy chờ khoản thanh toán đó hoặc thử lại sau vài phút. Thanh toán bằng USDC có thể mất đến nửa giờ.",
+  "delivery_moved": "Hóa đơn của đơn giao hàng này vừa được chuyển sang bàn khác cùng lúc đó. Không có gì thay đổi. Hãy thử lại.",
   "pin_not_set": "Hãy đặt mã PIN của bạn trước",
   "owner_required": "Chỉ chủ quán mới làm được việc này",
   "own_request": "Chủ quán hoặc một quản lý khác phải duyệt việc này",

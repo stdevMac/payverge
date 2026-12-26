@@ -637,7 +637,11 @@ export default function DispatchConsole({
         }
         return true;
       }
-      if (getApiErrorCode(err) === "online_checkout_in_progress") {
+      if (
+        ["online_checkout_in_progress", "delivery_moved"].includes(
+          getApiErrorCode(err) ?? "",
+        )
+      ) {
         showError(getLocalizedApiError(err, locale));
         return false;
       }

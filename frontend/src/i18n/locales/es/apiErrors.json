@@ -90,6 +90,7 @@
   "STAFF_ROLE_EXCEEDS_ACCESS": "Este rol incluye permisos que tú no tienes. Pide al propietario que lo haga.",
   "manager_required": "Pide a un gerente que lo quite",
   "online_checkout_in_progress": "Un cliente está pagando esta cuenta en línea ahora mismo. Espera ese pago o inténtalo de nuevo en unos minutos. Un pago con USDC puede tardar hasta media hora.",
+  "delivery_moved": "La cuenta de esta entrega se movió a otra mesa en ese mismo momento. No se cambió nada. Inténtalo de nuevo.",
   "pin_not_set": "Primero crea tu propio PIN",
   "owner_required": "Solo el dueño puede hacer esto",
   "own_request": "Tiene que aprobarlo el dueño u otro gerente",

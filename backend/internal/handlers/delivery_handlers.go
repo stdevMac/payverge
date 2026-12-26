@@ -549,6 +549,8 @@ func (h *DeliveryHandler) UpdateDeliveryStatus(c *gin.Context) {
 		switch {
 		case errors.Is(err, database.ErrReductionNeedsManager):
 			serverhelpers.RespondManagerRequired(c)
+		case errors.Is(err, services.ErrDeliveryMoved):
+			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeDeliveryMoved, serverhelpers.DeliveryMovedMessage)
 		case errors.Is(err, services.ErrInvalidDeliveryStatus):
 			serverhelpers.RespondWithError(c, http.StatusBadRequest, serverhelpers.ErrCodeInvalidInput, "Invalid delivery status")
 		case errors.Is(err, services.ErrDeliveryStatusTerminal):
@@ -670,6 +672,8 @@ func (h *DeliveryHandler) CancelDeliveryOrder(c *gin.Context) {
 		switch {
 		case errors.Is(err, database.ErrReductionNeedsManager):
 			serverhelpers.RespondManagerRequired(c)
+		case errors.Is(err, services.ErrDeliveryMoved):
+			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeDeliveryMoved, serverhelpers.DeliveryMovedMessage)
 		case errors.Is(err, services.ErrDeliveryStatusTerminal):
 			// Cancelling an already-terminal delivery is a conflict, not a server
 			// error. (The lifecycle path is idempotent for already-cancelled, but a

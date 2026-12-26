@@ -90,6 +90,7 @@
   "STAFF_ROLE_EXCEEDS_ACCESS": "此角色包含您没有的权限。请让所有者来操作。",
   "manager_required": "请让经理来移除",
   "online_checkout_in_progress": "有顾客正在在线支付这张账单。请等待该付款完成，或几分钟后重试。USDC付款最多可能需要半小时。",
+  "delivery_moved": "此配送的账单在同一时刻被移到了另一张餐桌。未做任何更改。请重试。",
   "pin_not_set": "请先设置您自己的 PIN 码",
   "owner_required": "只有店主可以执行此操作",
   "own_request": "需要店主或其他经理批准",

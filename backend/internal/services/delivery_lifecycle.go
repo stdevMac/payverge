@@ -55,6 +55,13 @@ var ErrDeliveryOrderNotFound = errors.New("delivery order not found for order")
 // the raw text server-side only.
 var ErrDeliveryInvalidState = errors.New("delivery is not in a state that allows this action")
 
+// ErrDeliveryMoved — a table merge moved the delivery to another bill while it
+// was being called off. Nothing was changed, and trying again helps.
+var ErrDeliveryMoved = errors.New("delivery moved to another check, try again")
+
+// callOffTries is how often calling off a delivery follows it to another bill.
+const callOffTries = 3
+
 // AcceptDeliveryResult tells the handler what the accept did.
 type AcceptDeliveryResult struct {
 	Delivery        *database.DeliveryOrder
@@ -278,7 +285,7 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 	var delivery database.DeliveryOrder
 	var alreadyTerminal bool
 	orderCancelled := func() {}
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	callOff := func(tx *gorm.DB) error {
 		var bill database.Bill
 		var haveBill bool
 		// Lock-order contract (DEL-PAY-02): bill FIRST, then delivery. The
@@ -313,8 +320,7 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 			return nil // idempotent — exit early, no writes
 		}
 		if delivery.BillID != pre.BillID {
-			// A table merge moved the delivery while this waited for the bill.
-			return fmt.Errorf("delivery moved to another check, try again: %w", ErrDeliveryInvalidState)
+			return ErrDeliveryMoved // while this waited for the bill
 		}
 
 		limited := len(limits) > 0 && limits[0] != database.ReductionUnlimited
@@ -434,7 +440,16 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 			return nil
 		}
 		return closeBillOfCalledOffDeliveryTx(tx, &delivery, &bill, actor, kind)
-	})
+	}
+	var err error
+	for range callOffTries {
+		// A new transaction each time: one that holds the old bill must not wait
+		// for another.
+		delivery = database.DeliveryOrder{}
+		if err = s.db.Transaction(callOff); !errors.Is(err, ErrDeliveryMoved) {
+			break
+		}
+	}
 	if err != nil {
 		// errExpiredButPaid and errExpiryAwaitsTransfer are for ExpireUnpaidDeliveries.
 		return database.PauseUSDCAfterRefusal(err, actor)

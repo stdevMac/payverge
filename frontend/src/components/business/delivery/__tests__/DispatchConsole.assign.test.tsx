@@ -177,9 +177,12 @@ it("tells a waiter to ask a manager when the delivery was already accepted", asy
   );
 });
 
-it("says that a guest is paying when a delivery cannot be cancelled", async () => {
+it.each([
+  ["online_checkout_in_progress", "paying this bill online"],
+  ["delivery_moved", "Nothing was changed. Try again"],
+])("says why a delivery was not cancelled: %s", async (code, text) => {
   mockDeliveryApi.updateDeliveryOrderStatus.mockRejectedValue({
-    response: { status: 409, data: { code: "online_checkout_in_progress" } },
+    response: { status: 409, data: { code } },
   });
   render(<DispatchConsole businessId={1} />);
   await waitFor(() => expect(capturedRowProps.length).toBeGreaterThan(0));
@@ -188,6 +191,6 @@ it("says that a guest is paying when a delivery cannot be cancelled", async () =
     __toastFns: { showError: jest.Mock };
   };
   expect(toast.__toastFns.showError).toHaveBeenLastCalledWith(
-    expect.stringContaining("paying this bill online"),
+    expect.stringContaining(text),
   );
 });

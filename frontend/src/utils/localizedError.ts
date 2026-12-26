@@ -94,16 +94,19 @@ export function localizedErrorMessage(error: unknown, locale: Locale): string {
 /**
  * The caller's own message, except when the server says that a manager has to
  * take the dish off, or that a guest is paying for it online: then the person
- * needs to know whom to ask, or that it can be done later.
+ * needs to know whom to ask, or that it can be done later. The same goes for a
+ * delivery whose bill moved meanwhile: it can be cancelled right away.
  */
 export function reductionRefusedOr(
   error: unknown,
   locale: Locale,
   fallback: string,
 ): string {
-  return ["manager_required", "online_checkout_in_progress"].includes(
-    getApiErrorCode(error) ?? "",
-  )
+  return [
+    "manager_required",
+    "online_checkout_in_progress",
+    "delivery_moved",
+  ].includes(getApiErrorCode(error) ?? "")
     ? getLocalizedApiError(error, locale)
     : fallback;
 }

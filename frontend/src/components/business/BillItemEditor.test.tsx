@@ -231,7 +231,7 @@ describe("BillItemEditor menu", () => {
 });
 
 describe("reductionRefusedOr", () => {
-  it.each(["manager_required", "online_checkout_in_progress"])(
+  it.each(["manager_required", "online_checkout_in_progress", "delivery_moved"])(
     "says why the server refused: %s",
     (code) => {
       const refusal = { response: { status: 409, data: { code } } };

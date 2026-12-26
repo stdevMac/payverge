@@ -90,6 +90,7 @@
   "STAFF_ROLE_EXCEEDS_ACCESS": "Deze rol bevat rechten die je niet hebt. Vraag de eigenaar om dit te doen.",
   "manager_required": "Vraag een manager om dit te verwijderen",
   "online_checkout_in_progress": "Een gast betaalt deze rekening nu online. Wacht op die betaling of probeer het over een paar minuten opnieuw. Een USDC-betaling kan tot een half uur duren.",
+  "delivery_moved": "De rekening van deze bezorging werd op hetzelfde moment naar een andere tafel verplaatst. Er is niets gewijzigd. Probeer het opnieuw.",
   "pin_not_set": "Stel eerst je eigen pincode in",
   "owner_required": "Alleen de eigenaar kan dit doen",
   "own_request": "De eigenaar of een andere manager moet dit goedkeuren",

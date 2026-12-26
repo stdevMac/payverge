@@ -85,6 +85,9 @@ const (
 	// ErrCodeDeliveryClosed: the delivery was delivered, cancelled or failed in
 	// the meantime. The dispatch screen reloads on it (deliverySettings.json).
 	ErrCodeDeliveryClosed = "delivery_closed"
+	// ErrCodeDeliveryMoved: tables were merged while the delivery was being
+	// called off, and trying again helps (apiErrors.json).
+	ErrCodeDeliveryMoved = "delivery_moved"
 
 	// Operator bill-lifecycle code. Localized operator-tier under
 	// messages/*/billManager.json (voidRefund.errors.kitchenTicketsLive),
@@ -261,6 +264,9 @@ func RespondWithFieldError(c *gin.Context, status int, field string, message str
 	})
 }
 
+// DeliveryMovedMessage goes with ErrCodeDeliveryMoved.
+const DeliveryMovedMessage = "The bill of this delivery was moved to another table at the same moment. Nothing was changed, so try again"
+
 // MapDeliveryActionError maps a delivery accept/reject service error to a safe
 // (status, code, client-message) triple. User-meaningful sentinels surface a
 // helpful message; everything else (raw DB/gorm errors) collapses to a single
@@ -276,6 +282,8 @@ func MapDeliveryActionError(err error) (int, string, string) {
 		return http.StatusForbidden, ErrCodeManagerRequired, managerRequiredMessage
 	case errors.Is(err, services.ErrDeliveryOrderNotFound):
 		return http.StatusNotFound, ErrCodeNotFound, "Delivery order not found"
+	case errors.Is(err, services.ErrDeliveryMoved):
+		return http.StatusConflict, ErrCodeDeliveryMoved, DeliveryMovedMessage
 	case errors.Is(err, services.ErrDeliveryInvalidState):
 		return http.StatusBadRequest, ErrCodeInvalidInput, "Delivery is not in a state that allows this action"
 	case errors.Is(err, services.ErrDeliveryStatusTerminal):

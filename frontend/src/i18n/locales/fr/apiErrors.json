@@ -90,6 +90,7 @@
   "STAFF_ROLE_EXCEEDS_ACCESS": "Ce rôle comprend des autorisations que vous n'avez pas. Demandez au propriétaire de le faire.",
   "manager_required": "Demandez à un responsable de le retirer",
   "online_checkout_in_progress": "Un client est en train de payer cette addition en ligne. Attendez ce paiement ou réessayez dans quelques minutes. Un paiement en USDC peut prendre jusqu'à une demi-heure.",
+  "delivery_moved": "L'addition de cette livraison a été déplacée vers une autre table au même moment. Rien n'a été modifié. Réessayez.",
   "pin_not_set": "Choisissez d'abord votre propre code PIN",
   "owner_required": "Seul le propriétaire peut faire cela",
   "own_request": "Le propriétaire ou un autre responsable doit approuver ceci",

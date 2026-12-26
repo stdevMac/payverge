@@ -90,6 +90,7 @@
   "STAFF_ROLE_EXCEEDS_ACCESS": "Bu rol sizde olmayan izinler içeriyor. Bunu işletme sahibinden isteyin.",
   "manager_required": "Bunu kaldırması için bir yöneticiye başvurun",
   "online_checkout_in_progress": "Bir misafir şu anda bu hesabı çevrimiçi ödüyor. O ödemeyi bekleyin veya birkaç dakika sonra tekrar deneyin. USDC ödemesi yarım saate kadar sürebilir.",
+  "delivery_moved": "Bu teslimatın hesabı aynı anda başka bir masaya taşındı. Hiçbir şey değiştirilmedi. Tekrar deneyin.",
   "pin_not_set": "Önce kendi PIN'inizi belirleyin",
   "owner_required": "Bunu yalnızca işletme sahibi yapabilir",
   "own_request": "Bunu işletme sahibi veya başka bir yönetici onaylamalı",

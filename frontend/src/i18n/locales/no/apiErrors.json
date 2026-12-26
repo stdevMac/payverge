@@ -90,6 +90,7 @@
   "STAFF_ROLE_EXCEEDS_ACCESS": "Denne rollen har tillatelser du ikke har. Be eieren om å gjøre dette.",
   "manager_required": "Be en leder om å fjerne dette",
   "online_checkout_in_progress": "En gjest betaler denne regningen på nett nå. Vent på betalingen, eller prøv igjen om noen minutter. En USDC-betaling kan ta opptil en halvtime.",
+  "delivery_moved": "Regningen for denne leveringen ble flyttet til et annet bord i samme øyeblikk. Ingenting ble endret. Prøv igjen.",
   "pin_not_set": "Velg din egen PIN-kode først",
   "owner_required": "Bare eieren kan gjøre dette",
   "own_request": "Eieren eller en annen leder må godkjenne dette",

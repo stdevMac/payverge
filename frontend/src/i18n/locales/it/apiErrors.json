@@ -90,6 +90,7 @@
   "STAFF_ROLE_EXCEEDS_ACCESS": "Questo ruolo include permessi che non hai. Chiedi al proprietario di farlo.",
   "manager_required": "Chiedi a un responsabile di rimuoverlo",
   "online_checkout_in_progress": "Un cliente sta pagando questo conto online. Attendi quel pagamento o riprova tra qualche minuto. Un pagamento in USDC può richiedere fino a mezz'ora.",
+  "delivery_moved": "Il conto di questa consegna è stato spostato su un altro tavolo nello stesso momento. Non è stato modificato nulla. Riprova.",
   "pin_not_set": "Imposta prima il tuo PIN",
   "owner_required": "Solo il proprietario può farlo",
   "own_request": "Deve approvarlo il proprietario o un altro responsabile",
