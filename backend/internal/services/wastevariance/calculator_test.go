@@ -148,6 +148,24 @@ func TestCalculator_Analyze(t *testing.T) {
 			},
 		},
 		{
+			name:   "opening_stock_is_not_usage",
+			period: "week",
+			recipes: []database.RecipeIngredientCost{
+				{MenuItemID: "burger", InventoryItemID: 1, QuantityRequired: 1, CostPerUnit: 2.0, HasCost: true},
+			},
+			stats: []analytics.ItemStats{{ItemID: "burger", TotalSold: 1, RecognizedQuantity: 1}},
+			aggs: []database.MovementAggregate{
+				{InventoryItemID: 1, MovementType: database.InventoryMovementTypeOpening, TotalDelta: 10},
+				{InventoryItemID: 1, MovementType: database.InventoryMovementTypeOrderConsumption, TotalDelta: -2},
+			},
+			dims: []database.InventoryItemDim{{ID: 1, Name: "Beef", Unit: "kg", CostPerUnit: 2.0}},
+			check: func(t *testing.T, r Report) {
+				iv := findIngredient(t, r, 1)
+				require.InDelta(t, 2, iv.ActualUsage, delta)
+				require.InDelta(t, 1, iv.Variance, delta)
+			},
+		},
+		{
 			// Case 4: positive correction adds NO tracked loss but reduces actual.
 			name:   "positive_correction_no_loss",
 			period: "week",

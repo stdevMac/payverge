@@ -1,5 +1,33 @@
 > Short commit SHAs in this log refer to pre-release private history. They do not resolve in the public repository.
 
+# Reports: closed bills, real guests, kept pay rates, hidden phones (2026-12-25)
+
+The dashboard poll reads one more number, the bills that were fully paid today. The guest counts skip
+payers that are only a stand-in for "no name" (cash at the counter, a card without a name). Approved
+hours read the pay rate stored on the entry, and today's rate for older entries. The customer search
+looks in the guest's own phone only when the guest shares it, and in the number the venue noted.
+
+macOS arm64, 8 threads (GOMAXPROCS=4), in-memory SQLite, `-count=3`, on a busy shared machine, so the
+times vary more than the change does.
+
+| Benchmark | before | after |
+|---|---|---|
+| `GetPaymentWindowSummary` | 204–259 ms, 169–175 KB, 531–540 allocs | 166–215 ms, 175–179 KB, 528–540 allocs |
+| `GetPeriodReport` | 9.3–18.6 ms, 434–438 KB, 2,501–2,505 allocs | 9.5–12.1 ms, 435–437 KB, 2,505–2,507 allocs |
+| `GetTipAnalytics` | 32.8–46.8 ms, 210–213 KB, 615–618 allocs | 31.2–34.5 ms, 213–219 KB, 618–619 allocs |
+| `ClosedBillCount` (new query) | – | 0.81–0.87 ms, 9 KB, 92 allocs |
+| `GetApprovedWorkedMinutes` | 3.59–3.74 ms, 19.7 KB, 429 allocs | 4.12–6.04 ms, 18 KB, 422 allocs |
+| `SearchBusinessCustomers` (list and cards) | 4.18–5.06 ms, 109 KB, 375 allocs | 4.17–4.47 ms, 112 KB, 386–387 allocs |
+| `ListBusinessCustomersWithSummary` | 2.52–3.73 ms, 211 KB, 2,088 allocs | 1.86–3.31 ms, 211 KB, 2,089 allocs |
+| `ExportCustomersCSV` | 31.3–33.9 ms, 3,186 KB, 70,598 allocs | 30.7–32.0 ms, 3,253 KB, 72,613–72,615 allocs |
+
+```bash
+cd backend
+go test ./internal/analytics -run '^$' -bench 'GetPaymentWindowSummary|GetPeriodReport|GetTipAnalytics|ClosedBillCount' -benchmem -count=3
+go test ./internal/database -run '^$' -bench 'GetApprovedWorkedMinutes' -benchmem -count=3
+go test ./internal/crm -run '^$' -bench 'SearchBusinessCustomers|ListBusinessCustomersWithSummary|ExportCustomersCSV' -benchmem -count=3
+```
+
 # Open bills keep their rates, and a quote waits for a void (2026-12-25)
 
 A cart quote now reads the tax and service rates of the table's open bill, by index, instead of

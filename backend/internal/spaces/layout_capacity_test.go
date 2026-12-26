@@ -55,7 +55,7 @@ func TestValidatePublish_CapacityInvariants(t *testing.T) {
 // reach a state the backend will accept. Draft must persist and surface the
 // problem as a warning; publish is where it blocks.
 func TestValidateDraft_CapacityWarnsButDoesNotBlock(t *testing.T) {
-	huge := 150
+	huge := 1500
 	min5 := 5
 	max2 := 2
 	zero := 0
@@ -93,13 +93,13 @@ func TestValidateDraft_CapacityWarnsButDoesNotBlock(t *testing.T) {
 	doc.Tables[0].MaxCapacity = &huge
 	res := ValidateLayoutDocumentMode(doc, ValidateDraft)
 	if !res.Valid {
-		t.Fatalf("draft save with max_capacity=150 must succeed, issues=%v", res.Issues)
+		t.Fatalf("draft save with max_capacity=1500 must succeed, issues=%v", res.Issues)
 	}
 	if !hasWarning(res) {
-		t.Fatalf("draft with max_capacity=150 must warn, warnings=%v", res.Warnings)
+		t.Fatalf("draft with max_capacity=1500 must warn, warnings=%v", res.Warnings)
 	}
 	if res := ValidateLayoutDocumentMode(doc, ValidatePublish); res.Valid {
-		t.Fatalf("publish with max_capacity=150 must fail")
+		t.Fatalf("publish with max_capacity=1500 must fail")
 	}
 
 	// Zero capacity on an existing draft.

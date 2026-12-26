@@ -87,6 +87,7 @@ function summary(
       tips: asDollars(0),
       transactions: bills,
       bills,
+      closed_bills: bills,
     },
     week: {
       revenue: asDollars(weekRevenue),

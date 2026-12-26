@@ -83,7 +83,9 @@ function summary(opts: {
       revenue: asDollars(opts.todayRevenue),
       tips: asDollars(opts.todayTips),
       transactions: opts.todayBills,
-      bills: opts.todayBills,
+      // On a busy day one more bill is only part paid.
+      bills: opts.todayBills > 0 ? opts.todayBills + 1 : 0,
+      closed_bills: opts.todayBills,
     },
     week: {
       revenue: asDollars(opts.weekRevenue),

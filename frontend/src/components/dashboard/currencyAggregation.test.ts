@@ -19,6 +19,7 @@ function summary(opts: {
       tips: asDollars(opts.todayTips),
       transactions: 0,
       bills: opts.todayBills,
+      closed_bills: opts.todayBills - 1,
     },
     week: {
       revenue: asDollars(opts.weekRevenue),

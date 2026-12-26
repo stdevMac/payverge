@@ -20,7 +20,7 @@ import (
 // screen, while ledger entries stay on the date somebody typed.
 func TestSalesScreensAgreeOnServiceDay(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	setupAccountingHandlerDB(t)
+	setupMenuEngineeringDB(t)
 	business := createAccountingHandlerBusiness(t, "0xServiceDay")
 	loc, err := time.LoadLocation("America/Argentina/Buenos_Aires")
 	require.NoError(t, err)
@@ -101,7 +101,7 @@ func TestPreviousPeriodKeepsServiceDayCutoff(t *testing.T) {
 // before on every accounting screen, and of that day's closed books.
 func TestPayrollPaidAfterMidnightFollowsServiceDay(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	db := setupAccountingHandlerDB(t)
+	db := setupMenuEngineeringDB(t)
 	business := createAccountingHandlerBusiness(t, "0xPayrollServiceDay")
 	loc, err := time.LoadLocation("America/Argentina/Buenos_Aires")
 	require.NoError(t, err)

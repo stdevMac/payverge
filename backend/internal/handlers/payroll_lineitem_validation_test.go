@@ -22,7 +22,8 @@ func TestCreatePayrollLineItemRequest_RejectsNegativeAmounts(t *testing.T) {
 	}{
 		{"valid", `{"payee_type":"staff","gross_amount":2000,"bonus_amount":100,"deduction_amount":50}`, true},
 		{"valid zero bonus/deduction", `{"payee_type":"staff","gross_amount":2000}`, true},
-		{"zero gross rejected", `{"payee_type":"staff","gross_amount":0}`, false},
+		// Pay can be a bonus alone; the service refuses a line without either.
+		{"zero gross with a bonus", `{"payee_type":"staff","gross_amount":0,"bonus_amount":50}`, true},
 		{"negative gross rejected", `{"payee_type":"staff","gross_amount":-100}`, false},
 		{"negative bonus rejected", `{"payee_type":"staff","gross_amount":2000,"bonus_amount":-100}`, false},
 		{"negative deduction rejected (would inflate net)", `{"payee_type":"staff","gross_amount":2000,"deduction_amount":-500}`, false},

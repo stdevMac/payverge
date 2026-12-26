@@ -477,29 +477,51 @@ describe("PayrollRunFormDrawer", () => {
     expect(screen.queryByText("payrollForm.totals")).not.toBeInTheDocument();
   });
 
-  it.each(["payrollForm.bonus", "payrollForm.deduction"])(
-    "asks for the gross of someone who only has %s instead of leaving them out",
-    async (field) => {
-      renderDrawer();
-      await goToStep2();
-      await waitFor(() => {
-        expect(screen.getAllByLabelText("payrollForm.gross")).toHaveLength(2);
-      });
-      await fillFirstLineGross("500");
-      fireEvent.change(screen.getAllByLabelText(field)[1], {
-        target: { value: "200" },
-      });
-      fireEvent.click(
-        within(screen.getByTestId("payroll-form-footer")).getByRole("button", {
-          name: "payrollForm.next",
-        }),
-      );
-      expect(
-        screen.getByText("Sam Lee: payrollForm.errors.grossRequired"),
-      ).toBeInTheDocument();
-      expect(screen.queryByText("payrollForm.totals")).not.toBeInTheDocument();
-    },
-  );
+  it("asks for an amount of someone who only has a deduction instead of leaving them out", async () => {
+    renderDrawer();
+    await goToStep2();
+    await waitFor(() => {
+      expect(screen.getAllByLabelText("payrollForm.gross")).toHaveLength(2);
+    });
+    await fillFirstLineGross("500");
+    fireEvent.change(screen.getAllByLabelText("payrollForm.deduction")[1], {
+      target: { value: "200" },
+    });
+    fireEvent.click(
+      within(screen.getByTestId("payroll-form-footer")).getByRole("button", {
+        name: "payrollForm.next",
+      }),
+    );
+    expect(
+      screen.getByText("Sam Lee: payrollForm.errors.grossRequired"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("payrollForm.totals")).not.toBeInTheDocument();
+  });
+
+  it("pays someone a bonus without wages", async () => {
+    renderDrawer();
+    await goToStep2();
+    await waitFor(() => {
+      expect(screen.getAllByLabelText("payrollForm.gross")).toHaveLength(2);
+    });
+    fireEvent.change(screen.getAllByLabelText("payrollForm.bonus")[1], {
+      target: { value: "50" },
+    });
+    const footer = within(screen.getByTestId("payroll-form-footer"));
+    fireEvent.click(footer.getByRole("button", { name: "payrollForm.next" }));
+    expect(await screen.findByText("payrollForm.totals")).toBeInTheDocument();
+    fireEvent.click(
+      footer.getByRole("button", { name: "payrollForm.createAndMarkPaid" }),
+    );
+    await waitFor(() => expect(mockCreateMutate).toHaveBeenCalled());
+    expect(mockCreateMutate.mock.calls[0][0].line_items).toEqual([
+      expect.objectContaining({
+        payee_name: "Sam Lee",
+        gross_amount: 0,
+        bonus_amount: 50,
+      }),
+    ]);
+  });
 
   it.each([
     ["an unknown failure", new Error("server says no"), "errors.savePayroll"],

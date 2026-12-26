@@ -16,7 +16,8 @@ import (
 func manualEntryRouter(t *testing.T, owner string) (*gin.Engine, string, *database.Business) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	setupAccountingHandlerDB(t)
+	// The cost of goods in the P&L reads what was sold and its recipes.
+	setupMenuEngineeringDB(t)
 	business := createAccountingHandlerBusiness(t, owner)
 	router := gin.New()
 	router.Use(func(c *gin.Context) {

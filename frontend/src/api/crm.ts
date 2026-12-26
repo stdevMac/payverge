@@ -50,6 +50,8 @@ export interface CustomerBusiness {
   allergies?: string;
   notes?: string;
   tags?: string;
+  /** The venue's own number for the guest; customer.phone is the guest's. */
+  contact_phone?: string;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -296,6 +298,19 @@ export const businessCRMAPI = {
     const response = await axiosInstance.put(
       `/inside/businesses/${businessId}/crm/customers/${customerBusinessId}/tags`,
       { tags }
+    );
+    return response.data;
+  },
+
+  /** Saves the venue's number for the guest; blank removes it. */
+  updateCustomerContactPhone: async (
+    businessId: number,
+    customerBusinessId: number,
+    contactPhone: string,
+  ) => {
+    const response = await axiosInstance.put(
+      `/inside/businesses/${businessId}/crm/customers/${customerBusinessId}/phone`,
+      { contact_phone: contactPhone },
     );
     return response.data;
   },

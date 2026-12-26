@@ -100,3 +100,33 @@ func TestGetApprovedWorkedMinutesUsesTheShiftPositionRate_Postgres(t *testing.T)
 		{StaffID: st.ID, Minutes: 480, RateCents: 2000},
 	}, rows)
 }
+
+// Approving stores the rate of the shift's position in the same statement; a
+// raise afterwards does not reach the approved week.
+func TestApprovalKeepsThePayRate_Postgres(t *testing.T) {
+	pg := startGenesisPostgres(t)
+	prev := db
+	SetTestDB(pg.DB)
+	t.Cleanup(func() { SetTestDB(prev) })
+	d := GetDBWrapper()
+
+	businessID := seedGenesisBusiness(t, pg.DB, "approved-rate")
+	st := Staff{BusinessID: businessID, Email: "ana@approved.test", Name: "Ana", Role: "server", IsActive: true}
+	require.NoError(t, db.Create(&st).Error)
+	pos := Position{BusinessID: businessID, Name: "Server", IsActive: true}
+	require.NoError(t, db.Create(&pos).Error)
+	require.NoError(t, db.Create(&StaffPosition{BusinessID: businessID, StaffID: st.ID, PositionID: pos.ID, PayRateCents: 1000, IsPrimary: true}).Error)
+	in := time.Date(2026, 7, 1, 9, 0, 0, 0, time.UTC)
+	out := in.Add(8 * time.Hour)
+	sh := Shift{BusinessID: businessID, ScheduleID: 1, PositionID: pos.ID, StaffID: &st.ID, StartsAt: in, EndsAt: out, CreatedByStaffID: st.ID}
+	require.NoError(t, db.Create(&sh).Error)
+	entry := TimeEntry{BusinessID: businessID, StaffID: st.ID, ShiftID: &sh.ID, ClockInAt: in, ClockOutAt: &out, Status: TimeEntryStatusPendingReview, Source: TimeEntrySourceStaffPunch}
+	require.NoError(t, db.Create(&entry).Error)
+
+	_, err := d.ApproveTimeEntry(businessID, entry.ID, st.ID)
+	require.NoError(t, err)
+	require.NoError(t, db.Model(&StaffPosition{}).Where("staff_id = ?", st.ID).Update("pay_rate_cents", 5000).Error)
+	rows, err := d.GetApprovedWorkedMinutes(businessID, in, in.AddDate(0, 0, 7))
+	require.NoError(t, err)
+	require.Equal(t, []StaffWorkedMinutes{{StaffID: st.ID, Minutes: 480, RateCents: 1000}}, rows)
+}

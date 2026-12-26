@@ -588,6 +588,47 @@ func TestAnalyze_DiscountsAreSharedWithIncompleteRecipes(t *testing.T) {
 	}
 }
 
+// Coverage is the share of sales whose cost is known. The headline percentage
+// stays over all sales (#181 / #490).
+func TestAnalyze_CostedRevenue(t *testing.T) {
+	db, g := newCalcDB(t)
+	biz := database.Business{Name: "Coverage Co"}
+	require.NoError(t, g.Create(&biz).Error)
+	seedRecipe(t, g, biz.ID, "burger", "Burger", 1, 3.0)
+	seedRecipe(t, g, biz.ID, "bread", "Bread", 1, 0) // recipe without a cost
+
+	burger := analytics.ItemStats{ItemID: "burger", ItemName: "Burger", RecognizedQuantity: 10, PricedQuantity: 10, Revenue: 100, AveragePrice: 10}
+	burgerInCombo := burger
+	burgerInCombo.RecognizedQuantity = 15
+	cola := analytics.ItemStats{ItemID: "cola", ItemName: "Cola", RecognizedQuantity: 30, PricedQuantity: 30, Revenue: 300, AveragePrice: 10}
+	colaInCombo := analytics.ItemStats{ItemID: "cola", ItemName: "Cola", RecognizedQuantity: 5}
+	bread := analytics.ItemStats{ItemID: "bread", ItemName: "Bread", RecognizedQuantity: 10, PricedQuantity: 10, Revenue: 50, AveragePrice: 5}
+	combo := analytics.ItemStats{ItemID: "bundle:1", ItemName: "Combo", ItemType: analytics.ItemTypeBundle, RecognizedQuantity: 5, PricedQuantity: 5, Revenue: 60}
+	discount := analytics.ItemStats{ItemID: "offer:1", ItemType: analytics.ItemTypeDiscount, RecognizedQuantity: 1, PricedQuantity: 1, Revenue: -80}
+
+	for name, tc := range map[string]struct {
+		stats               []analytics.ItemStats
+		costed, total, cogs float64
+	}{
+		"no recipe":                {[]analytics.ItemStats{cola}, 0, 300, 0},
+		"half costed":              {[]analytics.ItemStats{burger, cola}, 100, 400, 30},
+		"discount is shared":       {[]analytics.ItemStats{burger, cola, discount}, 80, 320, 30},
+		"cost of zero":             {[]analytics.ItemStats{burger, bread}, 100, 100, 30},
+		"combo of costed dishes":   {[]analytics.ItemStats{burgerInCombo, combo}, 160, 160, 45},
+		"combo with an uncosted 1": {[]analytics.ItemStats{burgerInCombo, colaInCombo, combo}, 100, 160, 45},
+	} {
+		t.Run(name, func(t *testing.T) {
+			items := &stubItemStats{byPeriod: map[string][]analytics.ItemStats{"week": tc.stats}}
+			report, err := NewCalculator(db, items).Analyze(biz.ID, "week", nil)
+			require.NoError(t, err)
+			require.InDelta(t, tc.costed, report.CostedRevenue, 0.0001)
+			require.InDelta(t, tc.total, report.TotalRevenue, 0.0001)
+			require.InDelta(t, tc.cogs, report.EstimatedCOGS, 0.0001)
+			require.InDelta(t, tc.cogs/tc.total, report.BlendedFoodCostPct, 0.0001)
+		})
+	}
+}
+
 func TestAnalyze_AcceptsRolling30Days(t *testing.T) {
 	db, g := newCalcDB(t)
 	biz := database.Business{Name: "Rolling Co"}

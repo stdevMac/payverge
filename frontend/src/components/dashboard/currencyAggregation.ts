@@ -30,6 +30,7 @@ function emptySummary(): DashboardSummary {
       tips: asDollars(0),
       transactions: 0,
       bills: 0,
+      closed_bills: 0,
     },
     week: {
       revenue: asDollars(0),
@@ -63,6 +64,7 @@ export function groupSummariesByCurrency(
     agg.today.tips = asDollars(agg.today.tips + summary.today.tips);
     agg.today.transactions += summary.today.transactions;
     agg.today.bills += summary.today.bills;
+    agg.today.closed_bills += summary.today.closed_bills;
 
     agg.week.revenue = asDollars(agg.week.revenue + summary.week.revenue);
     agg.week.tips = asDollars(agg.week.tips + summary.week.tips);

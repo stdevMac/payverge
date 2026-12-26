@@ -5,6 +5,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Input, Switch, SelectItem, type InputProps } from "@nextui-org/react";
 import { LabelledSelect } from "@/components/ui/LabelledSelect";
+import { MAX_TABLE_SEATS } from "@/components/business/tableNameLimits";
 import type { TableShape } from "@/api/spaces";
 import type {
   EditorDocument,
@@ -59,7 +60,7 @@ function SeatInput({
     const typed = Math.floor(Number(entered));
     show(String(seats));
     if (!entered || !Number.isFinite(typed) || typed === seats) return;
-    onCommit(Math.min(99, Math.max(min, typed)));
+    onCommit(Math.min(MAX_TABLE_SEATS, Math.max(min, typed)));
   };
   // The panel can close before the field loses focus.
   const commitRef = useRef(commit);
@@ -71,7 +72,7 @@ function SeatInput({
       size="sm"
       type="number"
       min={min}
-      max={99}
+      max={MAX_TABLE_SEATS}
       variant="bordered"
       classNames={{ inputWrapper: "border-warm-200" }}
       {...props}
@@ -276,19 +277,19 @@ export function PropertiesPanel({
             seats={table.min_capacity ?? 1}
             onCommit={(n) =>
               onUpdateTable(table.clientKey, {
-                min_capacity: Math.min(n, table.max_capacity ?? 99),
+                min_capacity: Math.min(n, table.max_capacity ?? MAX_TABLE_SEATS),
               })
             }
             isInvalid={
               (table.min_capacity ?? 1) < 1 ||
-              (table.min_capacity ?? 1) > 99 ||
-              (table.min_capacity ?? 1) > (table.max_capacity ?? 99)
+              (table.min_capacity ?? 1) > MAX_TABLE_SEATS ||
+              (table.min_capacity ?? 1) > (table.max_capacity ?? MAX_TABLE_SEATS)
             }
             errorMessage={
-              (table.min_capacity ?? 1) > (table.max_capacity ?? 99)
+              (table.min_capacity ?? 1) > (table.max_capacity ?? MAX_TABLE_SEATS)
                 ? t("editor.properties.capacityMinMax")
                 : (table.min_capacity ?? 1) < 1 ||
-                    (table.min_capacity ?? 1) > 99
+                    (table.min_capacity ?? 1) > MAX_TABLE_SEATS
                   ? t("editor.properties.capacityRange")
                   : undefined
             }
@@ -311,10 +312,10 @@ export function PropertiesPanel({
               });
             }}
             isInvalid={
-              (table.max_capacity ?? 4) < 1 || (table.max_capacity ?? 4) > 99
+              (table.max_capacity ?? 4) < 1 || (table.max_capacity ?? 4) > MAX_TABLE_SEATS
             }
             errorMessage={
-              (table.max_capacity ?? 4) < 1 || (table.max_capacity ?? 4) > 99
+              (table.max_capacity ?? 4) < 1 || (table.max_capacity ?? 4) > MAX_TABLE_SEATS
                 ? t("editor.properties.capacityRange")
                 : undefined
             }

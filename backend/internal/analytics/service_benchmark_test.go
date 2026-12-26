@@ -392,3 +392,17 @@ func BenchmarkGetPopularItemsWindow(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkClosedBillCount(b *testing.B) {
+	db, businessID := setupAnalyticsBenchmarkDB(b, 2500)
+	service := NewAnalyticsService(db)
+	start := time.Date(2026, 5, 4, 0, 0, 0, 0, time.UTC)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := service.ClosedBillCount(businessID, start, start.AddDate(0, 0, 1)); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

@@ -148,6 +148,20 @@ export default function MyScheduleView({ staff, labels, locale }: MyScheduleView
     enabled: settingsReady,
   });
 
+  // On the first day of the week, last night's shift can still be running and
+  // belongs to the week before.
+  const previousWeekKey = shiftWeekKey(weekKey, -1);
+  const todayKey = timeZone
+    ? businessDateKey(new Date().toISOString(), timeZone)
+    : localDateKey(new Date());
+  const checkPreviousWeek =
+    settingsReady && weekOffset === 0 && todayKey === weekKey;
+  const previousWeekQuery = useQuery({
+    queryKey: queryKeys.schedule.week(businessId, previousWeekKey),
+    queryFn: () => scheduleApi.get(businessId, previousWeekKey),
+    enabled: checkPreviousWeek,
+  });
+
   const positionsQuery = useQuery({
     queryKey: ["positions", businessId],
     queryFn: () => positionsApi.list(businessId),
@@ -229,7 +243,12 @@ export default function MyScheduleView({ staff, labels, locale }: MyScheduleView
   // Only the staff member's OWN assigned shifts — open (unassigned) shifts are
   // coverage opportunities surfaced elsewhere, not "your week".
   const dayGroups = useMemo<DayGroup[]>(() => {
-    const own = (scheduleQuery.data?.shifts ?? [])
+    const stillRunning = checkPreviousWeek
+      ? (previousWeekQuery.data?.shifts ?? []).filter(
+          (s) => new Date(s.ends_at).getTime() > Date.now(),
+        )
+      : [];
+    const own = [...stillRunning, ...(scheduleQuery.data?.shifts ?? [])]
       .filter((s) => s.staff_id === staff.id)
       .slice()
       .sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
@@ -241,7 +260,13 @@ export default function MyScheduleView({ staff, labels, locale }: MyScheduleView
       else byDay.set(key, [shift]);
     }
     return [...byDay.entries()].map(([dateKey, shifts]) => ({ dateKey, shifts }));
-  }, [scheduleQuery.data, staff.id, timeZone]);
+  }, [
+    scheduleQuery.data,
+    previousWeekQuery.data,
+    checkPreviousWeek,
+    staff.id,
+    timeZone,
+  ]);
 
   const weekRange = useMemo(() => {
     const days = weekDayKeys(weekKey);
@@ -262,7 +287,9 @@ export default function MyScheduleView({ staff, labels, locale }: MyScheduleView
   // signal until settings land and let the error branch win.
   const isLoading =
     !isError &&
-    (settingsQuery.isLoading || (settingsReady && scheduleQuery.isLoading));
+    (settingsQuery.isLoading ||
+      (settingsReady && scheduleQuery.isLoading) ||
+      (checkPreviousWeek && previousWeekQuery.isLoading));
 
   return (
     <section className="space-y-4" aria-label={labels.title}>

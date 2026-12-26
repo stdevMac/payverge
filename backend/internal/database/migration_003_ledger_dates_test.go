@@ -64,6 +64,25 @@ func (d migration003DB) history() []string {
 	return out
 }
 
+// labourOfRelease131 is GetApprovedWorkedMinutes as release 1.3.1 asks it: that
+// schema has no time_entries.pay_rate_cents, which today's version reads.
+func (d migration003DB) labourOfRelease131() []StaffWorkedMinutes {
+	d.t.Helper()
+	var rows []StaffWorkedMinutes
+	require.NoError(d.t, d.pg.DB.Raw(`
+		SELECT te.staff_id AS staff_id,
+			SUM(FLOOR(EXTRACT(EPOCH FROM (te.clock_out_at - te.clock_in_at)) / 60)) - SUM(te.break_minutes) AS minutes,
+			COALESCE(NULLIF(worked.pay_rate_cents, 0), NULLIF(sp.pay_rate_cents, 0), CASE WHEN COALESCE(s.employment_type, '') <> 'salaried' THEN s.hourly_rate_cents END, 0) AS rate_cents
+		FROM time_entries AS te
+		LEFT JOIN staff_positions sp ON sp.business_id = te.business_id AND sp.staff_id = te.staff_id AND sp.is_primary = true
+		LEFT JOIN shifts sh ON sh.id = te.shift_id AND sh.business_id = te.business_id
+		LEFT JOIN staff_positions worked ON worked.business_id = te.business_id AND worked.staff_id = te.staff_id AND worked.position_id = sh.position_id
+		LEFT JOIN staff s ON s.id = te.staff_id AND s.business_id = te.business_id
+		WHERE te.business_id = 1 AND te.status = 'approved' AND te.clock_out_at IS NOT NULL AND te.clock_in_at >= '2026-01-01Z' AND te.clock_in_at < '2027-01-01Z'
+		GROUP BY te.staff_id, rate_cents`).Scan(&rows).Error)
+	return rows
+}
+
 func (d migration003DB) labour() []StaffWorkedMinutes {
 	d.t.Helper()
 	rows, err := NewDBWithConn(d.pg.DB).GetApprovedWorkedMinutes(1, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
@@ -82,7 +101,7 @@ func TestMigration003_UpgradeInUseDatabase(t *testing.T) {
 	requireRelease131Schema(t, pg.DB)
 
 	seedMigration003Rows(d)
-	history, labour := d.history(), d.labour()
+	history, labour := d.history(), d.labourOfRelease131()
 	require.NotEmpty(t, labour)
 
 	require.NoError(t, m.Migrate(3))
@@ -114,7 +133,7 @@ func TestMigration003_UpgradeInUseDatabase(t *testing.T) {
 	require.NoError(t, m.Migrate(2))
 	requireRelease131Schema(t, pg.DB)
 	require.Equal(t, history, d.history())
-	require.ElementsMatch(t, labour, d.labour())
+	require.ElementsMatch(t, labour, d.labourOfRelease131())
 	require.Equal(t, []string{"0"}, d.text(`SELECT count(*)::text FROM inventory_movements WHERE movement_type = 'opening'`))
 
 	require.NoError(t, m.Migrate(3))

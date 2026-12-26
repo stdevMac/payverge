@@ -447,11 +447,7 @@ var paymentHistoryLabels = map[string]map[string]string{
 	},
 }
 
-var (
-	onChainHashPattern = regexp.MustCompile(`^0x[0-9a-fA-F]{64}$`)
-	// Written where nobody named the payer; they mean nothing to a bookkeeper.
-	payerSentinelPattern = regexp.MustCompile(`(?i)^(guest|0xguest|crypto_guest|cross_chain_guest|split_guest|staff_manual|counter|plugin|system|guest_split_share:.*)$`)
-)
+var onChainHashPattern = regexp.MustCompile(`^0x[0-9a-fA-F]{64}$`)
 
 // screenBillNumber is the number the dashboard shows for a bill
 // (operatorBillDisplayNumber in the frontend).
@@ -526,7 +522,8 @@ func exportPaymentHistoryCSV(items []PaymentHistoryItem, lang string, loc *time.
 	for _, item := range items {
 		status := cmp.Or(labels[item.Status], item.Status)
 		payer := item.PayerAddress
-		if payerSentinelPattern.MatchString(payer) || payer == item.BillNumber {
+		// A placeholder means nothing to a bookkeeper.
+		if database.IsPlaceholderPayer(payer) || payer == item.BillNumber {
 			payer = ""
 		}
 		// The column also holds request keys of cash and card payments. An online

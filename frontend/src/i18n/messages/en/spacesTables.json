@@ -363,7 +363,7 @@
       "minSeats": "Min seats",
       "maxSeats": "Max seats",
       "capacityMinMax": "Min seats can't be higher than max seats.",
-      "capacityRange": "Seats must be between 1 and 99.",
+      "capacityRange": "Seats must be between 1 and 999.",
       "visibleSeats": "Visible seats",
       "reservable": "Reservable",
       "combinable": "Combinable",

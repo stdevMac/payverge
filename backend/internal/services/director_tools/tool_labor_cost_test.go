@@ -115,3 +115,12 @@ func TestLaborCostTool_HasDataFalseWhenNoRuns(t *testing.T) {
 		res.Data["labor_cost_pct"].(float64)+res.Data["food_cost_pct"].(float64),
 		res.Data["prime_cost_pct"].(float64), 1e-9)
 }
+
+func TestLaborCostTool_SaysWhenFoodCostIsNotKnown(t *testing.T) {
+	tool := wiredLaborTool()
+	tool.Recipes = &fakeFoodRecipes{}
+	res, err := tool.Run(context.Background(), map[string]any{}, ToolEnv{BusinessID: 1})
+	require.NoError(t, err)
+	assert.False(t, res.Data["has_food_cost"].(bool))
+	assert.Equal(t, "Labor 30% of sales; food cost not known", res.Summary)
+}

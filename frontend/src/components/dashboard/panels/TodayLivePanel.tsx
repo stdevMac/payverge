@@ -164,7 +164,7 @@ export default function TodayLivePanel({
           0
         }
         formatRevenue={fmt}
-        bills={summary?.today.bills ?? 0}
+        bills={summary?.today.closed_bills ?? 0}
         openTables={openTablesCount(summary)}
         remaining={(summary?.today.floor_remaining as number) ?? 0}
         labels={{

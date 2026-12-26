@@ -363,7 +363,7 @@
       "minSeats": "Mín. asientos",
       "maxSeats": "Máx. asientos",
       "capacityMinMax": "El mínimo de asientos no puede superar al máximo.",
-      "capacityRange": "Los asientos deben estar entre 1 y 99.",
+      "capacityRange": "Los asientos deben estar entre 1 y 999.",
       "visibleSeats": "Asientos visibles",
       "reservable": "Reservable",
       "combinable": "Combinable",

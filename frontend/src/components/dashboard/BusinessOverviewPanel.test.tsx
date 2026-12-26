@@ -42,7 +42,7 @@ function biz(id: number, currency = "USD"): Business {
 }
 
 const summary: DashboardSummary = {
-  today: { revenue: asDollars(840), tips: asDollars(50), transactions: 0, bills: 0 },
+  today: { revenue: asDollars(840), tips: asDollars(50), transactions: 0, bills: 6, closed_bills: 5 },
   week: {
     revenue: asDollars(5000),
     tips: asDollars(0),
@@ -105,13 +105,13 @@ describe("BusinessOverviewPanel", () => {
     expect(screen.queryByText("$50.00")).not.toBeInTheDocument();
   });
 
-  it("shows paid bills today instead of currently open bills", async () => {
+  it("shows closed bills today, not the part-paid or open ones", async () => {
     (analyticsApi.getTimeseries as jest.Mock).mockResolvedValue(fifteenDaySeries());
     render(<BusinessOverviewPanel business={biz(42)} summary={summary} isOpen={true} t={t} />, {
       wrapper,
     });
 
-    expect(await screen.findByTestId("business-today-bills")).toHaveTextContent("0");
+    expect(await screen.findByTestId("business-today-bills")).toHaveTextContent("5");
     expect(screen.queryByText(/^2$/)).toBeNull();
   });
 

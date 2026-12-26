@@ -19,7 +19,7 @@ import (
 
 func setupAccountingExportDB(t *testing.T) {
 	t.Helper()
-	gormDB := setupAccountingHandlerDB(t)
+	gormDB := setupMenuEngineeringDB(t)
 	require.NoError(t, gormDB.AutoMigrate(
 		&database.BusinessFiscalSettings{},
 		&database.FiscalReceipt{},
