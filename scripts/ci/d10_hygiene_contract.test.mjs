@@ -663,3 +663,10 @@ test("every code block in summary.md is closed before the next section", () => {
   if (openedAt) broken.push(`summary.md:${openedAt}`);
   assert.deepEqual(broken, []);
 });
+
+// Go reads "_windows_test.go" as "only on Windows": two files about two browser
+// windows never ran.
+test("no Go file is left out by the name of an operating system", () => {
+  const files = execFileSync("git", ["-C", ROOT, "ls-files", "backend/*.go"], { encoding: "utf8" });
+  assert.deepEqual(files.match(/^.*_(windows|linux|darwin|js|unix|android|ios|arm|arm64|amd64|wasm)(_test)?\.go$/gm) ?? [], []);
+});
