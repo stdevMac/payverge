@@ -5136,3 +5136,22 @@ SQLite, 100 waitlisted and 100 confirmed rows, limit 50, `-count=3`, on a busy m
 cd backend
 go test ./internal/database -run '^$' -bench GetUpcomingReservations -benchmem -count=3
 ```
+
+## Several USDC payments beside staff cash, 2026-12-26
+
+A quote now stores the cents of the bill it pays, so the check no longer reads the currency of the
+venue, nor two rates when that is not the dollar. USDC payments whose wallet was opened are also
+added up, in memory. In-memory SQLite (US dollars), 300 payments per run, `-count=3`, on a busy
+machine: the times overlap, the bytes and allocations do not depend on the load.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `CreateConfirmedAlternativePayment`, no USDC payment open | 0.72–0.89 | 0.63–0.72 | 224 → 224 | 1,691 → 1,697 |
+| `CreateConfirmedAlternativePayment`, beside one that fits | 0.71–0.73 | 0.63–0.85 | 229 → 225 | 1,761 → 1,719 |
+| `ConfirmPendingAlternativePayment`, no USDC payment open | 0.82–1.02 | 0.56–0.79 | 191 → 192 | 1,559 → 1,566 |
+| `ConfirmPendingAlternativePayment`, beside one that fits | 0.65–0.78 | 0.73–1.20 | 197 → 192 | 1,630 → 1,585 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench 'Benchmark(CreateConfirmed|ConfirmPending)AlternativePayment' -benchmem -benchtime=300x -count=3
+```

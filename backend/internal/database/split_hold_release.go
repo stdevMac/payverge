@@ -90,22 +90,23 @@ func refuseShareBeingPaidInUSDCTx(tx *gorm.DB, billID, shareID uint, now time.Ti
 	return nil
 }
 
-// refuseBillBeingPaidInUSDCTx is a quotesInTheWayError while a guest is paying
-// the bill in USDC, for no held share, and the bill cannot take that transfer
-// any more once it has taken request and the shares that are being paid in USDC.
-// The caller holds the bill row lock.
+// refuseBillBeingPaidInUSDCTx is a quotesInTheWayError while guests are paying
+// the bill in USDC, for no held share, and request would take the room of one of
+// them. Each has to fit beside request and beside the shares that are being paid
+// in USDC. Those whose wallet was opened have to fit all together as well, unless
+// they did not without request either. The caller holds the bill row lock.
 func refuseBillBeingPaidInUSDCTx(tx *gorm.DB, bill *Bill, request *AlternativePayment, now time.Time) error {
 	// Focused SQLite tests own only some of these tables.
 	if tx.Name() != "postgres" && !tx.Migrator().HasTable(&CryptoPaymentQuote{}) {
 		return nil
 	}
-	rest := bill.TotalAmount - bill.PaidAmount - request.Amount
-	if rest < 0 {
+	owed := bill.TotalAmount - bill.PaidAmount
+	if request.Amount > owed {
 		return nil // the bill does not take the request itself
 	}
 	var open []CryptoPaymentQuote
 	if err := cryptoQuotesInProgress(tx, bill.ID, now).
-		Select("base_microunits", "tip_cents", "issued_at", "split_share_id").Find(&open).Error; err != nil {
+		Select("base_microunits", "bill_cents", "issued_at", "submitted_at", "split_share_id").Find(&open).Error; err != nil {
 		return fmt.Errorf("failed to look for USDC payments: %w", err)
 	}
 	var quotes []CryptoPaymentQuote
@@ -120,27 +121,27 @@ func refuseBillBeingPaidInUSDCTx(tx *gorm.DB, bill *Bill, request *AlternativePa
 	if len(quotes) == 0 {
 		return nil
 	}
-	reserved, err := heldCentsOfSharesTx(tx, bill.ID, shareIDs)
+	ofShares, err := heldCentsOfSharesTx(tx, bill.ID, shareIDs)
 	if err != nil {
 		return err
 	}
-	rest -= reserved
+	rest := owed - request.Amount
+	together, fitted := ofShares, false
 	for _, quote := range quotes {
-		if rest > 0 {
-			// A new quote has to fit beside the waiting requests, so this one
-			// does as long as the bill is what it was then. A payment that staff
-			// record now has no date yet, and no quote took it into account.
-			if !request.CreatedAt.IsZero() && quote.IssuedAt.After(request.CreatedAt) && !bill.UpdatedAt.After(quote.IssuedAt) {
-				continue
-			}
-			cents, err := quoteBillCentsTx(tx, bill.BusinessID, quote)
-			if err != nil {
-				return err
-			}
-			if cents <= rest {
-				continue
-			}
+		cents, err := quoteBillCentsTx(tx, bill.BusinessID, quote)
+		if err != nil {
+			return err
 		}
+		if cents > rest-ofShares {
+			return &quotesInTheWayError{shareIDs: []uint{0}}
+		}
+		if quote.SubmittedAt != nil {
+			together += cents
+			// An unknown part of it is a tip, so they may have fitted.
+			fitted = fitted || quote.BillCents == nil
+		}
+	}
+	if together > rest && (fitted || together <= owed) {
 		return &quotesInTheWayError{shareIDs: []uint{0}}
 	}
 	return nil
@@ -160,48 +161,31 @@ func heldCentsOfSharesTx(tx *gorm.DB, billID uint, shareIDs []uint) (int64, erro
 	return cents, nil
 }
 
-// quoteBillCentsTx is how much of the bill a USDC quote pays, at the rates it
-// was made with. For a quote whose tip is not known the tip is included. Without
-// a rate it is more than any bill.
+// quoteBillCentsTx is how much of the bill a USDC quote pays. Quotes from before
+// bill_cents count with all they are worth, a tip included, and without a rate
+// as more than any bill.
 func quoteBillCentsTx(tx *gorm.DB, businessID uint, quote CryptoPaymentQuote) (int64, error) {
+	if quote.BillCents != nil {
+		return *quote.BillCents, nil
+	}
 	var currency string
 	if err := tx.Model(&Business{}).Where("id = ?", businessID).Pluck("default_currency", &currency).Error; err != nil {
 		return 0, fmt.Errorf("load currency of business %d: %w", businessID, err)
 	}
 	currency = strings.ToUpper(strings.TrimSpace(currency))
 	if currency == "" || currency == "USD" {
-		cents := quote.BaseMicrounits / 10_000
-		if quote.TipCents != nil {
-			cents -= *quote.TipCents
-		}
-		return cents, nil
+		return quote.BaseMicrounits / 10_000, nil
 	}
-	rates := &CurrencyService{db: tx}
-	rate, err := rates.GetExchangeRateAtOrBefore("USDC", currency, quote.IssuedAt)
+	rate, err := (&CurrencyService{db: tx}).GetExchangeRateAtOrBefore("USDC", currency, quote.IssuedAt)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return math.MaxInt64, nil
 	}
 	if err != nil {
 		return 0, fmt.Errorf("load rate of USDC quote: %w", err)
 	}
-	if quote.TipCents == nil {
-		// The quote was converted through dollars and rounded, so this can come out a
-		// little high. Half a percent less keeps an exact fit an exact fit.
-		return int64(float64(quote.BaseMicrounits) * rate.Rate / 10_000 * 0.995), nil
-	}
-	// The amount was converted to dollars with both rates and rounded to a
-	// millionth. Undoing that gives the exact cents back, or the lowest that
-	// make this amount in a currency where a millionth is more than a cent.
-	dollars := 1.0
-	switch usd, err := rates.GetExchangeRateAtOrBefore("USDC", "USD", quote.IssuedAt); {
-	case err == nil && usd.Rate > 0:
-		dollars = usd.Rate
-	case err != nil && !errors.Is(err, gorm.ErrRecordNotFound):
-		return 0, fmt.Errorf("load dollar rate of USDC quote: %w", err)
-	}
-	centsPerMicrounit := rate.Rate / dollars / 10_000
-	cents := math.Ceil(float64(quote.BaseMicrounits)*centsPerMicrounit - max(0.5, centsPerMicrounit/2))
-	return int64(cents) - *quote.TipCents, nil
+	// The quote was converted through dollars and rounded, so this can come out a
+	// little high. Half a percent less keeps an exact fit an exact fit.
+	return int64(float64(quote.BaseMicrounits) * rate.Rate / 10_000 * 0.995), nil
 }
 
 // quotesInTheWayError is ErrOnlineCheckoutInProgress for a staff payment that

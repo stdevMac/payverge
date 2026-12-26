@@ -4,7 +4,9 @@ package database
 
 import (
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -44,22 +46,29 @@ func (v *besideUSDC) bill(total int64) *Bill {
 	return bill
 }
 
-// quote opens the wallet of a guest for cents of the bill and a tip, two minutes
-// ago, converted the way ConvertAmountForQuote does it.
+// quote opens the wallet of a guest for cents of the bill and a tip.
 func (v *besideUSDC) quote(bill *Bill, cents, tip int64, share *BillSplitShare) *CryptoPaymentQuote {
+	v.t.Helper()
+	quote := v.ask(bill, cents, tip, share)
+	require.NoError(v.t, SetCryptoPaymentQuoteSubmitted(quote.ID, bill.ID, true, time.Now()))
+	return quote
+}
+
+// ask gives a guest a quote two minutes ago, converted the way
+// ConvertAmountForQuote does it. The wallet stays closed.
+func (v *besideUSDC) ask(bill *Bill, cents, tip int64, share *BillSplitShare) *CryptoPaymentQuote {
 	v.t.Helper()
 	base := (cents + tip) * 10_000
 	if v.ars {
 		base = int64(math.Round(float64(cents+tip) / 100.0 * (usdPerUSDC / arsPerUSDC) * 1_000_000))
 	}
 	in := quoteInput(bill, quoteTestWallet, base, time.Now().Add(-2*time.Minute))
-	in.AmountCents, in.TipCents = cents, tip
+	in.AmountCents = cents
 	if share != nil {
 		in.SplitShareID = share.ID
 	}
 	quote, err := IssueCryptoPaymentQuote(in)
 	require.NoError(v.t, err)
-	require.NoError(v.t, SetCryptoPaymentQuoteSubmitted(quote.ID, bill.ID, true, time.Now()))
 	return quote
 }
 
@@ -93,6 +102,28 @@ var waysToTakeCash = map[string]func(t *testing.T, bill *Bill, cents int64) erro
 		_, _, err := ConfirmPendingAlternativePayment(bill.ID, counterRequest(t, bill, cents).ID, "owner", nil)
 		return err
 	},
+}
+
+const askedBeforeTheQuotes = "asked for by a guest before the quotes"
+
+// cashAt prepares cash that staff take at the end, in one of waysToTakeCash or
+// for a request that waits since three minutes, longer than the quotes.
+func cashAt(t *testing.T, way string, bill *Bill, cents int64) func() error {
+	t.Helper()
+	if way != askedBeforeTheQuotes {
+		return func() error { return waysToTakeCash[way](t, bill, cents) }
+	}
+	request := counterRequest(t, bill, cents)
+	require.NoError(t, db.Model(request).UpdateColumn("created_at", time.Now().UTC().Add(-3*time.Minute)).Error)
+	lastChangedMinutesAgo(t, bill.ID)
+	return func() error {
+		_, _, err := ConfirmPendingAlternativePayment(bill.ID, request.ID, "owner", nil)
+		return err
+	}
+}
+
+func allWaysToTakeCash() []string {
+	return append(slices.Sorted(maps.Keys(waysToTakeCash)), askedBeforeTheQuotes)
 }
 
 func besideUSDCDatabase(t *testing.T) *gorm.DB {
@@ -153,22 +184,149 @@ func TestCashBesideAUSDCPayment_Postgres(t *testing.T) {
 	}
 }
 
-// A quote from before the upgrade has no tip: it counts with all it is worth.
+// Several guests pay one bill in USDC. Cash that would leave no room for one of
+// the transfers waits, as long as the bill could take all of them before.
+func TestCashBesideSeveralUSDCPayments_Postgres(t *testing.T) {
+	type guest struct {
+		cents, tip   int64
+		share, asked bool // pays a held share; has not opened the wallet
+	}
+	gdb := besideUSDCDatabase(t)
+	for _, currency := range []string{"USD", "ARS"} {
+		v := newBesideUSDC(t, gdb, currency)
+		for _, tc := range []struct {
+			name   string
+			guests []guest
+			most   int64 // the most cash the bill takes beside them
+			crowd  bool  // the bill cannot take all of them, with or without cash
+		}{
+			{"together the whole bill", []guest{{cents: 4_000_000}, {cents: 5_800_000}}, 0, false},
+			{"together the whole bill, with tips", []guest{{cents: 4_000_000, tip: 400_000}, {cents: 5_800_000, tip: 1}}, 0, false},
+			{"together a part", []guest{{cents: 3_000_000}, {cents: 4_000_000}}, 2_800_000, false},
+			{"together a part, with tips", []guest{{cents: 3_000_000, tip: 300_000}, {cents: 4_000_000, tip: 1_000_000}}, 2_800_000, false},
+			{"three", []guest{{cents: 1_234_567}, {cents: 2_000_001}, {cents: 3_333_333, tip: 77}}, 3_232_099, false},
+			{"one beside a share", []guest{{cents: 6_000_000}, {cents: 3_000_000, share: true}}, 800_000, false},
+			{"two beside a share", []guest{{cents: 3_000_000, tip: 5}, {cents: 3_000_000}, {cents: 2_000_000, tip: 9, share: true}}, 1_800_000, false},
+			{"two and a share, together the whole bill", []guest{{cents: 3_000_000}, {cents: 3_000_000}, {cents: 3_800_000, share: true}}, 0, false},
+			{"two and a share that is not sent yet", []guest{{cents: 4_000_000}, {cents: 5_000_000}, {cents: 800_000, share: true, asked: true}}, 0, false},
+			{"too much without the cash", []guest{{cents: 6_000_000}, {cents: 5_000_000}}, 3_800_000, true},
+			{"one never opened the wallet", []guest{{cents: 4_000_000}, {cents: 5_800_000, asked: true}}, 4_000_000, true},
+			{"two never opened the wallet", []guest{{cents: 4_000_000, asked: true}, {cents: 5_800_000, asked: true}}, 4_000_000, true},
+			{"two paid, one never opened the wallet", []guest{{cents: 3_000_000}, {cents: 3_000_000}, {cents: 5_000_000, asked: true}}, 3_800_000, true},
+		} {
+			for _, reversed := range []bool{false, true} {
+				guests := slices.Clone(tc.guests)
+				if reversed {
+					slices.Reverse(guests)
+				}
+				for _, way := range allWaysToTakeCash() {
+					for _, cash := range []int64{tc.most, tc.most + 1} {
+						if cash == 0 {
+							continue
+						}
+						t.Run(fmt.Sprintf("%s/%s/reversed=%t/%s/%d", currency, tc.name, reversed, way, cash), func(t *testing.T) {
+							bill := v.bill(9_800_000)
+							take := cashAt(t, way, bill, cash)
+							quotes := make([]*CryptoPaymentQuote, len(guests))
+							for i, g := range guests {
+								var share *BillSplitShare
+								if g.share {
+									share = holdTestShare(t, bill.ID, fmt.Sprintf("g%d", i), g.cents)
+								}
+								if quotes[i] = v.ask(bill, g.cents, g.tip, share); !g.asked {
+									require.NoError(t, SetCryptoPaymentQuoteSubmitted(quotes[i].ID, bill.ID, true, time.Now()))
+								}
+							}
+							lastChangedMinutesAgo(t, bill.ID)
+
+							err := take()
+							var want int64
+							if cash <= tc.most {
+								require.NoError(t, err)
+								want = cash
+							} else {
+								require.ErrorIs(t, err, ErrOnlineCheckoutInProgress)
+							}
+							require.Equal(t, want, v.paid(bill))
+							if tc.crowd {
+								return
+							}
+							for i, g := range guests {
+								require.NoError(t, v.arrive(bill, quotes[i], g.cents, g.tip))
+								want += g.cents
+							}
+							require.Equal(t, want, v.paid(bill))
+						})
+					}
+				}
+			}
+		}
+	}
+}
+
+// The rate changes in the second a quote is made, whose issue time is cut to the
+// start of that second. The quote still counts with the cents it was made for.
+func TestCashBesideAUSDCPaymentWhenTheRateJustChanged_Postgres(t *testing.T) {
+	gdb := besideUSDCDatabase(t)
+	v := newBesideUSDC(t, gdb, "ARS")
+	second := time.Now().Truncate(time.Second).Add(-50 * time.Second)
+	for i, change := range []float64{0.9993, 1.0007} {
+		for _, stamped := range []time.Duration{-time.Second, 400 * time.Millisecond} { // the USD rate, before or after
+			for _, way := range allWaysToTakeCash() {
+				for cash, fits := range map[int64]bool{5_799_999: true, 5_800_000: true, 5_800_001: false, 5_802_000: false} {
+					second = second.Add(-time.Second)
+					rate := arsPerUSDC * change
+					rates := NewCurrencyService(gdb)
+					require.NoError(t, rates.RecordRateObservation("USDC", "ARS", arsPerUSDC, "coinbase", second.Add(-time.Second)))
+					require.NoError(t, rates.RecordRateObservation("USDC", "ARS", rate, "coinbase", second.Add(400*time.Millisecond)))
+					require.NoError(t, rates.RecordRateObservation("USDC", "USD", usdPerUSDC*change, "coinbase", second.Add(stamped)))
+					bill := v.bill(9_800_000)
+					take := cashAt(t, way, bill, cash)
+					in := quoteInput(bill, quoteTestWallet, int64(math.Round(4_400_000/100.0*(usdPerUSDC*change/rate)*1_000_000)), second.Add(500*time.Millisecond))
+					in.AmountCents = 4_000_000 // and a tip of 400,000
+					quote, err := IssueCryptoPaymentQuote(in)
+					require.NoError(t, err)
+					require.NoError(t, SetCryptoPaymentQuoteSubmitted(quote.ID, bill.ID, true, time.Now()))
+					lastChangedMinutesAgo(t, bill.ID)
+
+					err = take()
+					if fits {
+						require.NoError(t, err, "%d %s %d", i, way, cash)
+					} else {
+						require.ErrorIs(t, err, ErrOnlineCheckoutInProgress, "%d %s %d", i, way, cash)
+					}
+					require.NoError(t, v.arrive(bill, quote, 4_000_000, 400_000))
+				}
+			}
+		}
+	}
+}
+
+// The bill part of a quote from before the upgrade is not known: it counts with
+// all it is worth, however old the request is that the cash is for.
 func TestCashBesideAnOlderQuote_Postgres(t *testing.T) {
 	gdb := besideUSDCDatabase(t)
 	for _, currency := range []string{"USD", "ARS"} {
 		v := newBesideUSDC(t, gdb, currency)
-		for way, take := range waysToTakeCash {
+		for _, way := range allWaysToTakeCash() {
 			t.Run(currency+"/"+way, func(t *testing.T) {
-				open := func(quoted, tip int64) *Bill {
+				take := func(cash int64, quotes ...[2]int64) error {
 					bill := v.bill(9_800_000)
-					quote := v.quote(bill, quoted, tip, nil)
-					require.NoError(t, gdb.Model(quote).Update("tip_cents", nil).Error)
-					return bill
+					take := cashAt(t, way, bill, cash)
+					for i, quoted := range quotes {
+						quote := v.quote(bill, quoted[0], quoted[1], nil)
+						if i == 0 {
+							require.NoError(t, gdb.Model(quote).Update("bill_cents", nil).Error)
+						}
+					}
+					return take()
 				}
-				require.ErrorIs(t, take(t, open(9_800_000, 0), 5_000_000), ErrOnlineCheckoutInProgress)
-				require.ErrorIs(t, take(t, open(4_000_000, 400_000), 5_800_000), ErrOnlineCheckoutInProgress, "it may all be bill")
-				require.NoError(t, take(t, open(4_000_000, 0), 5_800_000))
+				require.ErrorIs(t, take(5_000_000, [2]int64{9_800_000, 0}), ErrOnlineCheckoutInProgress)
+				require.ErrorIs(t, take(5_800_000, [2]int64{4_000_000, 400_000}), ErrOnlineCheckoutInProgress, "it may all be bill")
+				require.NoError(t, take(5_800_000, [2]int64{4_000_000, 0}))
+				require.NoError(t, take(2_800_000, [2]int64{4_000_000, 0}, [2]int64{3_000_000, 200_000}))
+				require.ErrorIs(t, take(4_000_000, [2]int64{4_000_000, 400_000}, [2]int64{5_800_000, 0}), ErrOnlineCheckoutInProgress, "both fit without the cash")
+				require.ErrorIs(t, take(2_900_000, [2]int64{4_000_000, 0}, [2]int64{3_000_000, 200_000}), ErrOnlineCheckoutInProgress)
 			})
 		}
 	}
@@ -208,6 +366,38 @@ func TestCashAndSharesBesideAUSDCPayment_Postgres(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, BillSplitShareStatusReleased, shareStatus(t, idle))
 			require.NoError(t, v.arrive(bill, quote, quoted, 500))
+		}
+	})
+	t.Run("an idle share is freed when two fit without it", func(t *testing.T) {
+		for cash, fits := range map[int64]bool{3000: true, 3001: false} {
+			bill := v.bill(10000)
+			one, two := v.quote(bill, 3000, 500, nil), v.quote(bill, 4000, 0, nil)
+			idle := holdTestShare(t, bill.ID, "g1", 8000)
+			_, _, err := CreateConfirmedAlternativePaymentReleasingHolds(staffCash(bill.ID, cash, 0, "a"), nil)
+			if fits {
+				require.NoError(t, err)
+				require.Equal(t, BillSplitShareStatusReleased, shareStatus(t, idle))
+			} else {
+				require.ErrorIs(t, err, ErrOnlineCheckoutInProgress)
+				require.Equal(t, BillSplitShareStatusHeld, shareStatus(t, idle), "a refusal frees nothing")
+			}
+			require.NoError(t, v.arrive(bill, two, 4000, 0))
+			require.NoError(t, v.arrive(bill, one, 3000, 500))
+		}
+	})
+	t.Run("cash for a share beside two", func(t *testing.T) {
+		for held, fits := range map[int64]bool{3000: true, 3001: false} {
+			bill := v.bill(10000)
+			one, two := v.quote(bill, 3000, 500, nil), v.quote(bill, 4000, 0, nil)
+			share := holdTestShare(t, bill.ID, "g1", held)
+			_, _, err := CreateConfirmedAlternativePaymentForShare(staffCash(bill.ID, held, 0, "a"), share.ID, nil)
+			if fits {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, ErrOnlineCheckoutInProgress)
+			}
+			require.NoError(t, v.arrive(bill, one, 3000, 500))
+			require.NoError(t, v.arrive(bill, two, 4000, 0))
 		}
 	})
 	t.Run("a share that is paid in USDC too", func(t *testing.T) {
@@ -251,9 +441,33 @@ func TestCashBesideAUSDCPaymentAfterTheBillChanged_Postgres(t *testing.T) {
 			}
 		}
 	})
+	t.Run("a dish was voided beside two", func(t *testing.T) {
+		for _, way := range allWaysToTakeCash() {
+			for total, most := range map[int64]int64{9000: 2000, 7001: 1, 6000: 2000} { // 6000 cannot take both
+				for _, cash := range []int64{most, most + 1} {
+					bill := v.bill(10000)
+					take := cashAt(t, way, bill, cash)
+					one, two := v.quote(bill, 3000, 0, nil), v.quote(bill, 4000, 400, nil)
+					require.NoError(t, gdb.Model(&Bill{}).Where("id = ?", bill.ID).Update("total_amount", total).Error)
+					lastChangedMinutesAgo(t, bill.ID)
+					err := take()
+					if cash == most {
+						require.NoError(t, err, way)
+					} else {
+						require.ErrorIs(t, err, ErrOnlineCheckoutInProgress, way)
+					}
+					require.NoError(t, v.arrive(bill, two, 4000, 400), way)
+					if total > 6000 {
+						require.NoError(t, v.arrive(bill, one, 3000, 0), way)
+					}
+				}
+			}
+		}
+	})
 	t.Run("the bill cannot be voided", func(t *testing.T) {
 		bill := v.bill(10000)
 		v.quote(bill, 4000, 400, nil)
+		v.quote(bill, 6000, 0, nil)
 		_, err := VoidBill(bill.ID, "staff:1", "guest left")
 		require.ErrorIs(t, err, ErrBillVoidPaymentOnItsWay)
 	})
@@ -272,8 +486,8 @@ func TestCashBesideAUSDCPaymentAfterTheBillChanged_Postgres(t *testing.T) {
 		}
 		sourceTable, _ := seat("source", "11111111-1111-4111-8111-111111111111", 20)
 		targetTable, target := seat("target", "22222222-2222-4222-8222-222222222222", 10)
-		quote := v.quote(target, 1000, 200, nil)
-		_, _, err := CreateConfirmedAlternativePayment(staffCash(target.ID, 500, 0, "before"), nil)
+		quote, second := v.quote(target, 600, 200, nil), v.quote(target, 400, 0, nil)
+		_, _, err := CreateConfirmedAlternativePayment(staffCash(target.ID, 400, 0, "before"), nil)
 		require.ErrorIs(t, err, ErrOnlineCheckoutInProgress)
 
 		_, _, err = MergeTableChecks(MergeTablesInput{BusinessID: v.businessID, SourceTableID: sourceTable.ID, TargetTableID: targetTable.ID, Actor: "host"})
@@ -282,7 +496,8 @@ func TestCashBesideAUSDCPaymentAfterTheBillChanged_Postgres(t *testing.T) {
 		require.ErrorIs(t, err, ErrOnlineCheckoutInProgress)
 		_, _, err = CreateConfirmedAlternativePayment(staffCash(target.ID, 2000, 0, "b"), nil)
 		require.NoError(t, err)
-		require.NoError(t, v.arrive(target, quote, 1000, 200))
+		require.NoError(t, v.arrive(target, quote, 600, 200))
+		require.NoError(t, v.arrive(target, second, 400, 0))
 		require.EqualValues(t, 3000, v.paid(target))
 	})
 }

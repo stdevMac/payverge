@@ -27,8 +27,8 @@
 -- 6. Offer terms on a discount line, print language, daily briefing per venue,
 --    a phone number that belongs to the venue, when a guest opened the wallet
 --    for a USDC quote, which share of a split bill it pays and how much of it
---    is a tip, and when staff were told about a guest order. Existing orders
---    count as announced.
+--    is not a tip, and when staff were told about a guest order. Existing
+--    orders count as announced.
 --
 -- 7. fiscal_jobs.environment: an invoice issued in the tax authority's testing
 --    environment no longer uses up the bill's only issue job. Production and
@@ -215,7 +215,7 @@ ALTER TABLE public.customer_businesses
 ALTER TABLE public.crypto_payment_quotes
     ADD COLUMN submitted_at timestamp with time zone,
     ADD COLUMN split_share_id bigint,
-    ADD COLUMN tip_cents bigint;
+    ADD COLUMN bill_cents bigint;
 
 -- A default that is constant for the statement fills existing rows without
 -- writing them. New orders start empty.

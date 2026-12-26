@@ -258,7 +258,7 @@ func counterRequest(t testing.TB, bill *Bill, cents int64) *AlternativePayment {
 func openWalletForBill(t testing.TB, bill *Bill, cents, tipCents int64, at time.Time) *CryptoPaymentQuote {
 	t.Helper()
 	in := quoteInput(bill, "0x1111111111111111111111111111111111111111", (cents+tipCents)*10_000, at)
-	in.AmountCents, in.TipCents = cents, tipCents
+	in.AmountCents = cents
 	quote, err := IssueCryptoPaymentQuote(in)
 	require.NoError(t, err)
 	require.NoError(t, SetCryptoPaymentQuoteSubmitted(quote.ID, bill.ID, true, time.Now()))
