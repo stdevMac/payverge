@@ -16,8 +16,8 @@ reconciliation — the same sequence as `cmd/app/main.go` and
 **Current baseline**
 
 - Migration HEAD: **000003 (`backend/migrations/000003_*.up.sql`)**
-- Schema SHA-256: `20851b914c6ef0c2b6c0062352a3e69f141aa52bc1d372b7ac3baf7d9f4f5ba1`
-- Schema fingerprint SHA-256: `c269e81ac53ac7d5b9df0cd23fae1b7f4abe838bbd8aaf84fa4870cb2856cb4b` (startup refuses a live schema
+- Schema SHA-256: `7c226dc85ae62799c1e204561228d56a3d4e0ed5b1dc986b1c876dfb3a60738d`
+- Schema fingerprint SHA-256: `6f51badf99b3d344814962438fc3ac61d5ea91bba2db6c6bd0d689ea15788d42` (startup refuses a live schema
   whose `database.SchemaFingerprintSHA` differs, or a different Postgres major)
 - Postgres major: **18**
 - Generator: `backend/scripts/generate-genesis-schema.sh`

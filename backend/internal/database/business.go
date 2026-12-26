@@ -2497,7 +2497,9 @@ func applyBillStatusFilter(query *gorm.DB, status string) *gorm.DB {
 	if status == BillListRefunded {
 		// Starts from the few refunded payments, not from every bill. A refund
 		// made at the payment provider leaves its payment "reversed". So does a
-		// payment that failed and was made again; then nothing is missing.
+		// payment that failed and was made again; then nothing is missing. One
+		// refunded in part there stays confirmed: provider_refunded_cents tells,
+		// written as in the condition of idx_payments_provider_refunded.
 		return query.Where("bills.status IN ?", []BillStatus{BillStatusPaid, BillStatusClosed, BillStatusVoided}).
 			Where(`bills.id IN (
 				SELECT payments.bill_id FROM payments WHERE payments.status = ?
@@ -2507,6 +2509,8 @@ func applyBillStatusFilter(query *gorm.DB, status string) *gorm.DB {
 				SELECT payments.bill_id FROM payments
 				JOIN bills AS refunded_bill ON refunded_bill.id = payments.bill_id
 				WHERE payments.status = ? AND refunded_bill.paid_amount < refunded_bill.total_amount
+				UNION ALL
+				SELECT payments.bill_id FROM payments WHERE payments.provider_refunded_cents > 0
 			)`, PaymentStatusRefunded, AltPaymentStatusRefunded, PaymentStatusReversed)
 	}
 

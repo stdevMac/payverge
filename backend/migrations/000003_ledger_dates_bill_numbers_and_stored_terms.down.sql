@@ -106,6 +106,8 @@ SELECT ap.id,
 FROM public.alternative_payments ap
 JOIN public.bills b ON b.id = ap.bill_id;
 
+DROP INDEX public.idx_payments_provider_refunded;
+
 DROP TABLE public.payment_adjustments;
 
 COMMIT;

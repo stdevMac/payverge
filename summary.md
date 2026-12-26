@@ -4834,3 +4834,25 @@ go test ./internal/services/print -run '^$' -bench 'PrintBill|PrintEnqueueReceip
 go test ./internal/server -run '^$' -bench 'GetBusinessBills$|GuestCreateBillByTableCode' -benchmem -count=3
 go test ./internal/handlers -run '^$' -bench 'AnalyticsLiveBills|GetGuestOrdersByBillNumber|CreateOrderAtTable' -benchmem -count=3
 ```
+
+## The "Refunded" filter finds bills refunded in part, 2026-12-25
+
+A payment refunded in part at its provider stays confirmed, so the filter of the bill list missed its
+bill. It now also reads `payments.provider_refunded_cents > 0`, through a partial index that holds
+only those payments (`idx_payments_provider_refunded`, migration 000003). Still one count and one page
+(`TestBillListRefundedFilter`), and never a scan of all payments
+(`TestBillListRefundedFilterAccessShape_Postgres`). The Postgres venue has 20,000 paid bills, 100 of
+them refunded in part: before, the filter returned none of them, now it returns a page of 50, which
+explains the bytes and allocations. The machine was busy; `paid`, whose query did not change, took
+half as long again in the second run.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `BillListRefundedPostgres` | 8.6–16.0 (0 rows) | 5.9–8.8 (50 rows) | 46–48 → 128–129 | 270–301 → 1,830–1,834 |
+| `GetBillListRowsByStatusSQLite/paid` | 1.01–1.07 | 1.55–1.90 | 107 → 107 | 1,892 → 1,892 |
+| `GetBillListRowsByStatusSQLite/refunded` | 0.99–1.03 | 1.84–2.04 | 114 → 119 | 1,948 → 1,972 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench 'BillListRefundedPostgres|GetBillListRowsByStatusSQLite' -benchmem -count=3
+```

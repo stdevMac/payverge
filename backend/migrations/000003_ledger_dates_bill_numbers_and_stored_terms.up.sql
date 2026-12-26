@@ -82,6 +82,10 @@ CREATE INDEX idx_payment_adjustments_business_occurred ON public.payment_adjustm
 CREATE INDEX idx_payment_adjustments_bill_id ON public.payment_adjustments USING btree (bill_id);
 CREATE INDEX idx_payment_adjustments_payment_id ON public.payment_adjustments USING btree (payment_id);
 
+-- The bill list finds bills refunded in part from these few payments, also from
+-- before the upgrade, which have no row above.
+CREATE INDEX idx_payments_provider_refunded ON public.payments USING btree (bill_id) WHERE (provider_refunded_cents > 0);
+
 CREATE OR REPLACE VIEW public.payment_events AS
 SELECT p.id,
     'payments'::text AS source_table,

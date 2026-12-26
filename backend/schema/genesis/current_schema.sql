@@ -13348,6 +13348,13 @@ CREATE INDEX idx_payments_payer_addr ON public.payments USING btree (payer_addr)
 
 
 --
+-- Name: idx_payments_provider_refunded; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_payments_provider_refunded ON public.payments USING btree (bill_id) WHERE (provider_refunded_cents > 0);
+
+
+--
 -- Name: idx_payments_reorg_watch; Type: INDEX; Schema: public; Owner: -
 --
 
