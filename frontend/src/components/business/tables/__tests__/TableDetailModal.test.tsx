@@ -364,7 +364,7 @@ describe("TableDetailModal seats", () => {
     expect(calls.map((call) => call.value)).toEqual([6, 8]);
     await act(async () => calls[1].ok());
     expect(save).toHaveBeenCalledTimes(2);
-    expect(seats).toHaveValue(8);
+    expect(seats).toHaveValue("8");
   });
 
   it("saves a return to the first value made while another save runs", async () => {
@@ -383,6 +383,6 @@ describe("TableDetailModal seats", () => {
     fireEvent.click(plus);
     await act(async () => calls[0].ok());
     await act(async () => calls[1].fail());
-    expect(seats).toHaveValue(5);
+    expect(seats).toHaveValue("5");
   });
 });
