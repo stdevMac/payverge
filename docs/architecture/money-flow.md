@@ -155,12 +155,23 @@ nothing was changed, and staff can try again.
 
 - Nothing was paid and nothing else is on it: it is abandoned, or voided when it
   is empty.
-- It has another live delivery, or an order the kitchen is still working on: it
-  goes on for them. The lines and charges of the called-off delivery come off it,
-  paid or not, as on the bill of a table. On a partly paid bill any other order
-  that was not cancelled is enough.
+- The guests owe something else on it: it goes on for that. This is another live
+  delivery, any other order that was not cancelled, or a dish that staff added by
+  hand. An order that was served or still waits for approval counts too. The order
+  of another delivery that was cancelled or failed does not. The lines and charges
+  of the called-off delivery come off the bill, paid or not, as on the bill of a
+  table. Staff see a refund alert only when more was paid than the rest costs.
 - It was paid and nothing else is on it: it stays as it is, and staff see an alert
   to check the refund.
+
+A dish added by hand always stays. Up to 1.3.1 guest checkout did not link the
+lines of a delivery to its order, so calling it off links them first.
+
+**A delivery that staff make from an order.** A waiting order can be extra to its
+bill (`items_on_bill: false`). Its dishes go on the bill when the delivery is
+accepted, once, before the guest is asked to pay or the kitchen starts
+(`ChargeWaitingDeliveryOrder`). A bill that is paid or closed takes no more dishes:
+the answer is `409 order_bill_not_open` and the delivery keeps waiting.
 
 **A bill that ends with a live delivery.** Voiding a bill calls off its deliveries
 that have not gone out, in the same transaction: the order is cancelled, the

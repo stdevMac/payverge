@@ -202,3 +202,35 @@ func BenchmarkGuestDeliveryCheckoutSQLite(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkAcceptAndCancelDeliverySQLite accepts a guest's delivery of one dish,
+// paid at the door, and calls it off.
+func BenchmarkAcceptAndCancelDeliverySQLite(b *testing.B) {
+	t := &testing.T{}
+	db := setupHospitalityServiceTestDB(t)
+	if err := db.AutoMigrate(&database.OperationalAlert{}, &database.OperationalAlertEvent{},
+		&database.AlternativePayment{}, &database.BillSplitShare{}, &database.CryptoPaymentQuote{}); err != nil {
+		b.Fatal(err)
+	}
+	service := NewDeliveryService(db, nil)
+	business := setupTipValidationBusiness(t, db, "delivery-cancel-bench", 12)
+	if err := db.Model(&database.DeliverySettings{}).Where("business_id = ?", business.ID).
+		Update("max_concurrent_deliveries", 0).Error; err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for range b.N {
+		b.StopTimer()
+		checkout, err := service.GuestDeliveryCheckout(business.ID, tipCheckoutRequest(0))
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.StartTimer()
+		if _, err := service.AcceptDeliveryByOrder(business.ID, checkout.Order.ID, "staff:1", database.DeliveryPaymentCashOnDelivery); err != nil {
+			b.Fatal(err)
+		}
+		if err := service.CancelDeliveryOrder(checkout.DeliveryOrder.ID, "closed", "staff:1"); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

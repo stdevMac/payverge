@@ -1,5 +1,25 @@
 > Short commit SHAs in this log refer to pre-release private history. They do not resolve in the public repository.
 
+# A called-off delivery links its old lines and looks at the rest of its bill (2026-12-26)
+
+Accepting a delivery now looks once, by primary key, for an order of staff that its bill does not charge yet.
+Calling one off reads the bill's lines, to link those of a checkout up to 1.3.1, and counts the dishes that staff
+added by hand. Approving an order runs the same statements as before; its code was only split.
+
+macOS arm64, GOMAXPROCS=4, in-memory SQLite, before and after in turns, `-benchtime=300x`, four runs each. The
+machine was busy with other work, so times vary more than the difference.
+
+| Benchmark | before | after |
+|---|---|---|
+| `AcceptAndCancelDeliverySQLite` | 1.33–1.51 ms, 1,109–1,161 KB, 7,239–7,243 allocs | 1.38–1.68 ms, 1,150–1,203 KB, 7,518–7,522 allocs |
+| `UpdateOrderStatusApproveCancel` | 0.65–0.72 ms, 457 KB, 3,997–3,999 allocs | 0.67–0.89 ms, 457 KB, 3,998–3,999 allocs |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'AcceptAndCancelDelivery' -benchmem -count=2 -benchtime=300x
+go test ./internal/database -run '^$' -bench 'UpdateOrderStatusApproveCancel' -benchmem -count=2 -benchtime=300x
+```
+
 # Stock of several lines, and disputes in the payment list (2026-12-26)
 
 A new list of bill lines, or a bundle taken off, now locks the stock of all changed lines before the first one
