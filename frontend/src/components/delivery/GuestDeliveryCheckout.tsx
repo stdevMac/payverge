@@ -474,7 +474,10 @@ export default function GuestDeliveryCheckout({
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <Clock className="w-4 h-4 text-ink-400" />
-                  ~{fulfillmentContext.quote.estimated_total_minutes} min
+                  ~
+                  {t("businessPage.guestDelivery.minutesValue", {
+                    minutes: fulfillmentContext.quote.estimated_total_minutes,
+                  })}
                 </span>
                 {fulfillmentContext.quote.zone?.name ? (
                   <Chip size="sm" variant="flat" color="success">

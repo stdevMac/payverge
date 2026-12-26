@@ -143,7 +143,8 @@ export default function GuestOrderStrip({
                       {headline(row)}
                     </p>
                     <p
-                      className={`text-xs text-ink-600 ${row.rejected ? "" : "truncate"}`}
+                      dir="auto"
+                      className={`text-xs text-ink-600 rtl:[text-align:right] ${row.rejected ? "" : "truncate"}`}
                     >
                       {dishes(row.dishes)}
                     </p>

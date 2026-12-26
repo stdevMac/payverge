@@ -171,7 +171,10 @@ export default function BusinessTabNavigation({
               </div>
             )}
             {businessName && (
-              <span className="truncate text-sm font-semibold text-ink-900">
+              <span
+                dir="auto"
+                className="truncate text-sm font-semibold text-ink-900"
+              >
                 {businessName}
               </span>
             )}

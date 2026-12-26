@@ -844,7 +844,10 @@ function CrossChainPaymentInner({
                       )}
                       <div>
                         <p className="font-medium text-sm">{token.symbol}</p>
-                        <p className="text-xs text-gray-500 truncate max-w-[80px]">
+                        <p
+                          dir="auto"
+                          className="text-xs text-gray-500 truncate max-w-[80px]"
+                        >
                           {token.name}
                         </p>
                       </div>

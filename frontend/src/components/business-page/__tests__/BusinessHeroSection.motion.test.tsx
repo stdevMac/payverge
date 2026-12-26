@@ -180,3 +180,23 @@ describe("BusinessHeroSection motion and slide semantics", () => {
     expect(screen.queryByRole("button", { name: /pause banner/i })).not.toBeInTheDocument();
   });
 });
+
+it("puts the slide dots and the pause button in one row, never on top of each other", () => {
+  mockMatchMedia(false);
+  render(
+    <BusinessHeroSection
+      business={business}
+      designSettings={settings}
+      googleRating={null}
+      operatingHours={[]}
+      onViewMenu={jest.fn()}
+      openStatusLabel="Open"
+    />,
+  );
+  const row = screen.getByTestId("hero-banner-controls");
+  for (const id of ["hero-banner-dots", "hero-motion-toggle"]) {
+    const control = screen.getByTestId(id);
+    expect(control.parentElement).toBe(row);
+    expect(control).not.toHaveClass("absolute");
+  }
+});

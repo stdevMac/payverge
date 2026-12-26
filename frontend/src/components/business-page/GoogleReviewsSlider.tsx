@@ -393,7 +393,10 @@ const GoogleReviewsSlider: React.FC<GoogleReviewsSliderProps> = ({
 
                 {/* Header Info */}
                 <div className="flex-1 min-w-0">
-                  <h4 className="font-semibold text-gray-900 truncate text-sm">
+                  <h4
+                    dir="auto"
+                    className="font-semibold text-gray-900 truncate text-sm"
+                  >
                     {review.author_name}
                   </h4>
                   <div className="flex items-center gap-2 mt-1">

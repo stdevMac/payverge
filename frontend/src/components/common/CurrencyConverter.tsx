@@ -52,7 +52,9 @@ function UsdcEstimate({
   return (
     <div className="flex items-center gap-2">
       <Chip size="sm" variant="flat" color="success">
-        ≈ {formatCurrency(usdcAmount, "USDC", undefined, locale)}
+        <bdi dir="ltr">
+          ≈ {formatCurrency(usdcAmount, "USDC", undefined, locale)}
+        </bdi>
       </Chip>
     </div>
   );
@@ -224,13 +226,15 @@ export function CurrencyPrice({
   }
 
   return (
-    <span className={className}>
+    // Isolated: on an Arabic page a number next to the price ("· 3 items")
+    // would otherwise move in between the currency and the amount.
+    <bdi className={className}>
       {formatCurrency(
         displayAmount,
         conversionFailed ? fromCurrency : displayCurrency,
         undefined,
         locale,
       )}
-    </span>
+    </bdi>
   );
 }

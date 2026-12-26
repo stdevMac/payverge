@@ -58,10 +58,15 @@ export default function PartnerLinkRow({
         )}
       </div>
       <div className="flex-1 min-w-0">
-        <p className="text-sm font-semibold text-gray-900 truncate">
+        <p
+          dir="auto"
+          className="text-sm font-semibold text-gray-900 truncate"
+        >
           {link.name}
         </p>
-        <p className="text-xs text-gray-500 truncate">{host}</p>
+        <p dir="auto" className="text-xs text-gray-500 truncate">
+          {host}
+        </p>
       </div>
       <a
         href={link.url}

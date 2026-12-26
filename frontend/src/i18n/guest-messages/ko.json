@@ -533,8 +533,7 @@
       "deliveryMinimum": "최소 배달 주문",
       "addMore": "배달을 계속하려면 {amount}를 더 추가하세요.",
       "minimumMet": "이 견적은 이미 최소 배달 주문 금액을 충족합니다.",
-      "estimateLabel": "예상",
-      "minutes": "min"
+      "estimateLabel": "예상"
     },
     "galleryBadge": "갤러리",
     "galleryImageAlt": "갤러리 이미지 {index}",
@@ -564,7 +563,7 @@
       "deliveryFee": "배달 요금",
       "minimumToContinue": "계속하기 위한 최소 금액",
       "estimatedTime": "예상 시간",
-      "minutesValue": "{minutes} min",
+      "minutesValue": "{minutes}분",
       "prepPlusTravel": "준비 {prep}분 + 이동 {travel}분",
       "matchedZone": "매칭된 배달 구역: {name}",
       "fallbackPartners": "대체 파트너",
@@ -1322,7 +1321,7 @@
       "docTypeCuit": "CUIT",
       "docTypeCuil": "CUIL",
       "docNumberLabel": "서류 번호",
-      "docNumberPlaceholder": "e.g. 20-12345678-3",
+      "docNumberPlaceholder": "예: 20-12345678-3",
       "errorCuit": "CUIT/CUIL은 11자리여야 합니다.",
       "errorDni": "DNI는 7자리 또는 8자리여야 합니다.",
       "cuitHint": "Factura A에는 CUIT/CUIL이 필요합니다. 없으면 Factura B를 발행합니다.",

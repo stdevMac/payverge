@@ -533,8 +533,7 @@
       "deliveryMinimum": "最低注文金額",
       "addMore": "デリバリーを続けるには、あと {amount} 必要です。",
       "minimumMet": "この見積もりは最低注文金額を満たしています。",
-      "estimateLabel": "見積もり",
-      "minutes": "min"
+      "estimateLabel": "見積もり"
     },
     "galleryBadge": "ギャラリー",
     "galleryImageAlt": "ギャラリー画像 {index}",
@@ -564,7 +563,7 @@
       "deliveryFee": "配送料",
       "minimumToContinue": "続行に必要な最低金額",
       "estimatedTime": "予想時間",
-      "minutesValue": "{minutes} min",
+      "minutesValue": "{minutes} 分",
       "prepPlusTravel": "調理 {prep} 分 + 配達 {travel} 分",
       "matchedZone": "該当する配達ゾーン：{name}",
       "fallbackPartners": "代替パートナー",
@@ -1322,7 +1321,7 @@
       "docTypeCuit": "CUIT",
       "docTypeCuil": "CUIL",
       "docNumberLabel": "書類番号",
-      "docNumberPlaceholder": "e.g. 20-12345678-3",
+      "docNumberPlaceholder": "例 20-12345678-3",
       "errorCuit": "CUIT/CUILは11桁にしてください。",
       "errorDni": "DNIは7桁または8桁にしてください。",
       "cuitHint": "Factura AにはCUIT/CUILが必要です。ない場合はFactura Bを発行します。",

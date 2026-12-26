@@ -1063,7 +1063,7 @@ export default function GuestBillSplitPanel({
             <div className="space-y-2">
               {settledReceipt.items.map((item) => (
                 <div key={item.id} className="flex items-center justify-between gap-3 text-sm">
-                  <span className="min-w-0 truncate text-ink-700">
+                  <span dir="auto" className="min-w-0 truncate text-ink-700">
                     {item.name} · {item.fraction}
                   </span>
                   <span className="font-mono font-semibold tabular-nums text-ink-950">
@@ -1465,7 +1465,10 @@ export default function GuestBillSplitPanel({
                         className="flex min-h-12 items-center justify-between gap-3 rounded-lg bg-white px-3 py-2"
                       >
                         <span className="min-w-0">
-                          <span className="block truncate text-sm font-semibold text-ink-950">
+                          <span
+                            dir="auto"
+                            className="block truncate text-sm font-semibold text-ink-950"
+                          >
                             {share.display_name || t("bill.splitGuestFallback", { id: share.guest_number || share.id })}
                           </span>
                           <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-ink-600">
@@ -1607,7 +1610,10 @@ export default function GuestBillSplitPanel({
                       }`}
                     >
                       <span className="min-w-0">
-                        <span className="block truncate text-sm font-semibold text-ink-950">
+                        <span
+                          dir="auto"
+                          className="block truncate text-sm font-semibold text-ink-950"
+                        >
                           {item.name}
                         </span>
                         <span className="mt-0.5 block text-xs text-ink-500">

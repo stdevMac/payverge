@@ -423,7 +423,10 @@ export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
                     <p className="text-xs text-ink-500">
                       {translate("email")}
                     </p>
-                    <p className="text-sm font-medium text-ink-900 truncate">
+                    <p
+                      dir="auto"
+                      className="text-sm font-medium text-ink-900 truncate"
+                    >
                       {customer.email}
                     </p>
                   </div>
@@ -464,7 +467,10 @@ export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
                       <p className="text-xs text-ink-500">
                         {translate("wallet")}
                       </p>
-                      <p className="font-mono text-sm font-medium text-ink-900 truncate">
+                      <p
+                        dir="auto"
+                        className="font-mono text-sm font-medium text-ink-900 truncate"
+                      >
                         {customer.wallet_address.slice(0, 8)}...
                         {customer.wallet_address.slice(-6)}
                       </p>

@@ -2765,7 +2765,8 @@ function GuestMenuPageContent() {
                 orientation. Visual styling preserved. */}
             <h1
               data-testid="guest-menu-business-title"
-              className={`line-clamp-2 font-title text-ink-950 ${guestMenuChromeTitleClass(chromeCompact)}`}
+              dir="auto"
+              className={`line-clamp-2 font-title text-ink-950 rtl:[text-align:right] ${guestMenuChromeTitleClass(chromeCompact)}`}
             >
               {business.name}
             </h1>
@@ -2975,7 +2976,10 @@ function GuestMenuPageContent() {
                           />
                         )}
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-semibold text-ink-900">
+                          <p
+                            dir="auto"
+                            className="truncate text-sm font-semibold text-ink-900"
+                          >
                             {offer.name}
                           </p>
                           {offer.description && (
@@ -2989,8 +2993,8 @@ function GuestMenuPageContent() {
                             not a bare number — previously read like
                             "-1.50" which is ambiguous next to "-15%". */}
                           {offer.discount_type === "percentage"
-                            ? `-${offer.discount_value}%`
-                            : `-${fmtCurrency(offer.discount_value)}`}
+                            ? isolateBidi(`-${offer.discount_value}%`)
+                            : isolateBidi(`-${fmtCurrency(offer.discount_value)}`)}
                         </span>
                       </li>
                     ))}
@@ -3056,7 +3060,10 @@ function GuestMenuPageContent() {
                               />
                             )}
                             <div className="min-w-0 flex-1">
-                              <p className="truncate text-sm font-semibold text-ink-900">
+                              <p
+                                dir="auto"
+                                className="truncate text-sm font-semibold text-ink-900"
+                              >
                                 {bundle.name}
                               </p>
                               {bundle.description ? (
@@ -3064,7 +3071,10 @@ function GuestMenuPageContent() {
                                   {bundle.description}
                                 </p>
                               ) : (
-                                <p className="line-clamp-2 text-xs text-ink-500">
+                                <p
+                                  dir="auto"
+                                  className="line-clamp-2 text-xs text-ink-500"
+                                >
                                   {refs
                                     .map((ref) => {
                                       const itemName =

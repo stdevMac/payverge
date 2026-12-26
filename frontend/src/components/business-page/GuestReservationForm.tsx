@@ -899,7 +899,7 @@ export default function GuestReservationForm({
         <Card
           className={`border border-gray-200 ${shadowClass} ${radiusClass} bg-white`}
         >
-          <CardBody className="p-8">
+          <CardBody className="p-5 sm:p-8">
             <div className="mb-8">
               <h3 className="text-2xl font-semibold text-gray-900">
                 {reservationT("title")}
@@ -1042,10 +1042,10 @@ export default function GuestReservationForm({
 
                 <details className="group h-fit rounded-2xl border border-gray-200 bg-gray-50 p-5">
                   <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium text-gray-800">
-                    <span className="uppercase tracking-[0.2em] text-gray-500">
+                    <span className="min-w-0 uppercase tracking-wide text-gray-500 sm:tracking-[0.2em]">
                       {reservationT("bookingPolicy")}
                     </span>
-                    <ChevronDown className="h-4 w-4 text-gray-400 transition-transform group-open:rotate-180" />
+                    <ChevronDown className="h-4 w-4 shrink-0 text-gray-400 transition-transform group-open:rotate-180" />
                   </summary>
                   <div className="mt-4 space-y-3 text-sm text-gray-700">
                     {isWaitlistSelection ? (
@@ -1181,7 +1181,7 @@ export default function GuestReservationForm({
                               })}
                             </span>
                           </div>
-                          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+                          <div className="grid grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-2 sm:grid-cols-4 lg:grid-cols-6">
                             {slots.map((slot) => {
                               const slotState = getSlotState(slot);
                               const isSelected = selectedTime === slot.time;
@@ -1199,7 +1199,7 @@ export default function GuestReservationForm({
                                     setSelectedTime(slot.time);
                                     if (!detailsShown) showDetails();
                                   }}
-                                  className={`min-h-12 rounded-2xl border px-3 py-2 text-center transition ${
+                                  className={`min-h-12 rounded-2xl border px-1.5 py-2 text-center transition ${
                                     isSelected
                                       ? "border-brand bg-brand text-white"
                                       : slotState === "open"

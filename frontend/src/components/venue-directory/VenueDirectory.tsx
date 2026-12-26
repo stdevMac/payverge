@@ -107,11 +107,17 @@ export default function VenueDirectory({
                   </span>
                 )}
                 <span className="min-w-0 flex-1">
-                  <span className="line-clamp-2 text-lg font-semibold leading-snug [overflow-wrap:anywhere]">
+                  <span
+                    dir="auto"
+                    className="line-clamp-2 text-lg font-semibold leading-snug [overflow-wrap:anywhere] rtl:[text-align:right]"
+                  >
                     {venue.name}
                   </span>
                   {venue.city ? (
-                    <span className="block truncate text-sm text-warm-600">
+                    <span
+                      dir="auto"
+                      className="block truncate text-sm text-warm-600"
+                    >
                       {venue.city}
                     </span>
                   ) : null}

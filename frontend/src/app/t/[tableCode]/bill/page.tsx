@@ -1245,13 +1245,15 @@ function GuestBillPageContent() {
                 <div className="flex justify-between">
                   <dt className="text-emerald-700">{t("bill.loyaltyDiscount")}</dt>
                   <dd className="font-mono tabular-nums text-emerald-700">
-                    {"-"}
-                    <CurrencyPrice
-                      amount={paidBill.bill.loyalty_discount ?? 0}
-                      fromCurrency={businessCurrencies.default_currency}
-                      displayCurrency={businessCurrencies.display_currency}
-                      locale={moneyLocale}
-                    />
+                    <bdi dir="ltr">
+                      {"-"}
+                      <CurrencyPrice
+                        amount={paidBill.bill.loyalty_discount ?? 0}
+                        fromCurrency={businessCurrencies.default_currency}
+                        displayCurrency={businessCurrencies.display_currency}
+                        locale={moneyLocale}
+                      />
+                    </bdi>
                   </dd>
                 </div>
               )}
@@ -1285,13 +1287,15 @@ function GuestBillPageContent() {
                 <div className="flex flex-wrap items-center justify-between gap-x-3">
                   <dt className="text-ink-600">{t("bill.billStatus.refunded")}</dt>
                   <dd className="ms-auto font-mono tabular-nums text-ink-900">
-                    {"-"}
-                    <CurrencyPrice
-                      amount={paidBill.bill.refunded_amount ?? 0}
-                      fromCurrency={businessCurrencies.default_currency}
-                      displayCurrency={businessCurrencies.display_currency}
-                      locale={moneyLocale}
-                    />
+                    <bdi dir="ltr">
+                      {"-"}
+                      <CurrencyPrice
+                        amount={paidBill.bill.refunded_amount ?? 0}
+                        fromCurrency={businessCurrencies.default_currency}
+                        displayCurrency={businessCurrencies.display_currency}
+                        locale={moneyLocale}
+                      />
+                    </bdi>
                   </dd>
                 </div>
               )}
@@ -1544,7 +1548,10 @@ function GuestBillPageContent() {
               <p className="text-label uppercase text-ink-500">
                 {t("navigation.bill")}
               </p>
-              <p className="truncate font-title text-heading-sm sm:text-heading-md text-ink-950">
+              <p
+                dir="auto"
+                className="truncate font-title text-heading-sm sm:text-heading-md text-ink-950"
+              >
                 {enhancedBusiness.name}
               </p>
             </div>
@@ -1666,7 +1673,10 @@ function GuestBillPageContent() {
                 so at 390px `heading-md` (20px) ellipsized the venue's own name —
                 the restaurant's brand, on the screen a paying guest looks at.
                 `heading-sm` (17px) fits; the larger size returns from sm: up. */}
-            <p className="truncate font-title text-heading-sm sm:text-heading-md text-ink-950">
+            <p
+              dir="auto"
+              className="truncate font-title text-heading-sm sm:text-heading-md text-ink-950"
+            >
               {enhancedBusiness.name}
             </p>
           </div>

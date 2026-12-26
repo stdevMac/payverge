@@ -533,8 +533,7 @@
       "deliveryMinimum": "Đơn tối thiểu để giao",
       "addMore": "Thêm {amount} nữa để tiếp tục giao hàng.",
       "minimumMet": "Báo giá này đã đủ điều kiện giao hàng.",
-      "estimateLabel": "Ước tính",
-      "minutes": "phút"
+      "estimateLabel": "Ước tính"
     },
     "galleryBadge": "Thư viện",
     "galleryImageAlt": "Hình thư viện {index}",
@@ -1322,7 +1321,7 @@
       "docTypeCuit": "CUIT",
       "docTypeCuil": "CUIL",
       "docNumberLabel": "Số giấy tờ",
-      "docNumberPlaceholder": "e.g. 20-12345678-3",
+      "docNumberPlaceholder": "vd. 20-12345678-3",
       "errorCuit": "CUIT/CUIL phải gồm 11 chữ số.",
       "errorDni": "DNI phải gồm 7 hoặc 8 chữ số.",
       "cuitHint": "Factura A cần CUIT/CUIL. Nếu không có, chúng tôi sẽ xuất Factura B.",

@@ -533,8 +533,7 @@
       "deliveryMinimum": "Minimum dostawy",
       "addMore": "Dodaj {amount} więcej, aby kontynuować dostawę.",
       "minimumMet": "Ta wycena spełnia już minimum dostawy.",
-      "estimateLabel": "Szacowanie",
-      "minutes": "min"
+      "estimateLabel": "Szacowanie"
     },
     "galleryBadge": "Galeria",
     "galleryImageAlt": "Zdjęcie z galerii {index}",
@@ -1322,7 +1321,7 @@
       "docTypeCuit": "CUIT",
       "docTypeCuil": "CUIL",
       "docNumberLabel": "Numer dokumentu",
-      "docNumberPlaceholder": "e.g. 20-12345678-3",
+      "docNumberPlaceholder": "np. 20-12345678-3",
       "errorCuit": "CUIT/CUIL musi składać się z 11 cyfr.",
       "errorDni": "DNI musi składać się z 7 lub 8 cyfr.",
       "cuitHint": "Factura A wymaga CUIT/CUIL. Bez tego wystawimy Factura B.",

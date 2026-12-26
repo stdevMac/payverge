@@ -533,8 +533,7 @@
       "deliveryMinimum": "Minimum bestelbedrag",
       "addMore": "Voeg {amount} meer toe om door te gaan met bezorging.",
       "minimumMet": "Deze offerte voldoet al aan het minimum bestelbedrag.",
-      "estimateLabel": "Schatting",
-      "minutes": "min"
+      "estimateLabel": "Schatting"
     },
     "galleryBadge": "Galerij",
     "galleryImageAlt": "Galerijafbeelding {index}",
@@ -1322,7 +1321,7 @@
       "docTypeCuit": "CUIT",
       "docTypeCuil": "CUIL",
       "docNumberLabel": "Documentnummer",
-      "docNumberPlaceholder": "e.g. 20-12345678-3",
+      "docNumberPlaceholder": "bijv. 20-12345678-3",
       "errorCuit": "CUIT/CUIL moet uit 11 cijfers bestaan.",
       "errorDni": "DNI moet uit 7 of 8 cijfers bestaan.",
       "cuitHint": "Voor een Factura A is een CUIT/CUIL vereist. Zonder deze reiken we een Factura B uit.",

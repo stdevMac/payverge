@@ -4,7 +4,7 @@
  * phone one read of the bill and no read of the table or the menu.
  */
 import React from "react";
-import { act, render } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 
 import { GuestTableView } from "@/components/guest/GuestTableView";
 import { getTableByCode, getOpenBillByTableCode } from "@/api/bills";
@@ -128,4 +128,21 @@ it("reads only the bill, once, when a bill event arrives", async () => {
   await settle();
   expect(mockedGetTable).toHaveBeenCalledTimes(tableReads);
   expect(mockedGetOpenBill).toHaveBeenCalledTimes(billReads + 1);
+});
+
+it("keeps the number of dishes together with its word, apart from the amount", async () => {
+  mockedGetTable.mockResolvedValue({
+    table: { table_code: "T1", name: "Table 1", capacity: 2, is_active: true },
+    business: { id: 4, name: "Cafe", default_currency: "USD" },
+    categories: [],
+  } as any);
+  mockedGetOpenBill.mockResolvedValue({
+    bill: { id: 9, status: "open", total_amount: 38900, paid_amount: 0 },
+    items: [{ id: "a", name: "Bife", quantity: 3, price: 1, subtotal: 3 }],
+  } as any);
+  render(<GuestTableView tableCode="T1" />);
+  await settle();
+  const count = screen.getByText(/3 (menu\.)?items/i);
+  expect(count).toHaveClass("inline-block");
+  expect(count).not.toHaveTextContent("38900");
 });

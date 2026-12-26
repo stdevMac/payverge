@@ -227,6 +227,20 @@ const config: Config = {
         },
       });
     },
+    // Arabic guest pages. NextUI's CardBody ships with the class "text-left",
+    // so its text left the side of its icons. And a Latin name in a cut line
+    // needs dir="auto" to lose its end instead of its beginning, but it should
+    // still sit on the side where the page starts.
+    function payvergeRightToLeftText({
+      addBase,
+    }: {
+      addBase: (styles: Record<string, Record<string, string>>) => void;
+    }) {
+      addBase({
+        '[dir="rtl"] .text-left': { textAlign: "start" },
+        '[dir="rtl"] .truncate[dir="auto"]': { textAlign: "right" },
+      });
+    },
     require("tailwind-scrollbar"),
     // NOTE: do NOT add @tailwindcss/aspect-ratio here. That plugin is
     // deprecated and DISABLES Tailwind's native aspect-* utilities

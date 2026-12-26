@@ -533,8 +533,7 @@
       "deliveryMinimum": "Delivery minimum",
       "addMore": "Add {amount} more to continue with delivery.",
       "minimumMet": "This quote already meets the delivery minimum.",
-      "estimateLabel": "Estimate",
-      "minutes": "min"
+      "estimateLabel": "Estimate"
     },
     "galleryBadge": "Gallery",
     "galleryImageAlt": "Gallery image {index}",

@@ -533,8 +533,7 @@
       "deliveryMinimum": "न्यूनतम डिलीवरी",
       "addMore": "डिलीवरी जारी रखने के लिए {amount} और जोड़ें।",
       "minimumMet": "यह कोट पहले से ही न्यूनतम डिलीवरी पूरा करता है।",
-      "estimateLabel": "अनुमान",
-      "minutes": "min"
+      "estimateLabel": "अनुमान"
     },
     "galleryBadge": "गैलरी",
     "galleryImageAlt": "गैलरी छवि {index}",
@@ -564,7 +563,7 @@
       "deliveryFee": "डिलीवरी शुल्क",
       "minimumToContinue": "जारी रखने के लिए न्यूनतम",
       "estimatedTime": "अनुमानित समय",
-      "minutesValue": "{minutes} min",
+      "minutesValue": "{minutes} मिनट",
       "prepPlusTravel": "तैयारी {prep} मिनट + यात्रा {travel} मिनट",
       "matchedZone": "मिलान किया गया डिलीवरी क्षेत्र: {name}",
       "fallbackPartners": "फॉलबैक पार्टनर्स",
@@ -1322,7 +1321,7 @@
       "docTypeCuit": "CUIT",
       "docTypeCuil": "CUIL",
       "docNumberLabel": "दस्तावेज़ संख्या",
-      "docNumberPlaceholder": "e.g. 20-12345678-3",
+      "docNumberPlaceholder": "जैसे 20-12345678-3",
       "errorCuit": "CUIT/CUIL में 11 अंक होने चाहिए।",
       "errorDni": "DNI में 7 या 8 अंक होने चाहिए।",
       "cuitHint": "Factura A के लिए CUIT/CUIL ज़रूरी है। इसके बिना हम Factura B जारी करेंगे।",

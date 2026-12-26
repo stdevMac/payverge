@@ -31,15 +31,16 @@ export interface NotFoundCopy {
 
 /**
  * The language of a 404 page. proxy.ts resolves an address it does not know in
- * the operator tier, so a French browser arrives here as "en": without a
- * language that somebody chose, the browser decides among all languages.
+ * the operator tier, so a French browser arrives here as "en": unless an
+ * operator chose English, the guest's own choice and then the browser decide.
  */
 async function notFoundLocale(kind: NotFoundKind): Promise<StorefrontLocale> {
   const requestHeaders = await headers();
   if (kind === "page" && requestHeaders.get("x-payverge-locale") === "en") {
     const jar = await cookies();
-    if (!jar.get(OPERATOR_LOCALE_COOKIE) && !jar.get(GUEST_LOCALE_COOKIE)) {
+    if (!jar.get(OPERATOR_LOCALE_COOKIE)) {
       return resolveGuestRequestLocale({
+        guestCookie: jar.get(GUEST_LOCALE_COOKIE)?.value,
         acceptLanguage: requestHeaders.get("accept-language"),
       }).locale;
     }

@@ -1271,7 +1271,10 @@ export default function PublicMenuDisplay({
                       <MapPin className="inline w-3 h-3 me-1 -mt-0.5" />
                       {t("businessPage.delivery.deliveryAddress")}
                     </dt>
-                    <dd className="text-gray-900 font-medium truncate">
+                    <dd
+                      dir="auto"
+                      className="text-gray-900 font-medium truncate"
+                    >
                       {deliveryAddressText(
                         fulfillmentContext.delivery_address,
                         currentLanguage,
@@ -1327,8 +1330,11 @@ export default function PublicMenuDisplay({
                       {t("businessPage.fulfillmentStrip.estimateLabel")}
                     </dt>
                     <dd className="text-gray-900 font-medium">
-                      ~{fulfillmentContext.quote.estimated_total_minutes}{" "}
-                      {t("businessPage.fulfillmentStrip.minutes")}
+                      ~
+                      {t("businessPage.guestDelivery.minutesValue", {
+                        minutes:
+                          fulfillmentContext.quote.estimated_total_minutes,
+                      })}
                     </dd>
                   </div>
                 </dl>
@@ -1439,10 +1445,10 @@ export default function PublicMenuDisplay({
                                 style={{ color: designSettings.primary_color }}
                               >
                                 {offer.discount_type === "percentage" ? (
-                                  `−${offer.discount_value}%`
+                                  isolateBidi(`−${offer.discount_value}%`)
                                 ) : (
-                                  <>
-                                    −{" "}
+                                  <bdi dir="ltr">
+                                    −
                                     <CurrencyPrice
                                       amount={offer.discount_value}
                                       fromCurrency={
@@ -1454,7 +1460,7 @@ export default function PublicMenuDisplay({
                                       }
                                       locale={moneyLocale}
                                     />
-                                  </>
+                                  </bdi>
                                 )}
                               </p>
                             </div>
@@ -1566,7 +1572,10 @@ export default function PublicMenuDisplay({
                                 </p>
                               )}
                               {refs.length > 0 && (
-                                <p className="text-[11px] text-gray-500 mt-1 truncate">
+                                <p
+                                  dir="auto"
+                                  className="text-[11px] text-gray-500 mt-1 truncate"
+                                >
                                   {refs
                                     .map((ref) =>
                                       isolateBidi(
@@ -1714,7 +1723,7 @@ export default function PublicMenuDisplay({
                             {t("menu.lowStock")}
                           </Chip>
                         )}
-                      <div className="flex justify-between items-start mb-2">
+                      <div className="flex justify-between items-start gap-3 mb-2">
                         <h3
                           dir="auto"
                           className="font-title text-xl text-gray-900 leading-tight"
@@ -2052,17 +2061,19 @@ export default function PublicMenuDisplay({
                                         </div>
                                         {(option.price_change ?? 0) !== 0 && (
                                           <span className="whitespace-nowrap text-sm font-semibold text-gray-700">
-                                            {option.price_change > 0 ? "+" : ""}
-                                            <CurrencyPrice
-                                              amount={option.price_change}
-                                              fromCurrency={
-                                                businessCurrencies.default_currency
-                                              }
-                                              displayCurrency={
-                                                businessCurrencies.display_currency
-                                              }
-                                              locale={moneyLocale}
-                                            />
+                                            <bdi dir="ltr">
+                                              {option.price_change > 0 ? "+" : ""}
+                                              <CurrencyPrice
+                                                amount={option.price_change}
+                                                fromCurrency={
+                                                  businessCurrencies.default_currency
+                                                }
+                                                displayCurrency={
+                                                  businessCurrencies.display_currency
+                                                }
+                                                locale={moneyLocale}
+                                              />
+                                            </bdi>
                                           </span>
                                         )}
                                       </div>

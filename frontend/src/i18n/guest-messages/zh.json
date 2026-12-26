@@ -533,8 +533,7 @@
       "deliveryMinimum": "最低外送金额",
       "addMore": "再添加 {amount} 才能继续外送。",
       "minimumMet": "此报价已达到最低外送金额。",
-      "estimateLabel": "预估",
-      "minutes": "min"
+      "estimateLabel": "预估"
     },
     "galleryBadge": "画廊",
     "galleryImageAlt": "画廊图片 {index}",
@@ -564,7 +563,7 @@
       "deliveryFee": "外送费",
       "minimumToContinue": "继续所需最低金额",
       "estimatedTime": "预计时间",
-      "minutesValue": "{minutes} min",
+      "minutesValue": "{minutes} 分钟",
       "prepPlusTravel": "备餐 {prep} 分钟 + 配送 {travel} 分钟",
       "matchedZone": "匹配的外送区域：{name}",
       "fallbackPartners": "备用合作伙伴",
@@ -1322,7 +1321,7 @@
       "docTypeCuit": "CUIT",
       "docTypeCuil": "CUIL",
       "docNumberLabel": "证件号码",
-      "docNumberPlaceholder": "e.g. 20-12345678-3",
+      "docNumberPlaceholder": "例如 20-12345678-3",
       "errorCuit": "CUIT/CUIL 必须为 11 位数字。",
       "errorDni": "DNI 必须为 7 或 8 位数字。",
       "cuitHint": "开具 Factura A 需要 CUIT/CUIL。若没有，我们将开具 Factura B。",
