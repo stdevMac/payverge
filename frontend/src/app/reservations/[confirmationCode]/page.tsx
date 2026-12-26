@@ -17,6 +17,7 @@ import {
   type GuestReservationLoadMessageKey,
 } from "@/lib/guestReservationErrors";
 import { GuestTranslationProvider, GUEST_SUPPORTED_LANGUAGES, useGuestTranslation } from "@/i18n/GuestTranslationProvider";
+import { guestVenuePath } from "@/lib/guestVenuePath";
 import { resolveReservationInitialLanguage } from "@/lib/reservationLocale";
 import { guestReservationCancelPath } from "@/lib/guestReservationPaths";
 import {
@@ -35,10 +36,6 @@ function formatReservationTime(
     return "";
   }
   return formatBusinessDateTime(value, locale, timeZone ?? null, DATE_LONG);
-}
-
-function getBusinessHref(customUrl?: string) {
-  return customUrl ? `/b/${customUrl}` : "/";
 }
 
 function getStatusColor(status: string) {
@@ -114,13 +111,13 @@ function ReservationDetailsView() {
   }, [confirmationCode, langQuery, setLanguage]);
 
   const reservation = details?.reservation;
-  const businessHref = getBusinessHref(details?.business_custom_url);
   const langForLinks =
     langQuery && langQuery in GUEST_SUPPORTED_LANGUAGES
       ? langQuery
       : reservation?.language && reservation.language in GUEST_SUPPORTED_LANGUAGES
         ? reservation.language
         : locale;
+  const businessHref = guestVenuePath(details?.business_custom_url, langForLinks);
 
   let title: string;
   let message: string;
@@ -318,7 +315,7 @@ function ReservationDetailsView() {
               </>
             ) : viewState !== "loading" ? (
               <div className="flex justify-center">
-                <Button as={Link} href="/" variant="bordered">
+                <Button as={Link} href={guestVenuePath(undefined, langForLinks)} variant="bordered">
                   {t("reservationConfirmation.returnHomeCta")}
                 </Button>
               </div>

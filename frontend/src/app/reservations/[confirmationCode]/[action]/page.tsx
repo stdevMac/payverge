@@ -18,6 +18,7 @@ import {
   GuestTranslationContext,
   GuestTranslationProvider,
 } from "@/i18n/GuestTranslationProvider";
+import { guestVenuePath } from "@/lib/guestVenuePath";
 import { resolveReservationInitialLanguage } from "@/lib/reservationLocale";
 import { guestReservationDetailsPath } from "@/lib/guestReservationPaths";
 import {
@@ -45,10 +46,6 @@ function formatReservationTime(
     return "";
   }
   return formatBusinessDateTime(value, locale, timeZone ?? null, DATE_LONG);
-}
-
-function getBusinessHref(customUrl?: string) {
-  return customUrl ? `/b/${customUrl}` : "/";
 }
 
 function ReservationActionView() {
@@ -318,7 +315,7 @@ function ReservationActionView() {
                       {t("reservationConfirmation.viewReservationCta", "View Reservation")}
                     </Button>
                   ) : null}
-                  <Button as={Link} href={getBusinessHref(businessCustomUrl)} variant="bordered">
+                  <Button as={Link} href={guestVenuePath(businessCustomUrl, locale)} variant="bordered">
                     {businessCustomUrl
                       ? t("reservationConfirmation.backToRestaurantCta", "Back to Restaurant")
                       : t("reservationConfirmation.returnHomeCta", "Return Home")}

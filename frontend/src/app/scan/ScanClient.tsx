@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { guestLangQuery } from "@/i18n/guestLangQuery";
 import { useRouter } from "next/navigation";
 import { Card, CardBody, Button, Input } from "@nextui-org/react";
 import { QrCode, ArrowRight, AlertCircle } from "lucide-react";
@@ -37,7 +38,7 @@ export default function ScanClient() {
       const validation = await validateTableCode(tableCode);
 
       if (validation.isValid && validation.tableCode) {
-        router.push(`/t/${validation.tableCode}`);
+        router.push(`/t/${validation.tableCode}${guestLangQuery()}`);
       } else {
         // Map the locale-independent reason code to translated copy — never
         // show the English `error` string on this 21-locale entry screen.
@@ -152,7 +153,7 @@ export default function ScanClient() {
                 <Button
                   variant="bordered"
                   fullWidth
-                  endContent={<ArrowRight className="w-4 h-4" />}
+                  endContent={<ArrowRight className="w-4 h-4 rtl:rotate-180" />}
                   onPress={handleManualSubmit}
                   isLoading={isValidating}
                   isDisabled={!manualCode.trim()}

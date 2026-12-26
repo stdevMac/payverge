@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { useGuestLangQuery } from "@/i18n/guestLangQuery";
 import { useErrorBoundaryCopy } from "@/i18n/useErrorBoundaryCopy";
 import { retryAfterError } from "@/utils/chunkLoadError";
 import { logError } from "@/utils/errorLogger";
@@ -25,6 +26,7 @@ export default function StorefrontError({
   const params = useParams<{ customUrl?: string }>();
   const customUrl = params?.customUrl;
   const copy = useErrorBoundaryCopy();
+  const langQuery = useGuestLangQuery();
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-warm-50 px-6 text-center">
@@ -40,7 +42,7 @@ export default function StorefrontError({
         </button>
         {customUrl && (
           <Link
-            href={`/b/${customUrl}`}
+            href={`/b/${customUrl}${langQuery}`}
             className="rounded-xl border border-warm-200 bg-white px-5 py-2.5 text-sm font-semibold text-ink-700"
           >
             {copy.backToRestaurant}

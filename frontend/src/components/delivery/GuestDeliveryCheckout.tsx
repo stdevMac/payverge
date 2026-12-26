@@ -29,6 +29,7 @@ import {
 import { amountExampleFor } from "@/lib/currencyUnits";
 import { tryParseLocaleDecimal } from "@/lib/parseLocaleDecimal";
 import { isSafeExternalTrackingUrl } from "@/lib/externalUrl";
+import { deliveryGuestPath } from "@/lib/deliveryLocale";
 import type { FulfillmentContext } from "@/hooks/useFulfillmentContext";
 import { useRouter } from "next/navigation";
 import { useGuestTranslation } from "@/i18n/GuestTranslationProvider";
@@ -377,9 +378,11 @@ export default function GuestDeliveryCheckout({
       const awaitingOnlinePayment =
         result.delivery_order.payment_mode_stored === "online";
       router.push(
-        awaitingOnlinePayment
-          ? `/delivery/${deliveryNumber}/pay`
-          : `/delivery/${deliveryNumber}/track`,
+        deliveryGuestPath(
+          deliveryNumber,
+          awaitingOnlinePayment ? "pay" : "track",
+          currentLanguage,
+        ),
       );
     } catch (err) {
       const raw = getSafeApiErrorMessage(err, "");
@@ -514,7 +517,7 @@ export default function GuestDeliveryCheckout({
                         </p>
                       )}
                     </div>
-                    <div className="text-right shrink-0">
+                    <div className="text-end shrink-0">
                       <p className="text-sm font-semibold text-ink-900">
                         {fmtCurrency(lineTotal, currency)}
                       </p>
