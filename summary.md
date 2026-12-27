@@ -5306,3 +5306,20 @@ go test ./internal/services -run '^$' -bench 'CreateDeliveryOrderSQLite|AcceptAn
 go test ./internal/database -run '^$' -bench 'BillRefundDue|ProviderRefund|SettleRefundInFull|UpdateOrderStatusApproveCancel' -benchmem -benchtime=300x -count=3
 go test ./internal/handlers -run '^$' -bench ProcessCryptoPaymentSQLite -benchmem -benchtime=300x -count=3
 ```
+
+## Refund requests in the alert of a refused USDC payment, 2026-12-27
+
+A settled USDC payment still looks once for the alert that an earlier try raised. Only when there is
+one does it now lock the bill, lock the alert and, if that ever asked for a refund, read what is due.
+The follow-up of a payment on a called-off delivery reads the bill under its lock, in a transaction of
+its own; other payments do not get there. In-memory SQLite, 300 runs, `-count=3`, for a payment without
+such an alert. The benchmark's database has no alerts table, so the lookup itself fails there.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `ProcessCryptoPaymentSQLite` | 0.74–0.75 | 0.74–0.76 | 682 → 684 | 5,922 → 5,927 |
+
+```bash
+cd backend
+go test ./internal/handlers -run '^$' -bench ProcessCryptoPaymentSQLite -benchmem -benchtime=300x -count=3
+```
