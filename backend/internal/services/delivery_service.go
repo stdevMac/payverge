@@ -30,6 +30,10 @@ var (
 	ErrDeliveryScopedNotFound = errors.New("delivery scoped resource not found")
 	// ErrDeliveryZoneRemoved: a save changes a zone that no longer exists.
 	ErrDeliveryZoneRemoved = errors.New("delivery zone was deleted")
+	// ErrOrderCancelled: staff make a delivery from an order that was cancelled.
+	ErrOrderCancelled = errors.New("order is cancelled")
+	// ErrOrderHasDelivery: the order goes out with another delivery already.
+	ErrOrderHasDelivery = errors.New("order already has a delivery")
 )
 
 func NewDeliveryService(db *gorm.DB, notificationManager *notifications.NotificationManager) *DeliveryService {
@@ -58,7 +62,44 @@ type CreateDeliveryOrderRequest struct {
 	LeaveAtDoor          bool                     `json:"leave_at_door"`
 }
 
-// CreateDeliveryOrder creates a new delivery order
+// lockBillForDeliveryTx locks the bill that a new delivery is charged on. The
+// bill must take charges, and the order must not be cancelled or already have a
+// delivery that is not over. A cancel, a payment and a second request all wait for
+// this lock.
+func lockBillForDeliveryTx(tx *gorm.DB, req CreateDeliveryOrderRequest) (*database.Bill, error) {
+	var bill database.Bill
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("id = ? AND business_id = ?", req.BillID, req.BusinessID).First(&bill).Error; err != nil {
+		return nil, fmt.Errorf("%w: bill not found for business", ErrDeliveryScopedNotFound)
+	}
+	if req.OrderID != nil {
+		var order database.Order
+		if err := tx.Select("id", "bill_id", "status").
+			Where("id = ? AND business_id = ?", *req.OrderID, req.BusinessID).First(&order).Error; err != nil {
+			return nil, fmt.Errorf("%w: order not found for business", ErrDeliveryScopedNotFound)
+		}
+		if order.BillID != req.BillID {
+			return nil, fmt.Errorf("%w: order does not belong to bill", ErrDeliveryValidation)
+		}
+		if order.Status == database.OrderStatusOrderCancelled {
+			return nil, ErrOrderCancelled
+		}
+		live, err := database.OrderHasLiveDeliveryTx(tx, bill.ID, order.ID)
+		if err != nil {
+			return nil, err
+		}
+		if live {
+			return nil, ErrOrderHasDelivery
+		}
+	}
+	if bill.Status != database.BillStatusOpen && bill.Status != database.BillStatusPartial {
+		return nil, database.ErrBillNotOpen
+	}
+	return &bill, nil
+}
+
+// CreateDeliveryOrder creates a delivery that staff make for a bill, or for one of
+// its orders. Guest checkout makes its own (GuestDeliveryCheckout).
 func (s *DeliveryService) CreateDeliveryOrder(req CreateDeliveryOrderRequest) (*database.DeliveryOrder, error) {
 	if req.BusinessID == 0 {
 		return nil, fmt.Errorf("%w: business ID is required", ErrDeliveryValidation)
@@ -74,21 +115,6 @@ func (s *DeliveryService) CreateDeliveryOrder(req CreateDeliveryOrderRequest) (*
 	}
 	if req.DeliveryType == "" {
 		req.DeliveryType = database.DeliveryTypeInHouse
-	}
-
-	var bill database.Bill
-	if err := s.db.Where("id = ? AND business_id = ?", req.BillID, req.BusinessID).First(&bill).Error; err != nil {
-		return nil, fmt.Errorf("%w: bill not found for business", ErrDeliveryScopedNotFound)
-	}
-
-	if req.OrderID != nil {
-		var order database.Order
-		if err := s.db.Where("id = ? AND business_id = ?", *req.OrderID, req.BusinessID).First(&order).Error; err != nil {
-			return nil, fmt.Errorf("%w: order not found for business", ErrDeliveryScopedNotFound)
-		}
-		if order.BillID != req.BillID {
-			return nil, fmt.Errorf("%w: order does not belong to bill", ErrDeliveryValidation)
-		}
 	}
 
 	if err := s.validateGuestDeliveryCustomer(req.CustomerID, req.BusinessID); err != nil {
@@ -134,6 +160,10 @@ func (s *DeliveryService) CreateDeliveryOrder(req CreateDeliveryOrderRequest) (*
 	// Money contract: DeliveryFee arrives as float64 dollars on the wire and is
 	// stored/added as int64 cents.
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		bill, err := lockBillForDeliveryTx(tx, req)
+		if err != nil {
+			return err
+		}
 		if err := tx.Create(deliveryOrder).Error; err != nil {
 			return fmt.Errorf("failed to create delivery order: %w", err)
 		}
@@ -143,14 +173,10 @@ func (s *DeliveryService) CreateDeliveryOrder(req CreateDeliveryOrderRequest) (*
 				UpdateColumn("total_amount", gorm.Expr("total_amount + ?", deliveryOrder.DeliveryFee)).Error; err != nil {
 				return fmt.Errorf("failed to add delivery fee to bill: %w", err)
 			}
-			if bill.PaidAmount > bill.TotalAmount {
-				// The row is locked now, so read it again.
-				if err := tx.First(&bill, req.BillID).Error; err != nil {
-					return fmt.Errorf("failed to reload bill with delivery fee: %w", err)
-				}
-				if err := database.UpdateRefundAlertOfDearerBillTx(tx, &bill, bill.TotalAmount-deliveryOrder.DeliveryFee); err != nil {
-					return err
-				}
+			before := bill.TotalAmount
+			bill.TotalAmount += deliveryOrder.DeliveryFee
+			if err := database.UpdateRefundAlertOfDearerBillTx(tx, bill, before); err != nil {
+				return err
 			}
 		}
 		return nil

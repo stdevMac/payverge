@@ -287,6 +287,12 @@ func (h *DeliveryHandler) CreateDeliveryOrder(c *gin.Context) {
 			serverhelpers.RespondWithError(c, http.StatusBadRequest, deliveryValidationCode(err), deliveryCreateErrorMessage(err))
 		case errors.Is(err, services.ErrDeliveryScopedNotFound):
 			serverhelpers.RespondWithError(c, http.StatusNotFound, serverhelpers.ErrCodeBusinessNotFound, deliveryCreateErrorMessage(err))
+		case errors.Is(err, services.ErrOrderCancelled):
+			serverhelpers.RespondWithError(c, http.StatusConflict, "order_already_cancelled", "This order was cancelled. Enter it again as a new order")
+		case errors.Is(err, services.ErrOrderHasDelivery):
+			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeDeliveryLinkedOrder, "This order already has a delivery")
+		case errors.Is(err, database.ErrBillNotOpen):
+			serverhelpers.RespondWithError(c, http.StatusConflict, services.OrderErrCodeBillNotOpen, "The bill is already paid or closed. Enter the order on a new bill")
 		default:
 			serverhelpers.RespondWithError(c, http.StatusInternalServerError, "", "Failed to process delivery operation")
 		}

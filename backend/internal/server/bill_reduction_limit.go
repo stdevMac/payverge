@@ -22,7 +22,8 @@ const ErrCodeOrderBillNotOpen = "order_bill_not_open"
 const ErrCodeOrderAlreadySent = "order_already_sent"
 
 // ErrCodeDeliveryLinkedOrder answers a change that would leave a delivery
-// without a dish. The delivery itself has to be cancelled.
+// without a dish, and a second delivery of the same order. The delivery itself has
+// to be cancelled.
 const ErrCodeDeliveryLinkedOrder = "delivery_linked_order"
 
 // respondOrderKeepsLine answers a bill edit that the line's order does not
