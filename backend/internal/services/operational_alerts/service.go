@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -967,15 +968,136 @@ func (s *Service) CreateCryptoSettlementReviewAlert(ctx context.Context, bill da
 		ResourceType: database.OperationalAlertResourceTypeBill,
 		ResourceID:   bill.ID,
 		Priority:     database.OperationalAlertPriorityUrgent,
-		Title:        "Verified crypto payment failed to settle",
+		Title:        cryptoSettlementFailedTitle,
 		Body: fmt.Sprintf(
-			"A verified on-chain USDC transfer for bill %s (tx %s) could not be recorded as a payment. Reconcile manually before closing the bill.",
+			cryptoSettlementFailedStart+"%s (tx %s) could not be recorded as a payment. "+cryptoSettlementFailedEnd,
 			bill.Label(), txHash,
 		),
 		Metadata: metadata,
 		MergeKey: cryptoReviewMergeKey(CryptoReviewReasonSettlementFailed, txHash),
 	})
 	return err
+}
+
+const (
+	cryptoSettlementFailedTitle = "Verified crypto payment failed to settle"
+	// Where the text about the transfer starts and ends. What is around it in an
+	// alert is about something else.
+	cryptoSettlementFailedStart = "A verified on-chain USDC transfer for bill "
+	cryptoSettlementFailedEnd   = "Reconcile manually before closing the bill."
+)
+
+// ResolveCryptoSettlementReview ends what CreateCryptoSettlementReviewAlert said
+// about a transfer that is recorded as a payment after all. The row of the bill
+// is shared, so it is resolved only when it says nothing else; otherwise the next
+// event, or the refund it also asks for, becomes its headline.
+func (s *Service) ResolveCryptoSettlementReview(ctx context.Context, bill database.Bill, txHash string) error {
+	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
+	defer cancel()
+	key := cryptoReviewMergeKey(CryptoReviewReasonSettlementFailed, txHash)
+	var changed *database.OperationalAlert
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var active []database.OperationalAlert
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("business_id = ? AND alert_type = ? AND resource_type = ? AND resource_id = ? AND status IN ?",
+				bill.BusinessID, database.OperationalAlertTypePaymentRefundReview, database.OperationalAlertResourceTypeBill, bill.ID,
+				[]database.OperationalAlertStatus{database.OperationalAlertStatusOpen, database.OperationalAlertStatusClaimed}).
+			Limit(1).Find(&active).Error; err != nil || len(active) == 0 {
+			return err
+		}
+		updates, found := withoutSettledTransfer(active[0], bill, key)
+		if !found {
+			return nil
+		}
+		if updates == nil {
+			_, err := NewService(tx).ResolveAlert(ctx, active[0].ID, Actor{Name: "payment"}, "payment_settled")
+			return err
+		}
+		changed = &database.OperationalAlert{}
+		updates["updated_at"] = time.Now()
+		if err := tx.Model(&database.OperationalAlert{}).Where("id = ?", active[0].ID).Updates(updates).Error; err != nil {
+			return err
+		}
+		if err := tx.First(changed, active[0].ID).Error; err != nil {
+			return err
+		}
+		return recordEventTx(tx, changed.ID, changed.BusinessID, database.OperationalAlertEventTypeStatusChanged,
+			Actor{Name: "payment"}, map[string]any{"reason": "payment_settled", "transaction_hash": txHash})
+	})
+	if err == nil && changed != nil {
+		publishAlert("alert.updated", *changed)
+	}
+	return err
+}
+
+// withoutSettledTransfer takes the event with this merge key off an alert. It
+// returns what is left to write, nil when nothing is, and whether the alert had
+// the event.
+func withoutSettledTransfer(alert database.OperationalAlert, bill database.Bill, key string) (updates map[string]any, found bool) {
+	meta := decodeAlertMetadata(alert.Metadata)
+	events := takeFollowUpEvents(meta)
+	others := slices.DeleteFunc(slices.Clone(events), func(event any) bool {
+		m, _ := event.(map[string]any)
+		return m[mergeKeyMetadataKey] == key
+	})
+	title, body, priority := alert.Title, alert.Body, alert.Priority
+	if meta[mergeKeyMetadataKey] == key {
+		before, rest, _ := strings.Cut(body, cryptoSettlementFailedStart)
+		_, after, _ := strings.Cut(rest, cryptoSettlementFailedEnd)
+		body = strings.TrimSpace(strings.TrimSpace(before) + " " + strings.TrimSpace(after))
+		for _, field := range []string{mergeKeyMetadataKey, "transaction_hash", "quote_id", "cause"} {
+			delete(meta, field)
+		}
+		switch refundTitle, reason, cents, isRefund := database.RefundAskedIn(body); {
+		case title != cryptoSettlementFailedTitle: // it has a headline of its own
+		case isRefund:
+			title, priority = refundTitle, database.OperationalAlertPriorityHigh
+			meta["reason"], meta["overpaid_cents"] = reason, cents
+		case len(others) == 0:
+			return nil, true
+		default:
+			var next map[string]any
+			next, others = takeNextHeadline(others)
+			title, _ = next["title"].(string)
+			body, _ = next["body"].(string)
+			if body == "" { // recorded by 1.3.1 or older
+				body = fmt.Sprintf("%s: bill %s, transfer %v.", title, bill.Label(), next["transaction_hash"])
+			}
+			rank, _ := next["priority"].(string)
+			priority = database.OperationalAlertPriority(rank)
+			for _, field := range []string{"title", "body", "priority", "recorded_at"} {
+				delete(next, field)
+			}
+			meta = next
+		}
+	} else if len(others) == len(events) {
+		return nil, false
+	}
+	if len(others) > 0 {
+		meta[followUpEventsMetadataKey] = others
+	}
+	raw, err := marshalMetadata(meta)
+	if err != nil {
+		return nil, false // it was read from JSON, so it can be written
+	}
+	return map[string]any{"title": title, "body": body, "priority": priority, "metadata": raw}, true
+}
+
+// takeNextHeadline takes the most urgent event off a trail, the latest of equals.
+func takeNextHeadline(events []any) (map[string]any, []any) {
+	best, bestRank := 0, -1
+	for i, event := range events {
+		m, _ := event.(map[string]any)
+		priority, _ := m["priority"].(string)
+		if rank := alertPriorityRank[database.OperationalAlertPriority(priority)]; rank >= bestRank {
+			best, bestRank = i, rank
+		}
+	}
+	next, _ := events[best].(map[string]any)
+	if next == nil {
+		next = map[string]any{}
+	}
+	return next, slices.Delete(slices.Clone(events), best, best+1)
 }
 
 // CreateCryptoTxHashConflictAlert flags a guest attempt to settle a bill with
@@ -1504,14 +1626,14 @@ func mergeAlertEvent(existing database.OperationalAlert, in UpsertAlertInput, pr
 	case newRank > existingRank:
 		// This event outranks the row: it becomes the headline and the row's
 		// previous headline joins the trail.
-		followUps = appendFollowUpEvent(followUps, followUpEvent(existing.Title, existing.Priority, existingMeta, existing.LastEventAt))
+		followUps = appendFollowUpEvent(followUps, followUpEvent(existing.Title, existing.Body, existing.Priority, existingMeta, existing.LastEventAt))
 	default:
 		// The row's headline stays; this event joins the trail.
 		headPriority = existing.Priority
 		headTitle = existing.Title
 		headBody = existing.Body
 		headMeta = existingMeta
-		followUps = appendFollowUpEvent(followUps, followUpEvent(in.Title, priority, incomingMeta, now))
+		followUps = appendFollowUpEvent(followUps, followUpEvent(in.Title, in.Body, priority, incomingMeta, now))
 	}
 	if len(followUps) > 0 {
 		headMeta[followUpEventsMetadataKey] = followUps
@@ -1549,8 +1671,8 @@ func takeFollowUpEvents(meta map[string]any) []any {
 	return list
 }
 
-func followUpEvent(title string, priority database.OperationalAlertPriority, meta map[string]any, at time.Time) map[string]any {
-	event := make(map[string]any, len(meta)+3)
+func followUpEvent(title, body string, priority database.OperationalAlertPriority, meta map[string]any, at time.Time) map[string]any {
+	event := make(map[string]any, len(meta)+4)
 	for k, v := range meta {
 		if k == followUpEventsMetadataKey {
 			continue
@@ -1558,6 +1680,7 @@ func followUpEvent(title string, priority database.OperationalAlertPriority, met
 		event[k] = v
 	}
 	event["title"] = title
+	event["body"] = body
 	event["priority"] = priority
 	event["recorded_at"] = at.UTC().Format(time.RFC3339)
 	return event

@@ -163,6 +163,15 @@ func resolvePaidBillOperationalAlert(ctx context.Context, bill *database.Bill, r
 	}
 }
 
+// resolveSettledTransferAlert ends the alert that an earlier try to record this
+// transfer raised. A guest whose first answer got lost repeats a settled payment,
+// so it also runs when nothing new was applied.
+func resolveSettledTransferAlert(ctx context.Context, bill *database.Bill, txHash string) {
+	if err := operational_alerts.NewService(database.GetDB()).ResolveCryptoSettlementReview(ctx, *bill, txHash); err != nil {
+		log.Printf("failed to resolve crypto settlement alert: business_id=%d bill_id=%d tx_hash=%s error=%v", bill.BusinessID, bill.ID, txHash, err)
+	}
+}
+
 type guestPaymentVerifier interface {
 	VerifyUSDCTransfer(ctx context.Context, txHash string, recipient string, expectedAmountMicrounits int64) error
 }
@@ -2439,6 +2448,7 @@ func (h *PaymentHandler) ProcessCryptoPayment(c *gin.Context) {
 		server.RespondWithError(c, status, paymentWriteErrorCode(err), message)
 		return
 	}
+	resolveSettledTransferAlert(c.Request.Context(), bill, req.TransactionHash)
 
 	// Only fire downstream side effects for newly applied payments.
 	if applied && bill.Status == database.BillStatusPaid {
@@ -2722,6 +2732,7 @@ func (h *PaymentHandler) ProcessCrossChainPayment(c *gin.Context) {
 		server.RespondWithError(c, status, paymentWriteErrorCode(err), message)
 		return
 	}
+	resolveSettledTransferAlert(c.Request.Context(), bill, req.TransactionHash)
 
 	// Only fire downstream side effects for newly applied payments.
 	if applied && bill.Status == database.BillStatusPaid {
